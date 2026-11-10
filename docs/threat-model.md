@@ -38,6 +38,7 @@ document against the fuzz corpus.
 | `osmatesd --latest-restore-image` | the person | as `osmatesd` | Apple's restore image catalog, read by Virtualization.framework ([ADR-0068](adr/0068-restore-image-lookup-process.md)) | one lookup | the person's account |
 | `osmatesd --login`, the login job | the person | as `osmatesd` | no guest bytes: its own session record and the library's `config.json` files, which `osmatesd` wrote ([ADR-0123](adr/0123-machine-start-at-login.md)) | that login's start of the machines set to start at login | the person's account |
 | `OSMatesWorker.app` | the person | hardened runtime, `com.apple.security.hypervisor`, `com.apple.security.virtualization` and `com.apple.security.device.audio-input`; no App Sandbox ([ADR-0091](adr/0091-quitting-a-machine-asks-first.md)) | on the engine, everything the guest writes to its devices; the agent's frames and replies; frames from the network; the frames, DNS, TLS ClientHellos and HTTP requests its egress filter reads, of every engine machine and of a Virtualization.framework run that started limited ([ADR-0086](adr/0086-worker-enforces-network-egress-policy.md)); FUSE requests; an MCP client's clipboard PNG | its machine, stopped as a pulled plug would; `osmatesd` marks it failed; other machines go on | the person's account, with the hypervisor entitlement |
+| `virgl_render_server`, Venus' render server, and its contexts' processes | the person; the worker of a machine with 3D acceleration starts it ([ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)) | hardened runtime, no entitlement, no App Sandbox: virglrenderer names its shared memory after the process and starts its contexts' processes from its own program, which App Sandbox allows a program the worker starts neither; three variables of environment and its socket alone, through posix_spawn with `POSIX_SPAWN_CLOEXEC_DEFAULT`, in a process group the worker ends | a guest's Vulkan commands and shaders, which Venus decodes and KosmicKrisp compiles for Metal, and the worker's requests | that context's Vulkan programs, or with the server every Venus context until the machine starts again; the machine goes on with OpenGL | the person's account, without the worker's entitlements |
 | `com.apple.Virtualization.VirtualMachine` | the person | Apple's XPC service | a Virtualization.framework machine's device traffic | its machine | Apple's to answer |
 | `osmates`, `osmates mcp`, `osmates agent` | the person | hardened runtime | an MCP client's messages and user-data; an agent's `osmates agent` arguments and JSON; the person's own commands; a recording's index; the logs and console text diagnostics collects | that command, or that agent's session | the person's account |
 | `osmates-remoted`, Remote's helper | the person; launchd runs it at its registration, with `osmatesd`'s, at each login, and on `osmatesd`'s wake while Local or This Network is on, or with both off for an outgoing dial alone: a pairing, `osmates mcp --mac`, or the app's events from a paired Mac | hardened runtime; no App Sandbox: a sandboxed build can't read the app it runs from outside `/Applications` | HTTP requests on 127.0.0.1:7330 from any program of the person's user, parsed by NIOHTTP1, then MCP's headers, bearer tokens and JSON-RPC bodies; `osmatesd`'s replies ([ADR-0150](adr/0150-local-mcp-over-authenticated-http.md)); while This Network is on, TLS ClientHellos and client certificates from other computers on port 7331, then HTTP upgrades, WebSocket frames, pairing messages, a paired Mac's answers and MCP lines; a paired host's frames on the dials it makes ([ADR-0151](adr/0151-mac-pairing-and-remote-machine-control.md)) | the sessions of its clients, which `osmatesd` keeps 2 minutes for the next helper | the person's account, the helper's keychain items (this Mac's device key and certificate), and the requests of every token's and paired Mac's sessions |
@@ -60,7 +61,10 @@ document against the fuzz corpus.
   `MachineSound.swift`, `NVMe.swift` with `NVMeQueues.swift`, `FirmwareConfiguration.swift` with `Ramfb.swift` and
   `GenerationCounter.swift`, `PL011.swift`, `PL031.swift`, `Flash.swift`, `GenericEventDevice.swift`,
   `PowerSupply.swift`, `PhysicalPresence.swift`, `TPMInterface.swift` and `TPMCommandResponseBuffer.swift` with
-  `OSMatesTPM/TPM.swift`. A Virtualization.framework machine's devices are Apple's, in its XPC service.
+  `OSMatesTPM/TPM.swift`. A Virtualization.framework machine's devices are Apple's, in its XPC service, but for the
+  accelerated GPU of a Linux machine, which the worker serves ([ADR-0157](adr/0157-accelerated-linux-graphics.md)) and
+  whose Venus contexts' commands go on to the render server unread
+  ([ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)).
 - Process and thread: the worker. Registers run on the vCPU thread that trapped. xHCI serves transfers and the USB
   devices on the vCPU that rang the doorbell, with the controller's lock held; the DVD drive reads its disc on a thread
   of its own; isochronous data moves on the controller's `xHCI isochronous` thread, with the lock held, and the
@@ -92,6 +96,26 @@ document against the fuzz corpus.
   ([ADR-0152](adr/0152-optical-disc-changes-while-running.md)).
 - Left: libtpms and libcrypto, which AddressSanitizer does not see; a value the guest changes between two reads,
   which fuzzing cannot find.
+
+### The render server to the worker
+
+- What crosses: what Venus' render server and its contexts' processes answer the worker's virglrenderer: a context's
+  creation, a blob's descriptor, its kind and how the guest is to cache it, and each ring's fence numbers, which they
+  write into memory shared with the worker. The guest's Vulkan commands run in those processes, so their answers are
+  the guest's ([ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)).
+- Entry points: virglrenderer's proxy, `src/proxy`, as OSMates builds it into the worker;
+  `OSMatesVirgl/VirglRenderer.swift` and `OSMatesGPU/VirglDevice.swift`.
+- Process and thread: the worker, the GPU's renderer thread.
+- A crash costs the machine.
+- Code execution runs as the person, with the worker's entitlements.
+- Controls: the worker maps a blob of the server's only from a descriptor it calls shared memory, of at least the
+  blob's length, never through virglrenderer's own map of a dma-buf or an opaque descriptor the server names, which
+  would load Vulkan into the worker; a map's cache mode reaches the guest only as cached, uncached or write-combined; fences retire from the proxy's own list, by ring indexes it bounds to 64. The server starts from the
+  bundle with its socket alone, and a server that does not start leaves the renderer on OpenGL without virglrenderer's
+  fork of the worker.
+- Left: the proxy's reading of the server's messages is upstream C, which OSMates does not fuzz. A server that never
+  signals a fence stalls only its guest's Vulkan programs; one that hands a file of its own as shared memory and
+  shrinks it later faults its own machine, whose guest it serves; it reads and writes the person's files anyway.
 
 ### Guest agent to the host
 
@@ -567,7 +591,9 @@ output, events, the trail or a log; a line of output that holds it is left out
 | The credential proxy's HTTP/1.1: request heads, chunked bodies and trailers from the guest, response heads, bodies and trailers from the service ([ADR-0160](adr/0160-proxy-credentials.md)) | `OSMatesCredentialProxy/HTTPMessageReader.swift`, `ProxyExchange.swift` | the guest, the granted service | `osmatesd`, a connection's task | that connection's requests | `credential-http-messages` |
 | A granted service's WebSocket frames, scanned per message ([ADR-0160](adr/0160-proxy-credentials.md)) | `OSMatesCredentialProxy/WebSocketRelay.swift` | the granted service | `osmatesd`, a connection's task | that connection | `credential-websocket-frames` |
 | virtio-gpu control and cursor requests, resources and their backing; the cursor's hot spot, kept on the scanout, places the Mac's pointer once at Capture Pointer's end | `OSMatesHypervisor/VirtioGPU.swift`, `OSMatesGPU/GPURequest.swift` | the guest | worker, virtio-gpu's queue | the machine | `virtio-gpu` |
-| The accelerated virtio-gpu of a Linux machine on Virtualization.framework: control and cursor requests, backing entries, resources, contexts, transfers and fences; the command streams go on to virglrenderer, whose own limits bound the sub-contexts, objects and shader text they make and each shader's length | `OSMatesGPU/GPURequest.swift`, `VirglDevice.swift`, `OSMatesVirgl/VirglRenderer.swift`, `OSMatesVirtualization/GPUTransport.swift` | the guest | worker, the GPU's device queue and renderer thread | the machine | `virtio-gpu-virgl` |
+| The accelerated virtio-gpu of a Linux machine on Virtualization.framework: control and cursor requests, backing entries, resources and blobs, contexts and their capability sets, Venus contexts only for a driver that took blob alignment and at most 32, transfers, fences on the device's timeline and on each context's rings, and the blobs mapped into the host-visible region, whole 16 KiB pages inside it that overlap none and stay under the mapped-bytes limit, with a cache mode Linux knows whatever the render server said; the renderer lets a blob's memory go only once the region no longer shows it; the command streams go on to virglrenderer, whose own limits bound the sub-contexts, objects and shader text they make and each shader's length, or to the render server | `OSMatesGPU/GPURequest.swift`, `VirglDevice.swift`, `OSMatesVirgl/VirglRenderer.swift`, `OSMatesVirtualization/GPUTransport.swift` | the guest | worker, the GPU's device queue and renderer thread | the machine | `virtio-gpu-virgl` |
+| Venus' command streams and the shaders in them, decoded by virglrenderer's Venus renderer and compiled by KosmicKrisp for Metal ([ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)) | virglrenderer's `src/venus` and Mesa's KosmicKrisp in `virgl_render_server` | the guest | a process of the render server's, one for each Venus context | that context, the guest's Vulkan program | none: upstream C and C++, in a process without the worker's entitlements, that OSMates neither changes nor builds for fuzzing; virglrenderer's own fuzzers cover vrend, not Venus |
+| The render server's answers: a context's creation, a blob's descriptor and kind, a map's cache mode, fence numbers in shared memory | virglrenderer's `src/proxy` in the worker, `OSMatesVirgl/VirglRenderer.swift` | the render server, which the guest's commands may have taken over | worker, the GPU's renderer thread | the machine | none: the proxy is upstream C; the worker's own checks of a map, the descriptor's kind and length, run on every map, and `virtio-gpu-virgl` fuzzes the cache mode |
 | FUSE requests of virtio-fs | `OSMatesFUSE/FUSEServer.swift`, `FUSEProtocol.swift` | the guest | worker, virtio-fs's queue | the machine | `virtio-fs` |
 | PL011, PL031, flash, the generic event device, the battery's registers, the TPM's physical presence region, the PCI host's ECAM and memory window | `OSMatesHypervisor/PL011.swift`, `PL031.swift`, `Flash.swift`, `GenericEventDevice.swift`, `PowerSupply.swift`, `PhysicalPresence.swift`, `PCI.swift` | the guest | worker, vCPU | the machine | `mmio` |
 | fw_cfg's registers and DMA, ramfb's mode, the generation counter's address | `OSMatesHypervisor/FirmwareConfiguration.swift`, `Ramfb.swift`, `GenerationCounter.swift` | the guest | worker, vCPU | the machine | `fw-cfg` |
@@ -670,6 +696,13 @@ These input surfaces have no fuzz target. The list includes features not yet imp
   each context's streams make it hold, and fails a context whose stream would pass its half of the guest's limits or
   the guest's total, or declare a shader longer than Mesa writes, 16 MiB of text or 2^24 tokens; those limits are a
   patch OSMates carries until virglrenderer has them.
+- Venus' render server runs a guest's Vulkan commands through virglrenderer's decoder and KosmicKrisp's shader
+  compiler, C and C++ that read what the guest sends, in processes of their own, without the worker's entitlements but
+  without App Sandbox: a fault there reads and writes the person's files and reaches the network. App Sandbox needs a
+  patch that names virglrenderer's shared memory under an application group, and a program of the contexts' own with
+  the inherit entitlement. The Vulkan memory a guest's programs allocate is the Mac's, unbounded by OSMates: the
+  device's limits count only what is mapped into the guest, and the worker's budget reads no other process
+  ([ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)).
 - libtpms and libcrypto are C in the worker. libtpms is fuzzed upstream in OSS-Fuzz, not as OSMates builds it, and
   AddressSanitizer does not see either; libtpms also reads the TPM state a machine's bundle holds.
 - One microphone grant serves every worker. A guest that escapes into any worker's process inherits it; the

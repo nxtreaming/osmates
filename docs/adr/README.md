@@ -167,3 +167,4 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0163 | [`osmates code` opens a coding agent in a lasting Linux machine that holds a folder as its workspace, and snapshots it at each open](0163-coding-agent-machines.md) | proposed |
 | 0164 | [OSMates comes as Free, Pro and Team, and osmatesd decides each Mac's edition through one port](0164-free-pro-and-team-editions.md) | proposed |
 | 0165 | [A new Linux machine takes its locale, time zone and keyboard from cloud-init, and OSMates types only on US there](0165-linux-creation-sets-locale-time-zone-and-keyboard.md) | proposed |
+| 0166 | [A Linux machine with 3D acceleration runs Vulkan through Venus on KosmicKrisp, in a render server of its own](0166-vulkan-through-venus-on-kosmickrisp.md) | proposed |

@@ -151,3 +151,30 @@ date: 2026-11-09
   `ERR_OUT_OF_MEMORY`, and a context past the GL contexts `ERR_UNSPEC`; either ends that context, as before. The
   patches are split for upstream review: the integer attribute types apart from the zero-stride reader, and the
   sample count per format apart from the ANGLE extension.
+- Points 2, 3 and 7 are amended on 2026-11-10: the device has the base Vulkan needs, as QEMU 9.2 has it, and still no
+  Venus. It also offers `RESOURCE_BLOB`, `CONTEXT_INIT` and `BLOB_ALIGNMENT` with 16384, the Mac's page, in the
+  configuration space's `blob_alignment` (VIRTIO 1.4), and a host-visible region, shared memory region 1, of 4 GiB of
+  the guest's addresses, through `VZVirtioSharedMemoryRegion`, when the framework's
+  `maximumAllowedSharedMemoryRegionCount` allows one. The capability sets are those the renderer fills: `VIRGL`, and
+  `VIRGL2` when vrend has a version of it. A context names one with `context_init`; any other value is refused. A fence
+  with a ring index is the context's, made with `virgl_renderer_context_create_fence`, mergeable, and its reply goes
+  when that ring signals it; other fences stay on the device's timeline in the guest's order. `CREATE_BLOB` takes guest
+  memory, host memory a context made, or both; host memory counts in the resources' bytes. `MAP_BLOB` maps the blob's
+  host memory at the guest's offset: a shared memory object the renderer exports, mapped by the worker, or else what
+  `virgl_renderer_resource_map` gives. The reply waits for the framework's map, and later control requests wait for it.
+  An unmap, an unref of a mapped blob and a reset unmap first; the renderer lets the memory go only once the region no
+  longer shows it, and a reset holds the next driver's requests till then. A stop does not wait, as the guest runs no
+  more. An offset or size off the Mac's 16 KiB pages is refused with `ERR_INVALID_PARAMETER`: Linux before 7.2 places
+  blobs on its own 4 KiB pages, and such a map fails cleanly in the guest. `GPULimits` bounds the bytes
+  mapped at once, 2 GiB, half the region, which leaves the guest's allocator room. `SET_SCANOUT_BLOB` is refused with
+  `ERR_UNSPEC`, as the display draws a resource's texture. Mesa's virgl driver now makes its context with `VIRGL2`
+  through `CONTEXT_INIT`, the same vrend context as before, and ANGLE gives vrend no buffer storage, so the OpenGL path
+  maps nothing. Vulkan through Venus stays left out.
+- Points 2, 3 and 7 are amended on 2026-11-10 by [ADR-0166](0166-vulkan-through-venus-on-kosmickrisp.md): Vulkan is no
+  longer left out. When the renderer runs Venus, in virglrenderer's render server, a process of its own that the
+  worker starts, and the device has the host-visible region, the device also offers the capability set `VENUS`, after
+  `VIRGL` and `VIRGL2`. A Venus context is made only for a driver that took `RESOURCE_BLOB`, `CONTEXT_INIT` and
+  `BLOB_ALIGNMENT`, so Debian 13's Linux 6.12 gets none and stays on OpenGL, and `GPULimits` allows 32 of them among
+  the 64 contexts, as each is a process on the Mac. A blob's host memory reaches the guest only from a descriptor the
+  renderer calls shared memory, of at least the blob's length, and a map's cache mode only as one Linux knows, as the
+  render server's word is the guest's. OpenGL through vrend is unchanged.

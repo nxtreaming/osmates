@@ -349,7 +349,9 @@ At scale 2, heights are even.
 
 A Linux machine with a display can draw with your Mac's GPU. Programs get OpenGL ES 3.0, and desktop OpenGL 2.1, through Mesa's virgl driver, which Linux distributions already include. Multisampling works: `GL_MAX_SAMPLES` is at least 4.
 
-Debian 13 Desktop machines have it on. To turn it on for another machine:
+Linux 7.2 or later with Mesa 26.2.4 or later also gets Vulkan 1.4, through Mesa's Venus driver. Omarchy has both. Debian 13 has neither and stays on OpenGL.
+
+Debian 13 Desktop and Omarchy machines have 3D acceleration on. To turn it on for another machine:
 
 1. Shut the machine down.
 2. Open Machine Settings… > Display and turn on 3D Acceleration. Or run:
@@ -369,10 +371,20 @@ osmates vm create desk --image debian-13-desktop --no-3d
 
 `osmates vm set dev --no-3d` returns the machine to the standard display, drawn in software, from its next start. If the GPU can't start, the machine also starts on the standard display.
 
+### Add Vulkan to Omarchy
+
+Omarchy doesn't install Mesa's Venus driver. In a terminal inside the guest, install it and `vulkaninfo`:
+
+```sh
+sudo pacman -Syu vulkan-virtio vulkan-tools
+```
+
+`vulkaninfo --summary` then names a Venus device. Vulkan programs and GTK 4 apps you start after that draw with your Mac's GPU.
+
 ### Check what 3D acceleration doesn't do
 
 - A machine with it on can't be suspended or keep its memory in a snapshot. `vm suspend` and `snapshot create --memory` explain why. Automatic snapshots save only disks.
-- Vulkan isn't available.
+- Vulkan needs Linux 7.2 and Mesa 26.2.4 or later. Debian 13 has neither.
 - Desktop OpenGL stops at 2.1. A program that needs a newer version can't create its context. Run it with `LIBGL_ALWAYS_SOFTWARE=1` to draw in software.
 - Multisampled array textures aren't available.
 - The machine has one display.
