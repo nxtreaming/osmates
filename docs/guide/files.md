@@ -58,11 +58,13 @@ osmates vm remount-shares dev
 
 A clone keeps its source's shares. `osmates run` and agent tools get none.
 
-### Drag files in and out of a Windows machine
+### Drag files in and out of a Windows or macOS machine
 
 Drag files from Finder into the machine window. They arrive where you drop them. To copy the other way, drag a file out of the window onto your Mac.
 
 Shared files are used in place. Other files are copied when you drop them.
+
+It works while you're signed in at the machine and its screen is unlocked.
 
 ## See what a machine changed in a shared folder
 
@@ -119,7 +121,7 @@ echo hello | osmates vm clipboard write win
 
 Files you copy out of a machine arrive with quarantine information, like downloads. macOS checks an app or script before it first opens.
 
-This applies to `vm copy`, `osmates run --copy-out`, `vm clipboard read --files` and files pasted from a Windows or macOS machine, and files dragged from a Windows one. Files in a shared folder aren't quarantined.
+This applies to `vm copy`, `osmates run --copy-out`, `vm clipboard read --files` and files pasted or dragged from a Windows or macOS machine. Files in a shared folder aren't quarantined.
 
 Volumes that can't store quarantine information refuse the copy. Some network and FAT volumes are like this. Copy to a local folder instead.
 
