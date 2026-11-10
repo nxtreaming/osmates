@@ -67,8 +67,9 @@ source dependencies explicit ([ADR-0004](adr/0004-layered-architecture.md)).
 | Test support | `OSMatesTesting` |
 
 The [layers](#layers) section describes each module and its permitted package dependencies. The package also contains
-the `CLibTPMS` binary target and three small test executables. The main app, daemon, worker, command line and remote
-helper are Xcode targets, each with its own composition root.
+the `CLibTPMS` binary target and three small test executables. A second local package, `Packages/OSMatesEdition`,
+holds the official app's edition, which only `osmatesd` links ([OSMatesEdition](#osmatesedition)). The main app, daemon,
+worker, command line and remote helper are Xcode targets, each with its own composition root.
 
 ## Request flow
 
@@ -155,7 +156,8 @@ replaced stops launching work and coordinates the update transition ([ADR-0005](
 [ADR-0010](adr/0010-workers-rejoin-a-restarted-daemon.md), [ADR-0031](adr/0031-long-operations-run-as-jobs.md),
 [ADR-0093](adr/0093-daemon-updates-restore-running-machines.md)). It alone holds credential values, read from the
 Keychain for running machines with active grants, and listens on 127.0.0.1 for their credential proxy
-([ADR-0160](adr/0160-proxy-credentials.md)).
+([ADR-0160](adr/0160-proxy-credentials.md)). It decides the Mac's edition, which its clients read
+([ADR-0164](adr/0164-free-pro-and-team-editions.md)).
 
 ### `osmatesd --login`, the login job
 
@@ -258,7 +260,21 @@ grants them to machines on the settings path; no reply carries a value. `Credent
 grants through the `CredentialProxy` port, with values for active grants only, and the supervisor sends the routes to
 the worker before it records a change. The supervisor puts active grants' placeholders and the authority's file in the
 environment of programs it starts, and the runner has the agent trust the authority while the machine has routes
-([ADR-0160](adr/0160-proxy-credentials.md)).
+([ADR-0160](adr/0160-proxy-credentials.md)). `EditionSource` says what the Mac may run: `Editions` reads osmatesd's
+source at each check and gives Free once the account's word ran out or the build is past its year of updates;
+`FreeEdition` is a build from source's, `BetaEdition` a beta's, and `EditionSources` chooses between them and the
+official app's account. Every start goes through the supervisor's `StartLine`, which counts the framework's two macOS
+places and the places the edition counts, and each Pro feature's gate asks `Entitlement.allows` where the feature runs
+([ADR-0164](adr/0164-free-pro-and-team-editions.md)). In the app, `AccountModel` reads the same port for Settings >
+Account and the controls the edition leaves out, and gives `SoftwareUpdater` the year of updates, whose
+`UpdateCoverage` decides which releases Sparkle's delegate offers.
+
+### `OSMatesEdition`
+
+The second local package's one module returns the official app's account source, from the private package that only
+the official build's checkout has at `Packages/OSMatesEdition/Pro`, and nil without it. It depends on Application and
+Domain, and on that package's `OSMatesPro` when the manifest finds it. Only `osmatesd` links it; `make release` checks
+that no other program carries `OSMatesPro` ([ADR-0164](adr/0164-free-pro-and-team-editions.md)).
 
 ### `OSMatesContracts`
 

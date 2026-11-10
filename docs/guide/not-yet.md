@@ -23,7 +23,11 @@ Bridged networks, static addresses and IPv6 on NAT aren't available yet.
 
 For agent shell access and its limits, see [Let an agent use the command line](agents.md#let-an-agent-use-the-command-line).
 
-There's no checked recipe yet for running an accessibility driver of your choice through `vm_exec` with `desktop` across all three systems. Free, Pro and Team editions aren't available yet either.
+There's no checked recipe yet for running an accessibility driver of your choice through `vm_exec` with `desktop` across all three systems.
+
+## Check editions and accounts
+
+Signing in to an account and buying Pro or Team aren't available yet. During the beta, every build runs everything. See [Choose an edition](editions.md).
 
 ## Check Apple's limits
 

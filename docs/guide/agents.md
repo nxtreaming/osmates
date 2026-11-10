@@ -212,7 +212,7 @@ osmates vm clone dev scratch --preset agent-sandbox
 osmates vm start scratch
 ```
 
-An agent makes one with `vm_clone` and `preset` set to `agent-sandbox`.
+An agent makes one with `vm_clone` and `preset` set to `agent-sandbox`. It needs [OSMates Pro](editions.md#what-pro-adds).
 
 To run a coding agent such as Claude Code itself inside a machine, use `osmates code`. See [Code with an agent in its own machine](code.md).
 
@@ -372,6 +372,8 @@ Recordings include visible text, including text typed on screen. They don't save
 
 Tree shows the accessibility tree the agent read. Details shows the call, its outcome and each request. Press Space for the screen in Quick Look.
 
+Export needs [OSMates Pro](editions.md#what-pro-adds). Watching doesn't.
+
 The list starts with the newest recording and shows its machine, agent, start, duration, steps and size. If it's empty, Open Machine Settings… takes you to the recording switch. To delete a recording, use Show in Finder.
 
 From Terminal:
@@ -381,6 +383,8 @@ osmates recordings list dev
 osmates recordings show rec-0123456789ab
 osmates recordings export rec-0123456789ab --to ~/Desktop/dev-session
 ```
+
+`osmates recordings export` and `osmates recordings show --json` need Pro too.
 
 Use an identifier from `recordings list`. Export writes an [ATIF](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md) v1.6 trajectory beside the screens, trees, casts and videos. It checks files against the recording and the recording against the audit trail.
 
@@ -458,7 +462,7 @@ Pressed keys and buttons release when the session's program exits, even if kille
 
 A long call waits for `wait_seconds`, 20 seconds by default and at most 30, then returns a job.
 
-`vm_start` and `vm_run` wait when two macOS machines are running. Job progress names the machines they're waiting for. Set `queue: false` to refuse instead.
+`vm_start` and `vm_run` wait when two macOS machines are running, or when the two machines OSMates Free runs at once are running. Job progress names the machines they're waiting for. Set `queue: false` to refuse instead.
 
 Errors explain the failure in text and `error.message`. Their `actions` list possible recovery calls, with arguments to supply under `needs`. A `destructive` action discards something, such as saved memory; run it only when the person requested that change.
 

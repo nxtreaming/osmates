@@ -249,6 +249,8 @@ To prevent automatic sleep while a machine runs:
 1. Open Machine Settings… > Power.
 2. Turn on Keep This Mac Awake While It Runs.
 
+It needs [OSMates Pro](editions.md#what-pro-adds).
+
 From Terminal:
 
 ```sh
@@ -261,6 +263,8 @@ The display can still turn off. Closing the lid, choosing Sleep or a low battery
 
 1. Open Machine Settings… > Power.
 2. Turn on Start at Login.
+
+It needs [OSMates Pro](editions.md#what-pro-adds).
 
 From Terminal:
 
@@ -286,6 +290,8 @@ Without FileVault, automatic login in System Settings > Users & Groups and `sudo
 
 1. Open Machine Settings… > Power.
 2. Turn on Restart When Not Responding.
+
+It needs [OSMates Pro](editions.md#what-pro-adds).
 
 From Terminal:
 

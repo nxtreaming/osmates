@@ -15,13 +15,14 @@ Find the app targets, shared modules, tests and supporting files here. Use [Wher
 | `OSMatesCLI/` | `osmates`, the command-line tool |
 | `OSMatesRemoteHelper/` | `osmates-remoted`, Remote's helper, which serves MCP over HTTP on 127.0.0.1:7330 while Local is on, and its LaunchAgent's property list |
 | `OSMatesSBOMTool/` | `osmates-sbom`, the build tool that writes the SPDX document of the app and of a release |
+| `Packages/OSMatesEdition/` | the official app's edition: `OfficialEdition`, which only `osmatesd` links, and `Pro`, the private package only the official build's checkout has ([Editions](building.md#editions)) |
 | `Packages/OSMatesKit/` | `Sources/<Module>` and `Tests/<Module>Tests`; `Fuzz/<target>` holds seeds and fixed findings; screenshot suites are in `Tests/OSMatesInterfaceTests/Screenshots` |
 | `osmates-agent/` | the guest agent, in Rust; `macos/` has its app metadata, launchd jobs and installer scripts; `src/lib.rs` exposes parsers and `src/tree/` the accessibility code; `fuzz/` is the cargo-fuzz crate |
 | `plugins/osmates/` | the agent plugin: a skill for `osmates agent`; `.claude-plugin/` is its marketplace |
 | `ThirdParty/` | one folder per component from another project: its license and notices, and `component.json` with its facts |
 | `Configs/` | build settings shared by every target, and a release's export options |
 | `scripts/` | `build/` for build inputs, `check/` for checks, `test/` for test tools, `release/` for publishing and `probes/` for platform diagnostics |
-| `docs/` | architecture, threat model, decisions and development docs; `guide/`, the user guide osmates.com publishes; `reference/`, the generated CLI and MCP reference with `api.json` and `schemas/<major>/`; `releases/`, release notes; `soak/`, release soak records by chip |
+| `docs/` | architecture, threat model, decisions and development docs; `guide/`, the user guide osmates.com publishes; `reference/`, the generated CLI and MCP reference with `api.json` and `schemas/<major>/`; `releases/`, release notes; `soak/`, release soak records by chip; `legal/`, the official app's license agreement and the trademark policy, which osmates.com publishes |
 | `.github/workflows/` | [CI checks](testing.md#ci-checks), nightly [client contract tests](guest-tests.md#client-contract-tests) on a self-hosted runner, and [release automation](releasing.md#build-and-publish) |
 
 ## Target metadata

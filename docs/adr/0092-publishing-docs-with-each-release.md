@@ -209,5 +209,7 @@ API refuse `GITHUB_TOKEN` a move of a ref across a change to `.github/workflows`
   `/schemas/`.
 - Point 6 is amended in place by [ADR-0154](0154-beta-updates-and-release-announcements.md) (2026-11-05): `appcast.sh published` finds the disk image and the appcast
   in the bucket, through R2's S3 API, since osmates.com's gated routes answer 401 to the automation.
+- Point 8 is amended by [ADR-0164](0164-free-pro-and-team-editions.md) on 2026-11-10: `ReleaseStage` lives in `OSMatesDomain`, and a beta gives everyone the
+  beta's entitlement, every feature with no account.
 
 Tests: `GuideTests`, `RequirementsDocumentTests`, `ReleaseNotesTests`, `ClientListingTests`, `scripts/test/test-appcast.sh`, `GuideTests.siteLinkProblemsAreTheSitesPages`, `ReleaseStageTests`, `ReleaseChannelTests`, `IntegrationTests.ReleaseInstall.updatesThroughSparkle`, `AcknowledgmentsUITests`, `LibraryUITests.testSidebarSaysBetaAndLinksKnownIssues`, `EngineWindowUITests.testAboutPanelSaysBeta`.

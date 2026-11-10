@@ -20,6 +20,7 @@ follow [Troubleshooting](troubleshooting.md).
 | Command | What it does |
 |---|---|
 | `make build` | Build and sign `.build/xcode/Build/Products/Debug/OSMates.app`, then sync the String Catalogs. |
+| `make edition` | Build the official app with its [private package](#editions), in `.build/xcode-official`. |
 | `make agent` | Build the guest agents into `.build/agent`. |
 | `make agent-variant` | Build agents with another protocol for integration tests. |
 | `make update-variant` | Build the next app variant in `.build/xcode-update-variant` for update tests. |
@@ -35,6 +36,36 @@ follow [Troubleshooting](troubleshooting.md).
 | `make publish VERSION=0.2.0` | Upload the prepared release to the bucket behind `OSMATES_DOWNLOADS`. |
 | `make announce VERSION=0.2.0` | Post its notes to `#osmates-releases` on Discord. |
 | `make clean` | Remove `.build`, the package build folder, libtpms, the renderer and the agent's `target` folder. |
+
+## Editions
+
+OSMates comes as Free, Pro and Team, and `osmatesd` decides each Mac's edition
+([ADR-0164](../adr/0164-free-pro-and-team-editions.md)). A build from this repository is complete and Free: it has no
+account and sends nothing. Every build before 1.0.0, Debug builds included, is a beta, which runs everything.
+
+The official app adds a private package, which only the official build's checkout has, at
+`Packages/OSMatesEdition/Pro`, a submodule of a private repository. It is a SwiftPM package with the product and
+module `OSMatesPro`, which depends on `../../OSMatesKit` and exports
+`OSMatesPro.editionSource(for: EditionBuild) -> any EditionSource`. With it:
+
+1. `git submodule update --init Packages/OSMatesEdition/Pro` checks it out.
+2. `make edition` builds in `.build/xcode-official`, apart from builds without it, and checks that `osmatesd` carries
+   `OSMatesPro`.
+3. If it says Xcode built from a manifest it had read without the package, run `swift package purge-cache` and run
+   `make edition` again. Xcode keeps a package manifest it has read by its text, so it may not see the folder appear
+   or go until the cache is cleared. In Xcode, the same build needs the cache cleared too.
+
+Tests choose an edition in a Debug build: write an `Entitlement` as JSON to a file, then run
+
+```sh
+defaults write com.osmates.OSMates.Daemon TestEdition <file>
+launchctl kickstart -k gui/$(id -u)/com.osmates.OSMates.Daemon
+```
+
+`osmatesd` reads the default at its launch and the file at each check, so a change to the file shows at once.
+`defaults delete com.osmates.OSMates.Daemon TestEdition` and the same `launchctl kickstart -k` go back to the build's
+own. The UI tests of Settings > Account pass `-TestAppEdition <file>` to a Debug app instead, which then reads that
+file in place of osmatesd's edition and leaves osmatesd's alone.
 
 ## Renderer for accelerated Linux guests
 
