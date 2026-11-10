@@ -12,3 +12,4 @@ scripts/test/test-cask.sh
 scripts/test/test-release.sh
 scripts/test/test-announce.sh
 scripts/test/test-check-interface.sh
+scripts/test/test-benchmark.sh

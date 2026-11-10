@@ -314,5 +314,8 @@ The qcow2, tar and xz fuzz targets follow
   also reads the loader's file, up to 64 MiB, and its Authenticode signatures; the unpacker's JSON line, the image's
   info and its cache entry name the db certificates of Virtualization.framework's default keys they reach. A new
   machine starts with Secure Boot on when there is one.
+- Point 14 and the first alternative are amended by [ADR-0124](0124-machine-listing-storage-accounting-and-backups.md)
+  point 2's amendment of 2026-11-10: machine disks stay RAW until its disk format rule moves a system to ASIF, and
+  `TestASIFRootDisks`, a Debug worker's default, attaches an ASIF in place of a root disk to measure it.
 
 Tests: `DiskImageFormatTests`, `EFIBootCheckTests`, `ImageChecksumTests`, `GuestUserDataTests`, `CloudInitSeedTests`, `QCOW2ReaderTests`, `TarReaderTests`, `ImageUnpackerTests`, `ASIFImageTests`, `ImageCacheTests`, `ImageDownloadTests`, `MachineRequestValidationTests`, `MachineCreationTests`, `MachineTemplateTests`, `MachineLibraryDiskImageTests`, `FileMachineStoreTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`, `AgentGateTests`, `VirtualMachineToolboxDiskImageTests`, `ToolSchemaTests`, `MachineCreatorModelTests`, `VendorImageTests`, `IntegrationTests.CustomImages`, `CustomImages.runsAnImageWithoutCloudInit`, `MachineCreatorModelTests.noChoiceSendsAURLOrUserData`, `MachineCreatorModelTests.aURLNeedsAChecksumAndTakesTheOfferedFile`, `MachineCreatorModelTests.createsFromAURLWithItsChecksumAndUserData`, `CreatorUITests.testADiskImageByURLNeedsAChecksum`, `CreatorUITests.testUserDataReachesTheMachine`.

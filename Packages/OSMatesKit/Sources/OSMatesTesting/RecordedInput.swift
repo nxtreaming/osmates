@@ -29,12 +29,49 @@ public enum RecordedInput: Hashable, Sendable, CustomStringConvertible {
         hookLine?.hasPrefix("hook move ") == true
     }
 
-    // Where a low-level hook saw the pointer go, on the display.
-    public var hookMove: (x: Int, y: Int)? {
-        guard let line = hookLine, let move = line.wholeMatch(of: /hook move (-?\d+) (-?\d+) [0-9A-F]+/)?.output,
-            let x = Int(move.1), let y = Int(move.2)
+    // MSLLHOOKSTRUCT's point, in the display's pixels; flag bits 0 and 1 mean injected.
+    public var hookMove: (x: Int, y: Int, isInjected: Bool)? {
+        guard let line = hookLine,
+            let move = line.wholeMatch(of: /hook move (-?\d+) (-?\d+) ([0-9A-F]+)/)?.output,
+            let x = Int(move.1), let y = Int(move.2), let flags = Int(move.3, radix: 16)
         else { return nil }
-        return (x, y)
+        return (x, y, flags & 0x3 != 0)
+    }
+
+    // KBDLLHOOKSTRUCT's vkCode; flag bits 1 and 4 mean injected.
+    public struct HookKey: Hashable, Sendable, CustomStringConvertible {
+        public var virtualKey: Int
+        public var isUp: Bool
+        public var isInjected: Bool
+
+        public init(virtualKey: Int, isUp: Bool, isInjected: Bool = false) {
+            self.virtualKey = virtualKey
+            self.isUp = isUp
+            self.isInjected = isInjected
+        }
+
+        public var description: String {
+            String(format: "%02lX ", virtualKey) + (isUp ? "up" : "down") + (isInjected ? " injected" : "")
+        }
+    }
+
+    public var hookKey: HookKey? {
+        guard let line = hookLine,
+            let key = line.wholeMatch(of: /hook key ([0-9A-F]+) (down|up) ([0-9A-F]+)/)?.output,
+            let virtualKey = Int(key.1, radix: 16), let flags = Int(key.3, radix: 16)
+        else { return nil }
+        return HookKey(virtualKey: virtualKey, isUp: key.2 == "up", isInjected: flags & 0x12 != 0)
+    }
+
+    // WinForms' Keys values are virtual-key codes: A to Z are 0x41 to 0x5A, D0 to D9 are 0x30 to 0x39.
+    static func virtualKey(of name: String) -> Int? {
+        if name.wholeMatch(of: /[A-Z]/) != nil, let letter = name.unicodeScalars.first {
+            return Int(letter.value)
+        }
+        if let digit = name.wholeMatch(of: /D([0-9])/)?.output.1, let value = Int(digit) {
+            return 0x30 + value
+        }
+        return nil
     }
 
     public var isWindowMove: Bool {
@@ -117,40 +154,56 @@ public enum RecordedInput: Hashable, Sendable, CustomStringConvertible {
         return abs(x - target.x) <= 2 && abs(y - target.y) <= 2
     }
 
-    // Windows makes WM_MOUSEMOVE when the window retrieves its messages, so its move may come before, between or after
-    // the keys. `pointer` is where the pointer was before the input.
+    // The hooks see each input event; Windows adds WM_MOUSEMOVE of its own where the pointer stands (ADR-0074).
     public static func faults(
         in lines: [RecordedInput], keys: [String], point: (x: Int, y: Int), pointer: (x: Int, y: Int),
         display: (width: Double, height: Double)
     ) -> [String] {
         var faults: [String] = []
+        let unknown = keys.filter { virtualKey(of: $0) == nil }
+        if !unknown.isEmpty {
+            faults.append("no virtual key for \(unknown)")
+        }
+        let pressed = keys.compactMap(virtualKey(of:)).flatMap { key in
+            [HookKey(virtualKey: key, isUp: false), HookKey(virtualKey: key, isUp: true)]
+        }
+        let hookKeys = lines.compactMap(\.hookKey)
+        if hookKeys != pressed {
+            faults.append("the hooks saw the keys \(hookKeys.map(\.description)), not \(pressed.map(\.description))")
+        }
+        let hookMoves = lines.compactMap(\.hookMove)
+        if hookMoves.count != 1 {
+            faults.append("the hooks saw \(hookMoves.count) moves, not one")
+        }
+        for move in hookMoves {
+            if move.x != point.x || move.y != point.y {
+                faults.append("the hooks saw a move to \(move.x) \(move.y), not to \(point.x) \(point.y)")
+            }
+            if move.isInjected {
+                faults.append("the hooks saw an injected move to \(move.x) \(move.y)")
+            }
+        }
+        let others = lines.filter { $0.hookLine != nil && $0.hookKey == nil && $0.hookMove == nil }
+        if !others.isEmpty {
+            faults.append("the hooks saw more than the keys and the move: \(others)")
+        }
+
         let windowKeys = lines.compactMap { if case .key(let name) = $0 { name } else { nil } }
         if windowKeys != keys {
             faults.append("the window got the keys \(windowKeys), not \(keys)")
         }
-        // A report taken twice lands where the pointer already is, for which Windows makes no second WM_MOUSEMOVE.
-        let hookMoves = lines.filter(\.isHookMove).count
-        if hookMoves != 1 {
-            faults.append("the hooks saw \(hookMoves) moves, not one")
+        let moves = lines.filter(\.isWindowMove)
+        guard let last = moves.last, case .move(let x, let y, let width, let height) = last else {
+            faults.append("the window got no move")
+            return faults
         }
-        var moves = lines.filter(\.isWindowMove)
-        let hooked = lines.compactMap(\.hookMove)
-        // Waking the display has Windows send the window one move where the pointer stands, which no hook sees.
-        let wake = moves.firstIndex { move in
-            move.isWindowMove(to: pointer, on: display) && !move.isWindowMove(to: point, on: display)
-                && !hooked.contains { move.isWindowMove(to: $0, on: display) }
-        }
-        if let wake {
-            moves.remove(at: wake)
-        }
-        if moves.count != 1 {
-            faults.append("the window got \(moves.count) moves, not one")
-        }
-        if let last = moves.last, case .move(let x, let y, let width, let height) = last,
-            !last.isWindowMove(to: point, on: display)
-        {
+        if !last.isWindowMove(to: point, on: display) {
             let target = windowPoint(of: point, on: display, width: width, height: height)
-            faults.append("the window's move to \(Int(x)) \(Int(y)) is not at \(target.x) \(target.y)")
+            faults.append("the window's last move to \(Int(x)) \(Int(y)) is not at \(target.x) \(target.y)")
+        }
+        for move in moves.dropLast()
+        where !move.isWindowMove(to: point, on: display) && !move.isWindowMove(to: pointer, on: display) {
+            faults.append("the window got \(move), where the pointer did not stand")
         }
         return faults
     }
