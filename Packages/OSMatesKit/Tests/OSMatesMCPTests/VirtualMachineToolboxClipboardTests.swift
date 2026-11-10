@@ -16,7 +16,7 @@ extension VirtualMachineToolboxTests {
                 "Text of 9 bytes:\n<guest-data source=\"clipboard-text\" bytes=\"9\" shown=\"9\">\nXin chào\n</guest-data>"
             ),
             "\(self.text(text))")
-        #expect(text["structuredContent"]?["text"]?["guest_data"] == "Xin chào")
+        #expect(text["structuredContent"]?["text"]?["guestData"] == "Xin chào")
 
         // 32 KiB of text, with its full length (ADR-0102).
         let long = String(repeating: "a", count: (1 << 20) + 10)

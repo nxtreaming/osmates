@@ -279,10 +279,9 @@ extension IntegrationTests {
 
         static func installsMacOS(_ name: String, in environment: IntegrationEnvironment) async throws -> Guest {
             let ipsw = try #require(IntegrationEnvironment.setting("OSMATES_MACOS_IPSW"))
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            let decoder = PublishedJSON.decoder()
             let machine = try decoder.decode(
-                MachineConfiguration.self,
+                MachineDetails.self,
                 from: Data(
                     IntegrationEnvironment.run(
                         environment.cli,
@@ -1033,8 +1032,7 @@ extension IntegrationTests {
             }
 
             func info(of name: String, cli: String) throws -> MachineInfo {
-                let decoder = JSONDecoder()
-                decoder.dateDecodingStrategy = .iso8601
+                let decoder = PublishedJSON.decoder()
                 return try decoder.decode(MachineInfo.self, from: Data(asUser("\(cli) vm info \(name) --json").utf8))
             }
 

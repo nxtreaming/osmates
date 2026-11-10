@@ -27,7 +27,7 @@ import Testing
         let text = try String(contentsOf: file, encoding: .utf8)
         #expect(text.split(separator: "\n").count == 3)
         #expect(text.hasSuffix("\n"))
-        #expect(text.contains(#""query_type":"A""#))
+        #expect(text.contains(#""queryType":"A""#))
         #expect(text.contains(#""time":"2027-01-15T08:00:00.000Z""#))
     }
 

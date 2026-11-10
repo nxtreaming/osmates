@@ -15,7 +15,7 @@ extension VirtualMachineSupervisorTests {
     func sandbox(of source: String = "dev", egress: EgressPolicy? = nil, in supervisor: VirtualMachineSupervisor)
         async throws -> MachineConfiguration
     {
-        try await supervisor.cloneMachine(
+        try await supervisor.clone(
             CloneRequest(source: source, name: "\(source)-sandbox", preset: .agentSandbox, egress: egress))
     }
 
@@ -59,7 +59,7 @@ extension VirtualMachineSupervisorTests {
         #expect(sandbox.egress == EgressPolicy(mode: .allowlist, rules: [Self.sandboxRules[0], Self.sandboxRules[3]]))
         source.egress = EgressPolicy(mode: .blocked, rules: Self.sandboxRules)
         try await store.update(source)
-        let blocked = try await supervisor.cloneMachine(
+        let blocked = try await supervisor.clone(
             CloneRequest(source: "dev", name: "blocked", preset: .agentSandbox))
         #expect(blocked.egress == EgressPolicy(mode: .blocked, rules: [Self.sandboxRules[0], Self.sandboxRules[3]]))
     }
@@ -285,7 +285,7 @@ extension VirtualMachineSupervisorTests {
     @Test func aPlainCloneKeepsItsGuestsSettings() async throws {
         let supervisor = makeSupervisor()
         _ = try await windowsMachine(supervisor)
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "win", name: "win-copy", isEphemeral: true))
+        let clone = try await supervisor.clone(CloneRequest(source: "win", name: "win-copy", isEphemeral: true))
         try await run(clone, in: supervisor, worker: 11)
 
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: clone.id)

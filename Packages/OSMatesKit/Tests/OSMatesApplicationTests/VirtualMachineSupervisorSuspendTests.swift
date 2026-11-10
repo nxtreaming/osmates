@@ -71,7 +71,7 @@ extension VirtualMachineSupervisorTests {
     @Test func neverSuspendsAnEphemeralMachine() async throws {
         let supervisor = makeSupervisor()
         _ = try await createMachine(in: supervisor)
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "sandbox", isEphemeral: true))
+        let clone = try await supervisor.clone(CloneRequest(source: "dev", name: "sandbox", isEphemeral: true))
         _ = try await runMachine(clone, in: supervisor)
 
         do {
@@ -234,7 +234,7 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         _ = try await suspended(supervisor)
 
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
+        let clone = try await supervisor.clone(CloneRequest(source: "dev", name: "copy"))
 
         #expect(await store.suspensions[clone.id] == nil)
         #expect(try await supervisor.info(of: "copy").status.state == .stopped)

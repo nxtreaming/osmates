@@ -38,10 +38,9 @@ extension IntegrationTests.CloudImages {
     func holdsADebianMachineOnAFragmentedDisk() async throws {
         let environment = try #require(environment)
         let name = "it-fx21-\(UUID().uuidString.prefix(8).lowercased())"
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = PublishedJSON.decoder()
         let machine = try decoder.decode(
-            MachineConfiguration.self,
+            MachineDetails.self,
             from: Data(
                 environment.run(
                     environment.cli, "vm", "create", name, "--image", "debian-13", "--memory", "2G", "--disk", "8G",
@@ -178,7 +177,7 @@ extension IntegrationTests.CloudImages {
         let shared = "\(name)-shared"
         defer { environment.remove(shared) }
         let clone = try decoder.decode(
-            MachineConfiguration.self,
+            MachineDetails.self,
             from: Data(environment.run(environment.cli, "vm", "clone", name, shared, "--json").utf8))
         let cloneDisk = MachineBundle(library: Self.library, id: clone.id).rootDisk
         #expect(try IntegrationEnvironment.fullClones(of: cloneDisk) == 2)

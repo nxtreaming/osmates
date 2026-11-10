@@ -31,7 +31,7 @@ final class MachineSettingsUITests: UITestCase {
     }
 
     @MainActor
-    private func configuration(of name: String) throws -> MachineConfiguration? {
+    private func configuration(of name: String) throws -> MachineDetails? {
         try MachineSettingsUITestSupport.configuration(of: name)
     }
 

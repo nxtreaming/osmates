@@ -114,7 +114,7 @@ import Testing
     @Test func aCloneAndAJobsStartWaitInTheSameLine() async throws {
         let machines = try await running("dev1", "dev2")
         try await world.createMachine("base")
-        let clone = try await world.supervisor.cloneMachine(CloneRequest(source: "base", name: "base-copy"))
+        let clone = try await world.supervisor.clone(CloneRequest(source: "base", name: "base-copy"))
 
         await #expect(throws: limit("base-copy", ["dev1", "dev2"])) { try await start("base-copy") }
         let job = try await world.jobs.startJob(
@@ -342,10 +342,10 @@ import Testing
         try await world.createMachine("dev")
 
         await #expect(throws: ServiceError.editionRequired(.agentSandbox, .free(.account))) {
-            try await world.supervisor.cloneMachine(
+            try await world.supervisor.clone(
                 CloneRequest(source: "dev", name: "dev-sandbox", preset: .agentSandbox))
         }
-        _ = try await world.supervisor.cloneMachine(CloneRequest(source: "dev", name: "dev-copy"))
+        _ = try await world.supervisor.clone(CloneRequest(source: "dev", name: "dev-copy"))
         #expect(try await world.library.machines().map(\.name).sorted() == ["dev", "dev-copy"])
     }
 

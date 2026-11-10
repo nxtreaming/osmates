@@ -306,9 +306,9 @@ import Testing
         recorded.macOS = MacOSRecord(version: try #require(MacOSVersion("27.2")), reportedAt: date.value)
         try await store.update(recorded)
 
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "mac", name: "copy"))
+        let clone = try await supervisor.clone(CloneRequest(source: "mac", name: "copy"))
         #expect(clone.macOS == recorded.macOS, "a machine's clone runs what it ran")
-        let snapshotClone = try await supervisor.cloneMachine(
+        let snapshotClone = try await supervisor.clone(
             CloneRequest(source: "mac", snapshot: snapshot.id.uuidString, name: "older"))
         #expect(snapshotClone.macOS == nil)
         let reverted = try await library.revert(recorded, to: snapshot)

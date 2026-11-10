@@ -741,8 +741,7 @@ extension IntegrationTests {
 
 extension JSONDecoder {
     fileprivate static var iso8601: JSONDecoder {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = PublishedJSON.decoder()
         return decoder
     }
 }

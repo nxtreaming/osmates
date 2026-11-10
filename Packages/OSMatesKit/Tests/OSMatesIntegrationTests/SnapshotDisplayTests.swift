@@ -8,11 +8,10 @@ import Testing
 extension IntegrationTests.Snapshots {
     func makeDisplayMachine(_ prefix: String) throws -> (name: String, id: VirtualMachineID) {
         let name = "it-\(prefix)-\(UUID().uuidString.prefix(8).lowercased())"
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = PublishedJSON.decoder()
         let environment = try #require(environment)
         let machine = try decoder.decode(
-            MachineConfiguration.self,
+            MachineDetails.self,
             from: Data(
                 environment.run(
                     environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G", "--display", "1280x800",

@@ -41,7 +41,7 @@ extension VirtualMachineSupervisorTests {
     @Test func aTemplateTakesNoCodingSessionsSnapshot() async throws {
         let supervisor = makeSupervisor()
         _ = try await createMachine("base", in: supervisor)
-        _ = try await supervisor.makeTemplate(of: "base")
+        _ = try await supervisor.template(of: "base")
         await #expect(throws: ServiceError.machineIsTemplate("base")) {
             try await supervisor.snapshotCodeSession(of: "base", agent: .claude)
         }

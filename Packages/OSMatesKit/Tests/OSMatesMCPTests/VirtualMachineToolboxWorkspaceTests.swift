@@ -58,7 +58,7 @@ import Testing
         let shown = try #require(result.structuredContent?["patch"]?["shown"]?.intValue)
         #expect(shown < GuestMarkup.resultBudget && shown > GuestMarkup.resultBudget - 200)
         #expect(
-            result.structuredContent?["report"]?["returnPaths"]?.arrayValue?.first?["path"]?["guest_data"]
+            result.structuredContent?["report"]?["returnPaths"]?.arrayValue?.first?["path"]?["guestData"]
                 == ".mcp.json")
         let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(result.json))
         #expect(GuestMarkupScan.problems(inResult: json).isEmpty)

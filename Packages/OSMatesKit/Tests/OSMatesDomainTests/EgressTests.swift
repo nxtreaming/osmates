@@ -218,9 +218,9 @@ import Testing
         let text = String(decoding: line, as: UTF8.self)
         #expect(text.hasSuffix("}\n"))
         #expect(text.filter { $0 == "\n" }.count == 1)
-        #expect(text.contains(#""name_source":"server_name""#))
+        #expect(text.contains(#""nameSource":"server_name""#))
         #expect(text.contains(#""reason":"name_mismatch""#))
-        #expect(text.contains(#""bytes_out":10"#))
+        #expect(text.contains(#""bytesOut":10"#))
         #expect(text.contains(#""time":"2027-01-15T08:00:00.250Z""#))
     }
 

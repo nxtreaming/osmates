@@ -44,8 +44,7 @@ extension IntegrationTests {
         }
 
         static func decoded<Value: Decodable>(_ type: Value.Type, _ text: String) throws -> Value {
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            let decoder = PublishedJSON.decoder()
             return try decoder.decode(type, from: Data(text.utf8))
         }
 

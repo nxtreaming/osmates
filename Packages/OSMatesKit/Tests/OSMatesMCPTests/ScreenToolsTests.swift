@@ -60,10 +60,10 @@ import Testing
             ])
 
         let fields = try #require(shot.structuredContent)
-        #expect(text(shot).contains("frame_id 5e0c9b21-1") && fields["frame_id"] == "5e0c9b21-1")
+        #expect(text(shot).contains("frame_id 5e0c9b21-1") && fields["frameId"] == "5e0c9b21-1")
         #expect(text(shot).contains("512 x 384 pixels") && fields["width"] == 512 && fields["height"] == 384)
-        #expect(text(shot).contains("display 1024 x 768") && fields["display_width"] == 1024)
-        #expect(fields["display_height"] == 768 && fields["scale"] == 2 && fields["format"] == "jpeg")
+        #expect(text(shot).contains("display 1024 x 768") && fields["displayWidth"] == 1024)
+        #expect(fields["displayHeight"] == 768 && fields["scale"] == 2 && fields["format"] == "jpeg")
         #expect(fields["region"] == nil)
         let zoomed = try #require(zoom.structuredContent)
         #expect(text(zoom).contains("(100, 100) to (356, 228)") && zoomed["region"] == [100, 100, 356, 228])
@@ -84,8 +84,8 @@ import Testing
             "screen_wait", ["vm": "alpine", "until": "stable", "timeout_seconds": 1, "max_long_edge": 256])
 
         let fields = try #require(result.structuredContent)
-        #expect(fields["satisfied"] == true && fields["frame_id"] == "5e0c9b21-1")
-        #expect(fields["screenshot"]?["width"] == 256 && fields["screenshot"]?["frame_id"] == "5e0c9b21-1")
+        #expect(fields["satisfied"] == true && fields["frameId"] == "5e0c9b21-1")
+        #expect(fields["screenshot"]?["width"] == 256 && fields["screenshot"]?["frameId"] == "5e0c9b21-1")
     }
 
     @Test func aStopSaysWhatItDid() async throws {
@@ -140,6 +140,6 @@ import Testing
         #expect(waited["structuredContent"]?["satisfied"] == true)
         let read = try await call("vm_read_clipboard", ["vm": "alpine"])
         #expect(
-            read.structuredContent?["image"]?["width"] == 64 && read.structuredContent?["image"]?["shown_width"] == 64)
+            read.structuredContent?["image"]?["width"] == 64 && read.structuredContent?["image"]?["shownWidth"] == 64)
     }
 }

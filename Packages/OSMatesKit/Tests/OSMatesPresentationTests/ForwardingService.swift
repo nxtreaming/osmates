@@ -342,13 +342,13 @@ final class ForwardingService: VirtualMachineService {
         try await current("storageEstimate").storageEstimate(
             template: template, diskSize: diskSize, file: file, imageURL: imageURL, image: image, volume: volume)
     }
-    func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
+    func cloneMachine(_ request: CloneRequest) async throws -> MachineDetails {
         try await current("cloneMachine").cloneMachine(request)
     }
-    func makeTemplate(of machine: String) async throws -> MachineConfiguration {
+    func makeTemplate(of machine: String) async throws -> MachineDetails {
         try await current("makeTemplate").makeTemplate(of: machine)
     }
-    func removeTemplate(of machine: String) async throws -> MachineConfiguration {
+    func removeTemplate(of machine: String) async throws -> MachineDetails {
         try await current("removeTemplate").removeTemplate(of: machine)
     }
     func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus {

@@ -250,7 +250,7 @@ import Testing
             Issue.record("\(clocks(coordinator))")
             return
         }
-        #expect(offset == 3000)
+        #expect(offset == .milliseconds(3000))
         #expect(reason.contains("time service"))
         let warning = try #require(await runner.agentStatus().readiness?.warning)
         #expect(warning.description.contains("the guest's clock: 3.0 s off"))

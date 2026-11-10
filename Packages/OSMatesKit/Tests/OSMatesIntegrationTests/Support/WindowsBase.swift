@@ -42,12 +42,14 @@ extension BaseLibrary where Manifest == WindowsBaseManifest {
     func observed(_ base: WindowsBase, _ manifest: WindowsBaseManifest, _ environment: IntegrationEnvironment) throws
         -> WindowsBaseManifest.Observed
     {
-        let configuration =
-            base.listed?.configuration
-            ?? (try? MachineConfiguration.decode(Data(contentsOf: base.bundle.configuration)))
+        let machine =
+            base.listed?.configuration.map { WindowsBaseManifest.Machine($0) }
+            ?? (try? MachineConfiguration.decode(Data(contentsOf: base.bundle.configuration))).map {
+                WindowsBaseManifest.Machine($0)
+            }
         return WindowsBaseManifest.Observed(
             isListed: base.listed != nil, firmwareCode: try Self.sha256(of: base.bundle.firmwareCode),
-            machine: configuration.map(WindowsBaseManifest.Machine.init) ?? manifest.inputs.machine,
+            machine: machine ?? manifest.inputs.machine,
             files: try Self.stamps(of: base.bundle), snapshots: try snapshots(of: base, in: environment))
     }
 

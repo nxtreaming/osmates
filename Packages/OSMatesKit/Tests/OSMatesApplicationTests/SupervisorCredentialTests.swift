@@ -261,10 +261,10 @@ import Testing
         _ = try await supervisor.grantCredential(CredentialGrantRequest(credential: "npm", machine: "dev"))
         let source = try await library.machine(named: "dev")
         let kept = try #require(source.credentials?.first { $0.includesClones })
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
+        let clone = try await supervisor.clone(CloneRequest(source: "dev", name: "copy"))
         #expect(clone.credentials == [kept])
         #expect(!(clone.credentials ?? []).contains { $0.credential == other.id })
-        let agents = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "agents", creator: "codex"))
+        let agents = try await supervisor.clone(CloneRequest(source: "dev", name: "agents", creator: "codex"))
         #expect(agents.credentials == [kept])
     }
 

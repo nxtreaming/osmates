@@ -144,8 +144,7 @@ final class MachineOverviewUITests: UITestCase {
 
         try UITestSupport.require(app.staticTexts["Guest CPU"].waitForExistence(timeout: 15), "the usage")
         XCTAssertTrue(app.staticTexts["Mac CPU"].exists)
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = PublishedJSON.decoder()
         let info = try decoder.decode(
             MachineInfo.self, from: Data(UITestSupport.osmates("vm", "info", spec.name, "--json").utf8))
         if info.activity?.watts != nil {

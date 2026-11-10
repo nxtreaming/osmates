@@ -210,8 +210,7 @@ struct UpdateSwap {
     static func beforeUpdateSnapshots(of name: String, to version: String, in copy: IntegrationEnvironment) throws
         -> [SnapshotRecord]
     {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = PublishedJSON.decoder()
         return try decoder.decode(
             [SnapshotDetails].self, from: Data(copy.run(copy.cli, "snapshot", "list", name, "--json").utf8)
         ).map(\.record).filter { snapshot in

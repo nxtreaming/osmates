@@ -255,7 +255,7 @@ extension VirtualMachineSupervisorTests {
         try await supervisor.report(.running, detail: nil, for: machine.id)
         control.guest[file: Self.hostKeyFile] = Data((FakeSSHKeys.line(1) + "\n").utf8)
         control.guest.addresses = []
-        control.readiness = GuestReadiness(network: .off, clock: .synced(offsetMilliseconds: 0))
+        control.readiness = GuestReadiness(network: .off, clock: .synced(offset: .milliseconds(0)))
         let started = ContinuousClock.now
 
         let endpoint = try await supervisor.sshEndpoint(of: "dev", user: nil, renewHostKey: false)
@@ -268,7 +268,7 @@ extension VirtualMachineSupervisorTests {
     @Test func waitsForAnAddressAfterTheVerdict() async throws {
         let supervisor = makeSupervisor(sshAddressWait: .seconds(10))
         _ = try await sshMachine(supervisor)
-        control.readiness = GuestReadiness(network: .noAddress, clock: .synced(offsetMilliseconds: 0))
+        control.readiness = GuestReadiness(network: .noAddress, clock: .synced(offset: .milliseconds(0)))
         let guest = control.guest
         guest.addresses = []
         let address = Task {

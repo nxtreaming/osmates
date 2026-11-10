@@ -172,7 +172,7 @@ extension IntegrationTests.MacOS {
         func listed(_ arguments: [String: Any]) throws -> [[String: Any]] {
             let listing = try session.call("screen_elements", arguments.merging(["vm": name]) { $1 })
             #expect(listing["isError"] as? Bool != true, "\(MCPSession.text(of: listing))")
-            return ((listing["structuredContent"] as? [String: Any])?["elements"] as? [String: Any])?["guest_data"]
+            return ((listing["structuredContent"] as? [String: Any])?["elements"] as? [String: Any])?["guestData"]
                 as? [[String: Any]] ?? []
         }
         func isRoot(_ element: [String: Any], of app: String) -> Bool {

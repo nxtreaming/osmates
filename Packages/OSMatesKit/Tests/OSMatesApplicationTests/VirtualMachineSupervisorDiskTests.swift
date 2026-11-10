@@ -55,7 +55,7 @@ extension VirtualMachineSupervisorTests {
         let refusal = ServiceError.diskBeingCompacted("dev", job: job)
 
         await #expect(throws: refusal) {
-            try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
+            try await supervisor.clone(CloneRequest(source: "dev", name: "copy"))
         }
         await #expect(throws: refusal) {
             try await supervisor.createSnapshot(of: "dev", named: nil, includingMemory: false)
@@ -68,7 +68,7 @@ extension VirtualMachineSupervisorTests {
         }
         #expect(await store.compactions == [machine.id])
         // Another machine is not held.
-        _ = try await supervisor.cloneMachine(CloneRequest(source: "other", name: "copy"))
+        _ = try await supervisor.clone(CloneRequest(source: "other", name: "copy"))
 
         await store.releaseCompactions()
         _ = try await compaction.value
@@ -102,7 +102,7 @@ extension VirtualMachineSupervisorTests {
         await #expect(throws: refusal) { try await supervisor.compactDisk(named: "dev", job: JobID()) { _ in } }
         await #expect(throws: refusal) { try await supervisor.startMachine(named: "dev") }
         await #expect(throws: refusal) {
-            try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
+            try await supervisor.clone(CloneRequest(source: "dev", name: "copy"))
         }
         await #expect(throws: refusal) {
             try await supervisor.createSnapshot(of: "dev", named: nil, includingMemory: false)
@@ -316,7 +316,7 @@ extension VirtualMachineSupervisorTests {
     @Test func neverCountsAThrowawayClone() async throws {
         let supervisor = makeSupervisor()
         _ = try await createMachine(in: supervisor)
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "scratch", isEphemeral: true))
+        let clone = try await supervisor.clone(CloneRequest(source: "dev", name: "scratch", isEphemeral: true))
         try await run(clone, in: supervisor, worker: 8)
 
         try await supervisor.report(.stopped, detail: nil, for: clone.id)

@@ -275,8 +275,7 @@ extension IntegrationTests {
                 _ = try? environment.exec(name, ["rm", "-f", download])
             }
             func jobStatus() throws -> JobStatus {
-                let decoder = JSONDecoder()
-                decoder.dateDecodingStrategy = .iso8601
+                let decoder = PublishedJSON.decoder()
                 return try decoder.decode(
                     JobStatus.self,
                     from: Data(environment.run(environment.cli, "job", "status", job, "--json").utf8))

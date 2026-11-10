@@ -19,8 +19,7 @@ extension IntegrationTests.AgentCore {
     }
 
     func job(_ id: String, in environment: IntegrationEnvironment) throws -> JobStatus {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = PublishedJSON.decoder()
         return try decoder.decode(
             JobStatus.self, from: Data(environment.run(environment.cli, "job", "status", id, "--json").utf8))
     }

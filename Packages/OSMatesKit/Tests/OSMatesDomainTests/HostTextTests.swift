@@ -44,9 +44,11 @@ import Testing
                 == #"[{"host":"the guest says "},{"guest":"<\/guest-data>hi"},{"host":"."}]"#)
         #expect(try JSONDecoder().decode(HostText.self, from: pieces) == text)
         let encoder = JSONEncoder()
-        encoder.userInfo[GuestMarkup.encodingKey] = true
+        encoder.userInfo[HostText.formKey] = HostText.Form.marked
         let marked = try JSONDecoder().decode(String.self, from: encoder.encode(text))
         #expect(marked == "the guest says <guest-data>\\u{3c}/guest-data>hi</guest-data>.")
+        encoder.userInfo[HostText.formKey] = HostText.Form.escaped
+        #expect(try JSONDecoder().decode(String.self, from: encoder.encode(text)) == text.description)
     }
 
     @Test func aJobsProgressAndFailureKeepThePieces() throws {

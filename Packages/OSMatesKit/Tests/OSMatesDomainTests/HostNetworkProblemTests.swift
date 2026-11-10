@@ -175,17 +175,17 @@ import Testing
     }
 
     @Test func describesTheClock() {
-        #expect(GuestClock.synced(offsetMilliseconds: 12).description == "set; it is 12 ms off")
-        #expect(GuestClock.synced(offsetMilliseconds: -12).isSynced)
-        #expect(GuestClock.drifted(offsetMilliseconds: 2500, reason: "r").description == "2.5 s off: r")
-        #expect(GuestClock.drifted(offsetMilliseconds: nil, reason: "r").description == "not set: r")
+        #expect(GuestClock.synced(offset: .milliseconds(12)).description == "set; it is 12 ms off")
+        #expect(GuestClock.synced(offset: .milliseconds(-12)).isSynced)
+        #expect(GuestClock.drifted(offset: .milliseconds(2500), reason: "r").description == "2.5 s off: r")
+        #expect(GuestClock.drifted(offset: nil, reason: "r").description == "not set: r")
         #expect(GuestClock.unchecked(reason: "r").description == "unchecked: r")
     }
 
     @Test func aRunWarnsOnlyForANetworkThatWarnsOrAClockThatDrifted() {
-        #expect(GuestReadiness(network: .connected, clock: .synced(offsetMilliseconds: 3)).warning == nil)
-        #expect(GuestReadiness(network: .off, clock: .synced(offsetMilliseconds: 3)).warning == nil)
-        let warning = GuestReadiness(network: .noAddress, clock: .drifted(offsetMilliseconds: 4000, reason: "r"))
+        #expect(GuestReadiness(network: .connected, clock: .synced(offset: .milliseconds(3))).warning == nil)
+        #expect(GuestReadiness(network: .off, clock: .synced(offset: .milliseconds(3))).warning == nil)
+        let warning = GuestReadiness(network: .noAddress, clock: .drifted(offset: .milliseconds(4000), reason: "r"))
             .warning?.description
         #expect(warning?.hasPrefix("Warning: the guest's network: no address") == true)
         #expect(warning?.contains("the guest's clock: 4.0 s off: r") == true)

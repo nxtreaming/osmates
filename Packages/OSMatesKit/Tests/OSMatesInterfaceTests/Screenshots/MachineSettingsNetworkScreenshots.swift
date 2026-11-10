@@ -74,7 +74,7 @@ struct MachineSettingsNetworkScreenshots {
         return machine
     }
 
-    func run(_ machine: MachineConfiguration) async throws {
+    func run(_ machine: some ConfigurableMachine) async throws {
         control.forwardStatuses = (machine.forwards ?? []).map {
             ForwardStatus(forward: $0, state: .listening, connections: 1)
         }
@@ -94,7 +94,7 @@ struct MachineSettingsNetworkScreenshots {
     }
 
     // An agent that may use the machine.
-    func access(to machine: MachineConfiguration) -> FakeAgentAccess {
+    func access(to machine: some ConfiguredMachine) -> FakeAgentAccess {
         FakeAgentAccess(
             AgentPermissions(
                 clients: [KnownClient(client: Self.agent, firstSeen: .now, lastSeen: .now)],
@@ -104,7 +104,7 @@ struct MachineSettingsNetworkScreenshots {
                 ]))
     }
 
-    func model(_ machine: MachineConfiguration, pane: MachineSettingsPane) async throws -> MachineSettingsModel {
+    func model(_ machine: some ConfiguredMachine, pane: MachineSettingsPane) async throws -> MachineSettingsModel {
         let model = MachineSettingsModel(
             machine: machine.id, service: service, jobs: jobs, memory: memory, requestedPane: pane,
             recordings: RecordingReader(store: recordings), access: access(to: machine))

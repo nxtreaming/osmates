@@ -393,8 +393,7 @@ enum UITestSupport {
     }
 
     static func listing() throws -> LibraryListing {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = PublishedJSON.decoder()
         return try decoder.decode(LibraryListing.self, from: Data(osmates("vm", "list", "--json").utf8))
     }
 

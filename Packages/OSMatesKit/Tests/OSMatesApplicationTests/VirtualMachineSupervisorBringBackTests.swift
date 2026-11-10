@@ -559,7 +559,7 @@ import Testing
     // import does (ADR-0117).
     @Test func aCloneOfAnImportIsAPlainWindowsMachineWhoseAccountFills() async throws {
         let machine = try await Self.imported(world.store, answered: true)
-        let clone = try await world.supervisor.cloneMachine(CloneRequest(source: "win", name: "copy"))
+        let clone = try await world.supervisor.clone(CloneRequest(source: "win", name: "copy"))
         #expect(clone.imported == nil && clone.account.user.isEmpty)
 
         _ = try await world.supervisor.startMachine(named: "copy", options: StartOptions())

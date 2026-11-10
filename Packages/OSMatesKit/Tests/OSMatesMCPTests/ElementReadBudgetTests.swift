@@ -52,7 +52,7 @@ import Testing
     }
 
     static func listed(_ result: JSONValue, _ key: String = "elements") -> [JSONValue] {
-        result["structuredContent"]?[key]?["guest_data"]?.arrayValue ?? []
+        result["structuredContent"]?[key]?["guestData"]?.arrayValue ?? []
     }
 
     // ::error past the ceiling fails the test as tools/list's does.
@@ -82,7 +82,7 @@ import Testing
     func theChangesAcrossAnActionFitTheirBudget(_ window: String, _ mode: AccessibilityReadMode) async throws {
         let (harness, control) = try await Self.reader(try Self.tree(window))
         let before = try await Self.read(harness, ["mode": .string(mode.rawValue)])
-        let id = try #require(before["structuredContent"]?["read_id"]?.stringValue, "the read before is not cut")
+        let id = try #require(before["structuredContent"]?["readId"]?.stringValue, "the read before is not cut")
         control.guest.accessibilityTree = try Self.tree("\(window)-after")
 
         let result = try await Self.read(harness, ["since": .string(id)])
@@ -94,7 +94,7 @@ import Testing
             ceiling: ElementReadRules.changes,
             "\(added) added, \(entries.count - added) changed, \(Self.listed(result, "removed").count) removed")
         #expect(!entries.isEmpty && result["structuredContent"]?["truncated"] != "budget")
-        #expect(result["structuredContent"]?["read_id"] != nil)
+        #expect(result["structuredContent"]?["readId"] != nil)
     }
 
     @Test(arguments: windows)
@@ -113,7 +113,7 @@ import Testing
     func anUnchangedWindowHasNoChanges(_ window: String, _ mode: AccessibilityReadMode) async throws {
         let (harness, _) = try await Self.reader(try Self.tree(window))
         let first = try await Self.read(harness, ["mode": .string(mode.rawValue)])
-        guard let id = first["structuredContent"]?["read_id"]?.stringValue else {
+        guard let id = first["structuredContent"]?["readId"]?.stringValue else {
             #expect(mode == .full, "only a full read is cut")
             return
         }

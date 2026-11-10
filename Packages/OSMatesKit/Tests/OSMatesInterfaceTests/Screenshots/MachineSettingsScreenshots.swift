@@ -55,14 +55,14 @@ struct MachineSettingsScreenshots {
         return machine
     }
 
-    func run(_ machine: MachineConfiguration) async throws {
+    func run(_ machine: some ConfigurableMachine) async throws {
         control.reportedSoundStatus = machine.sound.map { SoundStatus(settings: $0) }
         _ = try await supervisor.startMachine(named: machine.name)
         _ = try await supervisor.checkIn(machine.id, worker: 9, control: control)
         try await supervisor.report(.running, detail: nil, for: machine.id)
     }
 
-    func model(_ machine: MachineConfiguration, pane: MachineSettingsPane) async throws -> MachineSettingsModel {
+    func model(_ machine: some ConfiguredMachine, pane: MachineSettingsPane) async throws -> MachineSettingsModel {
         let registration = ServiceRegistration(
             control: FakeLaunchAgentControl(status: .enabled), loginJob: FakeLaunchAgentControl(status: .enabled),
             remoteHelper: FakeLaunchAgentControl(), isOnReadOnlyVolume: false, build: "build-1", openLoginItems: {},

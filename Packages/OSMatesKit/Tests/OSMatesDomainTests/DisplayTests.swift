@@ -193,9 +193,10 @@ import Testing
         }
 
         #expect(
-            try json(.pending(reason: .machineStopped)).contains(#""outcome":{"pending":{"reason":{"machineStopped""#))
+            try json(.pending(reason: .machineStopped)).contains(#""outcome":{"pending":{"reason":"machineStopped"}}"#))
         #expect(try json(.pending(reason: .noDriver(reason: "x"))).contains(#"{"noDriver":{"reason":"x"}}"#))
         #expect(try json(.failed(reason: "no")).contains(#""outcome":{"failed":{"reason":"no"}}"#))
+        #expect(try json(.shown).contains(#""outcome":"shown""#))
         for outcome in [DisplayResizeResult.Outcome.pending(reason: .noDesktop), .failed(reason: "no"), .shown] {
             #expect(try !json(outcome).contains("_0"))
         }

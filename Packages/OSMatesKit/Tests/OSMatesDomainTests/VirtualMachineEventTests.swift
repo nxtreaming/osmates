@@ -164,7 +164,7 @@ import Testing
         #expect(notInstalled.audited == nil)
         #expect(
             GuestFields.isGuest(
-                ["kind", "windowsDriversInstalled", "_0", "results", "1", "output"], in: GuestFields.event))
+                ["kind", "windowsDriversInstalled", "report", "results", "1", "output"], in: GuestFields.event))
     }
 
     @Test func saysTheDisplayFellBackAndRecovered() {

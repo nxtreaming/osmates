@@ -1,29 +1,29 @@
 import Foundation
 import OSMatesAPI
+import OSMatesClients
 import OSMatesDomain
 import OSMatesTesting
 import Testing
 
 // Each type with hand-written Codable: its placeholder is a value of its own Codable, and what it encodes meets the
-// schema it describes, in both forms (ADR-0130 point 4).
+// schema it describes, with the guest's words escaped or marked (ADR-0130 point 4, ADR-0169).
 @Suite struct DomainSchemasTests {
-    static func encoder(_ context: SchemaContext) -> JSONEncoder {
+    static func encoder(_ form: HostText.Form) -> JSONEncoder {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        if context == .agents {
-            encoder.userInfo[GuestMarkup.encodingKey] = true
-        }
+        encoder.userInfo[HostText.formKey] = form
+        encoder.userInfo[Explanation.formKey] = CommandLineRecovery.Form()
         return encoder
     }
 
     static func check<T: SchemaDescribed & Codable & Equatable>(_ samples: [T]) throws {
         let placeholder = T.schemaPlaceholder
         #expect(try JSONDecoder().decode(T.self, from: JSONEncoder().encode(placeholder)) == placeholder, "\(T.self)")
-        for context in [SchemaContext.commandLine, .agents] {
-            let validator = try SchemaValidator(try TypeSchema.document(for: T.self, context: context))
+        let validator = try SchemaValidator(try TypeSchema.document(for: T.self, context: .commandLine))
+        for form in [HostText.Form.escaped, .marked] {
             for sample in [placeholder] + samples {
-                let violations = try validator.violations(of: encoder(context).encode(sample), mode: .strict)
-                #expect(violations.isEmpty, "\(T.self) in \(context): \(violations)")
+                let violations = try validator.violations(of: encoder(form).encode(sample), mode: .strict)
+                #expect(violations.isEmpty, "\(T.self) \(form): \(violations)")
             }
         }
     }
@@ -67,7 +67,7 @@ import Testing
         end.port = 443
         end.bytesOut = 512
         end.bytesIn = 1 << 20
-        end.durationMilliseconds = 840
+        end.duration = .milliseconds(840)
         var suppressed = EgressRecord(time: .now, machine: machine, type: .suppressed)
         suppressed.suppressed = 120
         return [
@@ -86,7 +86,7 @@ import Testing
     // The egress log's lines as the filter writes them meet the schema the reference publishes for the file.
     @Test func egressRecords() throws {
         try Self.check(Self.egressRecords)
-        let validator = try SchemaValidator(try APIDocument.File.egressLog().schema)
+        let validator = try SchemaValidator(try APIDocument.File.egressLog(in: .commandLine).schema)
         for record in Self.egressRecords {
             let violations = try validator.violations(of: try record.line(), mode: .strict)
             #expect(violations.isEmpty, "\(record.type): \(violations)")
@@ -104,11 +104,11 @@ import Testing
                 applied: .live),
             EgressStatus(policy: .blocked, path: .direct, run: .detached, applied: .detached),
         ]
-        for context in [SchemaContext.commandLine, .agents] {
-            let validator = try SchemaValidator(try TypeSchema.document(for: EgressStatus.self, context: context))
+        let validator = try SchemaValidator(try TypeSchema.document(for: EgressStatus.self, context: .commandLine))
+        for form in [HostText.Form.escaped, .marked] {
             for sample in samples {
-                let violations = try validator.violations(of: Self.encoder(context).encode(sample), mode: .strict)
-                #expect(violations.isEmpty, "\(context): \(violations)")
+                let violations = try validator.violations(of: Self.encoder(form).encode(sample), mode: .strict)
+                #expect(violations.isEmpty, "\(form): \(violations)")
             }
         }
     }

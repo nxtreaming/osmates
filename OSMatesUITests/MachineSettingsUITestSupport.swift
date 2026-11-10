@@ -48,10 +48,8 @@ enum MachineSettingsUITestSupport {
     }
 
     @MainActor
-    static func configuration(of name: String) throws -> MachineConfiguration? {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(
+    static func configuration(of name: String) throws -> MachineDetails? {
+        try PublishedJSON.decoder().decode(
             MachineInfo.self, from: Data(UITestSupport.osmates("vm", "info", name, "--json").utf8)
         )
         .configuration

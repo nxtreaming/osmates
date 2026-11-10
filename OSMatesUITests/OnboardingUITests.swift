@@ -325,8 +325,7 @@ final class OnboardingUITests: UITestCase {
     }
 
     private func info(of name: String) throws -> MachineInfo {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = PublishedJSON.decoder()
         return try decoder.decode(
             MachineInfo.self, from: Data(UITestSupport.osmates("vm", "info", name, "--json").utf8))
     }

@@ -15,13 +15,11 @@ extension IntegrationTests {
         let environment = IntegrationEnvironment.current
 
         static func decoded<Value: Decodable>(_ json: String, as type: Value.Type) throws -> Value {
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            return try decoder.decode(type, from: Data(json.utf8))
+            try PublishedJSON.decoder().decode(type, from: Data(json.utf8))
         }
 
-        static func decoded(_ json: String) throws -> MachineConfiguration {
-            try decoded(json, as: MachineConfiguration.self)
+        static func decoded(_ json: String) throws -> MachineDetails {
+            try decoded(json, as: MachineDetails.self)
         }
 
         static func sha256(of file: URL) throws -> String {
@@ -59,7 +57,7 @@ extension IntegrationTests {
         // what `read` printed.
         @discardableResult
         func makesAMachine(
-            from template: MachineConfiguration, write: [String], read: [String],
+            from template: MachineDetails, write: [String], read: [String],
             in environment: IntegrationEnvironment
         ) async throws -> String {
             let bundle = MachineBundle(library: IntegrationTests.CloudImages.library, id: template.id)

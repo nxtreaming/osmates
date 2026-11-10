@@ -115,6 +115,13 @@ import Testing
                 .isEmpty)
     }
 
+    // The committed reference, read as 1.0.0's, ships: no positional key in any schema (ADR-0169).
+    @Test func theReferenceShipsAsOnePointZero() throws {
+        let current = try APIReference(root: Self.repository, version: SemanticVersion(major: 1, minor: 0, patch: 0))
+        #expect(current.positionalKeys.isEmpty, "\(current.positionalKeys)")
+        #expect(APICompatibility.verdict(current: current, baseline: nil, tag: "").errors.isEmpty)
+    }
+
     @Test func theFixtureReadsAsAReference() throws {
         let root = try #require(Bundle.module.url(forResource: "Fixtures/reference", withExtension: nil))
         let reference = try APIReference(root: root)

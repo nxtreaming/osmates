@@ -11,7 +11,7 @@ extension VirtualMachineSupervisorTests {
         -> MachineConfiguration
     {
         _ = try await createMachine(name, in: supervisor)
-        return try await supervisor.makeTemplate(of: name)
+        return try await supervisor.template(of: name)
     }
 
     @Test func aTemplateNeverStarts() async throws {
@@ -34,7 +34,7 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         _ = try await createMachine("base", in: supervisor)
         _ = try await supervisor.createSnapshot(of: "base", named: "clean", includingMemory: false)
-        let template = try await supervisor.makeTemplate(of: "base")
+        let template = try await supervisor.template(of: "base")
         let refusal = ServiceError.machineIsTemplate("base")
 
         await #expect(throws: refusal) { try await supervisor.change(.cpuCount(4), of: "base") }
@@ -63,8 +63,8 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         _ = try await createMachine("base", in: supervisor)
         _ = try await supervisor.createSnapshot(of: "base", named: "clean", includingMemory: false)
-        _ = try await supervisor.makeTemplate(of: "base")
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "base", name: "web"))
+        _ = try await supervisor.template(of: "base")
+        let clone = try await supervisor.clone(CloneRequest(source: "base", name: "web"))
 
         try await supervisor.deleteSnapshot("clean", of: "base")
         try await supervisor.deleteMachine(named: "base")
@@ -79,27 +79,27 @@ extension VirtualMachineSupervisorTests {
         let running = try await createMachine("dev", in: supervisor)
         _ = try await runMachine(running, in: supervisor)
         await #expect(throws: ServiceError.templateRefused("dev", reason: .running)) {
-            try await supervisor.makeTemplate(of: "dev")
+            try await supervisor.template(of: "dev")
         }
 
         _ = try await suspended(supervisor, name: "saved")
         await #expect(throws: ServiceError.templateRefused("saved", reason: .suspended)) {
-            try await supervisor.makeTemplate(of: "saved")
+            try await supervisor.template(of: "saved")
         }
 
         _ = try await createMachine("source", in: supervisor)
-        _ = try await supervisor.cloneMachine(CloneRequest(source: "source", name: "throwaway", isEphemeral: true))
+        _ = try await supervisor.clone(CloneRequest(source: "source", name: "throwaway", isEphemeral: true))
         await #expect(throws: ServiceError.templateRefused("throwaway", reason: .temporary)) {
-            try await supervisor.makeTemplate(of: "throwaway")
+            try await supervisor.template(of: "throwaway")
         }
-        _ = try await supervisor.cloneMachine(CloneRequest(source: "source", name: "owned", ownerProcess: 4242))
+        _ = try await supervisor.clone(CloneRequest(source: "source", name: "owned", ownerProcess: 4242))
         await #expect(throws: ServiceError.templateRefused("owned", reason: .owned)) {
-            try await supervisor.makeTemplate(of: "owned")
+            try await supervisor.template(of: "owned")
         }
 
         let templates = try await supervisor.library().templates
         #expect(templates.isEmpty)
-        await #expect(throws: ServiceError.notATemplate("source")) { try await supervisor.removeTemplate(of: "source") }
+        await #expect(throws: ServiceError.notATemplate("source")) { try await supervisor.machineAgain(from: "source") }
     }
 
     // It has no login to start at, and a second make leaves it as it was.
@@ -108,9 +108,9 @@ extension VirtualMachineSupervisorTests {
         _ = try await createMachine("base", in: supervisor)
         _ = try await supervisor.change(.startsAtLogin(true), of: "base")
 
-        let template = try await supervisor.makeTemplate(of: "base")
+        let template = try await supervisor.template(of: "base")
         #expect(template.startsAtLogin == nil)
-        #expect(try await supervisor.makeTemplate(of: "base") == template)
+        #expect(try await supervisor.template(of: "base") == template)
     }
 
     // The clone is a machine that names the template as it was; one made before it last changed is told apart.
@@ -119,7 +119,7 @@ extension VirtualMachineSupervisorTests {
         let template = try await madeTemplate(in: supervisor)
         let since = try #require(template.templateSince)
 
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "base", name: "web"))
+        let clone = try await supervisor.clone(CloneRequest(source: "base", name: "web"))
         #expect(!clone.isTemplate)
         #expect(clone.origin == MachineOrigin(machine: template.id, name: "base", templateSince: since))
         _ = try await supervisor.startMachine(named: "web")
@@ -130,11 +130,11 @@ extension VirtualMachineSupervisorTests {
         #expect(listed.map(\.name) == ["base"])
         #expect(listed.first?.machines == [TemplateMachine.Made(id: clone.id, name: "web", current: true)])
 
-        let machine = try await supervisor.removeTemplate(of: "base")
+        let machine = try await supervisor.machineAgain(from: "base")
         #expect(!machine.isTemplate)
         #expect(try await supervisor.library().templates.isEmpty)
         try await Task.sleep(for: .seconds(1))
-        _ = try await supervisor.makeTemplate(of: "base")
+        _ = try await supervisor.template(of: "base")
         listed = try await supervisor.library().templates
         #expect(listed.first?.machines == [TemplateMachine.Made(id: clone.id, name: "web", current: false)])
     }

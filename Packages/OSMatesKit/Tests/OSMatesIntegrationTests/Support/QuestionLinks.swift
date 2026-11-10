@@ -135,8 +135,7 @@ struct QuestionWindow {
                 }
                 if matches(expected, in: subtree, errors: { errors.insert($0) }) {
                     do {
-                        let decoder = JSONDecoder()
-                        decoder.dateDecodingStrategy = .iso8601
+                        let decoder = PublishedJSON.decoder()
                         let listed = try environment.run(environment.cli, "agents", "list", "--json")
                         let permissions = try decoder.decode(AgentPermissions.self, from: Data(listed.utf8))
                         let candidates = permissions.questions.filter {
@@ -204,8 +203,7 @@ extension IntegrationEnvironment {
         session: MCPSession, machine: String, replies: QuestionReplies,
         matching subject: (ApprovalSubject) -> Bool, timeout: Duration = .seconds(30)
     ) async throws -> QuestionWindow? {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = PublishedJSON.decoder()
         let machineID = try #require(try info(of: machine).configuration).id
         let deadline = ContinuousClock.now + timeout
         do {

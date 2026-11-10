@@ -201,7 +201,7 @@ import Testing
         let session = try await world.session()
         _ = try await world.machine()
         try await world.grant([.observe, .input], on: .machine("dev"))
-        let clone = try await world.supervisor.cloneMachine(
+        let clone = try await world.supervisor.clone(
             CloneRequest(source: "dev", name: "copy", creator: session.client.key))
         let facts = try await world.facts(clone)
 
@@ -467,7 +467,7 @@ import Testing
                     name: "made", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30,
                     creator: session.client.key)))
         let clone = try await world.facts(
-            world.supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy", creator: session.client.key)))
+            world.supervisor.clone(CloneRequest(source: "dev", name: "copy", creator: session.client.key)))
         let onMade = try await world.ticket { try await access.authorize(.input(made), for: session, on: made) }
         let onClone = try await world.ticket { try await access.authorize(.input(clone), for: session, on: clone) }
 
@@ -485,7 +485,7 @@ import Testing
         let session = try await world.session()
         _ = try await world.machine()
         let clone = try await world.facts(
-            world.supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy", creator: session.client.key)))
+            world.supervisor.clone(CloneRequest(source: "dev", name: "copy", creator: session.client.key)))
         let asked = try await world.ticket { try await access.authorize(.input(clone), for: session, on: clone) }
         try await access.sessionEnded(on: clone.id, holder: session.id, creator: session.client.key)
 
@@ -804,7 +804,7 @@ import Testing
         let session = try await world.session()
         let dev = try await world.machine()
         try await world.grant([.observe, .input], on: .machine("dev"))
-        let clone = try await world.supervisor.cloneMachine(
+        let clone = try await world.supervisor.clone(
             CloneRequest(source: "dev", name: "copy", creator: session.client.key))
 
         let made = try #require(try await world.person.permissions().creatorAccess.first { $0.machine == clone.id })

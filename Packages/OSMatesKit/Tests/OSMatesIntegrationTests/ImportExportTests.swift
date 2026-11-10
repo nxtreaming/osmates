@@ -43,9 +43,7 @@ enum ImportExport {
     }
 
     static func decoded<Value: Decodable>(_ type: Value.Type, from output: String) throws -> Value {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(type, from: Data(output.utf8))
+        try PublishedJSON.decoder().decode(type, from: Data(output.utf8))
     }
 }
 
@@ -400,8 +398,7 @@ extension IntegrationTests {
             export.standardOutput = FileHandle.nullDevice
             export.standardError = FileHandle.nullDevice
             try export.run()
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            let decoder = PublishedJSON.decoder()
             func exportJob() throws -> JobStatus? {
                 try decoder.decode(
                     [JobStatus].self, from: Data(environment.run(environment.cli, "job", "list", "--json").utf8)

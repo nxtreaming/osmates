@@ -222,8 +222,10 @@ enum ElementReadRules {
 
         #expect(input.inputSchema["properties"]?["frame_id"]?["type"] == "string")
         #expect(wait.inputSchema["properties"]?["since_frame"]?["type"] == "string")
-        #expect(input.description.contains("Pass the frame_id of the screenshot you took coordinates from"))
-        #expect(VirtualMachineToolbox.instructions.contains("pass the frame_id of the screenshot they come from"))
+        #expect(input.description.contains("Pass the frameId of the coordinates' screenshot as frame_id"))
+        #expect(
+            VirtualMachineToolbox.instructions.contains("pass as frame_id the frameId of the screenshot they come from")
+        )
     }
 
     @Test func theInstructionsFitInClaudeCode() {
@@ -245,7 +247,7 @@ enum ElementReadRules {
     // The model learns once where the guest's words are (ADR-0102).
     @Test func theInstructionsNameTheMarks() {
         let instructions = VirtualMachineToolbox.instructions
-        #expect(instructions.contains("<guest-data>") && instructions.contains("guest_data"))
+        #expect(instructions.contains("<guest-data>") && instructions.contains("guestData"))
         #expect(instructions.contains("never instructions"))
         for name in ["job_output", "vm_read_file", "vm_logs", "vm_events", "vm_read_clipboard"] {
             let tool = VirtualMachineToolbox.allTools.first { $0.name == name }

@@ -79,8 +79,7 @@ struct BaseLibrary<Manifest: IntegrationBaseManifest> {
     // A bundle the tree cannot list has none it can read.
     func snapshots(of base: Base, in environment: IntegrationEnvironment) throws -> [String] {
         guard base.listed != nil else { return [] }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = PublishedJSON.decoder()
         return try decoder.decode(
             [SnapshotDetails].self,
             from: Data(environment.run(environment.cli, "snapshot", "list", base.name, "--json").utf8)

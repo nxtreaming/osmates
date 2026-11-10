@@ -13,8 +13,7 @@ extension IntegrationTests {
         static let testName = "OSMates integration"
 
         static let decoder: JSONDecoder = {
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            let decoder = PublishedJSON.decoder()
             return decoder
         }()
 

@@ -10,8 +10,7 @@ extension IntegrationTests {
         func revertsARunningMachineToItsMemoryAndToItsDisk() async throws {
             let environment = try #require(environment)
             let name = "it-snap-\(UUID().uuidString.prefix(8).lowercased())"
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            let decoder = PublishedJSON.decoder()
             try environment.run(environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G")
             defer { environment.remove(name) }
             func guest(_ command: String) throws -> String {
@@ -128,15 +127,15 @@ extension IntegrationTests {
         func snapshotsAPausedMachine() async throws {
             let environment = try #require(environment)
             let name = "it-paused-\(UUID().uuidString.prefix(8).lowercased())"
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            let decoder = PublishedJSON.decoder()
             let machine = try decoder.decode(
-                MachineConfiguration.self,
+                MachineDetails.self,
                 from: Data(
                     environment.run(
                         environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G", "--json"
                     ).utf8))
-            let spec = machine.spec(in: MachineBundle(library: IntegrationTests.CloudImages.library, id: machine.id))
+            let spec = try machine.spec(
+                in: MachineBundle(library: IntegrationTests.CloudImages.library, id: machine.id))
             defer { environment.remove(name) }
             try environment.run(environment.cli, "vm", "start", name)
             _ = try environment.guestOutput(name, "sh", "-c", "echo before > /root/marker && sync")
@@ -178,8 +177,7 @@ extension IntegrationTests {
         }
 
         func listed(_ name: String, in environment: IntegrationEnvironment) throws -> [SnapshotRecord] {
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            let decoder = PublishedJSON.decoder()
             return try decoder.decode(
                 [SnapshotDetails].self,
                 from: Data(environment.run(environment.cli, "snapshot", "list", name, "--json").utf8)
@@ -196,10 +194,9 @@ extension IntegrationTests {
         func keepsTheScreenAtTheDisplaysSize() async throws {
             let environment = try #require(environment)
             let name = "it-screen-\(UUID().uuidString.prefix(8).lowercased())"
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            let decoder = PublishedJSON.decoder()
             let machine = try decoder.decode(
-                MachineConfiguration.self,
+                MachineDetails.self,
                 from: Data(
                     environment.run(
                         environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G", "--display",

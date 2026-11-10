@@ -199,7 +199,7 @@ extension VirtualMachineSupervisorTests {
     @Test func stopsASessionBoundCloneAsBefore() async throws {
         let supervisor = makeSupervisor()
         _ = try await libraryMachine(supervisor)
-        let clone = try await supervisor.cloneMachine(
+        let clone = try await supervisor.clone(
             CloneRequest(source: "dev", name: "bound", isEphemeral: true, ownerProcess: 4242))
         try await run(clone, in: supervisor, worker: 8)
         let session = try #require(processes.owner(4242))

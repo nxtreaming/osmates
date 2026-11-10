@@ -66,7 +66,7 @@ extension VirtualMachineSupervisorTests {
         machine.snapshotPolicy = SnapshotPolicy(
             beforeReverting: true, schedule: .hourly, includesMemory: false, keep: 1)
         try await store.update(machine)
-        let clone = try await supervisor.cloneMachine(
+        let clone = try await supervisor.clone(
             CloneRequest(source: "dev", name: "dev-run-1", isEphemeral: true, creator: "claude-key"))
         _ = try await supervisor.createSnapshot(of: "dev", named: "mine", includingMemory: false)
         let first = try await supervisor.takeSnapshot(of: machine, origin: .schedule(.hourly), includingMemory: false)

@@ -53,7 +53,7 @@ import Testing
         await inUse { _ = try await world.supervisor.startMachine(named: "dev", options: StartOptions()) }
         await inUse { try await world.supervisor.deleteMachine(named: "dev") }
         await inUse { _ = try await world.supervisor.revert("dev", to: "before") }
-        await inUse { _ = try await world.supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy")) }
+        await inUse { _ = try await world.supervisor.clone(CloneRequest(source: "dev", name: "copy")) }
         await inUse { _ = try await world.supervisor.createSnapshot(of: "dev", named: "s", includingMemory: false) }
         await inUse {
             _ = try await world.supervisor.growDisk(named: "dev", to: 16 << 30, job: JobID()) { _ in }
@@ -164,6 +164,6 @@ import Testing
         world.bundleLock.setHolder(WorkerLock(pid: 7), at: world.library.machineLock(of: machine.id))
 
         _ = try await world.supervisor.createSnapshot(of: "dev", named: "running", includingMemory: false)
-        _ = try await world.supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
+        _ = try await world.supervisor.clone(CloneRequest(source: "dev", name: "copy"))
     }
 }

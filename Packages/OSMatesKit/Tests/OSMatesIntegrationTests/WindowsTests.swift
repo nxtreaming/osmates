@@ -929,8 +929,7 @@ extension IntegrationTests {
                         Double(try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", now)))
                     return abs(guest / 1000 - Date.now.timeIntervalSince1970) < 2
                 }, "Get-Date after the resume")
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            let decoder = PublishedJSON.decoder()
             let snapshots = try decoder.decode(
                 [SnapshotDetails].self,
                 from: Data(environment.run(environment.cli, "snapshot", "list", name, "--json").utf8)
@@ -1446,10 +1445,9 @@ extension IntegrationTests {
         // devices Windows lists then are the base's.
         func devicesOfAFirstStart(of base: String, in environment: IntegrationEnvironment) async throws -> [String] {
             let clone = "it-win-\(UUID().uuidString.prefix(6).lowercased())"
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            let decoder = PublishedJSON.decoder()
             let made = try decoder.decode(
-                MachineConfiguration.self,
+                MachineDetails.self,
                 from: Data(
                     environment.run(environment.cli, "vm", "clone", base, clone, "--clipboard", "off", "--json").utf8))
             defer {
@@ -1483,7 +1481,7 @@ extension IntegrationTests {
             let iso = try #require(run.iso)
             let media = try #require(run.inputs?.iso.sha256)
             let machine = try run.decoder.decode(
-                MachineConfiguration.self,
+                MachineDetails.self,
                 from: Data(
                     IntegrationEnvironment.run(
                         environment.cli,
@@ -2760,7 +2758,7 @@ extension IntegrationTests {
             var load = try await startsADiskLoad(in: name, environment)
             var mark = try marksTheSource(name, in: environment)
             let clone = try run.decoder.decode(
-                MachineConfiguration.self,
+                MachineDetails.self,
                 from: Data(try environment.run(environment.cli, "vm", "clone", name, "\(name)-clone", "--json").utf8))
             defer { environment.remove(clone.name) }
             try await checksTheSource(name, since: mark, loaded: true, after: "vm clone", in: environment)

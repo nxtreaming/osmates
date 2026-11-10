@@ -10,7 +10,7 @@ import Testing
 @Suite(.timeLimit(.minutes(1))) struct NetworkReadinessRenderingTests {
     let toolbox: VirtualMachineToolbox
     let status = VirtualMachineStatus(id: VirtualMachineID(), name: "dev", state: .running)
-    let synced = GuestClock.synced(offsetMilliseconds: 3)
+    let synced = GuestClock.synced(offset: .milliseconds(3))
 
     struct TestFailure: Error {}
 

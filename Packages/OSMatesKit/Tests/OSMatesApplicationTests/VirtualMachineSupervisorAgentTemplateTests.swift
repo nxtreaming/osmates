@@ -102,7 +102,7 @@ extension VirtualMachineSupervisorTests {
 
         await #expect(throws: ServiceError.noAgentTemplate) { try await supervisor.agentTemplate() }
         await #expect(throws: ServiceError.noAgentTemplate) {
-            try await supervisor.cloneMachine(CloneRequest(source: nil, name: "work"))
+            try await supervisor.clone(CloneRequest(source: nil, name: "work"))
         }
         #expect(ServiceError.noAgentTemplate.explanation.kind == .wrongInput)
     }
@@ -114,7 +114,7 @@ extension VirtualMachineSupervisorTests {
         try await sealed(id, in: supervisor)
         let template = try await creation.value
 
-        let sandbox = try await supervisor.cloneMachine(
+        let sandbox = try await supervisor.clone(
             CloneRequest(source: nil, name: "work", preset: .agentSandbox))
 
         #expect(sandbox.origin?.machine == template.id && sandbox.origin?.templateSince == template.templateSince)

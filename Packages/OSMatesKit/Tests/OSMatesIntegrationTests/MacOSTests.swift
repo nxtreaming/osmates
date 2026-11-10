@@ -15,7 +15,7 @@ extension IntegrationTests {
         let environment = IntegrationEnvironment.current
 
         struct Creation {
-            var machine: MachineConfiguration
+            var machine: MachineDetails
             var startedAt: Date
         }
 
@@ -154,12 +154,11 @@ extension IntegrationTests {
         // base's language, region, time zone and keyboard.
         func creates(_ name: String, from ipsw: String, in environment: IntegrationEnvironment) throws -> Creation {
             let latest = ipsw == "latest"
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            let decoder = PublishedJSON.decoder()
             let started = ContinuousClock.now
             let startedAt = Date.now
             let machine = try decoder.decode(
-                MachineConfiguration.self,
+                MachineDetails.self,
                 from: Data(
                     IntegrationEnvironment.run(
                         environment.cli,
@@ -190,7 +189,7 @@ extension IntegrationTests {
             #expect(user == GuestUserName.suggested(from: NSUserName()), "the Mac's user name")
             #expect(!machine.account.enablesRemoteLogin)
             let bundle = MachineBundle(library: IntegrationTests.CloudImages.library, id: machine.id)
-            let spec = machine.spec(in: bundle)
+            let spec = try machine.spec(in: bundle)
             // The machine joins the library once its set-up's worker has exited (ADR-0063, ADR-0080).
             #expect(environment.workers(of: machine.id).isEmpty, "the set-up's worker outlived vm create")
             #expect(machine.operatingSystem == .macOS)
@@ -256,10 +255,11 @@ extension IntegrationTests {
         // ADR-0002's canary: the documented readers give the base's pins in vm_info of a
         // session with observe alone, and the account reads its keys and the zone without sudo, before and after a
         // restart (ADR-0125).
-        func checksTheLocale(of machine: MachineConfiguration, in environment: IntegrationEnvironment) async throws {
+        func checksTheLocale(of machine: MachineDetails, in environment: IntegrationEnvironment) async throws {
             let name = machine.name
             let user = machine.account.user
-            let spec = machine.spec(in: MachineBundle(library: IntegrationTests.CloudImages.library, id: machine.id))
+            let spec = try machine.spec(
+                in: MachineBundle(library: IntegrationTests.CloudImages.library, id: machine.id))
             for round in ["after the first start", "after a restart"] {
                 if round == "after a restart" {
                     try environment.run(environment.cli, "vm", "stop", name)
@@ -292,8 +292,7 @@ extension IntegrationTests {
                     #expect(info.contains(line), "vm_info \(round) lacks \(line): \(info)")
                 }
                 let json = try environment.run(environment.cli, "vm", "info", name, "--json")
-                let decoder = JSONDecoder()
-                decoder.dateDecodingStrategy = .iso8601
+                let decoder = PublishedJSON.decoder()
                 let read = try decoder.decode(MachineInfo.self, from: Data(json.utf8)).agent?.locale
                 print(
                     "macOS: locale/get \(round): keyboard type \(read?.keyboardType.map(String.init) ?? "none"), "
@@ -311,15 +310,14 @@ extension IntegrationTests {
         }
 
         // A clone updates its agent at the first connection when the base's is of another build (ADR-0040).
-        func runsMacOS(_ machine: MachineConfiguration, fromABase: Bool, in environment: IntegrationEnvironment)
+        func runsMacOS(_ machine: MachineDetails, fromABase: Bool, in environment: IntegrationEnvironment)
             async throws
         {
             let name = machine.name
             let user = machine.account.user
             let bundle = MachineBundle(library: IntegrationTests.CloudImages.library, id: machine.id)
-            let spec = machine.spec(in: bundle)
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            let spec = try machine.spec(in: bundle)
+            let decoder = PublishedJSON.decoder()
             let starting = ContinuousClock.now
             try environment.run(environment.cli, "vm", "start", name)
 

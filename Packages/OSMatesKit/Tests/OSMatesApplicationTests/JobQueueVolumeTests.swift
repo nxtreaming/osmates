@@ -40,7 +40,7 @@ extension JobQueueTests {
             _ = try await supervisor.createSnapshot(of: "dev", named: nil, includingMemory: false)
         }
         await #expect(throws: offline) {
-            _ = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
+            _ = try await supervisor.clone(CloneRequest(source: "dev", name: "copy"))
         }
         await #expect(throws: offline) { try await supervisor.deleteMachine(named: "dev") }
         let job = try await jobs.startJob(.moveMachine(MachineMoveRequest(machine: "dev", volume: "Macintosh HD")))

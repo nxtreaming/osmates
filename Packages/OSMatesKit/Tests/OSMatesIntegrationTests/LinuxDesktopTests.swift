@@ -21,13 +21,12 @@ extension IntegrationTests {
         static let activeSession = "loginctl show-session \"$(loginctl show-seat seat0 -p ActiveSession --value)\""
 
         static var decoder: JSONDecoder {
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            let decoder = PublishedJSON.decoder()
             return decoder
         }
 
         struct Created {
-            var machine: MachineConfiguration
+            var machine: MachineDetails
             var steps: [CreationStep]
             var seconds: Double
             var setUpWorkerFound: Bool
@@ -76,7 +75,7 @@ extension IntegrationTests {
                 try await Task.sleep(for: .seconds(1))
             }
             let json = try await creating.value
-            let machine = try Self.decoder.decode(MachineConfiguration.self, from: Data(json.utf8))
+            let machine = try Self.decoder.decode(MachineDetails.self, from: Data(json.utf8))
             let seconds = Double((ContinuousClock.now - started).components.seconds)
             return Created(
                 machine: machine, steps: steps, seconds: seconds, setUpWorkerFound: setUpWorkerFound, windows: windows)
@@ -318,7 +317,7 @@ extension IntegrationTests {
             _ = try await environment.eventually(timeout: .seconds(30)) {
                 let read = try session.call("screen_text", ["vm": name])
                 let lines =
-                    ((read["structuredContent"] as? [String: Any])?["lines"] as? [String: Any])?["guest_data"]
+                    ((read["structuredContent"] as? [String: Any])?["lines"] as? [String: Any])?["guestData"]
                     as? [[String: Any]] ?? []
                 for line in lines {
                     guard let words = line["text"] as? String, words.contains(text),

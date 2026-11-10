@@ -136,9 +136,9 @@ import Testing
             CredentialGrantRequest(credential: "gh", machine: "dev", lifetime: .always, includesClones: true))
         var request = CloneRequest(source: "dev", name: "sandbox")
         request.preset = .agentSandbox
-        let sandbox = try await supervisor.cloneMachine(request)
+        let sandbox = try await supervisor.clone(request)
         #expect(sandbox.credentials == nil)
-        let copy = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
+        let copy = try await supervisor.clone(CloneRequest(source: "dev", name: "copy"))
         #expect(copy.credentials?.count == 1)
     }
 }

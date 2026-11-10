@@ -87,10 +87,9 @@ extension IntegrationTests {
             // Room after the last run for the machine's delete and the results.
             let ends = ContinuousClock.now + Self.stretch - .seconds(600)
             let name = "probe-\(row.rawValue.replacing(".", with: ""))-\(UUID().uuidString.prefix(6).lowercased())"
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            let decoder = PublishedJSON.decoder()
             let machine = try decoder.decode(
-                MachineConfiguration.self,
+                MachineDetails.self,
                 from: Data(
                     environment.run(
                         environment.cli, "vm", "create", name, "--image", row.image, "--memory", "8G", "--cpus", "2",
@@ -106,7 +105,7 @@ extension IntegrationTests {
                 if row == .ubuntuAutomatic { _ = try? environment.run(defaults, "delete", domain, key) }
             }
             let bundle = MachineBundle(library: Self.library, id: machine.id)
-            let spec = machine.spec(in: bundle)
+            let spec = try machine.spec(in: bundle)
             // The first boot runs cloud-init, which puts the kernel's console on hvc0 from the next.
             try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
             try await environment.stopsAndWaits(name)

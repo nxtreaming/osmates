@@ -27,15 +27,13 @@ enum MachineOverviewUITestSupport {
     }
 
     static func info(of name: String) throws -> MachineInfo {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = PublishedJSON.decoder()
         return try decoder.decode(
             MachineInfo.self, from: Data(UITestSupport.osmates("vm", "info", name, "--json").utf8))
     }
 
     static func jobs(of name: String) throws -> [JobStatus] {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = PublishedJSON.decoder()
         return try decoder.decode([JobStatus].self, from: Data(UITestSupport.osmates("job", "list", "--json").utf8))
             .filter { $0.machine == name }
     }

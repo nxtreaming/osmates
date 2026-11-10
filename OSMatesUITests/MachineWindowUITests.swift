@@ -130,8 +130,7 @@ class MachineWindowUITestCase: UITestCase {
     }
 
     var status: VirtualMachineStatus? {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = PublishedJSON.decoder()
         let listing = (try? UITestSupport.osmates("vm", "list", "--json")).flatMap {
             try? decoder.decode(LibraryListing.self, from: Data($0.utf8))
         }

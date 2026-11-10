@@ -173,7 +173,7 @@ extension VirtualMachineSupervisorTests {
     @Test func anEphemeralStopForcesOnlyPastTheOldBound() async throws {
         let supervisor = makeSupervisor(stopTimeout: .milliseconds(300))
         _ = try await libraryMachine(supervisor)
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "scratch", isEphemeral: true))
+        let clone = try await supervisor.clone(CloneRequest(source: "dev", name: "scratch", isEphemeral: true))
         try await run(clone, in: supervisor, worker: 8)
 
         try await supervisor.stop(clone.id)
@@ -186,7 +186,7 @@ extension VirtualMachineSupervisorTests {
     @Test func anEphemeralStopTheWorkerDoesNotTakeIsForcedPastTheBound() async throws {
         let supervisor = makeSupervisor(stopTimeout: .milliseconds(300))
         _ = try await libraryMachine(supervisor)
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "scratch", isEphemeral: true))
+        let clone = try await supervisor.clone(CloneRequest(source: "dev", name: "scratch", isEphemeral: true))
         try await run(clone, in: supervisor, worker: 8)
         control.onStop = { throw ServiceError.controlFailed("the worker's connection ended") }
 

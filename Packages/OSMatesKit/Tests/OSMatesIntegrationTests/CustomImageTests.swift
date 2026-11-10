@@ -78,9 +78,7 @@ extension IntegrationTests {
         ]
 
         static var decoder: JSONDecoder {
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            return decoder
+            PublishedJSON.decoder()
         }
 
         // The person's part: a second user, a file, a line appended at the first boot only, and a host name, in the
@@ -195,7 +193,7 @@ extension IntegrationTests {
         func create(
             _ name: String, _ arguments: [String], userData: URL?, key: URL, in environment: IntegrationEnvironment
         )
-            throws -> (MachineConfiguration, Duration)
+            throws -> (MachineDetails, Duration)
         {
             var command: [String] = ["vm", "create", name]
             command += arguments
@@ -206,7 +204,7 @@ extension IntegrationTests {
             command += ["--ssh-key", key.appendingPathExtension("pub").path, "--json"]
             let started = ContinuousClock.now
             let output = try IntegrationEnvironment.run(environment.cli, command, timeout: .seconds(3600))
-            let machine = try Self.decoder.decode(MachineConfiguration.self, from: Data(output.utf8))
+            let machine = try Self.decoder.decode(MachineDetails.self, from: Data(output.utf8))
             return (machine, ContinuousClock.now - started)
         }
 

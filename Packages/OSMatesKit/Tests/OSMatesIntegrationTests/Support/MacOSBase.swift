@@ -91,12 +91,14 @@ enum MacOSBase {
     )
         throws -> Manifest.Observed
     {
-        let configuration =
-            base.listed?.configuration
-            ?? (try? MachineConfiguration.decode(Data(contentsOf: base.bundle.configuration)))
+        let machine =
+            base.listed?.configuration.map { Manifest.Machine($0) }
+            ?? (try? MachineConfiguration.decode(Data(contentsOf: base.bundle.configuration))).map {
+                Manifest.Machine($0)
+            }
         return Manifest.Observed(
             isListed: base.listed != nil,
-            machine: configuration.map(Manifest.Machine.init) ?? manifest.inputs.machine,
+            machine: machine ?? manifest.inputs.machine,
             files: try MacOSLibrary.stamps(of: base.bundle), snapshots: try library.snapshots(of: base, in: environment)
         )
     }
@@ -191,13 +193,12 @@ enum MacOSBase {
 
     // A clone of a stopped base, which shares its disk's blocks until it writes them (ADR-0053).
     static func clone(_ base: String, as name: String, in environment: IntegrationEnvironment) throws
-        -> (MachineConfiguration, Duration)
+        -> (MachineDetails, Duration)
     {
         let started = ContinuousClock.now
         let output = try environment.run(environment.cli, "vm", "clone", base, name, "--json")
         let took = ContinuousClock.now - started
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return (try decoder.decode(MachineConfiguration.self, from: Data(output.utf8)), took)
+        let decoder = PublishedJSON.decoder()
+        return (try decoder.decode(MachineDetails.self, from: Data(output.utf8)), took)
     }
 }

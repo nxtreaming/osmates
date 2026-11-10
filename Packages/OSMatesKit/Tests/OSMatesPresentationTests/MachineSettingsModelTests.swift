@@ -50,14 +50,14 @@ import Testing
         return machine
     }
 
-    func run(_ machine: MachineConfiguration) async throws {
+    func run(_ machine: some ConfiguredMachine) async throws {
         _ = try await supervisor.startMachine(named: machine.name)
         _ = try await supervisor.checkIn(machine.id, worker: 9, control: control)
         try await supervisor.report(.running, detail: nil, for: machine.id)
     }
 
     func model(
-        _ machine: MachineConfiguration, pane: MachineSettingsPane? = nil, registration: ServiceRegistration? = nil
+        _ machine: some ConfiguredMachine, pane: MachineSettingsPane? = nil, registration: ServiceRegistration? = nil
     ) async throws -> MachineSettingsModel {
         let model = MachineSettingsModel(
             machine: machine.id, service: service, jobs: jobs, memory: memory, requestedPane: pane,
