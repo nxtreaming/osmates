@@ -132,7 +132,8 @@ struct WindowsSuitePlanTests {
                 "share-watch", "click", "wheel",
                 "keyboard-wake", "typing", "throughput", "disk", "trim", "disk-fragment", "disk-snapshot",
                 "disk-clone", "disk-clone-boot", "disk-clone-delete",
-                "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "restart-loop", "bitlocker", "disk-grow",
+                "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "restart-loop", "bitlocker",
+                "firmware-update", "disk-grow",
                 "keyboard-layouts", "typing-layouts", "lock-and-sign-out", "power-button", "snapshot-revert",
                 "memory-snapshot", "memory-snapshot-loop", "guest-requests", "suspend", "settings-and-session", "clone",
                 "keyboard-bugcheck", "moved-bundle", "install-choices", "servicing-stop",
@@ -144,7 +145,7 @@ struct WindowsSuitePlanTests {
         // The recording drives Notepad after the trail's step (ADR-0101).
         #expect(try step("recording").needs == [.desktop])
         #expect(try step("stops").needs == [.desktop])
-        #expect(try step("diagnostics").needs == [.agent] && steps.count == 79)
+        #expect(try step("diagnostics").needs == [.agent] && steps.count == 80)
         // The wheel's parts of a notch after the click (ADR-0113).
         #expect(try step("wheel").needs == [.desktop])
         #expect(steps.map(\.id).firstIndex(of: "wheel") == steps.map(\.id).firstIndex(of: "click").map { $0 + 1 })
@@ -197,7 +198,7 @@ struct WindowsSuitePlanTests {
         #expect(
             steps.compactMap { step in step.setting.map { "\(step.id) \($0)" } } == [
                 "agent-update OSMATES_AGENT_VARIANT", "graphics OSMATES_GRAPHICS_PROBES", "disk OSMATES_FIO_MSI",
-                "servicing-stop OSMATES_WINDOWS_UPDATE",
+                "firmware-update OSMATES_EDK2_OTHER", "servicing-stop OSMATES_WINDOWS_UPDATE",
             ])
         // The restart loop before BitLocker is on, and the stop over a staged update last, BitLocker on.
         #expect(try step("restart-loop") == Plan.Step("restart-loop", needs: [.agent]))
@@ -205,14 +206,18 @@ struct WindowsSuitePlanTests {
         #expect(try step("restarts") == Plan.Step("restarts", needs: [.agent], modes: [.iso]))
         #expect(
             try Plan.select("bitlocker...lock-and-sign-out", from: steps.map(\.id)) == [
-                "bitlocker", "disk-grow", "keyboard-layouts", "typing-layouts", "lock-and-sign-out",
+                "bitlocker", "firmware-update", "disk-grow", "keyboard-layouts", "typing-layouts", "lock-and-sign-out",
             ])
-        // After BitLocker is on, on the run's machine (ADR-0088).
+        // After BitLocker is on, on the run's machine (ADR-0088, ADR-0172).
         #expect(try step("disk-grow") == Plan.Step("disk-grow", needs: [.bitLocker, .desktop]))
+        #expect(
+            try step("firmware-update")
+                == Plan.Step("firmware-update", needs: [.bitLocker, .agent], setting: "OSMATES_EDK2_OTHER"))
 
         // A kept clone runs every step but install, first-desktop and the ISO's own by default.
         let settings: Set<String> = [
             "OSMATES_AGENT_VARIANT", "OSMATES_GRAPHICS_PROBES", "OSMATES_FIO_MSI", "OSMATES_WINDOWS_UPDATE",
+            "OSMATES_EDK2_OTHER",
         ]
         let kept = Plan.plan(
             steps, mode: .machine, selection: nil, settings: settings, madeTheMachine: false, base: Self.manifest())

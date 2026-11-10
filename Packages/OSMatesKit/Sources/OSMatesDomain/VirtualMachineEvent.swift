@@ -39,6 +39,10 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         // A job moves the machine's bundle to another volume, and where it ended (ADR-0159).
         case moveStarted(job: JobID)
         case moveEnded(to: String?)
+        // The person's firmware update of a Windows machine, and the build it put in firmware.fd (ADR-0172).
+        case firmwareUpdateStarted(job: JobID)
+        case firmwareUpdated(from: String?, to: String, bitLocker: BitLockerStep)
+        case firmwareUpdateEnded
         case diskGrown(size: UInt64)
         case partitionGrown(volume: String, size: UInt64, free: UInt64)
         case partitionGrowthWaits(reason: String)
@@ -304,6 +308,11 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
         case .moveEnded(let volume?): "moved to \(volume)"
         case .moveEnded(nil): "no longer moving"
         case .diskGrown(let size): "its disk grew to \(DiskGrowth.spoken(size))"
+        case .firmwareUpdateStarted(let job): "updating its firmware (job \(job))"
+        case .firmwareUpdated(let from, let to, let bitLocker):
+            "its firmware went from \(from.map { "EDK2 \($0)" } ?? "an unrecorded build") to EDK2 \(to); "
+                + bitLocker.spoken
+        case .firmwareUpdateEnded: "no longer updating its firmware"
         case .restarted(let inARow?) where inARow > 0:
             "the guest restarted (\(inARow) quick restart\(inARow == 1 ? "" : "s") in a row)"
         case .restarted: "the guest restarted"
@@ -432,6 +441,10 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var bundle: String?
     // The job moving it to another volume (ADR-0159).
     public var move: JobID?
+    // The job updating a Windows machine's firmware, and the EDK2 build a new machine gets when the image cache's
+    // newest differs from the machine's, from a listing of the cache (ADR-0172).
+    public var firmwareUpdate: JobID?
+    public var firmwareOffered: String?
     // The credentials granted to it, each with its grant here alone; never a value (ADR-0160).
     public var credentials: [CredentialSummary]?
 
@@ -615,6 +628,14 @@ extension VirtualMachineEvent.Kind {
             )
         case .workspaceKept(let reason): ("workspaceKept", ["reason": AuditValue(reason)])
         case .workspaceForgotten(let reason): ("workspaceForgotten", ["reason": AuditValue(reason)])
+        // A change OSMates made below the guest, the build it put in and what BitLocker did (ADR-0172).
+        case .firmwareUpdated(let from, let to, let bitLocker):
+            (
+                "firmwareUpdated",
+                ["to": AuditValue(to), "bitLocker": AuditValue(bitLocker.encodedCase.rawValue)].merging(
+                    from.map { ["from": AuditValue($0)] } ?? [:]
+                ) { _, new in new }
+            )
         // A change in the guest OSMates did not make, as an update installed from its own System Settings (ADR-0133).
         case .macOSChanged(let from, let to, let wayBack):
             (
@@ -635,7 +656,8 @@ extension VirtualMachineEvent.Kind {
         case .agentConnected, .agentUpdating, .agentUpdateFailed, .agentLost, .guestUnresponsive, .loginScreen,
             .signedIn, .locked, .unlocked, .dialogShown, .dialogClosed, .displayChanged, .shareUnavailable,
             .compactionStarted, .compactionEnded, .diskGrowthStarted, .diskGrowthEnded, .moveStarted, .moveEnded,
-            .diskGrown, .partitionGrown, .partitionGrowthWaits, .partitionGrowthFailed, .diskCounted, .snapshotsChanged,
+            .firmwareUpdateStarted, .firmwareUpdateEnded, .diskGrown, .partitionGrown, .partitionGrowthWaits,
+            .partitionGrowthFailed, .diskCounted, .snapshotsChanged,
             .settingsChanged,
             .automaticSnapshotFailed, .automaticSnapshotWithoutMemory, .retentionFailed, .clockChanged,
             .forwardUnavailable, .forwardRefused, .sharesMounted, .sharesNotMounted, .shareReplayCollapsed,
@@ -687,6 +709,7 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case screenKeptOn, screenNotKeptOn
         case watchdogRestarting, watchdogLeftStopped, watchdogRefused
         case moveStarted, moveEnded
+        case firmwareUpdateStarted, firmwareUpdated, firmwareUpdateEnded
         case credential
         case macOSChanged, macOSUpdateNotSaved
         case returnPathsChanged, returnPathsUnwatched
@@ -778,6 +801,9 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case .watchdogRestarting: .watchdogRestarting
         case .watchdogLeftStopped: .watchdogLeftStopped
         case .watchdogRefused: .watchdogRefused
+        case .firmwareUpdateStarted: .firmwareUpdateStarted
+        case .firmwareUpdated: .firmwareUpdated
+        case .firmwareUpdateEnded: .firmwareUpdateEnded
         case .credential: .credential
         case .macOSChanged: .macOSChanged
         case .macOSUpdateNotSaved: .macOSUpdateNotSaved
@@ -895,6 +921,11 @@ extension VirtualMachineEvent.Kind {
         case .watchdogRestarting: self = .watchdogRestarting(count: try coded.value("count"))
         case .watchdogRefused: self = .watchdogRefused(try coded.value("error"))
         case .watchdogLeftStopped: self = .watchdogLeftStopped(try coded.value("error"))
+        case .firmwareUpdateStarted: self = .firmwareUpdateStarted(job: try coded.value("job"))
+        case .firmwareUpdated:
+            self = .firmwareUpdated(
+                from: try coded.optional("from"), to: try coded.value("to"), bitLocker: try coded.value("bitLocker"))
+        case .firmwareUpdateEnded: self = .firmwareUpdateEnded
         case .credential: self = .credential(try coded.value("event"))
         case .macOSChanged:
             self = .macOSChanged(
@@ -911,7 +942,7 @@ extension VirtualMachineEvent.Kind {
         switch self {
         case .agentLost, .guestUnresponsive, .loginScreen, .locked, .unlocked, .created, .deleted, .creationStarted,
             .compactionEnded, .diskGrowthEnded, .suspensionDiscarded, .snapshotsChanged, .settingsChanged,
-            .personTookControl, .keptCloneUnseen, .displayRecovered:
+            .personTookControl, .keptCloneUnseen, .displayRecovered, .firmwareUpdateEnded:
             try CaseEncoder.name(encodedCase, to: encoder)
         case .state(let state, let detail):
             var values = CaseEncoder.values(encodedCase, to: encoder)
@@ -955,6 +986,14 @@ extension VirtualMachineEvent.Kind {
         case .moveStarted(let job):
             var values = CaseEncoder.values(encodedCase, to: encoder)
             try values.encode(job, "job")
+        case .firmwareUpdateStarted(let job):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(job, "job")
+        case .firmwareUpdated(let from, let to, let bitLocker):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encodeIfPresent(from, "from")
+            try values.encode(to, "to")
+            try values.encode(bitLocker, "bitLocker")
         case .moveEnded(let to):
             var values = CaseEncoder.values(encodedCase, to: encoder)
             try values.encodeIfPresent(to, "to")

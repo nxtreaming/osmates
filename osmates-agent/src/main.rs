@@ -1,6 +1,7 @@
 mod accessibility;
 #[cfg(any(windows, target_os = "macos", test))]
 mod archive;
+mod bitlocker;
 #[cfg(target_os = "macos")]
 mod cf;
 mod clipboard;

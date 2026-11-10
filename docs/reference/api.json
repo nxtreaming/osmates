@@ -510,6 +510,12 @@
         "output": "schemas/0/cli/vm/text.json"
       },
       {
+        "command": "vm update-firmware",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/vm/update-firmware.json"
+      },
+      {
         "command": "vm update-macos",
         "exitStatuses": [],
         "form": "value",
@@ -668,6 +674,7 @@
     "editionRequired",
     "egressAllowlistNeedsSpec",
     "exportRefused",
+    "firmwareUpdate",
     "forwardUnavailable",
     "frameOutdated",
     "gitUnavailable",

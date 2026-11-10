@@ -33,7 +33,8 @@ public struct SnapshotPolicy: Codable, Hashable, Sendable {
     // agents ask for are one kind, whichever client took them (ADR-0079). Programs in the guest's snapshots and the
     // saves before their reverts are kinds of their own, so they never push out the person's or a session's
     // (ADR-0131). `osmates code`'s sessions are a kind too, whose newest `--undo` returns to (ADR-0163). `sparing` counts
-    // as kept, as a macOS machine's way back to its version before is (ADR-0133).
+    // as kept, as a macOS machine's way back to its version before is (ADR-0133). Each firmware update's snapshot is
+    // kept by `keep` too (ADR-0172).
     public func prunable(_ snapshots: [SnapshotRecord], sparing: Set<UUID> = []) -> [SnapshotRecord] {
         SnapshotOrigin.Kind.allCases.flatMap { prunable(snapshots, of: $0, sparing: sparing) }
     }
@@ -44,7 +45,7 @@ public struct SnapshotPolicy: Codable, Hashable, Sendable {
         guard
             [
                 .agent, .beforeRevert, .schedule, .beforeUpdate, .beforeDrivers, .guest, .beforeGuestRevert,
-                .codeSession, .beforeMacOSUpdate,
+                .codeSession, .beforeMacOSUpdate, .beforeFirmwareUpdate,
             ].contains(kind)
         else { return [] }
         let counted = snapshots.filter { $0.origin.kind == kind && !$0.isKept && !sparing.contains($0.id) }

@@ -161,7 +161,7 @@ public actor ImageCache: ImageProvider {
         do {
             release = try await small(firmware.release)
         } catch {
-            if let cached = cachedFirmware(firmware).first { return cached }
+            if let cached = cachedFirmwares(firmware).first { return cached }
             throw error
         }
         let text: String
@@ -230,7 +230,12 @@ public actor ImageCache: ImageProvider {
     static let firmwareCodeName = "code.fd"
     static let firmwareVariablesName = "variables.fd"
 
-    private func cachedFirmware(_ firmware: FirmwarePackage) -> [UEFIFirmware] {
+    // The newest the cache holds, from a listing of its folder, which a new machine gets offline (ADR-0124).
+    public func cachedFirmware(_ firmware: FirmwarePackage) -> UEFIFirmware? {
+        cachedFirmwares(firmware).first
+    }
+
+    private func cachedFirmwares(_ firmware: FirmwarePackage) -> [UEFIFirmware] {
         let entries =
             (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         // Debian versions start with a digit, which tells "edk2-2025..." from "edk2-secure-boot-2025...".

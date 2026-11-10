@@ -586,7 +586,10 @@ for small gaps ([ADR-0053](adr/0053-disk-image-cloning-and-compaction.md),
 machine while Software Update in it offers an update that restarts it, and its Update macOS… job saves the machine
 before it has softwareupdate install, never after a failed save; both read the guest only through the agent. The
 machine's record keeps the save that goes back to the version before, which retention spares
-([ADR-0133](adr/0133-macos-snapshots-before-os-updates.md)).
+([ADR-0133](adr/0133-macos-snapshots-before-os-updates.md)). A Windows machine's firmware update, the person's job,
+saves the stopped machine with its `firmware.fd`, has the agent suspend BitLocker for one start through a worker
+request no client sends, swaps `firmware.fd` alone and boots once more to resume it; the variable store stays
+Windows' ([ADR-0172](adr/0172-firmware-updates-between-bitlocker-suspend-and-resume.md)).
 
 Worker locks prevent another process from changing a running bundle. After a daemon restart, same-build workers rejoin
 with their assignment and current state. A shared network may need replacement, so guest addresses can change. Jobs and

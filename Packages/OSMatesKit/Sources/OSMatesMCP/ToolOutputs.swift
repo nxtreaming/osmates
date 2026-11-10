@@ -400,6 +400,7 @@ public enum ToolOutputs {
                 case .exported: try plain(DiskExportResult.self)
                 case .moved: try plain(MachineMoveResult.self)
                 case .macOSUpdate: try plain(MacOSUpdateResult.self)
+                case .firmwareUpdate: try plain(FirmwareUpdateResult.self)
                 }
             var object = try definition(of: result).adding("job", .string, required: alwaysAJob)
             object.title = kind.rawValue

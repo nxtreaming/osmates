@@ -291,6 +291,7 @@ public final class SnapshotsModel {
         case .beforeGuestRevert: 10
         case .codeSession: 11
         case .beforeMacOSUpdate: 12
+        case .beforeFirmwareUpdate: 13
         }
     }
 

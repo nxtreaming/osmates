@@ -1168,6 +1168,74 @@
             ],
             "type": "object"
           },
+          "BitLockerNotNeeded": {
+            "enum": [
+              "notPresent",
+              "notEncrypted",
+              "noTpmProtector"
+            ],
+            "type": "string"
+          },
+          "BitLockerStep": {
+            "oneOf": [
+              {
+                "enum": [
+                  "suspendedAndResumed"
+                ],
+                "type": "string"
+              },
+              {
+                "properties": {
+                  "alreadySuspended": {
+                    "properties": {
+                      "reboots": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "reboots"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "alreadySuspended"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "notNeeded": {
+                    "properties": {
+                      "reason": {
+                        "$ref": "#/$defs/BitLockerNotNeeded"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "notNeeded"
+                ],
+                "type": "object"
+              },
+              {
+                "enum": [
+                  "notAsked"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "notResumed"
+                ],
+                "type": "string"
+              }
+            ]
+          },
           "ClipboardSharing": {
             "enum": [
               "off",
@@ -1407,6 +1475,21 @@
           },
           "Explanation": {
             "$ref": "#/$defs/MCPRecovery.ErrorObject"
+          },
+          "FirmwareRecord": {
+            "properties": {
+              "sha256": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sha256",
+              "version"
+            ],
+            "type": "object"
           },
           "ForwardTarget": {
             "type": "string"
@@ -2792,6 +2875,28 @@
                   "beforeMacOSUpdate"
                 ],
                 "type": "object"
+              },
+              {
+                "properties": {
+                  "beforeFirmwareUpdate": {
+                    "properties": {
+                      "from": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "to"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "beforeFirmwareUpdate"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -2830,6 +2935,9 @@
               },
               "discController": {
                 "type": "boolean"
+              },
+              "firmware": {
+                "$ref": "#/$defs/FirmwareRecord"
               },
               "frameworkSound": {
                 "$ref": "#/$defs/FrameworkSound"
@@ -3439,6 +3547,9 @@
               "egress": {
                 "$ref": "#/$defs/EgressPolicy"
               },
+              "firmware": {
+                "$ref": "#/$defs/FirmwareRecord"
+              },
               "firstAgentAnswer": {
                 "format": "date-time",
                 "type": "string"
@@ -4002,6 +4113,9 @@
               "discController": {
                 "type": "boolean"
               },
+              "firmware": {
+                "$ref": "#/$defs/FirmwareRecord"
+              },
               "frameworkSound": {
                 "$ref": "#/$defs/FrameworkSound"
               },
@@ -4115,6 +4229,9 @@
                   },
                   "discController": {
                     "type": "boolean"
+                  },
+                  "firmware": {
+                    "$ref": "#/$defs/FirmwareRecord"
                   },
                   "frameworkSound": {
                     "$ref": "#/$defs/FrameworkSound"
@@ -5302,6 +5419,39 @@
               "version"
             ],
             "title": "macOSUpdate",
+            "type": "object"
+          },
+          {
+            "properties": {
+              "bitLocker": {
+                "$ref": "#/$defs/BitLockerStep"
+              },
+              "from": {
+                "$ref": "#/$defs/FirmwareRecord"
+              },
+              "job": {
+                "type": "string"
+              },
+              "machine": {
+                "type": "string"
+              },
+              "snapshot": {
+                "$ref": "#/$defs/SnapshotReference"
+              },
+              "to": {
+                "$ref": "#/$defs/FirmwareRecord"
+              },
+              "updated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "job",
+              "machine",
+              "to",
+              "updated"
+            ],
+            "title": "firmwareUpdate",
             "type": "object"
           }
         ],
@@ -6561,6 +6711,21 @@
           "EgressRule": {
             "type": "string"
           },
+          "FirmwareRecord": {
+            "properties": {
+              "sha256": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sha256",
+              "version"
+            ],
+            "type": "object"
+          },
           "ForwardTarget": {
             "type": "string"
           },
@@ -7528,6 +7693,9 @@
           "egress": {
             "$ref": "#/$defs/EgressPolicy"
           },
+          "firmware": {
+            "$ref": "#/$defs/FirmwareRecord"
+          },
           "firstAgentAnswer": {
             "format": "date-time",
             "type": "string"
@@ -8140,6 +8308,21 @@
           },
           "EgressRule": {
             "type": "string"
+          },
+          "FirmwareRecord": {
+            "properties": {
+              "sha256": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sha256",
+              "version"
+            ],
+            "type": "object"
           },
           "ForwardTarget": {
             "type": "string"
@@ -9129,6 +9312,9 @@
               "egress": {
                 "$ref": "#/$defs/EgressPolicy"
               },
+              "firmware": {
+                "$ref": "#/$defs/FirmwareRecord"
+              },
               "firstAgentAnswer": {
                 "format": "date-time",
                 "type": "string"
@@ -9687,6 +9873,74 @@
       "name": "vm_events",
       "outputSchema": {
         "$defs": {
+          "BitLockerNotNeeded": {
+            "enum": [
+              "notPresent",
+              "notEncrypted",
+              "noTpmProtector"
+            ],
+            "type": "string"
+          },
+          "BitLockerStep": {
+            "oneOf": [
+              {
+                "enum": [
+                  "suspendedAndResumed"
+                ],
+                "type": "string"
+              },
+              {
+                "properties": {
+                  "alreadySuspended": {
+                    "properties": {
+                      "reboots": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "reboots"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "alreadySuspended"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "notNeeded": {
+                    "properties": {
+                      "reason": {
+                        "$ref": "#/$defs/BitLockerNotNeeded"
+                      }
+                    },
+                    "required": [
+                      "reason"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "notNeeded"
+                ],
+                "type": "object"
+              },
+              {
+                "enum": [
+                  "notAsked"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "notResumed"
+                ],
+                "type": "string"
+              }
+            ]
+          },
           "CreationInterruption": {
             "oneOf": [
               {
@@ -12199,6 +12453,57 @@
                     },
                     {
                       "properties": {
+                        "firmwareUpdateStarted": {
+                          "properties": {
+                            "job": {
+                              "$ref": "#/$defs/JobID"
+                            }
+                          },
+                          "required": [
+                            "job"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "firmwareUpdateStarted"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "firmwareUpdated": {
+                          "properties": {
+                            "bitLocker": {
+                              "$ref": "#/$defs/BitLockerStep"
+                            },
+                            "from": {
+                              "type": "string"
+                            },
+                            "to": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "bitLocker",
+                            "to"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "firmwareUpdated"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "enum": [
+                        "firmwareUpdateEnded"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "properties": {
                         "credential": {
                           "properties": {
                             "event": {
@@ -13184,6 +13489,21 @@
           },
           "EgressRule": {
             "type": "string"
+          },
+          "FirmwareRecord": {
+            "properties": {
+              "sha256": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sha256",
+              "version"
+            ],
+            "type": "object"
           },
           "ForwardTarget": {
             "type": "string"
@@ -14400,6 +14720,9 @@
               "egress": {
                 "$ref": "#/$defs/EgressPolicy"
               },
+              "firmware": {
+                "$ref": "#/$defs/FirmwareRecord"
+              },
               "firstAgentAnswer": {
                 "format": "date-time",
                 "type": "string"
@@ -15409,6 +15732,21 @@
           },
           "Explanation": {
             "$ref": "#/$defs/MCPRecovery.ErrorObject"
+          },
+          "FirmwareRecord": {
+            "properties": {
+              "sha256": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sha256",
+              "version"
+            ],
+            "type": "object"
           },
           "FolderAllowance": {
             "properties": {
@@ -17075,6 +17413,28 @@
                   "beforeMacOSUpdate"
                 ],
                 "type": "object"
+              },
+              {
+                "properties": {
+                  "beforeFirmwareUpdate": {
+                    "properties": {
+                      "from": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "to"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "beforeFirmwareUpdate"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -18396,6 +18756,9 @@
               "egress": {
                 "$ref": "#/$defs/EgressPolicy"
               },
+              "firmware": {
+                "$ref": "#/$defs/FirmwareRecord"
+              },
               "firstAgentAnswer": {
                 "format": "date-time",
                 "type": "string"
@@ -18729,6 +19092,12 @@
             ],
             "type": "object"
           },
+          "firmwareOffered": {
+            "type": "string"
+          },
+          "firmwareUpdate": {
+            "$ref": "#/$defs/JobID"
+          },
           "forwards": {
             "items": {
               "$ref": "#/$defs/ForwardStatus"
@@ -18892,6 +19261,9 @@
                 },
                 "discController": {
                   "type": "boolean"
+                },
+                "firmware": {
+                  "$ref": "#/$defs/FirmwareRecord"
                 },
                 "frameworkSound": {
                   "$ref": "#/$defs/FrameworkSound"
@@ -21896,6 +22268,21 @@
           "Explanation": {
             "$ref": "#/$defs/MCPRecovery.ErrorObject"
           },
+          "FirmwareRecord": {
+            "properties": {
+              "sha256": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sha256",
+              "version"
+            ],
+            "type": "object"
+          },
           "FrameworkSound": {
             "properties": {
               "plays": {
@@ -22428,6 +22815,28 @@
                   "beforeMacOSUpdate"
                 ],
                 "type": "object"
+              },
+              {
+                "properties": {
+                  "beforeFirmwareUpdate": {
+                    "properties": {
+                      "from": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "to"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "beforeFirmwareUpdate"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -22714,6 +23123,9 @@
                   },
                   "discController": {
                     "type": "boolean"
+                  },
+                  "firmware": {
+                    "$ref": "#/$defs/FirmwareRecord"
                   },
                   "frameworkSound": {
                     "$ref": "#/$defs/FrameworkSound"
@@ -23829,6 +24241,21 @@
             ],
             "type": "object"
           },
+          "FirmwareRecord": {
+            "properties": {
+              "sha256": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sha256",
+              "version"
+            ],
+            "type": "object"
+          },
           "FrameworkSound": {
             "properties": {
               "plays": {
@@ -24145,6 +24572,28 @@
                   "beforeMacOSUpdate"
                 ],
                 "type": "object"
+              },
+              {
+                "properties": {
+                  "beforeFirmwareUpdate": {
+                    "properties": {
+                      "from": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "to"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "beforeFirmwareUpdate"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -24270,6 +24719,9 @@
               },
               "discController": {
                 "type": "boolean"
+              },
+              "firmware": {
+                "$ref": "#/$defs/FirmwareRecord"
               },
               "frameworkSound": {
                 "$ref": "#/$defs/FrameworkSound"
@@ -24471,6 +24923,21 @@
               "height",
               "scale",
               "width"
+            ],
+            "type": "object"
+          },
+          "FirmwareRecord": {
+            "properties": {
+              "sha256": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sha256",
+              "version"
             ],
             "type": "object"
           },
@@ -24706,6 +25173,9 @@
                     },
                     "discController": {
                       "type": "boolean"
+                    },
+                    "firmware": {
+                      "$ref": "#/$defs/FirmwareRecord"
                     },
                     "frameworkSound": {
                       "$ref": "#/$defs/FrameworkSound"
@@ -24981,6 +25451,28 @@
                           },
                           "required": [
                             "beforeMacOSUpdate"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "properties": {
+                            "beforeFirmwareUpdate": {
+                              "properties": {
+                                "from": {
+                                  "type": "string"
+                                },
+                                "to": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "to"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "beforeFirmwareUpdate"
                           ],
                           "type": "object"
                         }

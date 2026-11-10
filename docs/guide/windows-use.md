@@ -131,3 +131,21 @@ osmates vm set win --processor-name "My CPU"
 ```
 
 Windows shows the new name from the next start. Clones keep the name. For snapshots, see [Save and restore a machine](snapshots.md).
+
+## Update the firmware
+
+A machine keeps its firmware until you update it.
+
+1. Shut the machine down.
+2. Open **Machine Settings… > Hardware**.
+3. Click **Update Firmware…**, then **Update**.
+
+A `Before firmware <version>` snapshot is saved first. Windows starts twice without a window to suspend and resume BitLocker. Until then the drive's key is unprotected.
+
+In Terminal:
+
+```sh
+osmates vm update-firmware win
+```
+
+If the guest agent doesn't answer, nothing changes. Suspend BitLocker in Windows, shut it down, and add `--without-agent`. Otherwise Windows asks for its recovery key at the next start.

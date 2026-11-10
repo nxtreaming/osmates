@@ -61,7 +61,7 @@ document against the fuzz corpus.
   `MachineSound.swift`, `NVMe.swift` with `NVMeQueues.swift`, `FirmwareConfiguration.swift` with `Ramfb.swift` and
   `GenerationCounter.swift`, `PL011.swift`, `PL031.swift`, `Flash.swift`, `GenericEventDevice.swift`,
   `PowerSupply.swift`, `PhysicalPresence.swift`, `TPMInterface.swift` and `TPMCommandResponseBuffer.swift` with
-  `OSMatesTPM/TPM.swift`. A Virtualization.framework machine's devices are Apple's, in its XPC service, but for the
+  `TPMInterrupt.swift` and `OSMatesTPM/TPM.swift`. A Virtualization.framework machine's devices are Apple's, in its XPC service, but for the
   accelerated GPU of a Linux machine, which the worker serves ([ADR-0157](adr/0157-accelerated-linux-graphics.md)) and
   whose Venus contexts' commands go on to the render server unread
   ([ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)).
@@ -151,6 +151,10 @@ document against the fuzz corpus.
   A `trust/set` answer is one of the states its request can have, else the connection closes; it is the guest's claim
   of its trust in the credential authority, which `vm info`, `vm_info` and Machine Settings > Agents report as such,
   and a refusal's reason is the guest's words, escaped in the app ([ADR-0160](adr/0160-proxy-credentials.md)).
+  A `bitlocker/status`, `bitlocker/suspend` or `bitlocker/resume` answer is codes and counts in Microsoft's ranges,
+  else the connection closes, and a refusal's reason is the guest's words. osmatesd alone sends them, through the
+  worker, and the host sends only the integer 1; a guest that lies gets its own recovery prompt
+  ([ADR-0172](adr/0172-firmware-updates-between-bitlocker-suspend-and-resume.md)).
 - Left: what the replies say to people and models, which [Guest text to people and models](#guest-text-to-people-and-models)
   covers.
 
@@ -163,8 +167,11 @@ document against the fuzz corpus.
   ([ADR-0082](adr/0082-workspaces-and-shares-on-virtualization.md)); the console log of a desktop creation's set-up
   boot, whose tail `osmatesd` reads at most once a second
   ([ADR-0136](adr/0136-debian-desktop-creation-with-xfce.md)), and of the template for agents' set-up boot
-  ([ADR-0162](adr/0162-template-for-agents.md)).
+  ([ADR-0162](adr/0162-template-for-agents.md)); a Windows machine's `nvram.bin`, whose headers `osmatesd` reads
+  before a firmware update and never writes
+  ([ADR-0172](adr/0172-firmware-updates-between-bitlocker-suspend-and-resume.md)).
 - Entry points: `OSMatesDomain/GUIDPartitionTable.swift` through `FileMachineStore.growthPlan`;
+  `FirmwareVariableStore.layout(of:fileSize:)` through `FileMachineStore.variableStoreLayout`, on the first MiB;
   `OSMatesDomain/DesktopSetUpReport.swift`, which takes only whole `OSMATES-DESKTOP ` lines of the last 16 KiB, a
   progress clamped to 100 and failure words of printable ASCII cut at 200, which the creation's failure keeps as the
   guest's; `TemplateSealReport` in `OSMatesDomain/AgentTemplate.swift`, which takes only whole `OSMATES-TEMPLATE `
@@ -200,6 +207,9 @@ document against the fuzz corpus.
   shares that folder, and OSMates applies no patch. Recording exports, diagnostics, screenshots and clipboard images are
   OSMates' own files. Quarantine makes Gatekeeper judge an app or a script once; one the person allows, or whose
   quarantine they remove, runs as them.
+  A Windows firmware update leaves BitLocker's key in the clear on `disk.img` from the suspension to the resume, minutes,
+  longer only if osmatesd or the Mac stops in between, until Windows' next start uses the count
+  ([ADR-0172](adr/0172-firmware-updates-between-bitlocker-suspend-and-resume.md)).
 
 ### Network to the worker
 
@@ -603,7 +613,7 @@ output, events, the trail or a log; a line of output that holds it is left out
 | FUSE requests of virtio-fs | `OSMatesFUSE/FUSEServer.swift`, `FUSEProtocol.swift` | the guest | worker, virtio-fs's queue | the machine | `virtio-fs` |
 | PL011, PL031, flash, the generic event device, the battery's registers, the TPM's physical presence region, the PCI host's ECAM and memory window | `OSMatesHypervisor/PL011.swift`, `PL031.swift`, `Flash.swift`, `GenericEventDevice.swift`, `PowerSupply.swift`, `PhysicalPresence.swift`, `PCI.swift` | the guest | worker, vCPU | the machine | `mmio` |
 | fw_cfg's registers and DMA, ramfb's mode, the generation counter's address | `OSMatesHypervisor/FirmwareConfiguration.swift`, `Ramfb.swift`, `GenerationCounter.swift` | the guest | worker, vCPU | the machine | `fw-cfg` |
-| The TPM's FIFO interface | `OSMatesHypervisor/TPMInterface.swift` | the guest | worker, vCPU and the TPM's queue | the machine | `tpm-fifo` |
+| The TPM's FIFO interface | `OSMatesHypervisor/TPMInterface.swift`, `TPMInterrupt.swift` | the guest | worker, vCPU and the TPM's queue | the machine | `tpm-fifo` |
 | TPM commands, into libtpms as OSMates links it | `OSMatesTPM/TPM.swift` | the guest | worker, the TPM's queue | the machine | `tpm-commands` |
 | Console lines and the kernel faults they tell of | `OSMatesApplication/ConsoleFaults.swift`, `OSMatesDomain/GuestKernelFault.swift` | the guest | worker, vCPU or the console's reader | the machine | `console-faults` |
 | The console lines of a desktop creation's set-up: progress, installed, the failure's words | `OSMatesDomain/DesktopSetUpReport.swift` | the guest | `osmatesd` | the creation | `desktop-setup-console` |
@@ -637,6 +647,7 @@ output, events, the trail or a log; a line of output that holds it is left out
 | A workspace's gitignore rules and the paths they match | `osmates-agent/src/gitignore.rs`, through `workspace.rs` | guest users' files in the workspace | the agent's `workspace changes` | that diff | `agent_gitignore` |
 | Clipboard bitmaps: a DIB's header, masks, color table and the rows GDI reads | `osmates-agent/src/clipboard_formats.rs`, through `clipboard/windows.rs` | guest programs, through the clipboard | the Windows session helper | that read | `agent_dib` |
 | A VMX file and a config.plist beside a disk, an Apple backend's boot system, MacPlatform and drives, the VM.bundle layout, other disks, saved states and layers beside a disk, the folder's layout and state, and the survey's line | `OSMatesImages/VMXFile.swift`, `MachinePlist.swift`, `MachineImportSurvey.swift`, and `MachineImportReader`'s decoder in `osmatesd` | the person, another app's machine | `osmatesd --import-machine`, then `osmatesd` | one import | `machine-bundle` |
+| A Windows machine's variable store headers: the firmware volume, its block map, the store's and the fault-tolerant working block's | `OSMatesDomain/FirmwareVariableStore.swift` (`layout`) | the guest, through the firmware's variables | `osmatesd` | one firmware update | `variable-store-layout` |
 | A disk's GPT or MBR, FAT12, 16 and 32 directories and cluster chains, the arm64 loader's PE header and file, FAT long names, Windows Boot Manager and BitLocker sectors | `OSMatesDomain/EFIBootCheck.swift` (`check`, `loader`, `windowsBoot`) | downloads, handed images, another app's machine | `osmatesd --unpack-image`, `--import-machine` | one creation or import | `efi-boot-check` |
 | The arm64 loader's Authenticode signatures: its PE headers, sections and certificate table, WIN_CERTIFICATE entries, PKCS#7 signed data in DER, `SpcIndirectDataContent`, signers' attributes and certificates, checked against the db of Virtualization.framework's default keys and dbx | `OSMatesImages/Authenticode.swift` on swift-asn1's DER parser, swift-certificates' certificate parsing and chain signatures, Security's check of a signer's signature | downloads, handed images | `osmatesd --unpack-image` | one creation | `authenticode` |
 | A Linux machine's EFI variable store, when its Secure Boot is set | Virtualization.framework's `VZEFIVariableStore`, from `OSMatesVirtualization/SecureBootStore.swift` | the guest, through the firmware's runtime variables | worker | that machine's start | none: Apple's code |
@@ -658,7 +669,7 @@ output, events, the trail or a log; a line of output that holds it is left out
 | A beta link's callback, `osmates://beta/linked`: exactly a state, which must be the link's, and one code of unreserved characters or one known error; `LibraryView.open(_:)` drops it ([ADR-0154](adr/0154-beta-updates-and-release-announcements.md)) | `OSMatesDomain/Beta.swift` (`BetaCallback`), from `OSMatesPlatform/SystemWebAuthentication.swift` | the page at osmates.com, through the person's browser; any local app | `OSMates.app` | the link | `app-links` |
 | osmates.com's beta answers: the token and name, `/beta/api/me` | `OSMatesPlatform/URLSessionBetaService.swift` | osmates.com | `OSMates.app` | the link, Settings > Updates | none: `JSONDecoder` of a 2-field struct after a 4 KiB cap, no redirect, then `BetaToken`'s and `BetaMembership`'s checks of the token's characters and the name's |
 | Marks, escapes and bounds on the guest's text in MCP results: payload blocks and their pages, inline marks, listings, `HostText`, the JSON form | `OSMatesDomain/GuestMarkup.swift`, `GuestText.swift`, `HostText.swift`, `OSMatesMCP/GuestData.swift` | the guest | `osmates mcp` | the agent's session | `guest-data` |
-| TPM CRB registers and command buffer | `OSMatesHypervisor/TPMCommandResponseBuffer.swift` | the guest | worker, vCPU and the TPM's queue | the machine | `tpm-crb` |
+| TPM CRB registers and command buffer | `OSMatesHypervisor/TPMCommandResponseBuffer.swift`, `TPMInterrupt.swift` | the guest | worker, vCPU and the TPM's queue | the machine | `tpm-crb` |
 | Virtualization.framework's devices | Apple's | the guest | `com.apple.Virtualization.VirtualMachine` | the machine | none: Apple's code |
 | The interrupt controller | Hypervisor.framework's GIC, in the kernel | the guest | macOS | the machine | none: Apple's code |
 | PSCI calls, trapped system registers, data abort syndromes | `OSMatesHypervisor/VirtualCPU.swift` | the guest | worker, vCPU | the machine | none: a fixed decode that needs a vCPU; anything else fails the machine |

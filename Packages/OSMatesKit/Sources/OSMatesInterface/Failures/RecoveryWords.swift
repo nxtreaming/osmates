@@ -29,6 +29,8 @@ extension RecoveryAction {
         case .changeDiscAnyway(_, .eject): String(localized: "Eject Anyway", bundle: .module)
         case .changeDiscAnyway(_, .insert): String(localized: "Change Anyway", bundle: .module)
         case .accountSettings: String(localized: "Account Settings…", bundle: .module)
+        case .updateFirmwareWithoutAgent: String(localized: "Update Without Asking Windows…", bundle: .module)
+        case .revert: String(localized: "Revert…", bundle: .module)
         }
     }
 }

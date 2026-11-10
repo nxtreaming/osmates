@@ -418,6 +418,7 @@ public enum AuditDetail {
         case .moveMachine(let request): ["volume": AuditValue(request.volume)]
         case .updateMacOS(_, let label, let install):
             ["install": AuditValue(install)].merging(label.map { ["label": AuditValue($0)] } ?? [:]) { _, new in new }
+        case .updateFirmware(_, let withoutAgent): ["withoutAgent": AuditValue(withoutAgent)]
         }
     }
 
@@ -426,7 +427,7 @@ public enum AuditDetail {
         switch kind {
         case .execute, .run, .createMachine, .resumeCreation, .clipboard: false
         case .cloneMachine, .deleteMachine, .startMachine, .suspend, .snapshot, .revert, .transfer, .compactDisk,
-            .growDisk, .workspacePush, .workspaceDiff, .exportDisk, .moveMachine, .updateMacOS:
+            .growDisk, .workspacePush, .workspaceDiff, .exportDisk, .moveMachine, .updateMacOS, .updateFirmware:
             true
         }
     }
@@ -476,7 +477,23 @@ public enum AuditDetail {
         case .moved(let move): ["to": AuditValue(move.to), "copied": AuditValue(move.copiedBytes)]
         // The snapshot that goes back, and the versions before and after (ADR-0133).
         case .macOSUpdate(let update): macOSUpdate(update)
+        // The builds before and after, the snapshot that goes back and what BitLocker did (ADR-0172).
+        case .firmwareUpdate(let update): firmwareUpdate(update)
         }
+    }
+
+    private static func firmwareUpdate(_ update: FirmwareUpdateResult) -> Detail {
+        var detail: Detail = ["to": AuditValue(update.to.version), "updated": AuditValue(update.updated)]
+        if let from = update.from {
+            detail["from"] = AuditValue(from.version)
+        }
+        if let snapshot = update.snapshot {
+            detail["snapshot"] = AuditValue(snapshot.id.uuidString)
+        }
+        if let bitLocker = update.bitLocker {
+            detail["bitLocker"] = AuditValue(bitLocker.encodedCase.rawValue)
+        }
+        return detail
     }
 
     private static func macOSUpdate(_ update: MacOSUpdateResult) -> Detail {

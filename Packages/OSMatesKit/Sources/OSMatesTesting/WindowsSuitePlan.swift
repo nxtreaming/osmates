@@ -154,6 +154,9 @@ public enum WindowsSuitePlan {
         Step("disk-compact", needs: [.fragmentedDisk, .agent]),
         Step("restart-loop", needs: [.agent]),
         Step("bitlocker", needs: [.agent]),
+        // Another trixie build put in by hand, then `vm update-firmware` from it with BitLocker on: the drive unlocks,
+        // PCR 7's variables keep their bytes, a revert brings the old build back, and a second update works (ADR-0172).
+        Step("firmware-update", needs: [.bitLocker, .agent], setting: "OSMATES_EDK2_OTHER"),
         // Grown by 8 GiB while stopped, WinRE made again at the end and C: extended, BitLocker on (ADR-0088).
         Step("disk-grow", needs: [.bitLocker, .desktop]),
         Step("keyboard-layouts", needs: [.desktop]),

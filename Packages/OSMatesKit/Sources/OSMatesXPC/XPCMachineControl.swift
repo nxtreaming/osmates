@@ -190,6 +190,16 @@ struct XPCMachineControl: MachineControl {
         try await send(.setTrust(request)) { if case .trust(let state) = $0 { state } else { nil } }
     }
 
+    func bitLocker(_ request: BitLockerRequest) async throws -> BitLockerAnswer {
+        try await send(.bitLocker(request)) { if case .bitLocker(let answer) = $0 { answer } else { nil } }
+    }
+
+    func waitForWindowsBoot(timeout: Duration) async throws -> WindowsBootWait {
+        try await send(.waitForWindowsBoot(timeout: timeout)) {
+            if case .windowsBoot(let wait) = $0 { wait } else { nil }
+        }
+    }
+
     // The worker's end of the socket pair travels as the reply's attachment.
     func openGuestStream(port: UInt16) async throws -> FileHandle {
         let response: (reply: WorkerReply, attachment: XPCObject?)

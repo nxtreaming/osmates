@@ -241,6 +241,10 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
             return .done
         case .setTrust(let request):
             return .trust(try await control.setTrust(request))
+        case .bitLocker(let request):
+            return .bitLocker(try await control.bitLocker(request))
+        case .waitForWindowsBoot(let timeout):
+            return .windowsBoot(try await control.waitForWindowsBoot(timeout: timeout))
         }
     }
 

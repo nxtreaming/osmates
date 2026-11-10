@@ -277,6 +277,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case noAgentTemplate
     // Why Update macOS… installed nothing, or why softwareupdate failed after the snapshot (ADR-0133).
     case macOSUpdate(machine: String, MacOSUpdateProblem)
+    // Why a firmware update changed nothing, or what it left after a step in Windows (ADR-0172).
+    case firmwareUpdate(machine: String, FirmwareUpdateProblem)
 }
 
 public struct PermissionDenial: Codable, Hashable, Sendable {
@@ -567,6 +569,82 @@ extension ServiceError: CustomStringConvertible {
         }
     }
 
+    // The guest's words in it stay guest pieces; each says what changed and the person's way on (ADR-0172).
+    private static func explain(_ problem: FirmwareUpdateProblem, of machine: String) -> Explanation {
+        let text = problem.text(machine: machine)
+        switch problem {
+        case .notWindowsOnTheEngine, .temporary, .codeSize, .storeLayout:
+            return Explanation(problem: text, kind: .wrongInput)
+        case .running:
+            return Explanation(problem: text, actions: [.shutDown(machine: machine)], kind: .wrongInput)
+        case .updating:
+            return Explanation(problem: text, suggestion: "Wait for that update to end.", kind: .temporary)
+        case .notSaved:
+            return Explanation(problem: text, suggestion: "Try again once the machine can be saved.")
+        case .agentSilent:
+            return Explanation(
+                problem: text,
+                suggestion: "If BitLocker protects C:, start the machine, suspend BitLocker in Windows (Control Panel, "
+                    + "BitLocker Drive Encryption, Suspend protection) and shut Windows down before an update without "
+                    + "asking Windows, or Windows asks for its 48-digit recovery key at the next start.",
+                actions: [
+                    .updateFirmwareWithoutAgent(machine: machine),
+                    .start(machine: machine, withoutNetwork: false, queue: false),
+                ])
+        case .stopCode:
+            return Explanation(
+                problem: text,
+                suggestion: "Start the machine and let Windows recover from its stop code, then update again.",
+                actions: [
+                    .start(machine: machine, withoutNetwork: false, queue: false),
+                    .updateFirmwareWithoutAgent(machine: machine),
+                ])
+        case .preBootScreen:
+            return Explanation(
+                problem: text,
+                suggestion: "Start the machine and unlock the drive, suspend BitLocker in Windows (Control Panel, "
+                    + "BitLocker Drive Encryption, Suspend protection), shut Windows down, then update without asking "
+                    + "Windows.",
+                actions: [
+                    .start(machine: machine, withoutNetwork: false, queue: false),
+                    .updateFirmwareWithoutAgent(machine: machine),
+                ])
+        case .notSuspended:
+            return Explanation(
+                problem: text,
+                suggestion: "Suspend BitLocker in Windows and shut it down, then update without asking Windows.",
+                actions: [
+                    .start(machine: machine, withoutNetwork: false, queue: false),
+                    .updateFirmwareWithoutAgent(machine: machine),
+                ])
+        case .didNotBoot(let snapshot, _):
+            return Explanation(
+                problem: text,
+                suggestion: "Revert to that snapshot, which has the old firmware. A recovery key saved to a Microsoft "
+                    + "account is at aka.ms/myrecoverykey.",
+                actions: [
+                    .revert(machine: machine, snapshot: snapshot),
+                    .start(machine: machine, withoutNetwork: false, queue: false),
+                ])
+        case .notResumed:
+            return Explanation(
+                problem: text,
+                suggestion: "Start the machine and resume BitLocker in Windows (Control Panel, BitLocker Drive "
+                    + "Encryption, Resume protection).",
+                actions: [.start(machine: machine, withoutNetwork: false, queue: false)])
+        case .notFinished(let snapshot, let updated, let suspended, _):
+            let start = RecoveryAction.start(machine: machine, withoutNetwork: false, queue: false)
+            return Explanation(
+                problem: text,
+                suggestion: suspended
+                    ? "Start the machine: Windows resumes BitLocker at that start by itself. If it still says "
+                        + "protection is suspended, resume it in Windows (Control Panel, BitLocker Drive Encryption, "
+                        + "Resume protection)." : nil,
+                actions: (suspended || updated ? [start] : [])
+                    + (updated ? [.revert(machine: machine, snapshot: snapshot)] : []))
+        }
+    }
+
     private static func waits(_ problem: String, _ suggestion: String? = nil) -> Explanation {
         Explanation(problem: problem, suggestion: suggestion, kind: .temporary)
     }
@@ -837,6 +915,8 @@ extension ServiceError: CustomStringConvertible {
         case .notATemplate(let name):
             Explanation(problem: "\(name) is not a template.", kind: .wrongInput)
         case .macOSUpdate(let machine, let problem):
+            Self.explain(problem, of: machine)
+        case .firmwareUpdate(let machine, let problem):
             Self.explain(problem, of: machine)
         case .noAgentTemplate:
             Explanation(

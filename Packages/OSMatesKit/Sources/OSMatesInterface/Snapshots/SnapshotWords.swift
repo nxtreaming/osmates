@@ -50,6 +50,7 @@ public enum SnapshotWords {
         case .guest: String(localized: "Program in the Machine", bundle: .module)
         case .codeSession: String(localized: "Coding Session", bundle: .module)
         case .beforeMacOSUpdate: String(localized: "macOS Update", bundle: .module)
+        case .beforeFirmwareUpdate: String(localized: "Firmware Update", bundle: .module)
         }
     }
 
@@ -91,6 +92,8 @@ public enum SnapshotWords {
             return String(localized: "Taken as you opened \(agent.title) at \(Formats.time(date))", bundle: .module)
         case .beforeMacOSUpdate(let mark):
             return macOSUpdateDetail(mark)
+        case .beforeFirmwareUpdate(_, let to):
+            return String(localized: "Saved before OSMates updated the firmware to EDK2 \(to)", bundle: .module)
         }
     }
 

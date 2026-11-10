@@ -295,6 +295,8 @@ public actor VirtualMachineSupervisor {
     private var growing: [VirtualMachineID: JobID] = [:]
     // Machines a job moves to another volume (ADR-0159).
     private var moving: [VirtualMachineID: JobID] = [:]
+    // Machines whose firmware a job updates, from its refusals to its last stop (ADR-0172).
+    var updatingFirmware: [VirtualMachineID: JobID] = [:]
     private var reverting: Set<VirtualMachineID> = []
     private var deleting: Set<VirtualMachineID> = []
     // Machines that become templates now, which neither revert nor compact meanwhile (ADR-0161).
@@ -682,7 +684,7 @@ public actor VirtualMachineSupervisor {
     }
 
     // What refuses a suspended machine, naming how it resumes or its memory is discarded; nil when it is not one.
-    private func suspendedRefusal(of machine: MachineConfiguration) async -> ServiceError? {
+    func suspendedRefusal(of machine: MachineConfiguration) async -> ServiceError? {
         guard !isActive(machine.id), let held = await library.suspension(of: machine) else { return nil }
         if case .unreadable(let reason) = held {
             return .suspensionUnreadable(machine.name, reason: reason)
@@ -749,7 +751,7 @@ public actor VirtualMachineSupervisor {
         }
     }
 
-    private func isActive(_ id: VirtualMachineID) -> Bool {
+    func isActive(_ id: VirtualMachineID) -> Bool {
         reapExitedWorkers()
         return records[id].map { !$0.status.state.isFinal } ?? false
     }
@@ -936,7 +938,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     private func launch(
         _ spec: VirtualMachineSpec, installation: MachineAssignment.Installation?, lock: URL? = nil,
         opensWindow: Bool = true, startNote: String? = nil, afterUpdate: AfterUpdate? = nil, savedFirst: String? = nil,
-        savedSound: FrameworkSound? = nil
+        savedSound: FrameworkSound? = nil, firmwareUpdate: JobID? = nil
     ) async throws -> VirtualMachineStatus {
         var spec = spec
         var startNote = startNote
@@ -955,7 +957,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if isActive(spec.id) {
             throw ServiceError.alreadyRunning(spec.id)
         }
-        try refuseWhileBusy(spec.id, name: spec.name)
+        try refuseWhileBusy(spec.id, name: spec.name, except: firmwareUpdate)
         // A machine never runs in two workers: one still starting in the framework ends with its worker (ADR-0078).
         if let ending = records[spec.id]?.endingWorker, launcher.isRunning(ending) {
             guard await waitForExit(of: ending, until: .now + timing.endingWorkerWait) else {
@@ -965,7 +967,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             if isActive(spec.id) {
                 throw ServiceError.alreadyRunning(spec.id)
             }
-            try refuseWhileBusy(spec.id, name: spec.name)
+            try refuseWhileBusy(spec.id, name: spec.name, except: firmwareUpdate)
         }
         // A cold start goes without Rosetta on a Mac that lacks it; saved memory holds its share, so a suspension stays
         // until the person starts it from its disk (ADR-0134).
@@ -1238,7 +1240,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // A revert keeps no thumbnail: the state it shows is discarded, and the restored machine gives the next.
-    private func forceStop(_ id: VirtualMachineID, keepingThumbnail: Bool = true) async throws {
+    func forceStop(_ id: VirtualMachineID, keepingThumbnail: Bool = true) async throws {
         reapExitedWorkers()
         guard let record = records[id], !record.status.state.isFinal else { throw ServiceError.unknownMachine(id) }
         guard let worker = record.status.workerProcessIdentifier, let control = record.control else {
@@ -1421,6 +1423,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             info.compaction = compacting[configuration.id]
             info.diskGrowth = growing[configuration.id]
             info.move = moving[configuration.id]
+            info.firmwareUpdate = updatingFirmware[configuration.id]
+            if configuration.operatingSystem == .windows, let offered = await library.offeredFirmware(),
+                offered.version != configuration.firmware?.version
+            {
+                info.firmwareOffered = offered.version
+            }
             let volume = await library.volume(of: configuration)
             info.volume = volume?.name
             info.bundle = library.bundle(of: configuration).url.path
@@ -1880,14 +1888,14 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
     }
 
-    private struct Turn: Hashable {
+    struct Turn: Hashable {
         enum Kind { case settings, manifests }
 
         var machine: VirtualMachineID
         var kind: Kind
     }
 
-    private func waitForTurn(_ turn: Turn) async {
+    func waitForTurn(_ turn: Turn) async {
         if turns[turn] == nil {
             turns[turn] = []
         } else {
@@ -1895,7 +1903,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
     }
 
-    private func endTurn(_ turn: Turn) {
+    func endTurn(_ turn: Turn) {
         if let next = turns[turn]?.first {
             turns[turn]?.removeFirst()
             next.resume()
@@ -3049,7 +3057,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return try await run(creation, media: media, job: job)
     }
 
-    private func isWorkedOn(_ id: VirtualMachineID) -> Bool {
+    func isWorkedOn(_ id: VirtualMachineID) -> Bool {
         activeCreations[id] != nil || pendingInstalls.contains(id) || claimedResumes[id] != nil
             || endingInstalls.contains(id)
     }
@@ -3817,19 +3825,27 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         try await startMachine(named: name, options: options, handedOn: false)
     }
 
-    private func startMachine(named name: String, options: StartOptions, handedOn: Bool) async throws
-        -> VirtualMachineStatus
-    {
+    // A firmware update's boots: without a window, a driver pass or ADR-0094's snapshot, which the update's own
+    // snapshot holds the state of, and refused when the machine cannot run now rather than queued (ADR-0172).
+    func startForFirmwareUpdate(_ machine: MachineConfiguration, job: JobID) async throws -> VirtualMachineStatus {
+        try await startMachine(
+            named: machine.id.description, options: StartOptions(opensWindow: false), handedOn: false,
+            firmwareUpdate: job)
+    }
+
+    private func startMachine(
+        named name: String, options: StartOptions, handedOn: Bool, firmwareUpdate: JobID? = nil
+    ) async throws -> VirtualMachineStatus {
         let id = try await library.machine(named: name).id
         cancelGuestRestart(id)
         let turn = Turn(machine: id, kind: .settings)
         await waitForTurn(turn)
         defer { endTurn(turn) }
         var machine = try await library.machine(named: name)
-        if !handedOn, let waiting = waitingStatus(of: machine) {
+        if !handedOn, firmwareUpdate == nil, let waiting = waitingStatus(of: machine) {
             return waiting
         }
-        try refuseWhileBusy(machine.id, name: machine.name)
+        try refuseWhileBusy(machine.id, name: machine.name, except: firmwareUpdate)
         try Self.refuseTemplate(machine)
         try library.checkLimits(of: machine)
         if isActive(machine.id) {
@@ -3842,27 +3858,30 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         ownerGone.remove(machine.id)
         try await gate.allowLaunch()
         try await library.checkRoom(.start, for: machine)
-        try refuseWhileBusy(machine.id, name: machine.name)
+        try refuseWhileBusy(machine.id, name: machine.name, except: firmwareUpdate)
         let marked = await library.afterUpdate(of: machine)
         var plan = try await startPlan(machine, options: options, marked: marked)
         let isMacOS = machine.operatingSystem == .macOS
         if handedOn {
             reservedPlaces[machine.id] = Place(name: machine.name, isMacOS: isMacOS)
         } else if let refusal = await takePlace(
-            for: machine.id, name: machine.name, isMacOS: isMacOS, canWait: true, pastEdition: marked != nil)
+            for: machine.id, name: machine.name, isMacOS: isMacOS, canWait: firmwareUpdate == nil,
+            pastEdition: marked != nil)
         {
-            guard options.queue else { throw refusal }
+            guard options.queue, firmwareUpdate == nil else { throw refusal }
             return enqueueStart(machine, options: options, waitingFor: refusal)
         }
         defer { releasePlace(of: machine.id) }
-        let savedFirst = try await saveBeforeFirstStart(machine, resuming: plan)
+        let savedFirst = firmwareUpdate == nil ? try await saveBeforeFirstStart(machine, resuming: plan) : nil
         if savedFirst != nil {
             // A revert takes no turn, so one may have ended during the snapshot, with other disks and no suspension.
             try refuseWhileBusy(machine.id, name: machine.name)
             machine = try await library.machine(named: name)
             plan = try await startPlan(machine, options: options, marked: marked)
         }
-        var drivers = try await saveBeforeDrivers(machine, plan, options: options, savedFirst: savedFirst?.snapshot)
+        var drivers =
+            firmwareUpdate == nil
+            ? try await saveBeforeDrivers(machine, plan, options: options, savedFirst: savedFirst?.snapshot) : nil
         if let taken = drivers, taken.snapshot.id != savedFirst?.snapshot.id {
             try refuseWhileBusy(machine.id, name: machine.name)
             machine = try await library.machine(named: name)
@@ -3876,7 +3895,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         try? await library.recordBuild(of: machine.id)
         let status = try await start(
             machine, plan, options: options, marked: marked, savedFirst: savedFirst?.sentence,
-            drivers: drivers.map(Self.pass))
+            drivers: drivers.map(Self.pass), firmwareUpdate: firmwareUpdate)
         if marked != nil {
             await library.removeAfterUpdate(of: machine)
         }
@@ -4023,12 +4042,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // save had them (ADR-0064, ADR-0093 point 13, ADR-0134, ADR-0144 point 8).
     private func start(
         _ machine: MachineConfiguration, _ plan: StartPlan, options: StartOptions, marked: AfterUpdate?,
-        savedFirst: String?, drivers: WindowsDriverPass?
+        savedFirst: String?, drivers: WindowsDriverPass?, firmwareUpdate: JobID? = nil
     ) async throws -> VirtualMachineStatus {
         switch plan {
         case .boot:
             return try await coldStart(
-                machine, options: options, marked: marked, savedFirst: savedFirst, drivers: drivers)
+                machine, options: options, marked: marked, savedFirst: savedFirst, drivers: drivers,
+                firmwareUpdate: firmwareUpdate)
         case .discardUpdatesMemory(let reason):
             try await library.discardSuspension(of: machine)
             noteSuspensionDiscarded(machine.id, name: machine.name)
@@ -4062,7 +4082,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // display, and its worker installs the driver set a start's snapshot came before (ADR-0114).
     private func coldStart(
         _ machine: MachineConfiguration, options: StartOptions, startNote: String? = nil, marked: AfterUpdate? = nil,
-        savedFirst: String? = nil, drivers: WindowsDriverPass? = nil
+        savedFirst: String? = nil, drivers: WindowsDriverPass? = nil, firmwareUpdate: JobID? = nil
     ) async throws -> VirtualMachineStatus {
         try await refreshSeed(of: machine)
         var spec = try await library.startSpec(for: machine)
@@ -4076,7 +4096,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         await resetAnswerInRun(of: machine)
         return try await launch(
             spec, installation: nil, lock: library.machineLock(of: machine.id), opensWindow: options.opensWindow,
-            startNote: startNote, afterUpdate: marked, savedFirst: savedFirst)
+            startNote: startNote, afterUpdate: marked, savedFirst: savedFirst, firmwareUpdate: firmwareUpdate)
     }
 
     // An imported machine's account, and a clone's made before its first sign-in, is the first user its agent reports
@@ -4230,7 +4250,17 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         of machine: MachineConfiguration, origin: SnapshotOrigin, named snapshotName: String? = nil,
         includingMemory: Bool
     ) async throws -> SnapshotRecord {
-        try refuseWhileBusy(machine.id, name: machine.name)
+        try await takeSnapshot(
+            of: machine, origin: origin, named: snapshotName, includingMemory: includingMemory, excepting: nil)
+    }
+
+    // `firmware`, when given, is the record of the firmware.fd the snapshot holds, which the caller checked against
+    // the file's digest; else config.json's stands for it.
+    func takeSnapshot(
+        of machine: MachineConfiguration, origin: SnapshotOrigin, named snapshotName: String? = nil,
+        includingMemory: Bool, excepting job: JobID?, firmware: FirmwareRecord?? = nil
+    ) async throws -> SnapshotRecord {
+        try refuseWhileBusy(machine.id, name: machine.name, except: job)
         try Self.refuseTemplate(machine)
         if !isActive(machine.id) {
             try await refuseHeldElsewhere(machine)
@@ -4245,9 +4275,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         {
             throw ServiceError.snapshotFailed(refusal)
         }
-        try refuseWhileBusy(machine.id, name: machine.name)
+        try refuseWhileBusy(machine.id, name: machine.name, except: job)
         return try await snapshot(
-            of: machine, origin: origin, named: snapshotName, includingMemory: includingMemory)
+            of: machine, origin: origin, named: snapshotName, includingMemory: includingMemory, firmware: firmware)
     }
 
     // Every snapshot records the hardware it was taken with and keeps the screen as best it can: a running machine's
@@ -4255,7 +4285,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // its run's, which a change recorded meanwhile does not alter. Retention that follows an automatic snapshot leaves
     // it in place if it fails (ADR-0079).
     private func snapshot(
-        of machine: MachineConfiguration, origin: SnapshotOrigin, named snapshotName: String?, includingMemory: Bool
+        of machine: MachineConfiguration, origin: SnapshotOrigin, named snapshotName: String?, includingMemory: Bool,
+        firmware: FirmwareRecord?? = nil
     ) async throws -> SnapshotRecord {
         let current = try await library.machines().first { $0.id == machine.id } ?? machine
         var hardware = current.hardware
@@ -4270,6 +4301,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         var snapshot = try await library.newSnapshot(
             named: snapshotName, origin: origin, hardware: hardware, includingMemory: includingMemory,
             partitionGrowth: current.partitionGrowth, windowsDrivers: current.windowsDrivers)
+        // The build in the firmware.fd the snapshot holds (ADR-0172).
+        snapshot.firmware = firmware ?? current.firmware
         var screen: Data?
         if isActive(machine.id) {
             // The worker takes a person's pause into the snapshot and refuses the host's hold (ADR-0048).
@@ -4867,10 +4900,14 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // A compaction, a growth or a revert counts the disk it leaves, and a delete leaves none.
     private func isBusy(_ id: VirtualMachineID) -> Bool {
         compacting[id] != nil || growing[id] != nil || reverting.contains(id) || deleting.contains(id)
-            || workspaceWork[id] != nil || moving[id] != nil
+            || workspaceWork[id] != nil || moving[id] != nil || updatingFirmware[id] != nil
     }
 
-    private func refuseWhileBusy(_ id: VirtualMachineID, name: String) throws {
+    // `job` passes its own firmware update's mark, for the snapshot, starts and stops it makes.
+    func refuseWhileBusy(_ id: VirtualMachineID, name: String, except job: JobID? = nil) throws {
+        if let updating = updatingFirmware[id], updating != job {
+            throw ServiceError.firmwareUpdate(machine: name, .updating(job: updating))
+        }
         if let job = compacting[id] {
             throw ServiceError.diskBeingCompacted(name, job: job)
         }
@@ -4891,7 +4928,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
     }
 
-    private static func refuseTemplate(_ machine: MachineConfiguration) throws {
+    static func refuseTemplate(_ machine: MachineConfiguration) throws {
         if machine.isTemplate {
             throw ServiceError.machineIsTemplate(machine.name)
         }
@@ -5195,7 +5232,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // Throws once cancelled: a cancelled revert or delete neither waits out the stop nor goes on after it (ADR-0072).
-    private func waitUntilFinal(_ id: VirtualMachineID, timeout: Duration) async throws -> Bool {
+    func waitUntilFinal(_ id: VirtualMachineID, timeout: Duration) async throws -> Bool {
         let deadline = SuspendingClock.now + timeout
         while true {
             reapExitedWorkers()
@@ -7406,7 +7443,7 @@ extension VirtualMachineSupervisor {
     // `vm stop`'s stop, forced once it outlasts stopTimeout, also when the worker does not take it. A Windows at work
     // on its shutdown is the worker's to end (ADR-0060 point 2), so the bound counts again from the end of each wait
     // the worker reports. Ends early when `token` no longer names the machine's restart; true when the machine ended.
-    private func watchdogStop(_ id: VirtualMachineID, while token: UUID?) async throws -> Bool {
+    func watchdogStop(_ id: VirtualMachineID, while token: UUID?) async throws -> Bool {
         do {
             try await requestStop(id)
         } catch ServiceError.workerNotAnswering, ServiceError.controlFailed {}

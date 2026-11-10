@@ -100,11 +100,23 @@ import Testing
         ).deviceTree()
         let node = try #require(tree.children.first { $0.name == "tpm@c000000" })
         #expect(node.properties.first { $0.name == "compatible" }?.value == Data("tcg,tpm-tis-mmio\0".utf8))
+        #expect(
+            node.properties.first { $0.name == "interrupts" }?.value == Data([0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 4]),
+            "SPI 10, level-triggered and active high")
         let tpm = Self.ranges(in: tree).filter { $0.name == "tpm@c000000" }
         #expect(tpm.map(\.base) == [0x0C00_0000] && tpm.map(\.size) == [size])
         #expect(kind.size == size)
         let presence = (MemoryMap.tpmPhysicalPresence, MemoryMap.tpmPhysicalPresenceSize)
         #expect(!Self.overlaps((MemoryMap.tpm, size), presence))
+    }
+
+    // Below the 64 wired SPIs, where message-signaled interrupts start.
+    @Test func wiresEachDeviceToAnSPIOfItsOwn() {
+        let lines =
+            [MemoryMap.uartInterrupt, MemoryMap.rtcInterrupt, MemoryMap.genericEventInterrupt, MemoryMap.tpmInterrupt]
+            + (0..<4).map { PCIInterrupts.first + $0 }
+        #expect(Set(lines).count == lines.count)
+        #expect(lines.allSatisfy { $0 < 64 })
     }
 
     // GICR structure: type 0xE, length 16, the discovery range's base and length (ACPI 6.5, 5.2.12.17).

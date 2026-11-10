@@ -35,12 +35,14 @@ async-io = { version = "2.6.0", default-features = false }
 futures-lite = { version = "2.6.1", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
-# For UI Automation alone, whose COM interfaces windows-sys lacks (ADR-0058).
+# For UI Automation and WMI, whose COM interfaces windows-sys lacks (ADR-0058, ADR-0172).
 windows = { version = "0.62.2", default-features = false, features = [
     "Win32_Foundation",
     "Win32_System_Com",
     "Win32_System_Ole",
+    "Win32_System_Rpc",
     "Win32_System_Variant",
+    "Win32_System_Wmi",
     "Win32_UI_Accessibility",
 ] }
 windows-sys = { version = "0.61.2", features = [

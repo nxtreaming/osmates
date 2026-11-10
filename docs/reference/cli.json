@@ -2770,6 +2770,65 @@
             ]
           },
           {
+            "abstract": "Save a stopped Windows machine, then update its firmware to Debian's newest EDK2.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Replace the firmware without asking Windows to suspend BitLocker.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "without-agent"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "without-agent"
+                },
+                "shouldDisplay": true,
+                "valueName": "without-agent"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "update-firmware",
+            "discussion": "OSMates gets the EDK2 a new machine gets, Debian trixie's newest, or the newest one it has offline. When the machine has that build already, nothing changes. Otherwise OSMates saves the machine as a snapshot named \"Before firmware <version>\", starts Windows without a window and has the guest agent suspend BitLocker for one start, shuts Windows down, replaces the firmware, starts Windows again to resume BitLocker, and shuts it down: about 5 minutes. Until BitLocker resumes, the drive's key is unprotected on its disk. The machine must be shut down first. If the agent does not answer or BitLocker waits for a PIN, nothing changes. --without-agent replaces the firmware without starting Windows: BitLocker asks for its recovery key at the next start unless you suspended it in Windows first. To go back, revert to the snapshot it names.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
             "abstract": "Show or change what a machine may reach on the network.",
             "arguments": [
               {

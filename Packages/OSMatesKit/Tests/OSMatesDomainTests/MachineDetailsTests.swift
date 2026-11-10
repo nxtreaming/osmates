@@ -46,6 +46,7 @@ import Testing
             dataDisks: [], diskBus: .nvme, egress: .open, disc: URL(filePath: "/Users/dat/x.iso"),
             guestHostName: "dev-2", credentials: [], templateSince: date)
         machine.macOS = MacOSRecord(version: try #require(MacOSVersion("27.2")), reportedAt: date)
+        machine.firmware = FirmwareRecord(version: "2025.02-8+deb13u1", sha256: String(repeating: "a", count: 64))
         return machine
     }
 

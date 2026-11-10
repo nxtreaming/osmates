@@ -7,8 +7,10 @@
 #   IntegrationTests.HypervisorEngine installs from its seed disc to play and record (ADR-0099). About 3.8 MB.
 # - webview2: Microsoft's WebView2 SDK 1.0.4314.35 from nuget.org, whose WPF control, Core and Arm64 loader the Windows
 #   suite's graphics step loads in Windows PowerShell (ADR-0114). 9.4 MB.
+# - edk2: Debian trixie's release build of EDK2, 2025.02-8, from snapshot.debian.org by its SHA-1 there, whose
+#   Secure Boot code the Windows suite's firmware-update step puts in a machine before it updates it (ADR-0172). 5 MB.
 # Downloaded for the tests only, never committed or put in the app.
-# Usage: scripts/test/fetch-test-tools.sh <folder> fio|windows-update|alsa|webview2
+# Usage: scripts/test/fetch-test-tools.sh <folder> fio|windows-update|alsa|webview2|edk2
 set -eu
 output=$1
 tool=$2
@@ -68,8 +70,19 @@ webview2)
         runtimes/win-arm64/native/WebView2Loader.dll -d "$output/webview2/sdk"
     touch "$output/webview2/fetched"
     ;;
+edk2)
+    folder="$output/edk2-2025.02-8"
+    package="$folder/qemu-efi-aarch64_2025.02-8_all.deb"
+    fetch https://snapshot.debian.org/file/8b0f6d49c60251dce4dc436a6a0e544915653cef "$package" \
+        4f2fd058b799145b8bba4b7297cb6b5b3ff1ab528b49b3c82eb287f8de56401f
+    bsdtar -xOf "$package" data.tar.xz | bsdtar -xOf - ./usr/share/AAVMF/AAVMF_CODE.secboot.fd > "$folder/code.fd.download"
+    echo "91fc9c886d9a2f7c358d13f3d93f14b360ce8192f92fc1e8f5adf9de25edd98d  $folder/code.fd.download" | shasum -a 256 -c -s
+    mv "$folder/code.fd.download" "$folder/code.fd"
+    echo 2025.02-8 > "$folder/version.txt"
+    touch "$folder/fetched"
+    ;;
 *)
-    echo "usage: $0 <folder> fio|windows-update|alsa|webview2" >&2
+    echo "usage: $0 <folder> fio|windows-update|alsa|webview2|edk2" >&2
     exit 2
     ;;
 esac

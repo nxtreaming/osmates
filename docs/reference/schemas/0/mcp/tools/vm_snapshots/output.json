@@ -78,6 +78,21 @@
       ],
       "type": "object"
     },
+    "FirmwareRecord": {
+      "properties": {
+        "sha256": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha256",
+        "version"
+      ],
+      "type": "object"
+    },
     "FrameworkSound": {
       "properties": {
         "plays": {
@@ -312,6 +327,9 @@
               },
               "discController": {
                 "type": "boolean"
+              },
+              "firmware": {
+                "$ref": "#/$defs/FirmwareRecord"
               },
               "frameworkSound": {
                 "$ref": "#/$defs/FrameworkSound"
@@ -587,6 +605,28 @@
                     },
                     "required": [
                       "beforeMacOSUpdate"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "beforeFirmwareUpdate": {
+                        "properties": {
+                          "from": {
+                            "type": "string"
+                          },
+                          "to": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "to"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "beforeFirmwareUpdate"
                     ],
                     "type": "object"
                   }

@@ -80,6 +80,7 @@ These snapshots are taken for you:
 | Before the first start on a new OSMates version | Newest 5 |
 | Before you install Windows drivers | Newest 5 |
 | Before a macOS update. See [Update macOS inside a machine](macos.md#update-macos-inside-a-machine) | Newest 5 |
+| Before a Windows firmware update. See [Update the firmware](windows-use.md#update-the-firmware) | Newest 5 |
 | At the start of an agent session | Newest 3 |
 
 Snapshots you take yourself are never deleted automatically. Agent snapshots show **Agent** as their origin, and **Keep** counts them together.

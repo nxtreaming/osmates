@@ -37,6 +37,8 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
     public var disc: URL?
     // Nil only where it does not apply: without memory, on the engine, or without drives (ADR-0152).
     public var discController: Bool?
+    // The firmware build whose firmware.fd the snapshot holds, which its revert and a clone of it take (ADR-0172).
+    public var firmware: FirmwareRecord?
 
     public init(
         id: UUID = UUID(), name: String, createdAt: Date = .now, includesMemory: Bool, hostBuild: String? = nil,
@@ -177,10 +179,13 @@ public enum SnapshotOrigin: Codable, Hashable, Sendable {
     // While Software Update offered a macOS machine an update that restarts it, or before Update macOS… installed one
     // (ADR-0133).
     case beforeMacOSUpdate(MacOSUpdateMark)
+    // Before the person's firmware update of a Windows machine, from the recorded build when firmware.fd is it
+    // (ADR-0172).
+    case beforeFirmwareUpdate(from: String?, to: String)
 
     public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
         case manual, agentSession, agent, beforeRevert, schedule, beforeUpdate, beforeDrivers, guest, beforeGuestRevert
-        case codeSession, beforeMacOSUpdate
+        case codeSession, beforeMacOSUpdate, beforeFirmwareUpdate
     }
 
     public var kind: Kind {
@@ -196,6 +201,7 @@ public enum SnapshotOrigin: Codable, Hashable, Sendable {
         case .beforeGuestRevert: .beforeGuestRevert
         case .codeSession: .codeSession
         case .beforeMacOSUpdate: .beforeMacOSUpdate
+        case .beforeFirmwareUpdate: .beforeFirmwareUpdate
         }
     }
 
@@ -228,6 +234,7 @@ public enum SnapshotOrigin: Codable, Hashable, Sendable {
             case .beforeGuestRevert(let target): "Before a program in the machine reverted to \(target)"
             case .codeSession(let agent, let date): SnapshotRecord.codeSessionName(for: agent, at: date)
             case .beforeMacOSUpdate(let mark): mark.snapshotName
+            case .beforeFirmwareUpdate(_, let to): "Before firmware \(to)"
             }
         return name.map { String($0.prefix(SnapshotRecord.maximumNameLength)) }
     }
@@ -340,6 +347,8 @@ public struct SnapshotFiles: Hashable, Sendable {
     public var auxiliaryStorage: URL { url.appending(path: "auxiliary-storage.bin") }
     public var tpmState: URL { url.appending(path: "tpm", directoryHint: .isDirectory) }
     public var realTimeClock: URL { url.appending(path: "clock") }
+    // A Windows machine's firmware code, which its TPM measured (ADR-0172).
+    public var firmwareCode: URL { url.appending(path: "firmware.fd") }
     // A disk an import brought, from 2 on (ADR-0147 point 7).
     public func dataDisk(_ number: Int) -> URL { url.appending(path: MachineBundle.dataDiskName(number)) }
     // The display when it was taken, in the host's encoding (ADR-0079).
@@ -432,6 +441,8 @@ extension SnapshotOrigin {
         case .beforeGuestRevert: self = .beforeGuestRevert(target: try coded.value("target"))
         case .codeSession: self = .codeSession(agent: try coded.value("agent"), at: try coded.value("at"))
         case .beforeMacOSUpdate: self = .beforeMacOSUpdate(try coded.value("update"))
+        case .beforeFirmwareUpdate:
+            self = .beforeFirmwareUpdate(from: try coded.optional("from"), to: try coded.value("to"))
         }
     }
 
@@ -472,6 +483,10 @@ extension SnapshotOrigin {
         case .beforeMacOSUpdate(let update):
             var values = CaseEncoder.values(encodedCase, to: encoder)
             try values.encode(update, "update")
+        case .beforeFirmwareUpdate(let from, let to):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encodeIfPresent(from, "from")
+            try values.encode(to, "to")
         }
     }
 }

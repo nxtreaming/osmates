@@ -104,5 +104,7 @@ Machines on Virtualization.framework need the same few things from their files:
   library that holds it, and the app exports point 2's `com.osmates.machine`.
 - Point 4 is amended by [ADR-0133](0133-macos-snapshots-before-os-updates.md) (2026-11-10): `config.json` has
   `macOS`, a macOS machine's version as its agent last reported it and what Software Update last offered it.
+- Point 2 is amended by [ADR-0172](0172-firmware-updates-between-bitlocker-suspend-and-resume.md) (2026-11-10): `config.json` has `firmware`, the version and
+  SHA-256 of a Windows machine's `firmware.fd`.
 
 Tests: `IntegrationTests.CloudImages`, `OSMatesStorageTests`.

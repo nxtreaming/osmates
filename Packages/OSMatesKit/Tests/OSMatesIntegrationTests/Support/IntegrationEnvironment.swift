@@ -47,6 +47,9 @@ struct IntegrationEnvironment: Sendable {
 
     // fio's Windows installer, which `make integration` downloads and checks (ADR-0046).
     static let fioInstaller = setting("OSMATES_FIO_MSI").map { URL(filePath: $0) }
+    // Debian trixie's release build of EDK2, which the Windows suite's firmware-update step puts in a machine first:
+    // its code.fd and version.txt, which `make integration` fetches (ADR-0172).
+    static let otherFirmware = setting("OSMATES_EDK2_OTHER").map { URL(filePath: $0, directoryHint: .isDirectory) }
     // alsa-utils and its libraries for Ubuntu on the engine, which `make integration` fetches (ADR-0099).
     static let alsaPackages = setting("OSMATES_ALSA_DEBS").map { URL(filePath: $0, directoryHint: .isDirectory) }
 

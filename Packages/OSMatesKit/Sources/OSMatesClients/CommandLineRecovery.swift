@@ -100,6 +100,9 @@ public enum CommandLineRecovery {
         case .changeDiscAnyway(let machine, .insert(let disc, let drive, _)):
             "osmates vm disc insert \(word(machine)) \(word(disc.path(percentEncoded: false)))" + driveOption(drive)
                 + " --force"
+        case .updateFirmwareWithoutAgent(let machine): "osmates vm update-firmware \(word(machine)) --without-agent"
+        case .revert(let machine, let snapshot):
+            "osmates snapshot revert \(word(machine)) \(snapshot.id.uuidString)"
         }
     }
 

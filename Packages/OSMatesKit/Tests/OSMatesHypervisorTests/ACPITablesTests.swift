@@ -383,7 +383,8 @@ extension ACPITablesTests {
         return tables
     }
 
-    // Byte for byte: the FIFO's as before, which Windows' PCR 1 measures, and the CRB's (ADR-0105).
+    // Byte for byte, as Windows' PCR 1 measures them: the FIFO's and the CRB's (ADR-0105), each with its interrupt on
+    // SPI 10, level-triggered and active high (ADR-0022).
     @Test(
         arguments: zip(
             [TPMInterfaceKind.fifo, .commandResponseBuffer],
@@ -404,8 +405,9 @@ extension ACPITablesTests {
         let dsdt = try #require(tables["DSDT"])
         // Memory32Fixed, read-write, at 0x0C00_0000.
         let resource = Data([0x86, 0x09, 0x00, 0x01, 0x00, 0x00, 0x00, 0x0C, 0x00, expected.length, 0x00, 0x00])
+        let interrupt = Data([0x89, 0x06, 0x00, 0x01, 0x01, 42, 0, 0, 0])
         let device = try #require(dsdt.firstRange(of: Data("TPM0".utf8)))
-        let crs = try #require(dsdt.firstRange(of: resource))
+        let crs = try #require(dsdt.firstRange(of: resource + interrupt + [0x79, 0x00]))
         #expect(crs.lowerBound > device.upperBound)
         #expect(dsdt.firstRange(of: Data("MSFT0101".utf8)) != nil)
         #expect(dsdt.firstRange(of: Self.physicalPresence) != nil)

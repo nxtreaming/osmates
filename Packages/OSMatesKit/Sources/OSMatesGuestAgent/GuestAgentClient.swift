@@ -449,6 +449,51 @@ public final class GuestAgentClient: GuestAgent {
         }
     }
 
+    // MARK: - BitLocker (ADR-0172)
+
+    // WMI answers in seconds; a volume still encrypting can hold a call longer.
+    static let bitLockerDeadline = Duration.seconds(60)
+
+    // Codes and counts only, each in Microsoft's range; anything else closes the connection.
+    public func bitLocker(_ request: BitLockerRequest) async throws -> BitLockerAnswer {
+        switch request {
+        case .status:
+            let reply: BitLockerStatusReply = try await channel.call(
+                "bitlocker/status", Empty(), timeout: Self.bitLockerDeadline)
+            return .status(try status(of: reply))
+        case .resume:
+            let reply: BitLockerStatusReply = try await channel.call(
+                "bitlocker/resume", Empty(), timeout: Self.bitLockerDeadline)
+            return .status(try status(of: reply))
+        case .suspend(let reboots):
+            let reply: BitLockerSuspendReply = try await channel.call(
+                "bitlocker/suspend", BitLockerSuspendParams(reboots: reboots), timeout: Self.bitLockerDeadline)
+            switch (reply.result, reply.reboots, reply.reason) {
+            case ("suspended", let count?, nil) where count == reboots:
+                return .suspended(reboots: count)
+            case ("alreadySuspended", let count?, nil) where BitLockerStatus.suspendCounts.contains(count):
+                return .alreadySuspended(reboots: count)
+            case ("notNeeded", nil, let reason?):
+                guard let reason = BitLockerNotNeeded(rawValue: reason) else {
+                    throw channel.violation("The agent named no BitLocker reason it has: \(GuestText.quoted(reason)).")
+                }
+                return .notNeeded(reason)
+            default:
+                throw channel.violation("The agent answered bitlocker/suspend with \(GuestText.quoted(reply.result)).")
+            }
+        }
+    }
+
+    private func status(of reply: BitLockerStatusReply) throws -> BitLockerStatus {
+        let status = BitLockerStatus(
+            present: reply.present, conversion: reply.conversion, protection: reply.protection,
+            tpmProtector: reply.tpmProtector, suspendCount: reply.suspendCount)
+        if let violation = status.violation {
+            throw channel.violation("The agent answered bitlocker/status with \(violation).")
+        }
+        return reply.present ? status : .absent
+    }
+
     // The agent's own limits, 214 seconds, with room: systemsetup lists and sets the zone, a minute each, the zone may
     // take 10 seconds to read back, languagesetup sets the language within a minute, then the session helper has 12
     // seconds to be there and 12 to answer.
@@ -995,6 +1040,24 @@ private struct TrustParams: Encodable {
 
 private struct TrustReply: Decodable {
     let state: String
+}
+
+private struct BitLockerStatusReply: Decodable {
+    let present: Bool
+    let conversion: Int?
+    let protection: Int?
+    let tpmProtector: Bool?
+    let suspendCount: Int?
+}
+
+private struct BitLockerSuspendParams: Encodable {
+    let reboots: Int
+}
+
+private struct BitLockerSuspendReply: Decodable {
+    let result: String
+    let reboots: Int?
+    let reason: String?
 }
 
 private struct RosettaReply: Decodable {

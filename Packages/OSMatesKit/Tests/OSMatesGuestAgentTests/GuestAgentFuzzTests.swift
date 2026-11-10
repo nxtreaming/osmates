@@ -148,7 +148,7 @@ enum AgentRepliesFuzz {
 
     enum Program: Int, CaseIterable {
         case hello, info, files, process, clipboard, tree, tunnel, shares, disk, network, controllers, session, drag
-        case keyboard, rosetta, host, locale
+        case keyboard, rosetta, host, locale, bitLocker
     }
 
     // The guest's end, which answers each request with the next reply and hangs up once they run out, or once no
@@ -382,6 +382,12 @@ enum AgentRepliesFuzz {
                 Call(name: "locale/get") { _ = try await $0.locale() },
                 Call(name: "locale/set") { _ = try await $0.setLocale(FakeHostLocale.london) },
             ]
+        case .bitLocker:
+            [
+                Call(name: "bitlocker/status") { _ = try await $0.bitLocker(.status) },
+                Call(name: "bitlocker/suspend") { _ = try await $0.bitLocker(.suspend(reboots: 1)) },
+                Call(name: "bitlocker/resume") { _ = try await $0.bitLocker(.resume) },
+            ]
         }
     }
 
@@ -506,6 +512,16 @@ enum AgentRepliesFuzz {
                         result(2, locale),
                         result(
                             3, locale.merging(["notSet": ["keyboardLayouts": ["com.apple.keylayout.Dvorak"]]]) { $1 }),
+                    ])),
+            FuzzSeed(
+                "bitlocker",
+                program(
+                    .bitLocker,
+                    [
+                        result(2, ["present": true, "conversion": 1, "protection": 1, "tpmProtector": true]),
+                        result(3, ["result": "suspended", "reboots": 1]),
+                        result(
+                            4, ["present": true, "conversion": 1, "protection": 1, "tpmProtector": true]),
                     ])),
             FuzzSeed(
                 "hello-older-version",

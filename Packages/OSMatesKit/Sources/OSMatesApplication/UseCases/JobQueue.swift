@@ -220,6 +220,11 @@ public actor JobQueue {
             return .exported(try await exportDisk(request, job: id, into: media, progress: progress))
         case .moveMachine(let request):
             return .moved(try await moveMachine(request, job: id, progress: progress))
+        case .updateFirmware(let machine, let withoutAgent):
+            return .firmwareUpdate(
+                try await service.updateFirmware(
+                    named: machine, withoutAgent: withoutAgent, job: id,
+                    progress: { await progress(JobProgress(message: $0)) }))
         case .updateMacOS(let machine, let label, let install):
             guard let macOSUpdates else { throw ServiceError.invalidInput("This osmatesd does not update macOS.") }
             return .macOSUpdate(

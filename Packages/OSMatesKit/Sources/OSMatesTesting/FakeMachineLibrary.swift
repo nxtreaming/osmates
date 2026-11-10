@@ -561,6 +561,9 @@ public actor FakeMachineStore: MachineStore {
             screens[record.id] = screen
         }
         snapshotRecords[id, default: []].append(record)
+        if let code = firmwareFiles[bundle(for: id).firmwareCode.path] {
+            snapshotFirmware[record.id] = code
+        }
     }
 
     public func updateSnapshot(_ record: SnapshotRecord, of id: VirtualMachineID) async throws {
@@ -653,6 +656,63 @@ public actor FakeMachineStore: MachineStore {
         suspensions[id] = nil
         unreadableSuspensions[id] = nil
         reverts.append((id, snapshot))
+        if let code = snapshotFirmware[snapshot] {
+            firmwareFiles[bundle(for: id).firmwareCode.path] = code
+        }
+    }
+
+    // MARK: - Firmware (ADR-0172)
+
+    // Firmware files by path: a machine's firmware.fd, the cache's code; a path not set reads as `defaultFirmware`.
+    public private(set) var firmwareFiles: [String: FirmwareFile] = [:]
+    public private(set) var snapshotFirmware: [UUID: FirmwareFile] = [:]
+    public private(set) var variableStores: [String: FirmwareVariableStore.Layout] = [:]
+    public private(set) var firmwareReplacements: [(machine: VirtualMachineID, code: URL)] = []
+    public var replaceFirmwareFailure: (any Error)?
+    public static let defaultFirmware = FirmwareFile(
+        size: FirmwareUpdate.codeSize, sha256: String(repeating: "0", count: 64))
+    public static let defaultVariableStore = FirmwareVariableStore.Layout(
+        fileSize: 64 << 20, volumeLength: 0xC0000, headerLength: 72, blocks: [.init(count: 3, length: 0x40000)],
+        storeOffset: 72, storeSize: 0x3FFB8, workingBlock: .init(offset: 0x40000, writeQueueSize: 0x3FFE0))
+
+    public func setFirmwareFile(_ file: FirmwareFile, at url: URL) {
+        firmwareFiles[url.path] = file
+    }
+
+    public func setFirmware(_ file: FirmwareFile, of id: VirtualMachineID) {
+        firmwareFiles[bundle(for: id).firmwareCode.path] = file
+    }
+
+    public func firmware(of id: VirtualMachineID) -> FirmwareFile? {
+        firmwareFiles[bundle(for: id).firmwareCode.path]
+    }
+
+    public func setVariableStore(_ layout: FirmwareVariableStore.Layout, at url: URL) {
+        variableStores[url.path] = layout
+    }
+
+    public func setReplaceFirmwareFailure(_ error: (any Error)?) {
+        replaceFirmwareFailure = error
+    }
+
+    public func snapshotHoldsFirmware(_ snapshot: UUID, of id: VirtualMachineID) async -> Bool {
+        snapshotFirmware[snapshot] != nil
+    }
+
+    public func firmwareFile(_ file: URL) async throws -> FirmwareFile {
+        if let failure { throw failure }
+        return firmwareFiles[file.path] ?? Self.defaultFirmware
+    }
+
+    public func variableStoreLayout(of file: URL) async throws -> FirmwareVariableStore.Layout {
+        if let failure { throw failure }
+        return variableStores[file.path] ?? Self.defaultVariableStore
+    }
+
+    public func replaceFirmware(of id: VirtualMachineID, with code: URL) async throws {
+        if let replaceFirmwareFailure { throw replaceFirmwareFailure }
+        firmwareReplacements.append((id, code))
+        firmwareFiles[bundle(for: id).firmwareCode.path] = firmwareFiles[code.path] ?? Self.defaultFirmware
     }
 
     // MARK: - Suspensions (ADR-0064)
@@ -1278,12 +1338,29 @@ public actor FakeImageProvider: ImageProvider {
         return URL(filePath: "/fake/Images/macos-\(image.build)/restore.ipsw")
     }
 
+    // The build Debian offers, and the newest the cache holds; a version names its folder (ADR-0172).
+    public var firmwareVersion = "1"
+    public var cachedFirmwareVersion: String?
+
+    public func setFirmwareVersion(_ version: String, cached: String? = nil) {
+        firmwareVersion = version
+        cachedFirmwareVersion = cached
+    }
+
+    public static func firmware(_ package: FirmwarePackage, version: String) -> UEFIFirmware {
+        let entry = URL(filePath: "/fake/Images/\(package.id)-\(version)", directoryHint: .isDirectory)
+        return UEFIFirmware(
+            code: entry.appending(path: "code.fd"), variables: entry.appending(path: "variables.fd"), version: version)
+    }
+
     public func firmware(_ package: FirmwarePackage) async throws -> UEFIFirmware {
         requests.append(package.id)
         if let failure { throw failure }
-        let entry = URL(filePath: "/fake/Images/\(package.id)-1", directoryHint: .isDirectory)
-        return UEFIFirmware(
-            code: entry.appending(path: "code.fd"), variables: entry.appending(path: "variables.fd"), version: "1")
+        return Self.firmware(package, version: firmwareVersion)
+    }
+
+    public func cachedFirmware(_ package: FirmwarePackage) async -> UEFIFirmware? {
+        cachedFirmwareVersion.map { Self.firmware(package, version: $0) }
     }
 
     public private(set) var limits: [UInt64] = []

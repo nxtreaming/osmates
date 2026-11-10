@@ -162,6 +162,7 @@ struct MachineDescription {
             let node = root.child("tpm@c000000")
             node.set("compatible", string: "tcg,tpm-tis-mmio")
             node.set("reg", regions: [(MemoryMap.tpm, tpm.size)])
+            node.set("interrupts", cells: [0, MemoryMap.tpmInterrupt, 4])
         }
 
         let flash = root.child("flash@0")

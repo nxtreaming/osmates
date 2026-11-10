@@ -466,6 +466,9 @@ public enum WorkerRequest: Codable, Sendable {
     case setCredentialRoutes(CredentialRoutes?)
     case noteEgress([EgressRecord])
     case setTrust(GuestTrustRequest)
+    // A firmware update's steps in Windows, which osmatesd alone sends and no client's request carries (ADR-0172).
+    case bitLocker(BitLockerRequest)
+    case waitForWindowsBoot(timeout: Duration)
 }
 
 public enum WorkerReply: Codable, Sendable {
@@ -495,6 +498,8 @@ public enum WorkerReply: Codable, Sendable {
     case forwards([ForwardStatus])
     case delivered(Bool)
     case trust(GuestTrustState)
+    case bitLocker(BitLockerAnswer)
+    case windowsBoot(WindowsBootWait)
     // The stream's socket travels as the reply's attachment (ADR-0084).
     case guestStream
     case done

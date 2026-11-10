@@ -188,14 +188,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         // A start and a restore alike make the vCPUs and SMBIOS from the machine's processor (ADR-0096).
         guard let processor = boot.processor else { throw VirtualMachineSpecError.noProcessor }
         // A TPM whose state is damaged stops the start before any VM exists (ADR-0051).
-        let tpm = try boot.tpmState.map { state in
-            let kind = TPMInterfaceKind(guestSystem: spec.guestSystem)
-            let tpm = try TPM(state: state, bufferSize: kind.bufferSize, restoring: volatileState) { [weak self] in
+        let tpmInterface = TPMInterfaceKind(guestSystem: spec.guestSystem)
+        let trustedPlatformModule = try boot.tpmState.map { state in
+            try TPM(state: state, bufferSize: tpmInterface.bufferSize, restoring: volatileState) { [weak self] in
                 self?.tpmStalled($0)
             }
-            return kind.makeDevice(tpm: tpm)
         }
-        self.tpm = tpm
         let limits = try HypervisorLimits.host()
         // Only an entitled process may ask, so the log keeps them for diagnostics (ADR-0100 point 4).
         Self.logger.notice(
@@ -207,6 +205,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         try check(hv_vm_create(addressSpace), "hv_vm_create")
         let interruptController = try InterruptController()
         self.interruptController = interruptController
+        let tpmInterrupt = interruptController.firstSPI + MemoryMap.tpmInterrupt
+        let tpm = trustedPlatformModule.map {
+            tpmInterface.makeDevice(tpm: $0) { level in hv_gic_set_spi(tpmInterrupt, level) }
+        }
+        self.tpm = tpm
         try guestRAM.map()
         let code = try Flash(
             base: MemoryMap.codeFlash, memory: map(file: boot.code, writable: false), size: MemoryMap.flashSize,

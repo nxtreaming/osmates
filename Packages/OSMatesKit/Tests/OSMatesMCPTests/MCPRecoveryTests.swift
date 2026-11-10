@@ -15,7 +15,8 @@ import Testing
             switch action.kind {
             case .listImages:
                 #expect(calls.isEmpty && sentence == nil)
-            case .setPassword, .renewHostKey, .openPage, .openLoginItems, .changeDiscAnyway, .accountSettings:
+            case .setPassword, .renewHostKey, .openPage, .openLoginItems, .changeDiscAnyway, .accountSettings,
+                .updateFirmwareWithoutAgent:
                 #expect(calls.isEmpty && sentence?.hasPrefix("Ask the person to ") == true, "\(action)")
             default:
                 #expect(!calls.isEmpty && sentence?.hasPrefix("To \(action.purpose), call ") == true, "\(action)")

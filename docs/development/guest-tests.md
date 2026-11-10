@@ -296,7 +296,12 @@ compact it, which writes the disk's whole data again and needs that room and 20 
 grows its disk by 8 GiB while it is stopped, which needs 8 GiB more room besides what a machine needs to run, checks C:
 and WinRE after the next start, waits up to 5 minutes for BitLocker to encrypt the space C: gained and say On, restarts
 without a recovery key and reads BitLocker again, then reverts to its snapshot and deletes it
-([ADR-0088](../adr/0088-growing-machine-disks-and-guest-volumes.md)). The suite turns automatic
+([ADR-0088](../adr/0088-growing-machine-disks-and-guest-volumes.md)). The `firmware-update` step puts Debian's release build
+of EDK2, which `scripts/test/fetch-test-tools.sh .cache/test-tools edk2` fetches and `make integration` passes as
+`OSMATES_EDK2_OTHER`, in the machine with BitLocker suspended by hand, then runs `vm update-firmware` from it twice
+around a revert, and checks that the drive unlocks, that PCR 7's variables in `nvram.bin` keep their bytes and that
+Win32_BIOS reads the new build; it prints PCR 0 and 7 before and after
+([ADR-0172](../adr/0172-firmware-updates-between-bitlocker-suspend-and-resume.md)). The suite turns automatic
 updates off on the machines it runs on, so updates cannot delay the shutdowns it times. The `ssh` step adds OpenSSH Server from Windows
 Update, which can take about 9 minutes, and leaves it running; on a kept clone that has it, the step stops it first
 ([ADR-0056](../adr/0056-ssh.md)). The `typing` step turns off Notepad's spell check, which loses keys at every pace
