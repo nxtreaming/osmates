@@ -25,7 +25,7 @@ follow [Troubleshooting](troubleshooting.md).
 | `make agent-variant` | Build agents with another protocol for integration tests. |
 | `make update-variant` | Build the next app variant in `.build/xcode-update-variant` for update tests. |
 | `make libtpms` | Build libtpms and OpenSSL's libcrypto for the TPM. Swift build targets make it first. |
-| `make virgl` | Build the [renderer of accelerated Linux guests](#renderer-for-accelerated-linux-guests). |
+| `make virgl` | Build the [renderer of accelerated Linux guests](#renderer-for-accelerated-linux-guests), with Vulkan. |
 | `make format` | Format Swift with `swift-format` and Rust with `cargo fmt` and `rustfmt` for fuzz targets. |
 | `make lint` | Check shell syntax, ADR indexing, formatting, interface rules, catalog keys and the agent with clippy. |
 | `make docs-reference` | Generate `docs/reference`, including CLI and MCP reference, `api.json` and schemas. |
@@ -69,23 +69,36 @@ file in place of osmatesd's edition and leaves osmatesd's alone.
 
 ## Renderer for accelerated Linux guests
 
-`make virgl` runs `scripts/build/build-virgl.sh`, which builds three xcframeworks in `Packages/OSMatesKit/Frameworks`:
-`CVirgl.xcframework`, virglrenderer and libepoxy as one static library with a module map, and `libEGL.xcframework` and
-`libGLESv2.xcframework`, ANGLE's libraries on Metal, dynamic and signed ad hoc. A bundle that links them embeds
-`libEGL.dylib` and `libGLESv2.dylib` in one folder on its rpath, such as `Contents/Frameworks`, where libepoxy finds
-them by name. The revisions, checksums and patches are in `ThirdParty/angle`, `ThirdParty/libepoxy` and
-`ThirdParty/virglrenderer`. The script needs:
+`make virgl` runs `scripts/build/build-virgl.sh`, which builds into `Packages/OSMatesKit/Frameworks`:
 
-- Meson, Ninja and pkg-config: `brew install meson ninja pkgconf`.
-- PyYAML for the `python3` on the `PATH`: `python3 -m pip install --user pyyaml`, or `brew install pyyaml` for
-  Homebrew's.
+- `CVirgl.xcframework`: virglrenderer, with vrend and Venus' proxy, and libepoxy as one static library with a module
+  map.
+- `libEGL.xcframework` and `libGLESv2.xcframework`: ANGLE's libraries on Metal.
+- `libvulkan.xcframework` and `libvulkan_kosmickrisp.xcframework`: the Khronos Vulkan loader and Mesa's KosmicKrisp.
+- `RenderServer`: virglrenderer's render server, `virgl_render_server`, and `kosmickrisp_icd.json`, the loader's
+  manifest of the driver.
+
+The libraries are dynamic and signed ad hoc. The worker's bundle embeds them in `Contents/Frameworks`, where libepoxy
+finds ANGLE's by name and the render server the loader through its rpath; the render server in `Contents/Helpers`, and
+the manifest in `Contents/Resources/vulkan/icd.d`. The revisions, checksums and patches are in `ThirdParty/angle`,
+`ThirdParty/libepoxy`, `ThirdParty/virglrenderer`, `ThirdParty/venus-protocol`, `ThirdParty/mesa` and
+`ThirdParty/vulkan-loader`. The script needs:
+
+- Meson, Ninja, CMake and pkg-config: `brew install meson ninja cmake pkgconf`.
+- CPython 3.10 to 3.14 on the `PATH`, such as `brew install python@3.14`. The script installs Mako, MarkupSafe,
+  packaging and PyYAML from `scripts/build/virgl-requirements.txt`, checked by their SHA-256, into
+  `.build/virgl/python`.
+- LLVM, SPIRV-LLVM-Translator and SPIRV-Tools for Mesa's OpenCL C compiler, of the same LLVM version:
+  `brew install llvm spirv-llvm-translator spirv-tools`. Homebrew keeps LLVM off the `PATH`; the script finds it
+  through `brew --prefix llvm`, or `LLVM_CONFIG` names its `llvm-config`. They build the driver's own shaders and stay
+  out of the driver.
 - Xcode's Metal Toolchain: `xcodebuild -downloadComponent MetalToolchain`.
 - Up to 30 GB of free disk. The script fetches depot_tools, then ANGLE and its dependencies with gclient, into
   `.build/virgl` and keeps them for the next build, with the caches and state of depot_tools' tools;
   `rm -rf .build/virgl` frees the space.
 
 It stops at the first missing tool with the command that installs it, keeps each step's output in `.build/virgl/logs`,
-and replaces the xcframeworks only once all three are built.
+and replaces the outputs only once all of them are built.
 
 See [Releasing](releasing.md) for credentials and publishing, [Guest agent development](guest-agent.md) for its builds,
 and [Writing docs](docs.md) for generated reference updates.

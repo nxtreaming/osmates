@@ -72,25 +72,46 @@ import Testing
             ])
     }
 
-    // Package.swift's binary targets and the xcframeworks the Xcode project embeds, such as ANGLE's two.
+    // Package.swift's binary targets, and the xcframeworks and the render server the Xcode project embeds.
     @Test func everyBinaryTargetIsAComponent() throws {
         let package = try Self.text("Packages/OSMatesKit/Package.swift")
         let targets = package.matches(of: /\.binaryTarget\(name: "([^"]+)"/).map { String($0.output.1) }
         let project = try Self.text("OSMates.xcodeproj/project.pbxproj")
-        let embedded = Set(project.matches(of: /path = [^;]*?([A-Za-z0-9]+)\.xcframework;/).map { String($0.output.1) })
+        let embedded = Set(
+            project.matches(of: /path = [^;]*?([A-Za-z0-9_]+)\.xcframework;/).map { String($0.output.1) })
+        let programs = Set(project.matches(of: /path = RenderServer\/([A-Za-z0-9_]+);/).map { String($0.output.1) })
         let manifests = try Self.manifests()
         func feeding(_ target: String) -> Set<String> {
             Set(manifests.filter { $0.binaryTargets.contains(target) }.map(\.id))
         }
 
         #expect(!targets.isEmpty)
-        #expect(embedded == ["libEGL", "libGLESv2"])
-        for target in targets + embedded {
+        #expect(embedded == ["libEGL", "libGLESv2", "libvulkan", "libvulkan_kosmickrisp"])
+        #expect(programs == ["virgl_render_server"])
+        for target in targets + embedded + programs {
             #expect(!feeding(target).isEmpty, "\(target)")
         }
         #expect(feeding("CLibTPMS") == ["openssl", "libtpms"])
-        #expect(feeding("CVirgl") == ["libepoxy", "virglrenderer"])
+        #expect(feeding("CVirgl") == ["libepoxy", "virglrenderer", "venus-protocol"])
+        #expect(feeding("virgl_render_server") == ["virglrenderer", "venus-protocol"])
         #expect(feeding("libEGL") == ["angle"] && feeding("libGLESv2") == ["angle"])
+        #expect(feeding("libvulkan") == ["vulkan-loader"] && feeding("libvulkan_kosmickrisp") == ["mesa"])
+    }
+
+    // The renderer's script reads every pin it downloads from the manifests, but the Vulkan headers', which put no
+    // code into the loader and follow its release.
+    @Test func buildVirglTakesItsPinsFromTheManifests() throws {
+        let script = try Self.text("scripts/build/build-virgl.sh")
+
+        for id in ["angle", "libepoxy", "virglrenderer", "venus-protocol", "mesa", "vulkan-loader"] {
+            #expect(script.contains("manifest \(id) version"), "\(id)")
+            guard case .fixed(let version) = try Self.manifest(id).version else {
+                Issue.record("\(id)'s manifest pins no version")
+                continue
+            }
+            #expect(!script.contains(version), "\(id) \(version)")
+        }
+        #expect(script.matches(of: /[0-9a-f]{64}/).count == 1, "the Vulkan headers' digest alone")
     }
 
     @Test func everyPackageResolvedPinIsAComponent() throws {

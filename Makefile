@@ -14,7 +14,10 @@ TEST_GUEST    := .cache/guest-images/test-guest
 LIBTPMS       := $(PACKAGE)/Frameworks/CLibTPMS.xcframework
 VIRGL         := $(PACKAGE)/Frameworks/CVirgl.xcframework
 ANGLE         := $(PACKAGE)/Frameworks/libEGL.xcframework $(PACKAGE)/Frameworks/libGLESv2.xcframework
-VIRGL_INPUTS  := $(foreach id,angle libepoxy virglrenderer,ThirdParty/$(id)/component.json \
+VULKAN        := $(PACKAGE)/Frameworks/libvulkan.xcframework $(PACKAGE)/Frameworks/libvulkan_kosmickrisp.xcframework \
+	$(PACKAGE)/Frameworks/RenderServer
+VIRGL_INPUTS  := scripts/build/virgl-requirements.txt \
+	$(foreach id,angle libepoxy virglrenderer venus-protocol mesa vulkan-loader,ThirdParty/$(id)/component.json \
 	$(wildcard ThirdParty/$(id)/patches/*.patch))
 SWIFT_SOURCES := OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesRemoteHelper OSMatesSBOMTool OSMatesUITests \
 	$(PACKAGE)/Package.swift $(PACKAGE)/Sources $(PACKAGE)/Tests Packages/OSMatesEdition/Package.swift \
@@ -166,9 +169,10 @@ libtpms: $(LIBTPMS) ## Build libtpms and libcrypto.
 $(LIBTPMS): scripts/build/build-libtpms.sh ThirdParty/openssl/component.json ThirdParty/libtpms/component.json
 	scripts/build/build-libtpms.sh $@
 
-## virglrenderer and libepoxy, and beside them ANGLE's EGL and OpenGL ES on Metal, the renderer of accelerated Linux
-## guests. CVirgl.xcframework comes last, so a run that stops early builds again. ANGLE takes up to 30 GB of disk.
-virgl: $(VIRGL) ## Build virglrenderer, libepoxy and ANGLE.
+## virglrenderer with Venus and libepoxy, and beside them ANGLE's EGL and OpenGL ES on Metal, the Vulkan loader,
+## KosmicKrisp and the render server: the renderer of accelerated Linux guests. CVirgl.xcframework comes last, so a run
+## that stops early builds again. ANGLE takes up to 30 GB of disk.
+virgl: $(VIRGL) ## Build virglrenderer, libepoxy, ANGLE, the Vulkan loader and KosmicKrisp.
 
 $(VIRGL): scripts/build/build-virgl.sh $(VIRGL_INPUTS)
 	scripts/build/build-virgl.sh $@
@@ -436,7 +440,7 @@ lint: shell-check ## Check source formatting and conventions.
 check: lint test ## Run lint and unit tests.
 
 clean: ## Remove build outputs.
-	rm -rf .build $(PACKAGE)/.build $(LIBTPMS) $(VIRGL) $(ANGLE) $(AGENT)/target
+	rm -rf .build $(PACKAGE)/.build $(LIBTPMS) $(VIRGL) $(ANGLE) $(VULKAN) $(AGENT)/target
 
 help: ## List all named targets.
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)

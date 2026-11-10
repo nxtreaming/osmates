@@ -58,15 +58,20 @@ jobs:
             Packages/OSMatesKit/Frameworks/CVirgl.xcframework
             Packages/OSMatesKit/Frameworks/libEGL.xcframework
             Packages/OSMatesKit/Frameworks/libGLESv2.xcframework
-          key: virgl-${{ hashFiles('scripts/build/build-virgl.sh', 'ThirdParty/angle/component.json', 'ThirdParty/libepoxy/component.json', 'ThirdParty/virglrenderer/component.json', 'ThirdParty/angle/patches/*.patch', 'ThirdParty/libepoxy/patches/*.patch', 'ThirdParty/virglrenderer/patches/*.patch') }}
+            Packages/OSMatesKit/Frameworks/libvulkan.xcframework
+            Packages/OSMatesKit/Frameworks/libvulkan_kosmickrisp.xcframework
+            Packages/OSMatesKit/Frameworks/RenderServer
+          key: virgl-${{ hashFiles('scripts/build/build-virgl.sh', 'scripts/build/virgl-requirements.txt', 'ThirdParty/angle/component.json', 'ThirdParty/libepoxy/component.json', 'ThirdParty/virglrenderer/component.json', 'ThirdParty/venus-protocol/component.json', 'ThirdParty/mesa/component.json', 'ThirdParty/vulkan-loader/component.json', 'ThirdParty/*/patches/*.patch') }}
 
       - name: Build the GPU renderer
         run: |
           if [ "${{ steps.virgl.outputs.cache-hit }}" = true ]; then
             touch Packages/OSMatesKit/Frameworks/libEGL.xcframework Packages/OSMatesKit/Frameworks/libGLESv2.xcframework
+            touch Packages/OSMatesKit/Frameworks/libvulkan.xcframework \
+              Packages/OSMatesKit/Frameworks/libvulkan_kosmickrisp.xcframework Packages/OSMatesKit/Frameworks/RenderServer
             touch Packages/OSMatesKit/Frameworks/CVirgl.xcframework
           else
-            brew install meson ninja pkgconf pyyaml
+            brew install meson ninja pkgconf cmake python@3.14 llvm spirv-llvm-translator spirv-tools
             xcodebuild -downloadComponent MetalToolchain
             make virgl
           fi

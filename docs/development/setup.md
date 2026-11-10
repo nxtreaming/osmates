@@ -15,6 +15,14 @@ compiles its version resource with llvm-mingw's `windres` and takes the product 
 SwiftPM, and the agent's by Cargo from `osmates-agent/Cargo.lock`; rustup installs the Rust toolchain that
 `osmates-agent/rust-toolchain.toml` pins on first use.
 
+The first build also makes the [renderer of accelerated Linux guests](building.md#renderer-for-accelerated-linux-guests).
+It needs Xcode's Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`), up to 30 GB of free disk and these
+tools:
+
+```sh
+brew install meson ninja cmake pkgconf python@3.14 llvm spirv-llvm-translator spirv-tools
+```
+
 ## Signing
 
 Signing uses the development team in `Configs/Shared.xcconfig`. To build without signing, run
