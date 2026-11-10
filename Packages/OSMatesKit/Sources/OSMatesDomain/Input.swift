@@ -136,6 +136,16 @@ public enum InputCaller: Hashable, Codable, Sendable {
     case window
     // OSMates' own presses: signing in and a macOS set-up's typing.
     case osmatesd
+    // A view of the machine on a paired Mac, one caller each, named by the worker when it opens (ADR-0174).
+    case view(UUID)
+
+    // The person's own hands: the window and views, whose input takes control from an agent (ADR-0085).
+    public var isPerson: Bool {
+        switch self {
+        case .window, .view: true
+        case .client, .agent, .osmatesd: false
+        }
+    }
 }
 
 public struct KeyTransition: Hashable, Sendable, CustomStringConvertible {
@@ -224,17 +234,32 @@ public struct CallersHeldInput: Hashable, Sendable {
         return HeldInput(keys: keys, buttons: buttons)
     }
 
-    // Every caller's but what only the window holds, which is the person's for capture's end to let go.
+    // Every caller's but what only person callers hold, the window and views, each of which lets go at its own end.
     public mutating func endAll() -> HeldInput {
-        let window: Set<InputCaller> = [.window]
         let ended = HeldInput(
-            keys: held.keys.filter { keyHolders[$0] != window },
-            buttons: held.buttons.filter { buttonHolders[$0] != window })
+            keys: held.keys.filter { !Self.onlyPeople(keyHolders[$0]) },
+            buttons: held.buttons.filter { !Self.onlyPeople(buttonHolders[$0]) })
         held.keys.removeAll(where: ended.keys.contains)
         held.buttons.removeAll(where: ended.buttons.contains)
-        keyHolders = keyHolders.filter { $0.value == window }
-        buttonHolders = buttonHolders.filter { $0.value == window }
+        keyHolders = keyHolders.filter { Self.onlyPeople($0.value) }
+        buttonHolders = buttonHolders.filter { Self.onlyPeople($0.value) }
         return ended
+    }
+
+    // A caller lets go of one button it holds; true when no other caller holds it, so it goes up.
+    public mutating func end(_ button: MouseButton, by caller: InputCaller) -> Bool {
+        guard Self.drop(caller, from: &buttonHolders[button]) else { return false }
+        held.buttons.removeAll { $0 == button }
+        return true
+    }
+
+    public func holds(_ button: MouseButton, by caller: InputCaller) -> Bool {
+        buttonHolders[button]?.contains(caller) == true
+    }
+
+    private static func onlyPeople(_ holders: Set<InputCaller>?) -> Bool {
+        guard let holders, !holders.isEmpty else { return false }
+        return holders.allSatisfy(\.isPerson)
     }
 
     // True when the caller was the last to hold it.
@@ -500,6 +525,8 @@ public enum InputError: Error, Hashable, Sendable {
     case frameOutdated(FrameID, width: Int, height: Int, isResizing: Bool)
     // A run that holds a key other than a modifier, or holds nothing but modifiers.
     case invalidKeystrokes
+    // A view's input reached the machine past its 10 seconds, or after its view ended, so it went no further (ADR-0174).
+    case inputExpired
 }
 
 extension InputError: CustomStringConvertible {
@@ -537,6 +564,8 @@ extension InputError: CustomStringConvertible {
             "The display is changing size, so points read from frame \(frame) may land elsewhere."
         case .invalidKeystrokes:
             "Keystrokes hold only modifier keys around other keys."
+        case .inputExpired:
+            "The input came more than 10 seconds after it was made, or after its view ended, so it was not sent."
         case .frameOutdated(let frame, let width, let height, false):
             "The display has shown another size since frame \(frame), or the machine started again; it shows "
                 + "\(width) x \(height) now."

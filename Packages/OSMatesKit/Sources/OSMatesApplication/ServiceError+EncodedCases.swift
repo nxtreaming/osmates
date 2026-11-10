@@ -25,7 +25,7 @@ extension ServiceError: EncodedCases {
         case controlEnded, notThisSessionsProcess, notThisSessionsJob, invalidForward, forwardUnavailable
         case guestConnectFailed, noSuchGuestTunnel, workspaceRefused, noWorkspace, gitUnavailable, updatePending
         case otherBuild, serviceUnreachable, machineInUse, auditUnavailable, remoteUnavailable, remoteTokenRefused
-        case deviceNotAllowed, deviceProtocolMismatch
+        case deviceNotAllowed, deviceProtocolMismatch, remoteViewUnavailable
         case macOSMachineLimit, editionRequired, editionMachineLimit
         case installationMediaRefused
         case notTypeable, restoreImageRefused, volumeFilled, suspensionNotRestored, hardwareModelUnsupported
@@ -157,6 +157,7 @@ extension ServiceError: EncodedCases {
         case .remoteTokenRefused: .remoteTokenRefused
         case .deviceNotAllowed: .deviceNotAllowed
         case .deviceProtocolMismatch: .deviceProtocolMismatch
+        case .remoteViewUnavailable: .remoteViewUnavailable
         case .macOSMachineLimit: .macOSMachineLimit
         case .editionRequired: .editionRequired
         case .editionMachineLimit: .editionMachineLimit

@@ -47,6 +47,39 @@ import Testing
         #expect(book.isEmpty)
     }
 
+    // A view's holds are the person's too: an agent's end or a pause leaves them for the view's own end.
+    @Test func endAllKeepsWhatOnlyViewsAndTheWindowHold() {
+        let view = InputCaller.view(UUID())
+        var book = CallersHeldInput()
+        book.note(.keyDown(.shift), by: view)
+        book.note(.keyDown(.option), by: .window)
+        book.note(.keyDown(.option), by: view)
+        book.note(.buttonDown(.left, at: point), by: view)
+        book.note(.buttonDown(.left, at: point), by: first)
+
+        #expect(book.endAll() == HeldInput(buttons: [.left]))
+        #expect(book.end(view) == HeldInput(keys: [.shift]))
+        #expect(book.end(.window) == HeldInput(keys: [.option]))
+        #expect(book.isEmpty)
+        #expect(view.isPerson && InputCaller.window.isPerson && !first.isPerson && !InputCaller.osmatesd.isPerson)
+    }
+
+    // A view's button-up refused for its epoch drops only that view's hold, and lifts the button when it was the last.
+    @Test func oneCallerLetsGoOfOneButton() {
+        let view = InputCaller.view(UUID())
+        var book = CallersHeldInput()
+        book.note(.buttonDown(.left, at: point), by: view)
+        book.note(.buttonDown(.left, at: point), by: .window)
+        book.note(.buttonDown(.right, at: point), by: view)
+
+        #expect(book.end(.left, by: view) == false, "the window still holds it")
+        #expect(!book.holds(.left, by: view) && book.holds(.left, by: .window))
+        #expect(book.end(.right, by: view) == true)
+        #expect(book.end(.right, by: view) == false, "a button it no longer holds")
+        #expect(book.end(.left, by: .window) == true)
+        #expect(book.isEmpty)
+    }
+
     @Test func onlyKeysAndButtonsDownLeaveInputDown() {
         let leaving: [InputAction] = [.keyDown(.a), .buttonDown(.left, at: point)]
         let others: [InputAction] = [

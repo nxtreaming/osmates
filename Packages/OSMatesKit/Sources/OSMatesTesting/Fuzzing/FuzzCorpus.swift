@@ -35,14 +35,15 @@ public enum FuzzCorpus {
         "FUSEFuzzTests": ["virtio-fs"],
         "TPMFuzzTests": ["tpm-commands"],
         "ApplicationFuzzTests": ["console-faults", "recording-index"],
-        "GuestAgentFuzzTests": ["agent-frames", "agent-replies"],
+        "GuestAgentFuzzTests": ["agent-frames", "agent-replies", "capture-frames"],
         "DomainFuzzTests": [
             "workspace-stream", "ssh-host-key", "gpt", "cast-text", "udf", "wim-image-list", "crash-summary",
             "efi-boot-check", "image-checksums", "user-data", "cast-writer", "diagnostics-text",
             "desktop-setup-console", "pairing-message", "device-message", "template-seal-console",
-            "softwareupdate-listing", "variable-store-layout",
+            "softwareupdate-listing", "variable-store-layout", "view-message", "webauthn",
         ],
         "MCPFuzzTests": ["guest-data", "mcp-messages", "mcp-http"],
+        "RemoteFuzzTests": ["tailnet-http"],
         "EgressFuzzTests": [
             "egress-frames", "egress-dns", "egress-tls-hello", "egress-http-requests", "egress-credential-hello",
         ],

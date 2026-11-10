@@ -112,7 +112,7 @@ timing of the CPU's caches. OSMates does not try to close that channel.
 | `virgl_render_server`, Venus' render server, and its contexts' processes | the person; the worker of a machine with 3D acceleration starts it ([ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)) | hardened runtime, no entitlement, no App Sandbox: virglrenderer names its shared memory after the process and starts its contexts' processes from its own program, which App Sandbox allows a program the worker starts neither; three variables of environment and its socket alone, through posix_spawn with `POSIX_SPAWN_CLOEXEC_DEFAULT`, in a process group the worker ends | a guest's Vulkan commands and shaders, which Venus decodes and KosmicKrisp compiles for Metal, and the worker's requests | that context's Vulkan programs, or with the server every Venus context until the machine starts again; the machine goes on with OpenGL | the person's account, without the worker's entitlements |
 | `com.apple.Virtualization.VirtualMachine` | the person | Apple's XPC service | a Virtualization.framework machine's device traffic | its machine | Apple's to answer |
 | `osmates`, `osmates mcp`, `osmates agent` | the person | hardened runtime | an MCP client's messages and user-data; an agent's `osmates agent` arguments and JSON; the person's own commands; a recording's index; the logs and console text diagnostics collects | that command, or that agent's session | the person's account |
-| `osmates-remoted`, Remote's helper | the person; launchd runs it at its registration, with `osmatesd`'s, at each login, and on `osmatesd`'s wake while Local or This Network is on, or with both off for an outgoing dial alone: a pairing, `osmates mcp --mac`, or the app's events from a paired Mac | hardened runtime; no App Sandbox: a sandboxed build can't read the app it runs from outside `/Applications` | HTTP requests on 127.0.0.1:7330 from any program of the person's user, parsed by NIOHTTP1, then MCP's headers, bearer tokens and JSON-RPC bodies; `osmatesd`'s replies ([ADR-0150](adr/0150-local-mcp-over-authenticated-http.md)); while This Network is on, TLS ClientHellos and client certificates from other computers on port 7331, then HTTP upgrades, WebSocket frames, pairing messages, a paired Mac's answers and MCP lines; a paired host's frames on the dials it makes ([ADR-0151](adr/0151-mac-pairing-and-remote-machine-control.md)) | the sessions of its clients, which `osmatesd` keeps 2 minutes for the next helper | the person's account, the helper's keychain items (this Mac's device key and certificate), and the requests of every token's and paired Mac's sessions |
+| `osmates-remoted`, Remote's helper | the person; launchd runs it at its registration, with `osmatesd`'s, at each login, and on `osmatesd`'s wake while Local, This Network or the tailnet browser is on, or with all three off for an outgoing dial alone: a pairing, `osmates mcp --mac`, or the app's events from a paired Mac | hardened runtime; no App Sandbox: a sandboxed build can't read the app it runs from outside `/Applications` | HTTP requests on 127.0.0.1:7330 from any program of the person's user, parsed by NIOHTTP1, then MCP's headers, bearer tokens and JSON-RPC bodies; `osmatesd`'s replies ([ADR-0150](adr/0150-local-mcp-over-authenticated-http.md)); while This Network is on, TLS ClientHellos and client certificates from other computers on port 7331, then HTTP upgrades, WebSocket frames, pairing messages, a paired Mac's answers and MCP lines; a paired host's frames on the dials it makes ([ADR-0151](adr/0151-mac-pairing-and-remote-machine-control.md)); while the tailnet browser is on, TLS and HTTP requests from the person's tailnet on port 7332, WebAuthn data, push subscriptions, and the output of Tailscale's own commands ([ADR-0174](adr/0174-remote-view-and-control.md)) | the sessions of its clients, which `osmatesd` keeps 2 minutes for the next helper; the browsers' sign-ins | the person's account, the helper's keychain items (this Mac's device key and certificate, the Web Push key), and the requests of every token's, paired Mac's and passkey's sessions |
 | `bsdtar`, `ssh`, `diskutil`, `hdiutil` | the person | Apple's | a guest's tar for pulls, clipboard files and drags, a guest's sshd, ASIF images and ISOs | that pull, session or image | the person's account |
 | `osmates-agent` | root, or LocalSystem in Windows | none in the guest | the host's frames, the session helpers' frames, the login screen helper's frames, gitignore files, clipboard bitmaps, the host's tar for `archive extract`, local programs' requests for `osmates-agent host` ([ADR-0131](adr/0131-guest-initiated-snapshots-reverts-and-restarts.md)) | its service manager starts it again and the host retries ([ADR-0016](adr/0016-guest-agent.md) point 4) | root or LocalSystem in that guest |
 | the session helper, OSMates Agent.app in macOS | the signed-in guest user | none in the guest | the agent's frames over a pipe or a socket only root writes | it starts again for the next request | that guest user |
@@ -226,6 +226,14 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   else the connection closes, and a refusal's reason is the guest's words. osmatesd alone sends them, through the
   worker, and the host sends only the integer 1; a guest that lies gets its own recovery prompt
   ([ADR-0172](adr/0172-firmware-updates-between-bitlocker-suspend-and-resume.md)).
+  A capture connection, the second connection to port 1023 that `capture/open` switches for a view, carries only
+  capture messages: formats, rects of pixels, frames' ends and held reasons, which `CaptureMessage` and
+  `CaptureStream` bound before anything is kept: 4 MiB and 13 bytes a message, each side 64 to 8192 and at most
+  16,777,216 pixels, every rect inside its format with its exact bytes, 1,024 rects a frame, a frame only against a
+  credit the worker gave, sequences and full-request tokens in order, held reasons by code and never the guest's text.
+  A guest that lies about its mode moves only where its own view's points land. In the guest the root agent hands the
+  connection, not root, to a helper that runs as the signed-in user, and serves a text console's framebuffer itself
+  ([ADR-0174](adr/0174-remote-view-and-control.md)).
 - Left: what the replies say to people and models, which [Guest text to people and models](#guest-text-to-people-and-models)
   covers.
 
@@ -455,6 +463,32 @@ timing of the CPU's caches. OSMates does not try to close that channel.
 - Left: a paired Mac, or a program of the person's account that asks the keychain for the device key, is the person
   within those limits; a Mac on the network can reach the TLS handshake and, while the window is open, show a code
   nobody types. The key is not bound to the hardware.
+
+### Browsers in the tailnet to `osmates-remoted`
+
+- What crosses: while the person has the tailnet browser on, TCP to port 7332; for a tailnet peer to this Mac's
+  tailnet address, a TLS handshake under the certificate Tailscale issued for the name; then HTTP/1.1 requests of up
+  to 64 KiB: the pages, JSON with WebAuthn's client data, authenticator data, credential ids, SPKI keys and
+  signatures, a link's code, the person's answers and Push API subscriptions. Out of the helper: Web Push messages to
+  the browsers' push services, and Tailscale's own commands, whose output it reads within 1 MiB
+  ([ADR-0174](adr/0174-remote-view-and-control.md)).
+- Entry points: `OSMatesRemote/TailnetWebListener.swift` (Network.framework's TLS, NIOHTTP1's decoder),
+  `WebEndpoint.swift`, `WebSessions.swift`, `OSMatesDomain/WebAuthn.swift`, `RemoteWeb.swift`, `TailscaleCommand.swift`
+  and `TailnetIdentity.swift` for Tailscale's answers, `WebPushSender.swift` for what goes out.
+- Process: `osmates-remoted`, then `osmatesd` over its own session for passkeys, sign-ins, subscriptions and `asDevice`.
+- A crash costs the browsers' sessions, which a sign-in makes again.
+- Code execution runs as the person, outside App Sandbox, with every passkey's requests and the Web Push key.
+- Controls: off until the person turns it on; Tailscale is asked for nothing before. Before TLS a connection must
+  come from Tailscale's ranges to this Mac's tailnet address and pass the machine-network filter, so a guest gets no
+  byte of the handshake. Host must be the name, a POST this origin and JSON; requests without a session reach the
+  checks 20 times a second. A passkey is added only through a link made on this Mac, once within 10 minutes; its
+  key is ES256 and every sign-in a fresh challenge it signed with the person verified, whose counter `osmatesd`
+  checks. A session is a 256-bit cookie, Secure, HttpOnly and SameSite=Strict, 12 hours and 30 minutes idle. A
+  signed-in browser is `device` for the library, the questions and their answers alone. The pages run only their own
+  scripts and set text as text. Push goes only to the browsers' own push services, encrypted to the subscription,
+  naming no guest text; the TLS key stays in memory.
+- Left: a stolen phone that unlocks, or a passkey synced to another device of the person's account, is the person
+  within those limits; the tailnet's own members can reach the handshake; the name is in public certificate logs.
 
 ### `osmates-remoted` to the app and the command line
 
@@ -691,6 +725,7 @@ output, events, the trail or a log; a line of output that holds it is left out
 | The console lines of the template for agents' set-up: sealed, the failure's words | `OSMatesDomain/AgentTemplate.swift` (`TemplateSealReport`) | the guest | `osmatesd` | the creation | `template-seal-console` |
 | A macOS guest's `softwareupdate --list`: labels, titles, versions, sizes, whether an item restarts ([ADR-0133](adr/0133-macos-snapshots-before-os-updates.md)) | `OSMatesDomain/MacOSUpdate.swift` | the guest | `osmatesd` | the watch's listing or one Update macOS… | `softwareupdate-listing` |
 | The agent's frames | `OSMatesGuestAgent/GuestAgentChannel.swift` | the guest's agent | worker | the machine | `agent-frames` |
+| A capture connection's formats, rects, frames' ends and held reasons | `OSMatesGuestAgent/CaptureMessage.swift` | a screen source in the guest | worker | the machine | `capture-frames` |
 | The agent's hello and replies: guest info, files, processes, clipboard text and BGRA images, accessibility trees, tunnels, shares, disks, network checks, USB controllers, sessions, drags, keyboard layouts, Rosetta's registration, a macOS guest's locale | `OSMatesGuestAgent/GuestAgentChannel.swift`, `GuestAgentClient.swift`, `ClipboardPixels.swift`; a checked tree's projections and comparison in `OSMatesDomain/AccessibilityRead.swift`, without recursion | the guest's agent | worker | the machine | `agent-replies` |
 | The workspace stream and the patch made of it | `OSMatesDomain/WorkspaceStream.swift`, `GitPatch.swift` | the guest's agent | `osmatesd` | requests in flight | `workspace-stream` |
 | A guest's SSH host keys | `OSMatesDomain/SSH.swift`, through `SSHAccess.readHostKeys` | the guest | `osmatesd` | requests in flight | `ssh-host-key` |
@@ -709,6 +744,9 @@ output, events, the trail or a log; a line of output that holds it is left out
 | An MCP request over HTTP: Host, Origin, the bearer token, MCP's mirrored headers and their `=?base64?` names, the Mcp-Session-Id and the body against them, after NIOHTTP1's decoder | `OSMatesMCP/StreamableHTTPExchange.swift`, `OSMatesMCP/MCPEndpoint.swift` | a program of the person's user on loopback | `osmates-remoted` | the helper's sessions, which `osmatesd` keeps 2 minutes | `mcp-http` |
 | A device connection's pairing frames: hello, commitment, nonce, reveal, the host's answer and the other Mac's confirmation, and the progress lines the helper hands the app | `OSMatesDomain/DeviceMessage.swift`, `Pairing.swift`, through `OSMatesRemote/DeviceHost.swift` and `DeviceClient.swift` | another computer on the network or the person's VPN | `osmates-remoted`, the app, `osmates` | that pairing | `pairing-message` |
 | A paired Mac's events and answers, and its MCP opening and lines | `OSMatesDomain/DeviceMessage.swift`, `RemoteDevice.swift`, through `OSMatesRemote/DeviceHost.swift`, `DeviceClient.swift` and `OSMatesPresentation/RemoteMacsModel.swift` | a paired Mac, a paired host | `osmates-remoted`, the app | that connection | `device-message` |
+| A browser's passkey at the tailnet name: WebAuthn's client data and authenticator data, a credential id, an SPKI key and a signature | `OSMatesDomain/WebAuthn.swift`, through `OSMatesRemote/WebEndpoint.swift` | a browser in the person's tailnet | `osmates-remoted` | that sign-in | `webauthn` |
+| A request to the browser's endpoint at the tailnet name: Host, Origin, Content-Type and Content-Length, the cookie, the path and a question's id, and the JSON bodies of passkey options, registrations, sign-ins, push subscriptions and answers, after NIOHTTP1's decoder | `OSMatesRemote/WebEndpoint.swift`, `WebSessions.swift` | a computer in the person's tailnet | `osmates-remoted` | that browser's session | `tailnet-http` |
+| A view's messages: frames, streams, marks, input and its answers, held reasons and ends | `OSMatesDomain/RemoteView.swift`, `ViewInput.swift`, `ViewOutput.swift` | a paired Mac, a paired host, the machine's worker | `osmates-remoted`, the worker, the app | that view | `view-message` |
 | `osmates://` links: a question's, the update's and a machine window's | `OSMatesDomain/Approval.swift`, `OSMatesPresentation/UpdateModel.swift`, `OSMatesContracts/AppLink.swift`, through `LibraryView.open(_:)` | any local app | `OSMates.app` | its windows | `app-links` |
 | The host's frames to the agent | `osmates-agent/src/protocol.rs` (`read_message`, `read_message_within`) | the host, or whatever holds the channel | the agent | its requests in flight | `agent_frame` |
 | The session helper's wire: frames, calls and their bytes, answers | `osmates-agent/src/helper_wire.rs` | the session helper, and the agent's answers to it | the agent, the helper | that session's requests | `agent_helper_wire` |

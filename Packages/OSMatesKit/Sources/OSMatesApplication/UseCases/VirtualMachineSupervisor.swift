@@ -2385,7 +2385,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             if actions.contains(where: \.leavesInputDown) {
                 leftDown[caller, default: []].insert(id)
             }
-        case .window, .osmatesd:
+        case .window, .view, .osmatesd:
             break
         }
         try await perform(actions, on: id, with: control, by: caller, origin: origin, frame: frame)

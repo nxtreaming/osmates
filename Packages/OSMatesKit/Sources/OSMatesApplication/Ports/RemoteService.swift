@@ -74,6 +74,30 @@ public protocol RemoteDeviceHelperService: Sendable {
     func deviceKeyDone(_ request: DeviceKeyRequest, _ outcome: DeviceKeyOutcome) async throws
 }
 
+// The browser at this Mac's tailnet name, for the person: a link that adds a passkey (ADR-0174). A passkey is listed
+// with the paired Macs and removed as one is.
+public protocol RemotePasskeyService: Sendable {
+    // Refused unless the Tailnet listener serves.
+    func invitePasskey() async throws -> PasskeyInvite
+}
+
+// osmates-remoted's side of the Tailnet listener: what it serves, and the passkeys and subscriptions it checked.
+public protocol RemotePasskeyHelperService: Sendable {
+    func reportTailnet(_ state: TailnetState) async throws
+    // The link's code works once, within 10 minutes, at the name the listener serves.
+    func registerPasskey(_ registration: PasskeyRegistration) async throws -> DeviceReference
+    // Refused when the counter didn't rise, so that a copied passkey's later use fails.
+    func passkeySignedIn(_ passkey: RemoteDeviceID, signCount: UInt32) async throws -> DeviceReference
+    func addPushSubscription(_ subscription: PushSubscription, for passkey: RemoteDeviceID) async throws
+    // The push service said the subscription is gone, or the browser turned notifications off.
+    func removePushSubscription(_ endpoint: String, for passkey: RemoteDeviceID) async throws
+}
+
+// A machine's view for a device: a socket of view messages from the worker (ADR-0174 point 1).
+public protocol RemoteViewOpener: Sendable {
+    func openView(of machine: String, as device: RemoteDeviceID) async throws -> FileHandle
+}
+
 // A paired Mac's requests through the helper (ADR-0151 point 7).
 public protocol RemoteDeviceRequests: Sendable {
     func machines(as device: RemoteDeviceID) async throws -> [RemoteMachine]

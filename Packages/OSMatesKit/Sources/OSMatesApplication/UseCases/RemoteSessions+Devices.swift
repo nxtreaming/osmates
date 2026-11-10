@@ -61,6 +61,11 @@ extension RemoteSessions: RemoteDeviceService, RemoteDeviceHelperService {
         case .reached(let mac):
             try changeDevices { $0.reached.removeAll { $0.id == mac.id } }
             return DeviceReference(id: mac.id, name: mac.name, fingerprint: mac.fingerprint)
+        // Its subscriptions go with it, and the helper ends its pages' sessions once its state leaves it out.
+        case .passkey(let passkey):
+            try changeDevices { $0.passkeys.removeAll { $0.id == passkey.id } }
+            changed()
+            return passkey.reference
         }
     }
 
@@ -345,9 +350,9 @@ extension RemoteSessions: RemoteDeviceService, RemoteDeviceHelperService {
         return mac.reference
     }
 
-    // The paired Mac a device request comes from, as the trail names it.
+    // The paired Mac or the passkey a device request comes from, as the trail names it.
     public func pairedReference(_ device: RemoteDeviceID) async throws -> DeviceReference {
-        try pairedMac(device).reference
+        device.isPasskey ? try passkey(device).reference : try pairedMac(device).reference
     }
 
     // MARK: - Dials

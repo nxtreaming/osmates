@@ -282,6 +282,12 @@
         "output": "schemas/0/cli/remote/key/new.json"
       },
       {
+        "command": "remote passkey add",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/remote/passkey/add.json"
+      },
+      {
         "command": "remote set",
         "exitStatuses": [],
         "form": "value",
@@ -769,6 +775,7 @@
     "previousWorkerRunning",
     "remoteTokenRefused",
     "remoteUnavailable",
+    "remoteViewUnavailable",
     "restoreImageRefused",
     "rosettaNeededBySavedMemory",
     "rosettaNotOnThisMachine",

@@ -4,8 +4,8 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// This Mac (ADR-0150), This Network, the paired Macs with both ends of a pairing (ADR-0151), and the tokens. Each
-// switch sends only itself (ADR-0150 point 6).
+// This Mac (ADR-0150), This Network, the paired Macs with both ends of a pairing (ADR-0151), the browser at the
+// tailnet name with its passkeys (ADR-0174), and the tokens. Each switch sends only itself (ADR-0150 point 6).
 public struct RemoteSettingsView: View {
     @Environment(RemoteSettingsModel.self) private var model
     @Environment(PairingModel.self) private var pairing
@@ -16,6 +16,8 @@ public struct RemoteSettingsView: View {
     @State private var revoking: RemoteToken?
     @State private var unpairing: DeviceReference?
     @State private var isMakingKey = false
+    @State private var isAddingPasskey = false
+    @State private var removing: DeviceReference?
 
     public init() {}
 
@@ -35,12 +37,34 @@ public struct RemoteSettingsView: View {
             thisMac
             thisNetwork
             pairedMacs
+            tailnetBrowser
             tokens
         }
         .formStyle(.grouped)
         .sheet(isPresented: $isMakingToken, onDismiss: model.forgetCreated) {
             NewTokenSheet()
                 .environment(model)
+        }
+        .sheet(isPresented: $isAddingPasskey, onDismiss: model.forgetInvite) {
+            PasskeySheet()
+                .environment(model)
+        }
+        .confirmationDialog(
+            Text("Remove the passkey “\(removing?.name ?? "")”?", bundle: .module),
+            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button(role: .destructive) {
+                if let passkey = removing {
+                    Task { await model.unpair(passkey.id) }
+                }
+            } label: {
+                Text("Remove", bundle: .module)
+            }
+        } message: {
+            Text(
+                "Its browsers are signed out now and get no more notifications. Add it again to sign in.",
+                bundle: .module)
         }
         .sheet(isPresented: $isPairing, onDismiss: pairingClosed) {
             PairingSheet()
@@ -260,6 +284,67 @@ public struct RemoteSettingsView: View {
             )
             .foregroundStyle(.primary)
             .accessibilityIdentifier("settings.remote.pairingHelp")
+        }
+    }
+
+    private var tailnetBrowser: some View {
+        Section {
+            Toggle(isOn: Binding(get: { model.isTailnetOn }, set: { on in Task { await model.setTailnet(on) } })) {
+                Text("Let browsers in your tailnet sign in", bundle: .module)
+                Text(
+                    "A phone or computer in your Tailscale tailnet opens this Mac’s tailnet name, signs in with a passkey, sees the machines and answers questions. The tailnet must issue HTTPS certificates.",
+                    bundle: .module
+                )
+                .foregroundStyle(.primary)
+            }
+            .accessibilityIdentifier("settings.remote.tailnet")
+            if model.isTailnetOn {
+                ValueRow(RemoteWords.tailnetState(model.tailnet), identifier: "settings.remote.tailnetState") {
+                    Text("Status", bundle: .module)
+                }
+                if let url = model.tailnet.url {
+                    CopyableRow(
+                        label: Text("Address", bundle: .module), text: url, identifier: "settings.remote.tailnetURL")
+                }
+            }
+            ForEach(model.devices.passkeys) { passkey in
+                LabeledContent {
+                    Button {
+                        removing = DeviceReference(id: passkey.id, name: passkey.name, fingerprint: passkey.fingerprint)
+                    } label: {
+                        Text("Remove…", bundle: .module)
+                    }
+                    .accessibilityLabel(Text(verbatim: RemoteWords.remove(passkey.name)))
+                } label: {
+                    Text(verbatim: passkey.name)
+                    Text(verbatim: RemoteWords.passkey(passkey))
+                        .foregroundStyle(.primary)
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("settings.remote.passkey.\(passkey.id)")
+            }
+            ButtonRow(alignment: .trailing) {
+                Button {
+                    Task {
+                        if await model.invitePasskey() {
+                            isAddingPasskey = true
+                        }
+                    }
+                } label: {
+                    Text("Add a Passkey…", bundle: .module)
+                }
+                .disabled(!model.canAddPasskey)
+                .help(Text("Show a link that adds a passkey on your phone or computer", bundle: .module))
+                .accessibilityIdentifier("settings.remote.addPasskey")
+            }
+        } header: {
+            Text("Tailnet Browser", bundle: .module)
+        } footer: {
+            Text(
+                "Turning this on gets a certificate from Tailscale for this Mac’s tailnet name, which puts the name in public certificate logs.",
+                bundle: .module
+            )
+            .foregroundStyle(.primary)
         }
     }
 

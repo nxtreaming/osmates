@@ -114,5 +114,8 @@ copy into the guest ran at 4 MB/s, and often stopped.
   only the map.
 - [ADR-0172](0172-firmware-updates-between-bitlocker-suspend-and-resume.md) adds `bitlocker/status`, `bitlocker/suspend` and `bitlocker/resume`, which the Windows
   agent answers through WMI's `Win32_EncryptableVolume` and the other agents with `-32007`.
+- [ADR-0174](0174-remote-view-and-control.md) adds `capture/open`, which the Linux agent answers inline on a vsock
+  connection with nothing else in flight; from its answer the connection carries capture messages for the rest of its
+  life. The macOS and Windows agents answer -32601.
 
 Tests: `GuestAgentClientTests`, `XHCITests`, `USBSerialPortTests`, `HostFilesFromGuestTests.archivesAFileWithHolesWhole`, `IntegrationTests.AgentCore`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`, `osmates-agent tests`.

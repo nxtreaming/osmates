@@ -6,22 +6,26 @@ import OSMatesDomain
 import OSMatesPlatform
 import OSMatesXPC
 
-// Local's tokens (ADR-0150) and This Network's paired Macs (ADR-0151).
+// Local's tokens (ADR-0150), This Network's paired Macs (ADR-0151) and the browser at the tailnet name (ADR-0174).
 struct RemoteCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "remote",
-        abstract: "Serve OSMates' MCP tools over HTTP on this Mac, and pair it with your other Macs.",
+        abstract:
+            "Serve OSMates' MCP tools over HTTP on this Mac, pair it with your other Macs, and reach it from a browser.",
         discussion: """
             While Local is on, OSMates serves MCP over Streamable HTTP at \(LocalListener.url), on this Mac's \
             loopback only. Every request needs a token you made, as `Authorization: Bearer <token>`; a session \
             opened with it is an agent's session like one of `osmates mcp`, held to the token's profile and to what \
             you allow its client. While This Network is on, your other Macs pair with this one on port \
             \(DeviceProtocol.port) of its network or your own VPN, see its machines and answer its questions, and an \
-            agent there drives its machines with `osmates mcp --mac`. Both are off until you turn them on.
+            agent there drives its machines with `osmates mcp --mac`. While the tailnet browser is on, a browser in \
+            your Tailscale tailnet opens this Mac's tailnet name on port \(TailnetListener.port), signs in with a \
+            passkey you add, sees its machines, answers its questions and gets them as notifications. All are off \
+            until you turn them on.
             """,
         subcommands: [
             Status.self, Change.self, Tokens.self, Token.self, Connections.self, Devices.self, Pair.self, Unpair.self,
-            Key.self,
+            Key.self, PasskeyCommand.self,
         ],
         defaultSubcommand: Status.self)
 
@@ -45,16 +49,20 @@ struct RemoteCommand: AsyncParsableCommand {
 
     struct Change: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
-            commandName: "set", abstract: "Turn MCP over HTTP on this Mac, or This Network, on or off.",
+            commandName: "set",
+            abstract: "Turn MCP over HTTP on this Mac, This Network or the tailnet browser on or off.",
             discussion: """
                 `set local on` listens on \(LocalListener.host):\(LocalListener.port) and nowhere else, so machines \
                 and other computers can't reach it. `set local off` closes it and ends its clients' sessions, with \
                 their leases. `set network on` listens on port \(DeviceProtocol.port) of every interface for your \
                 paired Macs alone, and announces this Mac as \(DeviceProtocol.serviceType); your machines are shut \
-                out before any TLS. `set network off` closes it and ends the paired Macs' sessions.
+                out before any TLS. `set network off` closes it and ends the paired Macs' sessions. `set tailnet on` \
+                asks Tailscale for this Mac's tailnet name and the certificate Tailscale issues for it, then serves \
+                HTTPS on port \(TailnetListener.port) of its tailnet addresses; the tailnet must issue HTTPS \
+                certificates. `set tailnet off` closes it and signs every browser out.
                 """)
 
-        @Argument(help: "What to turn on or off: local or network.")
+        @Argument(help: "What to turn on or off: local, network or tailnet.")
         var part: Part
 
         @Argument(help: "on or off.")
@@ -65,6 +73,7 @@ struct RemoteCommand: AsyncParsableCommand {
         enum Part: String, ExpressibleByArgument, CaseIterable {
             case local
             case network
+            case tailnet
         }
 
         enum Switch: String, ExpressibleByArgument, CaseIterable {
@@ -78,6 +87,7 @@ struct RemoteCommand: AsyncParsableCommand {
                 switch part {
                 case .local: RemoteSettingsChange(local: on)
                 case .network: RemoteSettingsChange(network: on)
+                case .tailnet: RemoteSettingsChange(tailnet: on)
                 }
             let status = try await makeService().changeRemoteSettings(change)
             if output.json {
@@ -223,6 +233,19 @@ struct RemoteCommand: AsyncParsableCommand {
         if status.reachedMacs > 0 {
             lines.append("This Mac reaches \(count(status.reachedMacs, "paired Mac")).")
         }
+        if status.settings.tailnet {
+            let passkeys = count(status.passkeys, "passkey")
+            switch status.tailnet {
+            case .serving:
+                lines.append("The tailnet browser is on at \(status.tailnet.url ?? ""), with \(passkeys).")
+            case .failed(let problem):
+                lines.append("The tailnet browser is on but doesn't serve: \(problem.reason).")
+            case .off, .starting:
+                lines.append("The tailnet browser is on and starts at this Mac's tailnet name.")
+            }
+        } else {
+            lines.append("The tailnet browser is off. Turn it on with `osmates remote set tailnet on`.")
+        }
         if let fingerprint = status.fingerprint {
             lines.append("This Mac's key: \(fingerprint.short) (\(fingerprint.hex)).")
         }
@@ -236,7 +259,9 @@ struct RemoteCommand: AsyncParsableCommand {
     struct Devices: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             commandName: "devices",
-            abstract: "List the Macs that may connect to this one and those this Mac reaches, with their keys.")
+            abstract:
+                "List the Macs and passkeys that may connect to this one and the Macs this one reaches, with their keys."
+        )
 
         @OptionGroup var output: OutputOptions<RemoteDevices>
 
@@ -249,9 +274,14 @@ struct RemoteCommand: AsyncParsableCommand {
             if let fingerprint = devices.thisMac {
                 print("This Mac's key: \(fingerprint.short)")
             }
-            guard !devices.paired.isEmpty || !devices.reached.isEmpty else {
-                print("No Mac is paired yet. Pair one with `osmates remote pair`.")
+            guard !devices.paired.isEmpty || !devices.reached.isEmpty || !devices.passkeys.isEmpty else {
+                print("No Mac or passkey is paired yet. Pair a Mac with `osmates remote pair`.")
                 return
+            }
+            for passkey in devices.passkeys {
+                let seen = passkey.lastSeenAt.map { ", last signed in \($0.formatted(.iso8601))" } ?? ""
+                let push = passkey.notifications == 0 ? "" : ", \(count(passkey.notifications, "browser")) notified"
+                print("\(passkey.name) (\(passkey.id)): a passkey at \(passkey.site)\(seen)\(push)")
             }
             for mac in devices.paired {
                 let seen = mac.lastSeenAt.map { ", last seen \($0.formatted(.iso8601))" } ?? ""
@@ -365,13 +395,14 @@ struct RemoteCommand: AsyncParsableCommand {
     struct Unpair: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "unpair",
-            abstract: "Unpair a Mac, by its name or id as `osmates remote devices` lists it.",
+            abstract: "Unpair a Mac or remove a passkey, by its name or id as `osmates remote devices` lists it.",
             discussion: """
                 A Mac that may connect here loses its connections and its agents' sessions here at once, with their \
-                hold on machines, and what you allowed its agents. A Mac this one reaches goes from Remote Macs.
+                hold on machines, and what you allowed its agents. A Mac this one reaches goes from Remote Macs. A \
+                passkey's browsers are signed out and get no more notifications.
                 """)
 
-        @Argument(help: "The Mac's name or id.")
+        @Argument(help: "The Mac's or the passkey's name or id.")
         var mac: String
 
         func run() async throws {
@@ -468,6 +499,36 @@ struct RemoteCommand: AsyncParsableCommand {
                     print("Unpaired \(mac.name) (\(mac.id)).")
                 }
                 print(RemoteCommand.describe(renewal.status))
+            }
+        }
+    }
+
+    // A link that adds a passkey, for a phone or a computer in your tailnet (ADR-0174).
+    struct PasskeyCommand: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "passkey", abstract: "Add a passkey for a browser in your tailnet.",
+            subcommands: [Add.self])
+
+        struct Add: AsyncParsableCommand, JSONCommand {
+            static let configuration = CommandConfiguration(
+                abstract: "Print a link that adds a passkey; open it on the phone or computer within 10 minutes.",
+                discussion: """
+                    The tailnet browser must be on and serving. The link works once. Open it in Safari or another \
+                    current browser on a device in your tailnet, name the passkey and confirm with Face ID, Touch ID \
+                    or the device's code. The passkey belongs to this Mac's tailnet name: a new name needs new \
+                    passkeys. `osmates remote unpair <name>` removes one.
+                    """)
+
+            @OptionGroup var output: OutputOptions<PasskeyInvite>
+
+            func run() async throws {
+                let invite = try await makeService().invitePasskey()
+                if output.json {
+                    try output.printJSON(invite)
+                    return
+                }
+                print(invite.link)
+                print("Open it on the device by \(invite.expiresAt.formatted(date: .omitted, time: .shortened)).")
             }
         }
     }

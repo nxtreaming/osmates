@@ -31,6 +31,42 @@
       ],
       "type": "object"
     },
+    "PasskeyListing": {
+      "properties": {
+        "addedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "fingerprint": {
+          "$ref": "#/$defs/DeviceFingerprint"
+        },
+        "id": {
+          "$ref": "#/$defs/RemoteDeviceID"
+        },
+        "lastSeenAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "notifications": {
+          "type": "integer"
+        },
+        "site": {
+          "$ref": "#/$defs/TailnetName"
+        }
+      },
+      "required": [
+        "addedAt",
+        "fingerprint",
+        "id",
+        "name",
+        "notifications",
+        "site"
+      ],
+      "type": "object"
+    },
     "RemoteDeviceID": {
       "type": "string"
     },
@@ -65,6 +101,9 @@
         "pairedAt"
       ],
       "type": "object"
+    },
+    "TailnetName": {
+      "type": "string"
     }
   },
   "$id": "https://osmates.com/schemas/0/cli/remote/devices.json",
@@ -73,6 +112,12 @@
     "paired": {
       "items": {
         "$ref": "#/$defs/PairedMac"
+      },
+      "type": "array"
+    },
+    "passkeys": {
+      "items": {
+        "$ref": "#/$defs/PasskeyListing"
       },
       "type": "array"
     },
@@ -88,6 +133,7 @@
   },
   "required": [
     "paired",
+    "passkeys",
     "reached"
   ],
   "type": "object"

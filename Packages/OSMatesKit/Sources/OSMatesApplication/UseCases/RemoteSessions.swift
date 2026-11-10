@@ -139,6 +139,9 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
     // Each paired Mac's open connections and the Mac as they began, so that the end of one an unpairing closed is
     // recorded as the Mac it was.
     var connected: [RemoteDeviceID: (reference: DeviceReference, count: Int)] = [:]
+    // The Tailnet listener's, as the helper reported it, and the links that add a passkey by their code's digest.
+    var tailnet: TailnetState = .off
+    var invites: [RemoteTokenDigest: PasskeyInvite] = [:]
     private var serial: UInt64 = 0
     private var attachments: UInt64 = 0
     private var helpers = 0
@@ -225,7 +228,8 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
             connections: sessions.values.compactMap(\.session).count, helperRunning: helpers > 0,
             networkListening: settings.network && network.isListening && helpers > 0, networkProblem: problem,
             fingerprint: book.thisMac, deviceKey: key ?? outgoingKey, pairedMacs: book.paired.count,
-            reachedMacs: book.reached.count)
+            reachedMacs: book.reached.count, tailnet: settings.tailnet && helpers > 0 ? tailnet : .off,
+            passkeys: book.passkeys.count)
     }
 
     // Applied before any await, so two clients' changes of different switches both stay.
@@ -245,6 +249,12 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
             settlePairing()
         } else if !old.network {
             network = .starting
+        }
+        if !new.tailnet {
+            tailnet = .off
+            invites = [:]
+        } else if !old.tailnet {
+            tailnet = .starting
         }
         changed()
         for (id, entry) in sessions {
@@ -347,23 +357,25 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
                 },
             paired: settings.network ? try deviceBook().paired : [],
             pairingUntil: settings.network ? pairing.flatMap { $0.isOpen(at: at) ? $0.expires : nil } : nil,
-            machineNetworks: settings.network ? machineNetworks() : [], dials: dials.values.map(\.dial),
-            keyRequest: keyRequest, thisMac: try deviceBook().thisMac)
+            machineNetworks: settings.network || settings.tailnet ? machineNetworks() : [],
+            dials: dials.values.map(\.dial),
+            keyRequest: keyRequest, thisMac: try deviceBook().thisMac,
+            passkeys: settings.tailnet ? try deviceBook().passkeys.map(TailnetPasskey.init) : [])
     }
 
-    // A new machine network is in the next state; while This Network is on and a helper runs, which listens or may
-    // start to with the state it has, the network's machines wait for it to follow that state, so the listener closes
-    // their peers out before the first of them starts. A helper that doesn't within `closeOut` fails their start
-    // (ADR-0151 point 2).
+    // A new machine network is in the next state; while This Network or the Tailnet listener is on and a helper runs,
+    // which listens or may start to with the state it has, the network's machines wait for it to follow that state, so
+    // the listeners close their peers out before the first of them starts. A helper that doesn't within `closeOut`
+    // fails their start (ADR-0151 point 2, ADR-0174).
     public func machineNetworksChanged() async throws {
         changed()
         let wanted = sequence
         let deadline = ContinuousClock.now + timing.closeOut
-        while applied < wanted, helpers > 0, (try? currentSettings())?.network == true {
+        while applied < wanted, helpers > 0, (try? currentSettings()).map({ $0.network || $0.tailnet }) == true {
             guard ContinuousClock.now < deadline else {
                 throw ServiceError.remoteUnavailable(
-                    "This Network's listener didn't close out the machine's network in time, so the machine doesn't "
-                        + "start: try again, or turn This Network off")
+                    "Remote's listeners didn't close out the machine's network in time, so the machine doesn't "
+                        + "start: try again, or turn This Network and the browser at the tailnet name off")
             }
             try await Task.sleep(for: timing.poll)
         }
@@ -440,6 +452,7 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
 
     // A Mac paired with this one, while This Network is on.
     func pairedMac(_ id: RemoteDeviceID) throws -> PairedMac {
+        guard !id.isPasskey else { throw ServiceError.deviceNotAllowed("a passkey isn't a paired Mac") }
         guard try currentSettings().network else {
             throw ServiceError.remoteUnavailable("This Network is off on this Mac")
         }

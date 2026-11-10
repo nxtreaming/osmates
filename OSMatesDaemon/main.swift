@@ -490,7 +490,7 @@ do {
                 )
             },
             helperConnected: { await remote.helperConnected() },
-            helperEnded: { await remote.helperEnded() }),
+            helperEnded: { await remote.helperEnded() }, passkeys: remote, passkeyHelper: remote),
         credentials: supervisor,
         editions: editions,
         exit: closeAndExit

@@ -241,6 +241,11 @@ public actor FakeRemoteService: RemoteService {
         status.networkListening = status.settings.network
     }
 
+    // The Tailnet listener's state, as osmates-remoted reports it.
+    public func report(tailnet: TailnetState) {
+        status.tailnet = tailnet
+    }
+
     // This Mac's key and This Network's problem, as osmates-remoted reports them.
     public func report(fingerprint: DeviceFingerprint?, problem: String? = nil, key: DeviceKeyProblem? = nil) {
         status.fingerprint = fingerprint
@@ -262,6 +267,9 @@ public actor FakeRemoteService: RemoteService {
         }
         if !settings.network {
             status.networkListening = false
+        }
+        if !settings.tailnet {
+            status.tailnet = .off
         }
         if !settings.local {
             connections = []

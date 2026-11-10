@@ -200,6 +200,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case deviceNotAllowed(String)
     // The other Mac speaks another version of the device protocol: the Mac to update, by name (ADR-0151 point 9).
     case deviceProtocolMismatch(update: String)
+    // A view of a machine from a paired Mac can't open, or shows no live picture, and why (ADR-0174).
+    case remoteViewUnavailable(machine: String, reason: RemoteViewReason)
     // Virtualization.framework runs at most two macOS machines; `running` are osmatesd's own (ADR-0104).
     case macOSMachineLimit(machine: String, running: [String], othersHoldSlots: Bool, canWait: Bool)
     // A Pro feature the Mac's edition leaves out, with what it runs and why (ADR-0164).
@@ -1145,6 +1147,8 @@ extension ServiceError: CustomStringConvertible {
             Explanation(
                 problem: "The two Macs run versions of OSMates that can't connect to each other.",
                 suggestion: "Update OSMates on \(update), then try again.")
+        case .remoteViewUnavailable(let machine, let reason):
+            Self.remoteView(machine, reason)
         case .macOSMachineLimit(let machine, let running, let othersHoldSlots, let canWait):
             Self.macOSLimit(machine, running: running, othersHoldSlots: othersHoldSlots, canWait: canWait)
         case .editionRequired(let feature, let entitlement):

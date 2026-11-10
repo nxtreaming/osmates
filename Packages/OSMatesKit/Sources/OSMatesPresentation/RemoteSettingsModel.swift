@@ -3,14 +3,14 @@ import OSMatesApplication
 import OSMatesDomain
 import Observation
 
-// Settings > Remote (ADR-0150, ADR-0151).
+// Settings > Remote (ADR-0150, ADR-0151, ADR-0174).
 @MainActor
 @Observable
 public final class RemoteSettingsModel {
     // A change that failed, which the pane's alert words as a RecoverableFailure (ADR-0104).
     public struct Failure: Identifiable, Sendable {
         public enum Action: Hashable, Sendable {
-            case local, create, revoke, network, unpair, allowKey, newKey
+            case local, create, revoke, network, unpair, allowKey, newKey, tailnet, invite
         }
 
         public let id = UUID()
@@ -27,20 +27,26 @@ public final class RemoteSettingsModel {
     public var failure: Failure?
     // The token just made, its secret shown this once.
     public private(set) var created: RemoteTokenCreated?
+    // The link that adds a passkey, while its sheet shows.
+    public private(set) var invite: PasskeyInvite?
     @ObservationIgnored private let service: any RemoteService
     @ObservationIgnored private let deviceService: any RemoteDeviceService
+    @ObservationIgnored private let passkeyService: (any RemotePasskeyService)?
     // The New Token sheet's, which its close ends: a token made after it is revoked, its secret never shown.
     @ObservationIgnored private var tokenSheet = 0
 
-    public init(service: any RemoteService, devices: any RemoteDeviceService) {
+    public init(
+        service: any RemoteService, devices: any RemoteDeviceService, passkeys: (any RemotePasskeyService)? = nil
+    ) {
         self.service = service
         deviceService = devices
+        passkeyService = passkeys
     }
 
     public var url: String { status?.url ?? LocalListener.url }
     public var isLocalOn: Bool { status?.settings.local ?? false }
     // Something is on and osmatesd has not heard from osmates-remoted yet.
-    public var isHelperMissing: Bool { (isLocalOn || isNetworkOn) && status?.helperRunning == false }
+    public var isHelperMissing: Bool { (isLocalOn || isNetworkOn || isTailnetOn) && status?.helperRunning == false }
     public var isNetworkOn: Bool { status?.settings.network ?? false }
     public var isNetworkListening: Bool { status?.networkListening ?? false }
     public var networkProblem: String? { status?.networkProblem }
@@ -51,6 +57,10 @@ public final class RemoteSettingsModel {
     public var offersNewKey: Bool { keyProblem?.needsNewKey ?? false }
     // While the helper reads the key with the keychain's dialog, which the person answers there.
     public private(set) var isAskingForKey = false
+    public var isTailnetOn: Bool { status?.settings.tailnet ?? false }
+    public var tailnet: TailnetState { status?.tailnet ?? .off }
+    // A passkey is added only while the listener serves at a name.
+    public var canAddPasskey: Bool { passkeyService != nil && tailnet.name != nil }
 
     public func reload() async {
         do {
@@ -91,6 +101,33 @@ public final class RemoteSettingsModel {
         } catch {
             failure = Failure(action: .network, error: error)
         }
+    }
+
+    // On asks Tailscale for this Mac's name and certificate; off signs every browser out.
+    public func setTailnet(_ on: Bool) async {
+        do {
+            status = try await service.changeRemoteSettings(RemoteSettingsChange(tailnet: on))
+        } catch {
+            failure = Failure(action: .tailnet, error: error)
+        }
+    }
+
+    // True once the link is made; it works once, within 10 minutes.
+    @discardableResult
+    public func invitePasskey() async -> Bool {
+        guard let passkeyService else { return false }
+        do {
+            invite = try await passkeyService.invitePasskey()
+            return true
+        } catch {
+            failure = Failure(action: .invite, error: error)
+            return false
+        }
+    }
+
+    public func forgetInvite() {
+        invite = nil
+        Task { await reload() }
     }
 
     // A Mac that connects here loses its sessions and grants here; one this Mac reaches goes from Remote Macs.

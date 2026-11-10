@@ -719,3 +719,36 @@ extension XPCVirtualMachineService: RemoteDeviceHelperService, RemoteDeviceReque
         try await perform(.asDevice(device, .answerApproval(question, answer)), "asDevice")
     }
 }
+
+// The browser at this Mac's tailnet name: the person's link, and osmates-remoted's passkeys and subscriptions (ADR-0174).
+extension XPCVirtualMachineService: RemotePasskeyService, RemotePasskeyHelperService {
+    public func invitePasskey() async throws -> PasskeyInvite {
+        try await send(.invitePasskey, "invitePasskey") {
+            if case .passkeyInvite(let invite) = $0 { invite } else { nil }
+        }
+    }
+
+    public func reportTailnet(_ state: TailnetState) async throws {
+        try await perform(.reportTailnet(state), "reportTailnet")
+    }
+
+    public func registerPasskey(_ registration: PasskeyRegistration) async throws -> DeviceReference {
+        try await send(.registerPasskey(registration), "registerPasskey") {
+            if case .deviceReference(let reference) = $0 { reference } else { nil }
+        }
+    }
+
+    public func passkeySignedIn(_ passkey: RemoteDeviceID, signCount: UInt32) async throws -> DeviceReference {
+        try await send(.passkeySignedIn(passkey, signCount: signCount), "passkeySignedIn") {
+            if case .deviceReference(let reference) = $0 { reference } else { nil }
+        }
+    }
+
+    public func addPushSubscription(_ subscription: PushSubscription, for passkey: RemoteDeviceID) async throws {
+        try await perform(.addPushSubscription(passkey, subscription), "addPushSubscription")
+    }
+
+    public func removePushSubscription(_ endpoint: String, for passkey: RemoteDeviceID) async throws {
+        try await perform(.removePushSubscription(passkey, endpoint: endpoint), "removePushSubscription")
+    }
+}

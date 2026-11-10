@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import OSMatesApplication
 import OSMatesContracts
@@ -105,7 +106,19 @@ import Testing
         .removeCredential(name: "gh"), .grantCredential(CredentialGrantRequest(credential: "gh", machine: "dev")),
         .revokeCredential(name: "gh", from: .machine("dev")),
         .trustCredentialAuthority(machine: "dev", remove: true), .edition,
+        .reportTailnet(.serving(site)), .invitePasskey,
+        .registerPasskey(
+            PasskeyRegistration(
+                code: "AAAAAAAAAAAAAAAAAAAAAA", name: "iPhone", site: site, credential: Data([1]),
+                publicKey: Data("key".utf8), signCount: 0)),
+        .passkeySignedIn(.passkey(), signCount: 1), .addPushSubscription(.passkey(), subscription),
+        .removePushSubscription(.passkey(), endpoint: "https://web.push.apple.com/a"),
     ]
+
+    static let site = TailnetName("studio.tail1234.ts.net")!
+    static let subscription = PushSubscription(
+        endpoint: "https://web.push.apple.com/a", p256dh: P256.KeyAgreement.PrivateKey().publicKey.x963Representation,
+        auth: Data(count: 16), addedAt: .now)!
 
     static let secret = "ghp_3c9f1e77ab02d4"
     static let use = CredentialUse(
@@ -141,7 +154,8 @@ import Testing
             .changeRemoteSettings, .createRemoteToken, .revokeRemoteToken, .unpairDevice, .openPairingWindow,
             .typePairingCode, .closePairingWindow, .connectRemoteMac, .rememberRemoteMac, .forgetPairedMac,
             .allowDeviceKey, .renewDeviceKey, .addCredential, .changeCredential, .removeCredential, .grantCredential,
-            .revokeCredential, .trustCredentialAuthority:
+            .revokeCredential, .trustCredentialAuthority, .invitePasskey, .registerPasskey, .addPushSubscription,
+            .removePushSubscription:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
             .read
@@ -163,7 +177,8 @@ import Testing
             .recordingIndex, .daemonLog, .notices, .handleNotice, .remoteHello, .remoteHelperState,
             .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus, .remoteTokens,
             .remoteConnections, .remoteDevices, .pairingStatus, .reportRemoteNetwork, .askPairing, .pairingAskEnded,
-            .remoteDialed, .deviceConnection, .deviceKeyDone, .asDevice, .credentials, .edition:
+            .remoteDialed, .deviceConnection, .deviceKeyDone, .asDevice, .credentials, .edition, .reportTailnet,
+            .passkeySignedIn:
             .none
         }
     }
@@ -174,7 +189,7 @@ import Testing
 
     @Test func coversEveryRequest() {
         let names = Set(Self.samples.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
-        #expect(names.count == Self.samples.count && Self.samples.count == 124, "every request but guest, once")
+        #expect(names.count == Self.samples.count && Self.samples.count == 130, "every request but guest, once")
         #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 19)
     }
 
@@ -345,6 +360,11 @@ import Testing
             .signIn(machine: "dev", assumingLocked: false),
             .addCredential(CredentialRequest(name: "gh", uses: [Self.use]), value: Data(Self.secret.utf8)),
             .changeCredential(name: "gh", CredentialChange(value: true), value: Data(Self.secret.utf8)),
+            // A link's code, which the trail never carries.
+            .registerPasskey(
+                PasskeyRegistration(
+                    code: "AAAAAAAAAAAAAAAAAAAAAA", name: "iPhone", site: Self.site, credential: Data([1]),
+                    publicKey: Data("key".utf8), signCount: 0)),
         ]
         let secretGuests: [GuestRequest] = [
             .startProcess(Self.process, id: "ab", again: false),
@@ -357,7 +377,7 @@ import Testing
         let keeping = Self.everything.filter(\.keepsErrorText).count
         #expect(secret.allSatisfy { !$0.keepsErrorText })
         #expect(secretGuests.allSatisfy { !DaemonRequest.guest($0, machine: Self.id).keepsErrorText })
-        #expect(keeping == Self.everything.count - 5 - secretGuests.count, "only these drop their text")
+        #expect(keeping == Self.everything.count - 6 - secretGuests.count, "only these drop their text")
         #expect(DaemonRequest.setPassword("pw-7f3a", machine: "dev").auditCall(by: .app)?.detail.isEmpty == true)
     }
 

@@ -156,6 +156,15 @@ import Testing
                 #expect(error.explanation.kind == kind, "\(problem)")
                 continue
             }
+            // ADR-0174: a view that resumes by itself, or once the person acts in the guest, is temporary; a machine
+            // without a display, or with one too large, is the wrong one.
+            if case .remoteViewUnavailable(_, let reason) = error {
+                let kind: ProblemKind =
+                    reason.isTemporary
+                    ? .temporary : [.noDisplay, .displayTooLarge].contains(reason) ? .wrongInput : .failed
+                #expect(error.explanation.kind == kind, "\(reason)")
+                continue
+            }
             if case .importRefused(let problem) = error {
                 let kind: ProblemKind =
                     switch problem {

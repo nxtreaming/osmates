@@ -1,6 +1,6 @@
 # Connect clients and other Macs
 
-Connect an HTTP client to OSMates on this Mac, or pair your Macs to use each other's machines. Both are off until you turn them on.
+Connect an HTTP client to OSMates on this Mac, pair your Macs to use each other's machines, or answer questions from a phone's browser. All are off until you turn them on.
 
 ## Serve MCP over HTTP
 
@@ -150,6 +150,69 @@ osmates remote unpair studio
 
 On the host, this ends the Mac's connections and agent sessions and revokes its agents' permissions. On the other Mac, the host leaves **Remote Macs**. Pair again to reconnect.
 
+## Answer questions from a browser in your tailnet
+
+Open this Mac from a phone or another computer in your Tailscale tailnet. Sign in with a passkey, see your machines, answer agents' questions and get them as notifications.
+
+### Before you start
+
+- Tailscale runs on this Mac and on the other device, both in the same tailnet.
+- Your tailnet issues HTTPS certificates. Turn them on under **DNS** in Tailscale's admin console.
+
+The certificate puts this Mac's tailnet name in public certificate logs.
+
+### Turn on the tailnet browser
+
+1. On this Mac, open **Settings… > Remote**.
+2. Under **Tailnet Browser**, turn on **Let browsers in your tailnet sign in**.
+3. Wait until **Status** says **Serving**. The address appears below it.
+
+In Terminal:
+
+```sh
+osmates remote set tailnet on
+osmates remote status
+```
+
+The address looks like `https://studio.tail1234.ts.net:7332`.
+
+### Add a passkey
+
+1. In **Settings > Remote**, click **Add a Passkey…**.
+2. Scan the QR code with the phone's camera, or open the link on the other computer.
+3. Name the passkey and tap **Add Passkey**.
+4. Confirm with Face ID, Touch ID or the device's code.
+
+The link works once, for 10 minutes. You're signed in when the passkey is added.
+
+In Terminal, `osmates remote passkey add` prints the link.
+
+### Sign in and answer questions
+
+1. Open the address on the device.
+2. Tap **Sign In with Passkey**.
+
+You see your machines and any questions waiting. Tap **Answer** to allow or refuse. A session ends after 12 hours, or 30 minutes without use.
+
+### Get notifications
+
+1. On an iPhone or iPad, open the address in Safari and add it to the Home Screen. Open it from there.
+2. Sign in, then tap **Turn On Notifications**.
+3. Allow notifications when asked.
+
+Each new question sends a notification. Tap it to answer. Notifications name the Mac and the machine, never what the guest shows.
+
+### Remove a passkey
+
+In **Settings > Remote**, click **Remove…** beside the passkey. In Terminal:
+
+```sh
+osmates remote devices
+osmates remote unpair "My iPhone"
+```
+
+Its browsers are signed out and get no more notifications. A new tailnet name needs new passkeys.
+
 ## Use your machines from another device
 
 Share your Mac's screen to see machine windows, or use ssh to run commands.
@@ -167,7 +230,7 @@ Your Mac must be awake and logged in. After a restart with FileVault on, it wait
 
 - MCP over HTTP can't open files on your Mac. Create machines from installation files, or import them, in the app or with `osmates mcp`.
 - A paired host's machine can't be viewed or driven in a window on your Mac.
-- Access from a browser on an iPhone or iPad isn't available yet.
+- A browser can't view or drive a machine yet.
 - Access from other networks or cloud agents without your own VPN isn't available yet.
 
 ## If it doesn't work

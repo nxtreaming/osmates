@@ -158,7 +158,7 @@ struct OSMatesApp: App {
         let switches = Self.reportSwitches()
         let reporter = Self.reporter(switches: switches, service: service)
         _reports = State(initialValue: ReportsModel(switches: switches, reporter: reporter))
-        _remote = State(initialValue: RemoteSettingsModel(service: service, devices: service))
+        _remote = State(initialValue: RemoteSettingsModel(service: service, devices: service, passkeys: service))
         // The app reads only its own helper's lines, parsed and written again there (ADR-0151 point 5).
         let lines: RemoteMacLines = { request in
             let (_, socket) = try await service.connectRemoteMac(request)

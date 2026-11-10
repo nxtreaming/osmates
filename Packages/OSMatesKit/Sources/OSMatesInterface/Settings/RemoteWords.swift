@@ -12,6 +12,8 @@ enum RemoteWords {
         case .unpair: String(localized: "The Mac couldn’t be unpaired.", bundle: .module)
         case .allowKey: String(localized: "The device key couldn’t be read.", bundle: .module)
         case .newKey: String(localized: "The new device key couldn’t be made.", bundle: .module)
+        case .tailnet: String(localized: "The tailnet browser couldn’t change.", bundle: .module)
+        case .invite: String(localized: "The link for a passkey couldn’t be made.", bundle: .module)
         }
     }
 
@@ -91,6 +93,37 @@ enum RemoteWords {
 
     static func reached(_ mac: RemoteMac) -> String {
         String(localized: "This Mac connects to it at \(mac.address)", bundle: .module) + "\n" + key(mac.fingerprint)
+    }
+
+    static func tailnetState(_ state: TailnetState) -> String {
+        switch state {
+        case .off, .starting: String(localized: "Starting", bundle: .module)
+        case .serving: String(localized: "Serving", bundle: .module)
+        case .failed(.noTailscale): String(localized: "Tailscale isn’t installed on this Mac", bundle: .module)
+        case .failed(.notConnected): String(localized: "This Mac isn’t connected to a tailnet", bundle: .module)
+        case .failed(.httpsOff):
+            String(localized: "Turn on HTTPS certificates in your tailnet’s DNS settings", bundle: .module)
+        case .failed(.certificate(let said)):
+            String(localized: "Tailscale didn’t give a certificate: \(said)", bundle: .module)
+        case .failed(.cannotListen(let said)): String(localized: "Can’t listen: \(said)", bundle: .module)
+        }
+    }
+
+    // One fact a line: where it signs in, when it last did, and its browsers that get notifications.
+    static func passkey(_ passkey: PasskeyListing) -> String {
+        var lines = [String(localized: "Passkey for \(passkey.site.rawValue)", bundle: .module)]
+        if let seen = passkey.lastSeenAt {
+            lines.append(
+                String(localized: "Last signed in \(seen.formatted(.relative(presentation: .named)))", bundle: .module))
+        }
+        if passkey.notifications > 0 {
+            lines.append(String(localized: "Notifications on", bundle: .module))
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    static func remove(_ name: String) -> String {
+        String(localized: "Remove “\(name)”…", bundle: .module)
     }
 
     static func key(_ fingerprint: DeviceFingerprint) -> String {

@@ -170,10 +170,6 @@ public struct ApprovalChoices: Hashable, Sendable {
     // What Allow answers: a grant for the chosen time, a copy once or its folder for the chosen time, and the rest for
     // the one operation.
     public func answer(to question: ApprovalRequest) -> ApprovalAnswer {
-        switch question.subject {
-        case .grant: .allow(duration: duration ?? .session, scopes: scopes, shown: question.sequence)
-        case .copy: .allow(duration: folder == nil ? nil : duration ?? .session, folder: folder)
-        case .hostFile, .deleteMachine, .useAgain, .forward: .allow(duration: nil)
-        }
+        question.allowing(scopes: scopes, duration: duration, folder: folder)
     }
 }

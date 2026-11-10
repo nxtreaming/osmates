@@ -29,19 +29,34 @@ public enum DeviceProtocol {
     public static let maximumQuestions = 64
 }
 
-// A Mac paired with this one, by an id this Mac gives it: `mac-` and 12 lowercase hexadecimal digits.
+// A device that is the person on this Mac, by an id this Mac gives it: `mac-` for a paired Mac, `key-` for a passkey,
+// and 12 lowercase hexadecimal digits.
 public struct RemoteDeviceID: Hashable, Sendable, Codable, LosslessStringConvertible, Comparable {
+    static let macPrefix = "mac-"
+    static let passkeyPrefix = "key-"
+
     public let rawValue: String
 
     public init() {
-        rawValue = "mac-" + UUID().uuidString.lowercased().filter(\.isHexDigit).prefix(12)
+        rawValue = Self.macPrefix + UUID().uuidString.lowercased().filter(\.isHexDigit).prefix(12)
+    }
+
+    public static func passkey() -> RemoteDeviceID {
+        RemoteDeviceID(unchecked: passkeyPrefix + UUID().uuidString.lowercased().filter(\.isHexDigit).prefix(12))
+    }
+
+    private init(unchecked rawValue: String) {
+        self.rawValue = rawValue
     }
 
     public init?(_ description: String) {
-        guard description.hasPrefix("mac-"), description.dropFirst(4).isASCIIHex(count: 12, allowingUppercase: false)
+        guard description.hasPrefix(Self.macPrefix) || description.hasPrefix(Self.passkeyPrefix),
+            description.dropFirst(4).isASCIIHex(count: 12, allowingUppercase: false)
         else { return nil }
         rawValue = description
     }
+
+    public var isPasskey: Bool { rawValue.hasPrefix(Self.passkeyPrefix) }
 
     public var description: String { rawValue }
 
@@ -51,7 +66,7 @@ public struct RemoteDeviceID: Hashable, Sendable, Codable, LosslessStringConvert
         let container = try decoder.singleValueContainer()
         let text = try container.decode(String.self)
         guard let id = RemoteDeviceID(text) else {
-            throw DecodingError.dataCorruptedError(in: container, debugDescription: "\(text) is not a Mac's id")
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "\(text) is not a device's id")
         }
         self = id
     }
@@ -229,23 +244,31 @@ public struct RemoteDeviceBook: Codable, Hashable, Sendable {
     public var thisMac: DeviceFingerprint?
     public var paired: [PairedMac]
     public var reached: [RemoteMac]
+    // The browsers' passkeys at this Mac's tailnet name, each a device (ADR-0174).
+    public var passkeys: [Passkey]
 
-    public init(thisMac: DeviceFingerprint? = nil, paired: [PairedMac] = [], reached: [RemoteMac] = []) {
+    public init(
+        thisMac: DeviceFingerprint? = nil, paired: [PairedMac] = [], reached: [RemoteMac] = [],
+        passkeys: [Passkey] = []
+    ) {
         self.thisMac = thisMac
         self.paired = paired
         self.reached = reached
+        self.passkeys = passkeys
     }
 
-    // By id or name: ids are unique, and a name both lists hold needs its id.
+    // By id or name: ids are unique, and a name two lists hold needs its id.
     public func find(_ name: String) throws(RemoteDeviceProblem) -> DeviceMatch {
         if let id = RemoteDeviceID(name) {
             if let mac = paired.first(where: { $0.id == id }) { return .paired(mac) }
             if let mac = reached.first(where: { $0.id == id }) { return .reached(mac) }
+            if let passkey = passkeys.first(where: { $0.id == id }) { return .passkey(passkey) }
             throw .noSuchMac(name)
         }
         let matches =
             paired.filter { $0.name == name }.map(DeviceMatch.paired)
             + reached.filter { $0.name == name }.map(DeviceMatch.reached)
+            + passkeys.filter { $0.name == name }.map(DeviceMatch.passkey)
         guard let match = matches.first else { throw .noSuchMac(name) }
         guard matches.count == 1 else { throw .ambiguous(name) }
         return match
@@ -260,13 +283,14 @@ public struct RemoteDeviceBook: Codable, Hashable, Sendable {
     }
 
     public var listing: RemoteDevices {
-        RemoteDevices(thisMac: thisMac, paired: paired, reached: reached)
+        RemoteDevices(thisMac: thisMac, paired: paired, reached: reached, passkeys: passkeys.map(\.listing))
     }
 }
 
 public enum DeviceMatch: Hashable, Sendable {
     case paired(PairedMac)
     case reached(RemoteMac)
+    case passkey(Passkey)
 }
 
 public enum RemoteDeviceProblem: Error, Hashable, Sendable, CustomStringConvertible {
@@ -276,9 +300,9 @@ public enum RemoteDeviceProblem: Error, Hashable, Sendable, CustomStringConverti
 
     public var description: String {
         switch self {
-        case .noSuchMac(let name): "No Mac \(GuestText.quoted(name)) is paired with this one."
+        case .noSuchMac(let name): "No Mac or passkey \(GuestText.quoted(name)) is paired with this one."
         case .ambiguous(let name):
-            "Two paired Macs are named \(GuestText.quoted(name)); name one by the id the list of paired Macs shows."
+            "Two paired devices are named \(GuestText.quoted(name)); name one by the id the list of devices shows."
         case .badAddress(let address):
             "\(GuestText.quoted(address)) is not a Mac's name or address, with a port from 1 to 65535 if it has one."
         }
@@ -290,11 +314,15 @@ public struct RemoteDevices: Codable, Hashable, Sendable {
     public var thisMac: DeviceFingerprint?
     public var paired: [PairedMac]
     public var reached: [RemoteMac]
+    public var passkeys: [PasskeyListing]
 
-    public init(thisMac: DeviceFingerprint?, paired: [PairedMac], reached: [RemoteMac]) {
+    public init(
+        thisMac: DeviceFingerprint?, paired: [PairedMac], reached: [RemoteMac], passkeys: [PasskeyListing] = []
+    ) {
         self.thisMac = thisMac
         self.paired = paired
         self.reached = reached
+        self.passkeys = passkeys
     }
 }
 

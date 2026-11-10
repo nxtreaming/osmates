@@ -456,6 +456,14 @@ import Testing
             .deviceConnection(RemoteDeviceID(), route: .events, address: "192.168.1.20:52160", opened: true),
             .asDevice(RemoteDeviceID(), .library(includingSpace: false)),
             .deviceKeyDone(DeviceKeyRequest(number: 1, action: .allow), .refused(.denied)),
+            .reportTailnet(.serving(DaemonRequestAuditTests.site)),
+            .registerPasskey(
+                PasskeyRegistration(
+                    code: "AAAAAAAAAAAAAAAAAAAAAA", name: "iPhone", site: DaemonRequestAuditTests.site,
+                    credential: Data([1]), publicKey: Data("key".utf8), signCount: 0)),
+            .passkeySignedIn(.passkey(), signCount: 1),
+            .addPushSubscription(.passkey(), DaemonRequestAuditTests.subscription),
+            .removePushSubscription(.passkey(), endpoint: "https://web.push.apple.com/a"),
         ]
         for request in helpers {
             #expect(request.allowedCallers == [.remote], "\(request)")
@@ -470,6 +478,7 @@ import Testing
             .remoteDevices, .unpairDevice("Laptop"), .openPairingWindow, .pairingStatus(after: nil, wait: .zero),
             .typePairingCode("042917"), .closePairingWindow,
             .connectRemoteMac(RemoteMacRequest(mac: "Studio", route: .events)), .allowDeviceKey, .renewDeviceKey,
+            .invitePasskey,
         ]
         for request in persons {
             #expect(request.allowedCallers == [.app, .person], "\(request)")

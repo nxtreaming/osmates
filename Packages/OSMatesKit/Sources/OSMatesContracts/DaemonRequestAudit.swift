@@ -25,7 +25,8 @@ extension DaemonRequest {
             .changeRemoteSettings, .createRemoteToken, .revokeRemoteToken, .unpairDevice, .openPairingWindow,
             .typePairingCode, .closePairingWindow, .connectRemoteMac, .rememberRemoteMac, .forgetPairedMac,
             .allowDeviceKey, .renewDeviceKey, .addCredential, .changeCredential, .removeCredential, .grantCredential,
-            .revokeCredential, .trustCredentialAuthority:
+            .revokeCredential, .trustCredentialAuthority, .invitePasskey, .registerPasskey, .addPushSubscription,
+            .removePushSubscription:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
             .read
@@ -48,7 +49,8 @@ extension DaemonRequest {
             .daemonLog, .notices, .handleNotice, .remoteHello, .remoteHelperState,
             .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus, .remoteTokens,
             .remoteConnections, .remoteDevices, .pairingStatus, .reportRemoteNetwork, .askPairing, .pairingAskEnded,
-            .remoteDialed, .deviceConnection, .deviceKeyDone, .credentials, .edition:
+            .remoteDialed, .deviceConnection, .deviceKeyDone, .credentials, .edition, .reportTailnet,
+            .passkeySignedIn:
             .none
         // The router records a paired Mac's request as its own, by the Mac (ADR-0151 point 7).
         case .asDevice:
@@ -132,7 +134,8 @@ extension DaemonRequest {
             .deviceConnection, .asDevice, .remoteDevices, .unpairDevice, .openPairingWindow, .pairingStatus,
             .typePairingCode, .closePairingWindow, .connectRemoteMac, .deviceKeyDone, .allowDeviceKey,
             .renewDeviceKey, .credentials, .addCredential, .changeCredential, .removeCredential,
-            .revokeCredential(_, .all), .edition:
+            .revokeCredential(_, .all), .edition, .reportTailnet, .registerPasskey, .passkeySignedIn,
+            .addPushSubscription, .removePushSubscription, .invitePasskey:
             nil
         }
     }
@@ -197,7 +200,18 @@ extension DaemonRequest {
             Dictionary(
                 uniqueKeysWithValues: [
                     change.local.map { ("local", AuditValue($0)) }, change.network.map { ("network", AuditValue($0)) },
+                    change.tailnet.map { ("tailnet", AuditValue($0)) },
                 ].compactMap(\.self))
+        // Never the link's code, nor a subscription's keys: the passkey and the push service's host.
+        case .registerPasskey(let registration):
+            [
+                "name": AuditValue(registration.name), "site": AuditValue(registration.site.rawValue),
+                "fingerprint": AuditValue(DeviceFingerprint(spki: registration.publicKey).hex),
+            ]
+        case .addPushSubscription(let passkey, let subscription):
+            ["passkey": AuditValue(passkey.rawValue), "service": AuditValue(subscription.url?.host() ?? "")]
+        case .removePushSubscription(let passkey, let endpoint):
+            ["passkey": AuditValue(passkey.rawValue), "service": AuditValue(URL(string: endpoint)?.host() ?? "")]
         case .undoAgentSession(_, let snapshot): ["snapshot": AuditValue(snapshot.uuidString)]
         // Never a code or a nonce: the reply names the Mac that paired (ADR-0151 point 11).
         case .unpairDevice(let name): ["mac": AuditValue(name)]
@@ -238,7 +252,7 @@ extension DaemonRequest {
             .openRemoteAgentSession, .remoteStatus, .remoteTokens, .remoteConnections, .reportRemoteNetwork,
             .askPairing, .pairingAskEnded, .remoteDialed, .deviceConnection, .asDevice, .remoteDevices,
             .openPairingWindow, .pairingStatus, .typePairingCode, .closePairingWindow, .deviceKeyDone,
-            .allowDeviceKey, .renewDeviceKey, .credentials, .edition:
+            .allowDeviceKey, .renewDeviceKey, .credentials, .edition, .reportTailnet, .passkeySignedIn, .invitePasskey:
             [:]
         }
     }
@@ -271,7 +285,7 @@ extension DaemonRequest {
     public var keepsErrorText: Bool {
         switch self {
         case .startJob(let request, _): AuditDetail.keepsErrorText(of: request.kind)
-        case .perform, .setPassword, .signIn, .addCredential, .changeCredential: false
+        case .perform, .setPassword, .signIn, .addCredential, .changeCredential, .registerPasskey: false
         case .guest(let request, _):
             switch request {
             case .startProcess, .writeInput, .writeFile, .stageClipboard, .setClipboard, .readClipboard,

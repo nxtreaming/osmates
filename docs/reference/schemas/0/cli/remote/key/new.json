@@ -41,11 +41,15 @@
         },
         "network": {
           "type": "boolean"
+        },
+        "tailnet": {
+          "type": "boolean"
         }
       },
       "required": [
         "local",
-        "network"
+        "network",
+        "tailnet"
       ],
       "type": "object"
     },
@@ -72,11 +76,17 @@
         "pairedMacs": {
           "type": "integer"
         },
+        "passkeys": {
+          "type": "integer"
+        },
         "reachedMacs": {
           "type": "integer"
         },
         "settings": {
           "$ref": "#/$defs/RemoteSettings"
+        },
+        "tailnet": {
+          "$ref": "#/$defs/TailnetState"
         },
         "tokens": {
           "type": "integer"
@@ -90,12 +100,144 @@
         "helperRunning",
         "networkListening",
         "pairedMacs",
+        "passkeys",
         "reachedMacs",
         "settings",
+        "tailnet",
         "tokens",
         "url"
       ],
       "type": "object"
+    },
+    "TailnetName": {
+      "type": "string"
+    },
+    "TailnetProblem": {
+      "oneOf": [
+        {
+          "enum": [
+            "noTailscale"
+          ],
+          "type": "string"
+        },
+        {
+          "enum": [
+            "notConnected"
+          ],
+          "type": "string"
+        },
+        {
+          "properties": {
+            "httpsOff": {
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/TailnetName"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "httpsOff"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "certificate": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "certificate"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cannotListen": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "cannotListen"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TailnetState": {
+      "oneOf": [
+        {
+          "enum": [
+            "off"
+          ],
+          "type": "string"
+        },
+        {
+          "enum": [
+            "starting"
+          ],
+          "type": "string"
+        },
+        {
+          "properties": {
+            "serving": {
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/TailnetName"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "serving"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "failed": {
+              "properties": {
+                "problem": {
+                  "$ref": "#/$defs/TailnetProblem"
+                }
+              },
+              "required": [
+                "problem"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "failed"
+          ],
+          "type": "object"
+        }
+      ]
     }
   },
   "$id": "https://osmates.com/schemas/0/cli/remote/key/new.json",
