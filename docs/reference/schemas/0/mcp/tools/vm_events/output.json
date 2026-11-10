@@ -6,12 +6,12 @@
           "properties": {
             "installationFileNeeded": {
               "properties": {
-                "_0": {
+                "file": {
                   "type": "string"
                 }
               },
               "required": [
-                "_0"
+                "file"
               ],
               "type": "object"
             }
@@ -22,37 +22,27 @@
           "type": "object"
         },
         {
-          "properties": {
-            "installerStopped": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "installerStopped"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
-          "properties": {
-            "setUpStopped": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "setUpStopped"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
           "properties": {
             "failed": {
               "properties": {
-                "_0": {
+                "error": {
                   "$ref": "#/$defs/Explanation"
                 }
               },
               "required": [
-                "_0"
+                "error"
               ],
               "type": "object"
             }
@@ -97,61 +87,6 @@
         "machineStopped"
       ],
       "type": "string"
-    },
-    "DiscChange": {
-      "oneOf": [
-        {
-          "properties": {
-            "insert": {
-              "properties": {
-                "_0": {
-                  "format": "uri",
-                  "type": "string"
-                },
-                "drive": {
-                  "type": "integer"
-                },
-                "force": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "_0",
-                "drive",
-                "force"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "insert"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "eject": {
-              "properties": {
-                "drive": {
-                  "type": "integer"
-                },
-                "force": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "drive",
-                "force"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "eject"
-          ],
-          "type": "object"
-        }
-      ]
     },
     "DiscEjection": {
       "enum": [
@@ -251,32 +186,7 @@
       "type": "string"
     },
     "Explanation": {
-      "properties": {
-        "actions": {
-          "items": {
-            "$ref": "#/$defs/RecoveryAction"
-          },
-          "type": "array"
-        },
-        "code": {
-          "type": "string"
-        },
-        "kind": {
-          "$ref": "#/$defs/ProblemKind"
-        },
-        "problem": {
-          "$ref": "#/$defs/HostText"
-        },
-        "suggestion": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "actions",
-        "kind",
-        "problem"
-      ],
-      "type": "object"
+      "$ref": "#/$defs/MCPRecovery.ErrorObject"
     },
     "GuestDialog": {
       "enum": [
@@ -297,26 +207,16 @@
     "GuestNetwork": {
       "oneOf": [
         {
-          "properties": {
-            "connected": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "connected"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
-          "properties": {
-            "noAddress": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "noAddress"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
           "properties": {
@@ -395,15 +295,10 @@
           "type": "object"
         },
         {
-          "properties": {
-            "off": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "off"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
           "properties": {
@@ -444,15 +339,10 @@
           "type": "object"
         },
         {
-          "properties": {
-            "detached": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "detached"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
           "properties": {
@@ -475,17 +365,30 @@
         }
       ]
     },
-    "HostText": {
-      "type": "string"
-    },
-    "InstallationFileKind": {
-      "enum": [
-        "iso",
-        "ipsw",
-        "diskImage",
-        "machine"
-      ],
-      "type": "string"
+    "JSONValue": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/JSONValue"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/JSONValue"
+          },
+          "type": "object"
+        }
+      ]
     },
     "JobID": {
       "type": "string"
@@ -500,6 +403,81 @@
         "undone"
       ],
       "type": "string"
+    },
+    "MCPRecovery.Call": {
+      "properties": {
+        "arguments": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JSONValue"
+          },
+          "type": "object"
+        },
+        "tool": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "arguments",
+        "tool"
+      ],
+      "type": "object"
+    },
+    "MCPRecovery.ErrorObject": {
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/MCPRecovery.ErrorObject.Action"
+          },
+          "type": "array"
+        },
+        "code": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ProblemKind"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "actions",
+        "kind",
+        "message"
+      ],
+      "type": "object"
+    },
+    "MCPRecovery.ErrorObject.Action": {
+      "properties": {
+        "calls": {
+          "items": {
+            "$ref": "#/$defs/MCPRecovery.Call"
+          },
+          "type": "array"
+        },
+        "destructive": {
+          "type": "boolean"
+        },
+        "needs": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "calls",
+        "destructive",
+        "needs",
+        "purpose"
+      ],
+      "type": "object"
     },
     "MacOSVersion": {
       "type": "string"
@@ -570,12 +548,8 @@
       ],
       "type": "string"
     },
-    "OSMatesLink": {
-      "enum": [
-        "windowsArm64Download",
-        "plans"
-      ],
-      "type": "string"
+    "Milliseconds": {
+      "type": "integer"
     },
     "ProblemKind": {
       "enum": [
@@ -584,309 +558,6 @@
         "wrongInput"
       ],
       "type": "string"
-    },
-    "RecoveryAction": {
-      "oneOf": [
-        {
-          "properties": {
-            "start": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                },
-                "queue": {
-                  "type": "boolean"
-                },
-                "withoutNetwork": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "machine",
-                "queue",
-                "withoutNetwork"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "start"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "startFromDisk": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "startFromDisk"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "shutDown": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "shutDown"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "resumeCreation": {
-              "properties": {
-                "file": {
-                  "$ref": "#/$defs/InstallationFileKind"
-                },
-                "name": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "name"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "resumeCreation"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "delete": {
-              "properties": {
-                "name": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "name"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "delete"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "signIn": {
-              "properties": {
-                "locked": {
-                  "type": "boolean"
-                },
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "locked",
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "signIn"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "setPassword": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "setPassword"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "renewHostKey": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "renewHostKey"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "snapshotWithoutMemory": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "snapshotWithoutMemory"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "pushWorkspace": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "pushWorkspace"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "listImages": {
-              "type": "object"
-            }
-          },
-          "required": [
-            "listImages"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "openPage": {
-              "properties": {
-                "_0": {
-                  "$ref": "#/$defs/OSMatesLink"
-                }
-              },
-              "required": [
-                "_0"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "openPage"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "openLoginItems": {
-              "type": "object"
-            }
-          },
-          "required": [
-            "openLoginItems"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "captureScreen": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "captureScreen"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "changeDiscAnyway": {
-              "properties": {
-                "_1": {
-                  "$ref": "#/$defs/DiscChange"
-                },
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "_1",
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "changeDiscAnyway"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "accountSettings": {
-              "type": "object"
-            }
-          },
-          "required": [
-            "accountSettings"
-          ],
-          "type": "object"
-        }
-      ]
     },
     "RestoredMemory": {
       "properties": {
@@ -1031,15 +702,15 @@
                 "properties": {
                   "state": {
                     "properties": {
-                      "_0": {
-                        "$ref": "#/$defs/VirtualMachineState"
-                      },
                       "detail": {
                         "type": "string"
+                      },
+                      "state": {
+                        "$ref": "#/$defs/VirtualMachineState"
                       }
                     },
                     "required": [
-                      "_0"
+                      "state"
                     ],
                     "type": "object"
                   }
@@ -1055,12 +726,12 @@
                     "properties": {
                       "agent": {
                         "properties": {
-                          "guest_data": {
+                          "guestData": {
                             "type": "string"
                           }
                         },
                         "required": [
-                          "guest_data"
+                          "guestData"
                         ],
                         "type": "object"
                       }
@@ -1082,12 +753,12 @@
                     "properties": {
                       "from": {
                         "properties": {
-                          "guest_data": {
+                          "guestData": {
                             "type": "string"
                           }
                         },
                         "required": [
-                          "guest_data"
+                          "guestData"
                         ],
                         "type": "object"
                       },
@@ -1113,12 +784,12 @@
                     "properties": {
                       "reason": {
                         "properties": {
-                          "guest_data": {
+                          "guestData": {
                             "type": "string"
                           }
                         },
                         "required": [
-                          "guest_data"
+                          "guestData"
                         ],
                         "type": "object"
                       }
@@ -1135,37 +806,22 @@
                 "type": "object"
               },
               {
-                "properties": {
-                  "agentLost": {
-                    "type": "object"
-                  }
-                },
-                "required": [
+                "enum": [
                   "agentLost"
                 ],
-                "type": "object"
+                "type": "string"
               },
               {
-                "properties": {
-                  "guestUnresponsive": {
-                    "type": "object"
-                  }
-                },
-                "required": [
+                "enum": [
                   "guestUnresponsive"
                 ],
-                "type": "object"
+                "type": "string"
               },
               {
-                "properties": {
-                  "loginScreen": {
-                    "type": "object"
-                  }
-                },
-                "required": [
+                "enum": [
                   "loginScreen"
                 ],
-                "type": "object"
+                "type": "string"
               },
               {
                 "properties": {
@@ -1173,12 +829,12 @@
                     "properties": {
                       "user": {
                         "properties": {
-                          "guest_data": {
+                          "guestData": {
                             "type": "string"
                           }
                         },
                         "required": [
-                          "guest_data"
+                          "guestData"
                         ],
                         "type": "object"
                       }
@@ -1195,37 +851,27 @@
                 "type": "object"
               },
               {
-                "properties": {
-                  "locked": {
-                    "type": "object"
-                  }
-                },
-                "required": [
+                "enum": [
                   "locked"
                 ],
-                "type": "object"
+                "type": "string"
               },
               {
-                "properties": {
-                  "unlocked": {
-                    "type": "object"
-                  }
-                },
-                "required": [
+                "enum": [
                   "unlocked"
                 ],
-                "type": "object"
+                "type": "string"
               },
               {
                 "properties": {
                   "dialogShown": {
                     "properties": {
-                      "_0": {
+                      "dialog": {
                         "$ref": "#/$defs/GuestDialog"
                       }
                     },
                     "required": [
-                      "_0"
+                      "dialog"
                     ],
                     "type": "object"
                   }
@@ -1239,12 +885,12 @@
                 "properties": {
                   "dialogClosed": {
                     "properties": {
-                      "_0": {
+                      "dialog": {
                         "$ref": "#/$defs/GuestDialog"
                       }
                     },
                     "required": [
-                      "_0"
+                      "dialog"
                     ],
                     "type": "object"
                   }
@@ -1258,12 +904,12 @@
                 "properties": {
                   "displayChanged": {
                     "properties": {
-                      "_0": {
+                      "display": {
                         "$ref": "#/$defs/DisplaySpec"
                       }
                     },
                     "required": [
-                      "_0"
+                      "display"
                     ],
                     "type": "object"
                   }
@@ -1297,48 +943,33 @@
                 "type": "object"
               },
               {
-                "properties": {
-                  "created": {
-                    "type": "object"
-                  }
-                },
-                "required": [
+                "enum": [
                   "created"
                 ],
-                "type": "object"
+                "type": "string"
               },
               {
-                "properties": {
-                  "deleted": {
-                    "type": "object"
-                  }
-                },
-                "required": [
+                "enum": [
                   "deleted"
                 ],
-                "type": "object"
+                "type": "string"
               },
               {
-                "properties": {
-                  "creationStarted": {
-                    "type": "object"
-                  }
-                },
-                "required": [
+                "enum": [
                   "creationStarted"
                 ],
-                "type": "object"
+                "type": "string"
               },
               {
                 "properties": {
                   "creationInterrupted": {
                     "properties": {
-                      "_0": {
+                      "interruption": {
                         "$ref": "#/$defs/CreationInterruption"
                       }
                     },
                     "required": [
-                      "_0"
+                      "interruption"
                     ],
                     "type": "object"
                   }
@@ -1368,15 +999,10 @@
                 "type": "object"
               },
               {
-                "properties": {
-                  "compactionEnded": {
-                    "type": "object"
-                  }
-                },
-                "required": [
+                "enum": [
                   "compactionEnded"
                 ],
-                "type": "object"
+                "type": "string"
               },
               {
                 "properties": {
@@ -1398,15 +1024,10 @@
                 "type": "object"
               },
               {
-                "properties": {
-                  "diskGrowthEnded": {
-                    "type": "object"
-                  }
-                },
-                "required": [
+                "enum": [
                   "diskGrowthEnded"
                 ],
-                "type": "object"
+                "type": "string"
               },
               {
                 "properties": {
@@ -1442,12 +1063,12 @@
                       },
                       "volume": {
                         "properties": {
-                          "guest_data": {
+                          "guestData": {
                             "type": "string"
                           }
                         },
                         "required": [
-                          "guest_data"
+                          "guestData"
                         ],
                         "type": "object"
                       }
@@ -1471,12 +1092,12 @@
                     "properties": {
                       "reason": {
                         "properties": {
-                          "guest_data": {
+                          "guestData": {
                             "type": "string"
                           }
                         },
                         "required": [
-                          "guest_data"
+                          "guestData"
                         ],
                         "type": "object"
                       }
@@ -1498,12 +1119,12 @@
                     "properties": {
                       "reason": {
                         "properties": {
-                          "guest_data": {
+                          "guestData": {
                             "type": "string"
                           }
                         },
                         "required": [
-                          "guest_data"
+                          "guestData"
                         ],
                         "type": "object"
                       },
@@ -1562,12 +1183,12 @@
                 "properties": {
                   "resumedFromMemory": {
                     "properties": {
-                      "_0": {
+                      "memory": {
                         "$ref": "#/$defs/RestoredMemory"
                       }
                     },
                     "required": [
-                      "_0"
+                      "memory"
                     ],
                     "type": "object"
                   }
@@ -1578,21 +1199,16 @@
                 "type": "object"
               },
               {
-                "properties": {
-                  "suspensionDiscarded": {
-                    "type": "object"
-                  }
-                },
-                "required": [
+                "enum": [
                   "suspensionDiscarded"
                 ],
-                "type": "object"
+                "type": "string"
               },
               {
                 "properties": {
                   "stopCodeShown": {
                     "properties": {
-                      "_0": {
+                      "stopCode": {
                         "properties": {
                           "code": {
                             "minimum": 0,
@@ -1600,12 +1216,12 @@
                           },
                           "name": {
                             "properties": {
-                              "guest_data": {
+                              "guestData": {
                                 "type": "string"
                               }
                             },
                             "required": [
-                              "guest_data"
+                              "guestData"
                             ],
                             "type": "object"
                           }
@@ -1614,7 +1230,7 @@
                       }
                     },
                     "required": [
-                      "_0"
+                      "stopCode"
                     ],
                     "type": "object"
                   }
@@ -1625,26 +1241,16 @@
                 "type": "object"
               },
               {
-                "properties": {
-                  "snapshotsChanged": {
-                    "type": "object"
-                  }
-                },
-                "required": [
+                "enum": [
                   "snapshotsChanged"
                 ],
-                "type": "object"
+                "type": "string"
               },
               {
-                "properties": {
-                  "settingsChanged": {
-                    "type": "object"
-                  }
-                },
-                "required": [
+                "enum": [
                   "settingsChanged"
                 ],
-                "type": "object"
+                "type": "string"
               },
               {
                 "properties": {
@@ -1784,37 +1390,27 @@
                 "type": "object"
               },
               {
-                "properties": {
-                  "personTookControl": {
-                    "type": "object"
-                  }
-                },
-                "required": [
+                "enum": [
                   "personTookControl"
                 ],
-                "type": "object"
+                "type": "string"
               },
               {
-                "properties": {
-                  "keptCloneUnseen": {
-                    "type": "object"
-                  }
-                },
-                "required": [
+                "enum": [
                   "keptCloneUnseen"
                 ],
-                "type": "object"
+                "type": "string"
               },
               {
                 "properties": {
                   "networkChanged": {
                     "properties": {
-                      "_0": {
+                      "network": {
                         "$ref": "#/$defs/GuestNetwork"
                       }
                     },
                     "required": [
-                      "_0"
+                      "network"
                     ],
                     "type": "object"
                   }
@@ -1828,18 +1424,18 @@
                 "properties": {
                   "clockChanged": {
                     "properties": {
-                      "_0": {
+                      "clock": {
                         "oneOf": [
                           {
                             "properties": {
                               "synced": {
                                 "properties": {
-                                  "offsetMilliseconds": {
-                                    "type": "integer"
+                                  "offset": {
+                                    "$ref": "#/$defs/Milliseconds"
                                   }
                                 },
                                 "required": [
-                                  "offsetMilliseconds"
+                                  "offset"
                                 ],
                                 "type": "object"
                               }
@@ -1853,20 +1449,20 @@
                             "properties": {
                               "drifted": {
                                 "properties": {
-                                  "offsetMilliseconds": {
-                                    "type": "integer"
+                                  "offset": {
+                                    "$ref": "#/$defs/Milliseconds"
                                   },
                                   "reason": {
                                     "type": "string"
                                   },
                                   "setError": {
                                     "properties": {
-                                      "guest_data": {
+                                      "guestData": {
                                         "type": "string"
                                       }
                                     },
                                     "required": [
-                                      "guest_data"
+                                      "guestData"
                                     ],
                                     "type": "object"
                                   }
@@ -1905,7 +1501,7 @@
                       }
                     },
                     "required": [
-                      "_0"
+                      "clock"
                     ],
                     "type": "object"
                   }
@@ -1947,12 +1543,12 @@
                       },
                       "reason": {
                         "properties": {
-                          "guest_data": {
+                          "guestData": {
                             "type": "string"
                           }
                         },
                         "required": [
-                          "guest_data"
+                          "guestData"
                         ],
                         "type": "object"
                       }
@@ -1978,12 +1574,12 @@
                       },
                       "root": {
                         "properties": {
-                          "guest_data": {
+                          "guestData": {
                             "type": "string"
                           }
                         },
                         "required": [
-                          "guest_data"
+                          "guestData"
                         ],
                         "type": "object"
                       }
@@ -2006,12 +1602,12 @@
                     "properties": {
                       "reason": {
                         "properties": {
-                          "guest_data": {
+                          "guestData": {
                             "type": "string"
                           }
                         },
                         "required": [
-                          "guest_data"
+                          "guestData"
                         ],
                         "type": "object"
                       }
@@ -2052,12 +1648,12 @@
                     "properties": {
                       "reason": {
                         "properties": {
-                          "guest_data": {
+                          "guestData": {
                             "type": "string"
                           }
                         },
                         "required": [
-                          "guest_data"
+                          "guestData"
                         ],
                         "type": "object"
                       }
@@ -2133,12 +1729,12 @@
                     "properties": {
                       "reason": {
                         "properties": {
-                          "guest_data": {
+                          "guestData": {
                             "type": "string"
                           }
                         },
                         "required": [
-                          "guest_data"
+                          "guestData"
                         ],
                         "type": "object"
                       }
@@ -2160,12 +1756,12 @@
                     "properties": {
                       "reason": {
                         "properties": {
-                          "guest_data": {
+                          "guestData": {
                             "type": "string"
                           }
                         },
                         "required": [
-                          "guest_data"
+                          "guestData"
                         ],
                         "type": "object"
                       }
@@ -2185,19 +1781,19 @@
                 "properties": {
                   "guestKernelFault": {
                     "properties": {
-                      "_0": {
+                      "fault": {
                         "properties": {
                           "kind": {
                             "$ref": "#/$defs/GuestKernelFault.Kind"
                           },
                           "message": {
                             "properties": {
-                              "guest_data": {
+                              "guestData": {
                                 "type": "string"
                               }
                             },
                             "required": [
-                              "guest_data"
+                              "guestData"
                             ],
                             "type": "object"
                           }
@@ -2210,7 +1806,7 @@
                       }
                     },
                     "required": [
-                      "_0"
+                      "fault"
                     ],
                     "type": "object"
                   }
@@ -2224,12 +1820,12 @@
                 "properties": {
                   "microphone": {
                     "properties": {
-                      "_0": {
+                      "state": {
                         "$ref": "#/$defs/MicrophoneState"
                       }
                     },
                     "required": [
-                      "_0"
+                      "state"
                     ],
                     "type": "object"
                   }
@@ -2262,12 +1858,12 @@
                 "properties": {
                   "suspendable": {
                     "properties": {
-                      "_0": {
+                      "canSuspend": {
                         "type": "boolean"
                       }
                     },
                     "required": [
-                      "_0"
+                      "canSuspend"
                     ],
                     "type": "object"
                   }
@@ -2281,12 +1877,12 @@
                 "properties": {
                   "notStartedAtLogin": {
                     "properties": {
-                      "_0": {
+                      "error": {
                         "$ref": "#/$defs/Explanation"
                       }
                     },
                     "required": [
-                      "_0"
+                      "error"
                     ],
                     "type": "object"
                   }
@@ -2316,15 +1912,10 @@
                 "type": "object"
               },
               {
-                "properties": {
-                  "displayRecovered": {
-                    "type": "object"
-                  }
-                },
-                "required": [
+                "enum": [
                   "displayRecovered"
                 ],
-                "type": "object"
+                "type": "string"
               },
               {
                 "properties": {
@@ -2353,7 +1944,7 @@
                 "properties": {
                   "windowsDriversInstalled": {
                     "properties": {
-                      "_0": {
+                      "report": {
                         "properties": {
                           "displayDidNotStart": {
                             "type": "boolean"
@@ -2375,12 +1966,12 @@
                                 },
                                 "output": {
                                   "properties": {
-                                    "guest_data": {
+                                    "guestData": {
                                       "type": "string"
                                     }
                                   },
                                   "required": [
-                                    "guest_data"
+                                    "guestData"
                                   ],
                                   "type": "object"
                                 }
@@ -2416,7 +2007,7 @@
                       }
                     },
                     "required": [
-                      "_0"
+                      "report"
                     ],
                     "type": "object"
                   }
@@ -2432,12 +2023,12 @@
                     "properties": {
                       "reason": {
                         "properties": {
-                          "guest_data": {
+                          "guestData": {
                             "type": "string"
                           }
                         },
                         "required": [
-                          "guest_data"
+                          "guestData"
                         ],
                         "type": "object"
                       },
@@ -2461,12 +2052,12 @@
                 "properties": {
                   "rosettaUnavailable": {
                     "properties": {
-                      "_0": {
+                      "availability": {
                         "$ref": "#/$defs/RosettaAvailability"
                       }
                     },
                     "required": [
-                      "_0"
+                      "availability"
                     ],
                     "type": "object"
                   }
@@ -2501,12 +2092,12 @@
                     "properties": {
                       "reason": {
                         "properties": {
-                          "guest_data": {
+                          "guestData": {
                             "type": "string"
                           }
                         },
                         "required": [
-                          "guest_data"
+                          "guestData"
                         ],
                         "type": "object"
                       }
@@ -2534,12 +2125,12 @@
                       },
                       "snapshot": {
                         "properties": {
-                          "guest_data": {
+                          "guestData": {
                             "type": "string"
                           }
                         },
                         "required": [
-                          "guest_data"
+                          "guestData"
                         ],
                         "type": "object"
                       }
@@ -2598,12 +2189,12 @@
                 "properties": {
                   "memoryOverBudget": {
                     "properties": {
-                      "_0": {
+                      "memory": {
                         "$ref": "#/$defs/MachineMemory"
                       }
                     },
                     "required": [
-                      "_0"
+                      "memory"
                     ],
                     "type": "object"
                   }
@@ -2617,12 +2208,12 @@
                 "properties": {
                   "memoryWithinBudget": {
                     "properties": {
-                      "_0": {
+                      "memory": {
                         "$ref": "#/$defs/MachineMemory"
                       }
                     },
                     "required": [
-                      "_0"
+                      "memory"
                     ],
                     "type": "object"
                   }
@@ -2636,19 +2227,19 @@
                 "properties": {
                   "egressBlocked": {
                     "properties": {
-                      "_0": {
+                      "block": {
                         "properties": {
                           "count": {
                             "type": "integer"
                           },
                           "destination": {
                             "properties": {
-                              "guest_data": {
+                              "guestData": {
                                 "type": "string"
                               }
                             },
                             "required": [
-                              "guest_data"
+                              "guestData"
                             ],
                             "type": "object"
                           },
@@ -2672,7 +2263,7 @@
                       }
                     },
                     "required": [
-                      "_0"
+                      "block"
                     ],
                     "type": "object"
                   }
@@ -2686,12 +2277,12 @@
                 "properties": {
                   "egressChanged": {
                     "properties": {
-                      "_0": {
+                      "change": {
                         "$ref": "#/$defs/EgressChange"
                       }
                     },
                     "required": [
-                      "_0"
+                      "change"
                     ],
                     "type": "object"
                   }
@@ -2784,12 +2375,12 @@
                     "properties": {
                       "account": {
                         "properties": {
-                          "guest_data": {
+                          "guestData": {
                             "type": "string"
                           }
                         },
                         "required": [
-                          "guest_data"
+                          "guestData"
                         ],
                         "type": "object"
                       }
@@ -2808,12 +2399,12 @@
                     "properties": {
                       "reason": {
                         "properties": {
-                          "guest_data": {
+                          "guestData": {
                             "type": "string"
                           }
                         },
                         "required": [
-                          "guest_data"
+                          "guestData"
                         ],
                         "type": "object"
                       }
@@ -2852,12 +2443,12 @@
                 "properties": {
                   "watchdogLeftStopped": {
                     "properties": {
-                      "_0": {
+                      "error": {
                         "$ref": "#/$defs/Explanation"
                       }
                     },
                     "required": [
-                      "_0"
+                      "error"
                     ],
                     "type": "object"
                   }
@@ -2871,12 +2462,12 @@
                 "properties": {
                   "watchdogRefused": {
                     "properties": {
-                      "_0": {
+                      "error": {
                         "$ref": "#/$defs/Explanation"
                       }
                     },
                     "required": [
-                      "_0"
+                      "error"
                     ],
                     "type": "object"
                   }
@@ -2925,12 +2516,12 @@
                 "properties": {
                   "credential": {
                     "properties": {
-                      "_0": {
+                      "event": {
                         "$ref": "#/$defs/CredentialEvent"
                       }
                     },
                     "required": [
-                      "_0"
+                      "event"
                     ],
                     "type": "object"
                   }
@@ -2992,19 +2583,19 @@
                 "properties": {
                   "returnPathsChanged": {
                     "properties": {
-                      "_0": {
+                      "report": {
                         "properties": {
                           "changes": {
                             "items": {
                               "properties": {
                                 "before": {
                                   "properties": {
-                                    "guest_data": {
+                                    "guestData": {
                                       "type": "string"
                                     }
                                   },
                                   "required": [
-                                    "guest_data"
+                                    "guestData"
                                   ],
                                   "type": "object"
                                 },
@@ -3022,23 +2613,23 @@
                                 },
                                 "now": {
                                   "properties": {
-                                    "guest_data": {
+                                    "guestData": {
                                       "type": "string"
                                     }
                                   },
                                   "required": [
-                                    "guest_data"
+                                    "guestData"
                                   ],
                                   "type": "object"
                                 },
                                 "path": {
                                   "properties": {
-                                    "guest_data": {
+                                    "guestData": {
                                       "type": "string"
                                     }
                                   },
                                   "required": [
-                                    "guest_data"
+                                    "guestData"
                                   ],
                                   "type": "object"
                                 },
@@ -3073,7 +2664,7 @@
                       }
                     },
                     "required": [
-                      "_0"
+                      "report"
                     ],
                     "type": "object"
                   }

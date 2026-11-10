@@ -415,3 +415,63 @@ extension SnapshotError: CustomStringConvertible {
 extension SnapshotOrigin: EncodedCases {
     public var encodedCase: Kind { kind }
 }
+
+extension SnapshotOrigin {
+    public init(from decoder: any Decoder) throws {
+        let coded = try CaseDecoder<EncodedCase>(decoder)
+        switch coded.name {
+        case .manual: self = .manual
+        case .agentSession: self = .agentSession(try coded.value("session"))
+        case .agent: self = .agent(client: try coded.value("client"))
+        case .beforeRevert:
+            self = .beforeRevert(target: try coded.value("target"), undoing: try coded.optional("undoing"))
+        case .schedule: self = .schedule(try coded.value("schedule"))
+        case .beforeUpdate: self = .beforeUpdate(from: try coded.value("from"), to: try coded.value("to"))
+        case .beforeDrivers: self = .beforeDrivers(set: try coded.value("set"), at: try coded.value("at"))
+        case .guest: self = .guest(account: try coded.value("account"))
+        case .beforeGuestRevert: self = .beforeGuestRevert(target: try coded.value("target"))
+        case .codeSession: self = .codeSession(agent: try coded.value("agent"), at: try coded.value("at"))
+        case .beforeMacOSUpdate: self = .beforeMacOSUpdate(try coded.value("update"))
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .manual: try CaseEncoder.name(encodedCase, to: encoder)
+        case .agentSession(let session):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(session, "session")
+        case .agent(let client):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(client, "client")
+        case .beforeRevert(let target, let undoing):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(target, "target")
+            try values.encodeIfPresent(undoing, "undoing")
+        case .schedule(let schedule):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(schedule, "schedule")
+        case .beforeUpdate(let from, let to):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(from, "from")
+            try values.encode(to, "to")
+        case .beforeDrivers(let set, let at):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(set, "set")
+            try values.encode(at, "at")
+        case .guest(let account):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(account, "account")
+        case .beforeGuestRevert(let target):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(target, "target")
+        case .codeSession(let agent, let at):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(agent, "agent")
+            try values.encode(at, "at")
+        case .beforeMacOSUpdate(let update):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(update, "update")
+        }
+    }
+}

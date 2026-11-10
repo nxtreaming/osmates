@@ -72,7 +72,7 @@ public enum IntegrationBase {
             self.processor = processor
         }
 
-        public init(_ configuration: MachineConfiguration) {
+        public init(_ configuration: some ConfiguredMachine) {
             self.init(
                 cpuCount: configuration.cpuCount, memorySize: configuration.memorySize,
                 diskSize: configuration.diskSize, display: configuration.display, processor: configuration.processor)

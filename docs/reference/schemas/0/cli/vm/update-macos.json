@@ -139,48 +139,28 @@
           "type": "object"
         },
         {
-          "properties": {
-            "unchanged": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "unchanged"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
-          "properties": {
-            "notRestarted": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "notRestarted"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
-          "properties": {
-            "notBack": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "notBack"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
-          "properties": {
-            "shutDown": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "shutDown"
           ],
-          "type": "object"
+          "type": "string"
         }
       ]
     },
@@ -273,26 +253,21 @@
     "SnapshotOrigin": {
       "oneOf": [
         {
-          "properties": {
-            "manual": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "manual"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
           "properties": {
             "agentSession": {
               "properties": {
-                "_0": {
+                "session": {
                   "$ref": "#/$defs/AgentSessionMark"
                 }
               },
               "required": [
-                "_0"
+                "session"
               ],
               "type": "object"
             }
@@ -347,12 +322,12 @@
           "properties": {
             "schedule": {
               "properties": {
-                "_0": {
+                "schedule": {
                   "$ref": "#/$defs/SnapshotSchedule"
                 }
               },
               "required": [
-                "_0"
+                "schedule"
               ],
               "type": "object"
             }
@@ -475,12 +450,12 @@
           "properties": {
             "beforeMacOSUpdate": {
               "properties": {
-                "_0": {
+                "update": {
                   "$ref": "#/$defs/MacOSUpdateMark"
                 }
               },
               "required": [
-                "_0"
+                "update"
               ],
               "type": "object"
             }

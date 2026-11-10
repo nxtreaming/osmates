@@ -26,26 +26,21 @@
     "ForwardStatus.State": {
       "oneOf": [
         {
-          "properties": {
-            "listening": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "listening"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
           "properties": {
             "unavailable": {
               "properties": {
-                "_0": {
+                "reason": {
                   "type": "string"
                 }
               },
               "required": [
-                "_0"
+                "reason"
               ],
               "type": "object"
             }
@@ -56,15 +51,10 @@
           "type": "object"
         },
         {
-          "properties": {
-            "stopped": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "stopped"
           ],
-          "type": "object"
+          "type": "string"
         }
       ]
     },

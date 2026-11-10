@@ -490,3 +490,23 @@ extension SSHHostNames.Conflict: EncodedCases {
         }
     }
 }
+
+extension SSHHostNames.Conflict {
+    public init(from decoder: any Decoder) throws {
+        let coded = try CaseDecoder<EncodedCase>(decoder)
+        switch coded.name {
+        case .pattern: self = .pattern(try coded.value("pattern"))
+        case .reserved: self = .reserved
+        case .madeByAgent: self = .madeByAgent
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .reserved, .madeByAgent: try CaseEncoder.name(encodedCase, to: encoder)
+        case .pattern(let pattern):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(pattern, "pattern")
+        }
+    }
+}

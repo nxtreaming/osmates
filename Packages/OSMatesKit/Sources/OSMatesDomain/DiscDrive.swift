@@ -40,6 +40,11 @@ public enum DiscChange: Codable, Hashable, Sendable {
     case insert(URL, drive: Int, force: Bool)
     case eject(drive: Int, force: Bool)
 
+    enum InsertCodingKeys: String, CodingKey {
+        case _0 = "disc"
+        case drive, force
+    }
+
     public var drive: Int {
         switch self {
         case .insert(_, let drive, _), .eject(let drive, _): drive

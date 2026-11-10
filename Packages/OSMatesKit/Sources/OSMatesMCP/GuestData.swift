@@ -4,11 +4,12 @@ import OSMatesDomain
 
 // The JSON form of GuestMarkup (ADR-0102).
 enum GuestData {
-    // HostText encodes as one string with inline marks.
+    // MCP's JSON: HostText is one string with inline marks, an explanation MCP's error object (ADR-0169).
     static func encoder() -> JSONEncoder {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        encoder.userInfo[GuestMarkup.encodingKey] = true
+        encoder.userInfo[HostText.formKey] = HostText.Form.marked
+        encoder.userInfo[Explanation.formKey] = MCPRecovery.Form()
         return encoder
     }
 
@@ -131,7 +132,7 @@ enum GuestData {
 }
 
 extension JSONValue {
-    // Each string at one of `paths` becomes {"guest_data": ...}, escaped and cut as an inline mark shows it.
+    // Each string at one of `paths` becomes {"guestData": ...}, escaped and cut as an inline mark shows it.
     func markingGuestData(at paths: [GuestPath], path: [String] = []) -> JSONValue {
         switch self {
         case .string(let text) where GuestFields.isGuest(path, in: paths):

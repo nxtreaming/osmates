@@ -1,0 +1,190 @@
+import Foundation
+
+// A library machine as osmatesd reports it to clients and the API publishes it: its settings and what describes it,
+// without what osmatesd keeps only for itself in config.json: the file's version, the VM Generation ID, whether the
+// agent answered in the last run, a notice the agent has yet to hear and a host name the guest has yet to take
+// (ADR-0169).
+public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, ConfiguredMachine {
+    public var id: VirtualMachineID
+    public var name: String
+    public var operatingSystem: GuestOperatingSystem
+    public var cpuCount: Int
+    public var memorySize: UInt64
+    public var diskSize: UInt64
+    public var network: NetworkAttachment?
+    public var display: DisplaySpec?
+    public var source: ImageSource?
+    public var account: GuestAccount
+    public var createdAt: Date
+    public var isEphemeral: Bool
+    public var owner: MachineOwner?
+    public var ownedByRun: Bool?
+    public var origin: MachineOrigin?
+    public var clipboard: ClipboardSharing
+    public var shares: [SharedFolder]
+    public var shortcuts: ShortcutProfile?
+    public var processor: ProcessorModel?
+    public var creator: String?
+    public var snapshotPolicy: SnapshotPolicy
+    public var requirements: MachineRequirements?
+    public var forwards: [PortForward]?
+    public var preset: MachinePreset?
+    public var workspace: WorkspaceRecord?
+    public var partitionGrowth: PartitionGrowth?
+    public var firstAgentAnswer: Date?
+    public var lastBuild: AppBuild?
+    public var recording: RecordingSetting?
+    public var sound: SoundSettings?
+    public var keepsMacAwake: Bool?
+    public var startsAtLogin: Bool?
+    public var watchdog: Bool?
+    public var windowsDrivers: WindowsDriverRecord?
+    public var windowsDriversUndone: String?
+    public var rosetta: Bool?
+    public var secureBoot: Bool?
+    public var acceleratedGraphics: Bool?
+    public var imported: ImportRecord?
+    public var dataDisks: [DataDisk]?
+    public var diskBus: DiskBus?
+    public var egress: EgressPolicy?
+    public var disc: URL?
+    public var credentials: [CredentialGrant]?
+    public var templateSince: Date?
+    public var macOS: MacOSRecord?
+
+    public init(_ configuration: MachineConfiguration) {
+        id = configuration.id
+        name = configuration.name
+        operatingSystem = configuration.operatingSystem
+        cpuCount = configuration.cpuCount
+        memorySize = configuration.memorySize
+        diskSize = configuration.diskSize
+        network = configuration.network
+        display = configuration.display
+        source = configuration.source
+        account = configuration.account
+        createdAt = configuration.createdAt
+        isEphemeral = configuration.isEphemeral
+        owner = configuration.owner
+        ownedByRun = configuration.ownedByRun
+        origin = configuration.origin
+        clipboard = configuration.clipboard
+        shares = configuration.shares
+        shortcuts = configuration.shortcuts
+        processor = configuration.processor
+        creator = configuration.creator
+        snapshotPolicy = configuration.snapshotPolicy
+        requirements = configuration.requirements
+        forwards = configuration.forwards
+        preset = configuration.preset
+        workspace = configuration.workspace
+        partitionGrowth = configuration.partitionGrowth
+        firstAgentAnswer = configuration.firstAgentAnswer
+        lastBuild = configuration.lastBuild
+        recording = configuration.recording
+        sound = configuration.sound
+        keepsMacAwake = configuration.keepsMacAwake
+        startsAtLogin = configuration.startsAtLogin
+        watchdog = configuration.watchdog
+        windowsDrivers = configuration.windowsDrivers
+        windowsDriversUndone = configuration.windowsDriversUndone
+        rosetta = configuration.rosetta
+        secureBoot = configuration.secureBoot
+        acceleratedGraphics = configuration.acceleratedGraphics
+        imported = configuration.imported
+        dataDisks = configuration.dataDisks
+        diskBus = configuration.diskBus
+        egress = configuration.egress
+        disc = configuration.disc
+        credentials = configuration.credentials
+        templateSince = configuration.templateSince
+        macOS = configuration.macOS
+    }
+}
+
+// What a machine's configuration and its details answer alike.
+public protocol ConfiguredMachine {
+    var id: VirtualMachineID { get }
+    var name: String { get }
+    var operatingSystem: GuestOperatingSystem { get }
+    var cpuCount: Int { get }
+    var memorySize: UInt64 { get }
+    var diskSize: UInt64 { get }
+    var network: NetworkAttachment? { get }
+    var display: DisplaySpec? { get }
+    var source: ImageSource? { get }
+    var isEphemeral: Bool { get }
+    var origin: MachineOrigin? { get }
+    var processor: ProcessorModel? { get }
+    var snapshotPolicy: SnapshotPolicy { get }
+    var sound: SoundSettings? { get }
+    var egress: EgressPolicy? { get }
+    var imported: ImportRecord? { get }
+    var credentials: [CredentialGrant]? { get }
+    var templateSince: Date? { get }
+    var macOS: MacOSRecord? { get }
+}
+
+extension ConfiguredMachine {
+    public var isTemplate: Bool {
+        templateSince != nil
+    }
+
+    // Windows boots its firmware on OSMates' engine (ADR-0018), as `bootSpec` builds it.
+    public var engine: VirtualMachineEngineKind {
+        switch operatingSystem {
+        case .windows: .hypervisor
+        case .linux, .macOS: .virtualization
+        }
+    }
+
+    public var takesRosetta: Bool {
+        operatingSystem == .linux && engine == .virtualization
+    }
+
+    public var takesSecureBoot: Bool {
+        operatingSystem == .linux && engine == .virtualization
+    }
+
+    public var takesAcceleratedGraphics: Bool {
+        operatingSystem == .linux && engine == .virtualization && display != nil
+    }
+
+    public var takesSound: Bool {
+        engine.takesSound(operatingSystem) || sound != nil
+    }
+
+    public var egressPolicy: EgressPolicy {
+        egress ?? .open
+    }
+
+    public var carriesGuestTools: Bool {
+        operatingSystem == .macOS || imported != nil
+    }
+
+    public var grants: [CredentialGrant] {
+        credentials ?? []
+    }
+
+    // What a snapshot records and a memory snapshot's revert puts back (ADR-0079, ADR-0096).
+    public var hardware: MachineHardware {
+        MachineHardware(
+            cpuCount: cpuCount, memorySize: memorySize, diskSize: diskSize, display: display, processor: processor)
+    }
+
+    // A request smaller than its image's disk takes the image's size (ADR-0090).
+    public var tookTheImageSize: Bool {
+        source?.virtualSize.map { MachineRequest.diskSize(forImage: $0) == diskSize } ?? false
+    }
+
+    // Snapshots retention leaves however many of their kind there are (ADR-0133).
+    public var sparedSnapshots: Set<UUID> {
+        Set([macOS?.wayBack?.id].compactMap(\.self))
+    }
+
+    // A network osmatesd keeps by name; nil on NAT or a network of the worker's own.
+    public var daemonNetwork: NetworkSpec? {
+        guard case .vmnet(let network, .daemon, _) = network else { return nil }
+        return network
+    }
+}

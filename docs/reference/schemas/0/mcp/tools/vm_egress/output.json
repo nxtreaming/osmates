@@ -106,12 +106,12 @@
             },
             "destination": {
               "properties": {
-                "guest_data": {
+                "guestData": {
                   "type": "string"
                 }
               },
               "required": [
-                "guest_data"
+                "guestData"
               ],
               "type": "object"
             },

@@ -153,15 +153,15 @@
                 template: template, diskSize: diskSize, file: file, imageURL: imageURL, image: image, volume: volume)
         }
 
-        func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
+        func cloneMachine(_ request: CloneRequest) async throws -> MachineDetails {
             try await service.cloneMachine(request)
         }
 
-        func makeTemplate(of machine: String) async throws -> MachineConfiguration {
+        func makeTemplate(of machine: String) async throws -> MachineDetails {
             try await service.makeTemplate(of: machine)
         }
 
-        func removeTemplate(of machine: String) async throws -> MachineConfiguration {
+        func removeTemplate(of machine: String) async throws -> MachineDetails {
             try await service.removeTemplate(of: machine)
         }
 

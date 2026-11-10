@@ -1,6 +1,6 @@
 import Foundation
 
-public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
+public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, ConfiguredMachine {
     public static let currentVersion = 1
 
     public var version: Int
@@ -207,10 +207,6 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.processor = processor ?? ProcessorModel.standard(for: engine)
     }
 
-    public var isTemplate: Bool {
-        templateSince != nil
-    }
-
     // config.json keeps whole seconds.
     public static func wholeSeconds(_ date: Date) -> Date {
         Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down))
@@ -229,34 +225,6 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
             display = newValue.display
             processor = newValue.processor
         }
-    }
-
-    // Windows boots its firmware on OSMates' engine (ADR-0018), as `bootSpec` builds it.
-    public var engine: VirtualMachineEngineKind {
-        switch operatingSystem {
-        case .windows: .hypervisor
-        case .linux, .macOS: .virtualization
-        }
-    }
-
-    public var takesRosetta: Bool {
-        operatingSystem == .linux && engine == .virtualization
-    }
-
-    public var takesSecureBoot: Bool {
-        operatingSystem == .linux && engine == .virtualization
-    }
-
-    public var takesAcceleratedGraphics: Bool {
-        operatingSystem == .linux && engine == .virtualization && display != nil
-    }
-
-    public var takesSound: Bool {
-        engine.takesSound(operatingSystem) || sound != nil
-    }
-
-    public var egressPolicy: EgressPolicy {
-        egress ?? .open
     }
 
     public func spec(in bundle: MachineBundle) -> VirtualMachineSpec {
@@ -289,10 +257,6 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         }
         spec.setGuestTools(carriesGuestTools ? agentAnsweredInLastRun != true : nil)
         return spec
-    }
-
-    public var carriesGuestTools: Bool {
-        operatingSystem == .macOS || imported != nil
     }
 
     // The root disk, then the data disks on its bus; the engine puts each on an NVMe controller of its own.
@@ -388,10 +352,6 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
                 throw .repeatedGrant(grant.credential.description)
             }
         }
-    }
-
-    public var grants: [CredentialGrant] {
-        credentials ?? []
     }
 
     public static let minimumDiskSize: UInt64 = 4 << 30
@@ -517,13 +477,6 @@ public struct ImageSource: Codable, Hashable, Sendable {
         self.windows = windows
         self.macOSLocale = macOSLocale
         self.linuxLocale = linuxLocale
-    }
-}
-
-extension MachineConfiguration {
-    // A request smaller than its image's disk takes the image's size (ADR-0090).
-    public var tookTheImageSize: Bool {
-        source?.virtualSize.map { MachineRequest.diskSize(forImage: $0) == diskSize } ?? false
     }
 }
 

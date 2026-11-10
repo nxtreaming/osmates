@@ -57,7 +57,7 @@
       "type": "integer"
     },
     "since": {
-      "description": "A read_id this session got: list only the elements added, removed or changed since then, read again with that read's scope, mode and limits, so leave those out. Unchanged elements keep their earlier refs. A machine keeps its last 8 reads, until 10 minutes pass without an element request.",
+      "description": "A readId this session got: list only the elements added, removed or changed since then, read again with that read's scope, mode and limits, so leave those out. Unchanged elements keep their earlier refs. A machine keeps its last 8 reads, until 10 minutes pass without an element request.",
       "type": "string"
     },
     "timeout_seconds": {

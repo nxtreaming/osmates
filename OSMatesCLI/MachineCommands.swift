@@ -167,7 +167,7 @@ extension VirtualMachineCommand {
         )
         var resume = false
 
-        @OptionGroup var output: OutputOptions<MachineConfiguration>
+        @OptionGroup var output: OutputOptions<MachineDetails>
 
         func validate() throws {
             if scale != nil, display == nil {
@@ -378,7 +378,7 @@ extension VirtualMachineCommand {
         @Option(help: "Go on with the interrupted import of this name, from the path again.")
         var resume: String?
 
-        @OptionGroup var output: JSONOutput<MachineConfiguration, ImportSurvey>
+        @OptionGroup var output: JSONOutput<MachineDetails, ImportSurvey>
 
         func validate() throws {
             if preparationDisc != nil {
@@ -609,7 +609,7 @@ extension VirtualMachineCommand {
         @Option(help: ArgumentHelp("A destination the clone's allowlist allows; repeat for more.", valueName: "rule"))
         var allow: [String] = []
 
-        @OptionGroup var output: OutputOptions<MachineConfiguration>
+        @OptionGroup var output: OutputOptions<MachineDetails>
 
         func run() async throws {
             let service = makeService()
@@ -617,7 +617,7 @@ extension VirtualMachineCommand {
                 source: sourceMachine, snapshot: snapshot, name: cloneName, isEphemeral: ephemeral, ownerProcess: owner,
                 clipboard: clipboard?.sharing, preset: preset?.preset,
                 egress: try EgressRules.policy(mode: egress, allow: allow))
-            let clone: MachineConfiguration
+            let clone: MachineDetails
             if sourceMachine != nil {
                 clone = try await service.cloneMachine(request)
             } else {

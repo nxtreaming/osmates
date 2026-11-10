@@ -584,3 +584,22 @@ extension PermissionTarget: EncodedCases {
         }
     }
 }
+
+extension PermissionTarget {
+    public init(from decoder: any Decoder) throws {
+        let coded = try CaseDecoder<EncodedCase>(decoder)
+        switch coded.name {
+        case .machine: self = .machine(try coded.value("id"))
+        case .newMachines: self = .newMachines
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .newMachines: try CaseEncoder.name(encodedCase, to: encoder)
+        case .machine(let id):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(id, "id")
+        }
+    }
+}

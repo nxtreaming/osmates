@@ -88,7 +88,7 @@ public enum CodeMachine {
 
     // The changes that bring a machine up to `resources`, never down: the processors and memory as settings, and a
     // disk size to grow to.
-    public static func sizing(of machine: MachineConfiguration, to resources: MachineResources = resources)
+    public static func sizing(of machine: some ConfiguredMachine, to resources: MachineResources = resources)
         -> (settings: [MachineSettingChange], diskSize: UInt64?)
     {
         var settings: [MachineSettingChange] = []

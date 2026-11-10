@@ -223,3 +223,33 @@ extension PauseReason: EncodedCases {
         }
     }
 }
+
+extension PauseReason {
+    public init(from decoder: any Decoder) throws {
+        let coded = try CaseDecoder<EncodedCase>(decoder)
+        switch coded.name {
+        case .person: self = .person
+        case .volumeFull: self = .volumeFull(path: try coded.value("path"))
+        case .volumeLow: self = .volumeLow(path: try coded.value("path"), resumesAt: try coded.value("resumesAt"))
+        case .tpmStateUnsaved: self = .tpmStateUnsaved(path: try coded.value("path"), reason: try coded.value("reason"))
+        case .hostAsleep: self = .hostAsleep
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .person, .hostAsleep: try CaseEncoder.name(encodedCase, to: encoder)
+        case .volumeFull(let path):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(path, "path")
+        case .volumeLow(let path, let resumesAt):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(path, "path")
+            try values.encode(resumesAt, "resumesAt")
+        case .tpmStateUnsaved(let path, let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(path, "path")
+            try values.encode(reason, "reason")
+        }
+    }
+}

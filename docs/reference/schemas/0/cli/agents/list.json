@@ -141,12 +141,12 @@
           "properties": {
             "grant": {
               "properties": {
-                "_0": {
+                "question": {
                   "$ref": "#/$defs/GrantQuestion"
                 }
               },
               "required": [
-                "_0"
+                "question"
               ],
               "type": "object"
             }
@@ -160,12 +160,12 @@
           "properties": {
             "copy": {
               "properties": {
-                "_0": {
+                "question": {
                   "$ref": "#/$defs/CopyQuestion"
                 }
               },
               "required": [
-                "_0"
+                "question"
               ],
               "type": "object"
             }
@@ -252,12 +252,12 @@
           "properties": {
             "forward": {
               "properties": {
-                "_0": {
+                "question": {
                   "$ref": "#/$defs/ForwardQuestion"
                 }
               },
               "required": [
-                "_0"
+                "question"
               ],
               "type": "object"
             }
@@ -500,12 +500,12 @@
           "properties": {
             "machine": {
               "properties": {
-                "_0": {
+                "id": {
                   "$ref": "#/$defs/VirtualMachineID"
                 }
               },
               "required": [
-                "_0"
+                "id"
               ],
               "type": "object"
             }
@@ -516,15 +516,10 @@
           "type": "object"
         },
         {
-          "properties": {
-            "newMachines": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "newMachines"
           ],
-          "type": "object"
+          "type": "string"
         }
       ]
     },

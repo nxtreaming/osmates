@@ -1384,7 +1384,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             record.port = key.remotePort
             record.bytesOut = flow.bytesOut
             record.bytesIn = flow.bytesIn
-            record.durationMilliseconds = Int((now &- flow.created) / 1_000_000)
+            record.duration = Milliseconds(Int64((now &- flow.created) / 1_000_000))
             state.pending.append(record)
         }
     }

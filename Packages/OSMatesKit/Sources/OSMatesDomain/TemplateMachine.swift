@@ -38,7 +38,7 @@ public struct TemplateMachine: Codable, Hashable, Sendable, Identifiable {
     }
 
     // Nil for a machine that is not a template.
-    public init?(_ template: MachineConfiguration, among machines: [MachineConfiguration]) {
+    public init?(_ template: MachineDetails, among machines: [MachineDetails]) {
         guard let since = template.templateSince else { return nil }
         self.init(
             id: template.id, name: template.name, operatingSystem: template.operatingSystem, engine: template.engine,

@@ -42,7 +42,7 @@ public struct EgressRecord: Codable, Hashable, Sendable {
     public var count: Int?
     public var bytesOut: UInt64?
     public var bytesIn: UInt64?
-    public var durationMilliseconds: Int?
+    public var duration: Milliseconds?
     public var mode: EgressMode?
     public var rules: [String]?
     public var path: EgressRunState?
@@ -54,18 +54,6 @@ public struct EgressRecord: Codable, Hashable, Sendable {
     public var credentials: [String]?
     public var redactions: Int?
     public var misplaced: [String]?
-
-    enum CodingKeys: String, CodingKey {
-        case time, machine, seq, type, name
-        case queryType = "query_type"
-        case answers, ttl, transport, source, address, port
-        case nameSource = "name_source"
-        case decision, reason, rule, count
-        case bytesOut = "bytes_out"
-        case bytesIn = "bytes_in"
-        case durationMilliseconds = "duration_ms"
-        case mode, rules, path, suppressed, method, target, status, credentials, redactions, misplaced
-    }
 
     public init(time: Date, machine: VirtualMachineID, seq: UInt64 = 0, type: Kind) {
         self.time = time
@@ -198,7 +186,7 @@ public struct EgressRecord: Codable, Hashable, Sendable {
                 + (count.map { $0 > 1 ? " x\($0)" : "" } ?? "")
         case .end:
             return "\(when) end \(address ?? "")" + (port.map { ":\($0)" } ?? "")
-                + " out \(bytesOut ?? 0) B, in \(bytesIn ?? 0) B, \(durationMilliseconds ?? 0) ms"
+                + " out \(bytesOut ?? 0) B, in \(bytesIn ?? 0) B, \(duration?.count ?? 0) ms"
         case .policy:
             return "\(when) policy \(mode?.rawValue ?? "")" + (path.map { " \($0.rawValue)" } ?? "")
                 + ((rules ?? []).isEmpty ? "" : ": " + (rules ?? []).joined(separator: ", "))

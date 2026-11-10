@@ -49,7 +49,8 @@ public enum GuestFields {
             "agent.identity.version", "agent.identity.architecture", "agent.identity.failedUpdate.reason",
             "agent.update.failed.reason",
             "agent.session.user", "clipboard.channel.ready.user", "clipboard.channel.locked.user",
-            "clipboard.channel.unavailable._0", "clipboard.channel.failed._0", "clipboard.lastCarry.leftOut.*.reason",
+            "clipboard.channel.unavailable.reason", "clipboard.channel.failed.reason",
+            "clipboard.lastCarry.leftOut.*.reason",
             "shares.*.problem", "shares.*.guestPath", "shares.*.unmounted", "shares.*.eventsOff",
             "rosetta.guest.failed.reason", "agent.trust.unavailable.reason",
         ] + under("agent.guest", guestInfo) + under("egress", egress) + under("agent.readiness", readiness)
@@ -59,14 +60,14 @@ public enum GuestFields {
     public static let event: [GuestPath] = [
         "kind.agentConnected.agent", "kind.agentUpdating.from", "kind.agentUpdateFailed.reason",
         "kind.signedIn.user", "kind.partitionGrown.volume", "kind.partitionGrowthWaits.reason",
-        "kind.partitionGrowthFailed.reason", "kind.clockChanged._0.drifted.setError", "kind.forwardRefused.reason",
+        "kind.partitionGrowthFailed.reason", "kind.clockChanged.clock.drifted.setError", "kind.forwardRefused.reason",
         "kind.sharesMounted.root", "kind.sharesNotMounted.reason", "kind.shareReplayOff.reason",
-        "kind.workspaceKept.reason", "kind.workspaceForgotten.reason", "kind.stopCodeShown._0.name",
-        "kind.guestKernelFault._0.message", "kind.windowsDriversInstalled._0.results.*.output",
+        "kind.workspaceKept.reason", "kind.workspaceForgotten.reason", "kind.stopCodeShown.stopCode.name",
+        "kind.guestKernelFault.fault.message", "kind.windowsDriversInstalled.report.results.*.output",
         "kind.windowsDriversNotInstalled.reason", "kind.rosettaNotRegistered.reason", "kind.guestRequest.snapshot",
-        "kind.egressBlocked._0.destination", "kind.screenKeptOn.account", "kind.screenNotKeptOn.reason",
-        "kind.returnPathsChanged._0.changes.*.path", "kind.returnPathsChanged._0.changes.*.now",
-        "kind.returnPathsChanged._0.changes.*.before",
+        "kind.egressBlocked.block.destination", "kind.screenKeptOn.account", "kind.screenNotKeptOn.reason",
+        "kind.returnPathsChanged.report.changes.*.path", "kind.returnPathsChanged.report.changes.*.now",
+        "kind.returnPathsChanged.report.changes.*.before",
     ]
 
     // A snapshot a program in the guest took has its name and account from the guest, and the save before such a

@@ -362,7 +362,7 @@ public enum DaemonReply: Codable, Sendable {
     case importSurvey(ImportSurvey)
     case offeredChecksum(URL?)
     case estimate(StorageEstimate)
-    case machine(MachineConfiguration)
+    case machine(MachineDetails)
     case snapshot(SnapshotRecord)
     case snapshots([SnapshotDetails])
     case reverted(RevertResult)

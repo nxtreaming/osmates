@@ -226,19 +226,19 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         ) { if case .estimate(let estimate) = $0 { estimate } else { nil } }
     }
 
-    public func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
+    public func cloneMachine(_ request: CloneRequest) async throws -> MachineDetails {
         try await send(.cloneMachine(request), "cloneMachine") {
             if case .machine(let machine) = $0 { machine } else { nil }
         }
     }
 
-    public func makeTemplate(of machine: String) async throws -> MachineConfiguration {
+    public func makeTemplate(of machine: String) async throws -> MachineDetails {
         try await send(.makeTemplate(machine: machine), "makeTemplate") {
             if case .machine(let machine) = $0 { machine } else { nil }
         }
     }
 
-    public func removeTemplate(of machine: String) async throws -> MachineConfiguration {
+    public func removeTemplate(of machine: String) async throws -> MachineDetails {
         try await send(.removeTemplate(machine: machine), "removeTemplate") {
             if case .machine(let machine) = $0 { machine } else { nil }
         }

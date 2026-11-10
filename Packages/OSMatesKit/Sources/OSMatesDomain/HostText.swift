@@ -134,29 +134,50 @@ extension Sequence where Element == HostText {
     }
 }
 
-// An array of one-key objects, {"host": ...} or {"guest": ...}; with `GuestMarkup.encodingKey` set, one string whose
-// guest pieces are inline marks.
+// An array of one-key objects, {"host": ...} or {"guest": ...}, as osmatesd sends it; in the API's JSON, one string with
+// the guest's words marked for agents or escaped for the command line (ADR-0102, ADR-0169).
 extension HostText: Codable {
+    public enum Form: Sendable {
+        case marked, escaped
+    }
+
+    public static let formKey: CodingUserInfoKey = {
+        guard let key = CodingUserInfoKey(rawValue: "com.osmates.hostText") else {
+            preconditionFailure("CodingUserInfoKey takes any string")
+        }
+        return key
+    }()
+
     private enum Side: String, CodingKey {
         case host, guest
     }
 
+    // The API's one string reads back as OSMates' words, the guest's already escaped or marked in it.
     public init(from decoder: any Decoder) throws {
+        if PublishedJSON.reads(decoder) {
+            self.init(host: try decoder.singleValueContainer().decode(String.self))
+            return
+        }
+        var text = HostText()
         var list = try decoder.unkeyedContainer()
         while !list.isAtEnd {
             let piece = try list.nestedContainer(keyedBy: Side.self)
             if let host = try piece.decodeIfPresent(String.self, forKey: .host) {
-                append(.host(host))
+                text.append(.host(host))
             } else {
-                append(.guest(try piece.decode(String.self, forKey: .guest)))
+                text.append(.guest(try piece.decode(String.self, forKey: .guest)))
             }
         }
+        self = text
     }
 
     public func encode(to encoder: any Encoder) throws {
-        if encoder.userInfo[GuestMarkup.encodingKey] != nil {
+        if let form = encoder.userInfo[Self.formKey] as? Form {
             var single = encoder.singleValueContainer()
-            try single.encode(rendered(guest: { GuestMarkup.inline($0) }))
+            switch form {
+            case .marked: try single.encode(rendered(guest: { GuestMarkup.inline($0) }))
+            case .escaped: try single.encode(description)
+            }
             return
         }
         var list = encoder.unkeyedContainer()

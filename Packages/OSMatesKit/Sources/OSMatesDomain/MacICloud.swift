@@ -16,7 +16,7 @@ public enum MacICloud {
 
     // Apple does not say whether a clone with a new machine identifier is a copy, so the clone may ask. An ephemeral
     // clone is deleted when it stops.
-    public static func cloneNote(_ clone: MachineConfiguration, forAgent: Bool) -> String? {
+    public static func cloneNote(_ clone: some ConfiguredMachine, forAgent: Bool) -> String? {
         guard clone.operatingSystem == .macOS, !clone.isEphemeral, hasICloud(clone.source) else { return nil }
         return forAgent
             ? "iCloud in \(clone.name) may ask the person for their Apple Account again."
@@ -25,7 +25,7 @@ public enum MacICloud {
 
     // The identity is the Mac's, so a move between this Mac's volumes says nothing; one to a volume that can leave the
     // Mac says what happens if it starts on another (ADR-0132 point 6).
-    public static func moveNote(_ machine: MachineConfiguration, to volume: MachineVolume) -> String? {
+    public static func moveNote(_ machine: some ConfiguredMachine, to volume: MachineVolume) -> String? {
         guard machine.operatingSystem == .macOS, hasICloud(machine.source) else { return nil }
         return moveNote(name: machine.name, to: volume)
     }

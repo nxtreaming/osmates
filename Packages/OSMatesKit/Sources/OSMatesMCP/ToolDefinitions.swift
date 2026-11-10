@@ -544,7 +544,7 @@ extension VirtualMachineToolbox {
             name: "vm_read_file", title: "Read a file in a virtual machine",
             description: """
                 Reads a file in a running machine from offset, up to max_bytes, in whole characters. Text comes back \
-                as text; other bytes as base64. next_offset is where the next read starts; vm_pull copies larger \
+                as text; other bytes as base64. nextOffset is where the next read starts; vm_pull copies larger \
                 files and folders to the Mac.
                 """,
             inputSchema: object(
@@ -697,7 +697,7 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "screen_capture", title: "Capture a virtual machine's screen",
             description: """
-                Returns an image of the machine's display with its frame_id, scaled so that its long edge is at most \
+                Returns an image of the machine's display with its frameId, scaled so that its long edge is at most \
                 max_long_edge, and the scale from image pixels to display pixels. region zooms into part of the \
                 display at full resolution.
                 """,
@@ -717,7 +717,7 @@ extension VirtualMachineToolbox {
                 [
                     "vm": vm, "until": string("Default changed.", ["changed", "stable"]),
                     "since_frame": string(
-                        "A frame_id from an earlier result. A frame from before the display last changed size, or "
+                        "A frameId from an earlier result. A frame from before the display last changed size, or "
                             + "before the machine started again, counts as changed."),
                     "quiet_ms": integer("For stable: how long without a new frame; default 500.", 50...10_000),
                     "timeout_seconds": integer("Default 10.", 0...30), "screenshot": boolean("Default true."),
@@ -741,7 +741,7 @@ extension VirtualMachineToolbox {
             name: "input_actions", title: "Use a virtual machine's keyboard and pointer",
             description: """
                 Performs keyboard and pointer actions in order, stops at the first that fails, and says whether the \
-                screen changed. Pass the frame_id of the screenshot you took coordinates from; without it the call \
+                screen changed. Pass the frameId of the coordinates' screenshot as frame_id; without it the call \
                 holds to the display it finds first. Actions take the names and arguments of Anthropic's, OpenAI's \
                 and Gemini's computer tools; action lists the names. Key names follow xdotool, browsers and those \
                 tools: Return, ENTER, ctrl, CMD, super, Page_Up, ARROWLEFT, and the W3C codes of keys a US keyboard \
@@ -762,7 +762,7 @@ extension VirtualMachineToolbox {
                                 + "also moves the pointer."),
                     ],
                     "frame_id": string(
-                        "The frame_id of the screenshot the coordinates come from, such as 5e0c9b21-1287. A pointer "
+                        "The frameId of the screenshot the coordinates come from, such as 5e0c9b21-1287. A pointer "
                             + "action is refused once the display has shown another size, or the machine started "
                             + "again, since that frame."),
                     "coordinate_space": coordinateSpace, "screenshot_width": screenshotWidth,
@@ -825,7 +825,7 @@ extension VirtualMachineToolbox {
                             + "children; read further with scope element and its ref.",
                         AccessibilityReadMode.allCases.map(\.rawValue)),
                     "since": string(
-                        "A read_id this session got: list only the elements added, removed or changed since then, "
+                        "A readId this session got: list only the elements added, removed or changed since then, "
                             + "read again with that read's scope, mode and limits, so leave those out. Unchanged "
                             + "elements keep their earlier refs. A machine keeps its last 8 reads, until 10 minutes "
                             + "pass without an element request."),
@@ -873,7 +873,7 @@ extension VirtualMachineToolbox {
             name: "job_output", title: "Read a job's output",
             description: """
                 Reads a program's standard output or error from a job, from offset, while it runs or after it ended, \
-                in whole characters; next_offset is where the next read starts, and any offset can be read again. \
+                in whole characters; nextOffset is where the next read starts, and any offset can be read again. \
                 wait_seconds waits for output that has not come yet.
                 """,
             inputSchema: object(

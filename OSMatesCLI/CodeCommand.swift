@@ -119,7 +119,7 @@ struct CodeCommand: AsyncParsableCommand, JSONCommand, CommandExitStatuses {
             throw CommandLineFailure.refused(CodeCommandLine.refusal(refusal))
         }
         let name = opening.machine
-        var made: MachineConfiguration?
+        var made: MachineDetails?
         var snapshot: SnapshotRecord?
         var pushed = false
         var granted: CredentialSummary?

@@ -40,6 +40,57 @@ public struct Explanation: Codable, Hashable, Sendable, CustomStringConvertible,
     public var description: String {
         text.description
     }
+
+    public static let formKey: CodingUserInfoKey = {
+        guard let key = CodingUserInfoKey(rawValue: "com.osmates.explanation") else {
+            preconditionFailure("CodingUserInfoKey takes any string")
+        }
+        return key
+    }()
+
+    private enum CodingKeys: String, CodingKey {
+        case code, problem, suggestion, actions, kind
+    }
+
+    private struct ErrorObject: Decodable {
+        var code: String?
+        var kind: ProblemKind
+        var message: String
+    }
+
+    public init(from decoder: any Decoder) throws {
+        if PublishedJSON.reads(decoder) {
+            let object = try ErrorObject(from: decoder)
+            self.init(code: object.code, problem: HostText(host: object.message), kind: object.kind)
+            return
+        }
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            code: try container.decodeIfPresent(String.self, forKey: .code),
+            problem: try container.decode(HostText.self, forKey: .problem),
+            suggestion: try container.decodeIfPresent(String.self, forKey: .suggestion),
+            actions: try container.decode([RecoveryAction].self, forKey: .actions),
+            kind: try container.decode(ProblemKind.self, forKey: .kind))
+    }
+
+    // In the API's JSON, its surface's error object (ADR-0169).
+    public func encode(to encoder: any Encoder) throws {
+        if let form = encoder.userInfo[Self.formKey] as? any ExplanationForm {
+            try form.encode(self, to: encoder)
+            return
+        }
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(code, forKey: .code)
+        try container.encode(problem, forKey: .problem)
+        try container.encodeIfPresent(suggestion, forKey: .suggestion)
+        try container.encode(actions, forKey: .actions)
+        try container.encode(kind, forKey: .kind)
+    }
+}
+
+// How a surface writes an explanation in the API's JSON: the command line's error object or MCP's.
+public protocol ExplanationForm: Sendable {
+    func encode(_ explanation: Explanation, to encoder: any Encoder) throws
 }
 
 public enum ProblemKind: String, CaseIterable, Codable, Hashable, Sendable {
@@ -75,6 +126,12 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
     case changeDiscAnyway(machine: String, DiscChange)
     // What this Mac runs and its account, in Settings > Account and `osmates account` (ADR-0164).
     case accountSettings
+
+    enum OpenPageCodingKeys: String, CodingKey { case _0 = "link" }
+    enum ChangeDiscAnywayCodingKeys: String, CodingKey {
+        case machine
+        case _1 = "change"
+    }
 
     public enum Kind: String, CaseIterable, Codable, Hashable, Sendable {
         case start, startFromDisk, shutDown, resumeCreation, delete, signIn, setPassword, renewHostKey

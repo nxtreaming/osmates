@@ -345,12 +345,12 @@
                   },
                   {
                     "properties": {
-                      "guest_data": {
+                      "guestData": {
                         "type": "string"
                       }
                     },
                     "required": [
-                      "guest_data"
+                      "guestData"
                     ],
                     "type": "object"
                   }
@@ -362,26 +362,21 @@
               "origin": {
                 "oneOf": [
                   {
-                    "properties": {
-                      "manual": {
-                        "type": "object"
-                      }
-                    },
-                    "required": [
+                    "enum": [
                       "manual"
                     ],
-                    "type": "object"
+                    "type": "string"
                   },
                   {
                     "properties": {
                       "agentSession": {
                         "properties": {
-                          "_0": {
+                          "session": {
                             "$ref": "#/$defs/AgentSessionMark"
                           }
                         },
                         "required": [
-                          "_0"
+                          "session"
                         ],
                         "type": "object"
                       }
@@ -436,12 +431,12 @@
                     "properties": {
                       "schedule": {
                         "properties": {
-                          "_0": {
+                          "schedule": {
                             "$ref": "#/$defs/SnapshotSchedule"
                           }
                         },
                         "required": [
-                          "_0"
+                          "schedule"
                         ],
                         "type": "object"
                       }
@@ -504,12 +499,12 @@
                         "properties": {
                           "account": {
                             "properties": {
-                              "guest_data": {
+                              "guestData": {
                                 "type": "string"
                               }
                             },
                             "required": [
-                              "guest_data"
+                              "guestData"
                             ],
                             "type": "object"
                           }
@@ -531,12 +526,12 @@
                         "properties": {
                           "target": {
                             "properties": {
-                              "guest_data": {
+                              "guestData": {
                                 "type": "string"
                               }
                             },
                             "required": [
-                              "guest_data"
+                              "guestData"
                             ],
                             "type": "object"
                           }
@@ -580,12 +575,12 @@
                     "properties": {
                       "beforeMacOSUpdate": {
                         "properties": {
-                          "_0": {
+                          "update": {
                             "$ref": "#/$defs/MacOSUpdateMark"
                           }
                         },
                         "required": [
-                          "_0"
+                          "update"
                         ],
                         "type": "object"
                       }
@@ -608,12 +603,12 @@
                   },
                   "problem": {
                     "properties": {
-                      "guest_data": {
+                      "guestData": {
                         "type": "string"
                       }
                     },
                     "required": [
-                      "guest_data"
+                      "guestData"
                     ],
                     "type": "object"
                   },

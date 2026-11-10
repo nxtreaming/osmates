@@ -280,13 +280,6 @@ public struct MacOSRecord: Codable, Hashable, Sendable {
     }
 }
 
-extension MachineConfiguration {
-    // Snapshots retention leaves however many of their kind there are (ADR-0133).
-    public var sparedSnapshots: Set<UUID> {
-        Set([macOS?.wayBack?.id].compactMap(\.self))
-    }
-}
-
 // Why a snapshot was saved before a macOS update: the guest's version, the update or upgrade it saves for, and whether
 // Update macOS… took it before installing (ADR-0133).
 public struct MacOSUpdateMark: Codable, Hashable, Sendable {
@@ -468,6 +461,28 @@ extension MacOSUpdateOutcome: EncodedCases {
         case .notRestarted: .notRestarted
         case .notBack: .notBack
         case .shutDown: .shutDown
+        }
+    }
+}
+
+extension MacOSUpdateOutcome {
+    public init(from decoder: any Decoder) throws {
+        let coded = try CaseDecoder<EncodedCase>(decoder)
+        switch coded.name {
+        case .updated: self = .updated(to: try coded.value("to"))
+        case .unchanged: self = .unchanged
+        case .notRestarted: self = .notRestarted
+        case .notBack: self = .notBack
+        case .shutDown: self = .shutDown
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .unchanged, .notRestarted, .notBack, .shutDown: try CaseEncoder.name(encodedCase, to: encoder)
+        case .updated(let to):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(to, "to")
         }
     }
 }

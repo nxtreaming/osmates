@@ -28,7 +28,7 @@
       "type": "boolean"
     },
     "since_frame": {
-      "description": "A frame_id from an earlier result. A frame from before the display last changed size, or before the machine started again, counts as changed.",
+      "description": "A frameId from an earlier result. A frame from before the display last changed size, or before the machine started again, counts as changed.",
       "type": "string"
     },
     "timeout_seconds": {

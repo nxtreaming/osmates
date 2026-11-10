@@ -221,13 +221,13 @@ public final class TracedService: VirtualMachineService {
         try await current("storageEstimate").storageEstimate(
             template: template, diskSize: diskSize, file: file, imageURL: imageURL, image: image, volume: volume)
     }
-    public func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
+    public func cloneMachine(_ request: CloneRequest) async throws -> MachineDetails {
         try await current("cloneMachine").cloneMachine(request)
     }
-    public func makeTemplate(of machine: String) async throws -> MachineConfiguration {
+    public func makeTemplate(of machine: String) async throws -> MachineDetails {
         try await current("makeTemplate").makeTemplate(of: machine)
     }
-    public func removeTemplate(of machine: String) async throws -> MachineConfiguration {
+    public func removeTemplate(of machine: String) async throws -> MachineDetails {
         try await current("removeTemplate").removeTemplate(of: machine)
     }
     public func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus {

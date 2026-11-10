@@ -59,7 +59,7 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     public var pauseReason: PauseReason?
     public var display: DisplaySpec?
     public var worker: Int32?
-    public var configuration: MachineConfiguration?
+    public var configuration: MachineDetails?
     public var creation: MachineCreation?
     // Why a creation's installing machine is paused, while it is (ADR-0046).
     public var installationPause: String?

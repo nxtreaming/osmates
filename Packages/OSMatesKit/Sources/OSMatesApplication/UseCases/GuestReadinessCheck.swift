@@ -64,22 +64,22 @@ public enum GuestReadinessCheck {
     // The agent's error when the set failed stays apart from OSMates' reason (ADR-0102).
     public static func clock(guestTime: Date?, sentAt: Date, receivedAt: Date, setError: String?) -> GuestClock {
         guard let guestTime else {
-            return setError.map { .drifted(offsetMilliseconds: nil, reason: "it could not be set", setError: $0) }
+            return setError.map { .drifted(offset: nil, reason: "it could not be set", setError: $0) }
                 ?? .unchecked(reason: "the guest agent does not report its time")
         }
         let roundTrip = receivedAt.timeIntervalSince(sentAt)
         let midpoint = sentAt.addingTimeInterval(roundTrip / 2)
         let offset = guestTime.timeIntervalSince(midpoint)
-        let milliseconds = Int((offset * 1000).rounded())
+        let milliseconds = Milliseconds(Int64((offset * 1000).rounded()))
         if let setError {
-            return .drifted(offsetMilliseconds: milliseconds, reason: "it could not be set", setError: setError)
+            return .drifted(offset: milliseconds, reason: "it could not be set", setError: setError)
         }
         let tolerance = GuestClock.tolerance / .seconds(1) + max(roundTrip, 0) / 2
         guard abs(offset) <= tolerance else {
             return .drifted(
-                offsetMilliseconds: milliseconds,
+                offset: milliseconds,
                 reason: "it differs from the Mac's after it was set, as when the guest's own time service moved it")
         }
-        return .synced(offsetMilliseconds: milliseconds)
+        return .synced(offset: milliseconds)
     }
 }

@@ -38,7 +38,7 @@
               ],
               "type": "string"
             },
-            "guest_data": {
+            "guestData": {
               "type": "string"
             },
             "shown": {
@@ -48,16 +48,16 @@
           },
           "required": [
             "bytes",
-            "guest_data",
+            "guestData",
             "shown"
           ],
           "type": "object"
         },
-        "patch_bytes": {
+        "patchBytes": {
           "minimum": 0,
           "type": "integer"
         },
-        "patch_path": {
+        "patchPath": {
           "type": "string"
         },
         "report": {
@@ -79,12 +79,12 @@
                   "paths": {
                     "items": {
                       "properties": {
-                        "guest_data": {
+                        "guestData": {
                           "type": "string"
                         }
                       },
                       "required": [
-                        "guest_data"
+                        "guestData"
                       ],
                       "type": "object"
                     },
@@ -109,12 +109,12 @@
             "executables": {
               "items": {
                 "properties": {
-                  "guest_data": {
+                  "guestData": {
                     "type": "string"
                   }
                 },
                 "required": [
-                  "guest_data"
+                  "guestData"
                 ],
                 "type": "object"
               },
@@ -125,23 +125,23 @@
                 "properties": {
                   "path": {
                     "properties": {
-                      "guest_data": {
+                      "guestData": {
                         "type": "string"
                       }
                     },
                     "required": [
-                      "guest_data"
+                      "guestData"
                     ],
                     "type": "object"
                   },
                   "reason": {
                     "properties": {
-                      "guest_data": {
+                      "guestData": {
                         "type": "string"
                       }
                     },
                     "required": [
-                      "guest_data"
+                      "guestData"
                     ],
                     "type": "object"
                   }
@@ -167,23 +167,23 @@
                   },
                   "path": {
                     "properties": {
-                      "guest_data": {
+                      "guestData": {
                         "type": "string"
                       }
                     },
                     "required": [
-                      "guest_data"
+                      "guestData"
                     ],
                     "type": "object"
                   },
                   "target": {
                     "properties": {
-                      "guest_data": {
+                      "guestData": {
                         "type": "string"
                       }
                     },
                     "required": [
-                      "guest_data"
+                      "guestData"
                     ],
                     "type": "object"
                   }
@@ -225,12 +225,12 @@
                   },
                   "path": {
                     "properties": {
-                      "guest_data": {
+                      "guestData": {
                         "type": "string"
                       }
                     },
                     "required": [
-                      "guest_data"
+                      "guestData"
                     ],
                     "type": "object"
                   }
@@ -263,17 +263,17 @@
           ],
           "type": "object"
         },
-        "report_path": {
+        "reportPath": {
           "type": "string"
         }
       },
       "required": [
         "job",
         "patch",
-        "patch_bytes",
-        "patch_path",
+        "patchBytes",
+        "patchPath",
         "report",
-        "report_path"
+        "reportPath"
       ],
       "title": "workspaceDiff",
       "type": "object"

@@ -2,7 +2,7 @@
   "$id": "https://osmates.com/schemas/0/cli/agent/wait.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
-    "frame_id": {
+    "frameId": {
       "type": "string"
     },
     "satisfied": {
@@ -10,11 +10,11 @@
     },
     "screenshot": {
       "properties": {
-        "display_height": {
+        "displayHeight": {
           "minimum": 0,
           "type": "integer"
         },
-        "display_width": {
+        "displayWidth": {
           "minimum": 0,
           "type": "integer"
         },
@@ -25,7 +25,7 @@
           ],
           "type": "string"
         },
-        "frame_id": {
+        "frameId": {
           "type": "string"
         },
         "height": {
@@ -49,8 +49,8 @@
         }
       },
       "required": [
-        "display_height",
-        "display_width",
+        "displayHeight",
+        "displayWidth",
         "format",
         "height",
         "scale",
@@ -60,7 +60,7 @@
     }
   },
   "required": [
-    "frame_id",
+    "frameId",
     "satisfied"
   ],
   "type": "object"

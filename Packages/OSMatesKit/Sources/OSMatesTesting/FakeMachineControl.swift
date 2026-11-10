@@ -17,7 +17,7 @@ public final class FakeMachineControl: MachineControl {
     >(([], 0, [], FrameID(epoch: FakeMachineControl.firstEpoch, number: 1), [], [], false))
     private let reported = Mutex<GuestAgentStatus?>(nil)
     private let checked = Mutex<GuestReadiness?>(
-        GuestReadiness(network: .connected, clock: .synced(offsetMilliseconds: 0)))
+        GuestReadiness(network: .connected, clock: .synced(offset: .milliseconds(0))))
     private let resizes = Mutex<
         (requests: [DisplaySpec], outcomes: [DisplayResizeResult.Outcome], guest: GuestDisplayState?)
     >(([], [], nil))

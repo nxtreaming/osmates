@@ -130,7 +130,7 @@ struct OverviewConnect: View {
         }
     }
 
-    @ViewBuilder private func install(_ configuration: MachineConfiguration) -> some View {
+    @ViewBuilder private func install(_ configuration: MachineDetails) -> some View {
         let hint = OverviewWords.agentInstall(configuration.operatingSystem, imported: configuration.imported != nil)
         LabeledContent {
         } label: {

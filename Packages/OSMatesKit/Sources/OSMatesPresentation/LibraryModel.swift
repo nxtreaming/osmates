@@ -572,7 +572,7 @@ public final class LibraryModel {
         }
     }
 
-    private static func mayRecord(_ configuration: MachineConfiguration?) -> Bool {
+    private static func mayRecord(_ configuration: MachineDetails?) -> Bool {
         guard let configuration, configuration.takesSound else { return false }
         return configuration.sound?.microphone == true || configuration.engine == .virtualization
     }
@@ -888,7 +888,7 @@ public final class LibraryModel {
     }
 
     // The creator's clone of a template, selected once listed.
-    public func madeFromTemplate(_ machine: MachineConfiguration) async {
+    public func madeFromTemplate(_ machine: MachineDetails) async {
         pendingSelection = machine.name
         try? await reloadListing()
     }
