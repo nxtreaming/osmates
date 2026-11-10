@@ -1,6 +1,6 @@
 # Create a Linux machine
 
-Create a Linux server, a desktop or an Omarchy machine, or start one from your own arm64 disk image.
+Create a Linux server, a desktop or an Omarchy machine, install Ubuntu Server or Fedora Server from its ISO, or start one from your own arm64 disk image.
 
 ## Create one
 
@@ -33,6 +33,7 @@ osmates vm create dev --language de --region DE --time-zone Europe/Berlin --keyb
 - Fedora 44 Cloud has English locales only. With another language, it keeps Fedora's own locale.
 - `--keyboard` takes up to four layouts, such as `fr` or `us(dvorak)`. Alt+Shift switches between them.
 - User-data that sets `locale`, `timezone` or `keyboard` wins.
+- Ubuntu Server and Fedora Server from their ISOs get them from their installers.
 - Omarchy and imported machines keep their own settings.
 - Machines an agent creates use the US layout.
 
@@ -117,6 +118,49 @@ To turn them back on, first set a password with `passwd`. Then:
 - Copy plain text to and from your Mac. See [Share the clipboard](files.md#share-the-clipboard).
 
 Omarchy has no user-data and no control positions. Images and files don't go through the clipboard.
+
+## Install Ubuntu Server from its ISO
+
+Choose **Ubuntu Server 26.04 LTS (ISO)** in New Machine, or run:
+
+```sh
+osmates vm create srv --image ubuntu-26.04-server-iso --ssh-key ~/.ssh/id_ed25519.pub
+osmates vm start srv --wait agent
+```
+
+The first machine downloads Ubuntu's 3 GB server installer for Arm and checks it against the checksum Ubuntu signed. Later machines reuse it.
+
+Ubuntu's own installer runs without questions. It uses the whole disk, installs OpenSSH and your account, then restarts into the new system. The form shows the progress until the guest agent answers. The machine then stops.
+
+The account is the same as on the cloud image: your Mac's user name, sudo without a password, and your SSH keys. It has no password.
+
+It's a server with no display, like the cloud image. Reach it with `osmates ssh srv`.
+
+- It takes no user-data.
+- Secure Boot stays off.
+- The installer takes security updates from Ubuntu's mirror when the machine has a network connection.
+
+## Install Fedora Server from its ISO
+
+Choose **Fedora Server 44 (ISO)** in New Machine, or run:
+
+```sh
+osmates vm create fed --image fedora-44-server-iso --ssh-key ~/.ssh/id_ed25519.pub
+osmates vm start fed --wait agent
+```
+
+The first machine downloads Fedora's 3.7 GB Server DVD for Arm and checks it against the checksum Fedora signed. Later machines reuse it.
+
+Fedora's own installer runs without questions. The DVD's boot menu waits 60 seconds, then the installer checks the DVD. It uses the whole disk, installs OpenSSH and your account, and restarts into the new system. The form shows the progress until the guest agent answers. The machine then stops.
+
+The account is the same as on the cloud image: your Mac's user name, sudo without a password, and your SSH keys. Neither it nor root has a password.
+
+It's a server with no display, like the cloud image. Reach it with `osmates ssh fed`.
+
+- It takes no user-data.
+- Secure Boot stays off.
+- It gets every language, not only English like Fedora 44 Cloud.
+- The packages come from the DVD, so it installs without a network connection. Run `sudo dnf upgrade` for updates.
 
 ## Make one from any disk image
 

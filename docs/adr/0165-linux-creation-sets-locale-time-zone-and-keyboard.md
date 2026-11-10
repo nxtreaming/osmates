@@ -107,4 +107,12 @@ date: 2026-11-10
 - Refusing text on a disk image whose agent never answered: an image without cloud-init could not be typed into, and
   the agent's install command is typed at its console.
 
+## Amendments
+
+- Amended by [ADR-0173](0173-linux-installers-from-an-answer-disc.md) on 2026-11-10: point 1 also takes an
+  installer whose own sections set them, Ubuntu Server's and Fedora Server's from their ISOs, which take no
+  user-data. Their values go to autoinstall's `locale`, `keyboard` and `timezone`, and to the kickstart's `lang`,
+  `keyboard` and `timezone`, not to cloud-init's modules. Fedora's DVD holds every language, so point 2's limit to
+  Fedora Cloud's English does not apply to it.
+
 Tests: `LinuxLocaleTests`, `LinuxKeyboardsTests`, `CloudInitSeedTests.setsTheLocaleZoneAndKeyboard`, `CloudInitSeedTests.thePersonsUserDataWinsOverTheLocale`, `MachineRequestProblemTests.linuxTakesALocaleWhereCloudInitSetsItUp`, `MachineLibraryTests.aLinuxCreationRecordsTheLocaleAndItsSeedCarriesIt`, `MachineLibraryTests.aLinuxCreationStartsAtTheMacs`, `MachineLibraryTests.refusesALinuxLocaleGlibcLacks`, `MachineLibraryTests.anOmarchyMachineHasNoLocale`, `VirtualMachineRunnerTests.aLinuxGuestWithoutAnAnswerTypesOnUS`, `VirtualMachineRunnerTests.aLinuxGuestOnAnotherLayoutRefusesTextAndMovesThePasteKey`, `VirtualMachineRunnerTests.aLinuxGuestSetUpWithAnotherLayoutRefusesWithoutAnAnswer`, `VirtualMachineToolboxLocaleTests.describesALinuxGuestsLocale`, `MachineCreatorModelTests.linuxStartsAtThisMacsLocale`, `MachineCreatorModelTests.linuxSendsWhatIsChosenAndChecksItOnThisMac`, `MachineCreatorModelTests.fedoraOffersItsEnglishLocalesOnly`, `LinuxLocaleTests.staysWithinTheLocalesOfAnImageThatCannotGenerateOthers`, `MachineTemplateTests.onlyFedoraLimitsItsLocales`, `MachineLibraryTests.aFedoraMachineKeepsItsLocaleForAnotherLanguage`, `MachineConfigurationTests.aLinuxMachineNamesTheLayoutsItsCloudInitWasGiven`, `VirtualMachineRunnerTests.aDiskImageWhoseAgentNeverAnsweredTypesOnUS`, `IntegrationTests.LinuxLocale`, `locale::linux::tests`.

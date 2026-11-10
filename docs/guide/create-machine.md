@@ -15,7 +15,7 @@ Create a machine from a template, an installation file or an image OSMates downl
 The form offers these systems:
 
 - **Templates:** machines you [made into templates](templates.md). They're listed first.
-- **Linux:** Debian 13, Ubuntu 26.04 LTS, Fedora 44 Cloud, Debian 13 Desktop or **Linux from a Disk Image…**.
+- **Linux:** Debian 13, Ubuntu 26.04 LTS, Fedora 44 Cloud, Debian 13 Desktop, Omarchy, Ubuntu Server 26.04 LTS (ISO), Fedora Server 44 (ISO) or **Linux from a Disk Image…**.
 - **macOS:** **macOS from Apple**, or **macOS from an IPSW File…**.
 - **Windows:** **Windows 11 for Arm from an ISO File…**. The ISO must be Arm64.
 - **From Another App…:** [move a machine](import-machine.md) from another app.

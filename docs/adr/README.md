@@ -174,3 +174,4 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0170 | [OSMates follows the Mac's memory pressure, heat and displays, and a suite feigns each for one machine](0170-host-memory-heat-and-displays.md) | proposed |
 | 0171 | [Benchmarks measure one guest at a time with `make benchmark`, and `osmates mcp` is checked with the MCP SDK's client](0171-benchmarks-and-mcp-conformance-runs.md) | proposed |
 | 0172 | [A Windows machine's firmware is updated between a BitLocker suspend and resume, and its Secure Boot store stays Windows'](0172-firmware-updates-between-bitlocker-suspend-and-resume.md) | proposed |
+| 0173 | [A Linux installer's official ISO installs from an answer disc made from the machine's seed: Ubuntu Server through autoinstall, Fedora Server through a kickstart](0173-linux-installers-from-an-answer-disc.md) | proposed |
