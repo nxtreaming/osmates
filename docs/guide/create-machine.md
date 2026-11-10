@@ -1,0 +1,87 @@
+# Create a machine
+
+Create a machine from a template, an installation file or an image OSMates downloads. Windows needs an installation file. [Get one](requirements.md#get-an-installation-file) first.
+
+## Create a machine in the app
+
+1. Choose **File > New Machine…** (⌘N), or click **+** in the library toolbar.
+2. Choose a system and click **Continue**.
+3. Enter a name. Review the resources, display and account. Choose an installation file if the form asks for one.
+4. Check the space the machine needs on the library's volume.
+5. Click **Create**.
+
+**Create** stays dimmed until you fix the errors shown under the fields.
+
+The form offers these systems:
+
+- **Templates:** machines you [made into templates](templates.md). They're listed first.
+- **Linux:** Debian 13, Ubuntu 26.04 LTS, Fedora 44 Cloud, Debian 13 Desktop or **Linux from a Disk Image…**.
+- **macOS:** **macOS from Apple**, or **macOS from an IPSW File…**.
+- **Windows:** **Windows 11 for Arm from an ISO File…**. The ISO must be Arm64.
+- **From Another App…:** [move a machine](import-machine.md) from another app.
+
+Windows and macOS machines take a password for the account. Linux machines use the keys under **Public Keys**.
+
+System-specific steps are in [Install Windows](windows.md), [Create a Linux machine](linux.md) and [Install and use macOS](macos.md). For Linux, that page covers language and region, an image URL and your own user-data.
+
+In Terminal, `osmates vm images` lists the systems and defaults. With no options, `vm create` makes the default Linux machine:
+
+```sh
+osmates vm create dev
+```
+
+Pass the installation file with `--iso` for Windows, `--ipsw` for macOS or `--image` for a Linux disk image. The [command reference](https://osmates.com/docs/cli/vm/create) lists the other options.
+
+## Create from a file
+
+Choose **File > Open…** (⌘O) and select an ISO, an IPSW or a disk image. New Machine opens with the file selected. Nothing is created until you click **Create**.
+
+You can also:
+
+- Drop the file onto the library.
+- Drop an ISO or IPSW onto the Dock icon.
+- Open an ISO or IPSW with Finder's **Open With**.
+
+A Windows ISO is checked before it's copied. An x64 ISO, or one that isn't Windows, is refused with a reason.
+
+## Follow an installation
+
+Select the new machine in the sidebar. The window shows the current step and its progress, and a **Stop Creating…** button.
+
+Quitting OSMates doesn't stop the creation. When installation finishes, the installation window closes. Click **Start** to open the machine.
+
+If the file is unusable, the creation waits. Click **Open Download Page** to get a new file, or **Choose the File and Resume…** to pick one.
+
+## Resume an interrupted creation
+
+A failed creation stays in the library, and so does one cut off by a restart. Select it to see where it stopped.
+
+In Terminal:
+
+```sh
+osmates vm create dev --resume
+```
+
+If the command asks for the file again, add `--iso`, `--ipsw` or `--image` with its path. To give up, run `osmates vm delete dev`.
+
+Control-C cancels a creation in Terminal. Downloaded files stay for next time.
+
+## List, inspect and delete machines
+
+In Terminal:
+
+```sh
+osmates vm list
+osmates vm info dev
+osmates vm delete dev
+```
+
+Commands accept a machine's name or its identifier. `--json` on `vm list` and `vm info` gives sizes in bytes.
+
+Deleting a machine removes its disk and snapshots.
+
+## Next steps
+
+- [Use the library](app.md)
+- [Move a machine from another app](import-machine.md)
+- [Make machines from a template](templates.md)

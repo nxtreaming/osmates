@@ -1,229 +1,213 @@
 # Fix a known problem
 
-Find a symptom below and try the steps beside it. If it still happens, [collect diagnostics](diagnostics.md) with the machine's name and what you were doing.
+Find your symptom and follow the workaround. If the problem continues, [collect diagnostics](diagnostics.md) and report it.
 
-## Recover a macOS machine after an update
+## macOS machine breaks after an update
 
-Updating inside a macOS machine to 14.8.9, 15.8, 15.8.1 or 26.7.x can leave a black screen. It can also limit usable memory to about 1.75 GB, whatever you assigned. This Apple bug still occurs with a host running macOS 27.2 RC.
+Updating macOS inside a machine to 14.8.9, 15.8, 15.8.1 or 26.7.x can leave a black screen or cap memory at about 1.75 GB. This is an Apple bug. It still occurs on a host running macOS 27.2 RC.
 
-Workaround: keep a snapshot so you can go back if the update breaks the machine.
+Workaround: revert to a snapshot taken before the update.
 
-1. Update with Machine > Update macOS… or `osmates vm update-macos <machine>`, which saves the machine first. See [Update macOS inside a machine](macos.md#update-macos-inside-a-machine).
+1. Update with **Machine > Update macOS…** or `osmates vm update-macos <machine>`, which saves the machine first. See [Update macOS inside a machine](macos.md#update-macos-inside-a-machine).
 2. If the update breaks it, revert to its `Before macOS <version>` snapshot.
-3. To use the affected version, install a new machine from its IPSW instead.
+3. To use the affected version, install a new machine from its restore image.
 
-## Check Private Relay in a macOS machine
+## Private Relay shows your Mac's IP address
 
-Public reports say iCloud Private Relay in a macOS 27 machine exposes your Mac's IP address to websites. See the [Apple Developer Forums report](https://developer.apple.com/forums/thread/847322).
-
-No workaround yet.
-
-## Check NAT when your Mac uses a VPN
-
-A full-tunnel VPN can leave a machine on NAT with an address but no connection beyond your Mac. Public reports say macOS NAT can't route through the VPN tunnel without root access. The machine window and `osmates vm info` report this condition.
+In a macOS 27 machine, iCloud Private Relay is reported to expose your Mac's IP address to websites. See the [Apple Developer Forums report](https://developer.apple.com/forums/thread/847322).
 
 No workaround yet.
 
-## Get a credential through on a machine with Open access
+## Machine has no connection while your Mac uses a VPN
 
-On a Windows machine, or a Linux machine using OSMates' own engine, with Open network access, a program can reach a [granted credential's](credentials.md) host directly if it uses HTTP/3 (QUIC) or looks up names itself, as browsers with DNS over HTTPS do. That service then gets the placeholder and refuses it, usually with 401.
+With a full-tunnel VPN, a machine on NAT has an address but no connection beyond your Mac. The machine window and `osmates vm info` report it. macOS NAT is reported not to route through a VPN tunnel without root access.
 
-Workaround: set the machine's network access to Allowed Destinations Only, with the credential's hosts allowed. There, HTTP/3 is refused and connections go only to addresses OSMates looked up, so programs fall back to HTTPS, which OSMates handles.
+No workaround yet.
 
-## Reach port 49152 on your Mac from a machine with credentials
+## Credential is refused on a machine with Open access
 
-While a machine has a [granted credential](credentials.md), its connections to port 49152 on your Mac get OSMates' certificate revocation list instead, even with a `tcp host:49152` rule.
+A [granted credential](credentials.md) fails with a 401 on a Windows machine, or a Linux machine on OSMates' own engine, set to Open. The program reached the host directly with HTTP/3 (QUIC) or its own name lookup, such as DNS over HTTPS in a browser. The service received the placeholder.
 
-Workaround: run the service on your Mac on another port.
+Workaround: set the machine's network access to Allowed Destinations Only and allow the credential's hosts. Programs then fall back to HTTPS.
 
-## Complete connections when your Mac's MTU is below 1500
+## Machine can't reach port 49152 on your Mac
 
-Machines send packets of up to 1500 bytes. If your Mac's connection has a smaller MTU, as some PPPoE connections do at 1492, a machine's largest packets don't leave your Mac. Its connections can then stall or be reset. HTTPS from Debian 13 or current Arch Linux can fail with "Connection reset by peer", because their first TLS message doesn't fit in one packet.
+While a machine has a [granted credential](credentials.md), connections to port 49152 on your Mac return OSMates' certificate revocation list. A `tcp host:49152` rule doesn't change that.
 
-TCP connections of machines whose packets pass through OSMates aren't affected. See [Use a connection with an MTU below 1500](network.md#use-a-connection-with-an-mtu-below-1500).
+Workaround: run the service on another port.
 
-Workaround: for a Linux or macOS machine that started Open, lower the machine's MTU to your Mac's, or turn on MSS clamping on your router.
+## Connections stall when your Mac's MTU is below 1500
 
-1. On your Mac, run `route -n get <server>` with the name or address of a server the machine can't reach, such as `route -n get example.com`. For an IPv6 address, run `route -n get -inet6 <address>`. The number in the `mtu` column is the MTU of the route to that server. A PPPoE connection or a VPN on your Mac can make it smaller than the MTU of Wi-Fi or Ethernet.
-2. If the `mtu` column shows 0, run `ifconfig <interface>` with the name on the `interface` line, and use the number after `mtu`.
-3. In a Linux machine, run `sudo ip link set dev <interface> mtu <mtu>` with that value. It lasts until the machine restarts. To keep it, set it in the machine's network configuration.
-4. In a macOS machine, open System Settings > Network > Ethernet > Details > Hardware, choose Manually and set MTU to Custom with that value.
-5. Or turn on MSS clamping in your router's PPPoE or WAN settings. It fixes this for every device behind the router.
+Machines send packets up to 1500 bytes. If your Mac's connection has a smaller MTU, as some PPPoE connections do at 1492, large packets are lost. Connections stall or reset. HTTPS from Debian 13 or Arch Linux can fail with "Connection reset by peer".
 
-To have OSMates handle it for one run instead, start the machine Blocked, then change it to Open. Its packets pass through OSMates until it stops, at a lower speed.
+Workaround: lower the machine's MTU to your Mac's. This applies to Linux and macOS machines that started with Open access.
 
-## Restore a machine's network after macOS stops answering
+1. On your Mac, run `route -n get <server>` for a server the machine can't reach. Use `route -n get -inet6 <address>` for IPv6.
+2. Read the number in the `mtu` column. If it's 0, run `ifconfig <interface>` and use the `mtu` value.
+3. In a Linux machine, run `sudo ip link set dev <interface> mtu <mtu>`. It lasts until the machine restarts.
+4. In a macOS machine, open **System Settings > Network > Ethernet > Details > Hardware**. Choose **Manually**, then set **MTU** to **Custom** and enter the value.
 
-On macOS 27.0, the network sharing service can stop answering unless the firewall's stealth mode is on. A machine then stops instead of waiting, or starts without an address. Once the service stops answering, restarting your Mac is the only way to restore it.
+You can instead turn on MSS clamping in your router's PPPoE or WAN settings. It fixes every device behind the router.
 
-Workaround: turn on the firewall's stealth mode, then restart your Mac.
+To let OSMates handle one run, start the machine Blocked, then change it to Open. Speed is lower.
 
-1. Open System Settings > Network > Firewall and turn the firewall on.
-2. Choose Options and turn on Enable stealth mode.
+## Machine has no network after macOS stops sharing it
+
+On macOS 27.0, the network sharing service can stop answering unless the firewall's stealth mode is on. A machine then stops or starts without an address. Only restarting your Mac restores the service.
+
+Workaround: turn on stealth mode, then restart your Mac.
+
+1. Open **System Settings > Network > Firewall** and turn the firewall on.
+2. Click **Options** and turn on **Enable stealth mode**.
 3. Restart your Mac.
 
-To use it while networking is unavailable, follow [Start a machine whose network doesn't start](network.md#start-a-machine-whose-network-doesnt-start).
+To use a machine before you restart, see [Start a machine whose network doesn't start](network.md#start-a-machine-whose-network-doesnt-start).
 
-## Check battery reporting
+## Linux and macOS machines show no battery
 
-Linux and macOS machines don't see your Mac's battery.
-
-No workaround yet.
-
-Windows mirrors the Mac's battery and charging state. This has only been checked on a Mac without a battery, where Windows sees none. If it differs on your laptop, [send diagnostics](diagnostics.md) and include your Mac's model.
-
-## Check access to USB devices
-
-Connected USB devices aren't passed through to machines. See [device limits](not-yet.md#check-devices-sound-and-graphics).
+Linux and macOS machines don't see your Mac's battery. Windows mirrors it, but only a Mac without a battery has been tested. On a laptop, [send diagnostics](diagnostics.md) with your Mac's model if Windows shows something else.
 
 No workaround yet.
 
-## Check Windows graphics support
+## USB devices don't reach a machine
 
-Workaround: for OpenGL 4.6, install Microsoft's Compatibility Pack. See [Does Windows get 3D?](faq.md#does-windows-get-3d) for steps and rendering limits.
-
-Games whose kernel anti-cheat refuses virtual machines won't run. There's no workaround for that restriction.
-
-## Allow the Windows guest agent to run
-
-The Windows guest agent isn't signed, so Smart App Control may block it.
-
-Workaround: follow [Allow the Windows guest agent](windows-guest-agent.md). It covers checks in Windows and policies managed through a domain or Intune.
-
-## Retry a failed read from a Windows shared folder
-
-A read can fail with “Error performing inpage operation”, especially during concurrent reads or when your Mac is busy. The file on your Mac isn't affected. This is a [virtio-win viofs driver bug](https://github.com/virtio-win/kvm-guest-drivers-windows/issues/1659).
-
-Workaround: read the file again, or repeat the folder copy. `osmates vm copy` for a file and `osmates vm clipboard read --files` retry automatically. A folder copy can still fail.
-
-Code review also suggests a rare read could return incorrect data without an error, though testing hasn't shown this. A driver fix is still needed.
-
-## Keep watched files inside a shared subfolder
-
-On Linux and macOS, deleting a file directly in a shared folder on your Mac doesn't notify guest file watchers, such as inotify. Deletions in subfolders do reach them. Windows isn't affected.
-
-Workaround: keep files that need watching in a subfolder of the share. Apple's shared-folder device can't update the top folder's timestamp, which the guest agent needs to notify watchers.
-
-## Prevent Windows disk stalls around snapshots
-
-Snapshots, clones, `osmates run` and deletion can stall a busy Windows machine whose disk is fragmented. Windows can survive a short stall. After about 40 seconds, reads fail and programs can end. If a critical program ends, Windows stops with bugcheck `0xEF`.
-
-Workaround: check for fragmentation and compact the disk while the machine is stopped.
-
-1. Run `osmates vm info <machine>` to check the disk.
-2. If it reports many pieces, shut the machine down and run `osmates vm compact <machine>`.
-
-You can also shut the machine down before taking a snapshot, cloning or deleting it.
-
-## Check Windows TPM errors
-
-Windows logs TPM-WMI events 1040 and 1041 at every start. The virtual TPM has no endorsement key certificate from a maker Microsoft trusts, so Windows can't attest it.
-
-Features that require TPM attestation don't work.
+USB devices connected to your Mac aren't passed through. See [devices, sound and graphics](not-yet.md#devices-sound-and-graphics).
 
 No workaround yet.
 
-## Sign in to Windows after the login screen has been idle
+## Windows program needs a newer OpenGL
 
-After about 35 seconds without a keypress, Windows can lose all letters typed into its password box. This also affects `osmates vm type`.
+Windows gets OpenGL 1.1 by default. See [Use 3D graphics](windows-use.md#use-3d-graphics).
 
-Workaround: use `osmates vm sign-in <machine>`. It sends a non-typing key before the password. If you're typing another way, first send a key such as `osmates vm key <machine> control`.
+Workaround: install Microsoft's OpenCL, OpenGL and Vulkan Compatibility Pack from the Microsoft Store in Windows. It provides OpenGL 4.6.
 
-## Recreate Windows if initial setup missed a step
+Games whose kernel anti-cheat refuses virtual machines don't run. There's no workaround for that.
 
-Windows' first sign-in can finish Setup even if a driver, WinFsp or the guest agent failed to install. The machine then appears in the library without that component.
+## Smart App Control blocks the Windows guest agent
+
+Smart App Control can block the Windows guest agent because it isn't signed.
+
+Workaround: follow [Allow the Windows guest agent](windows-guest-agent.md). It also covers domain and Intune policies.
+
+## Reading from a Windows shared folder fails
+
+A read can fail with "Error performing inpage operation", mostly during concurrent reads or when your Mac is busy. The file on your Mac is fine. The cause is a [virtio-win viofs driver bug](https://github.com/virtio-win/kvm-guest-drivers-windows/issues/1659). A read could also return wrong data without an error. Testing hasn't shown that.
+
+Workaround: read the file again, or repeat the folder copy. `osmates vm copy` and `osmates vm clipboard read --files` retry for you. A folder copy can still fail.
+
+## Windows stalls around snapshots
+
+Snapshots, clones, `osmates run` and deletion can stall a busy Windows machine with a fragmented disk. After about 40 seconds, reads fail and programs can end. If a critical program ends, Windows stops with bugcheck `0xEF`.
+
+Workaround: compact the disk while the machine is stopped.
+
+1. Run `osmates vm info <machine>` and look for a fragmented disk.
+2. Shut the machine down and run `osmates vm compact <machine>`.
+
+You can also shut the machine down before you snapshot, clone or delete it.
+
+## Windows logs TPM errors 1040 and 1041
+
+Windows logs TPM-WMI events 1040 and 1041 at every start. The virtual TPM has no endorsement key certificate Microsoft trusts. Features that need TPM attestation don't work.
+
+No workaround yet.
+
+## Windows loses typed letters at the sign-in screen
+
+After about 35 seconds without a keypress, Windows can drop every letter typed into the password box. This includes `osmates vm type`.
+
+Workaround: run `osmates vm sign-in <machine>`. It sends a non-typing key first. If you type another way, send a key first, for example `osmates vm key <machine> control`.
+
+## Windows is missing a driver after setup
+
+The first sign-in can finish Setup even though a driver, WinFsp or the guest agent failed to install. The machine appears in the library without it.
 
 Workaround: delete the machine and create it again.
 
-## Save memory in a Linux machine with a display
+## Shared folder doesn't report deleted files
 
-OSMates may say the guest isn't using its USB controller.
+On Linux and macOS, deleting a file directly in a shared folder doesn't notify guest file watchers such as inotify. Deletions in subfolders do. Windows isn't affected.
 
-Workaround: use an image from the library or install a kernel with xHCI support. That driver controls the USB keyboard, pointer and disc.
+Workaround: keep watched files in a subfolder of the share.
 
-See [snapshot requirements](snapshots.md#take-and-revert-snapshots) and [suspend limits](snapshots.md#suspend-a-machine) for how OSMates handles a missing driver.
+## Linux guest isn't using its USB controller
 
-## Get Linux kernel messages in the console log
+A Linux machine with a display reports that the guest isn't using its USB controller. The guest kernel has no xHCI driver.
 
-OSMates uses cloud-init to set the kernel console on images configured through `grubby` or `update-grub`, including Debian, Ubuntu and Fedora. Messages reach the console log from the second boot.
+Workaround: use an image from the library, or install a kernel with xHCI support.
 
-Other images, such as openSUSE and Alpine, may have no kernel messages in `osmates vm logs --source console`. A kernel panic then won't appear in `vm info` or mark the machine `failed`. It stays running, or becomes `stopped` if the guest restarts.
+## Linux console log has no kernel messages
 
-Workaround: set the kernel console with the image's boot-loader tools.
+Images set up with `grubby` or `update-grub`, such as Debian, Ubuntu and Fedora, log kernel messages from the second boot. Other images, such as openSUSE and Alpine, may not. A kernel panic then doesn't show in `vm info` or mark the machine `failed`.
 
-1. Use the image's boot-loader tools to add `console=hvc0 console=tty0` to the kernel options, in that order.
+Workaround: add the console to the kernel options.
+
+1. In the image's boot loader, add `console=hvc0 console=tty0` to the kernel options, in that order.
 2. Restart the machine.
 
-## Restore networking in an imported Linux machine
+## Imported Linux machine has no network
 
-An imported machine gets a new network card. It keeps its MAC address only if the source app's settings supplied one. Network settings tied to the old interface or MAC address may leave it disconnected. Reimporting an exported disk can change the MAC address too.
+An imported machine gets a new network card. It keeps its MAC address only if the source app's settings supplied one. Network settings tied to the old interface or address leave it disconnected. The guest agent still works.
 
-The guest agent still works without networking.
+Workaround: use `osmates vm exec` to update the guest's network settings for the new interface. Or create a machine from the disk with `osmates vm create <name> --image <file>`. Then cloud-init sets up networking.
 
-Workaround: use `osmates vm exec` to update the guest's settings for its new interface. Or create a machine from the disk with `osmates vm create <name> --image <file>` so cloud-init sets up networking.
+## Import doesn't detect a running machine
 
-## Stop a machine before importing it
+Import refuses a machine that is running, but it can't always tell. Some apps leave no lock, and saved memory in deep subfolders can go unnoticed.
 
-Workaround: shut the machine down in its original app before importing.
+Workaround: shut the machine down in its original app before you import.
 
-OSMates detects the disk lock of a running machine using Apple's Virtualization framework and refuses to import it. Other engines may leave no lock OSMates can detect. Saved memory deeper in a machine's folder than OSMates reads can also go undetected.
+## Linux controls have no position
 
-## Use Linux controls that have no position
+Wayland doesn't expose window positions, and GTK 4 reports positions relative to its window. `screen_elements` and `osmates vm elements` return these controls without boxes. On Wayland no control has one.
 
-Wayland doesn't reveal window positions. GTK 4 also reports positions within a window when asked for screen positions, including on X11.
+Workaround: act on the returned references with `element_action` or `osmates vm act`. Or find text boxes with `screen_text` and click those coordinates.
 
-`screen_elements` and `osmates vm elements` therefore return these controls without boxes. On Wayland, the whole read lacks positions.
+## GTK 4 checkbox can't be toggled
 
-Workaround: act on the returned references with `element_action` or `osmates vm act`. Alternatively, use `screen_text` to find text boxes and click those coordinates.
-
-## Toggle a GTK 4 checkbox
-
-GTK 4 gives checkboxes no accessibility action. They appear without `toggle` in `screen_elements` and `osmates vm elements`, so `element_action` can't toggle them.
+GTK 4 checkboxes have no accessibility action. They show without `toggle` in `screen_elements` and `osmates vm elements`.
 
 Workaround: find the checkbox label with `screen_text` and click its box.
 
-## Find items in Xfce Settings Manager and Thunar
+## Xfce Settings Manager and Thunar items are missing
 
-These icon views use exo, whose accessibility support doesn't load with GTK 3. Their items don't appear in `screen_elements` or `osmates vm elements` and can't be opened by reference.
+These icon views use exo, whose accessibility support doesn't load with GTK 3. Their items don't appear in `screen_elements` or `osmates vm elements`.
 
-Workaround: change the view, search or click the item's text.
+Workaround: change the view, search, or click the item's text.
 
-- In Thunar, choose View > Detailed List to make files appear.
-- In Settings Manager, use `set_value` on its search field until one result remains, then press Return with `input_actions`. Or click the item's text box from `screen_text`.
+- In Thunar, choose **View > Detailed List**.
+- In Settings Manager, use `set_value` on the search field until one result is left. Then press Return with `input_actions`.
+- Or click the item's text box from `screen_text`.
 
-## Set the scale of a GNOME or KDE desktop
+## GNOME or KDE picks the wrong scale
 
-With [3D acceleration](linux.md#use-3d-acceleration) on, a Linux machine tells its desktop the display's size, and desktops that pick their scale from it choose their own. GNOME keeps 100% in a window of about 800 × 450 or 800 × 500 points, whose size it reads as an aspect ratio. KDE Plasma picks about 130%, or 225% with [Retina](linux.md#draw-sharp-on-a-retina-screen) on.
+With [3D acceleration](linux-use.md#use-3d-acceleration) on, a Linux machine tells its desktop the display's size, and desktops that pick their scale from it choose their own. GNOME keeps 100% in a window of about 800 × 450 or 800 × 500 points. KDE Plasma picks about 130%, or 225% with [Retina](linux-use.md#draw-sharp-on-a-retina-screen) on.
 
 Workaround: set the scale in the desktop's display settings, or resize the window.
 
-## Connect an MCP client to this Mac
+## MCP client can't connect to localhost
 
-OSMates doesn't yet listen on IPv6's `::1`. A client that resolves `localhost` to `::1` may fail without trying IPv4.
+The server doesn't listen on IPv6 `::1`. A client that resolves `localhost` to `::1` can fail without trying IPv4.
 
-Workaround: use `http://127.0.0.1:7330/mcp` for [Remote](remote.md).
+Workaround: use `http://127.0.0.1:7330/mcp`. See [Connect clients and other Macs](remote.md).
 
-A machine with Open network access can still reach services on `::1`, so IPv6 loopback isn't a substitute for this address.
+## Mac isn't found when pairing
 
-## Find a paired Mac
+**Connect to a Mac…** finds Macs on the local network. Both Macs need local network permission, and the other Mac needs **This Network** on. A VPN doesn't carry the announcements.
 
-Connect to a Mac… in Settings > Remote discovers Macs announcing OSMates on the local network. Both Macs need local-network permission, the other Mac needs This Network on and both must be on the same network. A VPN doesn't carry these announcements.
+Workaround: enter the address yourself and check the permission.
 
-Workaround: enter the other Mac's address and check local-network permission.
+1. In **Connect to a Mac…**, type the other Mac's name or address. In Terminal, run `osmates remote pair --to <address>`. A VPN address works.
+2. If you refused local network access, open **System Settings > Privacy & Security > Local Network** and turn on OSMates.
 
-1. Type the other Mac's name or address in Connect to a Mac…, or use `osmates remote pair --to <address>`. A VPN address works too.
-2. If you previously refused local-network access, open System Settings > Privacy & Security > Local Network and turn on OSMates.
+## Paired Mac is unreachable while asleep
 
-## Reach a Mac that is asleep or logged out
+Connections to a paired Mac run in its login session. A sleeping or logged-out Mac doesn't answer.
 
-Connections to paired Macs run in your login session. OSMates doesn't keep a Mac awake while waiting for a connection.
+Workaround: stay logged in on the Mac with the machines. A running machine can keep it awake. See [Keep a machine running while you're away](power.md#keep-a-machine-running-while-youre-away).
 
-Workaround: stay logged in on the Mac with the machines. Let a running machine keep it awake, as described in [Keep a machine running while you're away](app.md#keep-a-machine-running-while-youre-away).
+## Keychain asks for the pairing key again
 
-## Let OSMates use the pairing key
+Builds from source and Debug builds get a new signature on each rebuild, so Keychain asks again. Your pairings stay saved.
 
-Builds from source and Debug builds have a different signature after each rebuild, so the keychain may ask again. Pairings stay saved while access is blocked.
-
-Workaround: follow [Restore access to this Mac's key](remote.md#restore-access-to-this-macs-key) to answer the question or replace a missing key.
-
-An official build updated in place is expected to keep using its key without asking. That behavior is still being checked.
+Workaround: follow [Restore access to this Mac's key](remote.md#restore-access-to-this-macs-key).

@@ -1,32 +1,31 @@
 # Keep tokens out of your machines
 
-Give a machine an API token or a password without putting it in the machine. OSMates keeps the value in your Mac's Keychain, the machine gets a placeholder, and OSMates puts the value in its place on the way to the hosts you choose.
+Give a machine an API token or password without storing it there. Your Mac keeps the value in the Keychain. The machine holds a placeholder, which is swapped for the real value on requests to the hosts you choose.
 
-## How it works
+You manage credentials in Terminal. Agents see placeholders and grants in `vm_info`, but no MCP tool adds, grants or reads a credential.
 
-A credential is a value, the hosts it goes to, and where it goes in a request to each host: a header, Basic authentication's password, or a query parameter.
+## How a placeholder works
 
-When you grant a credential to a machine, the machine gets a placeholder such as `osm_k3x9...`. A program in the machine sends the placeholder like the real token. When the request goes to one of the credential's hosts over HTTPS, OSMates replaces the placeholder with the value from your Keychain. A request to any other host carries only the placeholder.
+A credential is a value, the hosts it goes to, and where it goes in a request: a header, the password of Basic authentication, or a query parameter.
 
-The value never enters the machine. It isn't in its files, its environment, a command's output, `vm info`, MCP results or logs. If the service echoes the value back, OSMates turns it back into the placeholder before the machine sees the response.
+A program in the machine sends the placeholder, which looks like `osm_k3x9...`, as if it were the token. On an HTTPS request to one of the credential's hosts, OSMates swaps in the real value. A request to any other host carries only the placeholder.
 
-Only you manage credentials, from Terminal. Agents see placeholders and grants in `vm_info`, but no MCP tool adds, grants or reads a credential.
+The value never enters the machine. If a service echoes it back, it's turned into the placeholder again.
 
 ## Add a credential
 
-It needs [OSMates Pro](editions.md#what-pro-adds).
-
-Pipe the value in, or type it when asked. It isn't shown as you type.
+Pipe the value in, or type it when asked. This needs [OSMates Pro](editions.md#what-pro-adds).
 
 ```sh
 printf %s "$GITHUB_TOKEN" | osmates credential add gh --header Authorization --prefix "Bearer " --host api.github.com --basic-host github.com --variable GH_TOKEN
 ```
 
-This credential goes in the `Authorization` header after `Bearer ` on `api.github.com`, and as Basic authentication's password on `github.com`, which Git uses. Programs find its placeholder in `GH_TOKEN`.
+This sends the token in the `Authorization` header on `api.github.com`, and as the Basic password on `github.com`, which Git uses. Programs find the placeholder in `GH_TOKEN`.
 
-Use `--query` instead of `--header` for a service that takes the token in a query parameter. A host is an exact name. Add `:<port>` for a port other than 443. Wildcards and IP addresses aren't accepted.
+- Use `--query` instead of `--header` for a service that takes the token in a query parameter.
+- A host is an exact name. Add `:<port>` for a port other than 443. Wildcards and IP addresses aren't accepted.
 
-To list credentials and where they're granted, or change one:
+List or change credentials:
 
 ```sh
 osmates credential list
@@ -34,11 +33,11 @@ osmates credential change gh --value
 osmates credential change gh --variable GITHUB_TOKEN
 ```
 
-Changing a credential's hosts asks for the value again, so nobody without it can send it to another host. Running machines it's granted to use the new value and hosts from their next request.
+Changing the hosts asks for the value again. Running machines use the change from their next request.
 
 ## Grant it to a machine
 
-It needs [OSMates Pro](editions.md#what-pro-adds). Revoking a grant doesn't.
+This needs [OSMates Pro](editions.md#what-pro-adds). Revoking a grant doesn't.
 
 ```sh
 osmates credential grant gh dev
@@ -46,47 +45,47 @@ osmates credential grant gh dev --for 8h
 osmates credential grant gh dev --until-stop
 ```
 
-A grant lasts 24 hours unless you say otherwise, from 1 minute (`1m`) to 30 days (`30d`), or `--always`. Granting again renews it and keeps the placeholder. An ended grant stays listed until you revoke it, so requests with its placeholder are refused with a reason.
+A grant lasts 24 hours by default. Use `--for` with 1 minute (`1m`) to 30 days (`30d`), or `--always`. Granting again renews it and keeps the placeholder.
 
-The machine's [network access](network.md#limit-what-a-machine-reaches) must allow each of the credential's hosts, for example with `preset:github`. Granting never changes the network access:
+The machine's [network access](egress.md#limit-what-a-machine-reaches) must allow each of the credential's hosts, for example with `preset:github`. Granting doesn't change it.
 
-- A Windows machine, or a Linux machine using OSMates' own engine, works with Open or Allowed Destinations Only.
-- A Linux or macOS machine using Apple's Virtualization framework needs Allowed Destinations Only. If it started Open, [restart it](network.md#apply-a-network-change) after you switch.
+- A Windows machine, or a Linux machine on OSMates' own engine, works with **Open** or **Allowed Destinations Only**.
+- A Linux or macOS machine on Apple's Virtualization framework needs **Allowed Destinations Only**. If it started Open, [restart it](egress.md#apply-a-network-change) after you switch.
 
-Clones keep a grant only when you add `--with-clones`. A machine made with the `agent-sandbox` preset never gets one.
+With **Open** access, a program that uses HTTP/3 (QUIC) or its own DNS over HTTPS can reach the host without OSMates. The service then refuses the placeholder. See [Credential is refused on a machine with Open access](known-issues.md#credential-is-refused-on-a-machine-with-open-access).
+
+Clones keep a grant only with `--with-clones`. A machine made with the `agent-sandbox` preset never gets one.
 
 ## Use it in the machine
 
-Programs that OSMates starts get the placeholder in the credential's variable. This covers `osmates vm exec`, `osmates run`, `vm_exec` and `vm_run`:
+Programs started with `osmates vm exec`, `osmates run`, `vm_exec` or `vm_run` get the placeholder in the credential's variable. `osmates code` grants a credential for Claude Code's or Codex CLI's API key by itself. See [Keep your API key on your Mac](code.md#keep-your-api-key-on-your-mac).
 
 ```sh
 osmates vm exec dev -- sh -c 'curl -s -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/user'
 osmates vm exec dev -- sh -c 'git clone https://x:$GH_TOKEN@github.com/you/private.git'
 ```
 
-A request you write by hand in the machine works the same way. Copy the placeholder from `osmates vm info dev`.
+For a program you start yourself, copy the placeholder from `osmates vm info dev`.
 
-`osmates code` grants a credential for Claude Code's or Codex CLI's API key by itself, and allows the API's host when the machine's allowlist lacks it. The agent's session gets the placeholder too. See [Keep your API key on your Mac](code.md#keep-your-api-key-on-your-mac).
+OSMates replaces the placeholder only where the credential puts it:
 
-The placeholder is replaced only where the credential puts it:
+- **Header:** the whole header is the prefix followed by the placeholder.
+- **Basic authentication:** the placeholder is the password. You pick the user name.
+- **Query:** the parameter is exactly the placeholder.
 
-- In a header, the whole header must be the prefix followed by the placeholder.
-- For Basic authentication, the placeholder must be the password. The user name is yours to choose.
-- In a query, the parameter must be exactly the placeholder.
-
-A placeholder anywhere else, such as the request body, goes as it is, and the response gets a `Proxy-Status` header that says where it was found.
+A placeholder anywhere else, such as a request body, goes through as it is. The response gets a `Proxy-Status` header that says where it was found.
 
 Responses from a granted host arrive uncompressed. Programs that pin a certificate or need HTTP/2 or HTTP/3 fail on that host.
 
-## Trust OSMates' authority
+## Trust the OSMates authority
 
-OSMates presents its own certificate for the granted hosts, so the machine has to trust OSMates' certificate authority. The authority stays on your Mac and its key never leaves the Keychain.
+For granted hosts, the machine sees an OSMates certificate, so it has to trust the OSMates certificate authority. The authority's key never leaves your Keychain.
 
-- **Windows** adds the authority to the local machine's Root store, named OSMates authority.
-- **Linux** adds it to the system's trust with `update-ca-certificates` or `update-ca-trust`.
-- **macOS** keeps it in a file until an administrator approves it. With someone at the machine's screen, run `osmates credential trust dev`. The machine shows an administrator prompt and OSMates waits up to 60 seconds.
+- **Windows:** the authority goes into the local machine's Root store as OSMates authority.
+- **Linux:** it goes into the system trust store.
+- **macOS:** it waits until an administrator approves it. With someone at the machine's screen, run `osmates credential trust dev`. The machine shows an administrator prompt, and OSMates waits up to 60 seconds.
 
-The authority is also written to a file for programs with their own trust list:
+The authority is also saved as a file for programs with their own trust list:
 
 | System | File |
 |---|---|
@@ -94,9 +93,13 @@ The authority is also written to a file for programs with their own trust list:
 | Windows | `C:\ProgramData\OSMates\authority.pem` |
 | macOS | `/Library/Application Support/OSMates/authority.pem` |
 
-Programs OSMates starts get `NODE_EXTRA_CA_CERTS` pointing at that file, so Node trusts it. Point other tools at it yourself: `curl --cacert` with macOS's own curl, `REQUESTS_CA_BUNDLE` for Python's requests, and `git config --global http.sslBackend schannel` for Git for Windows.
+Programs started with `vm exec` or `run` get `NODE_EXTRA_CA_CERTS` set to that file. Point other tools at it yourself:
 
-`osmates vm info dev` shows what the machine says about the authority. A program's start waits up to 30 seconds for the machine to trust it.
+- `curl --cacert` with macOS's own curl.
+- `REQUESTS_CA_BUNDLE` for Python requests.
+- `git config --global http.sslBackend schannel` for Git for Windows.
+
+`osmates vm info dev` shows whether the machine trusts the authority. A program's start waits up to 30 seconds for that.
 
 ## Revoke and remove
 
@@ -106,20 +109,20 @@ osmates credential revoke gh --all
 osmates credential remove gh
 ```
 
-A revoked or expired grant takes effect on the next request, which gets `403` with a `Proxy-Status` header. Removing a credential revokes it everywhere first.
+A revoked or expired grant takes effect on the next request. That request gets `403` with a `Proxy-Status` header. Removing a credential revokes it everywhere first.
 
-The authority stays in a machine's trust after you revoke. To take it out once no credential is granted there:
+The authority stays trusted in the machine after you revoke. Once no credential is granted there, remove it:
 
 ```sh
 osmates credential trust dev --remove
 ```
 
-## Check what a machine holds
+## See what a machine holds
 
-`osmates vm info dev` lists each grant with its placeholder, variable, hosts and end, and never the value. Each request that used a credential, carried a misplaced placeholder or was refused is in the machine's network activity:
+`osmates vm info dev` lists each grant with its placeholder, variable, hosts and end time, never the value. The network log shows every request that used a credential, carried a misplaced placeholder or was refused:
 
 ```sh
 osmates vm logs dev --source egress
 ```
 
-See also: [Network access](network.md), [Agents](agents.md), [`credential grant` reference](https://osmates.com/docs/cli/credential/grant).
+The [`credential grant` reference](https://osmates.com/docs/cli/credential/grant) lists every option.

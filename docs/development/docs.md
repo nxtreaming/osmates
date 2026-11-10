@@ -14,6 +14,13 @@ Update the user guide, generated reference and architecture decisions alongside 
   `https://osmates.com/docs/mcp/vm_exec`.
 - The guides are public copy: short sentences, the reader as "you", contractions, no em dash, and no competing
   product named.
+- Write for the task the reader came with: one page per task group, headings that name what you do or the symptom,
+  the common path first and the rest in the generated reference.
+- Lead with the action, in the order the steps happen. Say each fact once, on the page that owns the topic, and link
+  to it elsewhere. Keep a page to what a reader can act on, not how the app works inside.
+- Name a menu item, button or option exactly as it appears. Skip hedges ("may", "usually") unless the behavior
+  really varies, and then say when.
+- Keep a page's file name and the headings other pages link to. Check `x.md#anchor` links when you rename a heading.
 - A known issue with an effect users see has a section in `docs/guide/known-issues.md`, which ends with
   "Workaround: ..." or "No workaround yet.". The pull request that finds it adds the section, and the one that fixes
   it removes the section.
