@@ -1,0 +1,141 @@
+import Darwin
+import Foundation
+import Metal
+import OSMatesVirgl
+import Testing
+
+// The render server's process: what crosses into it, its process group and its end.
+@Suite(.timeLimit(.minutes(1)))
+struct RenderServerTests {
+    static func waitUntil(_ condition: () -> Bool) -> Bool {
+        let deadline = Date(timeIntervalSinceNow: 10)
+        while !condition() {
+            guard Date() < deadline else { return false }
+            usleep(10_000)
+        }
+        return true
+    }
+
+    static func isGone(_ pid: pid_t) -> Bool {
+        kill(pid, 0) == -1 && errno == ESRCH
+    }
+
+    static func read(_ file: URL) -> String? {
+        try? String(contentsOf: file, encoding: .utf8)
+    }
+
+    @Test func liesInTheBundle() {
+        let server = RenderServer.inBundle(
+            URL(filePath: "/Applications/OSMates.app/Contents/Helpers/OSMatesWorker.app"))
+        #expect(server.executable.path.hasSuffix("OSMatesWorker.app/Contents/Helpers/virgl_render_server"))
+        #expect(server.driverManifest.path.hasSuffix("Contents/Resources/vulkan/icd.d/kosmickrisp_icd.json"))
+    }
+
+    @Test func namesWhatKeepsVenusOff() throws {
+        let server = try StandIn.server(script: "exit 0")
+        let missing = RenderServer(executable: server.executable, driverManifest: server.driverManifest)
+        try FileManager.default.removeItem(at: missing.driverManifest)
+        #expect(missing.unavailability() == "the Vulkan driver is missing")
+        let noServer = RenderServer(
+            executable: server.executable.appending(path: "nothing"), driverManifest: server.driverManifest)
+        #expect(noServer.unavailability() == "the render server is missing")
+        let ready = try StandIn.server(script: "exit 0")
+        #expect(ready.unavailability(device: nil) == "the Mac's GPU has no Metal 4")
+        if let device = MTLCreateSystemDefaultDevice(), device.supportsFamily(.metal4) {
+            #expect(ready.unavailability(device: device) == nil)
+        }
+    }
+
+    // Only the socket and three variables cross, none of the worker's descriptors or environment.
+    @Test func startsWithNothingOfTheWorkers() throws {
+        let out = FileManager.default.temporaryDirectory.appending(path: "osmates-render-server-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let server = try StandIn.server(
+            script: """
+                /usr/bin/env > '\(out.path)/environment'
+                /bin/pwd > '\(out.path)/folder'
+                /bin/ls /dev/fd > '\(out.path)/descriptors.part'
+                /bin/mv '\(out.path)/descriptors.part' '\(out.path)/descriptors'
+                """)
+        let null = open("/dev/null", O_RDONLY)
+        let leaked = dup2(null, 200)
+        close(null)
+        defer { close(leaked) }
+        setenv("OSMATES_RENDER_SERVER_CANARY", "1", 1)
+        defer { unsetenv("OSMATES_RENDER_SERVER_CANARY") }
+        let (process, socket) = try RenderServerProcess.launch(server)
+        defer {
+            process.stop()
+            close(socket)
+        }
+        let descriptors = out.appending(path: "descriptors")
+        #expect(Self.waitUntil { FileManager.default.fileExists(atPath: descriptors.path) })
+        let listed = Set((Self.read(descriptors) ?? "").split(separator: "\n").compactMap { Int($0) })
+        #expect(!listed.contains(200), "a descriptor the worker left open")
+        #expect(listed.isSuperset(of: [0, 1, 2]))
+        let environment = Dictionary(
+            (Self.read(out.appending(path: "environment")) ?? "").split(separator: "\n").map { line in
+                let parts = line.split(separator: "=", maxSplits: 1).map(String.init)
+                return (parts[0], parts.count > 1 ? parts[1] : "")
+            }, uniquingKeysWith: { first, _ in first })
+        #expect(environment["VK_DRIVER_FILES"] == server.driverManifest.path)
+        #expect(environment["VK_LOADER_LAYERS_DISABLE"] == "~all~")
+        #expect(environment["RENDER_SERVER_EXEC_PATH"] == server.executable.path)
+        for name in ["OSMATES_RENDER_SERVER_CANARY", "HOME", "TMPDIR", "USER"] {
+            #expect(environment[name] == nil, "\(name)")
+        }
+        #expect(Self.read(out.appending(path: "folder")) == "/\n")
+    }
+
+    // The server and every process it starts share a group, which `stop` ends.
+    @Test func endsTheServerAndItsProcesses() throws {
+        let out = FileManager.default.temporaryDirectory.appending(path: "osmates-render-group-\(UUID().uuidString)")
+        let server = try StandIn.server(script: "/bin/sleep 600 & echo $! > '\(out.path)'; wait")
+        let (process, socket) = try RenderServerProcess.launch(server)
+        defer { close(socket) }
+        var type: Int32 = 0
+        var length = socklen_t(MemoryLayout<Int32>.size)
+        #expect(getsockopt(socket, SOL_SOCKET, SO_TYPE, &type, &length) == 0 && type == SOCK_STREAM)
+        #expect(getpgid(process.pid) == process.pid)
+        #expect(Self.waitUntil { Self.read(out).flatMap { Int32($0.trimmingCharacters(in: .newlines)) } != nil })
+        let child = try #require(Self.read(out).flatMap { pid_t($0.trimmingCharacters(in: .newlines)) })
+        #expect(getpgid(child) == process.pid, "its child is in its group")
+        #expect(!process.hasEnded)
+        process.stop()
+        #expect(process.hasEnded && Self.isGone(process.pid))
+        #expect(Self.waitUntil { Self.isGone(child) }, "the child went with it")
+        var byte: UInt8 = 0
+        #expect(recv(socket, &byte, 1, 0) == 0, "the server's end closed")
+        process.stop()
+    }
+
+    @Test func noticesAServerThatEnds() throws {
+        let (process, socket) = try RenderServerProcess.launch(try StandIn.server(script: "exit 3"))
+        defer { close(socket) }
+        #expect(Self.waitUntil { process.hasEnded })
+        #expect(Self.isGone(process.pid), "reaped")
+        process.stop()
+    }
+
+    @Test func refusesAMissingServer() throws {
+        let server = try StandIn.server(script: "exit 0")
+        try FileManager.default.removeItem(at: server.executable)
+        #expect(throws: RenderServerError.self) { _ = try RenderServerProcess.launch(server) }
+    }
+}
+
+// Scripts in the render server's place, which take its arguments and environment and do what a test says.
+enum StandIn {
+    static func server(script: String) throws -> RenderServer {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-stand-in-\(UUID().uuidString)")
+        let server = RenderServer.inBundle(folder)
+        for file in [server.executable, server.driverManifest] {
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        }
+        try Data("#!/bin/sh\n\(script)\n".utf8).write(to: server.executable)
+        chmod(server.executable.path, 0o755)
+        try Data("{}".utf8).write(to: server.driverManifest)
+        return server
+    }
+}

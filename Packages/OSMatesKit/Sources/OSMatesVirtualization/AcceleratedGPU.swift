@@ -10,6 +10,8 @@ public final class AcceleratedGPU: NSObject, VZCustomVirtioDeviceConfigurationDe
 {
     // The framework calls the delegate on `queue`, which guards the transport and the display's events.
     let transport: GPUTransport
+    // The host-visible region's size, nil when the framework allows the device none.
+    let hostVisibleSize: UInt64?
     private var device: VZCustomVirtioDevice?
     private var driverRuns = false
     private var unread: [@Sendable () -> Void] = []
@@ -22,10 +24,20 @@ public final class AcceleratedGPU: NSObject, VZCustomVirtioDeviceConfigurationDe
 
     // A scanout of the machine's display; `renderer` runs on the GPU's thread.
     public init(display: DisplaySpec, renderer: @escaping @Sendable () throws -> any GPURenderer) throws {
-        let gpu = VirglGPU(width: display.width, height: display.height, edid: Self.edid(of: display)?.bytes)
+        hostVisibleSize =
+            VZCustomVirtioDeviceConfiguration.maximumAllowedSharedMemoryRegionCount > 0
+            ? GPULimits.hostVisibleSize : nil
+        if hostVisibleSize == nil {
+            Self.logger.notice("The GPU has no host-visible region: the framework allows its devices none")
+        }
+        let gpu = VirglGPU(
+            width: display.width, height: display.height, edid: Self.edid(of: display)?.bytes,
+            hostVisible: hostVisibleSize != nil)
         try gpu.start(renderer: renderer)
         transport = GPUTransport(
             gpu: gpu, queue: DispatchQueue(label: "com.osmates.virtualization.gpu", qos: .userInitiated))
+        let names = gpu.capsets.map { GPUProtocol.Capset.name(of: $0) }.joined(separator: ", ")
+        Self.logger.notice("The GPU offers the capability sets \(names, privacy: .public)")
         super.init()
         let queue = transport.queue
         gpu.onDisplayRead { [weak self] in
@@ -34,13 +46,18 @@ public final class AcceleratedGPU: NSObject, VZCustomVirtioDeviceConfigurationDe
         }
     }
 
-    // events_read, events_clear, num_scanouts and num_capsets (5.7.4).
-    static func configurationSpace(events: UInt32 = 0) -> Data {
+    // events_read, events_clear, num_scanouts, num_capsets and blob_alignment (VIRTIO 1.4, 5.7.4); the size never
+    // changes, as the framework requires of an update.
+    static func configurationSpace(events: UInt32 = 0, capsets: Int) -> Data {
         var space = Data()
-        for value in [events, 0, 1, UInt32(GPUProtocol.capsets.count)] as [UInt32] {
+        for value in [events, 0, 1, UInt32(capsets), GPUProtocol.blobAlignment] as [UInt32] {
             withUnsafeBytes(of: value.littleEndian) { space.append(contentsOf: $0) }
         }
         return space
+    }
+
+    private func configurationSpace(events: UInt32 = 0) -> Data {
+        Self.configurationSpace(events: events, capsets: gpu.capsets.count)
     }
 
     public func configuration() -> VZCustomVirtioDeviceConfiguration {
@@ -49,9 +66,14 @@ public final class AcceleratedGPU: NSObject, VZCustomVirtioDeviceConfigurationDe
         configuration.pciClassID = GPUProtocol.pciClass
         configuration.pciSubclassID = GPUProtocol.pciSubclass
         configuration.virtioQueueCount = 2
-        configuration.optionalFeatures.subset0 = GPUProtocol.virglFeature | GPUProtocol.edidFeature
+        configuration.optionalFeatures.subset0 = GPUFeatures.offered.rawValue
         configuration.deviceSpecificConfiguration = VZVirtioDeviceSpecificConfiguration(
-            configurationData: Self.configurationSpace())
+            configurationData: configurationSpace())
+        if let hostVisibleSize {
+            configuration.sharedMemoryRegions = [
+                VZVirtioSharedMemoryRegionConfiguration(regionID: GPUProtocol.hostVisibleRegion, size: hostVisibleSize)
+            ]
+        }
         configuration.provider = VZCustomVirtioDeviceDelegateProvider(deviceQueue: transport.queue, delegate: self)
         configuration.supportsSaveRestore = false
         return configuration
@@ -98,7 +120,7 @@ public final class AcceleratedGPU: NSObject, VZCustomVirtioDeviceConfigurationDe
         guard driverRuns else { return read() }
         unread.append(read)
         announced = true
-        writeConfiguration(Self.configurationSpace(events: Self.displayEvent))
+        writeConfiguration(configurationSpace(events: Self.displayEvent))
     }
 
     private func writeConfiguration(_ data: Data) {
@@ -117,7 +139,7 @@ public final class AcceleratedGPU: NSObject, VZCustomVirtioDeviceConfigurationDe
     private func displayRead() {
         guard announced else { return }
         announced = false
-        writeConfiguration(Self.configurationSpace())
+        writeConfiguration(configurationSpace())
         answerUnread()
     }
 
@@ -130,16 +152,16 @@ public final class AcceleratedGPU: NSObject, VZCustomVirtioDeviceConfigurationDe
     }
 
     // On the device's queue, as the framework calls the delegate.
-    func driverStarted(acceptsVirgl: Bool) {
+    func driverStarted(features: GPUFeatures) {
         driverRuns = true
-        transport.gpu.driverReady(acceptsVirgl: acceptsVirgl)
+        transport.gpu.driverReady(features: features)
     }
 
     func driverEnded() {
         driverRuns = false
         if announced {
             announced = false
-            writeConfiguration(Self.configurationSpace())
+            writeConfiguration(configurationSpace())
         }
         answerUnread()
     }
@@ -151,15 +173,20 @@ public final class AcceleratedGPU: NSObject, VZCustomVirtioDeviceConfigurationDe
     ) {
         device.delegate = self
         self.device = device
+        if let region = device.sharedMemoryRegions.first(where: { $0.regionID == GPUProtocol.hostVisibleRegion }) {
+            gpu.attach(sharedMemory: FrameworkSharedMemory(region, queue: transport.queue))
+        }
     }
 
     public func customVirtioDeviceDidAcceptDriverOk(_ device: VZCustomVirtioDevice) {
-        let features = device.negotiatedFeatures?.subset0 ?? 0
-        let virgl = features & GPUProtocol.virglFeature != 0
-        driverStarted(acceptsVirgl: virgl)
-        Self.logger.notice(
-            "The GPU's driver is ready, with virgl \(virgl ? "on" : "off", privacy: .public) and EDID \(features & GPUProtocol.edidFeature != 0 ? "on" : "off", privacy: .public)"
-        )
+        let features = GPUFeatures(rawValue: device.negotiatedFeatures?.subset0 ?? 0).intersection(.offered)
+        driverStarted(features: features)
+        let names: [(GPUFeatures, String)] = [
+            (.virgl, "virgl"), (.edid, "EDID"), (.resourceBlob, "blob resources"), (.contextInit, "context init"),
+            (.blobAlignment, "blob alignment"),
+        ]
+        let taken = names.filter { features.contains($0.0) }.map(\.1).joined(separator: ", ")
+        Self.logger.notice("The GPU's driver is ready, with \(taken.isEmpty ? "no features" : taken, privacy: .public)")
     }
 
     // The framework holds back notifications until the queue is empty, so every element is taken.
@@ -185,4 +212,35 @@ public final class AcceleratedGPU: NSObject, VZCustomVirtioDeviceConfigurationDe
         driverEnded()
         transport.reset()
     }
+}
+
+// The framework's host-visible region, which maps and unmaps on the device's queue and answers there.
+final class FrameworkSharedMemory: GPUSharedMemory, @unchecked Sendable {
+    // `region` is used on `queue` alone.
+    private let region: VZVirtioSharedMemoryRegion
+    private let queue: DispatchQueue
+    let size: UInt64
+
+    init(_ region: VZVirtioSharedMemoryRegion, queue: DispatchQueue) {
+        self.region = region
+        self.queue = queue
+        size = region.size
+    }
+
+    func map(
+        _ bytes: UnsafeMutableRawPointer, at offset: UInt64, length: UInt64,
+        done: @escaping @Sendable ((any Error)?) -> Void
+    ) {
+        let memory = HostMemory(bytes: bytes)
+        queue.async { self.region.mapMemory(memory.bytes, atOffset: offset, size: length) { done($0) } }
+    }
+
+    func unmap(at offset: UInt64, length: UInt64, done: @escaping @Sendable ((any Error)?) -> Void) {
+        queue.async { self.region.unmapMemory(atOffset: offset, size: length) { done($0) } }
+    }
+}
+
+// Host memory on its way to the device's queue, which the renderer keeps until the guest no longer sees it.
+private struct HostMemory: @unchecked Sendable {
+    let bytes: UnsafeMutableRawPointer
 }

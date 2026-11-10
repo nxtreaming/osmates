@@ -3,7 +3,7 @@ import Testing
 
 @testable import OSMatesGPU
 
-// Every structure's length, count and offset against the request's own bytes (VIRTIO 1.3, 5.7.6).
+// Every structure's length, count and offset against the request's own bytes (VIRTIO 1.4, 5.7.6).
 @Suite struct GPURequestTests {
     typealias R = GPURequests
 
@@ -41,6 +41,24 @@ import Testing
         (0x0109, R.words(2, 1), .getCapset(id: 2, version: 1)),
         (0x010A, R.words(0, 0), .getEDID(scanout: 0)),
         (
+            0x010C,
+            R.words(7, 3, 5, 2) + R.bytes(UInt64(1 << 33)) + R.bytes(UInt64(1 << 20)) + R.bytes(UInt64(0x4000_0000))
+                + R.words(4096, 0) + R.bytes(UInt64(0x5000_0000)) + R.words(8192, 0),
+            .resourceCreateBlob(
+                GPUBlob(resource: 7, memory: 3, flags: 5, id: 1 << 33, size: 1 << 20),
+                entries: [
+                    GPUMemoryEntry(address: 0x4000_0000, length: 4096),
+                    GPUMemoryEntry(address: 0x5000_0000, length: 8192),
+                ])
+        ),
+        (
+            0x010D, R.words(1, 2, 3, 4, 0, 7, 640, 480, 2, 0, 2560, 0, 0, 0, 64, 0, 0, 0),
+            .setScanoutBlob(
+                GPUScanoutBlob(
+                    rectangle: GPURectangle(x: 1, y: 2, width: 3, height: 4), scanout: 0, resource: 7, width: 640,
+                    height: 480, format: 2, strides: [2560, 0, 0, 0], offsets: [64, 0, 0, 0]))
+        ),
+        (
             0x0200, R.words(3, 0) + Array("Xwa".utf8) + [UInt8](repeating: 0, count: 61),
             .contextCreate(contextInit: 0, name: Data("Xwa".utf8))
         ),
@@ -68,6 +86,8 @@ import Testing
                     stride: 0, layerStride: 0))
         ),
         (0x0207, R.words(8, 0) + R.words(0x0001_0007, 9), .submit3D(Data(R.words(0x0001_0007, 9)))),
+        (0x0208, R.words(7, 0) + R.bytes(UInt64(1 << 32)), .resourceMapBlob(resource: 7, offset: 1 << 32)),
+        (0x0209, R.words(7, 0), .resourceUnmapBlob(resource: 7)),
         (
             0x0300, R.words(0, 10, UInt32(bitPattern: -5), 0, 7, 3, 4, 0),
             .updateCursor(GPUCursor(scanout: 0, x: 10, y: -5, resource: 7, hotX: 3, hotY: 4))
@@ -86,7 +106,8 @@ import Testing
         }
     }
 
-    // A command one byte short of its structure; ATTACH_BACKING and SUBMIT_3D also short of what they count.
+    // A command one byte short of its structure; ATTACH_BACKING, CREATE_BLOB and SUBMIT_3D also short of what they
+    // count.
     @Test func refusesEveryCommandShortOfItsStructure() {
         for entry in Self.commands {
             let bytes = R.header(entry.type) + entry.body
@@ -101,7 +122,7 @@ import Testing
     @Test func refusesWhatIsNoRequest() {
         #expect(Self.decode([]) == .failure(.shorterThanAHeader))
         #expect(Self.decode(Array(R.header(0x0100).prefix(23))) == .failure(.shorterThanAHeader))
-        #expect(Self.decode(R.header(0x0208)) == .failure(.unknownCommand(0x0208)), "blob resources are not offered")
+        #expect(Self.decode(R.header(0x010B)) == .failure(.unknownCommand(0x010B)), "resource UUIDs are not offered")
         #expect(Self.decode(R.header(0xFFFF_FFFF)) == .failure(.unknownCommand(0xFFFF_FFFF)))
         #expect(GPURequestError.shorterThanAHeader.response == GPUResponse.unspecified)
         #expect(GPURequestError.unknownCommand(1).response == GPUResponse.unspecified)
@@ -127,6 +148,36 @@ import Testing
             return
         }
         #expect(entries.count == 3)
+    }
+
+    // A host blob has no entries; a guest blob's are bounded as a backing's.
+    @Test func boundsABlobsEntriesByTheRequest() {
+        let blob = R.words(7, 2, 1, 0) + R.bytes(UInt64(1)) + R.bytes(UInt64(16384))
+        guard case .success(let request) = Self.decode(R.header(0x010C) + blob),
+            case .resourceCreateBlob(_, let entries) = request.command
+        else {
+            Issue.record("a blob without entries did not decode")
+            return
+        }
+        #expect(entries.isEmpty)
+        let entry = R.bytes(UInt64(0x4000_0000)) + R.words(4096, 0)
+        let counted = R.words(7, 1, 0, 2) + R.bytes(UInt64(0)) + R.bytes(UInt64(8192))
+        #expect(Self.decode(R.header(0x010C) + counted + entry) == .failure(.truncated(0x010C)))
+        let largest = UInt32(GPUProtocol.largestBacking)
+        let many = R.words(7, 1, 0, largest + 1) + R.bytes(UInt64(0)) + R.bytes(UInt64(8192))
+        #expect(
+            Self.decode(R.header(0x010C) + many + entry)
+                == .failure(.invalid(0x010C, "\(largest + 1) backing entries")))
+    }
+
+    // The ring index of a fenced request with VIRTIO_GPU_FLAG_INFO_RING_IDX.
+    @Test func readsAFencesRing() throws {
+        let request = try GPURequest(Data(R.header(0x0207, fence: 3, context: 2, ring: 5) + R.words(0, 0)))
+        #expect(request.header.ringIndex == 5 && request.header.isOnRing)
+        let plain = try GPURequest(Data(R.header(0x0207, fence: 3, context: 2) + R.words(0, 0)))
+        #expect(!plain.header.isOnRing)
+        let unfenced = GPURequest.Header(type: 0x0207, flags: 2, ringIndex: 5)
+        #expect(!unfenced.isOnRing, "a ring without a fence")
     }
 
     @Test func boundsAStreamAndANameByTheRequest() {
@@ -180,5 +231,7 @@ import Testing
         #expect(edid.count == 24 + 8 + 1024)
         #expect([UInt8](edid[24..<32]) == R.words(128, 0))
         #expect(GPUReply.capsetInfo(for: header, id: 2, version: 2, size: 1408).count == 40)
+        let map = GPUReply.mapInfo(for: GPURequest.Header(type: 0x0208), cache: 3)
+        #expect([UInt8](map) == R.words(0x1106, 0) + R.bytes(UInt64(0)) + R.words(0, 0) + R.words(3, 0))
     }
 }

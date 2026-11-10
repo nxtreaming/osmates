@@ -5,25 +5,38 @@ public struct GPULimits: Equatable, Sendable {
     // Live resources: Mesa makes one for each buffer and texture a program keeps.
     public var resources: Int
     public var resourceBytes: Int
-    // Live contexts, one for each guest process that draws with OpenGL.
+    // Live contexts, one for each guest process that draws with OpenGL or Vulkan.
     public var contexts: Int
+    // Live Venus contexts among them: each is a process of the render server's, with its own Vulkan device.
+    public var venusContexts: Int
     // Backing entries of all resources together; each holds a mapping of guest memory.
     public var backingEntries: Int
     // Fits an ATTACH_BACKING of `GPUProtocol.largestBacking` entries; Mesa's command buffers stay under 300 KiB.
     public var requestBytes: Int
+    // Host memory the guest sees in the host-visible region at once; a blob's also counts in `resourceBytes`.
+    public var mappedBytes: Int
 
-    public init(resources: Int, resourceBytes: Int, contexts: Int, backingEntries: Int, requestBytes: Int) {
+    public init(
+        resources: Int, resourceBytes: Int, contexts: Int, backingEntries: Int, requestBytes: Int,
+        mappedBytes: Int = 1 << 30, venusContexts: Int = 8
+    ) {
         self.resources = resources
         self.resourceBytes = resourceBytes
         self.contexts = contexts
+        self.venusContexts = venusContexts
         self.backingEntries = backingEntries
         self.requestBytes = requestBytes
+        self.mappedBytes = mappedBytes
     }
 
-    // A 2880 by 1800 desktop with a browser holds a few hundred MiB of resources.
+    // A 2880 by 1800 desktop with a browser holds a few hundred MiB of resources. Half the host-visible region may be
+    // mapped, which leaves the guest's allocator room between its blobs.
     public static let standard = GPULimits(
         resources: 1 << 15, resourceBytes: 2 << 30, contexts: 64, backingEntries: 1 << 20,
-        requestBytes: 32 + 16 * GPUProtocol.largestBacking)
+        requestBytes: 32 + 16 * GPUProtocol.largestBacking, mappedBytes: Int(hostVisibleSize / 2), venusContexts: 32)
+
+    // The host-visible region's size in the guest's address space; only what is mapped takes the Mac's memory.
+    public static let hostVisibleSize: UInt64 = 4 << 30
 
     // GL_MAX_TEXTURE_SIZE of ANGLE on Metal.
     static let largestSide: UInt32 = 1 << 14
@@ -48,7 +61,9 @@ public struct GPUCounters: Equatable, Sendable {
     public var resources = 0
     public var resourceBytes = 0
     public var contexts = 0
+    public var venusContexts = 0
     public var backingEntries = 0
+    public var mappedBytes = 0
     public var flushes = 0
     public var resets = 0
 

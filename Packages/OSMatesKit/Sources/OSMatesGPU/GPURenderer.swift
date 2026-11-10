@@ -6,9 +6,13 @@ import Metal
 public protocol GPURenderer: AnyObject {
     // The renderer's 32-bit fence ids, each signalled once its work and all before it are done.
     var fenceSignaled: ((UInt32) -> Void)? { get set }
+    // A context's ring and the guest's fence on it, signalled once its work and all before it on that ring are done.
+    var contextFenceSignaled: ((_ context: UInt32, _ ring: UInt8, _ fence: UInt64) -> Void)? { get set }
     // What the renderer said of its last failure, for the log.
     var lastError: String? { get }
 
+    // The capability sets it fills, in the order the device offers them.
+    var capsets: [UInt32] { get }
     func capset(_ id: UInt32) -> (version: UInt32, size: Int)
     func fillCapset(_ id: UInt32, version: UInt32, into buffer: UnsafeMutableRawBufferPointer)
     func createResource(_ resource: GPUResourceDescription) -> Bool
@@ -18,7 +22,8 @@ public protocol GPURenderer: AnyObject {
     // The renderer keeps the vectors until `detachBacking`.
     func attachBacking(_ vectors: UnsafeMutablePointer<iovec>, count: Int, toResource id: UInt32) -> Bool
     func detachBacking(fromResource id: UInt32)
-    func createContext(_ id: UInt32, name: Data) -> Bool
+    // Capset 0 is the renderer's default, VIRGL2.
+    func createContext(_ id: UInt32, name: Data, capset: UInt32) -> Bool
     func destroyContext(_ id: UInt32)
     func attach(resource: UInt32, toContext context: UInt32)
     func detach(resource: UInt32, fromContext context: UInt32)
@@ -26,6 +31,15 @@ public protocol GPURenderer: AnyObject {
     func transfer(_ transfer: GPUTransfer, context: UInt32, toHost: Bool) -> Bool
     func submit(_ commands: UnsafeRawBufferPointer, toContext id: UInt32) -> Bool
     func createFence(_ id: UInt32) -> Bool
+    func createContextFence(_ fence: UInt64, context: UInt32, ring: UInt8) -> Bool
+    // Guest memory in `vectors` for a blob that has it, which the renderer keeps until `detachBacking`; host memory
+    // the context's commands made under the blob's id.
+    func createBlob(_ blob: GPUBlob, context: UInt32, vectors: UnsafeMutablePointer<iovec>?, count: Int) -> Bool
+    // At least `length` bytes of the blob's host memory, which stay until `unmapBlob`; nil when it has none to give.
+    // `capset` is that of the context that made the blob.
+    func mapBlob(_ id: UInt32, length: Int, capset: UInt32) -> GPUBlobMapping?
+    // Before the resource goes, and only once the guest no longer sees the memory.
+    func unmapBlob(_ id: UInt32)
     func poll()
     // Destroys every context and resource.
     func reset()
@@ -37,6 +51,31 @@ public protocol GPURenderer: AnyObject {
         -> Bool
     // The frame of a scanout scaled to `width` by `height`, into `buffer` as `GPUPixels` has it.
     func read(_ frame: GPUFrame, width: Int, height: Int, into buffer: UnsafeMutableRawBufferPointer) -> Bool
+}
+
+// A blob's host memory as the renderer maps it in the worker.
+public struct GPUBlobMapping {
+    public var bytes: UnsafeMutableRawPointer
+    public var length: Int
+    // VIRTIO_GPU_MAP_CACHE_*, how the guest is to cache it; none when the renderer said nothing.
+    public var cache: UInt32
+
+    public init(bytes: UnsafeMutableRawPointer, length: Int, cache: UInt32) {
+        self.bytes = bytes
+        self.length = length
+        self.cache = cache
+    }
+}
+
+// The device's host-visible region (VIRTIO_GPU_SHM_ID_HOST_VISIBLE): host memory mapped at offsets the guest picks.
+public protocol GPUSharedMemory: AnyObject, Sendable {
+    var size: UInt64 { get }
+    // `done` gets nil once the guest sees `length` bytes of `bytes` at `offset`, or why not; on any thread.
+    func map(
+        _ bytes: UnsafeMutableRawPointer, at offset: UInt64, length: UInt64,
+        done: @escaping @Sendable ((any Error)?) -> Void)
+    // `done` gets nil once the guest no longer sees the memory at `offset`.
+    func unmap(at offset: UInt64, length: UInt64, done: @escaping @Sendable ((any Error)?) -> Void)
 }
 
 // Guest memory a backing points at, which `owner`, such as a VZGuestMemoryMapping, keeps mapped meanwhile.

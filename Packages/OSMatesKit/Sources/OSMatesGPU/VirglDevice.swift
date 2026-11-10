@@ -19,13 +19,19 @@ public struct GPUScanout: Equatable, Sendable {
     }
 }
 
-// A virtio GPU with the virgl capability sets (VIRTIO 1.3, 5.7); only the renderer's thread calls it, so nothing locks.
+// A virtio GPU with the virgl capability sets (VIRTIO 1.4, 5.7); only the renderer's thread calls it, so nothing locks.
 final class VirglDevice {
     private struct Resource {
         var description: GPUResourceDescription
         // What it counts against `GPULimits.resourceBytes`.
         var bytes: Int
         var backing: Backing?
+        // A blob's, which a transfer sees as a buffer of its size.
+        var blob: GPUBlob?
+        // The capability set of the context that made the blob.
+        var capset: UInt32 = 0
+        // The guest sees its host memory in the host-visible region.
+        var isMapped = false
     }
 
     // The vectors the renderer holds for a resource, and the regions that keep their memory mapped.
@@ -48,14 +54,77 @@ final class VirglDevice {
 
     private struct Context {
         var name: String
+        var capset: UInt32
         var isLost = false
     }
 
-    // A reply without a fence still waits for the fenced ones before it.
-    private struct Pending {
-        var fence: UInt32?
-        var reply: Data
-        var deliver: @Sendable (Data) -> Void
+    private struct Ring: Equatable {
+        var context: UInt32
+        var index: UInt8
+    }
+
+    // The guest's fence on a ring; the guest numbers its fences in order across every ring.
+    private struct RingFence {
+        var ring: Ring
+        var fence: UInt64
+    }
+
+    // A fenced reply that waits for its fence and, on the device's timeline, for those before it; any reply that waits
+    // for the host's answer.
+    private final class Pending {
+        // The renderer's id on the device's timeline.
+        let fence: UInt32?
+        let ring: RingFence?
+        var isSignaled = false
+        // Nil while the host maps or unmaps.
+        var reply: Data?
+        // What a reply that comes later answers.
+        let header: GPURequest.Header
+        let deliver: @Sendable (Data) -> Void
+
+        init(
+            fence: UInt32? = nil, ring: RingFence? = nil, reply: Data?, header: GPURequest.Header,
+            deliver: @escaping @Sendable (Data) -> Void
+        ) {
+            self.fence = fence
+            self.ring = ring
+            self.reply = reply
+            self.header = header
+            self.deliver = deliver
+        }
+
+        var isReady: Bool { reply != nil && (isSignaled || (fence == nil && ring == nil)) }
+    }
+
+    // A control request that comes while the host maps or unmaps, which the requests before it may need done.
+    private enum Held {
+        case request(GPURequest, [GPUMemoryRegion]?, @Sendable (Data) -> Void)
+        case refusal(GPURequest.Header, UInt32, @Sendable (Data) -> Void)
+    }
+
+    // What the host answers, on the renderer's thread.
+    private enum HostAnswer: Sendable, CustomStringConvertible {
+        case mapped(UInt32, cache: UInt32)
+        case unmapped(UInt32, then: AfterUnmap)
+
+        var description: String {
+            switch self {
+            case .mapped(let id, _): "a map of blob \(id)"
+            case .unmapped(let id, _): "an unmap of blob \(id)"
+            }
+        }
+    }
+
+    private enum AfterUnmap: Sendable {
+        case reply
+        case destroy
+        // A reset's or a stop's: nobody waits.
+        case nothing
+    }
+
+    // The device on its way back from the host's answer to the renderer's thread.
+    private final class Handle: @unchecked Sendable {
+        weak var device: VirglDevice?
     }
 
     static let logger = Logger(subsystem: "com.osmates.OSMates", category: "gpu")
@@ -63,9 +132,13 @@ final class VirglDevice {
     static let loggedFailures = 32
     // The virtio GPU 2D formats (5.7.6.8), which are virgl's numbers too.
     static let formats2D: Set<UInt32> = [1, 2, 3, 4, 67, 68, 121, 134]
+    // What a driver takes before it gets a Venus context.
+    static let venusFeatures: GPUFeatures = [.resourceBlob, .contextInit, .blobAlignment]
 
     let renderer: any GPURenderer
     let limits: GPULimits
+    // The capability sets offered, by GET_CAPSET_INFO's index.
+    let capsets: [UInt32]
     private(set) var width: Int
     private(set) var height: Int
     private(set) var edid: [UInt8]?
@@ -74,33 +147,63 @@ final class VirglDevice {
     var displayRead: (() -> Void)?
     // A flushed frame, another scanout, or the cursor's new shape or place.
     var frameChanged: (() -> Void)?
-    // Whether the driver took VIRTIO_GPU_F_VIRGL; without it only the 2D commands are the guest's.
-    var acceptsVirgl = true
+    // What the driver took; without VIRGL only the 2D commands are the guest's, without RESOURCE_BLOB no blob ones.
+    var features = GPUFeatures.unnegotiated
+    // The host-visible region; MAP_BLOB has nothing to map into without one.
+    var sharedMemory: (any GPUSharedMemory)? {
+        didSet { mapped = sharedMemory.map { GPUMappedRanges(size: $0.size) } }
+    }
+    private(set) var mapped: GPUMappedRanges?
+    // Runs a job on the renderer's thread after those before it, never inside the call that asked: the host's answers
+    // come back through it.
+    var schedule: @Sendable (@escaping @Sendable () -> Void) -> Void = { $0() }
+    private let handle = Handle()
     private var resources: [UInt32: Resource] = [:]
     private var contexts: [UInt32: Context] = [:]
     private(set) var scanout: GPUScanout?
     private(set) var cursor: GPUCursor?
+    // The device's timeline, in the guest's order.
     private var pending: [Pending] = []
+    // Each ring's replies go once their own fence is signalled, whatever the other timelines do.
+    private var ringPending: [Pending] = []
+    // The request whose reply waits for the host's answer; there is one at most, as later requests are held.
+    private var awaiting: Pending?
+    private var hostOperations = 0
+    // A stop makes the answers still to come no one's.
+    private var epoch = 0
+    private var held: [Held] = []
+    // A reset waits for the host to unmap what the guest saw before the renderer lets the memory go.
+    private(set) var isResetting = false
     // The renderer's last fence id; a test starts it near the wrap.
     var lastFence: UInt32 = 0
     private var stream: UnsafeMutableRawBufferPointer?
     private(set) var counters = GPUCounters()
 
-    init(renderer: any GPURenderer, width: Int, height: Int, edid: [UInt8]?, limits: GPULimits = .standard) {
+    // Venus maps all a context's host-visible memory, so a device without the region does not offer it.
+    init(
+        renderer: any GPURenderer, width: Int, height: Int, edid: [UInt8]?, limits: GPULimits = .standard,
+        hostVisible: Bool = false
+    ) {
         self.renderer = renderer
         self.width = width
         self.height = height
         self.edid = edid
         self.limits = limits
+        capsets = renderer.capsets.filter { $0 != GPUProtocol.Capset.venus || hostVisible }
         renderer.fenceSignaled = { [unowned self] fence in fenceSignaled(fence) }
+        renderer.contextFenceSignaled = { [unowned self] context, ring, fence in
+            ringSignaled(Ring(context: context, index: ring), fence)
+        }
+        handle.device = self
     }
 
     deinit {
         renderer.fenceSignaled = nil
+        renderer.contextFenceSignaled = nil
         stream?.deallocate()
     }
 
-    var isWaitingForFences: Bool { !pending.isEmpty }
+    var isWaitingForFences: Bool { !pending.isEmpty || !ringPending.isEmpty }
 
     // The size GET_DISPLAY_INFO tells from now on, and its EDID; the guest's driver reads them after a display event.
     func setDisplay(width: Int, height: Int, edid: [UInt8]?) {
@@ -146,46 +249,139 @@ final class VirglDevice {
         return GPUPixels(bytes: bytes, width: width, height: height)
     }
 
-    // Replies go to `deliver` in the guest's order of fenced requests; a request without a fence is answered at once.
+    // Replies go to `deliver` in the guest's order of fenced requests, a ring's once its fence is signalled; a request
+    // without a fence is answered at once, or once the host mapped or unmapped what it asked.
     func execute(
         _ request: GPURequest, on queue: GPUQueue, backing: [GPUMemoryRegion]? = nil,
         deliver: @escaping @Sendable (Data) -> Void
     ) {
-        counters.requests += 1
-        let reply = handle(request, on: queue, backing: backing)
-        let type = GPURequest.Header(reply).type
-        if type >= GPUResponse.unspecified {
-            refused(request.header.type, type)
+        guard queue == .cursor || !isHolding else {
+            held.append(.request(request, backing, deliver))
+            return
         }
-        respond(to: request.header, with: reply, deliver: deliver)
+        run(request, on: queue, backing: backing, deliver: deliver)
     }
 
     // A request the transport could not decode, which still keeps its place among the fenced ones.
     func refuse(_ header: GPURequest.Header, with type: UInt32, deliver: @escaping @Sendable (Data) -> Void) {
+        guard !isHolding else {
+            held.append(.refusal(header, type, deliver))
+            return
+        }
+        runRefusal(header, with: type, deliver: deliver)
+    }
+
+    private var isHolding: Bool { hostOperations > 0 || isResetting || !held.isEmpty }
+
+    private func run(
+        _ request: GPURequest, on queue: GPUQueue, backing: [GPUMemoryRegion]?,
+        deliver: @escaping @Sendable (Data) -> Void
+    ) {
+        counters.requests += 1
+        let reply = handle(request, on: queue, backing: backing)
+        if let reply {
+            noteRefusal(request.header.type, reply)
+        }
+        let entry = respond(to: request.header, with: reply, deliver: deliver)
+        if reply == nil {
+            awaiting = entry
+        }
+    }
+
+    private func runRefusal(
+        _ header: GPURequest.Header, with type: UInt32, deliver: @escaping @Sendable (Data) -> Void
+    ) {
         counters.requests += 1
         refused(header.type, type)
         respond(to: header, with: GPUReply.header(type, for: header), deliver: deliver)
     }
 
-    private func respond(to header: GPURequest.Header, with reply: Data, deliver: @escaping @Sendable (Data) -> Void) {
-        guard header.isFenced else {
-            deliver(reply)
-            return
+    // Held requests run in order until one waits for the host again.
+    private func runHeld() {
+        while hostOperations == 0, !isResetting, !held.isEmpty {
+            switch held.removeFirst() {
+            case .request(let request, let backing, let deliver):
+                run(request, on: .control, backing: backing, deliver: deliver)
+            case .refusal(let header, let type, let deliver):
+                runRefusal(header, with: type, deliver: deliver)
+            }
         }
-        lastFence = lastFence == UInt32.max ? 1 : lastFence + 1
-        if renderer.createFence(lastFence) {
-            counters.fencesCreated += 1
-            pending.append(Pending(fence: lastFence, reply: reply, deliver: deliver))
-        } else {
-            // Its work may still run: the reply does not claim the fence, and goes after those before it.
-            rendererFailed("a fence", context: nil)
-            var header = header
-            header.flags &= ~GPUProtocol.fenceFlag
-            let reply = GPUReply.header(GPUResponse.unspecified, for: header)
-            pending.append(Pending(fence: nil, reply: reply, deliver: deliver))
+    }
+
+    private func noteRefusal(_ command: UInt32, _ reply: Data) {
+        let type = GPURequest.Header(reply).type
+        if type >= GPUResponse.unspecified {
+            refused(command, type)
         }
-        counters.pendingFences = pending.count
-        completeFences(upTo: nil)
+    }
+
+    // MARK: - Fences
+
+    private enum Timeline {
+        case none
+        case device
+        case ring(Ring)
+        // A ring index past the 64 a context has.
+        case invalid
+    }
+
+    // A ring fence needs CONTEXT_INIT; without it the flag means nothing and the fence is the device's.
+    private func timeline(of header: GPURequest.Header) -> Timeline {
+        guard header.isFenced else { return .none }
+        guard header.isOnRing, features.contains(.contextInit) else { return .device }
+        guard Int(header.ringIndex) < GPUProtocol.rings else { return .invalid }
+        return .ring(Ring(context: header.context, index: header.ringIndex))
+    }
+
+    @discardableResult
+    private func respond(
+        to header: GPURequest.Header, with reply: Data?, deliver: @escaping @Sendable (Data) -> Void
+    ) -> Pending {
+        let entry: Pending
+        switch timeline(of: header) {
+        case .none:
+            entry = Pending(reply: reply, header: header, deliver: deliver)
+            if let reply {
+                deliver(reply)
+            }
+            return entry
+        case .device:
+            lastFence = lastFence == UInt32.max ? 1 : lastFence + 1
+            if renderer.createFence(lastFence) {
+                counters.fencesCreated += 1
+                entry = Pending(fence: lastFence, reply: reply, header: header, deliver: deliver)
+                pending.append(entry)
+            } else {
+                rendererFailed("a fence", context: nil)
+                entry = unfenced(header, deliver: deliver)
+            }
+        case .ring(let ring):
+            if contexts[ring.context] == nil {
+                entry = unfenced(header, deliver: deliver)
+            } else if renderer.createContextFence(header.fence, context: ring.context, ring: ring.index) {
+                counters.fencesCreated += 1
+                entry = Pending(
+                    ring: RingFence(ring: ring, fence: header.fence), reply: reply, header: header, deliver: deliver)
+                ringPending.append(entry)
+            } else {
+                rendererFailed("a fence on ring \(ring.index)", context: nil)
+                entry = unfenced(header, deliver: deliver)
+            }
+        case .invalid:
+            entry = unfenced(header, deliver: deliver)
+        }
+        flush()
+        return entry
+    }
+
+    // Its work may still run: the reply does not claim the fence, and goes after those before it.
+    private func unfenced(_ header: GPURequest.Header, deliver: @escaping @Sendable (Data) -> Void) -> Pending {
+        var header = header
+        header.flags &= ~(GPUProtocol.fenceFlag | GPUProtocol.ringFlag)
+        let reply = GPUReply.header(GPUResponse.unspecified, for: header)
+        let entry = Pending(reply: reply, header: header, deliver: deliver)
+        pending.append(entry)
+        return entry
     }
 
     func poll() {
@@ -194,34 +390,91 @@ final class VirglDevice {
 
     // Each fence signalled covers those before it; ids wrap, so an earlier one is less than 2^31 behind.
     private func fenceSignaled(_ fence: UInt32) {
-        completeFences(upTo: fence)
+        for entry in pending where !entry.isSignaled {
+            guard let own = entry.fence else { continue }
+            guard Int32(bitPattern: own &- fence) <= 0 else { break }
+            entry.isSignaled = true
+            counters.fencesCompleted += 1
+        }
+        flush()
     }
 
-    private func completeFences(upTo signaled: UInt32?) {
-        var done = 0
-        for entry in pending {
-            if let fence = entry.fence {
-                guard let signaled, Int32(bitPattern: fence &- signaled) <= 0 else { break }
-                counters.fencesCompleted += 1
-            }
-            done += 1
+    // One fence signalled covers the ring's earlier ones.
+    private func ringSignaled(_ ring: Ring, _ fence: UInt64) {
+        for entry in ringPending where !entry.isSignaled {
+            guard let own = entry.ring, own.ring == ring, own.fence <= fence else { continue }
+            entry.isSignaled = true
+            counters.fencesCompleted += 1
         }
-        guard done > 0 else { return }
-        let finished = pending.prefix(done)
-        pending.removeFirst(done)
-        counters.pendingFences = pending.count
-        for entry in finished {
-            entry.deliver(entry.reply)
+        flush()
+    }
+
+    // What waits no longer goes: the device's timeline in the guest's order, each ring's reply on its own.
+    private func flush() {
+        let done = pending.firstIndex { !$0.isReady } ?? pending.count
+        let ready = Array(pending.prefix(done)) + ringPending.filter(\.isReady)
+        if done > 0 {
+            pending.removeFirst(done)
+        }
+        ringPending.removeAll(where: \.isReady)
+        counters.pendingFences = pending.count + ringPending.count
+        for entry in ready {
+            guard let reply = entry.reply else { continue }
+            entry.deliver(reply)
         }
     }
 
-    // Drops the replies still waiting, as the queues they came from are gone, and everything the renderer holds.
+    // MARK: - Reset
+
+    // Drops the replies still waiting, as the queues they came from are gone, and lets go of the guest's memory at
+    // once; the renderer lets go of the rest once the host unmapped what the guest saw, and requests wait till then.
     func reset() {
+        dropWaiting()
+        letGoOfBackings()
+        if !isResetting {
+            for (id, resource) in resources where resource.isMapped {
+                unmap(id, then: .nothing)
+            }
+            // A map the host has not answered yet is unmapped once it answers.
+            isResetting = hostOperations > 0
+        }
+        forget()
+        counters.resets += 1
+        if !isResetting {
+            finishReset()
+        }
+    }
+
+    // The machine stopped: the guest runs no more, so the renderer lets go without waiting for the host.
+    func stop() {
+        epoch += 1
+        dropWaiting()
+        letGoOfBackings()
+        if let memory = sharedMemory, let ranges = mapped {
+            for entry in ranges.entries {
+                memory.unmap(at: entry.start, length: entry.end - entry.start) { _ in }
+            }
+        }
+        hostOperations = 0
+        forget()
+        finishReset()
+    }
+
+    private func dropWaiting() {
         pending.removeAll()
+        ringPending.removeAll()
+        awaiting = nil
+        held.removeAll()
+    }
+
+    private func letGoOfBackings() {
         for (id, resource) in resources where resource.backing != nil {
             renderer.detachBacking(fromResource: id)
+            resources[id]?.backing = nil
         }
-        renderer.reset()
+    }
+
+    private func forget() {
         resources.removeAll()
         contexts.removeAll()
         scanout = nil
@@ -231,15 +484,30 @@ final class VirglDevice {
         counters.resources = 0
         counters.resourceBytes = 0
         counters.contexts = 0
+        counters.venusContexts = 0
         counters.backingEntries = 0
-        counters.resets += 1
+    }
+
+    private func finishReset() {
+        for id in mapped?.resources ?? [] {
+            renderer.unmapBlob(id)
+        }
+        mapped?.removeAll()
+        counters.mappedBytes = 0
+        renderer.reset()
+        isResetting = false
+        runHeld()
     }
 
     // MARK: - Commands
 
-    private func handle(_ request: GPURequest, on queue: GPUQueue, backing: [GPUMemoryRegion]?) -> Data {
+    // Nil when the reply waits for the host's answer.
+    private func handle(_ request: GPURequest, on queue: GPUQueue, backing: [GPUMemoryRegion]?) -> Data? {
         let header = request.header
         func reply(_ type: UInt32) -> Data { GPUReply.header(type, for: header) }
+        if case .invalid = timeline(of: header) {
+            return reply(GPUResponse.invalidParameter)
+        }
         switch (queue, request.command) {
         case (.cursor, .updateCursor(let cursor)), (.cursor, .moveCursor(let cursor)):
             let isUpdate = if case .updateCursor = request.command { true } else { false }
@@ -247,14 +515,17 @@ final class VirglDevice {
         case (.cursor, _), (.control, .updateCursor), (.control, .moveCursor):
             return reply(GPUResponse.unspecified)
         case (.control, let command):
-            if !acceptsVirgl, command.needsVirgl {
+            if !features.contains(.virgl), command.needsVirgl {
+                return reply(GPUResponse.unspecified)
+            }
+            if !features.contains(.resourceBlob), command.needsBlob {
                 return reply(GPUResponse.unspecified)
             }
             return control(command, header: header, backing: backing)
         }
     }
 
-    private func control(_ command: GPUCommand, header: GPURequest.Header, backing: [GPUMemoryRegion]?) -> Data {
+    private func control(_ command: GPUCommand, header: GPURequest.Header, backing: [GPUMemoryRegion]?) -> Data? {
         func reply(_ type: UInt32) -> Data { GPUReply.header(type, for: header) }
         switch command {
         case .getDisplayInfo:
@@ -268,13 +539,13 @@ final class VirglDevice {
             guard let edid else { return reply(GPUResponse.unspecified) }
             return GPUReply.edid(for: header, edid)
         case .getCapsetInfo(let index):
-            guard index < GPUProtocol.capsets.count else { return reply(GPUResponse.invalidParameter) }
-            let id = GPUProtocol.capsets[Int(index)]
+            guard index < capsets.count else { return reply(GPUResponse.invalidParameter) }
+            let id = capsets[Int(index)]
             let capset = renderer.capset(id)
             return GPUReply.capsetInfo(
                 for: header, id: id, version: capset.version, size: UInt32(clamping: capset.size))
         case .getCapset(let id, let version):
-            guard GPUProtocol.capsets.contains(id) else { return reply(GPUResponse.invalidParameter) }
+            guard capsets.contains(id) else { return reply(GPUResponse.invalidParameter) }
             let capset = renderer.capset(id)
             guard (1...GPULimits.largestCapset).contains(capset.size), version <= capset.version else {
                 return reply(GPUResponse.invalidParameter)
@@ -298,16 +569,31 @@ final class VirglDevice {
         case .resourceCreate3D(let description):
             guard let bytes = Self.largestBytes(of: description) else { return reply(GPUResponse.invalidParameter) }
             return reply(createResource(description, bytes: bytes))
+        case .resourceCreateBlob(let blob, let entries):
+            return reply(createBlob(blob, entries: entries.count, context: header.context, backing: backing))
         case .resourceUnref(let id):
-            guard resources[id] != nil else { return reply(GPUResponse.invalidResource) }
+            guard let resource = resources[id] else { return reply(GPUResponse.invalidResource) }
+            // The renderer lets the memory go once the guest no longer sees it.
+            if resource.isMapped {
+                unmap(id, then: .destroy)
+                return nil
+            }
             destroyResource(id)
             return reply(GPUResponse.noData)
         case .attachBacking(let id, _):
+            guard resources[id]?.blob == nil else { return reply(GPUResponse.unspecified) }
             return reply(attachBacking(backing, to: id))
         case .detachBacking(let id):
             guard resources[id] != nil else { return reply(GPUResponse.invalidResource) }
             detachBacking(id)
             return reply(GPUResponse.noData)
+        case .resourceMapBlob(let id, let offset):
+            return mapBlob(id, at: offset, header: header)
+        case .resourceUnmapBlob(let id):
+            guard let resource = resources[id] else { return reply(GPUResponse.invalidResource) }
+            guard resource.isMapped else { return reply(GPUResponse.unspecified) }
+            unmap(id, then: .reply)
+            return nil
         case .setScanout(let rectangle, let scanoutID, let id):
             guard scanoutID == 0 else { return reply(GPUResponse.invalidScanout) }
             guard id != 0 else {
@@ -324,6 +610,11 @@ final class VirglDevice {
             scanout = GPUScanout(resource: id, rectangle: rectangle)
             frameChanged?()
             return reply(GPUResponse.noData)
+        case .setScanoutBlob(let blob):
+            guard blob.scanout == 0 else { return reply(GPUResponse.invalidScanout) }
+            guard resources[blob.resource] != nil else { return reply(GPUResponse.invalidResource) }
+            // The display draws a resource's texture; a blob's memory in a layout of the guest's has none.
+            return reply(GPUResponse.unspecified)
         case .resourceFlush(_, let id):
             guard resources[id] != nil else { return reply(GPUResponse.invalidResource) }
             if scanout?.resource == id {
@@ -363,22 +654,37 @@ final class VirglDevice {
         case .contextCreate(let contextInit, let name):
             let id = header.context
             guard id != 0, contexts[id] == nil else { return reply(GPUResponse.invalidContext) }
-            // VIRTIO_GPU_F_CONTEXT_INIT is not offered, so a capability set here is the guest's mistake.
-            guard contextInit == 0 else { return reply(GPUResponse.invalidParameter) }
-            guard contexts.count < limits.contexts else { return reply(GPUResponse.outOfMemory) }
-            guard renderer.createContext(id, name: name) else {
+            // A capability set needs CONTEXT_INIT, and one of those offered; no flag is defined beyond it.
+            let capset = contextInit & GPUProtocol.Capset.mask
+            guard contextInit == capset, capset == 0 || (features.contains(.contextInit) && capsets.contains(capset))
+            else { return reply(GPUResponse.invalidParameter) }
+            let isVenus = capset == GPUProtocol.Capset.venus
+            // Venus maps in 16 KiB pages, which only a driver that took BLOB_ALIGNMENT keeps to.
+            guard !isVenus || (features.isSuperset(of: Self.venusFeatures) && sharedMemory != nil) else {
+                return reply(GPUResponse.invalidParameter)
+            }
+            guard contexts.count < limits.contexts, !isVenus || counters.venusContexts < limits.venusContexts else {
+                return reply(GPUResponse.outOfMemory)
+            }
+            guard renderer.createContext(id, name: name, capset: capset) else {
                 rendererFailed("a context", context: nil)
                 return reply(GPUResponse.unspecified)
             }
-            contexts[id] = Context(name: Self.printable(name))
+            contexts[id] = Context(name: Self.printable(name), capset: capset)
             counters.contexts = contexts.count
+            counters.venusContexts += isVenus ? 1 : 0
             return reply(GPUResponse.noData)
         case .contextDestroy:
-            guard contexts.removeValue(forKey: header.context) != nil else {
-                return reply(GPUResponse.invalidContext)
-            }
-            renderer.destroyContext(header.context)
+            let id = header.context
+            guard let context = contexts.removeValue(forKey: id) else { return reply(GPUResponse.invalidContext) }
+            renderer.destroyContext(id)
             counters.contexts = contexts.count
+            counters.venusContexts -= context.capset == GPUProtocol.Capset.venus ? 1 : 0
+            // Its rings' fences went with it, so their replies go now.
+            for entry in ringPending where entry.ring?.ring.context == id {
+                entry.isSignaled = true
+            }
+            flush()
             return reply(GPUResponse.noData)
         case .contextAttachResource(let id), .contextDetachResource(let id):
             guard contexts[header.context] != nil else { return reply(GPUResponse.invalidContext) }
@@ -419,6 +725,54 @@ final class VirglDevice {
         resources[id] = Resource(description: description, bytes: bytes)
         counters.resources = resources.count
         counters.resourceBytes += bytes
+        return GPUResponse.noData
+    }
+
+    // Host memory counts against the resources' bytes, guest memory against the backing entries.
+    private func createBlob(_ blob: GPUBlob, entries: Int, context: UInt32, backing regions: [GPUMemoryRegion]?)
+        -> UInt32
+    {
+        let id = blob.resource
+        guard id != 0, resources[id] == nil else { return GPUResponse.invalidResource }
+        guard let memory = GPUBlob.Memory(rawValue: blob.memory), blob.size > 0,
+            blob.flags & ~GPUBlob.knownFlags == 0
+        else { return GPUResponse.invalidParameter }
+        // A driver that took BLOB_ALIGNMENT promised it.
+        if features.contains(.blobAlignment), blob.size % UInt64(GPUProtocol.blobAlignment) != 0 {
+            return GPUResponse.invalidParameter
+        }
+        if memory.isHost {
+            guard contexts[context] != nil else { return GPUResponse.invalidContext }
+        }
+        var backing: Backing?
+        if memory.isGuest {
+            guard let regions, !regions.isEmpty else { return GPUResponse.invalidParameter }
+            let length = regions.reduce(UInt64(0)) { $0 + UInt64($1.length) }
+            guard length >= blob.size else { return GPUResponse.invalidParameter }
+            guard regions.count <= limits.backingEntries - counters.backingEntries else {
+                return GPUResponse.outOfMemory
+            }
+            backing = Backing(regions)
+        } else {
+            guard entries == 0 else { return GPUResponse.invalidParameter }
+        }
+        let bytes = memory.isHost ? Int(clamping: blob.size) : 0
+        guard resources.count < limits.resources, bytes <= limits.resourceBytes - counters.resourceBytes else {
+            return GPUResponse.outOfMemory
+        }
+        let created = renderer.createBlob(
+            blob, context: context, vectors: backing?.vectors, count: backing?.regions.count ?? 0)
+        guard created else {
+            rendererFailed("a blob", context: nil)
+            return GPUResponse.unspecified
+        }
+        let description = GPUResourceDescription(
+            resource: id, target: 0, format: 0, bind: 0, width: UInt32(clamping: blob.size), height: 1)
+        let capset = contexts[context]?.capset ?? 0
+        resources[id] = Resource(description: description, bytes: bytes, backing: backing, blob: blob, capset: capset)
+        counters.resources = resources.count
+        counters.resourceBytes += bytes
+        counters.backingEntries += backing?.regions.count ?? 0
         return GPUResponse.noData
     }
 
@@ -503,6 +857,128 @@ final class VirglDevice {
     // What the display draws from: a 2D texture of one layer and one sample, which a scanout and a cursor are.
     static func isShown(_ description: GPUResourceDescription) -> Bool {
         description.target == 2 && description.arraySize == 1 && description.samples <= 1
+    }
+
+    // MARK: - Host-visible memory
+
+    // The guest sees the blob once the host mapped it, which the reply waits for; the guest picks the offset.
+    private func mapBlob(_ id: UInt32, at offset: UInt64, header: GPURequest.Header) -> Data? {
+        func reply(_ type: UInt32) -> Data { GPUReply.header(type, for: header) }
+        guard let memory = sharedMemory, let ranges = mapped else { return reply(GPUResponse.unspecified) }
+        guard let resource = resources[id] else { return reply(GPUResponse.invalidResource) }
+        guard let blob = resource.blob, blob.isMappable else { return reply(GPUResponse.invalidParameter) }
+        guard !resource.isMapped else { return reply(GPUResponse.unspecified) }
+        if let refusal = ranges.refusal(offset: offset, length: blob.size) {
+            Self.logger.debug(
+                "A map of blob \(id, privacy: .public) at \(offset, privacy: .public) was refused: \(refusal.description, privacy: .public)"
+            )
+            return reply(GPUResponse.invalidParameter)
+        }
+        guard ranges.bytes + blob.size <= UInt64(limits.mappedBytes) else { return reply(GPUResponse.outOfMemory) }
+        guard let mapping = renderer.mapBlob(id, length: Int(blob.size), capset: resource.capset) else {
+            rendererFailed("a map of blob \(id)", context: nil)
+            return reply(GPUResponse.unspecified)
+        }
+        // The Mac maps whole pages into the guest, and Linux maps a blob only with a cache mode it knows.
+        guard UInt(bitPattern: mapping.bytes) % UInt(GPUProtocol.blobAlignment) == 0,
+            mapping.length >= Int(blob.size), GPUProtocol.cacheModes.contains(mapping.cache)
+        else {
+            renderer.unmapBlob(id)
+            counters.rendererErrors += 1
+            Self.logger.error(
+                "Blob \(id, privacy: .public)'s memory is off the Mac's pages, short or without a cache mode")
+            return reply(GPUResponse.unspecified)
+        }
+        do {
+            try mapped?.insert(resource: id, offset: offset, length: blob.size)
+        } catch {
+            renderer.unmapBlob(id)
+            return reply(GPUResponse.invalidParameter)
+        }
+        counters.mappedBytes = Int(mapped?.bytes ?? 0)
+        hostOperations += 1
+        let answer = whenHostAnswers(.mapped(id, cache: mapping.cache))
+        memory.map(mapping.bytes, at: offset, length: blob.size, done: answer)
+        return nil
+    }
+
+    // From the moment it starts, nothing else unmaps the blob.
+    private func unmap(_ id: UInt32, then: AfterUnmap) {
+        resources[id]?.isMapped = false
+        guard let memory = sharedMemory, let range = mapped?.range(of: id) else { return }
+        hostOperations += 1
+        memory.unmap(
+            at: range.lowerBound, length: range.upperBound - range.lowerBound,
+            done: whenHostAnswers(.unmapped(id, then: then)))
+    }
+
+    // The renderer's memory of the blob goes, once the guest no longer sees it.
+    private func release(_ id: UInt32) {
+        guard mapped?.remove(resource: id) != nil else { return }
+        renderer.unmapBlob(id)
+        counters.mappedBytes = Int(mapped?.bytes ?? 0)
+    }
+
+    private func whenHostAnswers(_ answer: HostAnswer) -> @Sendable ((any Error)?) -> Void {
+        let (handle, schedule, epoch) = (handle, schedule, epoch)
+        return { error in
+            let failure = error.map { String(describing: $0) }
+            schedule { handle.device?.hostAnswered(answer, failure: failure, epoch: epoch) }
+        }
+    }
+
+    private func hostAnswered(_ answer: HostAnswer, failure: String?, epoch: Int) {
+        guard epoch == self.epoch else { return }
+        hostOperations -= 1
+        if let failure {
+            Self.logger.error(
+                "The host-visible region refused \(answer.description, privacy: .public): \(failure, privacy: .public)"
+            )
+        }
+        if isResetting {
+            // A map from before the reset that the host made is unmapped too.
+            if case .mapped(let id, _) = answer, failure == nil {
+                unmap(id, then: .nothing)
+            }
+            if hostOperations == 0 {
+                finishReset()
+            }
+            return
+        }
+        var type = GPUResponse.noData
+        var cache: UInt32?
+        switch answer {
+        case .mapped(let id, let mode):
+            if failure == nil {
+                resources[id]?.isMapped = true
+                cache = mode
+            } else {
+                release(id)
+                type = GPUResponse.unspecified
+            }
+        case .unmapped(let id, let then):
+            // The host refuses an unmap only of a machine that is gone, so the memory is no one's either way.
+            release(id)
+            if case .destroy = then {
+                destroyResource(id)
+            }
+        }
+        if let entry = awaiting {
+            awaiting = nil
+            if entry.reply == nil {
+                let reply =
+                    cache.map { GPUReply.mapInfo(for: entry.header, cache: $0) }
+                    ?? GPUReply.header(type, for: entry.header)
+                noteRefusal(entry.header.type, reply)
+                entry.reply = reply
+                // One without a fence waits for nothing else.
+                if !entry.header.isFenced {
+                    entry.deliver(reply)
+                }
+            }
+            flush()
+        }
+        runHeld()
     }
 
     // MARK: - Failures
@@ -617,6 +1093,13 @@ extension GPUCommand {
         case .getCapsetInfo, .getCapset, .contextCreate, .contextDestroy, .contextAttachResource,
             .contextDetachResource, .resourceCreate3D, .transferToHost3D, .transferFromHost3D, .submit3D:
             true
+        default: false
+        }
+    }
+
+    var needsBlob: Bool {
+        switch self {
+        case .resourceCreateBlob, .setScanoutBlob, .resourceMapBlob, .resourceUnmapBlob: true
         default: false
         }
     }

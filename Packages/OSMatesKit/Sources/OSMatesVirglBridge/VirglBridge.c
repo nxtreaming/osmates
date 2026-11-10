@@ -3,7 +3,9 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/uio.h>
+#include <unistd.h>
 
 #include "VirglBridge.h"
 #include "virglrenderer.h"
@@ -36,8 +38,11 @@ static bool robust_access;
 static bool robust_initialization;
 static void *bridge_cookie;
 static osm_virgl_fence_fn fence_fn;
+static osm_virgl_context_fence_fn context_fence_fn;
 static osm_virgl_log_fn log_fn;
+static osm_virgl_server_fn server_fn;
 static bool started;
+static bool venus;
 static char failure[512];
 static char host[2048];
 static uint32_t refused_contexts;
@@ -78,6 +83,12 @@ static void on_fence(void *cookie, uint32_t fence)
 {
     if (fence_fn)
         fence_fn(cookie, fence);
+}
+
+static void on_context_fence(void *cookie, uint32_t context, uint32_t ring, uint64_t fence)
+{
+    if (context_fence_fn)
+        context_fence_fn(cookie, context, ring, fence);
 }
 
 static void on_log(enum virgl_log_level_flags level, const char *message, void *user)
@@ -151,12 +162,28 @@ static void *get_display(void *cookie)
     return display;
 }
 
+// For -1 virglrenderer forks and execs a server of its own; a socket whose peer is gone fails its start instead.
+static int on_server(void *cookie, uint32_t version)
+{
+    (void)version;
+    int socket = server_fn ? server_fn(cookie) : -1;
+    if (socket >= 0)
+        return socket;
+    int pair[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair) != 0)
+        return -1;
+    close(pair[1]);
+    return pair[0];
+}
+
 static struct virgl_renderer_callbacks callbacks = {
     .version = 4,
     .write_fence = on_fence,
+    .write_context_fence = on_context_fence,
     .create_gl_context = create_context,
     .destroy_gl_context = destroy_context,
     .make_current = make_current,
+    .get_server_fd = on_server,
     .get_egl_display = get_display,
 };
 
@@ -179,13 +206,17 @@ static void end_display(void)
     }
 }
 
-int osm_virgl_start(void *cookie, osm_virgl_fence_fn fence, osm_virgl_log_fn log)
+int osm_virgl_start(void *cookie, osm_virgl_fence_fn fence, osm_virgl_context_fence_fn context_fence,
+                    osm_virgl_log_fn log, osm_virgl_server_fn server)
 {
     if (started)
         return fail(-1, "the renderer has started already");
     bridge_cookie = cookie;
     fence_fn = fence;
+    context_fence_fn = context_fence;
     log_fn = log;
+    server_fn = server;
+    venus = false;
     failure[0] = 0;
     host[0] = 0;
     refused_contexts = 0;
@@ -259,13 +290,26 @@ int osm_virgl_start(void *cookie, osm_virgl_fence_fn fence, osm_virgl_log_fn log
     }
 
     virgl_set_log_callback(on_log, cookie, NULL);
-    int result = virgl_renderer_init(cookie, 0, &callbacks);
+    // The render server takes every Venus context; vrend stays in this process.
+    int flags = server ? VIRGL_RENDERER_VENUS | VIRGL_RENDERER_RENDER_SERVER : 0;
+    int result = virgl_renderer_init(cookie, flags, &callbacks);
+    if (result != 0 && flags != 0) {
+        say(VIRGL_LOG_LEVEL_WARNING, "Venus did not start (%d); the renderer goes on with OpenGL alone", result);
+        flags = 0;
+        result = virgl_renderer_init(cookie, flags, &callbacks);
+    }
     if (result != 0) {
         end_display();
         return fail(-8, "virgl_renderer_init failed: %d", result);
     }
+    venus = flags != 0;
     started = true;
     return 0;
+}
+
+bool osm_virgl_has_venus(void)
+{
+    return started && venus;
 }
 
 static void end_view(void)
@@ -287,8 +331,11 @@ void osm_virgl_stop(void)
     share_root = EGL_NO_CONTEXT;
     end_display();
     started = false;
+    venus = false;
     fence_fn = NULL;
+    context_fence_fn = NULL;
     log_fn = NULL;
+    server_fn = NULL;
 }
 
 const char *osm_virgl_failure(void)

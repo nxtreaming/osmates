@@ -6,10 +6,17 @@
 
 // virglrenderer's levels: 0 debug, 1 info, 2 warning, 3 error.
 typedef void (*osm_virgl_fence_fn)(void *cookie, uint32_t fence);
+typedef void (*osm_virgl_context_fence_fn)(void *cookie, uint32_t context, uint32_t ring, uint64_t fence);
 typedef void (*osm_virgl_log_fn)(void *cookie, int level, const char *message);
+// Starts the render server and returns the worker's end of a connected AF_UNIX stream socket to it, or -1.
+typedef int (*osm_virgl_server_fn)(void *cookie);
 
 // On the renderer's thread, which every later call shares; 0 on success, else osm_virgl_failure says why.
-int osm_virgl_start(void *cookie, osm_virgl_fence_fn fence, osm_virgl_log_fn log);
+// Without `server`, or when the server it starts fails, the renderer runs OpenGL alone.
+int osm_virgl_start(void *cookie, osm_virgl_fence_fn fence, osm_virgl_context_fence_fn context_fence,
+                    osm_virgl_log_fn log, osm_virgl_server_fn server);
+// Whether Venus runs, in the render server `server` started.
+bool osm_virgl_has_venus(void);
 // Ends the renderer and its display; it may start again after.
 void osm_virgl_stop(void);
 const char *osm_virgl_failure(void);
