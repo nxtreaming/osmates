@@ -30,6 +30,7 @@ extension ServiceError: EncodedCases {
         case installationMediaRefused
         case notTypeable, restoreImageRefused, volumeFilled, suspensionNotRestored, hardwareModelUnsupported
         case rosettaNotOnThisMachine, rosettaNeededBySavedMemory, importRefused, machineRequestRefused
+        case secureBootNeedsSignedLoader
         case exportRefused, controlRefusedForMicrophone, invalidEgressRule, noEgressLog, egressAllowlistNeedsSpec
         case networkNameTaken
         case discHeldByGuest, discUnavailable, discNotNow, noDiscDrive
@@ -167,6 +168,7 @@ extension ServiceError: EncodedCases {
         case .hardwareModelUnsupported: .hardwareModelUnsupported
         case .rosettaNotOnThisMachine: .rosettaNotOnThisMachine
         case .rosettaNeededBySavedMemory: .rosettaNeededBySavedMemory
+        case .secureBootNeedsSignedLoader: .secureBootNeedsSignedLoader
         case .importRefused: .importRefused
         case .machineRequestRefused: .machineRequestRefused
         case .exportRefused: .exportRefused

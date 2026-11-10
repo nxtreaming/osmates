@@ -39,6 +39,13 @@ public enum SecureBoot {
         "ab311e737112e4d34abf545836bc671637663e93738cefa37405214ce8c92a58",
     ]
 
+    // What Virtualization.framework's enrollDefaultSecureBootSignatures() writes on macOS 27, as a new store reads it
+    // back: Microsoft's KEKs and UEFI CAs, and revokedImages as dbx (ADR-0167).
+    public static let virtualizationKeyExchangeKeys: [SecureBootCertificate] = [.microsoftKEK2011, .microsoftKEK2023]
+    public static let virtualizationSignatureDatabase: [SecureBootCertificate] = [
+        .microsoftUEFICA2011, .microsoftUEFICA2023,
+    ]
+
     // The owner Microsoft names in the signature lists of its templates.
     static let microsoft = UUID(
         uuid: (0x77, 0xFA, 0x9A, 0xBD, 0x03, 0x59, 0x4D, 0x32, 0xBD, 0x60, 0x28, 0xF4, 0xE7, 0x8F, 0x78, 0x4B))

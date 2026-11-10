@@ -37,6 +37,9 @@ struct MachineForm: View {
                 ResourcesSection(creator: creator)
                 DisplaySection(creator: creator, screen: host.screen)
                 StorageSection(creator: creator)
+                if creator.template?.takesSecureBoot == true {
+                    SecureBootSection(creator: creator)
+                }
                 if creator.template?.takesUserData == true {
                     AdvancedSection(creator: creator, choosesUserData: $choosesUserData)
                 }
@@ -687,6 +690,48 @@ private struct DisplaySection: View {
             displays.append(creator.display)
         }
         return displays
+    }
+}
+
+// Automatic sends nothing: osmatesd turns Secure Boot on when the image's loader is signed with Apple's default keys,
+// which it reads when it unpacks the image; a handed image's inspection reads it before (ADR-0167).
+private struct SecureBootSection: View {
+    @Bindable var creator: MachineCreatorModel
+
+    var body: some View {
+        Section {
+            Picker(selection: $creator.secureBoot) {
+                Text("Automatic", bundle: .module).tag(Bool?.none)
+                Divider()
+                Text("On", bundle: .module).tag(Bool?.some(true))
+                Text("Off", bundle: .module).tag(Bool?.some(false))
+            } label: {
+                Text("Secure Boot", bundle: .module)
+            }
+            .accessibilityIdentifier("creator.secureBoot")
+            ProblemLabels(creator.problems(for: .secureBoot))
+        } footer: {
+            note
+                .foregroundStyle(.primary)
+                .accessibilityIdentifier("creator.secureBootNote")
+        }
+    }
+
+    private var note: Text {
+        switch creator.imageLoaderIsSigned {
+        case true?:
+            Text(
+                "This image’s boot loader is signed with Apple’s default keys, so Automatic turns Secure Boot on. The firmware then starts only signed boot loaders, and most distributions load only signed kernel modules.",
+                bundle: .module)
+        case false?:
+            Text(
+                "This image’s boot loader isn’t signed with Apple’s default keys, so Automatic leaves the firmware as it is.",
+                bundle: .module)
+        case nil:
+            Text(
+                "Automatic turns it on when the image’s boot loader is signed with Apple’s default keys, as Debian’s, Ubuntu’s and Fedora’s are. The firmware then starts only signed boot loaders, and most distributions load only signed kernel modules.",
+                bundle: .module)
+        }
     }
 }
 

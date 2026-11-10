@@ -214,6 +214,13 @@ public enum CreatorWords {
             String(localized: "Windows has no such time zone.", bundle: .module)
         case .windowsChoicesNotForSystem:
             String(localized: "These settings are for Windows machines.", bundle: .module)
+        case .secureBootNotForSystem:
+            String(localized: "Secure Boot is set for Linux machines made from a disk image.", bundle: .module)
+        case .secureBootNeedsSignedLoader:
+            String(
+                localized:
+                    "This image’s boot loader isn’t signed with Apple’s default keys, so Secure Boot would stop it. Choose Automatic or Off.",
+                bundle: .module)
         case .unknownLanguage(let tag) where tag.isEmpty:
             String(localized: "Choose at least one language.", bundle: .module)
         case .unknownLanguage:

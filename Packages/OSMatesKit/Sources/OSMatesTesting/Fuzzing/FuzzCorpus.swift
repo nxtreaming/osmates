@@ -47,7 +47,9 @@ public enum FuzzCorpus {
             "egress-frames", "egress-dns", "egress-tls-hello", "egress-http-requests", "egress-credential-hello",
         ],
         "CredentialProxyFuzzTests": ["credential-http-messages", "credential-websocket-frames"],
-        "ImagesFuzzTests": ["vmdk", "expanding-disk", "machine-bundle", "qcow2", "tar", "xz", "openpgp"],
+        "ImagesFuzzTests": [
+            "vmdk", "expanding-disk", "machine-bundle", "qcow2", "tar", "xz", "openpgp", "authenticode",
+        ],
         "PresentationFuzzTests": ["app-links"],
         "GPUFuzzTests": ["virtio-gpu-virgl"],
     ]

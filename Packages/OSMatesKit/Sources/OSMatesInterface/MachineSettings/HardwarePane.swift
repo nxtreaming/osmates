@@ -2,8 +2,8 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// CPUs, memory, an engine machine's processor name and a Linux machine's Rosetta, which change only while the machine
-// is shut down (ADR-0079, ADR-0096, ADR-0134).
+// CPUs, memory, an engine machine's processor name and a Linux machine's Rosetta and Secure Boot, which change only
+// while the machine is shut down (ADR-0079, ADR-0096, ADR-0134, ADR-0167).
 struct HardwarePane: View {
     let model: MachineSettingsModel
 
@@ -88,6 +88,26 @@ struct HardwarePane: View {
                     )
                     .foregroundStyle(.primary)
                     .accessibilityIdentifier("settings.rosettaFooter")
+                }
+            }
+            if model.hasSecureBoot {
+                Section {
+                    Toggle(
+                        isOn: Binding(
+                            get: { model.secureBoot }, set: { on in Task { await model.setSecureBoot(on) } })
+                    ) {
+                        Text("Secure Boot", bundle: .module)
+                    }
+                    .disabled(!model.isHardwareEditable || model.applying.contains(.secureBoot))
+                    .accessibilityIdentifier("settings.secureBoot")
+                    SettingProblem(model.error(of: .secureBoot))
+                } footer: {
+                    Text(
+                        "The firmware starts only a boot loader signed with Apple’s default keys, such as the shim of Debian, Ubuntu or Fedora, and most distributions then load only signed kernel modules. Turn it off to start an unsigned loader or kernel module.",
+                        bundle: .module
+                    )
+                    .foregroundStyle(.primary)
+                    .accessibilityIdentifier("settings.secureBootFooter")
                 }
             }
         }

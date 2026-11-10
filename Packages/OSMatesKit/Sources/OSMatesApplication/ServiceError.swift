@@ -224,6 +224,9 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     // Mac that does not have it now (ADR-0134).
     case rosettaNotOnThisMachine(String)
     case rosettaNeededBySavedMemory(machine: String, availability: RosettaAvailability)
+    // A Linux machine asked with Secure Boot on, whose image's loader is not signed with a key of the framework's
+    // defaults, at the loader's location; its creation is discarded and the image stays in the cache (ADR-0167).
+    case secureBootNeedsSignedLoader(loader: String?)
     // Another app's machine that cannot come in (ADR-0117).
     case importRefused(ImportProblem)
     // A disk that is not exported (ADR-0147 point 8).
@@ -957,8 +960,8 @@ extension ServiceError: CustomStringConvertible {
         case .settingNeedsStoppedMachine(let name):
             Explanation(
                 problem:
-                    "\(name)'s processors, memory, processor name, network, Rosetta and 3D acceleration change only "
-                    + "while it is shut down.",
+                    "\(name)'s processors, memory, processor name, network, Rosetta, 3D acceleration and Secure Boot "
+                    + "change only while it is shut down.",
                 suggestion: "Shut it down first.", actions: [.shutDown(machine: name)])
         case .ambiguousSnapshot(let name, let ids):
             Self.said(
@@ -1013,6 +1016,12 @@ extension ServiceError: CustomStringConvertible {
             Self.unsupportedModel(name, installedOn: installedOn, runningOn: runningOn)
         case .rosettaNotOnThisMachine(let reason):
             Self.said(reason)
+        case .secureBootNeedsSignedLoader(let loader):
+            Explanation(
+                problem: SecureBootError.unsignedLoader(loader).description,
+                suggestion: "Make the machine with Secure Boot off. The image stays in the cache, so the next try "
+                    + "starts at once.",
+                kind: .wrongInput)
         case .rosettaNeededBySavedMemory(let name, let availability):
             Explanation(
                 problem: "\(name)'s saved memory has Rosetta, which this Mac doesn't have now: "

@@ -31,7 +31,10 @@ extension VirtualMachineCommand {
                 Omarchy, Arch Linux with Hyprland, installed from Omarchy's 6 GB ISO for Arm in a minute or two after \
                 the download; it signs in by itself the same way and takes no --user-data. Both have 3D acceleration, \
                 OpenGL ES 3.0 on the Mac's GPU, unless --no-3d; --3d gives it to another Linux machine with a display. \
-                A machine with it can't be suspended or keep its memory in a snapshot. A Linux machine \
+                A machine with it can't be suspended or keep its memory in a snapshot. A Linux machine starts with \
+                Secure Boot on, with Apple's default keys, when its image's boot loader is signed with one of them, \
+                as Debian's, Ubuntu's and Fedora's are; --no-secure-boot leaves it off, and --secure-boot is refused \
+                for an image whose loader is not. A Linux machine \
                 also comes from an arm64 disk image, qcow2, RAW, \
                 RAW in xz or ASIF, that --image names by its path, or by its https URL with --checksum; one that boots \
                 without cloud-init is told how to install the guest agent. --user-data adds your cloud-init user-data \
@@ -81,6 +84,11 @@ extension VirtualMachineCommand {
             name: .customLong("3d"), inversion: .prefixedNo,
             help: "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0; on for debian-13-desktop.")
         var graphics3D: Bool?
+
+        @Flag(
+            name: .customLong("secure-boot"), inversion: .prefixedNo,
+            help: "Linux: Secure Boot, on by default when the image's boot loader is signed with Apple's default keys.")
+        var secureBoot: Bool?
 
         @Option(help: "The guest account's name. Defaults to your user name.")
         var user: String?
@@ -182,6 +190,9 @@ extension VirtualMachineCommand {
             if graphics3D == true, [RestoreImage.catalogID, WindowsInstallation.catalogID].contains(image) {
                 throw ValidationError("--3d is for Linux machines.")
             }
+            if secureBoot != nil, [RestoreImage.catalogID, WindowsInstallation.catalogID].contains(image) {
+                throw ValidationError("--secure-boot and --no-secure-boot are for Linux machines.")
+            }
         }
 
         func run() async throws {
@@ -278,6 +289,7 @@ extension VirtualMachineCommand {
                 throw ValidationError("--3d needs a display: add --display, such as --display 1600x900.")
             }
             request.acceleratedGraphics = graphics3D
+            request.secureBoot = secureBoot
             request.volume = volume
             request.user = user
             request.authorizedKeys = try sshKeys.map { path in

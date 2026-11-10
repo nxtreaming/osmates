@@ -254,8 +254,10 @@ public struct ImageUnpacker: Sendable {
             let allocated = extents.reduce(0) { $0 + ($1.upperBound - $1.lowerBound) }
             try checkRoom(allocated, options.limit)
             if options.check {
-                let boot = try EFIBootCheck.check(size: input.size) { try input.read(exactly: $1, at: $0) }.description
-                return DiskImageInfo(format: .raw, virtualSize: input.size, allocated: allocated, bootLoader: boot)
+                let boot = try bootLoader(size: input.size) { try input.read(exactly: $1, at: $0) }
+                return DiskImageInfo(
+                    format: .raw, virtualSize: input.size, allocated: allocated, bootLoader: boot.location,
+                    loaderSigners: boot.signers)
             }
             let writer = try SparseFileWriter(creating: disk, stop: stop, limit: options.limit)
             for extent in extents {
@@ -274,10 +276,10 @@ public struct ImageUnpacker: Sendable {
             let allocated = try reader.allocation()
             try checkRoom(allocated, options.limit)
             if options.check {
-                let boot = try EFIBootCheck.check(size: reader.header.size) { try reader.read(at: $0, count: $1) }
-                    .description
+                let boot = try bootLoader(size: reader.header.size) { try reader.read(at: $0, count: $1) }
                 return DiskImageInfo(
-                    format: .qcow2, virtualSize: reader.header.size, allocated: allocated, bootLoader: boot)
+                    format: .qcow2, virtualSize: reader.header.size, allocated: allocated, bootLoader: boot.location,
+                    loaderSigners: boot.signers)
             }
             let writer = try SparseFileWriter(creating: disk, stop: stop, limit: options.limit)
             try reader.read(into: writer)
@@ -307,10 +309,25 @@ public struct ImageUnpacker: Sendable {
         let handle = try FileHandle(forReadingFrom: disk)
         defer { try? handle.close() }
         let input = try ImageInput(handle)
-        let boot = try EFIBootCheck.check(size: input.size) { try input.read(exactly: $1, at: $0) }.description
+        let boot = try bootLoader(size: input.size) { try input.read(exactly: $1, at: $0) }
         var status = stat()
         let taken = fstat(handle.fileDescriptor, &status) == 0 ? UInt64(status.st_blocks) * 512 : nil
-        return DiskImageInfo(format: format, virtualSize: input.size, allocated: allocated ?? taken, bootLoader: boot)
+        return DiskImageInfo(
+            format: format, virtualSize: input.size, allocated: allocated ?? taken, bootLoader: boot.location,
+            loaderSigners: boot.signers)
+    }
+
+    // Where the firmware finds the loader, and the db certificates of the framework's default keys its signatures
+    // reach (ADR-0090 point 8, ADR-0167).
+    static func bootLoader(
+        size: UInt64, read: @escaping EFIBootCheck.Read,
+        trusting database: [SecureBootCertificate] = SecureBoot.virtualizationSignatureDatabase
+    ) throws -> (location: String, signers: [String]) {
+        let found = try EFIBootCheck.loader(size: size, read: read)
+        let signers = found.file.map {
+            Authenticode.signers(of: $0, trusting: database, revoked: SecureBoot.revokedImages)
+        }
+        return (found.boot.description, (signers ?? []).map(\.name))
     }
 
     // xz around a RAW disk, or around a tar whose disk.raw, or single regular file, is the disk.

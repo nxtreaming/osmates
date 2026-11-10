@@ -27,8 +27,30 @@ import Testing
         try? FileManager.default.removeItem(at: root)
     }
 
+    // The length and each data region with its offset, so a sparse disk's holes are never read into memory.
     static func sha256(of file: URL) throws -> String {
-        SHA256.hash(data: try Data(contentsOf: file)).map { String(format: "%02x", $0) }.joined()
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        let descriptor = handle.fileDescriptor
+        let length = lseek(descriptor, 0, SEEK_END)
+        var hasher = SHA256()
+        withUnsafeBytes(of: Int64(length).littleEndian) { hasher.update(bufferPointer: $0) }
+        var offset: off_t = 0
+        while offset < length {
+            let start = lseek(descriptor, offset, SEEK_DATA)
+            guard start >= 0 else { break }
+            let hole = lseek(descriptor, start, SEEK_HOLE)
+            let end = hole < 0 ? length : min(hole, length)
+            withUnsafeBytes(of: Int64(start).littleEndian) { hasher.update(bufferPointer: $0) }
+            try handle.seek(toOffset: UInt64(start))
+            var remaining = Int(end - start)
+            while remaining > 0, let chunk = try handle.read(upToCount: min(remaining, 1 << 20)), !chunk.isEmpty {
+                hasher.update(data: chunk)
+                remaining -= chunk.count
+            }
+            offset = end
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     // Every file of the bundle by its path in it.

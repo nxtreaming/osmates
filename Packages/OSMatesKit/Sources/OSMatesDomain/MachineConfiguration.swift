@@ -70,6 +70,9 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var windowsDriversUndone: String?
     // Rosetta for Linux's share from its next cold start, for a Linux machine; absent is off (ADR-0134).
     public var rosetta: Bool?
+    // Secure Boot from a Linux machine's next cold start: absent leaves its variable store as the firmware makes it,
+    // true turns it on with Virtualization.framework's default keys, false off (ADR-0167).
+    public var secureBoot: Bool?
     // 3D acceleration from its next start, for a Linux machine with a display; absent is off (ADR-0157).
     public var acceleratedGraphics: Bool?
     // The latest revert and the latest restart programs in the guest asked for, which the guest agent hears of;
@@ -137,6 +140,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         windowsDrivers: WindowsDriverRecord? = nil,
         windowsDriversUndone: String? = nil,
         rosetta: Bool? = nil,
+        secureBoot: Bool? = nil,
         acceleratedGraphics: Bool? = nil,
         guestNotice: GuestNotice? = nil,
         imported: ImportRecord? = nil,
@@ -189,6 +193,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.windowsDrivers = windowsDrivers
         self.windowsDriversUndone = windowsDriversUndone
         self.rosetta = rosetta
+        self.secureBoot = secureBoot
         self.acceleratedGraphics = acceleratedGraphics
         self.guestNotice = guestNotice
         self.imported = imported
@@ -235,6 +240,10 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     }
 
     public var takesRosetta: Bool {
+        operatingSystem == .linux && engine == .virtualization
+    }
+
+    public var takesSecureBoot: Bool {
         operatingSystem == .linux && engine == .virtualization
     }
 
@@ -301,7 +310,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
                 name: name,
                 cpuCount: cpuCount,
                 memorySize: memorySize,
-                boot: .uefi(UEFIBoot(variableStore: bundle.variableStore)),
+                boot: .uefi(UEFIBoot(variableStore: bundle.variableStore, secureBoot: secureBoot)),
                 machineIdentifierFile: bundle.machineIdentifier,
                 // An imported Linux machine has no seed: a new instance would change the person's system (ADR-0147).
                 disks: disks(in: bundle) + (imported == nil ? [DiskSpec(image: bundle.seed, readOnly: true)] : []),

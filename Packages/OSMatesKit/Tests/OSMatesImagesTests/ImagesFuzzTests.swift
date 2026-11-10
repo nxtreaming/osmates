@@ -7,11 +7,12 @@ import Testing
 
 // What the import child reads of another app's machine: VMDK descriptors, extents and grains, the expanding image with
 // its DiskDescriptor.xml, and a machine folder's settings files beside a disk (ADR-0103, ADR-0117); what the unpacker
-// reads of a downloaded or handed image, qcow2, tar and xz (ADR-0090); and the vendors' signatures osmatesd checks.
+// reads of a downloaded or handed image, qcow2, tar and xz (ADR-0090); the vendors' signatures osmatesd checks; and a
+// loader's Authenticode signatures (ADR-0167).
 enum ImagesFuzzTargets {
     static let all: [FuzzTarget] = [
         VMDKFuzz.target, ExpandingDiskFuzz.target, MachineBundleFuzz.target, QCOW2Fuzz.target, TarFuzz.target,
-        XZFuzz.target, OpenPGPFuzz.target,
+        XZFuzz.target, OpenPGPFuzz.target, AuthenticodeFuzz.target,
     ]
     static let names = all.map(\.name)
 

@@ -866,6 +866,9 @@
     "At %lld%%, the window shows it at half that many points." : {
 
     },
+    "Automatic" : {
+
+    },
     "Automatic Snapshots" : {
 
     },
@@ -873,6 +876,9 @@
 
     },
     "Automatic snapshots use about %@. An agent’s session always begins with a snapshot of the disks, and the last 3 are kept. Keep also counts the snapshots agents take, and those taken before a machine’s first start on a new version of OSMates." : {
+
+    },
+    "Automatic turns it on when the image’s boot loader is signed with Apple’s default keys, as Debian’s, Ubuntu’s and Fedora’s are. The firmware then starts only signed boot loaders, and most distributions load only signed kernel modules." : {
 
     },
     "Available" : {
@@ -3292,6 +3298,9 @@
     "Old snapshots deleted" : {
 
     },
+    "On" : {
+
+    },
     "On This Mac" : {
 
     },
@@ -4194,6 +4203,12 @@
     "Search Recordings" : {
 
     },
+    "Secure Boot" : {
+
+    },
+    "Secure Boot is set for Linux machines made from a disk image." : {
+
+    },
     "See Plans" : {
 
     },
@@ -4812,6 +4827,9 @@
     "The display language's region, as this Mac's region has no format in Windows." : {
 
     },
+    "The firmware starts only a boot loader signed with Apple’s default keys, such as the shim of Debian, Ubuntu or Fedora, and most distributions then load only signed kernel modules. Turn it off to start an unsigned loader or kernel module." : {
+
+    },
     "The first one that signs in" : {
 
     },
@@ -5197,6 +5215,15 @@
 
     },
     "This image has %@ locales only." : {
+
+    },
+    "This image’s boot loader is signed with Apple’s default keys, so Automatic turns Secure Boot on. The firmware then starts only signed boot loaders, and most distributions load only signed kernel modules." : {
+
+    },
+    "This image’s boot loader isn’t signed with Apple’s default keys, so Automatic leaves the firmware as it is." : {
+
+    },
+    "This image’s boot loader isn’t signed with Apple’s default keys, so Secure Boot would stop it. Choose Automatic or Off." : {
 
     },
     "This leaves the Mac %@ while the machine runs; it may become slow." : {

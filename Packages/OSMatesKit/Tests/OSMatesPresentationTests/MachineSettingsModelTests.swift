@@ -587,6 +587,31 @@ import Testing
         }
     }
 
+    // A Linux machine's, changed while stopped; absent shows as off (ADR-0167).
+    @Test func setsSecureBootOnlyForLinuxWhileStopped() async throws {
+        let machine = try await machine()
+        let model = try await model(machine)
+        #expect(model.hasSecureBoot && !model.secureBoot)
+        await model.setSecureBoot(true)
+        #expect(model.secureBoot && model.error(of: .secureBoot) == nil)
+        #expect(try await library.machine(named: machine.name).secureBoot == true)
+        await model.setSecureBoot(false)
+        #expect(!model.secureBoot)
+        #expect(try await library.machine(named: machine.name).secureBoot == false)
+
+        try await run(machine)
+        await model.setSecureBoot(true)
+        #expect(model.error(of: .secureBoot) as? ServiceError == .settingNeedsStoppedMachine("dev"))
+        #expect(!model.secureBoot && control.appliedChanges.isEmpty, "a running worker takes nothing")
+
+        let windows = try await self.model(try await windows("win"))
+        #expect(!windows.hasSecureBoot)
+        await windows.setSecureBoot(true)
+        #expect(
+            windows.error(of: .secureBoot) as? ServiceError
+                == .settingOutOfRange(SecureBootError.notOnThisMachine.description))
+    }
+
     // A Linux machine with a display, changed while stopped (ADR-0157).
     @Test func setsAccelerationOnlyForLinuxWithADisplay() async throws {
         var machine = try await machine()

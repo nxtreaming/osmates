@@ -478,9 +478,12 @@ public struct LinuxKernelBoot: Codable, Hashable, Sendable {
 
 public struct UEFIBoot: Codable, Hashable, Sendable {
     public var variableStore: URL
+    // Made to match at each cold start; nil leaves the store as it is (ADR-0167).
+    public var secureBoot: Bool?
 
-    public init(variableStore: URL) {
+    public init(variableStore: URL, secureBoot: Bool? = nil) {
         self.variableStore = variableStore
+        self.secureBoot = secureBoot
     }
 }
 

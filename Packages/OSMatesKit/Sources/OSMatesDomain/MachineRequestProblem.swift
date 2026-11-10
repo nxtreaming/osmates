@@ -11,6 +11,8 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case edition, productKey, language, region, keyboard, timeZone
         // An imported machine's identity and whether its other disks come along (ADR-0117, ADR-0147).
         case identity, otherDisks
+        // A Linux machine's Secure Boot (ADR-0167).
+        case secureBoot
     }
 
     // Why a macOS machine cannot take a keyboard layout (ADR-0125).
@@ -76,6 +78,10 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case tooManyKeyboards(maximum: Int)
         case unknownTimeZone
         case windowsChoicesNotForSystem
+        // Secure Boot is set on Linux machines from an image or a catalog's disk, and on only for a signed loader, which
+        // the creator knows of a handed image it read (ADR-0167).
+        case secureBootNotForSystem
+        case secureBootNeedsSignedLoader
         // A macOS machine's languages, region, keyboards and time zone (ADR-0125).
         case unknownLanguage(String)
         case tooManyLanguages(maximum: Int)
@@ -231,6 +237,12 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
                 + "zone such as Europe/Berlin."
         case .windowsChoicesNotForSystem:
             "Edition and product key are for Windows machines."
+        case .secureBootNotForSystem:
+            "Secure Boot is set at creation on Linux machines made from a disk image. A Windows machine always has it "
+                + "on, a Mac checks its own startup, and an installer's or another app's machine starts with the "
+                + "firmware's own store."
+        case .secureBootNeedsSignedLoader:
+            SecureBootError.unsignedLoader(nil).description
         case .unknownLanguage(let tag) where tag.isEmpty:
             "Give at least one language."
         case .unknownLanguage(let tag):
@@ -389,6 +401,9 @@ extension MachineRequest {
             problems.append(MachineRequestProblem(.installationFile, .installationFileRequired))
         }
         problems += importProblems(template: template)
+        if secureBoot != nil, !template.takesSecureBoot {
+            problems.append(MachineRequestProblem(.secureBoot, .secureBootNotForSystem))
+        }
         guard template.source != .otherApp else { return problems }
         problems += imageProblems(template: template)
         problems += windowsProblems(template: template, media: media)

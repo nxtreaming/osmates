@@ -73,7 +73,7 @@ import Testing
             "invalidEgressRule", "noEgressLog", "egressAllowlistNeedsSpec", "networkNameTaken",
             "sessionSnapshotChanged", "agentSandbox", "noSuchCredential", "credentialExists", "invalidCredential",
             "credentialNotGranted", "credentialNeedsAllowlist", "credentialHostNotAllowed", "credentialsStillGranted",
-            "machineIsTemplate", "notATemplate", "noAgentTemplate",
+            "machineIsTemplate", "notATemplate", "noAgentTemplate", "secureBootNeedsSignedLoader",
         ]
         for error in ServiceErrorSamples.all {
             let expected: ProblemKind =

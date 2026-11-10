@@ -27,6 +27,8 @@ public enum VirtualizationError: Error, Sendable, Equatable {
     case realTimeClockUnavailable
     // Rosetta for Linux was not available when the machine was made, though osmatesd found it at the start.
     case rosettaUnavailable(String)
+    // The store did not take Secure Boot on (ADR-0167).
+    case secureBootUnavailable(String, String)
 }
 
 extension VirtualizationError: CustomStringConvertible {
@@ -40,6 +42,9 @@ extension VirtualizationError: CustomStringConvertible {
             "Cannot read or create the machine identifier at \(path): \(reason)"
         case .variableStoreUnavailable(let path, let reason):
             "Cannot open or create the EFI variable store at \(path): \(reason)"
+        case .secureBootUnavailable(let path, let reason):
+            "The firmware's variable store \(path) did not take Secure Boot: \(reason). With Secure Boot off in its "
+                + "settings, the machine starts without it."
         case .diskUnavailable(let path, let reason):
             "Cannot attach the disk image \(path): \(reason)"
         case .configurationRejected(let reason):

@@ -41,6 +41,9 @@ public struct MachineRequest: Codable, Hashable, Sendable {
     public var egress: EgressPolicy?
     // 3D acceleration; nil takes the template's (ADR-0157).
     public var acceleratedGraphics: Bool?
+    // A Linux machine's Secure Boot; nil turns it on when the image's loader is signed with a key of the framework's
+    // defaults (ADR-0167).
+    public var secureBoot: Bool?
     // The volume whose library the machine goes in, by its UUID or name; nil is the startup volume's (ADR-0159).
     public var volume: String?
 
@@ -68,6 +71,7 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         importOtherDisks: Bool? = nil,
         egress: EgressPolicy? = nil,
         acceleratedGraphics: Bool? = nil,
+        secureBoot: Bool? = nil,
         volume: String? = nil
     ) {
         self.name = name
@@ -93,6 +97,7 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         self.importOtherDisks = importOtherDisks
         self.egress = egress
         self.acceleratedGraphics = acceleratedGraphics
+        self.secureBoot = secureBoot
         self.volume = volume
     }
 }

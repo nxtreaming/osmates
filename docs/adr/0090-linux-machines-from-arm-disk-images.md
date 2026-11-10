@@ -310,5 +310,9 @@ The qcow2, tar and xz fuzz targets follow
   machine's locale, zone and keyboard come in a cloud-config part before the person's, whose default
   `dict(replace)` replaces each key it sets; without user-data they join OSMates' cloud-config. A clone's seed has
   none.
+- Points 7 and 8 are amended by [ADR-0167](0167-secure-boot-for-signed-linux-loaders.md) on 2026-11-10: the boot check
+  also reads the loader's file, up to 64 MiB, and its Authenticode signatures; the unpacker's JSON line, the image's
+  info and its cache entry name the db certificates of Virtualization.framework's default keys they reach. A new
+  machine starts with Secure Boot on when there is one.
 
 Tests: `DiskImageFormatTests`, `EFIBootCheckTests`, `ImageChecksumTests`, `GuestUserDataTests`, `CloudInitSeedTests`, `QCOW2ReaderTests`, `TarReaderTests`, `ImageUnpackerTests`, `ASIFImageTests`, `ImageCacheTests`, `ImageDownloadTests`, `MachineRequestValidationTests`, `MachineCreationTests`, `MachineTemplateTests`, `MachineLibraryDiskImageTests`, `FileMachineStoreTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`, `AgentGateTests`, `VirtualMachineToolboxDiskImageTests`, `ToolSchemaTests`, `MachineCreatorModelTests`, `VendorImageTests`, `IntegrationTests.CustomImages`, `CustomImages.runsAnImageWithoutCloudInit`, `MachineCreatorModelTests.noChoiceSendsAURLOrUserData`, `MachineCreatorModelTests.aURLNeedsAChecksumAndTakesTheOfferedFile`, `MachineCreatorModelTests.createsFromAURLWithItsChecksumAndUserData`, `CreatorUITests.testADiskImageByURLNeedsAChecksum`, `CreatorUITests.testUserDataReachesTheMachine`.

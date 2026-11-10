@@ -334,8 +334,10 @@ machine's address rules ([ADR-0160](adr/0160-proxy-credentials.md)).
 
 Virtualization wraps Apple's VM framework in `VirtualizationEngine` and `VirtualizationMachine`. It depends on
 Application and Domain. It builds the VM configuration and implements display, input, saved state and guest connections
-through public APIs. The worker supplies networking, guest-client construction and other adapter connections through
-closures. Framework machines run on the main actor, while Apple's service executes their virtual devices
+through public APIs. `SecureBootStore` makes a Linux machine's variable store match its Secure Boot setting at each cold
+start, with the framework's default keys ([ADR-0167](adr/0167-secure-boot-for-signed-linux-loaders.md)). The worker
+supplies networking, guest-client construction and other adapter connections through closures. Framework machines run
+on the main actor, while Apple's service executes their virtual devices
 ([ADR-0011](adr/0011-display-capture-and-input.md), [ADR-0017](adr/0017-macos-machines.md),
 [ADR-0064](adr/0064-hypervisor-memory-and-suspend.md)).
 
@@ -370,9 +372,11 @@ worker; a stored configuration is the input to a launch, not evidence that the m
 ### `OSMatesImages`
 
 Images provides `ImageCache`, `ImageUnpacker` and `RestoreImages` for acquiring and preparing installation media. It
-depends on Application and Domain. Downloads, signature checks, image conversion and bounded image parsers live here;
-the daemon composes the child-process boundaries. Cache entries can be shared by multiple creations, while each
-resulting machine gets its own disk. Imported images remain untrusted throughout inspection and conversion
+depends on Application and Domain, and on swift-asn1 and swift-certificates for a Linux loader's signatures. Downloads,
+signature checks, image conversion and bounded image parsers live here, `Authenticode` among them, which names the db
+certificates a loader's signatures reach ([ADR-0167](adr/0167-secure-boot-for-signed-linux-loaders.md)); the daemon
+composes the child-process boundaries. Cache entries can be shared by multiple creations, while each resulting machine
+gets its own disk. Imported images remain untrusted throughout inspection and conversion
 ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md), [ADR-0068](adr/0068-restore-image-lookup-process.md),
 [ADR-0090](adr/0090-linux-machines-from-arm-disk-images.md),
 [ADR-0147](adr/0147-importing-machines-and-exporting-disks.md)).

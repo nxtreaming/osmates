@@ -135,8 +135,8 @@ extension VirtualMachineCommand {
                 that starts later on the same port loses its localhost clients to the forward until --unforward \
                 removes it. Clones and `osmates run` get none.
 
-                --cpus, --memory, --processor-name, --network, --rosetta and --3d change only while the machine is \
-                shut down. --cpus and --memory stay within what the machine may have on this Mac: the Mac's processors and memory, its \
+                --cpus, --memory, --processor-name, --network, --rosetta, --3d and --secure-boot change only while the \
+                machine is shut down. --cpus and --memory stay within what the machine may have on this Mac: the Mac's processors and memory, its \
                 engine's limits and its system's minimums. --network is nat, shared:<name> or host-only:<name>. \
                 Machines on a shared network reach each other, this Mac and the internet; on a host-only network, \
                 each other and this Mac only. A name is one kind: one another machine uses with the other kind is \
@@ -187,6 +187,12 @@ extension VirtualMachineCommand {
                 --3d draws a Linux machine's display with the Mac's GPU, with OpenGL ES 3.0, from its next start; \
                 --no-3d goes back to Virtualization.framework's 2D display. A machine with it can't be suspended or \
                 keep its memory in a snapshot. debian-13-desktop and omarchy machines have it from their creation.
+
+                --secure-boot turns a Linux machine's Secure Boot on from its next start, with Apple's default keys: \
+                Microsoft's UEFI CAs in db, which sign the shims of Debian, Ubuntu, Fedora and most distributions. The \
+                firmware then starts only a signed boot loader, and most distributions load only signed kernel \
+                modules. --no-secure-boot turns it off and keeps the keys. A Linux machine has it from its creation \
+                when its image's loader is signed with one of those keys. Clones keep it.
 
                 --processor-name renames the processor a machine on OSMates' engine shows its guest, which Windows \
                 reads as the processor's name, from its next start. Its maker, speed and ID stay as they were when \
@@ -282,6 +288,14 @@ extension VirtualMachineCommand {
             help: "Draw a Linux machine's display with the Mac's GPU, OpenGL ES 3.0, from its next start.")
         var graphics3D: Bool?
 
+        @Flag(
+            name: .customLong("secure-boot"), inversion: .prefixedNo,
+            help: """
+                A Linux machine's Secure Boot with Apple's default keys, from its next start: the firmware then starts \
+                only a signed boot loader, and most distributions load only signed kernel modules.
+                """)
+        var secureBoot: Bool?
+
         @OptionGroup var output: OutputOptions<MachineInfo>
 
         func validate() throws {
@@ -290,7 +304,7 @@ extension VirtualMachineCommand {
                     || memory != nil || network != nil || processorName != nil || !forward.isEmpty
                     || !unforward.isEmpty || disk != nil || record != nil || mute != nil || microphone != nil
                     || keepAwake != nil || startAtLogin != nil || watchdog != nil || rosetta != nil
-                    || graphics3D != nil
+                    || graphics3D != nil || secureBoot != nil
             else { throw ValidationError("Name a setting to change, such as --cpus, --clipboard or --forward.") }
             guard !readOnly || !share.isEmpty else { throw ValidationError("--read-only goes with --share.") }
             guard !noEvents || !share.isEmpty else { throw ValidationError("--no-events goes with --share.") }
@@ -317,6 +331,7 @@ extension VirtualMachineCommand {
                     watchdog.map { MachineSettingChange.watchdog($0) },
                     rosetta.map { MachineSettingChange.rosetta($0) },
                     graphics3D.map { MachineSettingChange.acceleratedGraphics($0) },
+                    secureBoot.map { MachineSettingChange.secureBoot($0) },
                 ].compactMap(\.self)
             let service = makeService()
             if let disk {
@@ -410,6 +425,9 @@ extension VirtualMachineCommand {
             if graphics3D != nil {
                 let on = info.configuration.map { $0.acceleratedGraphics == true } ?? (graphics3D == true)
                 lines.append(VirtualMachineToolbox.describe(acceleratedGraphics: on))
+            }
+            if secureBoot != nil {
+                lines.append(VirtualMachineToolbox.describe(secureBoot: info.configuration?.secureBoot ?? secureBoot))
             }
             print(lines.isEmpty ? "Changed \(machine)." : lines.joined(separator: "\n"))
         }

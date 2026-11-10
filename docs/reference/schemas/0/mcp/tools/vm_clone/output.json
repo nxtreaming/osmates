@@ -1414,6 +1414,9 @@
     "rosetta": {
       "type": "boolean"
     },
+    "secureBoot": {
+      "type": "boolean"
+    },
     "shares": {
       "items": {
         "$ref": "#/$defs/SharedFolder"

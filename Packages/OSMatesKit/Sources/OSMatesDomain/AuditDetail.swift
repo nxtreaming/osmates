@@ -119,6 +119,9 @@ public enum AuditDetail {
         if request.productKey != nil {
             detail["productKey"] = true
         }
+        if let secureBoot = request.secureBoot {
+            detail["secureBoot"] = AuditValue(secureBoot)
+        }
         return detail
     }
 
@@ -248,6 +251,7 @@ public enum AuditDetail {
         case .watchdog(let on): ["watchdog": AuditValue(on)]
         case .rosetta(let on): ["rosetta": AuditValue(on)]
         case .acceleratedGraphics(let on): ["acceleratedGraphics": AuditValue(on)]
+        case .secureBoot(let on): ["secureBoot": AuditValue(on)]
         case .egress(let edit): ["egress": AuditValue(edit.description)]
         // By the disc's name, not its path (ADR-0152).
         case .disc(let change): ["disc": .object(disc(change))]

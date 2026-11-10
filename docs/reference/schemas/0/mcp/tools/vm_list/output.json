@@ -1379,6 +1379,9 @@
         "productKey": {
           "type": "string"
         },
+        "secureBoot": {
+          "type": "boolean"
+        },
         "user": {
           "type": "string"
         },
