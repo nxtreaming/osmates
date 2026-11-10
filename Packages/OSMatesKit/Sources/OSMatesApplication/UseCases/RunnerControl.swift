@@ -46,6 +46,7 @@ extension VirtualMachineRunner {
             await clipboard.sync?.observeAgent(drives: drives)
             publish { $0.control = state }
         }
+        showControlInViews()
         if wasDriving != drives {
             await noteSoundControl()
         }

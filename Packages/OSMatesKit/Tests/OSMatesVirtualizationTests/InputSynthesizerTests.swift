@@ -1,5 +1,6 @@
 import AppKit
 import IOKit.hidsystem
+import OSMatesApplication
 import OSMatesDomain
 import Testing
 import Virtualization
@@ -25,10 +26,12 @@ import Virtualization
         window.contentView = view
     }
 
-    func synthesizer(_ keyboard: FrameworkKeyboard = .usb, _ pointer: FrameworkPointer = .usb) -> InputSynthesizer {
+    func synthesizer(
+        _ keyboard: FrameworkKeyboard = .usb, _ pointer: FrameworkPointer = .usb, deadline: InputDeadline? = nil
+    ) -> InputSynthesizer {
         InputSynthesizer(
             view: view, display: DisplaySpec(width: 100, height: 100), state: state, keyboard: keyboard,
-            pointer: pointer)
+            pointer: pointer, deadline: deadline)
     }
 
     @Test func theNewKeysUseTheANSIConvention() async throws {
@@ -293,6 +296,51 @@ import Virtualization
                 "flags \(code) \(control | shift)", "move", "scroll 0 1 0 false 0 0 \(control | shift)",
                 "flags \(code) \(control)",
             ])
+    }
+
+    // A view's input: each press, move and scroll is sent only inside the view's gate, and a release goes unchecked
+    // (ADR-0174 point 12).
+    @Test func aClosedGateSendsNoPressMoveOrScrollAndAReleaseStillGoes() async throws {
+        let gate = ViewInputGate()
+        let viewer = synthesizer(deadline: gate.deadline(after: gate.mark))
+        gate.close()
+        let point = DisplayPoint(x: 5, y: 5)
+
+        for action: InputAction in [
+            .buttonDown(.left, at: point), .move(to: point), .keyDown(.a),
+            .scroll(at: point, deltaX: 0, deltaY: 1, modifiers: []),
+        ] {
+            await #expect(throws: InputError.inputExpired, "\(action)") { try await viewer.perform([action]) }
+        }
+        #expect(record.entries.isEmpty, "\(record.names)")
+        #expect(state.buttons.isEmpty && state.keys.isEmpty)
+
+        try await viewer.perform([.buttonUp(.left, at: point), .keyUp(.a)])
+        #expect(record.names == ["move", "release 0", "up \(MacKeyCodes.code(of: .a)!)"])
+    }
+
+    @Test func anItemPastItsDeadlineLeavesNothingDown() async throws {
+        let gate = ViewInputGate(opened: .now - .seconds(20))
+        let viewer = synthesizer(deadline: gate.deadline(after: 0))
+
+        await #expect(throws: InputError.inputExpired) {
+            try await viewer.perform([.keystrokes([KeystrokeRun(modifiers: [.shift], keys: [.a])])])
+        }
+
+        #expect(record.entries.isEmpty, "\(record.names)")
+        #expect(!state.combinedFlags.contains(.shift) && state.keys.isEmpty)
+    }
+
+    @Test func anOpenGateSendsWithinTheDeadline() async throws {
+        let gate = ViewInputGate()
+        let point = DisplayPoint(x: 5, y: 5)
+
+        try await synthesizer(deadline: gate.deadline(after: gate.mark)).perform([
+            .move(to: point), .buttonDown(.left, at: point),
+        ])
+
+        #expect(record.names == ["move", "move", "click 0"])
+        #expect(state.buttons == [.left])
     }
 
     // The deltas of each axis in lines, fixed point and points, whether it is continuous, and what AppKit reads.

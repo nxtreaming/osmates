@@ -106,6 +106,9 @@ public struct DeviceHost: Sendable {
     public var version: Int
     // The host's own reads for its events are not the person's acts (ADR-0150 point 10).
     public var activity: @Sendable () -> Void
+    // A machine's view: the worker's socket osmatesd hands over, read and written as view messages (ADR-0174).
+    public var views: (any RemoteViewOpener)?
+    public var viewChannel: (@Sendable (FileHandle) -> any ViewChannel)?
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "remote")
 
@@ -114,7 +117,8 @@ public struct DeviceHost: Sendable {
         sessions: any DeviceSessionEndpoint, trust: DeviceTrust, machinesEvery: Duration = .seconds(2),
         questionsWait: Duration = .seconds(30), confirmation: Duration = .seconds(5 * 60),
         messageWait: Duration = .seconds(10), version: Int = DeviceProtocol.version,
-        activity: @escaping @Sendable () -> Void = {}
+        activity: @escaping @Sendable () -> Void = {}, views: (any RemoteViewOpener)? = nil,
+        viewChannel: (@Sendable (FileHandle) -> any ViewChannel)? = nil
     ) {
         self.name = name
         self.spki = spki
@@ -128,6 +132,8 @@ public struct DeviceHost: Sendable {
         self.messageWait = messageWait
         self.version = version
         self.activity = activity
+        self.views = views
+        self.viewChannel = viewChannel
     }
 
     // A refusal on the route's own message, then the close.
@@ -140,9 +146,14 @@ public struct DeviceHost: Sendable {
             switch error {
             case .deviceNotAllowed(let reason), .remoteUnavailable(let reason): reason
             case .deviceProtocolMismatch(let update): update
+            case .remoteViewUnavailable(let machine, _): machine
             default: error.description
             }
-        return DeviceRefusal(code: error.encodedCase.rawValue, message: message)
+        var refusal = DeviceRefusal(code: error.encodedCase.rawValue, message: message)
+        if case .remoteViewUnavailable(_, let reason) = error {
+            refusal.viewReason = reason
+        }
+        return refusal
     }
 
     func versionRefusal() -> DeviceRefusal {
@@ -156,7 +167,8 @@ public struct DeviceHost: Sendable {
 
     // One connection, once its WebSocket is up: the route, the version it asked for and who it is.
     public func serve(
-        _ route: DeviceProtocol.Route, version: Int?, channel: any DeviceChannel, peer: DevicePeerIdentity
+        _ route: DeviceProtocol.Route, version: Int?, channel: any DeviceChannel, peer: DevicePeerIdentity,
+        target: String? = nil
     )
         async
     {
@@ -192,6 +204,23 @@ public struct DeviceHost: Sendable {
                 await mcp(channel, reader: reader, device: device, address: peer.address)
             }
             _ = try? await service.deviceConnection(device, route: route, address: peer.address, opened: false)
+        case .view:
+            guard let device = trust.device(of: peer.fingerprint) else {
+                await refuse(route, Self.notPaired, on: channel)
+                return
+            }
+            guard let machine = DeviceProtocol.viewMachine(of: target ?? route.rawValue) else {
+                await refuse(route, Self.malformed, on: channel)
+                return
+            }
+            guard
+                (try? await service.deviceConnection(device, route: route, address: peer.address, opened: true)) != nil
+            else {
+                await refuse(route, Self.notPaired, on: channel)
+                return
+            }
+            await view(machine, channel, reader: reader, device: device)
+            _ = try? await service.deviceConnection(device, route: route, address: peer.address, opened: false)
         }
     }
 
@@ -201,6 +230,7 @@ public struct DeviceHost: Sendable {
             case .pair: DeviceFrames.encode(PairingMessage.refused(refusal))
             case .events: DeviceFrames.encode(DeviceEvent.refused(refusal))
             case .mcp: DeviceFrames.encode(DeviceMCPControl.refused(refusal))
+            case .view: DeviceFrames.encode(DeviceViewControl.refused(refusal))
             }
         await channel.send(frame)
         await channel.close(refusal)
@@ -302,20 +332,76 @@ public struct DeviceHost: Sendable {
                 }
             }
             group.addTask {
-                while let frame = await reader.next() {
-                    guard case .answer(let id, let answer)? = try? DeviceFrames.eventRequest(frame) else {
-                        await channel.close(Self.malformed)
-                        return
+                // A Sign In waits up to 3 minutes for the login screen, so it and a control run beside the reading.
+                let underWay = EventRequestsUnderWay()
+                await withDiscardingTaskGroup { running in
+                    while let frame = await reader.next() {
+                        guard let request = try? DeviceFrames.eventRequest(frame) else {
+                            await channel.close(Self.malformed)
+                            break
+                        }
+                        activity()
+                        switch request {
+                        case .answer(let id, let answer):
+                            let failure: String?
+                            do {
+                                try await requests.answer(id, with: answer, as: device)
+                                failure = nil
+                            } catch {
+                                failure = Self.refusal(error).message
+                            }
+                            await channel.send(DeviceFrames.encode(DeviceEvent.answered(id, failure: failure)))
+                        case .signIn(let machine, let assumingLocked):
+                            let work = EventRequestsUnderWay.Work.signIn(machine)
+                            switch underWay.admit(work) {
+                            case .runs:
+                                running.addTask {
+                                    let event: DeviceEvent
+                                    do {
+                                        let verification = try await requests.signIn(
+                                            machine, assumingLocked: assumingLocked, as: device)
+                                        event = .signedIn(machine: machine, status: verification.status, failure: nil)
+                                    } catch {
+                                        event = .signedIn(
+                                            machine: machine, status: nil, failure: Self.refusal(error).message)
+                                    }
+                                    underWay.end(work)
+                                    await channel.send(DeviceFrames.encode(event))
+                                }
+                            case .answeredWithTheOneUnderWay:
+                                break
+                            case .refused(let message):
+                                await channel.send(
+                                    DeviceFrames.encode(
+                                        DeviceEvent.signedIn(machine: machine, status: nil, failure: message)))
+                            }
+                        case .control(let machine, let change):
+                            let work = EventRequestsUnderWay.Work.control(machine, change)
+                            switch underWay.admit(work) {
+                            case .runs:
+                                running.addTask {
+                                    let failure: String?
+                                    do {
+                                        try await requests.control(change, of: machine, as: device)
+                                        failure = nil
+                                    } catch {
+                                        failure = Self.refusal(error).message
+                                    }
+                                    underWay.end(work)
+                                    await channel.send(
+                                        DeviceFrames.encode(
+                                            DeviceEvent.controlled(machine: machine, change: change, failure: failure)))
+                                }
+                            case .answeredWithTheOneUnderWay:
+                                break
+                            case .refused(let message):
+                                await channel.send(
+                                    DeviceFrames.encode(
+                                        DeviceEvent.controlled(machine: machine, change: change, failure: message)))
+                            }
+                        }
                     }
-                    activity()
-                    let failure: String?
-                    do {
-                        try await requests.answer(id, with: answer, as: device)
-                        failure = nil
-                    } catch {
-                        failure = Self.refusal(error).message
-                    }
-                    await channel.send(DeviceFrames.encode(DeviceEvent.answered(id, failure: failure)))
+                    running.cancelAll()
                 }
             }
             // The Mac went, or this one stopped serving it: everything of the connection ends.
@@ -336,6 +422,33 @@ public struct DeviceHost: Sendable {
             sent = batch.last?.sequence ?? sent
         }
         return sent
+    }
+
+    // MARK: - /v1/view
+
+    // osmatesd checks the machine and counts the views; the refusal names why, as a view's code.
+    private func view(_ machine: String, _ channel: any DeviceChannel, reader: StreamReader, device: RemoteDeviceID)
+        async
+    {
+        guard let views, let viewChannel else {
+            let refusal = DeviceRefusal(
+                code: ServiceError.EncodedCase.remoteUnavailable.rawValue, message: "this Mac serves no views")
+            await refuse(.view, refusal, on: channel)
+            return
+        }
+        let socket: FileHandle
+        do {
+            socket = try await views.openView(of: machine, as: device)
+        } catch {
+            await refuse(.view, Self.refusal(error), on: channel)
+            return
+        }
+        activity()
+        let worker = viewChannel(socket)
+        await channel.send(
+            DeviceFrames.encode(DeviceViewControl.opened(host: name)),
+            thenOnUnpairing: ViewMessage.ended(.notAllowed).encoded)
+        await ViewRelay(activity: activity).host(channel, reader: reader, worker: worker)
     }
 
     // MARK: - /v1/mcp
@@ -370,5 +483,55 @@ public struct DeviceHost: Sendable {
         } else {
             await sessions.cut(attachment)
         }
+    }
+}
+
+// A paired Mac's Sign Ins and controls under way on its events connection: one at a time for a machine and kind, 16 in
+// all. The Mac answers every wait of a machine and kind with one answer, so a repeat of the one under way needs none.
+final class EventRequestsUnderWay: Sendable {
+    enum Work: Hashable, Sendable {
+        case signIn(String)
+        case control(String, PersonControl)
+
+        fileprivate var slot: Slot {
+            switch self {
+            case .signIn(let machine): Slot(machine: machine, signsIn: true)
+            case .control(let machine, _): Slot(machine: machine, signsIn: false)
+            }
+        }
+    }
+
+    enum Admission: Hashable, Sendable {
+        case runs
+        case answeredWithTheOneUnderWay
+        case refused(String)
+    }
+
+    fileprivate struct Slot: Hashable {
+        var machine: String
+        var signsIn: Bool
+    }
+
+    static let most = 16
+
+    private let underWay = Mutex<[Slot: Work]>([:])
+
+    func admit(_ work: Work) -> Admission {
+        underWay.withLock { underWay in
+            if let running = underWay[work.slot] {
+                return running == work
+                    ? .answeredWithTheOneUnderWay
+                    : .refused("another change of this machine's control is still under way")
+            }
+            guard underWay.count < Self.most else {
+                return .refused("this Mac has \(Self.most) requests of the other Mac under way")
+            }
+            underWay[work.slot] = work
+            return .runs
+        }
+    }
+
+    func end(_ work: Work) {
+        underWay.withLock { _ = $0.removeValue(forKey: work.slot) }
     }
 }

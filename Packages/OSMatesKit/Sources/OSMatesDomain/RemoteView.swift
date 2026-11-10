@@ -2,8 +2,8 @@ import Foundation
 
 // Why a view of a machine shows no live picture, or could not open: a code, never the guest's text (ADR-0174).
 public enum RemoteViewReason: String, Codable, Hashable, Sendable, CaseIterable {
-    // Opening refuses with these two.
-    case notRunning, noDisplay
+    // Opening refuses with these three.
+    case notRunning, noDisplay, tooManyViews
     // The worker's, while the guest's agent can't capture yet.
     case agentNotUp, agentTooOld
     // A source in the guest says these in `held`.
@@ -38,6 +38,7 @@ public enum RemoteViewReason: String, Codable, Hashable, Sendable, CaseIterable 
         case .notRunning: 64
         case .agentNotUp: 65
         case .agentTooOld: 66
+        case .tooManyViews: 67
         }
     }
 
@@ -52,7 +53,8 @@ public enum RemoteViewReason: String, Codable, Hashable, Sendable, CaseIterable 
     // A view held for it resumes by itself, or once the person acts in the guest; the others need a change there.
     public var isTemporary: Bool {
         switch self {
-        case .notRunning, .agentNotUp, .agentTooOld, .displayAsleep, .captureSuspended, .screenRecordingNotAllowed,
+        case .notRunning, .tooManyViews, .agentNotUp, .agentTooOld, .displayAsleep, .captureSuspended,
+            .screenRecordingNotAllowed,
             .screenRecordingToConfirm, .loginWindow, .locked, .loginScreen, .nobodySignedIn, .sessionInactive, .consent,
             .installingHelper, .captureFailed:
             true
@@ -153,6 +155,28 @@ public enum RemoteInput: Hashable, Sendable {
         if case .move = self { true } else { false }
     }
 
+    // A press the person makes, which takes the machine from a driving agent as the window's does (ADR-0085).
+    public var isPress: Bool {
+        switch self {
+        case .keyDown, .buttonDown, .scroll, .text: true
+        case .keyUp, .buttonUp, .move: false
+        }
+    }
+
+    // The input action it is, at the display's pixel; text is typed on the guest's layout by the runner.
+    public var action: InputAction {
+        switch self {
+        case .keyDown(let key): .keyDown(key)
+        case .keyUp(let key): .keyUp(key)
+        case .buttonDown(let button, let point): .buttonDown(button, at: point.displayPoint)
+        case .buttonUp(let button, let point): .buttonUp(button, at: point.displayPoint)
+        case .move(let point): .move(to: point.displayPoint)
+        case .scroll(let point, let deltaX, let deltaY):
+            .scroll(at: point.displayPoint, deltaX: deltaX, deltaY: deltaY, modifiers: [])
+        case .text(let text): .type(text)
+        }
+    }
+
     public var isWithinBounds: Bool {
         switch self {
         case .keyDown, .keyUp: true
@@ -200,6 +224,15 @@ public struct ViewInputItem: Hashable, Sendable {
         self.sequence = sequence
         self.after = after
         self.input = input
+    }
+}
+
+// A view osmatesd opened for a device: its socket goes with the reply (ADR-0174 point 1).
+public struct RemoteViewOpened: Codable, Hashable, Sendable {
+    public var view: UUID
+
+    public init(view: UUID) {
+        self.view = view
     }
 }
 

@@ -299,6 +299,8 @@ public actor VirtualMachineSupervisor {
     private var moving: [VirtualMachineID: JobID] = [:]
     // Machines whose firmware a job updates, from its refusals to its last stop (ADR-0172).
     var updatingFirmware: [VirtualMachineID: JobID] = [:]
+    // Each running machine's views, counted from the open's start (ADR-0174 point 1).
+    private var remoteViews: [VirtualMachineID: [UUID: RemoteViewSlot]] = [:]
     // The job that moves the image cache, and the creations named before their task runs, which refuse each other
     // (ADR-0068).
     private var imageCacheMove: JobID?
@@ -625,6 +627,7 @@ public actor VirtualMachineSupervisor {
                 if ended {
                     await endGrantsAtStop(of: id)
                 }
+                await self.endViewsAtStop(of: id, name: after.name)
                 await countLayoutAfterStop(of: id)
             }
             handOnPlace()
@@ -1799,6 +1802,82 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     static let guestStreamAnswer = Duration.seconds(10 + 3 + 10)
+
+    // MARK: - A device's views (ADR-0174 point 1)
+
+    static let viewAnswer = Duration.seconds(10)
+
+    // A view's device, and whether its start went to the trail: an end goes there only after one.
+    private struct RemoteViewSlot {
+        var device: DeviceReference
+        var started = false
+    }
+
+    // A running machine with a display and fewer than 2 views; the slot is taken before the worker is asked, so two
+    // opens at once never make a third. The view's start and end are the device's in the trail.
+    public func openRemoteView(of name: String, for device: DeviceReference) async throws -> (
+        opened: RemoteViewOpened, socket: FileHandle
+    ) {
+        let (configuration, record) = try await lookUp(name)
+        guard let id = configuration?.id ?? record?.status.id else { throw ServiceError.noSuchMachine(name) }
+        let shown = record?.status.name ?? configuration?.name ?? name
+        guard let record, record.status.state == .running || record.status.state == .paused else {
+            throw ServiceError.remoteViewUnavailable(machine: shown, reason: .notRunning)
+        }
+        guard record.spec.display != nil else {
+            throw ServiceError.remoteViewUnavailable(machine: shown, reason: .noDisplay)
+        }
+        guard (remoteViews[id]?.count ?? 0) < VirtualMachineRunner.maximumViews else {
+            throw ServiceError.remoteViewUnavailable(machine: shown, reason: .tooManyViews)
+        }
+        let view = UUID()
+        remoteViews[id, default: [:]][view] = RemoteViewSlot(device: device)
+        do {
+            let control = try runningMachine(id, allowingPaused: true)
+            let socket = try await answered(by: id, call: "the view", within: Self.viewAnswer) {
+                try await control.openView(view, viewer: device.name)
+            }
+            guard remoteViews[id]?[view] != nil else {
+                throw ServiceError.remoteViewUnavailable(machine: shown, reason: .notRunning)
+            }
+            // Before the write, so that an end while it is written comes after it.
+            remoteViews[id]?[view]?.started = true
+            await audit?.session(
+                AuditActor(device: device), opened: true, detail: Self.viewDetail(view, of: id, name: shown))
+            return (RemoteViewOpened(view: view), socket)
+        } catch {
+            remoteViews[id]?[view] = nil
+            throw error
+        }
+    }
+
+    public func remoteViewCount(of id: VirtualMachineID) -> Int {
+        remoteViews[id]?.count ?? 0
+    }
+
+    private func recordViewEnd(_ view: UUID, of id: VirtualMachineID, name: String, _ end: RemoteViewEnd) async {
+        guard let slot = remoteViews[id]?.removeValue(forKey: view) else { return }
+        if remoteViews[id]?.isEmpty == true {
+            remoteViews[id] = nil
+        }
+        guard slot.started else { return }
+        var detail = Self.viewDetail(view, of: id, name: name)
+        detail["end"] = AuditValue(end.rawValue)
+        await audit?.session(AuditActor(device: slot.device), opened: false, detail: detail)
+    }
+
+    private func endViewsAtStop(of id: VirtualMachineID, name: String) async {
+        for view in remoteViews[id].map({ Array($0.keys) }) ?? [] {
+            await recordViewEnd(view, of: id, name: name, .machineStopped)
+        }
+    }
+
+    private static func viewDetail(_ view: UUID, of id: VirtualMachineID, name: String) -> [String: AuditValue] {
+        [
+            "route": AuditValue(DeviceProtocol.Route.view.rawValue), "view": AuditValue(view.uuidString),
+            "machineID": AuditValue(id.description), "machineName": AuditValue(name),
+        ]
+    }
 
     private static func clipboard(_ sharing: ClipboardSharing, unavailable reason: String) -> ClipboardStatus {
         ClipboardStatus(sharing: sharing, channel: sharing == .off ? .off : .unavailable(reason))
@@ -7362,6 +7441,15 @@ extension VirtualMachineSupervisor {
         try await broker.admit(sourcePort: sourcePort, host: host, machine: id)
     }
 
+    // The worker ends a view when its socket closes, its input passes the bounds or the machine stops; a stop ends
+    // what osmatesd still counts too, so the trail has each view's end once.
+    public func remoteViewEnded(_ view: UUID, _ end: RemoteViewEnd, worker: Int32, for id: VirtualMachineID)
+        async throws
+    {
+        guard let record = records[id], record.isWorker(worker) else { throw ServiceError.unknownMachine(id) }
+        await recordViewEnd(view, of: id, name: record.status.name, end)
+    }
+
     // The control of a machine whose worker a live change reaches: neither ended nor stopping.
     func liveControl(of id: VirtualMachineID) -> (any MachineControl)? {
         guard let record = records[id], !record.status.state.isFinal, record.status.state != .stopping else {
@@ -7696,3 +7784,5 @@ extension VirtualMachineSupervisor {
         return configuration
     }
 }
+
+extension VirtualMachineSupervisor: RemoteViewHosting {}

@@ -14,7 +14,7 @@ extension TailnetWebListener: TailnetListening {}
 // its sessions and Web Push. Tailscale is asked for nothing while it is off (ADR-0174).
 public actor TailnetService {
     public typealias Listen =
-        @Sendable (TailnetSelf, TailnetIdentity, any RemoteEndpoint, [IPRange]) async throws -> any TailnetListening
+        @Sendable (TailnetSelf, TailnetIdentity, WebEndpoint, [IPRange]) async throws -> any TailnetListening
     public typealias Identity = @Sendable (String, TailnetName) throws -> TailnetIdentity
 
     public struct Timing: Sendable {
@@ -33,7 +33,7 @@ public actor TailnetService {
 
     private let source: any TailnetSource
     private let service: any RemotePasskeyHelperService
-    private let endpoint: @Sendable (TailnetName) -> any RemoteEndpoint
+    private let endpoint: @Sendable (TailnetName) -> WebEndpoint
     private let listen: Listen
     private let identity: Identity
     private let sessions: WebSessions
@@ -49,7 +49,7 @@ public actor TailnetService {
 
     public init(
         source: any TailnetSource, service: any RemotePasskeyHelperService,
-        endpoint: @escaping @Sendable (TailnetName) -> any RemoteEndpoint, listen: @escaping Listen,
+        endpoint: @escaping @Sendable (TailnetName) -> WebEndpoint, listen: @escaping Listen,
         identity: @escaping Identity = { try TailnetIdentity(pem: $0, name: $1) }, sessions: WebSessions,
         push: WebPushSender?, timing: Timing = Timing()
     ) {

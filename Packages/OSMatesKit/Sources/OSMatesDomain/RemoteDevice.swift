@@ -16,7 +16,28 @@ public enum DeviceProtocol {
         case pair = "/v1/pair"
         case events = "/v1/events"
         case mcp = "/v1/mcp"
+        // A machine's view, named by `machine` in the query; binary view messages after the host's opening (ADR-0174).
+        case view = "/v1/view"
     }
+
+    // A view's request target: its route and the machine, which the host reads from the query alone.
+    public static func viewTarget(machine: String) -> String {
+        var components = URLComponents()
+        components.path = Route.view.rawValue
+        components.queryItems = [URLQueryItem(name: "machine", value: machine)]
+        return components.string ?? Route.view.rawValue
+    }
+
+    // The machine of a view's request target; nil for another target, none, or more than one.
+    public static func viewMachine(of target: String) -> String? {
+        guard let components = URLComponents(string: target), components.path == Route.view.rawValue,
+            let items = components.queryItems, items.count == 1, items[0].name == "machine",
+            let machine = items[0].value, (1...maximumMachineName).contains(machine.utf8.count)
+        else { return nil }
+        return machine
+    }
+
+    public static let maximumMachineName = 256
 
     // An MCP line, as `osmates mcp` takes them on standard input; a screenshot's result is the largest.
     public static let maximumLine = 16 << 20
@@ -580,13 +601,20 @@ public enum RemoteDialRoute: Codable, Hashable, Sendable {
     case pair
     case events
     case mcp(DeviceMCPHello)
+    case view(machine: String)
 
     public var route: DeviceProtocol.Route {
         switch self {
         case .pair: .pair
         case .events: .events
         case .mcp: .mcp
+        case .view: .view
         }
+    }
+
+    // What the dial asks for on its WebSocket's request line.
+    public var target: String {
+        if case .view(let machine) = self { DeviceProtocol.viewTarget(machine: machine) } else { route.rawValue }
     }
 }
 
@@ -630,6 +658,8 @@ public struct RemoteMacRequest: Codable, Hashable, Sendable {
         case events
         // The client above the command osmatesd finds itself, from the process that asks.
         case mcp(profile: AgentProfile, resuming: RemoteSessionID?)
+        // A machine of the paired Mac, by its id or name there: view messages on the socket (ADR-0174).
+        case view(machine: String)
     }
 
     // By id or name for events and MCP; an address or a name to pair with.

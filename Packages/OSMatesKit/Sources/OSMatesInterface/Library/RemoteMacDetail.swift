@@ -2,8 +2,10 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// Read only until Remote gives these rows actions (ADR-0151 point 7, ADR-0155).
+// A paired Mac's machines; a running one opens in a window of its own, with Open, Return or a double-click (ADR-0151
+// point 7, ADR-0155, ADR-0174).
 public struct RemoteMacDetail: View {
+    @Environment(\.libraryHandlers) private var handlers
     private let mac: RemoteMacsModel.Mac
     @State private var selection: Set<RemoteMachine.ID> = []
 
@@ -49,6 +51,27 @@ public struct RemoteMacDetail: View {
                 Text(verbatim: machine.control?.name ?? "")
             }
         }
+        .contextMenu(forSelectionType: RemoteMachine.ID.self) { chosen in
+            if let machine = openable(chosen) {
+                Button(RemoteMacWords.open) { handlers.openRemote(mac.id, machine) }
+            }
+        } primaryAction: { chosen in
+            if let machine = openable(chosen) {
+                handlers.openRemote(mac.id, machine)
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    if let machine = openable(selection) { handlers.openRemote(mac.id, machine) }
+                } label: {
+                    Label(RemoteMacWords.open, systemImage: "macwindow")
+                }
+                .help(RemoteMacWords.openHelp)
+                .disabled(openable(selection) == nil)
+                .accessibilityIdentifier("library.remoteMac.open")
+            }
+        }
         .overlay {
             if mac.reachable, mac.machines.isEmpty {
                 ContentUnavailableView(RemoteMacWords.noMachines, systemImage: "macwindow")
@@ -60,6 +83,14 @@ public struct RemoteMacDetail: View {
     private var machines: [RemoteMachine] {
         MachineOrder.sorted(mac.machines, name: \.name, id: \.id)
     }
+
+    // One running or paused machine of a Mac that can be reached.
+    private func openable(_ chosen: Set<RemoteMachine.ID>) -> RemoteMachine? {
+        guard mac.reachable, chosen.count == 1, let machine = mac.machines.first(where: { chosen.contains($0.id) }),
+            machine.state == .running || machine.state == .paused
+        else { return nil }
+        return machine
+    }
 }
 
 public enum RemoteMacWords {
@@ -69,6 +100,10 @@ public enum RemoteMacWords {
     public static var noMachines: String { String(localized: "No Machines", bundle: .module) }
     public static var noAnswer: String { String(localized: "It doesn’t answer on the network.", bundle: .module) }
     public static var lastSent: String { String(localized: "Showing what it last sent.", bundle: .module) }
+    public static var open: String { String(localized: "Open", bundle: .module) }
+    public static var openHelp: String {
+        String(localized: "View and use the machine in a window of this Mac", bundle: .module)
+    }
 
     public static func cannotReach(_ mac: String) -> String {
         String(localized: "Can’t Reach \(mac)", bundle: .module)

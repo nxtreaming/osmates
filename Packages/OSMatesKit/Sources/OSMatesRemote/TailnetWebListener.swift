@@ -2,14 +2,15 @@ import Foundation
 import NIOCore
 import NIOHTTP1
 import NIOTransportServices
+import NIOWebSocket
 import Network
 import OSMatesApplication
 import OSMatesDomain
 import os
 
-// HTTPS on port 7332 for the browser at this Mac's tailnet name, with TLS ending here under Tailscale's certificate
-// (ADR-0174). Before TLS a connection must have come to one of this Mac's tailnet addresses from the tailnet's range,
-// and not from a machine network, as on the Device listener.
+// HTTPS on port 7332 for the browser at this Mac's tailnet name, with TLS ending here under Tailscale's certificate,
+// and a signed-in page's view as a WebSocket (ADR-0174). Before TLS a connection must have come to one of this Mac's
+// tailnet addresses from the tailnet's range, and not from a machine network, as on the Device listener.
 public final class TailnetWebListener: RemoteListener, Sendable {
     public enum Security: Sendable {
         case tls(TailnetIdentity)
@@ -30,7 +31,7 @@ public final class TailnetWebListener: RemoteListener, Sendable {
     // `admits` decides before TLS; nil is this Mac's tailnet addresses and its own filter of machine networks.
     public init(
         port: UInt16 = TailnetListener.port, security: Security, addresses: [OSMatesDomain.IPAddress],
-        endpoint: any RemoteEndpoint, machineNetworks: [IPRange], admits: (@Sendable (DevicePeer) -> Bool)? = nil,
+        endpoint: WebEndpoint, machineNetworks: [IPRange], admits: (@Sendable (DevicePeer) -> Bool)? = nil,
         limits: RemoteHTTPServer.Limits = RemoteHTTPServer.Limits(body: TailnetListener.maximumBody)
     ) async throws {
         let group = NIOTSEventLoopGroup(loopCount: 1)
@@ -66,12 +67,21 @@ public final class TailnetWebListener: RemoteListener, Sendable {
                     else { return channel.close() }
                     guard open.admit(below: limits.connections) else { return channel.close() }
                     channel.closeFuture.whenComplete { _ in open.release() }
+                    let upgrader = Self.viewUpgrader(endpoint)
                     return channel.eventLoop.makeCompletedFuture {
                         let pipeline = channel.pipeline.syncOperations
-                        try pipeline.configureHTTPServerPipeline(withErrorHandling: true)
+                        try pipeline.configureHTTPServerPipeline(
+                            withServerUpgrade: (
+                                upgraders: [upgrader],
+                                completionHandler: { context in
+                                    context.pipeline.syncOperations.removeHandler(name: Self.exchange, promise: nil)
+                                }
+                            ),
+                            withErrorHandling: true)
                         try pipeline.addHandler(
                             HTTPExchangeHandler(
-                                endpoint: endpoint, limits: limits, peer: RemoteHTTPServer.peer(of: channel)))
+                                endpoint: endpoint, limits: limits, peer: RemoteHTTPServer.peer(of: channel)),
+                            name: Self.exchange)
                     }
                 }
                 .withNWListener(listener).get()
@@ -82,6 +92,45 @@ public final class TailnetWebListener: RemoteListener, Sendable {
         self.group = group
         self.machineNetworks = networks
         self.port = Int(listener.port?.rawValue ?? port)
+    }
+
+    static let exchange = "exchange"
+
+    // A message from the browser is at most this, fragments and all; its view messages are a few hundred bytes.
+    static let maximumViewFrame = ViewRelay.deviceBacklog
+
+    // `/v1/web/view` becomes a WebSocket only for a signed-in page of this origin. A refused upgrade goes on as the
+    // request it is, and its answer says why. The socket keeps a paired Mac's view's water marks and bounds.
+    static func viewUpgrader(_ endpoint: WebEndpoint) -> NIOWebSocketServerUpgrader {
+        let admitted = Shared<WebEndpoint.ViewTicket?>(nil)
+        return NIOWebSocketServerUpgrader(
+            maxFrameSize: maximumViewFrame, automaticErrorHandling: true,
+            shouldUpgrade: { channel, head in
+                let promise = channel.eventLoop.makePromise(of: HTTPHeaders?.self)
+                let request = HTTPHead(
+                    method: head.method.rawValue, target: head.uri,
+                    fields: head.headers.map { HTTPField($0.name, $0.value) })
+                Task {
+                    let ticket = await endpoint.admitView(request)
+                    admitted.withLock { $0 = ticket }
+                    promise.succeed(ticket == nil ? nil : HTTPHeaders())
+                }
+                return promise.futureResult
+            },
+            upgradePipelineHandler: { channel, _ in
+                guard let ticket = admitted.withLock({ $0 }) else { return channel.close() }
+                do {
+                    let socket = try DeviceSocket.install(
+                        on: channel, masks: false, backlog: maximumViewFrame, framing: .binary(textFirst: 0))
+                    Task {
+                        await endpoint.serveView(ticket, on: socket)
+                        try? await channel.close()
+                    }
+                    return channel.eventLoop.makeSucceededVoidFuture()
+                } catch {
+                    return channel.eventLoop.makeFailedFuture(error)
+                }
+            })
     }
 
     // A tailnet peer to one of this Mac's tailnet addresses, and none of a machine network's.

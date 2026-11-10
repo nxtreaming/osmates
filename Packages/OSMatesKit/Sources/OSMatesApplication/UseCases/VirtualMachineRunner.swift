@@ -459,6 +459,9 @@ public actor VirtualMachineRunner {
     let listening: (any LoopbackListening)?
     let socketPairs: (@Sendable () throws -> (local: any HostStream, remote: FileHandle))?
     let forwardTiming: PortForwarding.Timing
+    // A view's socket pair: this end for the view, the other for osmatesd to hand on (ADR-0174).
+    let viewChannels: (@Sendable () throws -> (local: any ViewChannel, remote: FileHandle))?
+    var views: [UUID: RunnerView] = [:]
 
     public init(
         id: VirtualMachineID,
@@ -482,6 +485,7 @@ public actor VirtualMachineRunner {
         listening: (any LoopbackListening)? = nil,
         socketPairs: (@Sendable () throws -> (local: any HostStream, remote: FileHandle))? = nil,
         forwardTiming: PortForwarding.Timing = PortForwarding.Timing(),
+        viewChannels: (@Sendable () throws -> (local: any ViewChannel, remote: FileHandle))? = nil,
         showWindow: @escaping @Sendable () async -> Void = {},
         shareEvents: ShareEventReplay.Host? = nil,
         idleSleep: (any IdleSleepPrevention)? = nil,
@@ -529,6 +533,7 @@ public actor VirtualMachineRunner {
         self.listening = listening
         self.socketPairs = socketPairs
         self.forwardTiming = forwardTiming
+        self.viewChannels = viewChannels
     }
 
     // An installation rejoins from here on, before its machine runs (ADR-0063).
@@ -759,6 +764,7 @@ public actor VirtualMachineRunner {
             monitor?.cancel()
             heartbeats?.cancel()
             stopMemoryWatch()
+            await endViews(.machineStopped)
             await stopForwards()
             startedProcesses = [:]
             setUp?.cancel()
@@ -2691,7 +2697,7 @@ extension VirtualMachineRunner: MachineControl {
 
     // The view has let the button go, so the guest's goes up too, at the display's edge if the display shrank while
     // it waited.
-    private func fitted(_ action: InputAction) async -> InputAction {
+    func fitted(_ action: InputAction) async -> InputAction {
         guard case .buttonUp(let button, let point) = action,
             let shown = try? await withRunningMachine({ try await $0.displayState() })
         else { return action }

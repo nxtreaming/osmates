@@ -1,0 +1,4 @@
+GET /v1/web/view?machine=dev
+Host: studio.tail1234.ts.net:7332
+Origin: https://attacker.example
+Upgrade: websocket

@@ -113,6 +113,7 @@ import Testing
                 publicKey: Data("key".utf8), signCount: 0)),
         .passkeySignedIn(.passkey(), signCount: 1), .addPushSubscription(.passkey(), subscription),
         .removePushSubscription(.passkey(), endpoint: "https://web.push.apple.com/a"),
+        .openRemoteView(machine: "dev"), .remoteViewEnded(UUID(), .closed, worker: 7, machine: id),
     ]
 
     static let site = TailnetName("studio.tail1234.ts.net")!
@@ -155,7 +156,7 @@ import Testing
             .typePairingCode, .closePairingWindow, .connectRemoteMac, .rememberRemoteMac, .forgetPairedMac,
             .allowDeviceKey, .renewDeviceKey, .addCredential, .changeCredential, .removeCredential, .grantCredential,
             .revokeCredential, .trustCredentialAuthority, .invitePasskey, .registerPasskey, .addPushSubscription,
-            .removePushSubscription:
+            .removePushSubscription, .openRemoteView:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
             .read
@@ -178,7 +179,7 @@ import Testing
             .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus, .remoteTokens,
             .remoteConnections, .remoteDevices, .pairingStatus, .reportRemoteNetwork, .askPairing, .pairingAskEnded,
             .remoteDialed, .deviceConnection, .deviceKeyDone, .asDevice, .credentials, .edition, .reportTailnet,
-            .passkeySignedIn:
+            .passkeySignedIn, .remoteViewEnded:
             .none
         }
     }
@@ -189,7 +190,7 @@ import Testing
 
     @Test func coversEveryRequest() {
         let names = Set(Self.samples.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
-        #expect(names.count == Self.samples.count && Self.samples.count == 130, "every request but guest, once")
+        #expect(names.count == Self.samples.count && Self.samples.count == 132, "every request but guest, once")
         #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 19)
     }
 

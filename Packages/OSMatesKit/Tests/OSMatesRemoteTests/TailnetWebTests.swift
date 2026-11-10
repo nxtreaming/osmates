@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesPlatform
 import OSMatesTesting
 import Security
 import SwiftASN1
@@ -556,6 +557,293 @@ import X509
         let other = try RawConnection(port: listener.port)
         try other.send("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
         #expect(other.readUntilClosed().0.hasPrefix("HTTP/1.1 421"))
+    }
+
+    // MARK: - Views
+
+    func viewingEndpoint(
+        _ helper: FakePasskeyHelper, sessions: WebSessions, views: FakeRemoteViewOpener
+    ) -> WebEndpoint {
+        WebEndpoint(
+            site: Self.site, macName: "Studio", requests: helper, service: helper, sessions: sessions, signer: nil,
+            views: views, viewChannel: { ViewSocket($0) })
+    }
+
+    // A signed-in browser, its endpoint and the worker's ends of its views.
+    func signedInViewer(now: @escaping @Sendable () -> Date = { .now }) async -> (
+        Browser, WebSessions, FakeRemoteViewOpener, RemoteDeviceID
+    ) {
+        let sessions = WebSessions(now: now)
+        let passkey = Authenticator().passkey
+        await sessions.follow([passkey])
+        let views = FakeRemoteViewOpener()
+        var browser = Browser(endpoint: viewingEndpoint(FakePasskeyHelper(), sessions: sessions, views: views))
+        browser.cookie = await sessions.open(passkey.id)
+        return (browser, sessions, views, passkey.id)
+    }
+
+    static let point = ViewPoint(epoch: DisplayEpoch(rawValue: 3), x: 640, y: 400)
+
+    func opening(_ frame: Data?) throws -> WebEndpoint.ViewOpening {
+        try JSONDecoder().decode(WebEndpoint.ViewOpening.self, from: try #require(frame))
+    }
+
+    // osmatesd opens it as the session's passkey, so it counts among the machine's views and its trail names the
+    // passkey; the page's click reaches the worker as the person's press, which takes the machine from a driving agent.
+    @Test func aSignedInPagesViewOpensAsItsPasskeyAndCarriesItsClick() async throws {
+        let (signedIn, sessions, views, passkey) = await signedInViewer()
+        var browser = signedIn
+        #expect(try await browser.send("GET", "/v1/web/me").1["view"] as? Bool == true)
+        let ticket = try #require(await browser.endpoint.admitView(browser.head("GET", "/v1/web/view?machine=dev")))
+        let (page, helperSide) = MemoryDeviceChannel.pair()
+        let endpoint = browser.endpoint
+        let serving = Task { await endpoint.serveView(ticket, on: helperSide) }
+        var frames = page.frames.makeAsyncIterator()
+
+        #expect(try opening(await frames.next()) == WebEndpoint.ViewOpening(opened: true))
+        #expect(views.opened.map(\.0) == ["dev"] && views.opened.map(\.1) == [passkey])
+        let worker = ViewSocket(try #require(views.workers.first))
+        let lease = ViewMessage.lease(ControlSummary(holder: "“claude” by Anthropic", name: "claude", isPaused: false))
+        #expect(await worker.writeAll(lease.encoded))
+        #expect(try ViewMessage.decode(try #require(await frames.next()), from: .toViewer) == lease)
+        let click = ViewMessage.input(ViewInputItem(sequence: 1, after: 0, input: .buttonDown(.left, at: Self.point)))
+        await page.send(binary: click.encoded)
+        var toWorker = worker.messages.makeAsyncIterator()
+        let received = try ViewMessage.decode(try #require(await toWorker.next()), from: .toWorker)
+        #expect(received == click)
+        if case .input(let item) = received { #expect(item.input.isPress) }
+
+        // Sign Out ends the view as no longer allowed, and the worker's socket closes.
+        #expect(try await browser.send("POST", "/v1/web/session/end", [:]).0.status == 200)
+        #expect(try ViewMessage.decode(try #require(await frames.next()), from: .toViewer) == .ended(.notAllowed))
+        await page.close(nil)
+        #expect(await toWorker.next() == nil)
+        await serving.value
+        #expect(await sessions.sessionCount == 0)
+    }
+
+    @Test func aViewsUpgradeNeedsThisOriginASessionAndOneMachine() async throws {
+        var (browser, _, views, _) = await signedInViewer()
+        let endpoint = browser.endpoint
+        let good = browser.head("GET", "/v1/web/view?machine=dev")
+        #expect(await endpoint.admitView(good) != nil)
+        var wrongHost = good
+        wrongHost.fields[0] = HTTPField("Host", "evil.example:7332")
+        let refused: [HTTPHead] = [
+            browser.head("GET", "/v1/web/view?machine=dev", origin: nil),
+            browser.head("GET", "/v1/web/view?machine=dev", origin: "https://evil.example"),
+            browser.head("GET", "/v1/web/view?machine=dev&machine=other"),
+            browser.head("GET", "/v1/web/view?machine=dev&x=1"),
+            browser.head("GET", "/v1/web/view?machine="),
+            browser.head("GET", "/v1/web/view?machine=" + String(repeating: "a", count: 257)),
+            browser.head("GET", "/v1/web/view"),
+            browser.head("GET", "/v1/web/viewer?machine=dev"),
+            browser.head("POST", "/v1/web/view?machine=dev"),
+            Browser(endpoint: endpoint).head("GET", "/v1/web/view?machine=dev"),
+            wrongHost,
+        ]
+        for head in refused {
+            #expect(await endpoint.admitView(head) == nil, "\(head)")
+        }
+        #expect(views.opened.isEmpty, "nothing reaches osmatesd before the view's socket is up")
+
+        // Without its upgrade, the request's answer says why.
+        #expect(try await browser.send("GET", "/v1/web/view?machine=dev").0.status == 426)
+        #expect(try await browser.send("GET", "/v1/web/view?machine=dev&machine=other").0.status == 400)
+        var stranger = Browser(endpoint: endpoint)
+        #expect(try await stranger.send("GET", "/v1/web/view?machine=dev").0.status == 401)
+        let crossSite = browser.head("GET", "/v1/web/view?machine=dev", origin: "https://evil.example")
+        #expect(endpoint.screen(crossSite)?.status == 403)
+
+        // A helper built without osmatesd's views offers none.
+        let sessions = WebSessions()
+        let passkey = Authenticator().passkey
+        await sessions.follow([passkey])
+        var plain = Browser(endpoint: self.endpoint(FakePasskeyHelper(), sessions: sessions))
+        plain.cookie = await sessions.open(passkey.id)
+        #expect(await plain.endpoint.admitView(plain.head("GET", "/v1/web/view?machine=dev")) == nil)
+        #expect(try await plain.send("GET", "/v1/web/me").1["view"] as? Bool == false)
+        #expect(try await plain.send("GET", "/v1/web/view?machine=dev").0.status == 503)
+    }
+
+    @Test func aRefusedViewSaysWhyInItsOpeningAndGivesItsHoldBack() async throws {
+        let (browser, sessions, views, _) = await signedInViewer()
+        views.refuse(with: .remoteViewUnavailable(machine: "dev", reason: .tooManyViews))
+        let ticket = try #require(await browser.endpoint.admitView(browser.head("GET", "/v1/web/view?machine=dev")))
+        let (page, helperSide) = MemoryDeviceChannel.pair()
+        await browser.endpoint.serveView(ticket, on: helperSide)
+
+        var frames = page.frames.makeAsyncIterator()
+        let refusal = try opening(await frames.next())
+        #expect(refusal.opened == nil)
+        #expect(refusal.error?.contains("dev is viewed from 2 places already") == true)
+        guard case .some(.some(let closed)) = helperSide.closedWith else {
+            Issue.record("the view's socket didn't close with its refusal")
+            return
+        }
+        #expect(closed.code == ServiceError.EncodedCase.remoteViewUnavailable.rawValue)
+        #expect(await frames.next() == nil)
+        #expect(await sessions.viewCount(try #require(browser.cookie)) == 0)
+    }
+
+    // An open view keeps its session in use past 30 minutes without a request; its passkey's removal, or the
+    // session's 12 hours, end it.
+    @Test func aViewLastsWhileItsSessionDoes() async throws {
+        let instant = Mutex(Date.now)
+        let (browser, sessions, views, passkey) = await signedInViewer(now: { instant.withLock { $0 } })
+        let head = browser.head("GET", "/v1/web/view?machine=dev")
+        let endpoint = browser.endpoint
+        let ticket = try #require(await endpoint.admitView(head))
+        let (page, helperSide) = MemoryDeviceChannel.pair()
+        let serving = Task { await endpoint.serveView(ticket, on: helperSide) }
+        var frames = page.frames.makeAsyncIterator()
+        _ = await frames.next()
+
+        instant.withLock { $0 += 45 * 60 }
+        await sessions.sweep()
+        #expect(await endpoint.admitView(head) != nil, "the view keeps its session")
+        await sessions.follow([])
+        #expect(try ViewMessage.decode(try #require(await frames.next()), from: .toViewer) == .ended(.notAllowed))
+        await page.close(nil)
+        await serving.value
+
+        await sessions.follow([Authenticator().passkey])
+        var again = browser
+        again.cookie = await sessions.open(passkey)
+        let second = try #require(await endpoint.admitView(again.head("GET", "/v1/web/view?machine=dev")))
+        let (otherPage, otherSide) = MemoryDeviceChannel.pair()
+        let viewing = Task { await endpoint.serveView(second, on: otherSide) }
+        var others = otherPage.frames.makeAsyncIterator()
+        _ = await others.next()
+        instant.withLock { $0 += 12 * 60 * 60 }
+        await sessions.sweep()
+        #expect(try ViewMessage.decode(try #require(await others.next()), from: .toViewer) == .ended(.notAllowed))
+        await otherPage.close(nil)
+        await viewing.value
+        #expect(views.opened.count == 2)
+    }
+
+    @Test func theListenerUpgradesOnlyASignedInPagesView() async throws {
+        let (browser, _, views, _) = await signedInViewer()
+        let listener = try await TailnetWebListener(
+            port: 0, security: .plain, addresses: [], endpoint: browser.endpoint, machineNetworks: [],
+            admits: { _ in true })
+        defer { Task { await listener.close() } }
+        let cookie = try #require(browser.cookie)
+        func upgrade(origin: String = TailnetWebTests.origin, signedIn: Bool = true, close: Bool = false) -> String {
+            "GET /v1/web/view?machine=dev HTTP/1.1\r\nHost: studio.tail1234.ts.net:7332\r\nOrigin: \(origin)\r\n"
+                + (signedIn ? "Cookie: __Host-osm=\(cookie)\r\n" : "")
+                + "Upgrade: websocket\r\nConnection: Upgrade\(close ? ", close" : "")\r\n"
+                + "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        }
+
+        let socket = try WebSocketProbe(port: listener.port)
+        try socket.send(Data(upgrade().utf8))
+        let head = try socket.head()
+        #expect(head.hasPrefix("HTTP/1.1 101"), "\(head)")
+        #expect(head.lowercased().contains("sec-websocket-accept: s3pplmbitxaq9kygzzhzrbk+xoo="))
+        let first = try socket.frame()
+        #expect(first.opcode == 1 && (try? opening(first.payload)) == WebEndpoint.ViewOpening(opened: true))
+        let worker = ViewSocket(try #require(views.workers.first))
+        try socket.send(WebSocketProbe.masked(opcode: 2, ViewMessage.alive.encoded))
+        var toWorker = worker.messages.makeAsyncIterator()
+        #expect(try ViewMessage.decode(try #require(await toWorker.next()), from: .toWorker) == .alive)
+        // A text frame after the opening isn't a view's: the connection closes, and the worker's socket with it.
+        try socket.send(WebSocketProbe.masked(opcode: 1, Data("{}".utf8)))
+        #expect(await toWorker.next() == nil)
+
+        for (request, status) in [
+            (upgrade(signedIn: false, close: true), "401"),
+            (upgrade(origin: "https://evil.example", close: true), "403"),
+        ] {
+            let refused = try RawConnection(port: listener.port)
+            try refused.send(request)
+            let (answer, _) = refused.readUntilClosed()
+            #expect(answer.hasPrefix("HTTP/1.1 \(status)"), "\(answer)")
+        }
+        #expect(views.opened.count == 1)
+    }
+}
+
+// A WebSocket client's side as RFC 6455 has it, on a plain TCP connection: the upgrade's head, then frames.
+final class WebSocketProbe {
+    private let socket: Int32
+    private var buffer = Data()
+
+    init(port: Int) throws {
+        socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        address.sin_port = UInt16(port).bigEndian
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                connect(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        var limit = timeval(tv_sec: 5, tv_usec: 0)
+        setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
+        guard connected == 0 else {
+            close(socket)
+            throw POSIXError(.ECONNREFUSED)
+        }
+    }
+
+    deinit {
+        close(socket)
+    }
+
+    func send(_ bytes: Data) throws {
+        let sent = bytes.withUnsafeBytes { write(socket, $0.baseAddress, $0.count) }
+        guard sent == bytes.count else { throw POSIXError(.EIO) }
+    }
+
+    private func fill(_ count: Int) throws {
+        var chunk = [UInt8](repeating: 0, count: 4096)
+        while buffer.count < count {
+            let read = chunk.withUnsafeMutableBytes { recv(socket, $0.baseAddress, $0.count, 0) }
+            guard read > 0 else { throw POSIXError(.ECONNRESET) }
+            buffer.append(contentsOf: chunk[..<read])
+        }
+    }
+
+    // The answer's head, up to its empty line.
+    func head() throws -> String {
+        let end = Data("\r\n\r\n".utf8)
+        while buffer.range(of: end) == nil {
+            try fill(buffer.count + 1)
+        }
+        guard let range = buffer.range(of: end) else { throw POSIXError(.EBADMSG) }
+        let head = String(decoding: buffer[..<range.lowerBound], as: UTF8.self)
+        buffer = Data(buffer[range.upperBound...])
+        return head
+    }
+
+    // One unmasked frame from the server, of at most 125 bytes or a 16-bit length.
+    func frame() throws -> (opcode: UInt8, payload: Data) {
+        try fill(2)
+        let opcode = buffer[buffer.startIndex] & 0x0F
+        var length = Int(buffer[buffer.startIndex + 1] & 0x7F)
+        var start = 2
+        if length == 126 {
+            try fill(4)
+            length = Int(buffer[buffer.startIndex + 2]) << 8 | Int(buffer[buffer.startIndex + 3])
+            start = 4
+        }
+        try fill(start + length)
+        let payload = Data(buffer[(buffer.startIndex + start)..<(buffer.startIndex + start + length)])
+        buffer = Data(buffer.dropFirst(start + length))
+        return (opcode, payload)
+    }
+
+    // A client's frame, masked as RFC 6455 5.3 requires; at most 125 bytes.
+    static func masked(opcode: UInt8, _ payload: Data) -> Data {
+        let mask: [UInt8] = [0x37, 0xFA, 0x21, 0x3D]
+        var frame = Data([0x80 | opcode, 0x80 | UInt8(payload.count)])
+        frame.append(contentsOf: mask)
+        frame.append(contentsOf: payload.enumerated().map { $0.element ^ mask[$0.offset % 4] })
+        return frame
     }
 }
 

@@ -718,6 +718,30 @@ extension XPCVirtualMachineService: RemoteDeviceHelperService, RemoteDeviceReque
     public func answer(_ question: ApprovalID, with answer: ApprovalAnswer, as device: RemoteDeviceID) async throws {
         try await perform(.asDevice(device, .answerApproval(question, answer)), "asDevice")
     }
+
+    public func signIn(_ machine: String, assumingLocked: Bool, as device: RemoteDeviceID) async throws
+        -> Verification
+    {
+        try await send(.asDevice(device, .signIn(machine: machine, assumingLocked: assumingLocked)), "asDevice") {
+            if case .verification(let verification) = $0 { verification } else { nil }
+        }
+    }
+
+    public func control(_ change: PersonControl, of machine: String, as device: RemoteDeviceID) async throws {
+        _ = try await send(.asDevice(device, .personControl(change, machine: machine)), "asDevice") {
+            reply -> MachineLease?? in
+            if case .lease(let lease) = reply { .some(lease) } else { nil }
+        }
+    }
+}
+
+// A machine's view for a device: the worker's socket, which osmatesd hands on (ADR-0174 point 1).
+extension XPCVirtualMachineService: RemoteViewOpener {
+    public func openView(of machine: String, as device: RemoteDeviceID) async throws -> FileHandle {
+        let response = try await connection.send(.asDevice(device, .openRemoteView(machine: machine)))
+        guard case .remoteView = response.reply else { throw XPCTransportError.unexpectedReply("openRemoteView") }
+        return try MessageEnvelope.socket(from: response.attachment?.object)
+    }
 }
 
 // The browser at this Mac's tailnet name: the person's link, and osmates-remoted's passkeys and subscriptions (ADR-0174).

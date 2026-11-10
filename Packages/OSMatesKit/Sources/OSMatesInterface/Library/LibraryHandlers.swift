@@ -12,6 +12,8 @@ public struct LibraryHandlers {
     public var primary: @MainActor (LibraryEntry) -> Void
     public var newMachine: @MainActor () -> Void
     public var open: @MainActor () -> Void
+    // A running machine of a paired Mac, in a window of its own (ADR-0174).
+    public var openRemote: @MainActor (RemoteDeviceID, RemoteMachine) -> Void
     // While osmatesd does not answer, no machine's action is offered.
     public var isAvailable: Bool
 
@@ -21,6 +23,7 @@ public struct LibraryHandlers {
         perform: @escaping @MainActor (MachineAction, LibraryEntry) -> Void = { _, _ in },
         primary: @escaping @MainActor (LibraryEntry) -> Void = { _ in },
         newMachine: @escaping @MainActor () -> Void = {}, open: @escaping @MainActor () -> Void = {},
+        openRemote: @escaping @MainActor (RemoteDeviceID, RemoteMachine) -> Void = { _, _ in },
         isAvailable: Bool = true
     ) {
         self.actions = actions
@@ -29,6 +32,7 @@ public struct LibraryHandlers {
         self.primary = primary
         self.newMachine = newMachine
         self.open = open
+        self.openRemote = openRemote
         self.isAvailable = isAvailable
     }
 

@@ -5,11 +5,14 @@ public struct DeviceRefusal: Codable, Hashable, Sendable {
     public var code: String
     public var message: String
     public var version: Int?
+    // A view refused for this reason, with the machine's name as the message, so the viewing Mac words it (ADR-0174).
+    public var viewReason: RemoteViewReason?
 
-    public init(code: String, message: String, version: Int? = nil) {
+    public init(code: String, message: String, version: Int? = nil, viewReason: RemoteViewReason? = nil) {
         self.code = code
         self.message = message
         self.version = version
+        self.viewReason = viewReason
     }
 
     var isWithinBounds: Bool {
@@ -78,11 +81,20 @@ public enum DeviceEvent: Codable, Hashable, Sendable {
     // Every question the host knew came before; an open one shown earlier and not among them is gone.
     case caughtUp
     case answered(ApprovalID, failure: String?)
+    // What came of a Sign In the device asked for (ADR-0174).
+    case signedIn(machine: String, status: Verification.Status?, failure: String?)
+    // What came of Take Control or Resume Agent the device asked for (ADR-0174).
+    case controlled(machine: String, change: PersonControl, failure: String?)
     case refused(DeviceRefusal)
 
     public var isWithinBounds: Bool {
         switch self {
         case .opened(let host): DeviceName.checked(host) != nil
+        case .signedIn(let machine, _, let failure):
+            machine.utf8.count <= DeviceProtocol.maximumMachineName && (failure?.utf8.count ?? 0) <= 2048
+        case .controlled(let machine, let change, let failure):
+            change != .end && machine.utf8.count <= DeviceProtocol.maximumMachineName
+                && (failure?.utf8.count ?? 0) <= 2048
         case .machines(let machines):
             machines.count <= DeviceProtocol.maximumMachines && machines.allSatisfy(\.isWithinBounds)
         case .questions(let questions): questions.count <= DeviceProtocol.maximumQuestions
@@ -96,9 +108,18 @@ public enum DeviceEvent: Codable, Hashable, Sendable {
 // `/v1/events`, client to host: an answer, recorded on the host by the device (ADR-0151 point 7).
 public enum DeviceEventRequest: Codable, Hashable, Sendable {
     case answer(ApprovalID, ApprovalAnswer)
+    // Sign In a macOS or Windows machine from the password the host keeps, typed by osmatesd (ADR-0034, ADR-0174).
+    case signIn(machine: String, assumingLocked: Bool)
+    // Take Control or Resume Agent, as the machine's window does them; ending the agent's session stays the host's
+    // (ADR-0085, ADR-0174).
+    case control(machine: String, change: PersonControl)
 
     public var isWithinBounds: Bool {
         switch self {
+        case .signIn(let machine, _):
+            (1...DeviceProtocol.maximumMachineName).contains(machine.utf8.count)
+        case .control(let machine, let change):
+            change != .end && (1...DeviceProtocol.maximumMachineName).contains(machine.utf8.count)
         case .answer(_, .deny): true
         case .answer(_, .allow(_, let scopes, let folder, _)):
             scopes.count <= AgentScope.allCases.count && (folder?.utf8.count ?? 0) <= 4096
@@ -116,6 +137,19 @@ public enum DeviceMCPControl: Codable, Hashable, Sendable {
         switch self {
         case .open(let hello): hello.checked != nil
         case .opened(_, let host): DeviceName.checked(host) != nil
+        case .refused(let refusal): refusal.isWithinBounds
+        }
+    }
+}
+
+// `/v1/view`: the host's first frame, as text, then binary view messages both ways (ADR-0174).
+public enum DeviceViewControl: Codable, Hashable, Sendable {
+    case opened(host: String)
+    case refused(DeviceRefusal)
+
+    public var isWithinBounds: Bool {
+        switch self {
+        case .opened(let host): DeviceName.checked(host) != nil
         case .refused(let refusal): refusal.isWithinBounds
         }
     }
@@ -186,6 +220,12 @@ public enum DeviceFrames {
 
     public static func mcpControl(_ data: Data) throws(Problem) -> DeviceMCPControl {
         let control = try decode(DeviceMCPControl.self, from: data, limit: DeviceProtocol.maximumFrame)
+        guard control.isWithinBounds else { throw .outOfBounds }
+        return control
+    }
+
+    public static func viewControl(_ data: Data) throws(Problem) -> DeviceViewControl {
+        let control = try decode(DeviceViewControl.self, from: data, limit: DeviceProtocol.maximumFrame)
         guard control.isWithinBounds else { throw .outOfBounds }
         return control
     }

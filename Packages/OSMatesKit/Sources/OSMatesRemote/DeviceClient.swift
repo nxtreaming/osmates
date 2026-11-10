@@ -35,6 +35,8 @@ public struct DeviceDialing: Sendable {
     public var connect: @Sendable (RemoteDial) async throws -> DeviceConnection
     // This end of the socket pair, as lines of at most the limit's bytes.
     public var lines: @Sendable (FileHandle, _ limit: Int) -> any LineChannel
+    // This end of a view's socket pair, as view messages (ADR-0174).
+    public var viewChannel: (@Sendable (FileHandle) -> any ViewChannel)?
     public var timing: Timing
     public var now: @Sendable () -> Date
 
@@ -43,7 +45,8 @@ public struct DeviceDialing: Sendable {
     public init(
         name: String, spki: Data, service: any RemoteDeviceHelperService,
         connect: @escaping @Sendable (RemoteDial) async throws -> DeviceConnection,
-        lines: @escaping @Sendable (FileHandle, _ limit: Int) -> any LineChannel, timing: Timing = Timing(),
+        lines: @escaping @Sendable (FileHandle, _ limit: Int) -> any LineChannel,
+        viewChannel: (@Sendable (FileHandle) -> any ViewChannel)? = nil, timing: Timing = Timing(),
         now: @escaping @Sendable () -> Date = { .now }
     ) {
         self.name = name
@@ -51,6 +54,7 @@ public struct DeviceDialing: Sendable {
         self.service = service
         self.connect = connect
         self.lines = lines
+        self.viewChannel = viewChannel
         self.timing = timing
         self.now = now
     }
@@ -70,6 +74,7 @@ public struct DeviceDialing: Sendable {
         case .pair: await pair(dial, connection, reader: reader, answering: answering)
         case .events: await events(dial, connection.channel, reader: reader, answering: answering)
         case .mcp(let hello): await mcp(dial, hello, connection.channel, reader: reader, answering: answering)
+        case .view: await view(dial, connection.channel, reader: reader, answering: answering)
         }
     }
 
@@ -83,6 +88,12 @@ public struct DeviceDialing: Sendable {
     private func hand(
         _ dial: RemoteDial, session: RemoteSessionID?, limit: Int, answering: @Sendable () async -> Void
     ) async -> (any LineChannel)? {
+        await handSocket(dial, session: session, answering: answering).map { lines($0, limit) }
+    }
+
+    private func handSocket(
+        _ dial: RemoteDial, session: RemoteSessionID?, answering: @Sendable () async -> Void
+    ) async -> FileHandle? {
         guard let (local, handed) = Self.socketPair() else {
             await fail(
                 dial,
@@ -96,7 +107,7 @@ public struct DeviceDialing: Sendable {
             return nil
         }
         try? handed.close()
-        return lines(local, limit)
+        return local
     }
 
     // The host's first message on a route; nil once the wait passed, the connection ended or the dial was cancelled.
@@ -278,6 +289,42 @@ public struct DeviceDialing: Sendable {
         }
         await channel.close(nil)
         local.close()
+    }
+
+    // MARK: - /v1/view
+
+    // The host's opening, then its view messages to the app and the app's to the host, each parsed here first. A
+    // cancel is this helper draining or exiting, which ends the view.
+    private func view(
+        _ dial: RemoteDial, _ channel: any DeviceChannel, reader: StreamReader, answering: @Sendable () async -> Void
+    ) async {
+        let host = dial.name ?? dial.address
+        guard let opened = await opening(reader, DeviceFrames.viewControl) else {
+            await channel.close(nil)
+            return await fail(dial, Self.silent(host))
+        }
+        if case .refused(let refusal) = opened {
+            await channel.close(nil)
+            return await fail(dial, mismatch(refusal, host: host))
+        }
+        guard let viewChannel else {
+            await channel.close(nil)
+            return await fail(
+                dial,
+                DeviceRefusal(
+                    code: ServiceError.EncodedCase.remoteUnavailable.rawValue, message: "this helper opens no views"))
+        }
+        guard let socket = await handSocket(dial, session: nil, answering: answering) else {
+            return await channel.close(nil)
+        }
+        // A cancel is this helper draining or exiting.
+        await ViewRelay().dialed(channel, reader: reader, app: viewChannel(socket)) {
+            if Task.isCancelled {
+                await channel.leave()
+            } else {
+                await channel.close(nil)
+            }
+        }
     }
 
     // MARK: - /v1/mcp

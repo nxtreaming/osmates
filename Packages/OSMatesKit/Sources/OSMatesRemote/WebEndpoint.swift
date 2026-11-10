@@ -13,14 +13,17 @@ public final class WebEndpoint: RemoteEndpoint, Sendable {
     private let service: any RemotePasskeyHelperService
     private let sessions: WebSessions
     private let signer: (any PushSigner)?
+    // A machine's view: the worker's socket osmatesd hands over, read and written as view messages.
     private let views: (any RemoteViewOpener)?
+    private let viewChannel: (@Sendable (FileHandle) -> any ViewChannel)?
     private let activity: @Sendable () -> Void
     private let unauthenticated: RateLimit
 
     public init(
         site: TailnetName, macName: String, requests: any RemoteDeviceRequests,
         service: any RemotePasskeyHelperService, sessions: WebSessions, signer: (any PushSigner)?,
-        views: (any RemoteViewOpener)? = nil, activity: @escaping @Sendable () -> Void = {},
+        views: (any RemoteViewOpener)? = nil, viewChannel: (@Sendable (FileHandle) -> any ViewChannel)? = nil,
+        activity: @escaping @Sendable () -> Void = {},
         clock: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
     ) {
         self.site = site
@@ -29,7 +32,8 @@ public final class WebEndpoint: RemoteEndpoint, Sendable {
         self.service = service
         self.sessions = sessions
         self.signer = signer
-        self.views = views
+        self.views = viewChannel == nil ? nil : views
+        self.viewChannel = views == nil ? nil : viewChannel
         self.activity = activity
         unauthenticated = RateLimit(perSecond: TailnetListener.unauthenticatedPerSecond, clock: clock)
     }
@@ -92,6 +96,7 @@ public final class WebEndpoint: RemoteEndpoint, Sendable {
         case ("GET", "/v1/web/push"): return pushKey()
         case ("POST", "/v1/web/push"): return await subscribe(body, as: passkey)
         case ("POST", "/v1/web/push/remove"): return await unsubscribe(body, as: passkey)
+        case ("GET", Self.viewPath): return viewRefusal(head)
         case ("POST", _) where path.hasPrefix("/v1/web/questions/"):
             return await answerQuestion(String(path.dropFirst("/v1/web/questions/".count)), body, as: passkey)
         default:
@@ -392,6 +397,104 @@ public final class WebEndpoint: RemoteEndpoint, Sendable {
         }
     }
 
+    // MARK: Views
+
+    static let viewPath = "/v1/web/view"
+
+    // A signed-in browser's view: its passkey, the machine it names and the session that holds it.
+    struct ViewTicket: Hashable, Sendable {
+        let passkey: RemoteDeviceID
+        let machine: String
+        let cookie: String
+    }
+
+    // A view's WebSocket upgrade: the name, this origin, a live session and one machine. Nil leaves the request to
+    // `answer`, whose status says why.
+    func admitView(_ head: HTTPHead) async -> ViewTicket? {
+        guard views != nil, head.method == "GET", head.path == Self.viewPath, screen(head) == nil,
+            head.values("Origin") == [origin], let machine = Self.viewMachine(of: head.target),
+            let cookie = Self.cookie(in: head), let passkey = await sessions.session(cookie)
+        else { return nil }
+        return ViewTicket(passkey: passkey, machine: machine, cookie: cookie)
+    }
+
+    // The upgrade `admitView` didn't take, or a GET that asked for none.
+    private func viewRefusal(_ head: HTTPHead) -> HTTPAnswer {
+        guard views != nil else { return Self.error(503, "This Mac serves no views.") }
+        guard head.values("Origin") == [origin] else { return Self.error(403, "Not this page's origin.") }
+        guard Self.viewMachine(of: head.target) != nil else { return Self.error(400, "That isn't a machine to view.") }
+        var answer = Self.error(426, "A view opens as a WebSocket.")
+        answer.fields.append(HTTPField("Upgrade", "websocket"))
+        return answer
+    }
+
+    // One `machine` of 1 to 256 bytes, and nothing else in the query.
+    static func viewMachine(of target: String) -> String? {
+        guard let components = URLComponents(string: target), components.path == viewPath,
+            let items = components.queryItems, items.count == 1, items[0].name == "machine",
+            let machine = items[0].value, (1...DeviceProtocol.maximumMachineName).contains(machine.utf8.count)
+        else { return nil }
+        return machine
+    }
+
+    struct ViewOpening: Codable, Hashable {
+        var opened: Bool?
+        var error: String?
+    }
+
+    // osmatesd opens the view as the session's passkey. One text frame says `opened` or the error, as the API words
+    // it, then the view's messages go both ways through the relay a paired Mac's take. The session's end, at Sign Out,
+    // with its passkey, after its 12 hours or with the listener, ends the view as no longer allowed.
+    func serveView(_ ticket: ViewTicket, on channel: any DeviceChannel) async {
+        guard let views, let viewChannel else {
+            return await refuseView("This Mac serves no views.", code: .remoteUnavailable, on: channel)
+        }
+        let (sessionEnded, ending) = AsyncStream.makeStream(of: Void.self)
+        guard let hold = await sessions.hold(ticket.cookie, ended: { ending.finish() }) else {
+            return await refuseView("Sign in with your passkey.", code: .deviceNotAllowed, on: channel)
+        }
+        let socket: FileHandle
+        do {
+            socket = try await views.openView(of: ticket.machine, as: ticket.passkey)
+        } catch {
+            await sessions.release(hold.view, of: ticket.cookie)
+            let code = (error as? ServiceError)?.encodedCase ?? .remoteUnavailable
+            return await refuseView(Self.message(error), code: code, on: channel)
+        }
+        activity()
+        let worker = viewChannel(socket)
+        await channel.send(Self.encoded(ViewOpening(opened: true)))
+        let relay = ViewRelay(activity: activity)
+        let reader = StreamReader(channel)
+        await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                await relay.host(channel, reader: reader, worker: worker)
+                return false
+            }
+            group.addTask {
+                for await _ in sessionEnded {}
+                return !Task.isCancelled
+            }
+            group.addTask {
+                try? await Task.sleep(for: hold.left)
+                return !Task.isCancelled
+            }
+            if await group.next() == true {
+                await channel.send(binary: ViewMessage.ended(.notAllowed).encoded)
+                worker.close()
+                await channel.close(nil)
+            }
+            ending.finish()
+            group.cancelAll()
+        }
+        await sessions.release(hold.view, of: ticket.cookie)
+    }
+
+    private func refuseView(_ message: String, code: ServiceError.EncodedCase, on channel: any DeviceChannel) async {
+        await channel.send(Self.encoded(ViewOpening(error: message)))
+        await channel.close(DeviceRefusal(code: code.rawValue, message: message))
+    }
+
     // MARK: - Sessions held for the helper
 
     public func keep(open: Set<RemoteSessionID>, detached: [RemoteDetachedSession], sequence: UInt64) async {}
@@ -421,11 +524,15 @@ public final class WebEndpoint: RemoteEndpoint, Sendable {
         return try? JSONDecoder().decode(type, from: body)
     }
 
-    // The API's answers are never cached; `cookie` sets the session, and an empty one ends it.
-    static func json(_ value: some Encodable, status: Int = 200, cookie: String? = nil) -> HTTPAnswer {
+    static func encoded(_ value: some Encodable) -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = .sortedKeys
+        return (try? encoder.encode(value)) ?? Data("{}".utf8)
+    }
+
+    // The API's answers are never cached; `cookie` sets the session, and an empty one ends it.
+    static func json(_ value: some Encodable, status: Int = 200, cookie: String? = nil) -> HTTPAnswer {
         var fields = WebPages.headers(type: "application/json")
         if let cookie {
             let lifetime = cookie.isEmpty ? 0 : Int(TailnetListener.sessionLifetime.components.seconds)
@@ -435,7 +542,7 @@ public final class WebEndpoint: RemoteEndpoint, Sendable {
                     "\(TailnetListener.cookie)=\(cookie); Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=\(lifetime)"
                 ))
         }
-        return HTTPAnswer(status: status, fields: fields, body: (try? encoder.encode(value)) ?? Data("{}".utf8))
+        return HTTPAnswer(status: status, fields: fields, body: encoded(value))
     }
 
     static func error(_ status: Int, _ message: String) -> HTTPAnswer {

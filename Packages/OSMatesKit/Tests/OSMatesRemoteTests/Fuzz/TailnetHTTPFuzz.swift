@@ -2,12 +2,14 @@ import CryptoKit
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesPlatform
 import OSMatesTesting
 
 @testable import OSMatesRemote
 
-// A tailnet peer's request to the browser's endpoint, as NIOHTTP1 hands it over. The first byte's low bit adds a live
-// session's cookie; without it nothing reaches osmatesd and no answer sets a cookie (ADR-0103, ADR-0174).
+// A tailnet peer's request to the browser's endpoint, as NIOHTTP1 hands it over, and as a view's upgrade. The first
+// byte's low bit adds a live session's cookie; without it nothing reaches osmatesd, no answer sets a cookie and no
+// upgrade is taken (ADR-0103, ADR-0174).
 enum TailnetHTTPFuzz {
     static let site = fixed(TailnetName("studio.tail1234.ts.net"))
     static let host = TailnetListener.host(site)
@@ -17,7 +19,7 @@ enum TailnetHTTPFuzz {
     static let signer = FakePushSigner()
     static let key = P256.Signing.PrivateKey().publicKey.derRepresentation
     static let screenStatuses: Set<Int> = [403, 405, 413, 415, 421]
-    static let statuses: Set<Int> = [200, 400, 401, 403, 404, 409, 429, 503]
+    static let statuses: Set<Int> = [200, 400, 401, 403, 404, 409, 426, 429, 503]
 
     static func fixed<Value>(_ value: Value?) -> Value {
         guard let value else { fatalError("tailnet-http: a fixed value doesn't parse") }
@@ -49,7 +51,8 @@ enum TailnetHTTPFuzz {
             "Content-Type: application/json", "Content-Length: ", "Cookie: __Host-osm=", "; ", #""code":"#,
             #""ticket":"#, #""credential":"#, #""clientData":"#, #""authenticatorData":"#, #""publicKey":"#,
             #""signature":"#, #""name":"#, #""allow":true"#, #""duration":"#, #""endpoint":"#,
-            "https://web.push.apple.com/", #""keys":{"p256dh":"#, #""auth":"#, "\n\n",
+            "https://web.push.apple.com/", #""keys":{"p256dh":"#, #""auth":"#, "\n\n", "/v1/web/view", "?machine=",
+            "&machine=", "Upgrade: websocket", "%20",
         ].map { Array($0.utf8) },
         seeds: seeds
     ) { bytes in
@@ -63,7 +66,13 @@ enum TailnetHTTPFuzz {
     }
 
     // What the request reached, for the seeds' own test.
-    @discardableResult static func run(_ input: [UInt8]) async -> FakePasskeyHelper? {
+    struct Reached {
+        var helper: FakePasskeyHelper
+        // The passkey of a view's upgrade the endpoint took.
+        var admitted: RemoteDeviceID?
+    }
+
+    @discardableResult static func run(_ input: [UInt8]) async -> Reached? {
         guard let first = input.first else { return nil }
         var (head, body) = request(input.dropFirst())
         let helper = FakePasskeyHelper(
@@ -89,15 +98,32 @@ enum TailnetHTTPFuzz {
         if first & 1 == 1 {
             head.fields.append(HTTPField("Cookie", "\(TailnetListener.cookie)=\(cookie)"))
         }
+        let views = FakeRemoteViewOpener()
         let endpoint = WebEndpoint(
-            site: site, macName: "Studio", requests: helper, service: helper, sessions: sessions, signer: signer)
+            site: site, macName: "Studio", requests: helper, service: helper, sessions: sessions, signer: signer,
+            views: views, viewChannel: { ViewSocket($0) })
+
+        let admitted = await endpoint.admitView(head)
+        if let admitted {
+            guard head.method == "GET", head.path == WebEndpoint.viewPath, head.values("Host").count == 1,
+                head.value("Host")?.lowercased() == host, head.values("Origin") == [origin]
+            else { fatalError("tailnet-http: a view's upgrade for another name or origin was taken") }
+            guard WebEndpoint.cookie(in: head) == cookie, admitted.passkey == passkey else {
+                fatalError("tailnet-http: a view's upgrade was taken without its session")
+            }
+            guard (1...DeviceProtocol.maximumMachineName).contains(admitted.machine.utf8.count) else {
+                fatalError("tailnet-http: a view's upgrade named no machine")
+            }
+        }
+        let reached = Reached(helper: helper, admitted: admitted?.passkey)
 
         if let refusal = endpoint.screen(head) {
+            guard admitted == nil else { fatalError("tailnet-http: an upgrade the screen refuses was taken") }
             guard screenStatuses.contains(refusal.status) else {
                 fatalError("tailnet-http: the screen answered \(refusal.status)")
             }
             check(refusal)
-            return helper
+            return reached
         }
         guard head.values("Host").count == 1, head.value("Host")?.lowercased() == host else {
             fatalError("tailnet-http: a request for another name passed the screen")
@@ -111,6 +137,10 @@ enum TailnetHTTPFuzz {
         let answer = await endpoint.answer(head, body: body)
         guard statuses.contains(answer.status) else { fatalError("tailnet-http: an answer of \(answer.status)") }
         check(answer)
+        guard views.opened.isEmpty else { fatalError("tailnet-http: a request opened a view before its socket was up") }
+        if admitted != nil, answer.status != 426 {
+            fatalError("tailnet-http: a view's upgrade was taken that its request answers with \(answer.status)")
+        }
         guard helper.registrations.isEmpty, helper.signIns.isEmpty else {
             fatalError("tailnet-http: a passkey was added or signed in without its authenticator's signature")
         }
@@ -119,7 +149,7 @@ enum TailnetHTTPFuzz {
             guard helper.reads.isEmpty, helper.subscriptions.isEmpty, helper.removed.isEmpty, helper.answers.isEmpty
             else { fatalError("tailnet-http: a request without a session reached osmatesd") }
             guard cookies.isEmpty else { fatalError("tailnet-http: a request without a session got a cookie") }
-            return helper
+            return reached
         }
         let devices =
             helper.reads + helper.subscriptions.map(\.0) + helper.removed.map(\.0) + helper.answers.map(\.2)
@@ -132,7 +162,7 @@ enum TailnetHTTPFuzz {
         guard cookies.allSatisfy({ $0.hasPrefix("\(TailnetListener.cookie)=;") }) else {
             fatalError("tailnet-http: a signed-in request got a new session")
         }
-        return helper
+        return reached
     }
 
     // Nothing is cached, every answer carries the page's policy, and an API's body is JSON.
@@ -249,6 +279,32 @@ enum TailnetHTTPFuzz {
 
             {"endpoint":"https://web.push.apple.com/QGuQ",\
             "keys":{"p256dh":"\(userAgentKey)","auth":"BTBZMqHH6r4Tts7J_aSIgg"}}
+            """),
+        seed(
+            "view", session: true,
+            """
+            GET /v1/web/view?machine=0B5C6A2E-4D1F-4C83-9D2B-7A1E5F3C9B10
+            Host: studio.tail1234.ts.net:7332
+            Origin: https://studio.tail1234.ts.net:7332
+            Upgrade: websocket
+
+            """),
+        seed(
+            "view-cross-site", session: true,
+            """
+            GET /v1/web/view?machine=dev
+            Host: studio.tail1234.ts.net:7332
+            Origin: https://attacker.example
+            Upgrade: websocket
+
+            """),
+        seed(
+            "view-no-session", session: false,
+            """
+            GET /v1/web/view?machine=dev&machine=other
+            Host: studio.tail1234.ts.net:7332
+            Origin: https://studio.tail1234.ts.net:7332
+
             """),
         seed(
             "sign-out", session: true,

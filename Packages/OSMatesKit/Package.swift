@@ -116,7 +116,7 @@ let package = Package(
             cSettings: [.enableWarning("function-effects"), .treatWarning("function-effects", as: .error)],
             linkerSettings: [.linkedFramework("AVFAudio")]),
         .target(name: "OSMatesAudio", dependencies: ["OSMatesDomain", "OSMatesAudioRealtime"]),
-        // A recording's video, which the worker hands both engines (ADR-0101 point 13).
+        // A recording's video, which the worker hands both engines (ADR-0101 point 13), and a view's picture (ADR-0174).
         .target(name: "OSMatesVideo", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesReports", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         // SwiftNIO on Network.framework and swift-certificates, for osmates-remoted only (ADR-0150, ADR-0151).
@@ -222,7 +222,9 @@ let package = Package(
             resources: [.copy("Fixtures")]),
         .testTarget(
             name: "OSMatesAudioTests", dependencies: ["OSMatesAudio", "OSMatesAudioRealtime", "OSMatesDomain"]),
-        .testTarget(name: "OSMatesVideoTests", dependencies: ["OSMatesVideo", "OSMatesApplication", "OSMatesDomain"]),
+        .testTarget(
+            name: "OSMatesVideoTests",
+            dependencies: ["OSMatesVideo", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(name: "OSMatesSSHTests", dependencies: ["OSMatesSSH", "OSMatesDomain"]),
         .testTarget(
             name: "OSMatesSBOMTests", dependencies: ["OSMatesSBOM", "OSMatesDomain"], resources: [.copy("Fixtures")]),

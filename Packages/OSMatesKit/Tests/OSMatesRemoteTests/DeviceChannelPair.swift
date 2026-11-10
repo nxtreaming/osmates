@@ -35,6 +35,16 @@ final class MemoryDeviceChannel: DeviceChannel, Sendable {
         state.withLock { $0.peer }?.continuation.yield(frame)
     }
 
+    func send(binary frame: Data) async {
+        await send(frame)
+    }
+
+    func waitUntilWritable() async {}
+
+    func send(_ frame: Data, thenOnUnpairing last: Data) async {
+        await send(frame)
+    }
+
     func close(_ refusal: DeviceRefusal?, waiting: Duration) async {
         let peer = state.withLock { state -> MemoryDeviceChannel? in
             guard state.closed == nil, !state.left else { return nil }

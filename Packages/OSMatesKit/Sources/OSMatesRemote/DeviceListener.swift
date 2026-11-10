@@ -38,10 +38,10 @@ public final class DeviceListener: RemoteListener, Sendable {
     // Each paired Mac's connections, which its unpairing closes.
     private let connections: Shared<[ObjectIdentifier: Connection]>
 
-    struct Connection: @unchecked Sendable {
+    struct Connection: Sendable {
         var fingerprint: DeviceFingerprint
         var device: RemoteDeviceID?
-        var channel: any Channel
+        var socket: DeviceSocket
     }
     public let port: Int
 
@@ -118,15 +118,19 @@ public final class DeviceListener: RemoteListener, Sendable {
                             else { return channel.close() }
                             let version = head.headers.first(name: DeviceProtocol.versionField).flatMap { Int($0) }
                             do {
-                                let socket = try DeviceSocket.install(on: channel, masks: false)
+                                // A view's device sends only binary messages.
+                                let socket = try DeviceSocket.install(
+                                    on: channel, masks: false,
+                                    framing: route == .view ? .binary(textFirst: 0) : .text)
                                 let identity = DevicePeerIdentity(spki: spki, address: address)
                                 connections.withLock {
                                     $0[key] = Connection(
                                         fingerprint: identity.fingerprint,
-                                        device: trust.device(of: identity.fingerprint), channel: channel)
+                                        device: trust.device(of: identity.fingerprint), socket: socket)
                                 }
                                 Task {
-                                    await host.serve(route, version: version, channel: socket, peer: identity)
+                                    await host.serve(
+                                        route, version: version, channel: socket, peer: identity, target: head.uri)
                                     try? await channel.close()
                                 }
                                 return channel.eventLoop.makeSucceededVoidFuture()
@@ -169,19 +173,19 @@ public final class DeviceListener: RemoteListener, Sendable {
         let paired = Dictionary(state.paired.map { ($0.fingerprint, $0.id) }) { first, _ in first }
         let pairing = state.pairingUntil.map { now < $0 } ?? false
         let gone = connections.withLock { connections in
-            var gone: [any Channel] = []
+            var gone: [DeviceSocket] = []
             for (key, connection) in connections {
                 if let device = paired[connection.fingerprint], connection.device == nil || connection.device == device
                 {
                     connections[key]?.device = device
                 } else if connection.device != nil || !pairing {
-                    gone.append(connection.channel)
+                    gone.append(connection.socket)
                 }
             }
             return gone
         }
-        for channel in gone {
-            channel.close(promise: nil)
+        for socket in gone {
+            socket.closeUnpaired()
         }
     }
 

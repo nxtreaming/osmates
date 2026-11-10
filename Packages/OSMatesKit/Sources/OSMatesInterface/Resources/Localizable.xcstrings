@@ -577,6 +577,9 @@
     "A machine’s window stopped responding for %@ seconds" : {
 
     },
+    "A message didn’t fit the view. Open the view again; if it happens again, update OSMates on both Macs." : {
+
+    },
     "A move to “%@” didn’t finish." : {
 
     },
@@ -1407,6 +1410,9 @@
     "Click the display to send keys to the machine. Press Control-Option to release the keyboard. While an agent uses the machine, click, scroll or type in it to take control." : {
 
     },
+    "Click the display to send keys to the machine. Switch to another window to release the keyboard. While an agent uses the machine, click, scroll or type in it to take control." : {
+
+    },
     "Click to type" : {
 
     },
@@ -1510,6 +1516,9 @@
     "Connected with %@ tools" : {
 
     },
+    "Connecting to “%@”…" : {
+
+    },
     "Connecting…" : {
 
     },
@@ -1529,6 +1538,9 @@
 
     },
     "Continue where the machine was" : {
+
+    },
+    "Control was not taken" : {
 
     },
     "Converting the Disk" : {
@@ -2358,6 +2370,12 @@
     "Included in OSMates" : {
 
     },
+    "Input Didn’t Reach “%@”" : {
+
+    },
+    "Input waited more than 10 seconds for “%@”, so the view ended rather than let it land late. Check the network between the two Macs, then open the view again." : {
+
+    },
     "Insert Disc…" : {
 
     },
@@ -3012,6 +3030,9 @@
 
     },
     "Model APIs" : {
+
+    },
+    "More input came than “%@” takes at once. Open the view again." : {
 
     },
     "More than two machines at once" : {
@@ -3688,6 +3709,9 @@
     "Open" : {
 
     },
+    "Open Again" : {
+
+    },
     "Open Download Page" : {
 
     },
@@ -3779,6 +3803,9 @@
 
     },
     "Pair a Mac…" : {
+
+    },
+    "Pair the two Macs again in Settings > Remote." : {
 
     },
     "Pair with a Mac" : {
@@ -4920,6 +4947,9 @@
     "Start it first." : {
 
     },
+    "Start it on “%@”, then open the view again." : {
+
+    },
     "Start it to reach it with ssh." : {
 
     },
@@ -5197,6 +5227,12 @@
     "The Update Is Not Finished" : {
 
     },
+    "The View of “%@” Broke Off" : {
+
+    },
+    "The View of “%@” Ended" : {
+
+    },
     "The account cannot be root." : {
 
     },
@@ -5204,6 +5240,9 @@
 
     },
     "The address is not the name’s" : {
+
+    },
+    "The agent was not resumed" : {
 
     },
     "The agent’s session ended." : {
@@ -5346,6 +5385,9 @@
     "The machine didn’t set up Rosetta: %@" : {
 
     },
+    "The machine didn’t take the password. Sign in at the machine’s window on its own Mac." : {
+
+    },
     "The machine hasn’t mounted it: %@" : {
 
     },
@@ -5432,6 +5474,9 @@
       }
     },
     "The other Mac shows this Mac’s key beside the code." : {
+
+    },
+    "The paired Mac doesn’t list it now. Open it again from Remote Macs in the library." : {
 
     },
     "The passwords differ." : {
@@ -5635,6 +5680,9 @@
 
     },
     "This Mac's region format." : {
+
+    },
+    "This Machine Isn’t Listed" : {
 
     },
     "This Mac’s Key" : {
@@ -5866,6 +5914,9 @@
 
     },
     "Type the code “%@” shows." : {
+
+    },
+    "Type the password “%@” keeps for this machine" : {
 
     },
     "Type this code on “%@”." : {
@@ -6113,6 +6164,9 @@
 
     },
     "View" : {
+
+    },
+    "View and use the machine in a window of this Mac" : {
 
     },
     "Virtualization.framework" : {
@@ -6614,6 +6668,12 @@
     "“%@” Is Suspended" : {
 
     },
+    "“%@” No Longer Lets This Mac In" : {
+
+    },
+    "“%@” Stopped" : {
+
+    },
     "“%@” and its disk are deleted. This cannot be undone." : {
 
     },
@@ -6626,6 +6686,9 @@
           }
         }
       }
+    },
+    "“%@” closed the connection. Open the view again once it can be reached." : {
+
     },
     "“%@” gets its full speed back when it restarts." : {
 
@@ -6733,6 +6796,9 @@
           }
         }
       }
+    },
+    "“%@” was not signed in" : {
+
     },
     "“%@”, its disk and its %lld snapshots are deleted. This cannot be undone." : {
       "localizations" : {

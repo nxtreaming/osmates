@@ -138,6 +138,10 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
                     // XPC holds a duplicate; this end closes with the handle.
                     return (.guestStream, XPCObject(try MessageEnvelope.attachment(for: socket)))
                 }
+                if case .openView(let view, let viewer) = request {
+                    let socket = try await control.openView(view, viewer: viewer)
+                    return (.view, XPCObject(try MessageEnvelope.attachment(for: socket)))
+                }
                 return (try await reply(to: request, from: control), nil)
             } catch let error as ServiceError {
                 return (.failure(error), nil)
@@ -231,6 +235,8 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
             return .forwards(try await control.forwards())
         case .openGuestStream:
             throw ServiceError.controlFailed("A stream to the guest goes with its socket.")
+        case .openView:
+            throw ServiceError.controlFailed("A view goes with its socket.")
         case .answerGuest(let id, let answer):
             return .delivered(try await control.answerGuest(id, answer))
         case .setCredentialRoutes(let routes):
@@ -245,6 +251,16 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
             return .bitLocker(try await control.bitLocker(request))
         case .waitForWindowsBoot(let timeout):
             return .windowsBoot(try await control.waitForWindowsBoot(timeout: timeout))
+        }
+    }
+
+    public func remoteViewEnded(_ view: UUID, _ end: RemoteViewEnd, worker: Int32, for id: VirtualMachineID)
+        async throws
+    {
+        switch try await connection.send(.remoteViewEnded(view, end, worker: worker, machine: id)).reply {
+        case .done: return
+        case .failure(let error): throw error
+        default: throw XPCTransportError.unexpectedReply("remoteViewEnded")
         }
     }
 

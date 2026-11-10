@@ -4,7 +4,7 @@ import OSMatesDomain
 
 // What a browser at the tailnet name holds between requests: WebAuthn challenges, each good once for 2 minutes, and
 // the sessions of the `__Host-osm` cookie, 12 hours at most and 30 minutes without a request. They live in the helper's
-// memory only, and a session ends with its passkey (ADR-0174).
+// memory only, and a session ends with its passkey (ADR-0174). An open view keeps its session in use and ends with it.
 public actor WebSessions {
     public struct Limits: Sendable {
         public var challenges: Int
@@ -28,6 +28,8 @@ public actor WebSessions {
         var passkey: RemoteDeviceID
         var started: Date
         var used: Date
+        // Each open view's end, run once when the session ends.
+        var views: [UUID: @Sendable () -> Void] = [:]
     }
 
     private let limits: Limits
@@ -52,7 +54,7 @@ public actor WebSessions {
     // osmatesd's passkeys while the listener is on: a session whose passkey went ends here.
     public func follow(_ passkeys: [TailnetPasskey]) {
         self.passkeys = Dictionary(passkeys.map { ($0.id, $0) }) { first, _ in first }
-        sessions = sessions.filter { self.passkeys[$0.value.passkey] != nil }
+        endSessions { self.passkeys[$0.passkey] == nil }
     }
 
     func admit(_ passkey: TailnetPasskey) {
@@ -93,11 +95,15 @@ public actor WebSessions {
         return found.bytes
     }
 
-    // The cookie's value, 256 random bits; only its digest is kept.
+    // The cookie's value, 256 random bits; only its digest is kept. A full table drops the session used longest ago,
+    // one without a view first.
     func open(_ passkey: RemoteDeviceID) -> String {
         sweep()
-        if sessions.count >= limits.sessions, let oldest = sessions.min(by: { $0.value.used < $1.value.used }) {
-            sessions[oldest.key] = nil
+        if sessions.count >= limits.sessions {
+            let idle = sessions.filter { $0.value.views.isEmpty }
+            if let oldest = (idle.isEmpty ? sessions : idle).min(by: { $0.value.used < $1.value.used }) {
+                remove(oldest.key)
+            }
         }
         let value = Base64URL.encode(Self.random(32))
         let at = now()
@@ -111,11 +117,8 @@ public actor WebSessions {
         let key = Self.digest(cookie)
         guard var found = sessions[key] else { return nil }
         let at = now()
-        guard passkeys[found.passkey] != nil,
-            at.timeIntervalSince(found.started) < Self.seconds(TailnetListener.sessionLifetime),
-            at.timeIntervalSince(found.used) < Self.seconds(TailnetListener.sessionIdle)
-        else {
-            sessions[key] = nil
+        guard passkeys[found.passkey] != nil, isLive(found, at: at) else {
+            remove(key)
             return nil
         }
         found.used = at
@@ -123,28 +126,69 @@ public actor WebSessions {
         return found.passkey
     }
 
+    // A view the cookie's live session holds open, and the time its session has left; `ended` runs once when the
+    // session ends: at Sign Out, with its passkey, its 12 hours or the listener.
+    func hold(_ cookie: String?, ended: @escaping @Sendable () -> Void) -> (view: UUID, left: Duration)? {
+        guard session(cookie) != nil, let cookie else { return nil }
+        let key = Self.digest(cookie)
+        guard let found = sessions[key] else { return nil }
+        let view = UUID()
+        sessions[key]?.views[view] = ended
+        let left = Self.seconds(TailnetListener.sessionLifetime) - now().timeIntervalSince(found.started)
+        return (view, .milliseconds(Int64(max(0, left) * 1000)))
+    }
+
+    // The view ended by itself; its session goes on.
+    func release(_ view: UUID, of cookie: String) {
+        let key = Self.digest(cookie)
+        guard sessions[key]?.views[view] != nil else { return }
+        sessions[key]?.views[view] = nil
+        sessions[key]?.used = now()
+    }
+
     func end(_ cookie: String?) {
         guard let cookie else { return }
-        sessions[Self.digest(cookie)] = nil
+        remove(Self.digest(cookie))
     }
 
     public func endAll() {
-        sessions = [:]
+        endSessions { _ in true }
         challenges = [:]
     }
 
     public func sweep() {
         let at = now()
         challenges = challenges.filter { $0.value.expires > at }
-        sessions = sessions.filter {
-            at.timeIntervalSince($0.value.started) < Self.seconds(TailnetListener.sessionLifetime)
-                && at.timeIntervalSince($0.value.used) < Self.seconds(TailnetListener.sessionIdle)
-        }
+        endSessions { !self.isLive($0, at: at) }
     }
 
     var sessionCount: Int { sessions.count }
 
+    func viewCount(_ cookie: String) -> Int {
+        sessions[Self.digest(cookie)]?.views.count ?? 0
+    }
+
     static func digest(_ value: String) -> String {
         Base64URL.encode(Data(SHA256.hash(data: Data(value.utf8))))
+    }
+
+    // Within its 12 hours, and used within 30 minutes or holding a view.
+    private func isLive(_ session: Session, at: Date) -> Bool {
+        at.timeIntervalSince(session.started) < Self.seconds(TailnetListener.sessionLifetime)
+            && (!session.views.isEmpty
+                || at.timeIntervalSince(session.used) < Self.seconds(TailnetListener.sessionIdle))
+    }
+
+    private func endSessions(where ends: (Session) -> Bool) {
+        for (key, session) in sessions where ends(session) {
+            remove(key)
+        }
+    }
+
+    private func remove(_ key: String) {
+        guard let session = sessions.removeValue(forKey: key) else { return }
+        for ended in session.views.values {
+            ended()
+        }
     }
 }

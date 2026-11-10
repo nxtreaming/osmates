@@ -104,6 +104,10 @@ public protocol RemoteDeviceRequests: Sendable {
     func questions(as device: RemoteDeviceID, after sequence: UInt64?, waiting wait: Duration) async throws
         -> [ApprovalRequest]
     func answer(_ question: ApprovalID, with answer: ApprovalAnswer, as device: RemoteDeviceID) async throws
+    // Typed from the password this Mac keeps, recorded by the device (ADR-0034, ADR-0174).
+    func signIn(_ machine: String, assumingLocked: Bool, as device: RemoteDeviceID) async throws -> Verification
+    // Take Control or Resume Agent, recorded by the device (ADR-0085, ADR-0174).
+    func control(_ change: PersonControl, of machine: String, as device: RemoteDeviceID) async throws
 }
 
 // Where osmatesd keeps Remote's settings, the digests of the person's tokens and the paired Macs.

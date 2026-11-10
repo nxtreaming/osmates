@@ -103,6 +103,16 @@ public final class FakePasskeyHelper: RemotePasskeyHelperService, RemoteDeviceRe
     public func answer(_ question: ApprovalID, with answer: ApprovalAnswer, as device: RemoteDeviceID) async throws {
         state.withLock { $0.answers.append((question, answer, device)) }
     }
+
+    public func signIn(_ machine: String, assumingLocked: Bool, as device: RemoteDeviceID) async throws
+        -> Verification
+    {
+        throw ServiceError.deviceNotAllowed("the browser has no Sign In yet")
+    }
+
+    public func control(_ change: PersonControl, of machine: String, as device: RemoteDeviceID) async throws {
+        throw ServiceError.deviceNotAllowed("the browser takes no control yet")
+    }
 }
 
 // Tailscale's command line as the tests set it: this Mac's name and addresses, and the PEM `tailscale cert` gives.

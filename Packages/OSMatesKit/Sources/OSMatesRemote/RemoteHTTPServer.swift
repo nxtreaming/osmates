@@ -2,6 +2,7 @@ import Foundation
 import NIOCore
 import NIOHTTP1
 import NIOTransportServices
+import NIOWebSocket
 import OSMatesApplication
 import OSMatesDomain
 import Synchronization
@@ -103,7 +104,7 @@ public final class RemoteHTTPServer: RemoteListener, Sendable {
 }
 
 // Only a request whose head was taken and whose body came in time runs without a deadline.
-final class HTTPExchangeHandler: ChannelInboundHandler {
+final class HTTPExchangeHandler: ChannelInboundHandler, RemovableChannelHandler {
     typealias InboundIn = HTTPServerRequestPart
     typealias OutboundOut = HTTPServerResponsePart
 
@@ -251,6 +252,8 @@ final class HTTPExchangeHandler: ChannelInboundHandler {
     }
 
     func errorCaught(context: ChannelHandlerContext, error: any Error) {
+        // A WebSocket the endpoint didn't take: the request comes next, and its answer says why.
+        guard error as? NIOWebSocketUpgradeError != NIOWebSocketUpgradeError.unsupportedWebSocketTarget else { return }
         context.close(promise: nil)
     }
 

@@ -101,8 +101,81 @@ import Testing
         let codes = RemoteViewReason.allCases.map(\.code)
         #expect(Set(codes).count == codes.count)
         #expect(RemoteViewReason.allCases.allSatisfy { RemoteViewReason(code: $0.code) == $0 })
-        #expect(RemoteViewReason.allCases.filter { !$0.isGuests } == [.notRunning, .agentNotUp, .agentTooOld])
+        #expect(
+            RemoteViewReason.allCases.filter { !$0.isGuests } == [
+                .notRunning, .tooManyViews, .agentNotUp, .agentTooOld,
+            ])
         #expect(Set(RemoteViewEnd.allCases.map(\.code)).count == RemoteViewEnd.allCases.count)
+    }
+
+    // A view's input is the person's by place; only text is typed, on the guest's layout, by the worker.
+    @Test func aViewsInputIsTheActionAtTheDisplaysPixelAndOnlyPressesTakeControl() {
+        let point = ViewPoint(epoch: DisplayEpoch(rawValue: 9), x: 10, y: 20)
+        let at = DisplayPoint(x: 10, y: 20)
+        #expect(RemoteInput.keyDown(.a).action == .keyDown(.a) && RemoteInput.keyUp(.a).action == .keyUp(.a))
+        #expect(RemoteInput.buttonDown(.right, at: point).action == .buttonDown(.right, at: at))
+        #expect(RemoteInput.move(to: point).action == .move(to: at))
+        #expect(
+            RemoteInput.scroll(at: point, deltaX: 0, deltaY: 2).action
+                == .scroll(at: at, deltaX: 0, deltaY: 2, modifiers: []))
+        #expect(RemoteInput.text("hi").action == .type("hi"))
+        let presses: [RemoteInput] = [
+            .keyDown(.a), .buttonDown(.left, at: point), .scroll(at: point, deltaX: 1, deltaY: 0), .text("a"),
+        ]
+        let others: [RemoteInput] = [.keyUp(.a), .buttonUp(.left, at: point), .move(to: point)]
+        #expect(presses.allSatisfy(\.isPress) && !others.contains(where: \.isPress))
+    }
+
+    // The machine rides in the request's query, once, and nothing else of it is read.
+    @Test func aViewsTargetNamesItsMachineOnce() {
+        let target = DeviceProtocol.viewTarget(machine: "dev box/2")
+        #expect(target.hasPrefix("/v1/view?machine="))
+        #expect(DeviceProtocol.viewMachine(of: target) == "dev box/2")
+        #expect(RemoteDialRoute.view(machine: "dev").target == "/v1/view?machine=dev")
+        #expect(RemoteDialRoute.events.target == "/v1/events")
+        for wrong in [
+            "/v1/view", "/v1/view?machine=", "/v1/view?other=dev", "/v1/events?machine=dev",
+            "/v1/view?machine=a&machine=b", "/v1/view?machine=" + String(repeating: "a", count: 257),
+        ] {
+            #expect(DeviceProtocol.viewMachine(of: wrong) == nil, "\(wrong)")
+        }
+    }
+
+    @Test func aViewsOpeningAndASignInAreDeviceFramesWithinBounds() throws {
+        let opened = DeviceViewControl.opened(host: "Studio")
+        #expect(try DeviceFrames.viewControl(DeviceFrames.encode(opened)) == opened)
+        let refused = DeviceViewControl.refused(
+            DeviceRefusal(code: "remoteViewUnavailable", message: "dev", viewReason: .tooManyViews))
+        #expect(try DeviceFrames.viewControl(DeviceFrames.encode(refused)) == refused)
+        #expect(throws: DeviceFrames.Problem.outOfBounds) {
+            try DeviceFrames.viewControl(DeviceFrames.encode(DeviceViewControl.opened(host: "")))
+        }
+        let signIn = DeviceEventRequest.signIn(machine: "win", assumingLocked: true)
+        #expect(try DeviceFrames.eventRequest(DeviceFrames.encode(signIn)) == signIn)
+        #expect(throws: DeviceFrames.Problem.outOfBounds) {
+            try DeviceFrames.eventRequest(
+                DeviceFrames.encode(DeviceEventRequest.signIn(machine: "", assumingLocked: false)))
+        }
+        let signedIn = DeviceEvent.signedIn(machine: "win", status: .verified, failure: nil)
+        #expect(try DeviceFrames.event(DeviceFrames.encode(signedIn)) == signedIn)
+        let control = DeviceEventRequest.control(machine: "win", change: .pause)
+        #expect(try DeviceFrames.eventRequest(DeviceFrames.encode(control)) == control)
+        #expect(throws: DeviceFrames.Problem.outOfBounds) {
+            try DeviceFrames.eventRequest(DeviceFrames.encode(DeviceEventRequest.control(machine: "", change: .resume)))
+        }
+        let controlled = DeviceEvent.controlled(machine: "win", change: .resume, failure: "No agent drives win.")
+        #expect(try DeviceFrames.event(DeviceFrames.encode(controlled)) == controlled)
+    }
+
+    // Take Control and Resume Agent alone: ending the agent's session stays the host's person's.
+    @Test func aPairedMacEndsNoAgentSession() {
+        #expect(throws: DeviceFrames.Problem.outOfBounds) {
+            try DeviceFrames.eventRequest(DeviceFrames.encode(DeviceEventRequest.control(machine: "win", change: .end)))
+        }
+        #expect(throws: DeviceFrames.Problem.outOfBounds) {
+            try DeviceFrames.event(
+                DeviceFrames.encode(DeviceEvent.controlled(machine: "win", change: .end, failure: nil)))
+        }
     }
 
     @Test func aNameTooLongForTheWireLosesItsEnd() throws {
