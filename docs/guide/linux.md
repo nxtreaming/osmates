@@ -23,6 +23,31 @@ cloud-init creates an account with your user name, sudo access and the SSH keys 
 
 `--wait agent` waits for the guest agent. See [Check a machine's network](network.md#check-a-machines-network) for the address and connection checks it prints.
 
+## Choose language, region, time zone and keyboard
+
+New Linux machines start with your Mac's language, region, time zone and keyboard layouts. Change them in Language & Region in the creation form, or from Terminal:
+
+```sh
+osmates vm create dev --language de --region DE --time-zone Europe/Berlin --keyboard de
+```
+
+cloud-init sets them at the first boot. `localectl` and `timedatectl` show them in the guest.
+
+- The language and region make one locale, such as `de_DE.UTF-8`. If Linux has no locale for your Mac's language in your region, the machine takes the language's own region. The form says when.
+- Fedora 44 Cloud has English locales only. With another language, the machine keeps Fedora's own locale.
+- `--keyboard` takes up to four layouts, such as `fr` or `us(dvorak)`, or Apple layout IDs. Alt+Shift switches between them. If the first can't type ASCII, US goes first.
+- Machines created by agents use the US layout.
+- User-data that sets `locale`, `timezone` or `keyboard` wins over these.
+- Omarchy and imported machines keep their own settings.
+
+`osmates vm info dev` shows what cloud-init was given and what the guest uses now.
+
+### Type on another keyboard layout
+
+OSMates types text only when the guest's layout is US. With another layout, `vm type` names the layout and types nothing. Its default `auto` method then pastes through the guest's clipboard. Pastes press Control with the key that gives V on that layout.
+
+A server console has no clipboard tools, so `vm type` takes no text there until the layout is US. Run `localectl set-x11-keymap us` in the guest to switch.
+
 ## Create a desktop machine
 
 Choose Debian 13 Desktop in New Machine, or run:
@@ -131,7 +156,26 @@ These aren't available yet:
 
 - User-data. Omarchy has no cloud-init.
 - Control positions, as on other Wayland desktops. See [controls without positions](known-issues.md#use-linux-controls-that-have-no-position).
-- Sound, and images or files on the clipboard.
+- Images or files on the clipboard.
+
+## Hear and record sound
+
+Debian 13 Desktop and Omarchy machines play on your Mac's default output from their first start. Recording uses its default input when you allow it. Other Linux machines have no sound.
+
+1. Shut the machine down.
+2. Use the window's Sound button, I/O > Sound or Machine Settings… > Sound to change mute or microphone settings.
+3. Start the machine again to apply them.
+
+In Terminal:
+
+```sh
+osmates vm set desk --no-mute
+osmates vm set desk --microphone
+```
+
+Inside the guest, `pactl list cards short` lists the sound card. Debian 13 Desktop plays through PulseAudio and Omarchy through PipeWire.
+
+The microphone starts off, and agents' machines start muted. A running or suspended machine keeps the settings it started with, as on [macOS](macos.md#hear-and-record-sound).
 
 ## Make one from any disk image
 
@@ -279,7 +323,7 @@ A console keeps the mode it chose at startup. After `vm resize`, it appears insi
 
 For saving memory with a display, see [snapshot requirements](snapshots.md#take-and-revert-snapshots) and [suspend limits](snapshots.md#suspend-a-machine).
 
-Linux desktops share plain text with your Mac's clipboard. See [Share the clipboard](files.md#share-the-clipboard). Sharing, `osmates vm clipboard read`, `osmates vm clipboard write` and paste-based typing need clipboard tools in the guest. X11 needs `xclip`, included in the Debian desktop. Wayland needs `wl-copy` and `wl-paste` from `wl-clipboard`, included in Omarchy. The tools run as the signed-in user; a missing tool is named in the error. Use `--method keys` when they're missing.
+Linux desktops share plain text with your Mac's clipboard. See [Share the clipboard](files.md#share-the-clipboard). Sharing, `osmates vm clipboard read`, `osmates vm clipboard write` and paste-based typing need clipboard tools in the guest. X11 needs `xclip`, included in the Debian desktop. Wayland needs `wl-copy` and `wl-paste` from `wl-clipboard`, included in Omarchy. The tools run as the signed-in user; a missing tool is named in the error. On the US layout, use `--method keys` when they're missing.
 
 ⌘V pastes by pressing Ctrl+V in the guest, which terminals don't take as paste.
 

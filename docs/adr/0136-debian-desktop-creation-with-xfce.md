@@ -207,6 +207,10 @@ What the platform gives:
 - Point 2 is amended by [ADR-0156](0156-omarchy-installs-from-its-signed-iso.md): the `omarchy` template installs
   Omarchy's Hyprland desktop from its ISO, and its set-up reports with this desktop's console lines.
 
+- Point 1 is amended by [ADR-0144](0144-macos-audio-configuration-at-startup.md) on 2026-11-10: the template has
+  `sound`, so a desktop machine gets the virtio sound device and its settings from its creation, which PulseAudio,
+  recommended by Xfce's panel plugin, takes.
+
 - Point 9 is amended by
   [ADR-0146](0146-linux-accessibility-through-user-session-helper.md):
   the greeter's `-32008` carries `loginScreen` in its data, and the host says to restart the machine only then.

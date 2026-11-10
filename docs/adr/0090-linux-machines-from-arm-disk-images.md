@@ -306,4 +306,9 @@ The qcow2, tar and xz fuzz targets follow
   or URL, the URL with its checksum and Use Checksum File; the Linux form's Advanced section has User Data, checked
   as cloud-init reads it.
 
+- Point 10 is amended by [ADR-0165](0165-linux-creation-sets-locale-time-zone-and-keyboard.md) on 2026-11-10: the
+  machine's locale, zone and keyboard come in a cloud-config part before the person's, whose default
+  `dict(replace)` replaces each key it sets; without user-data they join OSMates' cloud-config. A clone's seed has
+  none.
+
 Tests: `DiskImageFormatTests`, `EFIBootCheckTests`, `ImageChecksumTests`, `GuestUserDataTests`, `CloudInitSeedTests`, `QCOW2ReaderTests`, `TarReaderTests`, `ImageUnpackerTests`, `ASIFImageTests`, `ImageCacheTests`, `ImageDownloadTests`, `MachineRequestValidationTests`, `MachineCreationTests`, `MachineTemplateTests`, `MachineLibraryDiskImageTests`, `FileMachineStoreTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`, `AgentGateTests`, `VirtualMachineToolboxDiskImageTests`, `ToolSchemaTests`, `MachineCreatorModelTests`, `VendorImageTests`, `IntegrationTests.CustomImages`, `CustomImages.runsAnImageWithoutCloudInit`, `MachineCreatorModelTests.noChoiceSendsAURLOrUserData`, `MachineCreatorModelTests.aURLNeedsAChecksumAndTakesTheOfferedFile`, `MachineCreatorModelTests.createsFromAURLWithItsChecksumAndUserData`, `CreatorUITests.testADiskImageByURLNeedsAChecksum`, `CreatorUITests.testUserDataReachesTheMachine`.

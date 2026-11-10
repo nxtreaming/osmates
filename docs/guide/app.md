@@ -140,7 +140,7 @@ With Mac Style shortcuts in Windows or Linux, Control-click is a right click. Co
 
 ### Use the toolbar and menus
 
-The toolbar has Start, Pause or Resume, Shut Down, Take Snapshot and Keys. Windows and Linux also have Clipboard. Windows and macOS have Sound. Sound in the toolbar or I/O menu controls mute and microphone; macOS changes apply at the next start. See [Windows sound](windows.md#hear-and-record-sound) and [macOS sound](macos.md#hear-and-record-sound).
+The toolbar has Start, Pause or Resume, Shut Down, Take Snapshot and Keys. Windows and Linux also have Clipboard. Windows, macOS, Debian 13 Desktop and Omarchy have Sound. Sound in the toolbar or I/O menu controls mute and microphone; macOS and Linux changes apply at the next start. See [Windows sound](windows.md#hear-and-record-sound), [macOS sound](macos.md#hear-and-record-sound) and [Linux sound](linux.md#hear-and-record-sound).
 
 Choose View > Customize Toolbar… to add Force Stop, Restart or Capture Keyboard.
 
@@ -310,7 +310,7 @@ Choose the pane for your task:
 - Hardware: set CPUs and memory while stopped, by typing or using the controls. Running machines offer Shut Down. Windows also has [Processor Name](windows.md#check-the-virtual-hardware) and Linux [Rosetta](linux.md#run-x86_64-programs-with-rosetta).
 - Storage: [grow the disk](#grow-a-disk) while stopped.
 - Display: choose a size that fits your screen, This Mac's Screen or the current size. Windows and Linux also have Retina. Suspended machines can't change display settings. A running guest reports if it hasn't applied a size or can't apply it.
-- Sound: change mute and microphone for Windows and macOS. macOS applies changes at the next start.
+- Sound: change mute and microphone for Windows, macOS, Debian 13 Desktop and Omarchy. macOS and Linux apply changes at the next start.
 - Power: set [Keep This Mac Awake While It Runs](#keep-a-machine-running-while-youre-away), [Start at Login](#start-a-machine-when-you-log-in) or [Restart When Not Responding](#restart-a-machine-that-stops-responding) at any time.
 - Network: change [Connection](network.md#put-machines-on-a-shared-or-host-only-network) while stopped and [Network Access](network.md#limit-what-a-machine-reaches) at any time. Identity lists MAC and IP addresses. Port Forwards lists forwards added from Terminal.
 - Sharing: change [shared folders and the clipboard](files.md) at any time.
