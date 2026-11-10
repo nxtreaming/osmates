@@ -4079,6 +4079,9 @@
               "rosetta": {
                 "type": "boolean"
               },
+              "secureBoot": {
+                "type": "boolean"
+              },
               "shares": {
                 "items": {
                   "$ref": "#/$defs/SharedFolder"
@@ -8291,6 +8294,9 @@
           "rosetta": {
             "type": "boolean"
           },
+          "secureBoot": {
+            "type": "boolean"
+          },
           "shares": {
             "items": {
               "$ref": "#/$defs/SharedFolder"
@@ -10021,6 +10027,9 @@
                 "$ref": "#/$defs/MachineRequirements"
               },
               "rosetta": {
+                "type": "boolean"
+              },
+              "secureBoot": {
                 "type": "boolean"
               },
               "shares": {
@@ -15841,6 +15850,9 @@
               "rosetta": {
                 "type": "boolean"
               },
+              "secureBoot": {
+                "type": "boolean"
+              },
               "shares": {
                 "items": {
                   "$ref": "#/$defs/SharedFolder"
@@ -20441,6 +20453,9 @@
               "rosetta": {
                 "type": "boolean"
               },
+              "secureBoot": {
+                "type": "boolean"
+              },
               "shares": {
                 "items": {
                   "$ref": "#/$defs/SharedFolder"
@@ -22362,6 +22377,9 @@
               },
               "productKey": {
                 "type": "string"
+              },
+              "secureBoot": {
+                "type": "boolean"
               },
               "user": {
                 "type": "string"

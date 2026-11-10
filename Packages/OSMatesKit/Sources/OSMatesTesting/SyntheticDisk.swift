@@ -322,15 +322,18 @@ public enum SyntheticDisk {
             ])
     }
 
-    // An arm64 Linux disk: an EFI system partition with the removable-media loader, or, `removable` false, with only
-    // its distribution's folder, which a boot entry names, and a Linux file system (ADR-0090, ADR-0147). An x86_64
-    // one has BOOTX64.EFI alone.
-    public static func linuxDisk(size: Int = 4 << 20, removable: Bool = true, x86: Bool = false) -> Data {
+    // An arm64 Linux disk: an EFI system partition with the removable-media loader, `loader` when given, or,
+    // `removable` false, with only its distribution's folder, which a boot entry names, and a Linux file system
+    // (ADR-0090, ADR-0147). An x86_64 one has BOOTX64.EFI alone.
+    public static func linuxDisk(
+        size: Int = 4 << 20, removable: Bool = true, x86: Bool = false, loader: Data? = nil
+    ) -> Data {
+        let removableLoader = loader.map { File("EFI/BOOT/BOOTAA64.EFI", $0) } ?? arm64Loader
         let files =
             x86
             ? [x86Loader]
             : removable
-                ? [arm64Loader, File("EFI/debian/grubaa64.efi", program(machine: 0xAA64))]
+                ? [removableLoader, File("EFI/debian/grubaa64.efi", program(machine: 0xAA64))]
                 : [File("EFI/debian/grubaa64.efi", program(machine: 0xAA64))]
         let esp = fat(sectors: 2048, kind: .fat12, files: files, sectorsPerCluster: 1).bytes
         return gpt(

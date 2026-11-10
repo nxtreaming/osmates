@@ -257,6 +257,9 @@ extension VirtualMachineToolbox {
             if machine.acceleratedGraphics == true {
                 lines.append(HostText(host: describe(acceleratedGraphics: true)))
             }
+            if machine.takesSecureBoot {
+                lines.append(HostText(host: describe(secureBoot: machine.secureBoot)))
+            }
         }
         if let rosetta = info.rosetta.flatMap(describe) {
             lines.append(rosetta)
@@ -440,6 +443,14 @@ extension VirtualMachineToolbox {
             ? "Restarts when its guest agent doesn't answer for 3 minutes while it runs and the Mac is awake, at most "
                 + "3 times an hour; the fourth time it stays stopped and the person is notified."
             : "Doesn't restart when its guest agent stops answering."
+    }
+
+    // A Linux machine on Virtualization.framework has the line either way; absent reads as off (ADR-0167).
+    public static func describe(secureBoot: Bool?) -> String {
+        secureBoot == true
+            ? "Secure Boot: on, with Apple's default keys; the firmware starts only a boot loader signed with a key it "
+                + "trusts, and most distributions then load only signed kernel modules."
+            : "Secure Boot: off."
     }
 
     // `vm info` and `vm_info` say it only when it is on; `vm set` says either (ADR-0157).

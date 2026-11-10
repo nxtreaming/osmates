@@ -58,16 +58,21 @@ public struct DiskImageInfo: Codable, Hashable, Sendable {
     public var virtualSize: UInt64?
     public var allocated: UInt64?
     public var bootLoader: String?
+    // The db certificates of Virtualization.framework's default Secure Boot keys that the loader's signatures reach, by
+    // name; empty when no signature reaches one or the loader was not read whole, nil when the image was not checked
+    // (ADR-0167).
+    public var loaderSigners: [String]?
 
     public init(
         format: DiskImageFormat, fileSize: UInt64? = nil, virtualSize: UInt64? = nil, allocated: UInt64? = nil,
-        bootLoader: String? = nil
+        bootLoader: String? = nil, loaderSigners: [String]? = nil
     ) {
         self.format = format
         self.fileSize = fileSize
         self.virtualSize = virtualSize
         self.allocated = allocated
         self.bootLoader = bootLoader
+        self.loaderSigners = loaderSigners
     }
 
     // What the image takes once unpacked, at most the disk it becomes: its blocks with data, or about four times the

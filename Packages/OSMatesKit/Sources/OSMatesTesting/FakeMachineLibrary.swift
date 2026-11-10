@@ -1296,7 +1296,18 @@ public actor FakeImageProvider: ImageProvider {
         return BaseImage(
             url: URL(filePath: "/fake/Images/\(image.id).img"),
             digest: FileDigest(algorithm: image.digestAlgorithm, hex: "ab"),
-            info: DiskImageInfo(format: .raw, virtualSize: 3 << 30))
+            info: DiskImageInfo(
+                format: .raw, virtualSize: 3 << 30, bootLoader: catalogLoaderSigners.map { _ in Self.catalogLoader },
+                loaderSigners: catalogLoaderSigners))
+    }
+
+    // What the catalog's images' loaders are signed with; nil, as by default, leaves their machines' stores alone
+    // (ADR-0167).
+    public private(set) var catalogLoaderSigners: [String]?
+    public static let catalogLoader = "\\EFI\\BOOT\\BOOTAA64.EFI on partition 15 (EFI system)"
+
+    public func setCatalogLoaderSigners(_ signers: [String]?) {
+        catalogLoaderSigners = signers
     }
 
     // MARK: - Disk images by file or URL (ADR-0090)

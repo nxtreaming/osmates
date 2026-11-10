@@ -14,9 +14,23 @@ public enum EFIBootCheck {
     // The boot entry folders a refusal names.
     static let namedFolders = 8
 
+    // The largest loader whose file the check reads for its signatures (ADR-0167).
+    public static let largestLoader = 64 << 20
+
     // Where the firmware finds the loader: its volume, described as "\EFI\BOOT\BOOTAA64.EFI on partition 1 (EFI
     // system)".
     public static func check(size: UInt64, read: @escaping Read) throws -> LinuxBoot {
+        try find(size: size, read: read, readsLoader: false).boot
+    }
+
+    // The loader as `check` finds it, and its file when it is at most `largestLoader` bytes and its clusters read.
+    public static func loader(size: UInt64, read: @escaping Read) throws -> (boot: LinuxBoot, file: Data?) {
+        try find(size: size, read: read, readsLoader: true)
+    }
+
+    private static func find(size: UInt64, read: @escaping Read, readsLoader: Bool) throws -> (
+        boot: LinuxBoot, file: Data?
+    ) {
         let reader = DiskReader(size: size, read: read)
         let volumes = try candidates(reader)
         var findings: [Finding] = []
@@ -44,10 +58,12 @@ public enum EFIBootCheck {
             }
             foundFAT = true
             if case .loader(let machine) = finding, machine == machineArm64 {
-                return LinuxBoot(
+                let boot = LinuxBoot(
                     partition: volume.entry.map { UInt32($0.index + 1) }, firstLBA: volume.start / 512,
                     sectors: volume.length / 512, partitionGUID: volume.entry?.unique,
                     description: "\\EFI\\BOOT\\BOOTAA64.EFI on \(volume.name)")
+                // A loader the walk cannot read whole boots as before; only its signatures go unread.
+                return (boot, readsLoader ? try? fat.removableLoader(largest: largestLoader) : nil)
             }
             findings.append(finding)
         }
@@ -638,6 +654,26 @@ struct FATVolume {
             throw DiskImageProblem.malformed("its \\EFI\\Microsoft\\Boot\\bootmgfw.efi is not a PE program")
         }
         return (machine, removable ?? false)
+    }
+
+    // \EFI\BOOT\BOOTAA64.EFI's file, as `search` finds it; nil when it is larger than `largest`.
+    func removableLoader(largest: Int) throws -> Data? {
+        guard let efi = find("EFI", in: try root(), directory: true),
+            let boot = try entries(of: efi.cluster).first(where: { $0.matches("BOOT") && $0.isDirectory }),
+            let loader = try entries(of: boot.cluster).first(where: { $0.matches("BOOTAA64EFI") && !$0.isDirectory }),
+            Int(loader.size) <= largest
+        else { return nil }
+        let length = Int(loader.size)
+        var file = Data()
+        file.reserveCapacity(length)
+        if length > 0 {
+            _ = try walk(from: loader.cluster, steps: (length + clusterSize - 1) / clusterSize) { cluster in
+                file += try reader.read(offset(of: cluster), min(clusterSize, length - file.count))
+                return file.count < length
+            }
+        }
+        guard file.count == length else { throw DiskImageProblem.damagedFATVolume("a file ends before its size") }
+        return file
     }
 
     private func machine(of loader: Entry) throws -> EFIBootCheck.Finding {

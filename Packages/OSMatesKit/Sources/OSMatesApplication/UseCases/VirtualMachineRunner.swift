@@ -2761,7 +2761,7 @@ extension VirtualMachineRunner: MachineControl {
             try await applyDisc(change)
             return
         case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .watchdog,
-            .rosetta, .acceleratedGraphics, .grantCredential, .revokeCredential, .endCredential:
+            .rosetta, .acceleratedGraphics, .secureBoot, .grantCredential, .revokeCredential, .endCredential:
             throw ServiceError.invalidInput("A running machine does not take \(change); osmatesd records it.")
         }
         if var spec = assignment?.spec {

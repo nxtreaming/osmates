@@ -112,6 +112,12 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         source != .otherApp && (system != .linux || takesUserData)
     }
 
+    // Secure Boot, set from the loader of the disk a Linux machine is made from; an installer's system and another
+    // app's machine start with the firmware's own store (ADR-0167).
+    public var takesSecureBoot: Bool {
+        system == .linux && engine == .virtualization && source != .otherApp && installer == nil
+    }
+
     public var isDesktop: Bool {
         desktop != nil || installer != nil
     }

@@ -1938,6 +1938,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.rosettaNotOnThisMachine(error.description)
         } catch let error as AcceleratedGraphicsError {
             throw ServiceError.settingOutOfRange(error.description)
+        } catch let error as SecureBootError {
+            throw ServiceError.settingOutOfRange(error.description)
         } catch let error as ResourceLimitsError {
             throw ServiceError.settingOutOfRange(error.description)
         } catch let error as ProcessorModelError {
@@ -3180,6 +3182,15 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             activeCreations[id] = nil
             append(.deleted, for: id, name: creation.name)
             throw CancellationError()
+        }
+        // A resume could only be refused again, so the creation goes and its name is free; the image stays cached
+        // (ADR-0167).
+        if case .secureBootNeedsSignedLoader? = error as? ServiceError {
+            await library.discardCreation(id, removingPartial: false)
+            thumbnails[id] = nil
+            activeCreations[id] = nil
+            append(.deleted, for: id, name: creation.name)
+            throw error
         }
         await fail(creation, error)
         activeCreations[id] = nil

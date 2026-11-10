@@ -1895,6 +1895,9 @@
         "rosetta": {
           "type": "boolean"
         },
+        "secureBoot": {
+          "type": "boolean"
+        },
         "shares": {
           "items": {
             "$ref": "#/$defs/SharedFolder"
@@ -2131,6 +2134,9 @@
         },
         "productKey": {
           "type": "string"
+        },
+        "secureBoot": {
+          "type": "boolean"
         },
         "user": {
           "type": "string"

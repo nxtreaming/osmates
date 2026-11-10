@@ -651,6 +651,13 @@ public actor MachineLibrary {
             volume: creation.request.volume)
         machine.source = source
         machine.source?.linuxLocale = creation.linuxLocale
+        do {
+            machine.secureBoot = try LinuxSecureBoot.forNewMachine(
+                requested: creation.request.secureBoot, signers: base.info.loaderSigners,
+                loader: base.info.bootLoader)
+        } catch {
+            throw ServiceError.secureBootNeedsSignedLoader(loader: base.info.bootLoader)
+        }
         let userData = try await storing { try await store.userData(of: creation.id) }
         guard let seed = seed(for: machine, userData: userData, sealing: template.becomesTemplate) else {
             throw ServiceError.invalidSpecification("A machine from an image needs a network.")

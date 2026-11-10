@@ -180,6 +180,9 @@ public final class MachineCreatorModel {
     public var linuxRegion: String? { didSet { refresh() } }
     public var linuxTimeZone: String? { didSet { refresh() } }
     public var linuxKeyboard: String? { didSet { refresh() } }
+    // A Linux machine's Secure Boot; nil turns it on when the image's loader is signed with Apple's default keys
+    // (ADR-0167).
+    public var secureBoot: Bool? { didSet { refresh() } }
     // The Mac's locale and installed Apple layouts, which the form's This Mac's items name.
     public private(set) var hostLocale: HostLocale?
     public private(set) var installedLayouts: [HostKeyboardLayout] = []
@@ -389,6 +392,7 @@ public final class MachineCreatorModel {
         linuxRegion = nil
         linuxTimeZone = nil
         linuxKeyboard = nil
+        secureBoot = nil
         imageInfo = nil
         imageProblem = nil
         if !template.takesUserData {
@@ -512,6 +516,7 @@ public final class MachineCreatorModel {
             request.checksum = try? ImageChecksum(parsing: checksum)
         }
         request.userData = template.takesUserData ? userData?.data : nil
+        request.secureBoot = template.takesSecureBoot ? secureBoot : nil
         if template.system == .macOS {
             let locale = LocaleChoices(
                 languages: macLanguage.map { [$0] }, region: macRegion, keyboards: macKeyboard.map { [$0] },
@@ -801,6 +806,15 @@ public final class MachineCreatorModel {
         problems.filter { $0.field == field }
     }
 
+    // Whether the handed image's loader is signed with Apple's default keys, once its inspection read it; a catalog's
+    // image and a URL are read only when the creation unpacks them (ADR-0167).
+    public var imageLoaderIsSigned: Bool? {
+        guard template?.source == .diskImage, imageInput == .file, let signers = imageInfo?.loaderSigners else {
+            return nil
+        }
+        return !signers.isEmpty
+    }
+
     public var hasErrors: Bool {
         problems.contains { $0.severity == .error }
     }
@@ -852,6 +866,9 @@ public final class MachineCreatorModel {
         }
         if template.source == .diskImage, imageInput == .file, imageProblem != nil {
             found.append(MachineRequestProblem(.image, .imageRequired))
+        }
+        if secureBoot == true, imageLoaderIsSigned == false {
+            found.append(MachineRequestProblem(.secureBoot, .secureBootNeedsSignedLoader))
         }
         if let userDataProblem, template.takesUserData {
             found.append(userDataProblem)

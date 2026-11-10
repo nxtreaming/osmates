@@ -405,6 +405,7 @@ public actor ImageCache: ImageProvider {
             record.format = info.format
             record.virtualSize = info.virtualSize
             record.bootLoader = info.bootLoader
+            record.loaderSigners = info.loaderSigners
             try JSONEncoder().encode(record).write(to: staging.appending(path: Self.recordName))
             // An entry without a whole record is no entry.
             try? FileManager.default.removeItem(at: entry)
@@ -428,7 +429,9 @@ public actor ImageCache: ImageProvider {
         else { return nil }
         return BaseImage(
             url: disk, digest: record.digest,
-            info: DiskImageInfo(format: format, virtualSize: virtualSize, bootLoader: record.bootLoader))
+            info: DiskImageInfo(
+                format: format, virtualSize: virtualSize, bootLoader: record.bootLoader,
+                loaderSigners: record.loaderSigners))
     }
 
     private func existing(_ entry: URL) throws -> BaseImage {
@@ -812,4 +815,5 @@ private struct CacheRecord: Codable {
     var format: DiskImageFormat?
     var virtualSize: UInt64?
     var bootLoader: String?
+    var loaderSigners: [String]?
 }

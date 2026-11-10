@@ -11,7 +11,8 @@ public final class MachineSettingsModel {
     // Where an error shows: under its control, or for a share under its row.
     public enum Field: Hashable, Sendable {
         case processors, memory, processorName, display, network, clipboard, policy, recording, mute, microphone
-        case keepsMacAwake, startsAtLogin, watchdog, rosetta, acceleratedGraphics, egress, restart, shutDown, disk
+        case keepsMacAwake, startsAtLogin, watchdog, rosetta, acceleratedGraphics, secureBoot, egress, restart
+        case shutDown, disk
         case share(String)
         case newShare
     }
@@ -346,8 +347,8 @@ public final class MachineSettingsModel {
         info?.status.state == .suspended
     }
 
-    // Processors, memory, the processor's name, the network, Rosetta and 3D acceleration change only while the machine
-    // is stopped.
+    // Processors, memory, the processor's name, the network, Rosetta, 3D acceleration and Secure Boot change only while
+    // the machine is stopped.
     public var isHardwareEditable: Bool {
         configuration != nil && !isRunning && !isSuspended
     }
@@ -869,6 +870,21 @@ public final class MachineSettingsModel {
         }
         guard status.inThisRun == true, case .failed(let reason) = status.guest else { return nil }
         return .guestFailed(reason: GuestText.escaped(reason))
+    }
+
+    // MARK: - Secure Boot (ADR-0167)
+
+    public var hasSecureBoot: Bool {
+        configuration?.takesSecureBoot == true
+    }
+
+    // Absent, the store is left as the firmware makes it, which the toggle shows as off.
+    public var secureBoot: Bool {
+        configuration?.secureBoot == true
+    }
+
+    public func setSecureBoot(_ on: Bool) async {
+        await enqueue(.setting(.secureBoot(on)), field: .secureBoot)
     }
 
     // MARK: - 3D acceleration (ADR-0157)

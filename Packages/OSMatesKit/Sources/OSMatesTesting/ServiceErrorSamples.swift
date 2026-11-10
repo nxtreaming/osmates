@@ -401,6 +401,11 @@ public enum ServiceErrorSamples {
             ]
         case .rosettaNotOnThisMachine: [.rosettaNotOnThisMachine(RosettaError.notOnThisMachine.description)]
         case .rosettaNeededBySavedMemory: [.rosettaNeededBySavedMemory(machine: "dev", availability: .notInstalled)]
+        case .secureBootNeedsSignedLoader:
+            [
+                .secureBootNeedsSignedLoader(loader: "\\EFI\\BOOT\\BOOTAA64.EFI on partition 1 (EFI system)"),
+                .secureBootNeedsSignedLoader(loader: nil),
+            ]
         case .noSuchCredential: [.noSuchCredential("github")]
         case .credentialExists: [.credentialExists("github")]
         case .invalidCredential: [.invalidCredential(CredentialError.valueTooShort(5).description)]

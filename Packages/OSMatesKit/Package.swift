@@ -81,7 +81,15 @@ let package = Package(
         .target(name: "OSMatesMCP", dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesClients", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesStorage", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
-        .target(name: "OSMatesImages", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
+        // swift-asn1 and swift-certificates read a boot loader's signatures; osmatesd, the one program that links
+        // Images, carries them for its credential authority already (ADR-0160, ADR-0167).
+        .target(
+            name: "OSMatesImages",
+            dependencies: [
+                "OSMatesApplication", "OSMatesDomain",
+                .product(name: "X509", package: "swift-certificates"),
+                .product(name: "SwiftASN1", package: "swift-asn1"),
+            ]),
         .target(name: "OSMatesGuestAgent", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(
             name: "OSMatesHypervisor",

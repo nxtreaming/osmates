@@ -8,8 +8,9 @@ import Foundation
 // login at any time (ADR-0123), a Linux machine's Rosetta while it is stopped, as it adds a device (ADR-0134), its
 // egress policy while it runs too, which the worker applies by its run's path (ADR-0086), the disc in a drive while it
 // runs or is shut down, never suspended (ADR-0152), a Linux machine's 3D acceleration while it is stopped, as it
-// changes its GPU (ADR-0157), whether its watchdog restarts it at any time (ADR-0158), and a library machine's
-// credential grants at any time, which only osmatesd makes (ADR-0160).
+// changes its GPU (ADR-0157), whether its watchdog restarts it at any time (ADR-0158), a library machine's
+// credential grants at any time, which only osmatesd makes (ADR-0160), and a Linux machine's Secure Boot while it is
+// stopped, as the worker sets its variable store at a cold start (ADR-0167).
 public enum MachineSettingChange: Codable, Hashable, Sendable {
     case clipboard(ClipboardSharing)
     // Adds a share, or replaces the one of its name (ADR-0043).
@@ -36,6 +37,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     case watchdog(Bool)
     case rosetta(Bool)
     case acceleratedGraphics(Bool)
+    case secureBoot(Bool)
     case egress(EgressEdit)
     case disc(DiscChange)
     // Adds a grant, or renews the credential's one in its place.
@@ -57,7 +59,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .clipboard, .share, .unshare, .shareReadOnly, .shortcuts, .forward, .unforward, .mute, .microphone,
             .keepsMacAwake, .egress, .disc:
             .live
-        case .cpuCount, .memorySize, .network, .processorName, .rosetta, .acceleratedGraphics: .whileStopped
+        case .cpuCount, .memorySize, .network, .processorName, .rosetta, .acceleratedGraphics, .secureBoot:
+            .whileStopped
         case .snapshotPolicy, .recording, .startsAtLogin, .watchdog, .grantCredential, .revokeCredential,
             .endCredential:
             .anyTime
@@ -113,6 +116,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             guard spec.takesRosetta else { throw RosettaError.notOnThisMachine }
         case .acceleratedGraphics:
             guard spec.takesAcceleratedGraphics else { throw AcceleratedGraphicsError.notOnThisMachine }
+        case .secureBoot:
+            guard case .uefi = spec.boot else { throw SecureBootError.notOnThisMachine }
         case .egress(let edit):
             try edit.applied(to: spec.egress ?? .open).validate()
         case .disc(let change):
@@ -147,6 +152,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .watchdog(let on): configuration.watchdog = on ? true : nil
         case .rosetta(let on): configuration.rosetta = on ? true : nil
         case .acceleratedGraphics(let on): configuration.acceleratedGraphics = on ? true : nil
+        case .secureBoot(let on): configuration.secureBoot = on
         case .egress(let edit): configuration.egress = Self.recorded(edit.applied(to: configuration.egress ?? .open))
         // A library machine's one drive is drive 1.
         case .disc(let change): if change.drive == 1 { configuration.disc = change.disc }
@@ -196,7 +202,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
                 spec.discDrives?[index].disc = change.disc
             }
         case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .watchdog,
-            .rosetta, .acceleratedGraphics, .grantCredential, .revokeCredential, .endCredential:
+            .rosetta, .acceleratedGraphics, .secureBoot, .grantCredential, .revokeCredential, .endCredential:
             break
         }
     }
@@ -296,6 +302,7 @@ extension MachineSettingChange: CustomStringConvertible {
         case .watchdog(let on): "watchdog \(on ? "on" : "off")"
         case .rosetta(let on): "Rosetta \(on ? "on" : "off")"
         case .acceleratedGraphics(let on): "3D acceleration \(on ? "on" : "off")"
+        case .secureBoot(let on): "Secure Boot \(on ? "on" : "off")"
         case .egress(let edit): edit.description
         case .disc(let change): change.description
         case .grantCredential(let grant): "grant credential \(grant.credential) \(grant.expiry)"

@@ -145,6 +145,10 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, networkPath: EgressPath, discs: MachineDiscs
     ) async throws -> any RunningMachine {
         await diskImages.separateDisks(of: spec)
+        // Before the network is bound, so that a refusal holds no lease; a restore keeps the store its memory knows.
+        if case .uefi(let boot) = spec.boot, let secureBoot = boot.secureBoot, spec.savedState == nil {
+            try SecureBootStore.apply(secureBoot, at: boot.variableStore)
+        }
         var networkBinding: (binding: NetworkBinding, rebind: VirtualizationMachine.Rebind)?
         if let network = spec.network {
             let (bindNetwork, system) = (bindNetwork, spec.system)
