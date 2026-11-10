@@ -25,3 +25,21 @@ public struct DefaultsLibrarySettings: LibrarySettings {
         defaults?.set(on, forKey: Self.backsUpMachinesKey)
     }
 }
+
+// The image cache's folder and a move of it that has not ended, as one JSON value: a record that cannot be read is the
+// default folder (ADR-0068).
+extension DefaultsLibrarySettings: ImageCacheSettings {
+    public static let imageCacheKey = "ImageCache"
+
+    public var imageCache: ImageCacheRecord {
+        guard let data = defaults?.data(forKey: Self.imageCacheKey),
+            let record = try? JSONDecoder().decode(ImageCacheRecord.self, from: data)
+        else { return ImageCacheRecord() }
+        return record
+    }
+
+    public func setImageCache(_ record: ImageCacheRecord) {
+        guard let data = try? JSONEncoder().encode(record) else { return }
+        defaults?.set(data, forKey: Self.imageCacheKey)
+    }
+}

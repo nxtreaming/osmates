@@ -1,3 +1,4 @@
+import DiskImageKit
 import Foundation
 import OSMatesDomain
 import Virtualization
@@ -9,21 +10,22 @@ struct VirtualMachineConfigurationBuilder {
 
     // `console` is the write end of the pipe the worker drains into the console log (ADR-0073); nil makes no console.
     // `consoleInput` is the read end of the pipe a console sign-in types into (ADR-0156).
-    // A test's control row attaches the disks with `diskCaching`; nil caches them. `discs` are the clones of
-    // the discs a cold start puts in its drives, by drive from 0 (ADR-0152). `gpu` is a Linux display's accelerated GPU,
-    // in place of the framework's.
+    // A test's control row attaches the disks with `diskCaching`; nil caches them. A measurement's `rootDiskImage`, opened
+    // through DiskImageKit, takes the root disk's place (ADR-0124). `discs` are the clones of the discs a cold start puts
+    // in its drives, by drive from 0 (ADR-0152). `gpu` is a Linux display's accelerated GPU, in place of the framework's.
     func makeConfiguration(
         for spec: VirtualMachineSpec,
         networkAttachment: VZNetworkDeviceAttachment?,
         console: FileHandle?,
         consoleInput: FileHandle? = nil,
         diskCaching: VZDiskImageCachingMode? = nil,
+        rootDiskImage: URL? = nil,
         discs: [Int: URL] = [:],
         gpu: VZCustomVirtioDeviceConfiguration? = nil
     ) throws -> VZVirtualMachineConfiguration {
         let configuration = try assemble(
             for: spec, networkAttachment: networkAttachment, console: console, consoleInput: consoleInput,
-            diskCaching: diskCaching, discs: discs, gpu: gpu)
+            diskCaching: diskCaching, rootDiskImage: rootDiskImage, discs: discs, gpu: gpu)
         do {
             try configuration.validate()
         } catch {
@@ -39,6 +41,7 @@ struct VirtualMachineConfigurationBuilder {
         console: FileHandle? = nil,
         consoleInput: FileHandle? = nil,
         diskCaching: VZDiskImageCachingMode? = nil,
+        rootDiskImage: URL? = nil,
         discs: [Int: URL] = [:],
         gpu: VZCustomVirtioDeviceConfiguration? = nil
     ) throws -> VZVirtualMachineConfiguration {
@@ -66,7 +69,9 @@ struct VirtualMachineConfigurationBuilder {
         case .firmware:
             throw VirtualizationError.configurationRejected("firmware machines run on the Hypervisor engine")
         }
-        configuration.storageDevices = try spec.disks.map { try makeDisk($0, caching: diskCaching ?? .cached) }
+        configuration.storageDevices = try spec.disks.enumerated().map { index, disk in
+            try makeDisk(disk, caching: diskCaching ?? .cached, image: index == 0 ? rootDiskImage : nil)
+        }
         configuration.usbControllers = try usbControllers(for: spec, discs: discs)
 
         if let network = spec.network, let networkAttachment {
@@ -316,17 +321,26 @@ struct VirtualMachineConfigurationBuilder {
     // Linux guests need host caching to keep ext4 intact; `.full` flushes when the guest does. A read-only disk is
     // cached too: one the framework attaches by default, `automatic`, can lose a 4 KiB-page guest's memory when the Mac
     // compresses or swaps it (ADR-0073).
-    private func makeDisk(_ disk: DiskSpec, caching: VZDiskImageCachingMode) throws -> VZStorageDeviceConfiguration {
+    private func makeDisk(_ disk: DiskSpec, caching: VZDiskImageCachingMode, image: URL?) throws
+        -> VZStorageDeviceConfiguration
+    {
         do {
-            let attachment = try VZDiskImageStorageDeviceAttachment(
-                url: disk.image, readOnly: disk.readOnly, cachingMode: caching, synchronizationMode: .full)
+            let attachment: VZDiskImageStorageDeviceAttachment
+            if let image {
+                attachment = try VZDiskImageStorageDeviceAttachment(
+                    diskImage: DiskImage(opening: .open(url: image, mode: .readWrite)), cachingMode: caching,
+                    synchronizationMode: .full)
+            } else {
+                attachment = try VZDiskImageStorageDeviceAttachment(
+                    url: disk.image, readOnly: disk.readOnly, cachingMode: caching, synchronizationMode: .full)
+            }
             // An imported Linux machine's disks stay on NVMe when they were there (ADR-0147 point 2).
             if disk.bus == .nvme {
                 return VZNVMExpressControllerDeviceConfiguration(attachment: attachment)
             }
             return VZVirtioBlockDeviceConfiguration(attachment: attachment)
         } catch {
-            throw VirtualizationError.diskUnavailable(disk.image.path, error.localizedDescription)
+            throw VirtualizationError.diskUnavailable((image ?? disk.image).path, error.localizedDescription)
         }
     }
 }

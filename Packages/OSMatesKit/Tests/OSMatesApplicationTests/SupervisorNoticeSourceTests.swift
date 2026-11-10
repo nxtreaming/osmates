@@ -44,6 +44,7 @@ import Testing
         #expect(read[mine.id]?.hasDisplay == true && read[agents.id]?.hasDisplay == false)
         #expect(read[mine.id]?.state == .running && read[mine.id]?.worker == 7)
         #expect(read.values.allSatisfy { !$0.isInstalling })
+        #expect(read[mine.id]?.memorySize == mine.memorySize, "the Mac's memory notice names it (ADR-0170)")
     }
 
     @Test func anInstallationIsListedWithItsRequestsCreatorAndTemplate() async throws {
@@ -60,6 +61,7 @@ import Testing
         let read = await source.machines()
         #expect(read.map(\.id) == [id])
         #expect(read.first?.isInstalling == true && read.first?.creator == "claude")
+        #expect(read.first?.memorySize == nil, "an installation holds no memory the person can give back")
         let creations = await source.creations()
         #expect(creations.map(\.id) == [id] && creations.first?.name == "win")
         #expect(creations.first?.creator == "claude")

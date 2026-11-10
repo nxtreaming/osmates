@@ -166,9 +166,16 @@ let store = FileMachineStore(
 HandedFiles.raiseOpenFileLimit()
 // Each machine's egress log, by its identifier, which outlives the machine until a purge (ADR-0086).
 let egressFolder = URL.applicationSupportDirectory.appending(path: "OSMates/Egress", directoryHint: .isDirectory)
+// The image cache's folder, which the person sets and which is found again on its own volume, else the default folder
+// in Caches (ADR-0068).
+let imageCacheLocation = ImageCacheLocation(
+    defaultFolder: ImageCache.defaultDirectory, settings: librarySettings, volumes: SystemVolumes(),
+    files: FileImageCacheFiles(), log: { logger.notice("\($0, privacy: .public)") })
 let library = MachineLibrary(
     store: store,
-    images: ImageCache(unpacker: ImageUnpacker(executable: executable, allow: { try await gate.allowLaunch() })),
+    images: ImageCache(
+        folder: { imageCacheLocation.folder() },
+        unpacker: ImageUnpacker(executable: executable, allow: { try await gate.allowLaunch() })),
     restoreImages: RestoreImages(executable: executable),
     secrets: KeychainSecretStore(),
     hostNetwork: hostNetwork,
@@ -194,7 +201,8 @@ let library = MachineLibrary(
     roomToRun: roomToRun,
     log: { logger.notice("\($0, privacy: .public)") },
     egressFolder: egressFolder,
-    discClones: URL.cachesDirectory.appending(path: "OSMates/Discs", directoryHint: .isDirectory)
+    discClones: URL.cachesDirectory.appending(path: "OSMates/Discs", directoryHint: .isDirectory),
+    imageCache: imageCacheLocation
 )
 let processes = SystemProcessMonitor()
 let hostFiles = HostFiles()
@@ -338,8 +346,23 @@ let jobs = JobQueue(
     service: supervisor, output: FileJobOutputStore(), host: hostFiles, gate: gate, audit: trail, recording: recorder,
     macOSUpdates: macOSUpdates)
 gate.nameHolders(running: supervisor, jobs: jobs)
-// The snapshots taken by schedule (ADR-0079).
-let automaticSnapshots = AutomaticSnapshots(supervisor: supervisor, library: library, gate: gate)
+// The Mac's memory pressure and thermal state, which the notices and the schedule follow; a Debug osmatesd also takes a
+// suite's feigned ones (ADR-0170).
+let hostLogger = Logger(subsystem: "com.osmates.OSMates", category: "host")
+#if DEBUG
+    let feignedHost = TestHostConditions(memory: DispatchMemoryPressure(), thermal: ProcessInfoThermalState())
+    let hostConditions = HostConditions(
+        memory: feignedHost.memory, thermal: feignedHost.thermal, log: { hostLogger.notice("\($0, privacy: .public)") })
+#else
+    let hostConditions = HostConditions(
+        memory: DispatchMemoryPressure(), thermal: ProcessInfoThermalState(),
+        log: { hostLogger.notice("\($0, privacy: .public)") })
+#endif
+Task { await hostConditions.run() }
+// The snapshots taken by schedule, which wait while the Mac is hot or short of memory (ADR-0079, ADR-0170).
+let automaticSnapshots = AutomaticSnapshots(
+    supervisor: supervisor, library: library, gate: gate, condition: { await hostConditions.current },
+    log: { hostLogger.notice("\($0, privacy: .public)") })
 // What programs in a guest ask for its machine, once the person allows it (ADR-0131).
 let guestRequests = GuestHostRequests(
     supervisor: supervisor, library: library, gate: gate, access: access, audit: trail)
@@ -357,6 +380,11 @@ if installed.own != .replaced {
     Task {
         await supervisor.notify(with: notices)
         await notices.run()
+    }
+    Task {
+        for await condition in await hostConditions.changes() {
+            await notices.hostChanged(condition)
+        }
     }
     Task {
         await supervisor.notify(with: watchdog)

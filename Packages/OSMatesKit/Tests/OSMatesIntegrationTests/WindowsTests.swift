@@ -3043,10 +3043,7 @@ extension IntegrationTests {
             try recordedInput(in: name, environment).dropFirst(count).compactMap(RecordedInput.init)
         }
 
-        // ADR-0059: keys and a move sent after 10 minutes without input reach a window once each, the keys in
-        // order, and low-level hooks see the move once (ADR-0074): on Windows' defaults, and with HID selective suspend
-        // on for the keyboard and the tablet, which Windows then suspends; their ports wake for the input. The worker's
-        // link lines and Windows' power data are notes.
+        // ADR-0059: keys and a move after 10 minutes without input reach the guest once, judged by the hooks (ADR-0074).
         func wakesTheKeyboardAndTablet(_ run: WindowsRun) async throws {
             let (environment, name) = (run.environment, run.name)
             let devices = try inputDevices(of: name, in: environment)
@@ -3068,7 +3065,7 @@ extension IntegrationTests {
             let session = try MCPSession(environment: environment, machine: name)
             defer { session.close() }
 
-            // Where the pointer stands before each input, where waking the display sends the window a move.
+            // Where the pointer stands before each input, where Windows can send the window moves of its own.
             var pointer = (x: 400, y: 300)
             func idles(for idle: Duration, phase: String) async throws {
                 _ = try session.call(
@@ -3095,19 +3092,22 @@ extension IntegrationTests {
                 }
                 _ = try await environment.eventually(timeout: .seconds(5)) {
                     lines = try recordedInput(in: name, environment, after: before)
-                    return windowKeys.count >= keys.count && lines.contains(where: \.isWindowMove)
+                    return lines.compactMap(\.hookKey).count >= 2 * keys.count && lines.contains(where: \.isHookMove)
+                        && windowKeys.count >= keys.count && lines.contains(where: \.isWindowMove)
                 }
                 let settledAfter = ContinuousClock.now - sent.1
-                // So that a late repeat fails too.
+                // So that a late repeat the hooks see fails too.
                 try await Task.sleep(for: .seconds(1))
                 lines = try recordedInput(in: name, environment, after: before)
                 let hooked = lines.compactMap(\.hookLine)
                 let counts = ["key", "move", "button"].map { kind in
                     "\(hooked.filter { $0.hasPrefix("hook \(kind) ") }.count) \(kind)"
                 }
+                let moves = lines.filter(\.isWindowMove)
                 run.note(
                     "\(phase): \(lines.count) lines \(settledAfter) after the input; the hooks saw "
-                        + (hooked.isEmpty ? "nothing" : "\(counts.joined(separator: ", ")): \(hooked)"))
+                        + (hooked.isEmpty ? "nothing" : "\(counts.joined(separator: ", ")): \(hooked)")
+                        + "; the window got \(moves.count) moves: \(moves)")
                 let faults = RecordedInput.faults(
                     in: lines, keys: keys, point: (point[0], point[1]), pointer: pointer, display: display)
                 for fault in faults {

@@ -315,6 +315,18 @@
         ]
       },
       {
+        "command": "settings image-cache move",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/settings/image-cache/move.json"
+      },
+      {
+        "command": "settings image-cache show",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/settings/image-cache/show.json"
+      },
+      {
         "command": "snapshot auto",
         "exitStatuses": [],
         "form": "value",
@@ -694,6 +706,7 @@
     "guestRequestFailed",
     "guestScreenLocked",
     "hardwareModelUnsupported",
+    "imageCacheRefused",
     "imageChanged",
     "imageChecksumRequired",
     "imageUnavailable",

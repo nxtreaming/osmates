@@ -197,5 +197,9 @@ What a growth touches:
 - Amended by [ADR-0155](0155-library-window-and-shared-engine.md) (2026-11-07): the Storage pane lives in `OSMatesInterface/MachineSettings`. Grow Disk… asks in an alert,
   "Grow the disk of “ubuntu” to 96 GB?", and its `grow-disk` job starts only once the window's earlier
   changes are answered, on the window's one queue of changes; a growth that waits to start refuses another.
+- The ASIF consequence is amended by [ADR-0124](0124-machine-listing-storage-accounting-and-backups.md) point 2's
+  amendment of 2026-11-10: its disk format rule decides when a system's disks become ASIF, the ADR that moves macOS
+  also gives the recovery container's move block I/O, and `TestASIFRootDisks`, a Debug worker's default, attaches an
+  ASIF in place of a root disk to measure it.
 
 Tests: `DiskGrowthTests`, `GUIDPartitionTableTests`, `MacOSDiskLayoutTests`, `FileMachineStoreTests`, `MachineLibraryDiskGrowthTests`, `VirtualMachineSupervisorTests`, `VirtualMachineRunnerTests`, `JobQueueTests`, `growsADiskAsAJob`, `cancelsAGrowth`, `failsAGrowthWithTheReason`, `GuestAgentClientTests`, `AgentOperationTests.growingADiskIsLifecycleAndTakesTheLease`, `AgentGateTests`, `undoGivesBackTheSizeBeforeAnAgentGrewTheDisk`, `VirtualMachineToolboxDiskTests`, `MachineSettingsModelTests`, `WindowsSuitePlanTests`, `a_failed_winre_read_is_a_tools_failure_not_winre_off`, `a_failed_winre_read_stops_only_a_plan_that_needs_it`, `MachineSettingsUITests`, `testStorageIsDisabledWhileRunning`, `testGrowsAStoppedMachinesDisk`, `testASmallerSizeIsNotOffered`, `IntegrationTests.HostStorage.growsADiskThatSharesItsData`, `IntegrationTests.CloudImages`, `growsTheDiskAndTheRootFileSystem`, `IntegrationTests.Windows.checksWindows`, `IntegrationTests.MacOS`, `IntegrationTests.Windows`, `aGrowthWaitsForTheChangesBeforeIt`, `aGrowthWaitingToStartRefusesAnother`, `MachineSettingsUITests.testStorageWaitsWhileRunning`, `grow`, `disk-grow`, `bitlocker`, `forwards`.

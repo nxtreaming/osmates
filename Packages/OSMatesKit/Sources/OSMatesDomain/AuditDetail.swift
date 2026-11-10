@@ -419,6 +419,7 @@ public enum AuditDetail {
         case .updateMacOS(_, let label, let install):
             ["install": AuditValue(install)].merging(label.map { ["label": AuditValue($0)] } ?? [:]) { _, new in new }
         case .updateFirmware(_, let withoutAgent): ["withoutAgent": AuditValue(withoutAgent)]
+        case .moveImageCache(let request): ["folder": AuditValue(request.folder ?? "default")]
         }
     }
 
@@ -427,7 +428,8 @@ public enum AuditDetail {
         switch kind {
         case .execute, .run, .createMachine, .resumeCreation, .clipboard: false
         case .cloneMachine, .deleteMachine, .startMachine, .suspend, .snapshot, .revert, .transfer, .compactDisk,
-            .growDisk, .workspacePush, .workspaceDiff, .exportDisk, .moveMachine, .updateMacOS, .updateFirmware:
+            .growDisk, .workspacePush, .workspaceDiff, .exportDisk, .moveMachine, .updateMacOS, .updateFirmware,
+            .moveImageCache:
             true
         }
     }
@@ -479,6 +481,11 @@ public enum AuditDetail {
         case .macOSUpdate(let update): macOSUpdate(update)
         // The builds before and after, the snapshot that goes back and what BitLocker did (ADR-0172).
         case .firmwareUpdate(let update): firmwareUpdate(update)
+        case .imageCacheMoved(let move):
+            [
+                "to": AuditValue(move.status.folder), "copied": AuditValue(move.copiedBytes),
+                "items": AuditValue(move.items),
+            ]
         }
     }
 

@@ -65,6 +65,8 @@ public enum JobRequest: Codable, Hashable, Sendable {
     // Saves a stopped Windows machine, then puts Debian's newest EDK2 in its firmware.fd between a BitLocker suspend
     // and resume, or without asking Windows (ADR-0172).
     case updateFirmware(machine: String, withoutAgent: Bool)
+    // The image cache's images to a folder of the person's, or back to the default folder (ADR-0068).
+    case moveImageCache(ImageCacheMoveRequest)
 
     public var kind: JobKind {
         switch self {
@@ -88,6 +90,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .moveMachine: .moveMachine
         case .updateMacOS: .updateMacOS
         case .updateFirmware: .updateFirmware
+        case .moveImageCache: .moveImageCache
         }
     }
 
@@ -138,6 +141,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .updateMacOS(let machine, nil, true): "Save \(machine), then update its macOS"
         case .updateFirmware(let machine, false): "Save \(machine), then update its firmware"
         case .updateFirmware(let machine, true): "Save \(machine), then update its firmware without asking Windows"
+        case .moveImageCache(let request): "Move the image cache to \(request.folder ?? "its default folder")"
         }
     }
 
@@ -158,6 +162,8 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .moveMachine(let request): request.machine
         case .updateMacOS(let machine, _, _): machine
         case .updateFirmware(let machine, _): machine
+        // No machine's: no agent reads it, and no machine's events name it.
+        case .moveImageCache: ""
         }
     }
 }
@@ -189,6 +195,7 @@ public enum JobKind: String, Codable, Hashable, Sendable, CaseIterable {
     case moveMachine = "move"
     case updateMacOS = "update-macos"
     case updateFirmware = "update-firmware"
+    case moveImageCache = "move-image-cache"
 }
 
 public enum MachineReadiness: String, Codable, Hashable, Sendable, CaseIterable {
@@ -246,6 +253,7 @@ public enum JobResult: Codable, Hashable, Sendable {
     case moved(MachineMoveResult)
     case macOSUpdate(MacOSUpdateResult)
     case firmwareUpdate(FirmwareUpdateResult)
+    case imageCacheMoved(ImageCacheMoveResult)
 
     // Each value under a label, never Swift's positional `_0` (ADR-0169).
     enum MachineCodingKeys: String, CodingKey { case _0 = "configuration" }
@@ -268,6 +276,7 @@ public enum JobResult: Codable, Hashable, Sendable {
     enum MovedCodingKeys: String, CodingKey { case _0 = "result" }
     enum MacOSUpdateCodingKeys: String, CodingKey { case _0 = "result" }
     enum FirmwareUpdateCodingKeys: String, CodingKey { case _0 = "result" }
+    enum ImageCacheMovedCodingKeys: String, CodingKey { case _0 = "result" }
 }
 
 // A revert, with the snapshot taken of the machine before it, or why there is none or why it holds the disks only
@@ -504,7 +513,7 @@ extension StartOptions {
 extension JobResult: EncodedCases {
     public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
         case machine, deleted, started, suspended, snapshot, reverted, process, run, transfer, clipboard, compaction
-        case diskGrowth, workspace, workspaceDiff, exported, moved, macOSUpdate, firmwareUpdate
+        case diskGrowth, workspace, workspaceDiff, exported, moved, macOSUpdate, firmwareUpdate, imageCacheMoved
     }
 
     public var encodedCase: EncodedCase {
@@ -527,6 +536,7 @@ extension JobResult: EncodedCases {
         case .moved: .moved
         case .macOSUpdate: .macOSUpdate
         case .firmwareUpdate: .firmwareUpdate
+        case .imageCacheMoved: .imageCacheMoved
         }
     }
 }

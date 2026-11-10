@@ -29,6 +29,10 @@ Choose **View > Enter Full Screen** (⌃⌘F). The toolbar stays visible. To hid
 
 While the keyboard is captured, the menu bar and Dock are hidden. Release the keyboard to reach them at the screen edge.
 
+## Change displays
+
+When you unplug a display or close the lid with one attached, the window moves to another display and shrinks to fit. The machine keeps its resolution. Resize the window to change it. A full-screen window takes the new screen's size.
+
 ## Resume a paused or stopped machine
 
 A paused window says why the machine is paused. Click **Resume** or press Return once the cause is gone.

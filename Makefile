@@ -32,6 +32,7 @@ GRAPHICS_PROBES := .cache/graphics-probes
 STATE_PROBE   := .build/state-probe/osmates-state-probe
 TEST_TOOLS    := .cache/test-tools
 FIO_MSI       := $(TEST_TOOLS)/fio-3.43-x64.msi
+BENCH_TOOLS   := $(TEST_TOOLS)/bench
 ALSA_DEBS     := $(TEST_TOOLS)/alsa
 WEBVIEW2_SDK  := $(TEST_TOOLS)/webview2
 EDK2_OTHER    := $(TEST_TOOLS)/edk2-2025.02-8
@@ -43,6 +44,14 @@ XCODEBUILD_FLAGS ?= -allowProvisioningUpdates
 
 # The MCP clients `make contract` drives; each calls its model, and needs its command-line tool signed in.
 CLIENTS       ?= claude,codex,gemini,cursor,hermes
+
+# The stopped machine `make benchmark` measures on clones of, such as the macOS base, and benchmark.py's options, such as
+# --runs 5; the Release build it runs (ADR-0171).
+BENCH_MACHINE ?=
+BENCH_OPTIONS ?=
+BENCH_APP     := $(DERIVED_DATA)/Build/Products/Release/OSMates.app
+# A stopped machine whose running clone `make mcp-conformance` also calls the tools that read a machine on.
+CONFORMANCE_MACHINE ?=
 
 # What `make integration` runs: a suite or a test, such as IntegrationTests/Windows/checksWindows.
 INTEGRATION_FILTER ?= OSMatesIntegrationTests
@@ -104,8 +113,9 @@ SBOM_OUTPUT   ?= $(dir $(DMG))
 
 .PHONY: help all build edition build-tests agent agent-variant update-variant libtpms virgl test fuzz fuzz-names fuzz-swift \
 	fuzz-agent integration windows-base macos-base screenshots \
-	uitest contract soak format lint check clean integration-locked windows-base-locked macos-base-locked uitest-locked \
-	contract-locked soak-locked release publish announce sbom docs-reference api-baseline cask-check shell-check
+	uitest contract soak benchmark mcp-conformance format lint check clean integration-locked windows-base-locked \
+	macos-base-locked uitest-locked contract-locked soak-locked benchmark-locked mcp-conformance-locked release publish \
+	announce sbom docs-reference api-baseline cask-check shell-check
 
 all: build ## Build the app.
 
@@ -257,6 +267,11 @@ $(STATE_PROBE): FORCE
 $(FIO_MSI): scripts/test/fetch-test-tools.sh
 	scripts/test/fetch-test-tools.sh $(TEST_TOOLS) fio
 
+## fio and iperf3 for macOS, built from their checked sources, which the benchmark runs in a macOS guest and as the
+## Mac's iperf3 server; for the tests only (ADR-0171).
+$(BENCH_TOOLS)/macos/iperf3: scripts/test/fetch-test-tools.sh
+	scripts/test/fetch-test-tools.sh $(TEST_TOOLS) bench
+
 ## alsa-utils and its libraries for the Ubuntu engine guest's sound test, for the tests only (ADR-0099).
 $(ALSA_DEBS)/fetched: scripts/test/fetch-test-tools.sh
 	scripts/test/fetch-test-tools.sh $(TEST_TOOLS) alsa
@@ -290,8 +305,10 @@ macos-base: ## Install or find the macOS test base.
 uitest: ## Run the app’s UI tests.
 contract: ## Run the MCP client contract tests.
 soak: ## Run the Windows release soak.
+benchmark: ## Measure one guest on clones of BENCH_MACHINE.
+mcp-conformance: ## Check osmates mcp with the MCP SDK's client.
 
-integration windows-base macos-base uitest contract soak:
+integration windows-base macos-base uitest contract soak benchmark mcp-conformance:
 	@lockf -ks -t 0 "$(INTEGRATION_LOCK)" true || echo "Waiting for the integration run of $$(cat "$(INTEGRATION_LOCK)")."
 	@OSMATES_INTEGRATION_LOCK="$(INTEGRATION_LOCK)" lockf -k "$(INTEGRATION_LOCK)" sh -c \
 		'echo "$(CURDIR) pid $$$$ since $$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$$OSMATES_INTEGRATION_LOCK" && exec "$$0" "$$@"' \
@@ -303,6 +320,7 @@ windows-base macos-base uitest contract: $(TEST_GUEST)/Image
 # swift test links libtpms and virglrenderer, which a build makes first unless SOAK_APP skips it.
 windows-base soak: $(LIBTPMS) $(VIRGL)
 soak: $(TEST_GUEST)/Image $(WINDOWS_UPDATE)/build.txt
+benchmark: $(BENCH_TOOLS)/macos/iperf3 $(FIO_MSI)
 
 ## Registers the LaunchAgent for the run and unregisters it afterwards.
 integration-locked: build agent-variant $(STATE_PROBE) ## Run integration while the integration lock is held.
@@ -382,6 +400,26 @@ contract-locked: build ## Run contract while the integration lock is held.
 	OSMATES_CONTRACT_CLIENTS="$(CLIENTS)" OSMATES_APP="$(abspath $(APP))" \
 		OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		swift test --package-path $(PACKAGE) --filter "IntegrationTests/ClientContract"
+
+ifneq ($(filter benchmark,$(MAKECMDGOALS)),)
+ifeq ($(strip $(BENCH_MACHINE)),)
+$(error Set BENCH_MACHINE to a stopped machine, such as the macOS base)
+endif
+endif
+
+## One guest at a time on clones of BENCH_MACHINE, with this tree's Release build and its osmatesd registered for the run;
+## the samples and the p50 and p95 table go into .build/benchmark/<run> (ADR-0171).
+benchmark-locked: ## Run benchmark while the integration lock is held.
+	$(MAKE) --no-print-directory build CONFIGURATION=Release
+	scripts/test/with-daemon.sh "$(abspath $(BENCH_APP))" python3 -I scripts/test/benchmark.py run \
+		--app "$(abspath $(BENCH_APP))" --machine "$(BENCH_MACHINE)" --guest-tools "$(abspath $(BENCH_TOOLS))" \
+		--fio-msi "$(abspath $(FIO_MSI))" $(BENCH_OPTIONS)
+
+## The MCP TypeScript SDK's client, at the versions scripts/test/mcp-conformance pins, against this build's
+## `osmates mcp serve` in both protocol eras, and with CONFORMANCE_MACHINE on a running clone of it (ADR-0171).
+mcp-conformance-locked: build ## Run mcp-conformance while the integration lock is held.
+	scripts/test/with-daemon.sh "$(abspath $(APP))" scripts/test/mcp-conformance.sh "$(abspath $(APP))" \
+		$(CONFORMANCE_MACHINE)
 
 ## A notarized DMG and its appcast in .build/release/$(VERSION), the same here and in CI (ADR-0083).
 release: $(LIBTPMS) $(VIRGL) ## Create a signed, notarized release and appcast.

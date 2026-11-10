@@ -28,7 +28,7 @@ In Terminal, pass the volume's name or UUID. Two drives with the same name need 
 osmates vm create <machine> --volume "Samsung T7"
 ```
 
-Downloads stay on your startup disk, so it needs room for the download too.
+Downloads go to the image cache, which is on your startup disk until you move it. Its drive needs room for the download too.
 
 ## Move a machine
 
@@ -53,6 +53,29 @@ Running, suspended and temporary machines can't move. Agents can't move machines
 ### macOS machines on an unplugged drive
 
 A macOS machine on a drive you can unplug can start on another Mac. It gets a new identity there, and iCloud asks you to sign in again. See [Use iCloud](macos.md#use-icloud).
+
+## Keep downloaded images on another drive
+
+Restore images, disk images and installers download once into the image cache. It's in `~/Library/Caches/OSMates/Images` until you move it.
+
+1. Choose **OSMates > Settings…** and open **General**.
+2. Under **Downloaded Images**, click **Change…**.
+3. Choose an empty folder on an APFS drive, or click **New Folder**.
+4. Click **Move Here**.
+
+In Terminal:
+
+```sh
+osmates settings image-cache move "/Volumes/Samsung T7/OSMates Images"
+```
+
+To bring the images back, click **Use Default Folder**, or run `osmates settings image-cache move --default`.
+
+If you cancel, the images stay where they were. Move to the same folder again to go on from what was copied.
+
+You can't create a machine while the images move. The folder can't be in iCloud Drive or in a folder a machine shares.
+
+While the drive isn't attached, new downloads go to your startup disk, and Settings says so. When the drive is back, click **Move Them to “Samsung T7”** to take them along.
 
 ## Unplug and attach a drive
 

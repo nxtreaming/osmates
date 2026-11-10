@@ -74,7 +74,9 @@ public struct AgentGate: Sendable {
 
 extension AgentGate: VirtualMachineService {
     public func status() async throws -> ServiceStatus {
-        try await supervisor.status()
+        var status = try await supervisor.status()
+        status.imageCache = nil
+        return status
     }
 
     public func start(_ spec: VirtualMachineSpec) async throws -> VirtualMachineStatus {

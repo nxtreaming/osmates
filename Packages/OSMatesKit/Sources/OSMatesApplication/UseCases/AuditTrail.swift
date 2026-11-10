@@ -352,7 +352,8 @@ public actor AuditTrail: AuditRecorder {
     public func jobEnded(_ status: JobStatus, ticket: AuditTicket?) async {
         var pending = Pending(
             record: record(
-                .job, machine: AuditMachine(name: status.machine), op: status.kind.rawValue,
+                .job, machine: status.machine.isEmpty ? nil : AuditMachine(name: status.machine),
+                op: status.kind.rawValue,
                 detail: AuditDetail.jobEnd(status)))
         pending.record.job = status.id
         pending.record.outcome = AuditOutcome(

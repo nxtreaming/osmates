@@ -173,6 +173,13 @@ import Testing
                 diffs: diffs
             ) { _ in dev }
         }
+        // The images later machines start from stay where the person put them (ADR-0068).
+        #expect(throws: AgentOperationError.personOnly("Moving the image cache")) {
+            try AgentOperation.classify(
+                .moveImageCache(ImageCacheMoveRequest(folder: "/Volumes/Samsung T7/Images")), by: "me", media: nil,
+                diffs: diffs
+            ) { _ in dev }
+        }
     }
 
     // A growth reaches only the Mac's room, which the room check guards; it takes the lease, so that the session's

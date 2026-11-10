@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Answers benchmark.py's commands from scripts/test/benchmark-fixtures and keeps each call in FAKE_OSMATES_FOLDER.
+# FAKE_SYSTEM is the source's system, FAKE_RUNNING names a running machine, FAKE_NO_TOOLS leaves fio and iperf3 out of
+# a Linux guest, FAKE_GATEWAY is the guest's default gateway, and FAKE_FAIL names a command that fails.
+
+folder="${FAKE_OSMATES_FOLDER:?set FAKE_OSMATES_FOLDER}"
+fixtures="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../benchmark-fixtures" && pwd)"
+source_machine="${FAKE_SOURCE:-debian}"
+system="${FAKE_SYSTEM:-linux}"
+gateway="${FAKE_GATEWAY:-127.0.0.1}"
+printf '%s\n' "$*" >>"$folder/calls"
+
+fail_if() {
+    if [[ "${FAKE_FAIL:-}" == "$1" ]]; then
+        echo "fake osmates: $1 fails" >&2
+        exit 1
+    fi
+}
+
+state_of() {
+    if [[ "$1" == "$source_machine" ]]; then
+        echo stopped
+    elif [[ -f "$folder/state-$1" ]]; then
+        cat "$folder/state-$1"
+    else
+        echo "fake osmates: no machine $1" >&2
+        exit 1
+    fi
+}
+
+answer() {
+    printf '{"exitCode":%s,"standardOutput":"%s","standardError":"","standardOutputTruncated":false,' "$1" \
+        "$(printf '%s' "$2" | base64 | tr -d '\n')"
+    printf '"standardErrorTruncated":false,"timedOut":false}\n'
+    exit "$1"
+}
+
+guest() {
+    local arguments=" $* " rw
+    if [[ "$arguments" == *" --rw="* ]]; then
+        rw="${arguments#* --rw=}"
+        answer 0 "$(cat "$fixtures/fio-${rw%% *}.json")"
+    elif [[ "$arguments" == *" --client "* ]]; then
+        fail_if iperf3
+        answer 0 "$(cat "$fixtures/iperf3-client.json")"
+    elif [[ "$arguments" == *"command -v fio"* ]]; then
+        if [[ -n "${FAKE_NO_TOOLS:-}" && ! -f "$folder/installed" ]]; then
+            answer 1 ""
+        else
+            answer 0 $'/usr/bin/fio\n/usr/bin/iperf3'
+        fi
+    elif [[ "$arguments" == *"apt-get install"* ]]; then
+        touch "$folder/installed"
+        answer 0 ""
+    elif [[ "$arguments" == *" route show default "* ]]; then
+        answer 0 "default via $gateway dev enp0s1 proto dhcp src 192.168.64.7 metric 100"
+    elif [[ "$arguments" == *" get default "* ]]; then
+        answer 0 "$(printf '   route to: default\ndestination: default\n    gateway: %s\n  interface: en0' "$gateway")"
+    elif [[ "$arguments" == *"NextHop"* ]]; then
+        answer 0 "$gateway"$'\r'
+    elif [[ "$arguments" == *"Test-Path"* ]]; then
+        answer 0 "True"
+    else
+        answer 0 ""
+    fi
+}
+
+case "$1 ${2:-}" in
+"--version "*) echo 0.1.0 ;;
+"vm list")
+    machines="{\"status\":{\"name\":\"$source_machine\",\"state\":\"stopped\"}}"
+    [[ -z "${FAKE_RUNNING:-}" ]] || machines+=",{\"status\":{\"name\":\"$FAKE_RUNNING\",\"state\":\"running\"}}"
+    echo "{\"creations\":[],\"machines\":[$machines],\"networks\":[],\"volumes\":[]}"
+    ;;
+"vm info")
+    state="$(state_of "$3")"
+    echo "{\"status\":{\"name\":\"$3\",\"state\":\"$state\"},\"configuration\":{\"operatingSystem\":\"$system\"},"
+    echo "\"agent\":{\"guest\":{\"operatingSystem\":\"${FAKE_GUEST:-Debian GNU/Linux 13 (trixie)}\"}},"
+    echo "\"snapshots\":[],\"agentNeverAnswered\":false}"
+    ;;
+"vm clone")
+    fail_if clone
+    echo stopped >"$folder/state-$4"
+    ;;
+"vm start")
+    state_of "$3" >/dev/null
+    echo running >"$folder/state-$3"
+    ;;
+"vm stop")
+    state_of "$3" >/dev/null
+    echo stopped >"$folder/state-$3"
+    ;;
+"vm delete")
+    rm "$folder/state-$3"
+    echo "$3" >>"$folder/deleted"
+    ;;
+"vm exec")
+    fail_if exec
+    shift 5
+    guest "$@"
+    ;;
+"vm screenshot")
+    fail_if screenshot
+    printf '\x89PNG\r\n\x1a\n' >"$5"
+    ;;
+"vm copy" | "snapshot create" | "snapshot revert" | "snapshot delete" | "run "*) ;;
+*)
+    echo "fake osmates: $* is not a command benchmark.py runs" >&2
+    exit 2
+    ;;
+esac

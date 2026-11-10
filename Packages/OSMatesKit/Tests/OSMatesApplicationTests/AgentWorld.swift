@@ -42,9 +42,9 @@ struct AgentWorld {
         "/opt/homebrew/bin/codex", identifier: "codex", team: "2DC432GLL2", organization: "OpenAI OpCo, LLC")
 
     // `build` is what osmatesd runs and its machines record (ADR-0094); `gate` holds launches during an update.
-    init(build: AppBuild? = nil, gate: UpdateGate = UpdateGate()) {
+    init(build: AppBuild? = nil, gate: UpdateGate = UpdateGate(), imageCache: ImageCacheLocation? = nil) {
         updateGate = gate
-        library = .fake(store: store, appBuild: build)
+        library = .fake(store: store, appBuild: build, imageCache: imageCache)
         let clock = clock
         access = AgentAccess(
             store: permissions, identities: identities, processes: processes, presenter: presenter, files: files,

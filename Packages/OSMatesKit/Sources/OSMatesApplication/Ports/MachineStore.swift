@@ -239,6 +239,11 @@ public protocol ImageProvider: Sendable {
     func downloadedPart(of image: RestoreImage) async -> UInt64
     // The size the server gives, without downloading.
     func downloadSize(of url: URL) async -> UInt64?
+    // Holds the cache against every use while its images move to another folder; refused while a download, an
+    // unpack or a read of it runs (ADR-0068).
+    func beginMove() async throws
+    // The cache finds its folder again at its next use.
+    func endMove() async
 }
 
 public struct FirmwareFile: Hashable, Sendable {

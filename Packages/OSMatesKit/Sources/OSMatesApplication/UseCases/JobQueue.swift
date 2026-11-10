@@ -225,6 +225,8 @@ public actor JobQueue {
                 try await service.updateFirmware(
                     named: machine, withoutAgent: withoutAgent, job: id,
                     progress: { await progress(JobProgress(message: $0)) }))
+        case .moveImageCache(let request):
+            return .imageCacheMoved(try await moveImageCache(request, job: id, progress: progress))
         case .updateMacOS(let machine, let label, let install):
             guard let macOSUpdates else { throw ServiceError.invalidInput("This osmatesd does not update macOS.") }
             return .macOSUpdate(
@@ -249,6 +251,27 @@ public actor JobQueue {
         }
         defer { reporting.cancel() }
         let result = try await service.moveMachine(request, job: job) { reporter.yield($0) }
+        reporter.finish()
+        await reporting.value
+        return result
+    }
+
+    // The copies, then their reading back; a cancel leaves the cache where it was, and moving there again goes on from
+    // the copies (ADR-0068).
+    private func moveImageCache(
+        _ request: ImageCacheMoveRequest, job: JobID, progress: @escaping FileTransfers.Progress
+    ) async throws -> ImageCacheMoveResult {
+        await progress(JobProgress(fraction: 0, message: "Moving the image cache"))
+        let (reports, reporter) = AsyncStream.makeStream(of: MoveProgress.self, bufferingPolicy: .bufferingNewest(1))
+        let reporting = Task {
+            for await report in reports {
+                let message = MachineMoveResult.progress(
+                    copied: report.copied, checked: report.checked, total: report.total)
+                await progress(JobProgress(fraction: report.fraction, message: message))
+            }
+        }
+        defer { reporting.cancel() }
+        let result = try await service.moveImageCache(request, job: job) { reporter.yield($0) }
         reporter.finish()
         await reporting.value
         return result

@@ -196,10 +196,12 @@ public struct ServiceStatus: Codable, Hashable, Sendable {
     public var build: AppBuild?
     // Machine bundles go into Time Machine backups; off by default (ADR-0124).
     public var backsUpMachines: Bool
+    // Where the image cache is; nil for an agent, which learns no path of the Mac's (ADR-0068).
+    public var imageCache: ImageCacheStatus?
 
     public init(
         processIdentifier: Int32, startedAt: Date, version: String, runningNetworks: [NetworkSpec], host: HostCapacity,
-        build: AppBuild? = nil, backsUpMachines: Bool = false
+        build: AppBuild? = nil, backsUpMachines: Bool = false, imageCache: ImageCacheStatus? = nil
     ) {
         self.processIdentifier = processIdentifier
         self.startedAt = startedAt
@@ -208,5 +210,6 @@ public struct ServiceStatus: Codable, Hashable, Sendable {
         self.host = host
         self.build = build
         self.backsUpMachines = backsUpMachines
+        self.imageCache = imageCache
     }
 }

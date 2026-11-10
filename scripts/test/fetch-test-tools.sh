@@ -9,8 +9,10 @@
 #   suite's graphics step loads in Windows PowerShell (ADR-0114). 9.4 MB.
 # - edk2: Debian trixie's release build of EDK2, 2025.02-8, from snapshot.debian.org by its SHA-1 there, whose
 #   Secure Boot code the Windows suite's firmware-update step puts in a machine before it updates it (ADR-0172). 5 MB.
+# - bench: fio 3.43 (GPLv2) and iperf3 3.22 (BSD-3-Clause) for macOS on Apple silicon, built from their release
+#   tarballs: the benchmark runs them in a macOS guest, and iperf3 as the Mac's server (ADR-0171).
 # Downloaded for the tests only, never committed or put in the app.
-# Usage: scripts/test/fetch-test-tools.sh <folder> fio|windows-update|alsa|webview2|edk2
+# Usage: scripts/test/fetch-test-tools.sh <folder> fio|windows-update|alsa|webview2|edk2|bench
 set -eu
 output=$1
 tool=$2
@@ -81,8 +83,29 @@ edk2)
     echo 2025.02-8 > "$folder/version.txt"
     touch "$folder/fetched"
     ;;
+bench)
+    sources="$output/bench/sources"
+    fetch https://brick.kernel.dk/snaps/fio-3.43.tar.gz "$sources/fio-3.43.tar.gz" \
+        6f57893c7a73d9ed72e9e2b6e15f136a99c137bd6a7645fdeeb4a40b3e9da78d
+    fetch https://downloads.es.net/pub/iperf/iperf-3.22.tar.gz "$sources/iperf-3.22.tar.gz" \
+        1c0d0fb02c52626111d6e132db80edfbf27bbaff8bd9245df2a371dcb0b35a92
+    build="$output/bench/build"
+    rm -rf "$build"
+    mkdir -p "$build" "$output/bench/macos"
+    tar -xzf "$sources/fio-3.43.tar.gz" -C "$build"
+    tar -xzf "$sources/iperf-3.22.tar.gz" -C "$build"
+    # Without Homebrew on the path, the tools link only macOS's own libraries and run in a guest.
+    clean() { env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$HOME" MACOSX_DEPLOYMENT_TARGET=14.0 "$@"; }
+    (cd "$build/iperf-3.22" && clean ./configure --without-openssl --without-sctp --disable-shared >/dev/null &&
+        clean make -j4 >/dev/null)
+    (cd "$build/fio-3.43" && clean ./configure --disable-native --disable-lex --disable-http --disable-libnfs \
+        --disable-tcmalloc >/dev/null && clean make -j4 >/dev/null)
+    install -m 0755 "$build/fio-3.43/fio" "$output/bench/macos/fio"
+    install -m 0755 "$build/iperf-3.22/src/iperf3" "$output/bench/macos/iperf3"
+    rm -rf "$build"
+    ;;
 *)
-    echo "usage: $0 <folder> fio|windows-update|alsa|webview2|edk2" >&2
+    echo "usage: $0 <folder> fio|windows-update|alsa|webview2|edk2|bench" >&2
     exit 2
     ;;
 esac

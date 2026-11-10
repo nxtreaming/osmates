@@ -45,5 +45,37 @@ service was killed, every lookup in the process failed, also lookups 2 seconds a
   up in a process of its own.
 - [ADR-0090](0090-linux-machines-from-arm-disk-images.md) unpacks every disk image the same way, in
   `osmatesd --unpack-image`.
+- The image cache's folder (2026-11-10). The person chooses where the image cache is: Settings > General >
+  Downloaded Images, with SwiftUI's file importer set to folders, and `osmates settings image-cache move <folder>`
+  or `--default`. The default stays `~/Library/Caches/OSMates/Images`. One cache holds every download, so a macOS
+  restore image is still shared by build and a partial download still resumes with HTTP Range: partial files move
+  with the images.
+  - A chosen folder is on a local, writable APFS volume, holds nothing but the cache's entries, partial downloads and
+    hidden files, and is outside iCloud Drive, OSMates' own folders, every library and every folder a machine shares.
+    One that doesn't exist is made, without its parents, once the move is sure to start.
+  - osmatesd records it in its defaults with a plain bookmark, found again as a library on another volume is
+    ([ADR-0159](0159-machine-libraries-on-any-volume.md) point 2): the bookmark counts only on its own volume, else
+    the path under that volume; a folder removed from an attached volume is made again where its parent is. No
+    security scope: no OSMates process runs in App Sandbox.
+  - While the folder can't be reached, downloads go to the default folder, and the status says so: `absence`
+    `notAttached` or `missing` in `osmates settings image-cache`, `osmates status` and Settings. The next move takes
+    what the default folder holds along.
+  - The cache finds its folder again only while nothing uses it, so every path of one use leads into one folder.
+  - A move is the job `move-image-cache`. It's refused while a creation runs, is claimed, is named or waits for its
+    worker (a macOS installation reads its restore image from the cache to its end) and while the cache downloads or
+    unpacks; no creation starts until it ends. Each item goes to another volume as `.<item>.moving`, written as a
+    machine's move writes and read back by SHA-256, then `.<item>.moved`. The move commits once every copy is whole:
+    the record names the new folder first, then the copies take their names and the items they came from go.
+    Within one volume the commit renames. A cut move leaves the cache where it was, and the next move there keeps
+    the whole copies of unchanged items; a move elsewhere discards them. A committed move cut before its renames
+    ended is finished at the next use.
+  - An agent can't move the cache, and its status leaves the cache out: it learns no path of the Mac's. Every folder
+    of the cache is one no share or disc may be in or hold.
+  - Tests: `ImageCacheLocationTests`, `JobQueueImageCacheTests`, `FileImageCacheFilesTests`,
+    `ImageDownloadTests.downloadsARestoreImageIntoTheFolderItIsGiven`,
+    `ImageDownloadTests.aPartialRestoreImageMovedToAnotherFolderResumesWithARange`,
+    `ImageDownloadTests.sharesOneRestoreImageDownloadBetweenCreationsOfABuild`,
+    `ImageDownloadTests.findsItsFolderAgainOnlyWhileNothingUsesIt`, `ImageDownloadTests.refusesEveryUseWhileAMoveHoldsIt`,
+    `DefaultsLibrarySettingsTests.keepsTheImageCachesRecordWhole`, `AgentGateTests.anAgentLearnsNoImageCacheFolder`.
 
 Tests: `RestoreImagesTests`.

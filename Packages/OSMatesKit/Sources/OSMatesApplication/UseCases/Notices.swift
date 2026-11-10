@@ -12,6 +12,8 @@ public actor Notices: MachineEventSink, NoticeService {
         public var appFollows: Duration
         public var openAgain: Duration
         public var roomCheck: Duration
+        // How long the Mac stays critically short of memory before the person hears of it (ADR-0170).
+        public var pressureWait: Duration
         // The clock of the half hour between alerts, and the one hang and over waits sleep on; tests replace both.
         var alertClock: @Sendable () -> ContinuousClock.Instant = { .now }
         var waitClock: any Clock<Duration> = SuspendingClock()
@@ -20,7 +22,7 @@ public actor Notices: MachineEventSink, NoticeService {
             longCreation: Duration = Notice.longCreation, hangWait: Duration = Notice.hangWait,
             repeatAfter: Duration = Notice.repeatAfter, withdrawnKept: Duration = Notice.withdrawnKept,
             appFollows: Duration = Notice.appFollows, openAgain: Duration = Notice.openAgain,
-            roomCheck: Duration = HostRoom.roomCheck
+            roomCheck: Duration = HostRoom.roomCheck, pressureWait: Duration = Notice.pressureWait
         ) {
             self.longCreation = longCreation
             self.hangWait = hangWait
@@ -29,6 +31,7 @@ public actor Notices: MachineEventSink, NoticeService {
             self.appFollows = appFollows
             self.openAgain = openAgain
             self.roomCheck = roomCheck
+            self.pressureWait = pressureWait
         }
     }
 
@@ -81,6 +84,8 @@ public actor Notices: MachineEventSink, NoticeService {
     private var lastDelivering: Bool?
     private var lastOpen: ContinuousClock.Instant?
     private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    private var memoryPressure = MemoryPressureLevel.normal
+    private var pressureWait: Task<Void, Never>?
 
     // `startedAt` is osmatesd's, which tells the app that notices began again; `onChange` logs each change.
     public init(
@@ -120,6 +125,8 @@ public actor Notices: MachineEventSink, NoticeService {
         for id in Array(memoryOvers.keys) {
             dropMemoryOver(id)
         }
+        pressureWait?.cancel()
+        pressureWait = nil
     }
 
     private func take(_ event: VirtualMachineEvent) async {
@@ -303,6 +310,59 @@ public actor Notices: MachineEventSink, NoticeService {
         memoryOvers.removeValue(forKey: id)?.wait?.cancel()
     }
 
+    // MARK: - The Mac's memory (ADR-0170)
+
+    // A spike shorter than the wait tells nothing; the notice stands until the Mac is back to normal.
+    public func hostChanged(_ condition: HostCondition) async {
+        let level = condition.memory
+        guard level != memoryPressure else { return }
+        memoryPressure = level
+        pressureWait?.cancel()
+        pressureWait = nil
+        switch level {
+        case .critical:
+            let (clock, wait) = (timing.waitClock, timing.pressureWait)
+            pressureWait = Task {
+                do {
+                    try await clock.sleep(for: wait)
+                } catch {
+                    return
+                }
+                await self.pressureDue()
+            }
+        case .warning:
+            break
+        case .normal:
+            withdraw(.hostMemory)
+        }
+    }
+
+    private func pressureDue() async {
+        pressureWait = nil
+        await readMachines()
+        judgeMemory()
+    }
+
+    // The library machines that hold memory the person can give back: running or paused, an agent's too, not an
+    // installation or a machine from a spec file.
+    private var memoryHolders: [MemoryHolder] {
+        MemoryHolder.ranked(
+            machines.values.filter { !$0.isInstalling && ($0.state == .running || $0.state == .paused) }
+                .compactMap { machine in machine.memorySize.map { MemoryHolder(name: machine.name, memory: $0) } })
+    }
+
+    // Told once a critical spell outlasts its wait, or as a machine starts in one; gone once nothing holds memory.
+    private func judgeMemory() {
+        let holders = memoryHolders
+        guard !holders.isEmpty else {
+            withdraw(.hostMemory)
+            return
+        }
+        guard memoryPressure == .critical, pressureWait == nil, notices[.hostMemory].map(\.isWithdrawn) ?? true
+        else { return }
+        publish(.hostMemory, .macLowOnMemory(machines: holders))
+    }
+
     // MARK: - Not responding
 
     // The worker's report, then `hangWait` on a clock that stands still while the Mac sleeps. Ignored while a wait or
@@ -366,6 +426,7 @@ public actor Notices: MachineEventSink, NoticeService {
             uniquingKeysWith: { $1 })
         let pauseChanged = paused != pausedForRoom
         pausedForRoom = paused
+        judgeMemory()
         // A check that starts reads at once.
         if starts {
             startRoomCheck()

@@ -1302,6 +1302,25 @@ public actor FakeImageProvider: ImageProvider {
         parts[id] = bytes
     }
 
+    // A move of the cache: refused with `busy`, else held until it ends (ADR-0068).
+    public private(set) var isHeldForMove = false
+    public private(set) var moveHolds = 0
+    private var busy = false
+
+    public func setBusy(_ busy: Bool) {
+        self.busy = busy
+    }
+
+    public func beginMove() async throws {
+        if busy { throw ServiceError.imageCacheRefused(.downloading) }
+        isHeldForMove = true
+        moveHolds += 1
+    }
+
+    public func endMove() async {
+        isHeldForMove = false
+    }
+
     // Downloads wait after their first step until `release()` or their cancellation.
     public func holdRequests() {
         waiting = true
@@ -1754,7 +1773,8 @@ extension MachineLibrary {
         importer: FakeMachineImporter = FakeMachineImporter(),
         exporter: FakeDiskExporter = FakeDiskExporter(),
         log: @escaping @Sendable (String) -> Void = { _ in },
-        egressFolder: URL? = nil, discClones: URL = URL(filePath: "/fake/Discs", directoryHint: .isDirectory)
+        egressFolder: URL? = nil, discClones: URL = URL(filePath: "/fake/Discs", directoryHint: .isDirectory),
+        imageCache: ImageCacheLocation? = nil
     ) -> MachineLibrary {
         MachineLibrary(
             store: store, images: images, restoreImages: restoreImages, secrets: secrets, hostNetwork: hostNetwork,
@@ -1763,7 +1783,8 @@ extension MachineLibrary {
             defaultUser: defaultUser,
             sshCommand: FakeSSHKeys.command,
             personSSH: personSSH, macName: macName, hostBuild: hostBuild, appBuild: appBuild, gate: gate,
-            protecting: protecting, log: log, egressFolder: egressFolder, discClones: discClones)
+            protecting: protecting, log: log, egressFolder: egressFolder, discClones: discClones,
+            imageCache: imageCache)
     }
 }
 

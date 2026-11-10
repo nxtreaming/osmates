@@ -83,6 +83,13 @@ import Testing
                     machine: "win", from: nil,
                     to: FirmwareRecord(version: "2025.02-8+deb13u2", sha256: String(repeating: "b", count: 64)),
                     updated: true, snapshot: SnapshotReference(snapshot), bitLocker: .notNeeded(.noTPMProtector)))
+        case .imageCacheMoved:
+            .imageCacheMoved(
+                ImageCacheMoveResult(
+                    status: ImageCacheStatus(
+                        folder: "/Volumes/Samsung T7/OSMates Images", isDefault: false, volume: "Samsung T7",
+                        downloadsTo: "/Volumes/Samsung T7/OSMates Images", size: 18 << 30),
+                    copiedBytes: 18 << 30, items: 2))
         }
     }
 

@@ -234,6 +234,20 @@ public enum ServiceErrorSamples {
                 .volumeRefused(.temporary(machine: machine)),
             ]
         case .machineBeingMoved: [.machineBeingMoved(machine, job: JobID())]
+        case .imageCacheRefused:
+            [
+                .imageCacheRefused(.notAFolder(folder: "/Volumes/Samsung T7/notes.txt")),
+                .imageCacheRefused(.volume(.notAPFS, volume: "USB Stick", format: "exfat")),
+                .imageCacheRefused(.volume(.readOnly, volume: "Installer", format: "apfs")),
+                .imageCacheRefused(.volume(.notLocal, volume: "Share", format: "smbfs")),
+                .imageCacheRefused(.volume(.notAttached, volume: "Samsung T7", format: nil)),
+                .imageCacheRefused(.holdsOtherFiles(folder: "/Volumes/Samsung T7")),
+                .imageCacheRefused(.inICloud(folder: "/Users/me/Documents/Images")),
+                .imageCacheRefused(.osmatesFolder(folder: "/Volumes/Samsung T7/OSMates Machines")),
+                .imageCacheRefused(.shared(folder: "/Users/me/Shared", machine: machine)),
+                .imageCacheRefused(.downloading), .imageCacheRefused(.creating(machine: machine)),
+                .imageCacheRefused(.moving),
+            ]
         case .machineIsTemplate: [.machineIsTemplate(machine)]
         case .templateRefused: TemplateRefusal.allCases.map { .templateRefused(machine, reason: $0) }
         case .notATemplate: [.notATemplate(machine)]

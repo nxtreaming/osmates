@@ -100,6 +100,57 @@
     "IPv4Subnet": {
       "type": "string"
     },
+    "ImageCacheAbsence": {
+      "enum": [
+        "notAttached",
+        "missing"
+      ],
+      "type": "string"
+    },
+    "ImageCacheStatus": {
+      "properties": {
+        "absence": {
+          "$ref": "#/$defs/ImageCacheAbsence"
+        },
+        "downloadsTo": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "isDefault": {
+          "type": "boolean"
+        },
+        "leftInDefault": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "movingJob": {
+          "$ref": "#/$defs/JobID"
+        },
+        "size": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unfinishedMove": {
+          "type": "string"
+        },
+        "volume": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "downloadsTo",
+        "folder",
+        "isDefault",
+        "size",
+        "volume"
+      ],
+      "type": "object"
+    },
+    "JobID": {
+      "type": "string"
+    },
     "MACAddress": {
       "type": "string"
     },
@@ -171,6 +222,9 @@
         },
         "host": {
           "$ref": "#/$defs/HostCapacity"
+        },
+        "imageCache": {
+          "$ref": "#/$defs/ImageCacheStatus"
         },
         "processIdentifier": {
           "type": "integer"

@@ -9,7 +9,8 @@ Run integration tests against real machines, prepare reusable bases and check re
 The first run downloads Alpine Linux into `.cache/` to build the test guest.
 Use `INTEGRATION_FILTER` to select a suite or test. See the [test target list](testing.md#test-targets).
 
-`make integration`, `make windows-base`, `make macos-base`, `make contract`, `make uitest` and `make soak` share your
+`make integration`, `make windows-base`, `make macos-base`, `make contract`, `make uitest`, `make soak`,
+`make benchmark` and `make mcp-conformance` share your
 `osmatesd`, its LaunchAgent and your library, so one runs at a time per user, its build included: a second names the
 checkout and process using the lock and waits ([ADR-0055](../adr/0055-windows-suite-on-a-base-install.md)). Each
 registration of `osmatesd` runs its login job, which in a login session that had no login run yet starts the machines
@@ -155,6 +156,18 @@ it when it fails, ends or gets SIGINT, SIGTERM or SIGHUP, and with `--dry-run` i
 `pmset -g sched` lines on its input, which `schedule-wakes.sh --dry-run HH:MM` prints without root
 ([ADR-0109](../adr/0109-machine-sleep-and-wake-behavior.md)).
 
+### Memory pressure, heat and displays
+
+`IntegrationTests.HostStress` needs a Debug build and no other running machine. It feigns the Mac's condition for its
+own Debian 13 machine and loads, heats and sleeps nothing: a Debug `osmatesd` takes `TestMemoryPressure` (`normal`,
+`warning`, `critical`) and `TestThermalState` (`nominal`, `fair`, `serious`, `critical`) from
+`com.osmates.OSMates.Daemon`'s defaults beside macOS's, and a Debug worker takes `TestScreenSize`, keyed by machine, the
+visible area of its window's screen in points such as `800x600`. Each counts on a change only, so a value an earlier
+run left does nothing. The suite writes the calm values and deletes the keys at its end, restarts `osmatesd` before its
+memory row so that no earlier notice holds the new one back, and reads the notice through the app's `TestNoticeLog` as
+`IntegrationTests.Notices` does. A display plugged in, a lid closed and a real hot or short Mac are hand checks
+([ADR-0170](../adr/0170-host-memory-heat-and-displays.md)).
+
 ### Saved processor state
 
 `make integration` also builds the state probe, `OSMatesStateProbe`, into `.build/state-probe` and signs it ad hoc with
@@ -238,6 +251,29 @@ nobody used the Mac's keyboard, mouse or trackpad (`OSMATES_MEMORY_PROBE_IDLE` i
 that could end past 3 hours; `OSMATES_MEMORY_PROBE_ROW` picks rows, comma-separated (`debian-13`, `ubuntu-26.04`,
 `fedora-44`, `ubuntu-26.04-automatic`), so that each image runs on its own. Its results go to
 `.cache/integration-attachments/guest-memory`.
+
+### Forced stops and disk formats
+
+`IntegrationTests.ForcedStops` turns a Debian 13 library machine off 20 times with `vm stop --force` while its guest
+writes, in about 40 minutes. After each cut the machine must boot clean: systemd running, `/` writable, ext4 clean with
+no recorded errors and no file system error in the kernel log. The person's file and time zone must stay, and every
+round the guest flushed before the cut must come back whole. With `OSMATES_MACOS_IPSW` and `OSMATES_MACOS_BASE` it
+does the same on a clone of the base in about 2 hours, with `diskutil verifyVolume` on the Data volume after each boot
+and the scroll bar setting in place of the time zone. `OSMATES_DISK_FORMAT=asif` runs the cuts on an ASIF copy of the
+root disk ([ADR-0124](../adr/0124-machine-listing-storage-accounting-and-backups.md)).
+
+The disk format measurement runs only on request: `OSMATES_DISK_FORMATS=1 INTEGRATION_FILTER=IntegrationTests/DiskFormats
+make integration`. It makes one Debian 13 machine, and with the macOS variables one clone of the base, copies its disk
+into an ASIF image and measures both from the same bytes:
+
+- what the image gives back after the guest deletes 4 GiB and trims;
+- how much it grows over a day of writes and deletes;
+- writes in order and at random.
+
+The copy needs about as much room as the guest holds, so leave about 20 GB free for Debian and 70 GB for macOS. The
+rows go to `.cache/integration-attachments/disk-formats` as CSV. While a row runs, a Debug worker's
+`TestASIFRootDisks` default attaches the copy. A run cut short leaves it set:
+`defaults delete com.osmates.OSMates.Worker TestASIFRootDisks` removes it.
 
 ### Network and input measurements
 
@@ -486,6 +522,61 @@ when a Windows machine starts, for the screens it reads during a stop and after 
 so its unit test runs only on a real one, not in CI. A virtual Mac has no hardware HEVC encoder either, so the
 `OSMatesVideoTests` that write a video run only on a real one; CI runs the writer's rules
 ([ADR-0101](../adr/0101-recording-and-exporting-agent-sessions.md)).
+
+## Benchmarks
+
+`make benchmark BENCH_MACHINE=<machine>` measures one guest on clones of a stopped machine
+([ADR-0171](../adr/0171-benchmarks-and-mcp-conformance-runs.md)). It builds Release and registers that build's
+`osmatesd` for the run. It refuses while any machine runs. Run it once per system, such as on a Linux library machine,
+the Windows base and the macOS base.
+
+| Metric | Measured with | Unit |
+|---|---|---|
+| `boot-to-agent` | `vm start --wait agent --no-window` of the clone, 5 times | s |
+| `fio-sequential-read`, `fio-sequential-write` | fio, 1 MiB at queue depth 8, 3 runs of 10 seconds | MB/s |
+| `fio-random-read`, `fio-random-write` | fio, 4 KiB in 4 jobs at queue depth 8, 3 runs of 10 seconds | IOPS |
+| `iperf3-guest-to-host` | the guest's iperf3 sends to the Mac's at its default gateway, 3 runs of 10 seconds | Gbit/s |
+| `screenshot` | `vm screenshot`, 20 times | s |
+| `snapshot`, `snapshot-with-memory`, `revert-to-memory` | `snapshot create`, with `--memory`, and a revert to that one, 5 times | s |
+| `run-first-command` | `osmates run <machine> -- true`, from start to exit, 20 times | s |
+
+The run writes `.build/benchmark/<run>/samples.csv`, a row a sample. Each row has the command as typed, the Mac, its
+macOS build and the OSMates build. `summary.csv` beside it has p50 and p95 a metric, linear between the closest ranks.
+`BENCH_OPTIONS` passes the script's options, such as `--runs 5` or `--only fio,iperf3`.
+`python3 -I scripts/test/benchmark.py summary --output <file> <samples.csv>...` joins the runs of several systems into
+one table. `scripts/test/test-benchmark.sh` checks the script against fakes of `osmates` and iperf3.
+
+Each system gets its tools in its own way:
+
+- A Linux guest installs fio and iperf3 from its distribution; the clone's network is open.
+- A macOS guest runs fio 3.43 and iperf3 3.22, which `make benchmark` builds from their checked release tarballs into
+  `.cache/test-tools/bench/macos`. The Mac runs that iperf3 as the server, on port 5201 of the guest's gateway only.
+- A Windows guest installs fio from the installer the Windows suite uses. ESnet ships no Windows build of iperf3, so
+  put `iperf3.exe` and its DLLs in `.cache/test-tools/bench/windows-iperf3`, or its row says it was not measured.
+
+fio writes a 4 GiB file in the guest. If the Mac's firewall asks whether iperf3 may accept incoming connections, allow
+it. A Linux run takes about an hour; a Windows run takes longer.
+
+## MCP conformance
+
+`make mcp-conformance` checks `osmates mcp serve` with the official MCP TypeScript SDK's client,
+`@modelcontextprotocol/client` 2.4.0. `scripts/test/mcp-conformance/package-lock.json` pins it and what it needs with
+npm's integrity hashes, and `npm ci` installs them into `.build/mcp-conformance`. It needs Node.js 20 or later.
+
+The client connects pinned to 2026-07-28, then through the 2025 handshake at 2025-11-25. Each time it checks:
+
+- the server's name, version and instructions, and `ping` in the 2025 era;
+- `tools/list`, and that each tool's input and output schema compiles with the SDK's validator;
+- the resource and template lists;
+- `vm_list`.
+
+The SDK checks every result against the specification's schemas, and structured output against the tool's schema.
+`CONFORMANCE_MACHINE=<stopped machine>` also starts a clone of it and allows node to observe the clone for the run.
+The client then calls `vm_info`, `vm_snapshots`, `vm_events`, `screen_capture` and the `info` resource. The clone is
+deleted at the end. The results are in `.build/mcp-conformance/results-<time>.json`.
+
+The official conformance suite, `@modelcontextprotocol/conformance`, tests a server only over HTTP and sends no token.
+Most of its server scenarios also call tools of its own test server, so it does not run here.
 
 ## Release soak
 

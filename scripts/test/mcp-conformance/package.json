@@ -1,0 +1,13 @@
+{
+  "name": "osmates-mcp-conformance",
+  "private": true,
+  "type": "module",
+  "description": "The official MCP TypeScript SDK's client, which scripts/test/mcp-conformance.sh runs against osmates mcp serve.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.4.0"
+  }
+}

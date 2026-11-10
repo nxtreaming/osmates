@@ -112,7 +112,7 @@ extension DaemonRequest {
             AuditMachine(name: name)
         case .events(_, let name, _): name.map { AuditMachine(name: $0) }
         case .cloneMachine(let request): AuditMachine(name: request.name)
-        case .startJob(let request, _): AuditMachine(name: request.machine)
+        case .startJob(let request, _): request.machine.isEmpty ? nil : AuditMachine(name: request.machine)
         case .grantCredential(let request): AuditMachine(name: request.machine)
         case .revokeCredential(_, .machine(let name)): AuditMachine(name: name)
         case .trustCredentialAuthority(let name, _): AuditMachine(name: name)

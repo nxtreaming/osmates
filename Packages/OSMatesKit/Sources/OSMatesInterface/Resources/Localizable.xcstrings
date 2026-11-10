@@ -76,6 +76,16 @@
     "%@ desktop that signs in by itself, for agents and you" : {
 
     },
+    "%@ downloaded while “%@” was away is on your startup disk." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ downloaded while “%2$@” was away is on your startup disk."
+          }
+        }
+      }
+    },
     "%@ from an ISO File" : {
 
     },
@@ -565,6 +575,9 @@
 
     },
     "A machine’s window stopped responding for %@ seconds" : {
+
+    },
+    "A move to “%@” didn’t finish." : {
 
     },
     "A name allows TCP 80 and 443, an address range every port. Add ports after a colon." : {
@@ -1314,6 +1327,9 @@
     "Choose a keyboard layout; add input methods in the machine's System Settings." : {
 
     },
+    "Choose an empty folder for downloaded images." : {
+
+    },
     "Choose at least one language." : {
 
     },
@@ -1798,6 +1814,9 @@
     "Downloaded" : {
 
     },
+    "Downloaded Images" : {
+
+    },
     "Downloaded on First Use" : {
 
     },
@@ -1951,6 +1970,9 @@
 
     },
     "Files" : {
+
+    },
+    "Finish Moving" : {
 
     },
     "Finish Update" : {
@@ -2836,6 +2858,9 @@
     "Locale" : {
 
     },
+    "Location" : {
+
+    },
     "Logs from" : {
 
     },
@@ -2971,6 +2996,15 @@
     "Move" : {
 
     },
+    "Move Here" : {
+
+    },
+    "Move Them to “%@”" : {
+
+    },
+    "Move downloaded images" : {
+
+    },
     "Move the machine to another volume" : {
 
     },
@@ -2991,6 +3025,9 @@
 
     },
     "Move “%@”" : {
+
+    },
+    "Moving images" : {
 
     },
     "Moving to Another Volume" : {
@@ -3087,6 +3124,9 @@
 
     },
     "New Token…" : {
+
+    },
+    "New machines start from these restore images, disk images and installers. Each one is downloaded once." : {
 
     },
     "Newer Release" : {
@@ -5889,6 +5929,9 @@
     "Use Checksum File" : {
 
     },
+    "Use Default Folder" : {
+
+    },
     "Use a password without a line break." : {
 
     },
@@ -6529,6 +6572,9 @@
     "“%@” is being changed. Wait for it, or cancel it." : {
 
     },
+    "“%@” is gone. Images download to your startup disk until you choose a folder again." : {
+
+    },
     "“%@” is on “%@” already." : {
       "localizations" : {
         "en" : {
@@ -6568,6 +6614,9 @@
       }
     },
     "“%@” isn’t attached. Attach it to use the machine." : {
+
+    },
+    "“%@” isn’t attached. Images download to your startup disk until you attach it." : {
 
     },
     "“%@” opens in the creator once OSMates answers." : {

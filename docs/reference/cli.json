@@ -26,7 +26,7 @@
     "shouldDisplay": true,
     "subcommands": [
       {
-        "abstract": "Show whether osmatesd is running, the build it runs, the shared networks it owns, whether Time Machine backs up machines, and what an update of OSMates waits for.",
+        "abstract": "Show whether osmatesd is running, the build it runs, the shared networks it owns, whether Time Machine backs up machines, where the image cache is, and what an update of OSMates waits for.",
         "arguments": [
           {
             "abstract": "Print machine-readable JSON.",
@@ -9636,6 +9636,125 @@
             "superCommands": [
               "osmates",
               "backups"
+            ]
+          }
+        ],
+        "superCommands": [
+          "osmates"
+        ]
+      },
+      {
+        "abstract": "Show or change OSMates' own settings.",
+        "arguments": [],
+        "commandName": "settings",
+        "shouldDisplay": true,
+        "subcommands": [
+          {
+            "abstract": "Show where downloaded images are kept, or move them to another folder.",
+            "arguments": [],
+            "commandName": "image-cache",
+            "defaultSubcommand": "show",
+            "discussion": "The image cache holds the restore images, disk images and installers that new machines start from, one copy of each for every machine made from it. It's in ~/Library/Caches/OSMates/Images until you move it. While the folder you chose is on a drive that isn't attached, downloads go to that default folder.",
+            "shouldDisplay": true,
+            "subcommands": [
+              {
+                "abstract": "Say where the image cache is and what it holds.",
+                "arguments": [
+                  {
+                    "abstract": "Print machine-readable JSON.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "flag",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "json"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "json"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "json"
+                  }
+                ],
+                "commandName": "show",
+                "shouldDisplay": true,
+                "superCommands": [
+                  "osmates",
+                  "settings",
+                  "image-cache"
+                ]
+              },
+              {
+                "abstract": "Move the image cache to a folder, or back to its default folder.",
+                "arguments": [
+                  {
+                    "abstract": "The folder.",
+                    "completionKind": {
+                      "directory": {}
+                    },
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "positional",
+                    "parsingStrategy": "default",
+                    "shouldDisplay": true,
+                    "valueName": "folder"
+                  },
+                  {
+                    "abstract": "Move it back to ~/Library/Caches/OSMates/Images.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "flag",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "default"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "default"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "default"
+                  },
+                  {
+                    "abstract": "Print machine-readable JSON.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "flag",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "json"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "json"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "json"
+                  }
+                ],
+                "commandName": "move",
+                "discussion": "The folder must be empty or hold only images, on an APFS volume attached to this Mac, outside iCloud Drive and outside every folder a machine shares. A folder that doesn't exist yet is made. Images go to another volume as copies, read back and compared, and leave where they were only once all are copied. Control-C stops the move and leaves the cache where it was; moving to the same folder again goes on from what was copied. The move is refused while a machine is being created or an image downloads, and no machine can be created until it ends.",
+                "shouldDisplay": true,
+                "superCommands": [
+                  "osmates",
+                  "settings",
+                  "image-cache"
+                ]
+              }
+            ],
+            "superCommands": [
+              "osmates",
+              "settings"
             ]
           }
         ],

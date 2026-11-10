@@ -141,6 +141,7 @@ public enum AuditActionWords {
         case "move": String(localized: "Move to another volume", bundle: .module)
         case "update-macos": String(localized: "Update macOS", bundle: .module)
         case "update-firmware": String(localized: "Update the firmware", bundle: .module)
+        case "move-image-cache": String(localized: "Move downloaded images", bundle: .module)
         default: nil
         }
     }

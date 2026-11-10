@@ -24,6 +24,77 @@ document against the fuzz corpus.
 - The Mac's microphone, which one grant gives every worker
   ([ADR-0099](adr/0099-engine-uses-usb-audio.md)).
 
+## Scope
+
+### In scope: an agent escaping its guest
+
+An AI agent that works in a guest, or a program it starts there, may try to reach the Mac through a fault in a device
+model or in the guest agent channel. That is an escape, which [SECURITY.md](../SECURITY.md) treats as a
+vulnerability.
+
+- What it holds: the whole guest. As root or LocalSystem it controls the kernel and drivers, what they write to devices
+  and put in RAM, and which program answers on the agent's port in place of `osmates-agent`.
+- Paths: the device models of the machine's worker
+  ([Guest to the worker's device models](#guest-to-the-workers-device-models)); Venus' render server, which runs the
+  guest's Vulkan commands, and the worker, which reads that server's answers
+  ([The render server to the worker](#the-render-server-to-the-worker)); the agent's frames and replies, which the
+  worker reads, and the parts of them `osmatesd` reads ([Guest agent to the host](#guest-agent-to-the-host)). The
+  other ways a guest's bytes reach the Mac are the other [Trust boundaries](#trust-boundaries).
+- Process separation: each machine runs in a worker of its own, apart from the app, `osmatesd` and the other machines
+  ([ADR-0005](adr/0005-process-model.md)). A trap there stops that machine as a pulled plug would; `osmatesd` marks it
+  failed and the other machines go on. A Virtualization.framework machine's devices run in Apple's XPC service, not in
+  the worker. Venus' render server runs in processes of its own, without the worker's entitlements
+  ([ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)). `osmatesd`, which every machine shares, parses a few
+  of a guest's outputs, each with its row in [Parsers](#parsers), such as the workspace stream, host keys, a recorded
+  program's output and a macOS guest's update list. A trap there costs the requests and jobs in flight, and the
+  machines go on.
+- Sandbox: none for the worker ([ADR-0091](adr/0091-quitting-a-machine-asks-first.md)). It runs with the hardened
+  runtime and no exception to it: memory it writes never runs as code, and it loads only libraries Apple or OSMates
+  signed. An exploit there has to reuse the worker's own code, which can still start any program as the person.
+- Validation: the host checks every byte the guest makes before it acts on it. `GuestMemory` bounds every guest
+  address with its whole extent, a device copies a guest structure once and checks the copy, and arithmetic on an
+  address not yet checked reports its overflow (ADR-0103 point 11). Rings, transfers, resources and frames have counts
+  and sizes the host fixes before it allocates. The channel sizes a frame before it reads it, holds a reply to its
+  request's shape and treats whatever answers on the port as the guest's
+  ([ADR-0032](adr/0032-agent-protocol-2.md)). OSMates' device models and the channel's readers are Swift, which keeps
+  its bounds and overflow checks in shipped builds, so most faults in them trap and stop one machine instead of
+  writing past a buffer.
+- Fuzzing: every parser of a guest's bytes has a row in [Parsers](#parsers), with its fuzz target or the reason it has
+  none ([ADR-0103](adr/0103-fuzzing-parsers-of-untrusted-data.md)). `make test` replays every corpus and runs a fixed
+  number of mutations a target; `make fuzz` runs each target with coverage and AddressSanitizer. A finding is fixed
+  when it is found, and its input joins the corpus.
+- Not defended:
+  - Code that runs in a worker runs as the person, with the worker's entitlements and its microphone grant: it reads
+    and writes the person's files and other machines' bundles, and reaches the network and the Mac's loopback. App
+    Sandbox for the worker is left to a change of its own (ADR-0103).
+  - C and C++ that read a guest's bytes in the worker and the render server: libtpms, libcrypto, virglrenderer,
+    libepoxy, ANGLE, Venus' decoder and KosmicKrisp's compiler. Upstream fuzzes some of them, not as OSMates builds
+    them; AddressSanitizer does not see libtpms and libcrypto. The render server has no App Sandbox either.
+  - What fuzzing does not find: a value the guest changes between two reads, a race, and a logic flaw a valid request
+    reaches. Reviews and unit tests keep those.
+  - Apple's code and the hardware: the kernel's hypervisor, Hypervisor.framework, Virtualization.framework's devices
+    and the CPU. Apple's updates fix their faults; OSMates adds no defence of its own.
+  - [Residual risks](#residual-risks) has the rest.
+
+### Out of scope: a covert channel between cooperating guests
+
+Two guests on one Mac that both mean to exchange data can signal each other through hardware they share, such as the
+timing of the CPU's caches. OSMates does not try to close that channel.
+
+- No byte of it crosses OSMates' code: both ends are programs the guests run on purpose, so there is nothing to check
+  or fuzz.
+- macOS has no public API that pins a vCPU's thread to a core or partitions a cache, so OSMates cannot keep two
+  machines off shared hardware.
+- A cache channel needs both machines running at once. Run them at different times, or on different Macs, to keep them
+  apart.
+- Only the cooperating case is out of scope. A guest that reads another machine's or the Mac's secrets through the same
+  hardware, without their help, attacks the CPU or macOS; Apple's updates fix that, and OSMates adds no defence of its
+  own.
+- The open paths between machines stay in scope: a shared or host-only network both are on
+  ([Network to the worker](#network-to-the-worker)), a folder both share, and the Mac's clipboard. A machine limited
+  to an allowlist, or blocked, drops connections from other machines without a rule
+  ([ADR-0086](adr/0086-worker-enforces-network-egress-policy.md)).
+
 ## Processes
 
 [Architecture](architecture.md#process-map) has the processes and what each owns. Their security side:
