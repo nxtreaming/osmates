@@ -7,8 +7,9 @@ public enum LinuxKeyboards {
     public static let us = "us"
     // X11 keeps at most four groups.
     public static let maximumCount = 4
-    // What Debian's keyboard-configuration sets for more than one layout.
-    public static let switchOption = "grp:alt_shift_toggle"
+    // What Debian's keyboard-configuration sets for more than one layout; Ubuntu's installer takes it without `grp:`.
+    public static let switchToggle = "alt_shift_toggle"
+    public static let switchOption = "grp:" + switchToggle
 
     // Each Windows keyboard OSMates maps a Mac layout or a language to, with the xkeyboard-config layout of the same
     // name or kind, from xkeyboard-config's rules/base.xml; a keyboard without one is left out.
@@ -108,6 +109,16 @@ public enum LinuxKeyboards {
             settings.append(("options", switchOption))
         }
         return settings
+    }
+
+    // Ubuntu's installer's keyboard section: the same layouts and variants, and the switch as its `toggle` (ADR-0173).
+    public static func autoinstall(_ layouts: [String]) -> [(String, String)] {
+        cloudConfig(layouts).map { key, value in key == "options" ? ("toggle", switchToggle) : (key, value) }
+    }
+
+    // Anaconda's keyboard layouts, as its kickstart documents them: `us` or `us (dvorak)` (ADR-0173).
+    public static func kickstart(_ layouts: [String]) -> [String] {
+        layouts.map(parts(of:)).map { $0.variant.isEmpty ? $0.layout : "\($0.layout) (\($0.variant))" }
     }
 
     // The key at the US position that gives v on the layout, which OSMates presses with Control to paste; the guest's

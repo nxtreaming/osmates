@@ -81,7 +81,7 @@ import Testing
             ("password", ConsoleSignIn(prompt: "a login:", user: "root", password: "p\r", command: "c")),
             ("command", ConsoleSignIn(prompt: "a login:", user: "root", password: "p", command: "c\u{7F}")),
         ] {
-            #expect(throws: VirtualMachineSpecError.invalidConsoleSignIn(field)) { try broken.validate() }
+            #expect(throws: VirtualMachineSpecError.invalidConsoleInput(field)) { try broken.validate() }
         }
     }
 
@@ -90,10 +90,70 @@ import Testing
         var spec = VirtualMachineSpec(
             name: "arch", cpuCount: 1, memorySize: 1 << 30,
             boot: .uefi(UEFIBoot(variableStore: URL(filePath: "/tmp/vars"))),
-            disks: [DiskSpec(image: URL(filePath: "/tmp/disk.img"))], consoleSignIn: signIn)
-        #expect(throws: VirtualMachineSpecError.invalidConsoleSignIn("console")) { try spec.validate() }
+            disks: [DiskSpec(image: URL(filePath: "/tmp/disk.img"))], consoleInput: .signIn(signIn))
+        #expect(throws: VirtualMachineSpecError.invalidConsoleInput("console")) { try spec.validate() }
         spec.serialConsoleLog = URL(filePath: "/tmp/serial.log")
         #expect(throws: Never.self) { try spec.validate() }
+    }
+}
+
+// Ubuntu's installer's one question before it writes the disk, as Subiquity's client prints it on a serial console
+// (ADR-0173).
+@Suite struct ConsoleAnswerTests {
+    let answer = AutoinstallAnswers.confirmation
+
+    @Test func answersTheQuestionOnceAsAWholeLine() {
+        var driver = ConsoleAnswerDriver(answer)
+        #expect(driver.read("start: subiquity/Install/install: installing\r\n") == nil)
+        #expect(driver.read("Confirmation is required to continue.\r\n") == nil)
+        #expect(driver.read("Add 'autoinstall' to your kernel command line to avoid this\r\n\r\n\r\n\r\n") == nil)
+        #expect(driver.read("Continue with autoinstall? (yes|no)\r\n") == "yes\n")
+        #expect(driver.isDone)
+        #expect(driver.read("\r\n\r\nContinue with autoinstall? (yes|no)\r\n") == nil, "it types once")
+    }
+
+    @Test func aQuestionSplitAcrossReadsOrStillOpenCounts() {
+        var split = ConsoleAnswerDriver(answer)
+        #expect(split.read("\r\nContinue with auto") == nil)
+        #expect(split.read("install? (yes|no)\r") == "yes\n")
+        var open = ConsoleAnswerDriver(answer)
+        #expect(open.read("\u{1B}[0mContinue with autoinstall? (yes|no) ") == "yes\n")
+    }
+
+    @Test func otherLinesAreNotTheQuestion() {
+        var driver = ConsoleAnswerDriver(answer)
+        #expect(driver.read("say Continue with autoinstall? (yes|no)\r\n") == nil)
+        #expect(driver.read("Continue with autoinstall? (yes|no) yes\r\n") == nil)
+        #expect(driver.read("Continue with autoinstall?\r\n") == nil)
+        #expect(!driver.isDone)
+    }
+
+    @Test func aLongLineIsCutWithoutGrowing() {
+        var driver = ConsoleAnswerDriver(answer)
+        #expect(driver.read(String(repeating: "x", count: 100_000)) == nil)
+        #expect(driver.read("\r\nContinue with autoinstall? (yes|no)\r\n") == "yes\n")
+    }
+
+    @Test func validatesItsFields() {
+        #expect(throws: Never.self) { try answer.validate() }
+        #expect(throws: VirtualMachineSpecError.invalidConsoleInput("prompt")) {
+            try ConsoleAnswer(prompt: "", reply: "yes").validate()
+        }
+        #expect(throws: VirtualMachineSpecError.invalidConsoleInput("reply")) {
+            try ConsoleAnswer(prompt: "Go?", reply: "yes\n").validate()
+        }
+    }
+
+    // The input a spec carries goes to its own driver, and the worker stops reading once it typed.
+    @Test func aSpecsInputDrivesItsKind() {
+        var driver = ConsoleInputDriver(.answer(answer))
+        #expect(!driver.isDone)
+        #expect(driver.read("Continue with autoinstall? (yes|no)\n") == "yes\n")
+        #expect(driver.isDone)
+        var signIn = ConsoleInputDriver(
+            .signIn(ConsoleSignIn(prompt: "arch login:", user: "root", password: "pw", command: "c")))
+        #expect(signIn.read("arch login: ") == "root\n")
+        #expect(!signIn.isDone)
     }
 }
 

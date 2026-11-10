@@ -59,4 +59,37 @@ extension MachineCreatorModelTests {
                 MachineRequestProblem(.language, .linuxLanguageNotInImage("de", languages: ["en"]))
             ])
     }
+
+    // Ubuntu Server's ISO is a choice of its own, headless, whose installer takes the form's locale (ADR-0173).
+    @Test func ubuntuServerFromItsISOTakesTheLocaleAndNoUserData() async throws {
+        let model = try await linuxModel()
+        try choose("ubuntu-26.04-server-iso", in: model)
+        #expect(model.template?.installer == .subiquity && model.template?.isDesktop == false)
+        #expect(model.display == nil && model.template?.takesUserData == false)
+        model.linuxLanguage = "de"
+        model.linuxKeyboard = "de"
+        model.linuxTimeZone = "Europe/Berlin"
+        #expect(model.request?.image == "ubuntu-26.04-server-iso" && model.request?.userData == nil)
+        #expect(
+            model.request?.locale
+                == LocaleChoices(languages: ["de"], keyboards: ["de"], timeZone: "Europe/Berlin"))
+        #expect(model.request?.memorySize == 4 << 30 && model.request?.diskSize == 32 << 30)
+    }
+
+    // Fedora Server's DVD is a choice of its own too, and offers every language, unlike Fedora Cloud (ADR-0173).
+    @Test func fedoraServerFromItsISOTakesAnyLocaleAndNoUserData() async throws {
+        let model = try await linuxModel()
+        try choose("fedora-44-server-iso", in: model)
+        #expect(model.template?.installer == .anaconda && model.template?.isDesktop == false)
+        #expect(model.display == nil && model.template?.takesUserData == false)
+        #expect(model.linuxLanguageChoices.contains("de") && model.linuxLanguageChoices.contains("vi"))
+        model.linuxLanguage = "de"
+        model.linuxKeyboard = "de"
+        model.linuxTimeZone = "Europe/Berlin"
+        #expect(model.problems(for: .language).isEmpty)
+        #expect(model.request?.image == "fedora-44-server-iso" && model.request?.userData == nil)
+        #expect(
+            model.request?.locale
+                == LocaleChoices(languages: ["de"], keyboards: ["de"], timeZone: "Europe/Berlin"))
+    }
 }

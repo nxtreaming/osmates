@@ -42,7 +42,7 @@ public struct GuestImage: Codable, Hashable, Sendable, Identifiable {
     // The name of the downloaded file, as the checksum file lists it.
     public var fileName: String { url.lastPathComponent }
 
-    // An installer's ISO, which machines install from rather than boot as their disk (ADR-0156).
+    // An installer's ISO, which machines install from rather than boot as their disk (ADR-0156, ADR-0173).
     public var isInstaller: Bool { format == .iso }
 }
 
@@ -123,6 +123,32 @@ extension GuestImage {
             url: webURL("https://iso.omarchy.org/omarchy-4.5.0-aarch64.iso"),
             digest: FileDigest(
                 algorithm: .sha256, hex: "c9a9dd1107c10924eeb1e885226f9884080b1ffbf227d1f7f9ad255e4cebfb17"),
+            digestAlgorithm: .sha256,
+            format: .iso
+        ),
+        // Ubuntu signs SHA256SUMS, which lists every point release: the digest is of 26.04.1's arm64 server ISO there,
+        // whose signature verified on 2026-11-10 (ADR-0173).
+        GuestImage(
+            id: "ubuntu-26.04-server-iso",
+            title: "Ubuntu Server 26.04.1 LTS",
+            url: webURL(
+                "https://cdimage.ubuntu.com/ubuntu/releases/26.04/release/ubuntu-26.04.1-live-server-arm64.iso"),
+            digest: FileDigest(
+                algorithm: .sha256, hex: "af78753c94b924c85c4964c670692a853f7c80299a4064e317edad95462e3168"),
+            digestAlgorithm: .sha256,
+            format: .iso
+        ),
+        // Fedora signs its CHECKSUM file with the Fedora 44 key: the digest is of the Server DVD there, whose signature
+        // verified on 2026-11-10. The DVD holds the Server environment's packages, so it installs with no network
+        // (ADR-0173).
+        GuestImage(
+            id: "fedora-44-server-iso",
+            title: "Fedora Server 44",
+            url: webURL(
+                "https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Server/aarch64/iso/"
+                    + "Fedora-Server-dvd-aarch64-44-1.7.iso"),
+            digest: FileDigest(
+                algorithm: .sha256, hex: "ba8372682294d0d76f79427cae1273d36891b192ac9bf0f0f9de4e97a7cbe218"),
             digestAlgorithm: .sha256,
             format: .iso
         ),

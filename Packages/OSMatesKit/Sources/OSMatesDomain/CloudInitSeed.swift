@@ -103,7 +103,8 @@ public struct CloudInitSeed: Hashable, Sendable {
         ]
     }
 
-    private func osmatesConfig(merging: Bool) -> [(String, YAML)] {
+    // OSMates' account on every Linux machine of a seed, an installer's included (ADR-0173).
+    var account: [(String, YAML)] {
         var account: [(String, YAML)] = [
             ("name", .string(user)),
             ("shell", .string("/bin/bash")),
@@ -117,6 +118,10 @@ public struct CloudInitSeed: Hashable, Sendable {
         if !authorizedKeys.isEmpty {
             account.append(("ssh_authorized_keys", .list(authorizedKeys.map(YAML.string))))
         }
+        return account
+    }
+
+    private func osmatesConfig(merging: Bool) -> [(String, YAML)] {
         let files: [(path: String, permissions: String, content: String)] =
             [
                 (Self.agentInstallScriptPath, "0755", Self.installScript(user: user)),
@@ -377,8 +382,13 @@ public struct CloudInitSeed: Hashable, Sendable {
         """
 
     var networkConfig: String {
+        YAML.render(network(matching: [("macaddress", .string(macAddress.description))]))
+    }
+
+    // Netplan's version 2, which cloud-init and Ubuntu's installer both take (ADR-0173).
+    func network(matching match: [(String, YAML)]) -> YAML {
         var device: [(String, YAML)] = [
-            ("match", .map([("macaddress", .string(macAddress.description))])),
+            ("match", .map(match)),
             ("dhcp4", .bool(true)),
             // A clone keeps the systemd machine ID that networkd derives its client ID from by default.
             ("dhcp-identifier", .string("mac")),
@@ -386,7 +396,7 @@ public struct CloudInitSeed: Hashable, Sendable {
         if !nameservers.isEmpty {
             device.append(("nameservers", .map([("addresses", .list(nameservers.map { .string($0.description) }))])))
         }
-        return YAML.render(.map([("version", .integer(2)), ("ethernets", .map([("primary", .map(device))]))]))
+        return .map([("version", .integer(2)), ("ethernets", .map([("primary", .map(device))]))])
     }
 }
 

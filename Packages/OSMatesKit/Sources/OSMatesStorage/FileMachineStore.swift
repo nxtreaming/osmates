@@ -542,7 +542,7 @@ public struct FileMachineStore: MachineStore {
                 try FileManager.default.moveItem(at: incoming, to: staging.installationMedia)
             }
             let agent = guestAgent
-            try DiscImage.write(to: staging.answerFile, volumeName: InstallerAnswers.volumeName) { folder in
+            try DiscImage.write(to: staging.answerFile, volumeName: answers.volumeName) { folder in
                 for (name, text) in answers.files {
                     try Data(text.utf8).write(to: folder.appending(path: name))
                 }

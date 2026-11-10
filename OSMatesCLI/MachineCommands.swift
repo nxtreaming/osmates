@@ -34,7 +34,9 @@ extension VirtualMachineCommand {
                 A machine with it can't be suspended or keep its memory in a snapshot. A Linux machine starts with \
                 Secure Boot on, with Apple's default keys, when its image's boot loader is signed with one of them, \
                 as Debian's, Ubuntu's and Fedora's are; --no-secure-boot leaves it off, and --secure-boot is refused \
-                for an image whose loader is not. A Linux machine \
+                for an image whose loader is not. ubuntu-26.04-server-iso and fedora-44-server-iso are Ubuntu Server \
+                and Fedora Server, installed from the official ISO by the distribution's own installer with no \
+                question; they take no --user-data, start without Secure Boot and refuse both flags. A Linux machine \
                 also comes from an arm64 disk image, qcow2, RAW, \
                 RAW in xz or ASIF, that --image names by its path, or by its https URL with --checksum; one that boots \
                 without cloud-init is told how to install the guest agent. --user-data adds your cloud-init user-data \

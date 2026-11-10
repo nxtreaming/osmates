@@ -5,7 +5,7 @@ import Testing
 
 // The CIDATA drive Omarchy's ISO installs from with no questions, and OSMates' set-up beside it (ADR-0156).
 @Suite struct InstallerAnswersTests {
-    let answers = InstallerAnswers(
+    let answers = OmarchyAnswers(
         hostname: "arch", user: "dat", uid: 501, authorizedKeys: ["ssh-ed25519 AAAAC3Nza dat@mac"], diskSize: 64 << 30,
         rootPasswordHash: "$6$saltstring$root", userPasswordHash: "$6$saltstring$user")
 
@@ -23,7 +23,8 @@ import Testing
         #expect(answers.files["user_encrypt_installation.txt"] == "false\n")
         #expect(answers.files["authorized_keys"] == "ssh-ed25519 AAAAC3Nza dat@mac\n")
         #expect(answers.files["osmates-install"] == CloudInitSeed.installScript(user: "dat"))
-        #expect(InstallerAnswers.volumeName == "cidata" && InstallerAnswers.agentFileName == "osmates-agent")
+        #expect(InstallerAnswers.omarchy(answers).volumeName == "cidata")
+        #expect(InstallerAnswers.agentFileName == "osmates-agent")
     }
 
     // Without keys the installer leaves sshd off and the firewall shut; the set-up turns sshd on for OSMates' tunnel.
@@ -105,7 +106,7 @@ import Testing
     }
 
     @Test func signsInAtTheInstalledSystemsPromptOnly() {
-        let signIn = InstallerAnswers.signIn(hostname: "arch", rootPassword: "pw")
+        let signIn = OmarchyAnswers.signIn(hostname: "arch", rootPassword: "pw")
         #expect(signIn == ConsoleSignIn(prompt: "arch login:", user: "root", password: "pw", command: signIn.command))
         #expect(
             signIn.command
@@ -115,9 +116,9 @@ import Testing
     }
 
     @Test func newPasswordsAreLongAndDiffer() {
-        let one = InstallerAnswers.newPassword()
+        let one = OmarchyAnswers.newPassword()
         #expect(one.count == 32 && one.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) })
-        #expect(one != InstallerAnswers.newPassword())
+        #expect(one != OmarchyAnswers.newPassword())
     }
 
     // MARK: - The set-up
@@ -146,8 +147,8 @@ import Testing
         let script = answers.setUpScript
         let steps = [
             "[ ! -d /run/archiso ] || fail live 1", #"sh "$here/osmates-install""#, #"usermod -u "$uid" "$user""#,
-            #"usermod -a -G render "$user""#, "Session=%s", "touch \"$stay\"", InstallerAnswers.shellSettingsProgram,
-            InstallerAnswers.lockKeyOff, InstallerAnswers.lockRowOff, "omarchy-sleep-disabled.conf",
+            #"usermod -a -G render "$user""#, "Session=%s", "touch \"$stay\"", OmarchyAnswers.shellSettingsProgram,
+            OmarchyAnswers.lockKeyOff, OmarchyAnswers.lockRowOff, "omarchy-sleep-disabled.conf",
             "systemctl mask sleep.target",
             "systemctl enable sshd.service", "NOPASSWD: ALL", #"usermod -p '*' "$user""#, "passwd -l root",
             "touch \"$marker\"", "say \"progress 100\"", "say installed", "systemctl --no-block poweroff",
@@ -165,7 +166,7 @@ import Testing
         #expect(script.contains(#"as_user touch "$stay""#) && script.contains(#"runuser -u "$user" -- "$@""#))
         #expect(script.contains("sudoers=/etc/sudoers.d/90-osmates\n") && script.contains(#"chmod 0440 "$sudoers""#))
         #expect(
-            InstallerAnswers(
+            OmarchyAnswers(
                 hostname: "a", user: "a'b", diskSize: 64 << 30, rootPasswordHash: "", userPasswordHash: ""
             ).setUpScript.contains(#"user='a'\''b'"#))
     }
@@ -176,7 +177,7 @@ import Testing
         let script = answers.setUpScript
         #expect(script.contains(#"as_user sh -c 'jq "$2" "$1" > "$1.new" && mv "$1.new" "$1"' sh"#))
         #expect(script.contains(#" sh "$home/.config/omarchy/shell.json" \"#))
-        #expect(script.contains("'\(InstallerAnswers.shellSettingsProgram)' > \"$console\" 2>&1 || fail lock $?"))
+        #expect(script.contains("'\(OmarchyAnswers.shellSettingsProgram)' > \"$console\" 2>&1 || fail lock $?"))
         #expect(script.contains(#"bindings="$home/.config/hypr/bindings.lua""#))
         #expect(script.contains(#"'printf "\n%s\n" "$2" >> "$1"' sh "$bindings" 'hl.unbind("SUPER + CTRL + L")'"#))
         #expect(script.contains(#"menu="$home/.config/omarchy/extensions/omarchy-menu.jsonc""#))
@@ -215,7 +216,7 @@ import Testing
         let input = Pipe()
         let output = Pipe()
         jq.executableURL = URL(filePath: "/usr/bin/jq")
-        jq.arguments = [InstallerAnswers.shellSettingsProgram]
+        jq.arguments = [OmarchyAnswers.shellSettingsProgram]
         jq.standardInput = input
         jq.standardOutput = output
         try jq.run()
@@ -254,7 +255,7 @@ import Testing
         let awk = Process()
         let output = Pipe()
         awk.executableURL = URL(filePath: "/usr/bin/awk")
-        awk.arguments = ["-v", "entry=\(InstallerAnswers.lockRowOff)", InstallerAnswers.menuEntryProgram, file.path]
+        awk.arguments = ["-v", "entry=\(OmarchyAnswers.lockRowOff)", OmarchyAnswers.menuEntryProgram, file.path]
         awk.standardOutput = output
         try awk.run()
         let written = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)

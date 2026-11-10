@@ -43,7 +43,7 @@ import Testing
         let input = Pipe()
         let logs = FakeConsoleLogs()
         let signIn = ConsoleSignIn(prompt: "arch login:", user: "root", password: "pw", command: "sh /run/setup")
-        let typist = ConsoleTypist(signIn, writingTo: input.fileHandleForWriting)
+        let typist = ConsoleTypist(.signIn(signIn), writingTo: input.fileHandleForWriting)
         let drain = ConsoleDrain(
             reading: output.fileHandleForReading, into: try logs.open(url) { _ in }, typist: typist)
         let log = try #require(logs.log(at: url))
@@ -54,9 +54,25 @@ import Testing
         try output.fileHandleForWriting.write(contentsOf: Data("\r\n[root@arch ~]# ".utf8))
         #expect(try Self.read(14, from: input.fileHandleForReading) == "sh /run/setup\n")
         await withCheckedContinuation { continuation in drain.end { continuation.resume() } }
-        #expect(typist.step == .done)
+        #expect(typist.isDone)
         #expect(log.isClosed)
         #expect(try input.fileHandleForReading.readToEnd() == nil, "the input closes with the console")
+    }
+
+    // Ubuntu's installer asks once before it writes the disk, as a line its terminal ends with CR LF (ADR-0173).
+    @Test func answersTheInstallersQuestionOnce() async throws {
+        let output = Pipe()
+        let input = Pipe()
+        let logs = FakeConsoleLogs()
+        let typist = ConsoleTypist(.answer(AutoinstallAnswers.confirmation), writingTo: input.fileHandleForWriting)
+        let drain = ConsoleDrain(
+            reading: output.fileHandleForReading, into: try logs.open(url) { _ in }, typist: typist)
+        let question = "Confirmation is required to continue.\r\n\r\n\r\nContinue with autoinstall? (yes|no)\r\n"
+        try output.fileHandleForWriting.write(contentsOf: Data(question.utf8))
+        #expect(try Self.read(4, from: input.fileHandleForReading) == "yes\n")
+        #expect(typist.isDone)
+        await withCheckedContinuation { continuation in drain.end { continuation.resume() } }
+        #expect(try input.fileHandleForReading.readToEnd() == nil, "nothing more was typed")
     }
 
     // What the guest wrote last reaches the log, and the log closes, before the machine reports its end.

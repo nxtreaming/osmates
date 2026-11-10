@@ -276,16 +276,17 @@ extension FileMachineStoreTests {
                 id: machine.id,
                 request: MachineRequest(
                     name: "arch", image: "omarchy", cpuCount: 2, memorySize: 4 << 30, diskSize: 8 << 30)))
-        let answers = InstallerAnswers(
-            hostname: "arch", user: "dat", diskSize: machine.diskSize, rootPasswordHash: "$6$s$root",
-            userPasswordHash: "$6$s$user")
+        let answers = InstallerAnswers.omarchy(
+            OmarchyAnswers(
+                hostname: "arch", user: "dat", diskSize: machine.diskSize, rootPasswordHash: "$6$s$root",
+                userPasswordHash: "$6$s$user"))
 
         let staging = try await store.stageLinuxInstall(machine, media: baseImage, answers: answers, seed: seed)
 
         #expect(try Data(contentsOf: staging.installationMedia) == Data(contentsOf: baseImage))
         let disc = try Data(contentsOf: staging.answerFile)
         #expect(disc.range(of: executable) != nil)
-        let credentials = try #require(answers.files[InstallerAnswers.credentialsName])
+        let credentials = try #require(answers.files[OmarchyAnswers.credentialsName])
         #expect(disc.range(of: Data(credentials.utf8)) != nil)
         let descriptor = disc[(16 * 2048)..<(17 * 2048)]
         let label = String(decoding: descriptor.dropFirst(40).prefix(32), as: UTF8.self)
@@ -304,6 +305,34 @@ extension FileMachineStoreTests {
         #expect(!FileManager.default.fileExists(atPath: bundle.installationMedia.path))
         #expect(!FileManager.default.fileExists(atPath: bundle.answerFile.path))
         #expect(FileManager.default.fileExists(atPath: bundle.seed.path))
+    }
+
+    // Anaconda's initramfs reads ks.cfg from a volume labeled OEMDRV, beside the agent and OSMates' set-up (ADR-0173).
+    @Test func labelsAFedoraAnswerDiscOEMDRV() async throws {
+        let agent = root.appending(path: "osmates-agent-linux-arm64")
+        let executable = Data("\u{7F}ELF a recognisable executable".utf8)
+        try executable.write(to: agent)
+        let store = FileMachineStore(
+            library: library, sshConfiguration: root.appending(path: "SSH/config"), guestAgent: agent)
+        let machine = configuration(name: "srv")
+        try await store.beginCreation(
+            MachineCreation(
+                id: machine.id,
+                request: MachineRequest(
+                    name: "srv", image: MachineTemplate.fedoraServerISOID, cpuCount: 2, memorySize: 4 << 30,
+                    diskSize: 8 << 30)))
+        let answers = InstallerAnswers.anaconda(KickstartAnswers(seed: seed))
+
+        let staging = try await store.stageLinuxInstall(machine, media: baseImage, answers: answers, seed: seed)
+
+        let disc = try Data(contentsOf: staging.answerFile)
+        #expect(disc.range(of: executable) != nil)
+        let kickstart = try #require(answers.files[KickstartAnswers.kickstartName])
+        #expect(disc.range(of: Data(kickstart.utf8)) != nil)
+        let descriptor = disc[(16 * 2048)..<(17 * 2048)]
+        let label = String(decoding: descriptor.dropFirst(40).prefix(32), as: UTF8.self)
+        #expect(label.trimmingCharacters(in: .whitespaces.union(["\0"])) == "OEMDRV", "the label Anaconda reads")
+        try expectSeed(at: staging.seed)
     }
 
     @Test func stagesAWindowsMachineAndKeepsSetupsDiscsOutOfTheLibrary() async throws {
