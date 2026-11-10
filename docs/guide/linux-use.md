@@ -186,4 +186,4 @@ Library images log kernel messages from their second boot. If the log has none, 
 | Files | Location |
 |---|---|
 | Machines | `~/Library/Application Support/OSMates/Machines` |
-| Downloaded images | `~/Library/Caches/OSMates/Images` |
+| Downloaded images | `~/Library/Caches/OSMates/Images`, unless you [moved them](volumes.md#keep-downloaded-images-on-another-drive) |

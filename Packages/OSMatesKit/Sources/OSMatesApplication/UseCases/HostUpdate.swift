@@ -106,7 +106,7 @@ public actor HostUpdate: UpdateHost {
             items += await jobs.runningJobs().map { job in
                 UpdatePlan.Item(
                     id: job.id.description, name: job.summary, kind: .job, holds: true,
-                    state: "running on \(job.machine)")
+                    state: job.machine.isEmpty ? "running" : "running on \(job.machine)")
             }
         }
         // A machine that ended in an earlier drain and runs again is a new item, which takes a new choice.

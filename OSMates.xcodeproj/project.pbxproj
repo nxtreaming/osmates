@@ -1090,7 +1090,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "$(OSMATES_COPYRIGHT)";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "OSMates connects ssh in your terminal and editor to your machines, and connects to the Macs you pair with this one.";
-				INFOPLIST_KEY_NSRemovableVolumesUsageDescription = "OSMates reads and writes the machines you keep on this drive.";
+				INFOPLIST_KEY_NSRemovableVolumesUsageDescription = "OSMates reads and writes the machines and downloaded images you keep on this drive.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -1115,7 +1115,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "$(OSMATES_COPYRIGHT)";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "OSMates connects ssh in your terminal and editor to your machines, and connects to the Macs you pair with this one.";
-				INFOPLIST_KEY_NSRemovableVolumesUsageDescription = "OSMates reads and writes the machines you keep on this drive.";
+				INFOPLIST_KEY_NSRemovableVolumesUsageDescription = "OSMates reads and writes the machines and downloaded images you keep on this drive.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -1140,7 +1140,7 @@
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "A machine records from your Mac’s microphone only when you turn its microphone on.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "$(OSMATES_COPYRIGHT)";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
-				INFOPLIST_KEY_NSRemovableVolumesUsageDescription = "OSMates reads and writes the machines you keep on this drive.";
+				INFOPLIST_KEY_NSRemovableVolumesUsageDescription = "OSMates reads and writes the machines and downloaded images you keep on this drive.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -1166,7 +1166,7 @@
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "A machine records from your Mac’s microphone only when you turn its microphone on.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "$(OSMATES_COPYRIGHT)";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
-				INFOPLIST_KEY_NSRemovableVolumesUsageDescription = "OSMates reads and writes the machines you keep on this drive.";
+				INFOPLIST_KEY_NSRemovableVolumesUsageDescription = "OSMates reads and writes the machines and downloaded images you keep on this drive.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",

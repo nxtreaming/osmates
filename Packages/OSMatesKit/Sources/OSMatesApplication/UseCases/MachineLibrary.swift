@@ -61,6 +61,8 @@ public actor MachineLibrary {
     public nonisolated let egressFolder: URL?
     // Where a spec file's machine's disc clones go, by its identifier, in OSMates' caches (ADR-0152).
     private let specFileDiscClones: URL
+    // The folder the person chose for the image cache, and its moves; nil keeps it where `images` has it (ADR-0068).
+    private let imageCache: ImageCacheLocation?
 
     public init(
         store: any MachineStore,
@@ -87,8 +89,10 @@ public actor MachineLibrary {
         roomToRun: @escaping @Sendable () -> UInt64 = { HostRoom.toRun },
         log: @escaping @Sendable (String) -> Void = { _ in },
         egressFolder: URL? = nil,
-        discClones: URL
+        discClones: URL,
+        imageCache: ImageCacheLocation? = nil
     ) {
+        self.imageCache = imageCache
         self.egressFolder = egressFolder
         specFileDiscClones = discClones
         self.roomToRun = roomToRun
@@ -1770,10 +1774,41 @@ public actor MachineLibrary {
     // OSMates' own folders, which no share may hold or be inside: the machines' disks, the images new machines start
     // from (ADR-0043), OSMates' ssh_config (ADR-0056), the disc clones of spec files' machines (ADR-0152) and its
     // Application Support and Caches folders (ADR-0098).
-    // Every volume's library among them (ADR-0159).
+    // Every volume's library among them (ADR-0159), and every folder of the image cache (ADR-0068).
     public nonisolated var protectedFolders: [URL] {
-        store.libraryFolders()
-            + [images.directory, store.sshConfiguration.deletingLastPathComponent(), specFileDiscClones] + protecting
+        store.libraryFolders() + [images.directory] + (imageCache?.folders() ?? [])
+            + [store.sshConfiguration.deletingLastPathComponent(), specFileDiscClones] + protecting
+    }
+
+    private nonisolated var ownFolders: [URL] {
+        store.libraryFolders() + [store.sshConfiguration.deletingLastPathComponent(), specFileDiscClones] + protecting
+    }
+
+    // MARK: - The image cache's folder (ADR-0068)
+
+    public nonisolated func imageCacheStatus(movingJob: JobID?) -> ImageCacheStatus? {
+        imageCache?.status(movingJob: movingJob)
+    }
+
+    // The cache is held against every use while its images move; no share of any machine may hold the folder.
+    public func moveImageCache(
+        _ request: ImageCacheMoveRequest, progress: @escaping @Sendable (MoveProgress) -> Void
+    ) async throws -> ImageCacheMoveResult {
+        guard let imageCache else { throw ServiceError.invalidInput("This osmatesd keeps its image cache in place.") }
+        let configurations = try await machines() + (await store.offlineMachines()).map(\.configuration)
+        let shares = configurations.flatMap { machine in
+            machine.shares.map { (folder: $0.folder, machine: machine.name) }
+        }
+        try await images.beginMove()
+        do {
+            let result = try await imageCache.move(
+                to: request.folder, forbidden: ownFolders, shares: shares, progress: progress)
+            await images.endMove()
+            return result
+        } catch {
+            await images.endMove()
+            throw error
+        }
     }
 
     public nonisolated func checkShares(_ shares: [SharedFolder]) throws {

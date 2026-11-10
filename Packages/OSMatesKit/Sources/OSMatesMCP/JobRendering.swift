@@ -220,6 +220,11 @@ extension VirtualMachineToolbox {
             return MCPToolResult(
                 content: [.text(GuestData.text(update.text))],
                 structuredContent: (try? JSONValue(encoding: update)) ?? [:])
+        // The person's job alone, which no agent's session sees (ADR-0068).
+        case .imageCacheMoved(let move):
+            return MCPToolResult(
+                content: [.text("The image cache is in \(move.status.folder).")],
+                structuredContent: (try? JSONValue(encoding: move)) ?? [:])
         }
     }
 

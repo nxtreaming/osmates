@@ -33,11 +33,27 @@ struct BundleCopy {
 
     // Every folder, file and link of the bundle but what it leaves behind, each file's data runs read once.
     init(_ bundle: URL, into destination: URL) throws {
-        var items = [Item(source: bundle, destination: destination, kind: .folder)]
+        try self.init(item: bundle, into: destination, leavingBehind: Self.leavesBehind)
+    }
+
+    // A folder with what it holds but the names at its top `leavingBehind` gives, or one file: an image cache's entry or
+    // partial download (ADR-0068).
+    init(item: URL, into destination: URL, leavingBehind: (String) -> Bool = { _ in false }) throws {
+        var status = stat()
+        guard lstat(item.path, &status) == 0 else {
+            throw StorageError.readFailed(item.path, String(cString: strerror(errno)))
+        }
+        if status.st_mode & S_IFMT == S_IFREG {
+            let runs = try Self.runs(of: item)
+            self.items = [Item(source: item, destination: destination, kind: .file(runs: runs, size: status.st_size))]
+            self.total = runs.reduce(0) { $0 + UInt64($1.count) }
+            return
+        }
+        var items = [Item(source: item, destination: destination, kind: .folder)]
         var total: UInt64 = 0
         func walk(_ folder: URL, _ copy: URL, top: Bool) throws {
             let names = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
-            for name in names where !(top && Self.leavesBehind(name)) {
+            for name in names where !(top && leavingBehind(name)) {
                 let source = folder.appending(path: name)
                 let target = copy.appending(path: name)
                 var status = stat()
@@ -60,7 +76,7 @@ struct BundleCopy {
                 }
             }
         }
-        try walk(bundle, destination, top: true)
+        try walk(item, destination, top: true)
         self.items = items
         self.total = total
     }

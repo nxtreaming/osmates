@@ -2,6 +2,7 @@ import OSMatesApplication
 import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
+import UniformTypeIdentifiers
 
 // What the app does on this Mac: the menu bar extra, a machine's Quit, backups, notifications macOS turned off, and the
 // background service that runs the machines, whose problems are the welcome's and the library's words (ADR-0106). The
@@ -28,6 +29,7 @@ public struct GeneralSettingsView<ServiceActions: View>: View {
             MenuBarSection()
             QuitSection()
             BackupsSection()
+            ImageCacheSection()
             if notificationsAreOff {
                 Section {
                     Label {
@@ -190,5 +192,120 @@ private struct BackupsSection: View {
             Text("Backups", bundle: .module)
         }
         .task { await library.refreshStatus() }
+    }
+}
+
+// Where the images new machines start from are kept, which osmatesd moves as a job (ADR-0068). The folder panel is
+// SwiftUI's file importer, set to folders.
+private struct ImageCacheSection: View {
+    @Environment(LibraryModel.self) private var library
+    @State private var choosesFolder = false
+
+    var body: some View {
+        Section {
+            if let cache = library.imageCache {
+                ValueRow(SettingsWords.folder(cache.folder), identifier: "settings.imageCache.folder") {
+                    Text("Location", bundle: .module)
+                }
+                if let absence = cache.absence {
+                    warning(SettingsWords.absence(absence, of: cache))
+                        .accessibilityIdentifier("settings.imageCache.absence")
+                }
+                if let move = library.imageCacheMove {
+                    ProgressView(value: move.fraction) {
+                        Text("Moving images", bundle: .module)
+                    } currentValueLabel: {
+                        Text(verbatim: move.message)
+                    }
+                    .accessibilityIdentifier("settings.imageCache.progress")
+                } else if let folder = cache.unfinishedMove {
+                    warning(
+                        String(
+                            localized: "A move to “\(SettingsWords.folder(folder))” didn’t finish.", bundle: .module)
+                    )
+                    .accessibilityIdentifier("settings.imageCache.unfinished")
+                } else if let left = cache.leftInDefault {
+                    Text(
+                        "\(left.formatted(.byteCount(style: .file))) downloaded while “\(cache.volume)” was away is on your startup disk.",
+                        bundle: .module
+                    )
+                    .accessibilityIdentifier("settings.imageCache.left")
+                }
+                buttons(cache)
+            }
+            SettingProblem(library.imageCacheFailure)
+                .accessibilityIdentifier("settings.imageCacheFailure")
+        } header: {
+            Text("Downloaded Images", bundle: .module)
+        } footer: {
+            Text(
+                "New machines start from these restore images, disk images and installers. Each one is downloaded once.",
+                bundle: .module
+            )
+            .foregroundStyle(.primary)
+        }
+        .task { await library.refreshStatus() }
+    }
+
+    private func buttons(_ cache: ImageCacheStatus) -> some View {
+        ButtonRow(alignment: .trailing) {
+            if library.imageCacheMove != nil {
+                Button {
+                    Task { await library.cancelImageCacheMove() }
+                } label: {
+                    Text("Cancel", bundle: .module)
+                }
+                .accessibilityIdentifier("settings.imageCache.cancel")
+            } else {
+                if let folder = cache.unfinishedMove {
+                    Button {
+                        Task { await library.moveImageCache(to: URL(filePath: folder, directoryHint: .isDirectory)) }
+                    } label: {
+                        Text("Finish Moving", bundle: .module)
+                    }
+                    .accessibilityIdentifier("settings.imageCache.finish")
+                } else if cache.leftInDefault != nil, cache.absence == nil {
+                    Button {
+                        Task {
+                            await library.moveImageCache(to: URL(filePath: cache.folder, directoryHint: .isDirectory))
+                        }
+                    } label: {
+                        Text("Move Them to “\(cache.volume)”", bundle: .module)
+                    }
+                    .accessibilityIdentifier("settings.imageCache.gather")
+                }
+                if !cache.isDefault {
+                    Button {
+                        Task { await library.moveImageCache(to: nil) }
+                    } label: {
+                        Text("Use Default Folder", bundle: .module)
+                    }
+                    .accessibilityIdentifier("settings.imageCache.default")
+                }
+                Button {
+                    choosesFolder = true
+                } label: {
+                    Text("Change…", bundle: .module)
+                }
+                .accessibilityIdentifier("settings.imageCache.change")
+            }
+        }
+        .disabled(library.status == nil)
+        .fileImporter(isPresented: $choosesFolder, allowedContentTypes: [.folder]) { result in
+            guard case .success(let folder) = result else { return }
+            Task { await library.moveImageCache(to: folder) }
+        }
+        .fileDialogMessage(Text("Choose an empty folder for downloaded images.", bundle: .module))
+        .fileDialogConfirmationLabel(Text("Move Here", bundle: .module))
+    }
+
+    private func warning(_ text: String) -> some View {
+        Label {
+            Text(verbatim: text)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .symbolRenderingMode(.multicolor)
+                .accessibilityHidden(true)
+        }
     }
 }

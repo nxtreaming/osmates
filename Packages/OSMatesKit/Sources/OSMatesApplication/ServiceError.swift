@@ -254,6 +254,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case machineOffline(machine: String, volume: String)
     case volumeRefused(VolumeProblem)
     case machineBeingMoved(String, job: JobID)
+    // A folder the image cache can't go to, or a move of it that can't run now (ADR-0068).
+    case imageCacheRefused(ImageCacheProblem)
     // A credential by its name, a name taken, one refused with why, one not granted to the machine named, and the
     // Keychain's refusal (ADR-0160).
     case noSuchCredential(String)
@@ -904,6 +906,8 @@ extension ServiceError: CustomStringConvertible {
             problem.explanation
         case .machineBeingMoved(let name, let job):
             Self.waits("\(name) is moving to another volume (job \(job)).", "Wait for it, or cancel it.")
+        case .imageCacheRefused(let problem):
+            problem.explanation
         case .machineIsTemplate(let name):
             Explanation(
                 problem: "\(name) is a template, which never starts or changes: the machines made from it share its "

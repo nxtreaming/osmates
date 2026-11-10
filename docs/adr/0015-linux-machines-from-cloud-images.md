@@ -116,5 +116,8 @@ Checks and the integration test established:
 - Points 1 and 7 are amended by [ADR-0162](0162-template-for-agents.md) on 2026-11-09: the catalog's
   `agent-linux` takes `debian-13`'s image, and its creation's seed alone seals the guest and turns it off once
   cloud-init has set it up.
+- Point 3 is amended by [ADR-0068](0068-restore-image-lookup-process.md) on 2026-11-10: the image cache is in the
+  folder the person chooses, `~/Library/Caches/OSMates/Images` by default, and downloads go to the default folder
+  while the chosen one can't be reached.
 
 Tests: `IntegrationTests.CloudImages`, `OSMatesImagesTests`, `VendorImageTests`, `OpenPGPTests`, `OSMatesStorageTests`.

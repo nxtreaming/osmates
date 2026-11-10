@@ -27,6 +27,8 @@ struct AppSettingsScreenshots {
         let fixture = try await SettingsFixtures()
         try await shoot(fixture.general(showsDetails: true), "settings-general", "details")
         try await shoot(fixture.general(notificationsAreOff: true), "settings-general", "notifications-off")
+        let away = try await SettingsFixtures(imageCacheAttached: false)
+        try await shoot(away.general(), "settings-general", "image-cache-away")
     }
 
     @Test func commandLine() async throws {
@@ -186,7 +188,7 @@ struct SettingsFixtures {
 
     init(
         service: LaunchAgentStatus = .enabled, commandLine: CommandLine = .off, ssh: Bool = false,
-        patterns: [String] = []
+        patterns: [String] = [], imageCacheAttached: Bool = true
     ) async throws {
         registration = ServiceRegistration(
             control: FakeLaunchAgentControl(status: service), loginJob: FakeLaunchAgentControl(status: service),
@@ -196,7 +198,8 @@ struct SettingsFixtures {
         let supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(),
             library: .fake(
-                store: store, defaultUser: "alex", personSSH: FakePersonSSHConfiguration(patterns), macName: "studio"),
+                store: store, defaultUser: "alex", personSSH: FakePersonSSHConfiguration(patterns), macName: "studio",
+                imageCache: ScreenshotImageCache.location(attached: imageCacheAttached)),
             hostNetwork: FakeHostNetwork(), processes: FakeProcessMonitor(), processIdentifier: 412,
             version: "0.9.0")
         for name in ["debian", "fedora"] {
@@ -393,6 +396,63 @@ struct SettingsFixtures {
                         termination: nil, frames: [], backtrace: [], images: []))
             }
             return OutboxReport(id: envelope.id, kind: kind, date: date, data: (try? envelope.encoded()) ?? Data())
+        }
+    }
+}
+
+// The image cache in a folder on a drive, attached or away, with no folder on disk (ADR-0068).
+enum ScreenshotImageCache {
+    static let drive = HostVolume(
+        url: URL(filePath: "/Volumes/Samsung T7", directoryHint: .isDirectory), id: "T7", name: "Samsung T7",
+        isInternal: false, isEjectable: true)
+    static let folder = URL(filePath: "/Volumes/Samsung T7/OSMates Images", directoryHint: .isDirectory)
+
+    static func location(attached: Bool) -> ImageCacheLocation {
+        let chosen = ImageCacheFolder(
+            path: folder.path, bookmark: Data(), volumeID: drive.id, volumeName: drive.name,
+            pathOnVolume: "/OSMates Images")
+        return ImageCacheLocation(
+            defaultFolder: URL(filePath: "/Users/alex/Library/Caches/OSMates/Images", directoryHint: .isDirectory),
+            settings: FakeLibrarySettings(imageCache: ImageCacheRecord(folder: chosen)),
+            volumes: Volumes(isAttached: attached), files: Files())
+    }
+
+    struct Volumes: HostVolumes {
+        let isAttached: Bool
+        let startup = HostVolume(
+            url: URL(filePath: "/", directoryHint: .isDirectory), id: "STARTUP", name: "Macintosh HD")
+
+        func attached() -> [HostVolume] {
+            isAttached ? [startup, ScreenshotImageCache.drive] : [startup]
+        }
+
+        func volume(holding url: URL) -> HostVolume? {
+            url.path.hasPrefix(ScreenshotImageCache.drive.url.path)
+                ? (isAttached ? ScreenshotImageCache.drive : nil) : startup
+        }
+
+        func bookmark(of folder: URL) throws -> Data { Data() }
+
+        func resolve(_ bookmark: Data) -> (url: URL, isStale: Bool)? {
+            isAttached ? (ScreenshotImageCache.folder, false) : nil
+        }
+    }
+
+    struct Files: ImageCacheFiles {
+        func survey(_ folder: URL) throws -> ImageCacheSurvey? {
+            folder.path.hasPrefix(ScreenshotImageCache.drive.url.path)
+                ? ImageCacheSurvey(size: 18_400_000_000, items: 2) : ImageCacheSurvey()
+        }
+
+        func copySize(from source: URL, to target: URL) throws -> UInt64 { 0 }
+        func copy(from source: URL, to target: URL, progress: @escaping @Sendable (MoveProgress) -> Void) async throws {
+        }
+        func commit(from source: URL, to target: URL) throws {}
+        func discardCopies(in folder: URL) {}
+        func makeFolder(_ folder: URL) throws {}
+
+        func room(at folder: URL) throws -> LibraryVolume {
+            LibraryVolume(name: "Samsung T7", available: 1 << 40, free: 1 << 40)
         }
     }
 }

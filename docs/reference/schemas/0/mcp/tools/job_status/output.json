@@ -605,6 +605,54 @@
     "IPv4Subnet": {
       "type": "string"
     },
+    "ImageCacheAbsence": {
+      "enum": [
+        "notAttached",
+        "missing"
+      ],
+      "type": "string"
+    },
+    "ImageCacheStatus": {
+      "properties": {
+        "absence": {
+          "$ref": "#/$defs/ImageCacheAbsence"
+        },
+        "downloadsTo": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "isDefault": {
+          "type": "boolean"
+        },
+        "leftInDefault": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "movingJob": {
+          "$ref": "#/$defs/JobID"
+        },
+        "size": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unfinishedMove": {
+          "type": "string"
+        },
+        "volume": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "downloadsTo",
+        "folder",
+        "isDefault",
+        "size",
+        "volume"
+      ],
+      "type": "object"
+    },
     "ImageSource": {
       "properties": {
         "build": {
@@ -728,6 +776,9 @@
           "type": "object"
         }
       ]
+    },
+    "JobID": {
+      "type": "string"
     },
     "LeftBehind": {
       "oneOf": [
@@ -4335,6 +4386,34 @@
         "updated"
       ],
       "title": "firmwareUpdate",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "copiedBytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "items": {
+          "type": "integer"
+        },
+        "job": {
+          "type": "string"
+        },
+        "leftOn": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/ImageCacheStatus"
+        }
+      },
+      "required": [
+        "copiedBytes",
+        "items",
+        "job",
+        "status"
+      ],
+      "title": "imageCacheMoved",
       "type": "object"
     }
   ],

@@ -1,0 +1,78 @@
+{
+  "$defs": {
+    "ImageCacheAbsence": {
+      "enum": [
+        "notAttached",
+        "missing"
+      ],
+      "type": "string"
+    },
+    "ImageCacheStatus": {
+      "properties": {
+        "absence": {
+          "$ref": "#/$defs/ImageCacheAbsence"
+        },
+        "downloadsTo": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "isDefault": {
+          "type": "boolean"
+        },
+        "leftInDefault": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "movingJob": {
+          "$ref": "#/$defs/JobID"
+        },
+        "size": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unfinishedMove": {
+          "type": "string"
+        },
+        "volume": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "downloadsTo",
+        "folder",
+        "isDefault",
+        "size",
+        "volume"
+      ],
+      "type": "object"
+    },
+    "JobID": {
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/settings/image-cache/move.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "copiedBytes": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "items": {
+      "type": "integer"
+    },
+    "leftOn": {
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/ImageCacheStatus"
+    }
+  },
+  "required": [
+    "copiedBytes",
+    "items",
+    "status"
+  ],
+  "type": "object"
+}

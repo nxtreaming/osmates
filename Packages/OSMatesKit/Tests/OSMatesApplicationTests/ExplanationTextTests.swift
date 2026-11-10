@@ -112,6 +112,17 @@ import Testing
                 #expect(error.explanation.kind == kind, "\(problem)")
                 continue
             }
+            // ADR-0068: a download, a creation or a move that ends, and a drive that comes back, let the image cache move
+            // later; any other folder is the wrong one.
+            if case .imageCacheRefused(let problem) = error {
+                let kind: ProblemKind =
+                    switch problem {
+                    case .downloading, .creating, .moving, .volume(.notAttached, _, _): .temporary
+                    default: .wrongInput
+                    }
+                #expect(error.explanation.kind == kind, "\(problem)")
+                continue
+            }
             // ADR-0161: a machine that runs or is suspended becomes a template once shut down; a temporary machine or
             // one a program owns never does.
             if case .templateRefused(_, let reason) = error {

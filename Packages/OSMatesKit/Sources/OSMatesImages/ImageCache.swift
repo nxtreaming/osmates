@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import Synchronization
 import os
 
 public actor ImageCache: ImageProvider {
@@ -11,7 +12,17 @@ public actor ImageCache: ImageProvider {
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "images")
     private static let attempts = 3
 
-    public nonisolated let directory: URL
+    // Where the cache is now: the folder `locate` gave at the last use that began while nothing else used the cache
+    // (ADR-0068).
+    public nonisolated var directory: URL {
+        place.withLock { $0 }
+    }
+
+    private let place: Mutex<URL>
+    private let locate: @Sendable () -> URL
+    // Uses that run now, and whether a move holds the cache.
+    private var uses = 0
+    private var held = false
     private let configuration: URLSessionConfiguration
     private let unpacker: ImageUnpacker
     // Runs as the unpacker does: osmatesd's child, or in the process for a test.
@@ -26,18 +37,56 @@ public actor ImageCache: ImageProvider {
         directory: URL = ImageCache.defaultDirectory, configuration: URLSessionConfiguration = .ephemeral,
         unpacker: ImageUnpacker
     ) {
-        self.directory = directory
+        self.init(folder: { directory }, configuration: configuration, unpacker: unpacker)
+    }
+
+    // `folder` says where the cache is at each use that begins while nothing else uses it.
+    public init(
+        folder: @escaping @Sendable () -> URL, configuration: URLSessionConfiguration = .ephemeral,
+        unpacker: ImageUnpacker
+    ) {
+        locate = folder
+        place = Mutex(folder())
         self.configuration = configuration
         self.unpacker = unpacker
         windowsMediaReader = WindowsMediaReader(unpacker)
     }
 
+    // MARK: - Uses and moves (ADR-0068)
+
+    public func beginMove() async throws {
+        guard uses == 0, fetches.isEmpty, writing.isEmpty else { throw ServiceError.imageCacheRefused(.downloading) }
+        held = true
+    }
+
+    public func endMove() async {
+        held = false
+    }
+
+    // Every path of one use leads into one folder: the folder is found again only while nothing else uses the cache.
+    private func relocate() {
+        guard !held, uses == 0, fetches.isEmpty, writing.isEmpty else { return }
+        let folder = locate()
+        place.withLock { $0 = folder }
+    }
+
+    private func using<Result: Sendable>(_ work: () async throws -> Result) async throws -> Result {
+        if held { throw ServiceError.imageCacheRefused(.moving) }
+        relocate()
+        uses += 1
+        defer { uses -= 1 }
+        return try await work()
+    }
+
     public func isCached(_ image: GuestImage) async -> Bool {
-        !cachedImages(of: image).isEmpty
+        relocate()
+        return !cachedImages(of: image).isEmpty
     }
 
     public func isCached(_ image: RestoreImage) async -> Bool {
-        FileManager.default.fileExists(atPath: restoreImageEntry(image).appending(path: Self.restoreImageName).path)
+        relocate()
+        return FileManager.default.fileExists(
+            atPath: restoreImageEntry(image).appending(path: Self.restoreImageName).path)
     }
 
     public func downloadSize(of url: URL) async -> UInt64? {
@@ -46,6 +95,7 @@ public actor ImageCache: ImageProvider {
 
     // The newest partial file of the image, which its next download resumes.
     public func downloadedPart(of image: GuestImage) async -> UInt64 {
+        relocate()
         let parts = partials(of: image.id).compactMap { part -> (size: Int, modified: Date)? in
             guard let values = try? part.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else {
                 return nil
@@ -56,6 +106,7 @@ public actor ImageCache: ImageProvider {
     }
 
     public func downloadedPart(of image: RestoreImage) async -> UInt64 {
+        relocate()
         let part = partial(ofEntry: restoreImageEntry(image))
         return UInt64((try? part.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
     }
@@ -116,6 +167,10 @@ public actor ImageCache: ImageProvider {
 
     // Apple publishes no checksum for restore images; they come over HTTPS from Apple and the installer checks them.
     public func restoreImage(_ image: RestoreImage, progress: @escaping ImageProgress) async throws -> URL {
+        try await using { try await sharedRestoreImage(image, progress: progress) }
+    }
+
+    private func sharedRestoreImage(_ image: RestoreImage, progress: @escaping ImageProgress) async throws -> URL {
         guard image.url.scheme == "https" else { throw ImageError.insecureSource(image.url) }
         let entry = restoreImageEntry(image)
         let file = entry.appending(path: Self.restoreImageName)
@@ -157,6 +212,10 @@ public actor ImageCache: ImageProvider {
 
     // Debian's signed InRelease file lists the Packages index's digest, and the index lists the package's.
     public func firmware(_ firmware: FirmwarePackage) async throws -> UEFIFirmware {
+        try await using { try await verifiedFirmware(firmware) }
+    }
+
+    private func verifiedFirmware(_ firmware: FirmwarePackage) async throws -> UEFIFirmware {
         let release: Data
         do {
             release = try await small(firmware.release)
@@ -291,10 +350,12 @@ public actor ImageCache: ImageProvider {
     public func baseImage(of image: GuestImage, limit: UInt64, progress: @escaping ImageProgress) async throws
         -> BaseImage
     {
-        do {
-            return try await catalogImage(image, limit: limit, progress: progress)
-        } catch let error as ImageError {
-            throw serviceError(error)
+        try await using {
+            do {
+                return try await catalogImage(image, limit: limit, progress: progress)
+            } catch let error as ImageError {
+                throw serviceError(error)
+            }
         }
     }
 
@@ -449,11 +510,13 @@ public actor ImageCache: ImageProvider {
     // MARK: - Disk images by file or URL (ADR-0090)
 
     public func isCached(_ digest: FileDigest) async -> Bool {
-        cachedImage(at: entry(digest)) != nil
+        relocate()
+        return cachedImage(at: entry(digest)) != nil
     }
 
     public func downloadedPart(of digest: FileDigest) async -> UInt64 {
-        UInt64((try? urlPartial(digest).resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        relocate()
+        return UInt64((try? urlPartial(digest).resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
     }
 
     // Named by digest, never by an image id, so that no catalog download removes it.
@@ -462,6 +525,9 @@ public actor ImageCache: ImageProvider {
     }
 
     public func removePartial(_ digest: FileDigest) async {
+        // A move takes the partial file along, which the creation's next attempt resumes there.
+        guard !held else { return }
+        relocate()
         let entry = entry(digest)
         if let fetch = fetches[entry] {
             // Another creation still waits on the fetch that writes it.
@@ -474,6 +540,15 @@ public actor ImageCache: ImageProvider {
     }
 
     public func diskImage(
+        _ source: DiskImageSource, file: HandedFile?, digest: FileDigest?, limit: UInt64,
+        progress: @escaping ImageProgress
+    ) async throws -> BaseImage {
+        try await using {
+            try await diskImageEntry(source, file: file, digest: digest, limit: limit, progress: progress)
+        }
+    }
+
+    private func diskImageEntry(
         _ source: DiskImageSource, file: HandedFile?, digest: FileDigest?, limit: UInt64,
         progress: @escaping ImageProgress
     ) async throws -> BaseImage {
@@ -576,6 +651,10 @@ public actor ImageCache: ImageProvider {
     }
 
     public func inspect(_ file: HandedFile) async throws -> DiskImageInfo {
+        try await using { try await inspected(file) }
+    }
+
+    private func inspected(_ file: HandedFile) async throws -> DiskImageInfo {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let folder = directory.appending(path: "inspect-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -597,6 +676,10 @@ public actor ImageCache: ImageProvider {
     }
 
     public func resolveDigest(_ checksum: ImageChecksum, image: URL) async throws -> FileDigest {
+        try await using { try await resolvedDigest(checksum, image: image) }
+    }
+
+    private func resolvedDigest(_ checksum: ImageChecksum, image: URL) async throws -> FileDigest {
         switch checksum {
         case .digest(let digest):
             return digest
@@ -769,7 +852,7 @@ public actor ImageCache: ImageProvider {
     }
 
     private static let diskName = ImageUnpacker.diskName
-    private static let recordName = "image.json"
+    private static let recordName = ImageCacheLayout.recordName
 }
 
 // What identifies the handed file's content: a change between the hash and the unpack is refused (ADR-0090).

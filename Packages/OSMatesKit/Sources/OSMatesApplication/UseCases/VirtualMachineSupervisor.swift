@@ -297,6 +297,10 @@ public actor VirtualMachineSupervisor {
     private var moving: [VirtualMachineID: JobID] = [:]
     // Machines whose firmware a job updates, from its refusals to its last stop (ADR-0172).
     var updatingFirmware: [VirtualMachineID: JobID] = [:]
+    // The job that moves the image cache, and the creations named before their task runs, which refuse each other
+    // (ADR-0068).
+    private var imageCacheMove: JobID?
+    private var creationsStarting: [UUID: String] = [:]
     private var reverting: Set<VirtualMachineID> = []
     private var deleting: Set<VirtualMachineID> = []
     // Machines that become templates now, which neither revert nor compact meanwhile (ADR-0161).
@@ -902,7 +906,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             runningNetworks: await networks.networks(),
             host: library.host,
             build: build,
-            backsUpMachines: library.backsUpMachines
+            backsUpMachines: library.backsUpMachines,
+            imageCache: library.imageCacheStatus(movingJob: imageCacheMove)
         )
     }
 
@@ -3047,13 +3052,22 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     {
         // Every creation ends in a process or a file of the bundle (ADR-0093 point 5).
         try await gate.allowLaunch()
+        if imageCacheMove != nil {
+            media?.closeAll()
+            throw ServiceError.imageCacheRefused(.moving)
+        }
+        let starting = UUID()
+        creationsStarting[starting] = request.name
         let creation: MachineCreation
         do {
             creation = try await namingCreations { try await library.beginCreation(request, source: media) }
         } catch {
+            creationsStarting[starting] = nil
             media?.closeAll()
             throw error
         }
+        // Its task is a creation the image cache's move sees from here on.
+        creationsStarting[starting] = nil
         return try await run(creation, media: media, job: job)
     }
 
@@ -3084,6 +3098,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         try await gate.allowLaunch()
         guard !isWorkedOn(creation.id) else {
             throw ServiceError.creationExists(creation.name, interrupted: false)
+        }
+        if imageCacheMove != nil {
+            throw ServiceError.imageCacheRefused(.moving)
         }
         // Claimed before the first wait, so that a second resume finds it taken.
         claimedResumes[creation.id] = job
@@ -5049,6 +5066,31 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         movedTo = result.to
         forgetLayout(of: machine.id)
         return result
+    }
+
+    // MARK: - The image cache (ADR-0068)
+
+    // Refused while a creation runs, is claimed, is named or waits for its worker: a macOS installation reads its
+    // restore image from the cache to its end. No creation starts until the move ends.
+    public func moveImageCache(
+        _ request: ImageCacheMoveRequest, job: JobID, progress: @escaping @Sendable (MoveProgress) -> Void
+    ) async throws -> ImageCacheMoveResult {
+        if imageCacheMove != nil {
+            throw ServiceError.imageCacheRefused(.moving)
+        }
+        if let name = creationUsingImageCache() {
+            throw ServiceError.imageCacheRefused(.creating(machine: name))
+        }
+        imageCacheMove = job
+        defer { imageCacheMove = nil }
+        return try await library.moveImageCache(request, progress: progress)
+    }
+
+    private func creationUsingImageCache() -> String? {
+        if let active = activeCreations.values.first { return active.record.name }
+        if let starting = creationsStarting.values.first { return starting }
+        let waiting = Array(claimedResumes.keys) + Array(pendingInstalls)
+        return waiting.first.map(name(of:))
     }
 
     // MARK: - Templates (ADR-0161)

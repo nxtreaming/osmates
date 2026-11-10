@@ -103,6 +103,7 @@ OSMates sends a notification when:
 - A machine set to start at login fails to start.
 - A machine restarts too often, or doesn't start after a restart.
 - A running machine goes over its memory budget.
+- Your Mac stays low on memory for 30 seconds while machines run. It names them, largest first.
 - An agent asks for permission, a workspace diff is ready or an update needs attention.
 
 Click a notification to open the machine. The same notification appears at most once every 30 minutes.
@@ -113,7 +114,7 @@ To change the style, sound or previews, open **System Settings > Notifications >
 
 Choose **OSMates > Settings…** (⌘,).
 
-- **General**: menu bar, quitting machines, [Time Machine backups](storage.md#back-up-machines-with-time-machine) and the background service. See [Start the background service](install.md#start-the-background-service).
+- **General**: menu bar, quitting machines, [Time Machine backups](storage.md#back-up-machines-with-time-machine), [downloaded images](volumes.md#keep-downloaded-images-on-another-drive) and the background service. See [Start the background service](install.md#start-the-background-service).
 - **Agents**: [connect agent apps](agents.md#register-osmates-with-your-agent).
 - **Command Line**: [add `osmates` to Terminal](install.md#add-the-command-line) or turn on [ssh by name](ssh.md#reach-machines-by-name).
 - **Remote**: HTTP connections, paired computers and tokens. See [Remote](remote.md).

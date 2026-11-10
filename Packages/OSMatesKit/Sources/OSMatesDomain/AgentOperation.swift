@@ -336,6 +336,9 @@ public struct AgentOperation: Hashable, Sendable {
         // It suspends BitLocker in the guest for a start, which puts the drive's key in the clear (ADR-0172).
         case .updateFirmware:
             throw AgentOperationError.personOnly("Updating a machine's firmware")
+        // The images later machines start from stay where the person put them (ADR-0068).
+        case .moveImageCache:
+            throw AgentOperationError.personOnly("Moving the image cache")
         case .growDisk(let name, _):
             return [.growDisk(try machine(name))]
         case .workspacePush(let name, let request, _):

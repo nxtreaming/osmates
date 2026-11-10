@@ -36,7 +36,7 @@ extension ServiceError: EncodedCases {
         case discHeldByGuest, discUnavailable, discNotNow, noDiscDrive
         case sessionSnapshotChanged
         case agentSandbox
-        case machineOffline, volumeRefused, machineBeingMoved
+        case machineOffline, volumeRefused, machineBeingMoved, imageCacheRefused
         case noSuchCredential, credentialExists, invalidCredential, credentialNotGranted, credentialKeychainFailed
         case credentialNeedsAllowlist, credentialHostNotAllowed, credentialsStillGranted, credentialTrustUnavailable
         case machineIsTemplate, templateRefused, notATemplate, noAgentTemplate, macOSUpdate, firmwareUpdate
@@ -185,6 +185,7 @@ extension ServiceError: EncodedCases {
         case .machineOffline: .machineOffline
         case .volumeRefused: .volumeRefused
         case .machineBeingMoved: .machineBeingMoved
+        case .imageCacheRefused: .imageCacheRefused
         case .noSuchCredential: .noSuchCredential
         case .credentialExists: .credentialExists
         case .invalidCredential: .invalidCredential

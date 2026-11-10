@@ -191,6 +191,10 @@ public final class LibraryModel {
     public private(set) var sshSettingsFailure: (any Error)?
     // Why osmatesd did not change the backup setting, for Settings (ADR-0124).
     public private(set) var backupsFailure: (any Error)?
+    // A move of the image cache while its job runs, from here or elsewhere, and why the last one started here failed
+    // (ADR-0068).
+    public private(set) var imageCacheMove: LibraryEntry.Export?
+    public private(set) var imageCacheFailure: (any Error)?
     // The machine a terminal or VS Code is being opened for, while osmatesd sets ssh up.
     public private(set) var pendingSSH: VirtualMachineID?
     // The address ssh dials first for the selected machine, from its guest's and the Mac's networks.
@@ -1425,6 +1429,9 @@ public final class LibraryModel {
     public func refreshStatus() async {
         guard let current = try? await service.status(), current.startedAt == status?.startedAt else { return }
         status = current
+        if let job = current.imageCache?.movingJob {
+            followImageCacheMove(job, startedHere: false)
+        }
     }
 
     public func setBacksUpMachines(_ on: Bool) async {
@@ -1435,6 +1442,61 @@ public final class LibraryModel {
             backupsFailure = error
         }
         await refreshStatus()
+    }
+
+    // MARK: - The image cache (ADR-0068)
+
+    public var imageCache: ImageCacheStatus? { status?.imageCache }
+
+    // Nil moves it back to its default folder.
+    public func moveImageCache(to folder: URL?) async {
+        imageCacheFailure = nil
+        let request = ImageCacheMoveRequest(folder: folder.map { $0.standardizedFileURL.path(percentEncoded: false) })
+        do {
+            let job = try await jobs.startJob(.moveImageCache(request), media: nil)
+            followImageCacheMove(job.id, startedHere: true)
+        } catch {
+            imageCacheFailure = error
+        }
+        await refreshStatus()
+    }
+
+    public func cancelImageCacheMove() async {
+        guard let job = imageCacheMove?.job ?? imageCache?.movingJob else { return }
+        do {
+            try await jobs.cancelJob(job)
+        } catch {
+            imageCacheFailure = error
+        }
+    }
+
+    private func followImageCacheMove(_ job: JobID, startedHere: Bool) {
+        guard imageCacheMove?.job != job else { return }
+        imageCacheMove = LibraryEntry.Export(job: job)
+        Task {
+            var status: JobStatus?
+            while status?.state.isFinal != true {
+                do {
+                    let current = try await jobs.job(job, waiting: timing.creationPoll)
+                    status = current
+                    if let progress = current.progress, !current.state.isFinal {
+                        imageCacheMove = LibraryEntry.Export(
+                            job: job, fraction: progress.fraction ?? 0, message: progress.message.description)
+                    }
+                } catch ServiceError.noSuchJob {
+                    break
+                } catch {
+                    try? await Task.sleep(for: timing.retry)
+                }
+            }
+            if imageCacheMove?.job == job {
+                imageCacheMove = nil
+            }
+            if startedHere, let status, status.state == .failed, let failure = status.failure {
+                imageCacheFailure = failure
+            }
+            await refreshStatus()
+        }
     }
 
     // MARK: - SSH (ADR-0056)

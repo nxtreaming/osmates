@@ -4,6 +4,26 @@ import OSMatesDomain
 import OSMatesPresentation
 
 enum SettingsWords {
+    // The home folder as ~, as Finder's Go to Folder takes it.
+    static func folder(_ path: String) -> String {
+        (path as NSString).abbreviatingWithTildeInPath
+    }
+
+    static func absence(_ absence: ImageCacheAbsence, of cache: ImageCacheStatus) -> String {
+        switch absence {
+        case .notAttached:
+            String(
+                localized:
+                    "“\(cache.volume)” isn’t attached. Images download to your startup disk until you attach it.",
+                bundle: .module)
+        case .missing:
+            String(
+                localized:
+                    "“\(folder(cache.folder))” is gone. Images download to your startup disk until you choose a folder again.",
+                bundle: .module)
+        }
+    }
+
     static func service(_ status: LaunchAgentStatus) -> String {
         switch status {
         case .enabled: String(localized: "Running", bundle: .module)

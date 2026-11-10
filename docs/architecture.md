@@ -376,7 +376,9 @@ depends on Application and Domain, and on swift-asn1 and swift-certificates for 
 signature checks, image conversion and bounded image parsers live here, `Authenticode` among them, which names the db
 certificates a loader's signatures reach ([ADR-0167](adr/0167-secure-boot-for-signed-linux-loaders.md)); the daemon
 composes the child-process boundaries. Cache entries can be shared by multiple creations, while each resulting machine
-gets its own disk. Imported images remain untrusted throughout inspection and conversion
+gets its own disk. The cache asks for its folder at each use that begins while nothing else uses it: the folder the
+person chose, which Application's `ImageCacheLocation` finds again on its own volume and moves as a job, with
+Storage's `FileImageCacheFiles` copying its items. Imported images remain untrusted throughout inspection and conversion
 ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md), [ADR-0068](adr/0068-restore-image-lookup-process.md),
 [ADR-0090](adr/0090-linux-machines-from-arm-disk-images.md),
 [ADR-0147](adr/0147-importing-machines-and-exporting-disks.md)).
