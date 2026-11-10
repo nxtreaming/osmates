@@ -32,7 +32,7 @@ extension VirtualMachineSupervisorTests {
         let bundle = store.stagingBundle(for: id)
 
         #expect(assignment.installation != nil && !assignment.opensWindow)
-        #expect(assignment.spec.consoleSignIn?.prompt == "arch login:")
+        #expect(assignment.spec.signIn?.prompt == "arch login:")
         #expect(assignment.spec.disks.map(\.image) == [bundle.rootDisk])
         #expect(assignment.spec.discDrives?.map(\.disc) == [bundle.installationMedia, bundle.answerFile])
         #expect(assignment.spec.discDrives?.allSatisfy(\.required) == true)
@@ -126,7 +126,7 @@ extension VirtualMachineSupervisorTests {
         let assignment = try await supervisor.checkIn(id, worker: 10, control: control)
         try await supervisor.report(.running, detail: nil, for: id)
         #expect(await store.restaged == [id])
-        #expect(assignment.spec.consoleSignIn?.password != first.spec.consoleSignIn?.password)
+        #expect(assignment.spec.signIn?.password != first.spec.signIn?.password)
         store.setConsole(Self.desktopConsole("progress 100", "installed"), of: id)
         try await supervisor.report(.stopped, detail: nil, for: id)
         launcher.exit(10)

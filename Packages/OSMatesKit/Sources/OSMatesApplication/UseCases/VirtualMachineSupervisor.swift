@@ -281,6 +281,8 @@ public actor VirtualMachineSupervisor {
     private var pendingInstalls: Set<VirtualMachineID> = []
     // A desktop set-up's last read of its console (ADR-0136).
     private var desktopReads: [VirtualMachineID: DesktopRead] = [:]
+    // Installations whose installed system's agent runs the end of their first boot now (ADR-0173).
+    private var endingFirstBoots: Set<VirtualMachineID> = []
     // Creations a resume has claimed, with its job, until their task runs.
     private var claimedResumes: [VirtualMachineID: JobID?] = [:]
     private var thumbnails: [VirtualMachineID: Thumbnail] = [:]
@@ -2988,7 +2990,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if creation.phase == .setUp { return .startingMacOS }
         if creation.request.image == RestoreImage.catalogID { return .installingMacOS(fraction: 0) }
         if sealsTemplate(creation) { return .settingUpTemplate }
-        guard let template = try? library.template(named: creation.request.image), template.isDesktop else {
+        guard let template = try? library.template(named: creation.request.image),
+            template.isDesktop || template.installer != nil
+        else {
             return .installingWindows
         }
         return Self.firstDesktopStep(of: template)
@@ -2996,6 +3000,15 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     private func installsDesktop(_ creation: MachineCreation) -> Bool {
         (try? library.template(named: creation.request.image))?.isDesktop == true
+    }
+
+    // An installer whose installed system ends its first boot through its agent (ADR-0173).
+    private func installerFinishingThroughItsAgent(_ id: VirtualMachineID) -> LinuxInstaller? {
+        guard let creation = activeCreations[id]?.record,
+            let installer = (try? library.template(named: creation.request.image))?.installer,
+            installer.finishesThroughItsAgent
+        else { return nil }
+        return installer
     }
 
     // An installer tells nothing until the desktop's set-up starts, so the step names it without a fraction (ADR-0156).
@@ -3283,17 +3296,24 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 try await sealTemplate(with: setUp, progress: progress)
                 return try await library.commitStagedTemplate(staged.id)
             }
-            guard template.isDesktop else { return try await library.finishLinuxCreation(creation, progress: progress) }
+            guard template.isDesktop || template.installer != nil else {
+                return try await library.finishLinuxCreation(creation, progress: progress)
+            }
             // A worker without a window boots the staged machine once; the set-up installs the desktop and turns the
-            // machine off (ADR-0136, ADR-0156).
+            // machine off, or an installer installs the system, whose first boot ends through its agent (ADR-0136,
+            // ADR-0156, ADR-0173).
             let (staged, machine, install) =
                 template.installer == nil
                 ? try await library.stageLinuxSetUp(creation, progress: progress)
                 : try await library.stageLinuxInstall(creation, progress: progress)
             setRecord(staged)
-            try await installDesktop(
-                with: install, showing: Self.firstDesktopStep(of: template), within: desktopLimit(of: template),
-                progress: progress)
+            if let installer = template.installer, installer.finishesThroughItsAgent {
+                try await installThroughAgent(with: install, installer: installer, progress: progress)
+            } else {
+                try await installDesktop(
+                    with: install, showing: Self.firstDesktopStep(of: template), within: desktopLimit(of: template),
+                    progress: progress)
+            }
             try await library.commitStaged(machine)
             return machine
         case .macOS:
@@ -3370,6 +3390,72 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             progress: progress,
             failure: { self.desktopSetUpFailure(of: spec, progress: progress) },
             installed: { try self.desktopSetUpOutcome(of: spec) })
+    }
+
+    // The guest's own stop after its agent's `installed` ends the creation, not the installer's reboot (ADR-0173).
+    private func installThroughAgent(
+        with spec: VirtualMachineSpec, installer: LinuxInstaller, progress: (CreationStep) -> Void
+    ) async throws {
+        defer {
+            desktopReads[spec.id] = nil
+            endingFirstBoots.remove(spec.id)
+        }
+        try await install(
+            installer.title, with: spec, showing: .installingLinux(installer: installer), then: .finishing,
+            opensWindow: false, within: timing.installerSetUpTimeout, progress: progress,
+            failure: { self.installerFailure(of: spec, installer: installer) },
+            installed: { try self.installerOutcome(of: spec, installer: installer) })
+    }
+
+    // The console's tail at most once a second, as a desktop's set-up's: a failed line fails the creation with the
+    // guest's words.
+    private func installerFailure(of spec: VirtualMachineSpec, installer: LinuxInstaller) -> ServiceError? {
+        let now = ContinuousClock.now
+        if let last = desktopReads[spec.id], now - last.at < Self.desktopReadInterval { return nil }
+        let report = DesktopSetUpReport.read(library.console(of: spec, last: Self.desktopConsoleTail))
+        desktopReads[spec.id] = DesktopRead(at: now, progress: report.progress)
+        return report.failure.map { Self.installerFailed(installer, $0) }
+    }
+
+    // The live system has no agent, so the first answer is the installed system's: it ends that boot once.
+    private func installedSystemAnswered(_ id: VirtualMachineID) {
+        guard records[id]?.installation != nil, let spec = records[id]?.spec,
+            let script = installerFinishingThroughItsAgent(id)?.finishScript, endingFirstBoots.insert(id).inserted
+        else { return }
+        // After the steps the creation's task sent, which its reporter keeps in order.
+        if let reporter = reporters[id] {
+            reporter.yield(.finishing)
+        } else {
+            setStep(.finishing, of: id)
+        }
+        Task { await self.endFirstBoot(of: spec, running: script) }
+    }
+
+    // Tried again while the guest runs, as when its agent restarted; the console says why the script failed.
+    private func endFirstBoot(of spec: VirtualMachineSpec, running script: String) async {
+        let command = GuestCommand(
+            ["/bin/sh", "-c", script], timeout: min(timing.installerSetUpTimeout, GuestCommand.maximumTimeout))
+        while records[spec.id]?.status.state == .running, endingFirstBoots.contains(spec.id) {
+            if (try? await run(command, in: spec.id, machine: spec.name)) != nil { return }
+            try? await Task.sleep(for: Self.firstBootEndRetry)
+        }
+    }
+
+    static let firstBootEndRetry = Duration.seconds(5)
+
+    // Read once more after the guest's own stop, which counts only after `installed`.
+    private func installerOutcome(of spec: VirtualMachineSpec, installer: LinuxInstaller) throws {
+        let report = DesktopSetUpReport.read(library.console(of: spec, last: Self.desktopConsoleTail))
+        if let failure = report.failure { throw Self.installerFailed(installer, failure) }
+        guard report.installed else {
+            throw ServiceError.installationFailed(
+                "\(host: installer.title) stopped before its installation finished; the console log says how far.")
+        }
+    }
+
+    private static func installerFailed(_ installer: LinuxInstaller, _ words: String) -> ServiceError {
+        .installationFailed(
+            "\(host: installer.title)'s installation said \(guest: words); the console log has what it printed.")
     }
 
     private func desktopLimit(of template: MachineTemplate?) -> Duration {
@@ -3562,6 +3648,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if let creation = activeCreations[record.spec.id]?.record, sealsTemplate(creation) {
             return "The template's set-up was stopped before it finished."
         }
+        if let installer = installerFinishingThroughItsAgent(record.spec.id) {
+            return "\(installer.title) was stopped before its installation finished."
+        }
         return switch record.spec.system {
         case .windows?: "Windows was stopped before Setup finished."
         case .linux?: "The desktop's set-up was stopped before it finished."
@@ -3608,6 +3697,24 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 activeCreations[creation.id] = nil
                 append(.created, for: creation.id, name: template.name, configuration: template)
                 return template
+            } else if let installer = installerFinishingThroughItsAgent(id) {
+                guard let spec = records[id]?.spec else {
+                    throw ServiceError.installationFailed(
+                        "\(host: installer.title) stopped before its installation finished.")
+                }
+                defer {
+                    desktopReads[id] = nil
+                    endingFirstBoots.remove(id)
+                }
+                // An agent that answered before the restart is not announced again.
+                if await records[id]?.control?.agentStatus().identity != nil {
+                    installedSystemAnswered(id)
+                }
+                try await waitUntilInstalled(
+                    id, system: installer.title, within: timing.installerSetUpTimeout,
+                    failure: { self.installerFailure(of: spec, installer: installer) },
+                    installed: { try self.installerOutcome(of: spec, installer: installer) })
+                try await endWorker(of: id, name: creation.name, showing: .finishing, progress: progress)
             } else if installsDesktop(creation) {
                 guard let spec = records[id]?.spec else {
                     throw ServiceError.installationFailed("The desktop's set-up stopped before it finished.")
@@ -5919,6 +6026,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         }
         if case .agentConnected = event {
             agentWaitsEnded.remove(id)
+            installedSystemAnswered(id)
             await recordFirstAnswer(of: id)
             await recordAnswerInRun(of: id)
             await nameGuest(of: id)

@@ -24,8 +24,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var suspension: URL?
     // Only a macOS creation's set-up boot carries it (ADR-0080).
     public var provisioning: GuestProvisioning?
-    // Only an installer's boot carries it (ADR-0156).
-    public var consoleSignIn: ConsoleSignIn?
+    // Only an installer's boot carries it (ADR-0156, ADR-0173).
+    public var consoleInput: ConsoleInput?
     // Which of the app's guest agents the guest gets (ADR-0040). A spec file may leave it out; the agent then says.
     public var guestSystem: GuestOperatingSystem?
     // A spec file may leave it out, which is off (ADR-0045).
@@ -96,7 +96,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         savedState: SavedStateSource? = nil,
         suspension: URL? = nil,
         provisioning: GuestProvisioning? = nil,
-        consoleSignIn: ConsoleSignIn? = nil,
+        consoleInput: ConsoleInput? = nil,
         guestSystem: GuestOperatingSystem? = nil,
         clipboard: ClipboardSharing? = nil,
         shares: [SharedFolder]? = nil,
@@ -132,7 +132,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.savedState = savedState
         self.suspension = suspension
         self.provisioning = provisioning
-        self.consoleSignIn = consoleSignIn
+        self.consoleInput = consoleInput
         self.guestSystem = guestSystem
         self.clipboard = clipboard
         self.shares = shares
@@ -185,9 +185,9 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
             throw VirtualMachineSpecError.invalidDiscDrives(error)
         }
         try provisioning?.validate()
-        try consoleSignIn?.validate()
-        if consoleSignIn != nil, serialConsoleLog == nil {
-            throw VirtualMachineSpecError.invalidConsoleSignIn("console")
+        try consoleInput?.validate()
+        if consoleInput != nil, serialConsoleLog == nil {
+            throw VirtualMachineSpecError.invalidConsoleInput("console")
         }
         if savedState == .suspension, suspension == nil {
             throw VirtualMachineSpecError.noSuspensionPlace
@@ -575,7 +575,7 @@ public enum VirtualMachineSpecError: Error, Equatable, Sendable {
     case invalidDiscDrives(DiscDriveError)
     case noDisplay
     case invalidProvisioning(String)
-    case invalidConsoleSignIn(String)
+    case invalidConsoleInput(String)
     case invalidIdentifier(VirtualMachineID)
     case invalidClipboard(ClipboardError)
     case invalidShares(SharedFolderError)
@@ -615,8 +615,8 @@ extension VirtualMachineSpecError: CustomStringConvertible {
             "A macOS machine needs a display."
         case .invalidProvisioning(let reason):
             "The guest account cannot be provisioned: \(reason)."
-        case .invalidConsoleSignIn(let field):
-            "The console sign-in's \(field) is empty or holds a control character."
+        case .invalidConsoleInput(let field):
+            "The console input's \(field) is empty or holds a control character."
         case .invalidIdentifier(let id):
             "\(id) cannot be the machine's SMBIOS UUID: SMBIOS reads all zeros and all ones as none."
         case .invalidClipboard(let error):

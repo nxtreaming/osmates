@@ -935,7 +935,9 @@
     },
     "LinuxInstaller": {
       "enum": [
-        "omarchy"
+        "omarchy",
+        "subiquity",
+        "anaconda"
       ],
       "type": "string"
     },

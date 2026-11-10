@@ -580,12 +580,13 @@ public actor MachineLibrary {
         return (creation, machine, install)
     }
 
-    // The root disk alone in the installation boot, since the installer writes /dev/vda (ADR-0156).
+    // The root disk alone in the installation boot, since the installer writes /dev/vda; the answers come from the
+    // machine's seed, and the worker types what the installer asks on the console, when it asks (ADR-0156, ADR-0173).
     public func stageLinuxInstall(_ creation: MachineCreation, progress: @escaping ImageProgress) async throws
         -> (MachineCreation, MachineConfiguration, VirtualMachineSpec)
     {
         let template = try template(named: creation.request.image)
-        guard template.installer != nil else {
+        guard let installer = template.installer else {
             throw ServiceError.invalidSpecification("\(template.title) is not installed from an ISO.")
         }
         let (base, source) = try await cloudImage(of: creation, template: template, progress: progress)
@@ -594,15 +595,29 @@ public actor MachineLibrary {
             template, diskSize: machine.diskSize, file: nil, fileIsStaged: creation.mediaStaged,
             volume: creation.request.volume)
         machine.source = source
+        machine.source?.linuxLocale = creation.linuxLocale
         guard let seed = seed(for: machine, userData: nil) else {
             throw ServiceError.invalidSpecification("A machine from an image needs a network.")
         }
-        let rootPassword = InstallerAnswers.newPassword()
-        let answers = InstallerAnswers(
-            hostname: machine.name, user: machine.account.user, uid: hostUserID,
-            authorizedKeys: machine.account.authorizedKeys, diskSize: machine.diskSize,
-            rootPasswordHash: SHA512Crypt.hash(rootPassword),
-            userPasswordHash: SHA512Crypt.hash(InstallerAnswers.newPassword()))
+        let answers: InstallerAnswers
+        let input: ConsoleInput?
+        switch installer {
+        case .omarchy:
+            let rootPassword = OmarchyAnswers.newPassword()
+            answers = .omarchy(
+                OmarchyAnswers(
+                    hostname: machine.name, user: machine.account.user, uid: hostUserID,
+                    authorizedKeys: machine.account.authorizedKeys, diskSize: machine.diskSize,
+                    rootPasswordHash: SHA512Crypt.hash(rootPassword),
+                    userPasswordHash: SHA512Crypt.hash(OmarchyAnswers.newPassword())))
+            input = .signIn(OmarchyAnswers.signIn(hostname: machine.name, rootPassword: rootPassword))
+        case .subiquity:
+            answers = .subiquity(AutoinstallAnswers(seed: seed))
+            input = .answer(AutoinstallAnswers.confirmation)
+        case .anaconda:
+            answers = .anaconda(KickstartAnswers(seed: seed))
+            input = nil
+        }
         var creation = creation
         creation.phase = .install
         try await update(creation)
@@ -623,7 +638,7 @@ public actor MachineLibrary {
             DiscDrive(disc: bundle.installationMedia, isRequired: true),
             DiscDrive(disc: bundle.answerFile, isRequired: true),
         ]
-        install.consoleSignIn = InstallerAnswers.signIn(hostname: machine.name, rootPassword: rootPassword)
+        install.consoleInput = input
         return (creation, machine, install)
     }
 

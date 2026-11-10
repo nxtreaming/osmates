@@ -1,0 +1,175 @@
+import Foundation
+
+// Fedora Server's answer disc: a kickstart made from the seed, and OSMates' %post (ADR-0173).
+public struct KickstartAnswers: Hashable, Sendable {
+    // The host name, account, keys, network and locale every Linux machine's seed carries.
+    public var seed: CloudInitSeed
+    // The root disk, the machine's only virtio disk; the ISO and the answer disc are USB drives.
+    public var disk: String
+
+    public init(seed: CloudInitSeed, disk: String = "vda") {
+        self.seed = seed
+        self.disk = disk
+    }
+
+    // Without inst.ks on the kernel's command line, Anaconda's initramfs reads /ks.cfg from a volume of this label.
+    public static let volumeName = "OEMDRV"
+    public static let kickstartName = "ks.cfg"
+    // The Server DVD's own environment, which its packages cover with no network.
+    static let environment = "server-product-environment"
+    static let sudoersPath = "/etc/sudoers.d/90-osmates"
+    // A seed without a locale gets Anaconda's language and keyboard, and UTC.
+    static let defaultLocale = "en_US.UTF-8"
+    static let defaultTimeZone = "Etc/UTC"
+    // The kernel's messages reach serial.log from the first boot, and tty0 stays /dev/console (ADR-0073).
+    static let kernelConsoles = "console=hvc0 console=tty0"
+
+    public var files: [String: String] {
+        [
+            Self.kickstartName: kickstart,
+            InstallerAnswers.setUpScriptName: setUpScript,
+            CloudInitSeed.installScriptName: CloudInitSeed.installScript(user: seed.user),
+        ]
+    }
+
+    // `--non-interactive` fails the installation where Anaconda would wait for a person.
+    var kickstart: String {
+        (commands + [""] + sections).map { $0 + "\n" }.joined()
+    }
+
+    var commands: [String] {
+        let locale = seed.locale
+        return [
+            "text --non-interactive",
+            "lang " + Self.word(locale?.locale ?? Self.defaultLocale),
+            "keyboard " + Self.keyboard(locale?.keyboards ?? [LinuxKeyboards.us]),
+            "timezone " + Self.word(locale?.timeZone ?? Self.defaultTimeZone) + " --utc",
+            network,
+            "ignoredisk --only-use=" + Self.word(disk),
+            "zerombr",
+            "clearpart --all --initlabel --drives=" + Self.word(disk),
+            // The EFI system partition, then an ext4 root on the rest; no swap partition, as a cloud image has none.
+            "reqpart",
+            "part / --fstype=ext4 --grow --ondisk=" + Self.word(disk),
+            "bootloader --append=" + Self.word(Self.kernelConsoles),
+            "rootpw --lock",
+            account,
+        ] + authorizedKeys.map { "sshkey --username=" + Self.word(seed.user) + " " + Self.word($0) } + [
+            "services --enabled=sshd",
+            "firstboot --disable",
+            "reboot",
+        ]
+    }
+
+    // Anaconda binds the installed system's profile to the interface's name, which a clone keeps.
+    var network: String {
+        var options = ["--device=" + Self.word(seed.macAddress.description), "--bootproto=dhcp", "--activate"]
+        if !seed.nameservers.isEmpty {
+            options.append("--nameserver=" + Self.word(seed.nameservers.map(\.description).joined(separator: ",")))
+        }
+        return "network " + (options + ["--hostname=" + Self.word(seed.hostname)]).joined(separator: " ")
+    }
+
+    // The seed's account, with no password to sign in with, as every Linux machine of OSMates has.
+    var account: String {
+        var options = ["--name=" + Self.word(seed.user)]
+        if let uid = seed.uid {
+            options.append("--uid=\(uid)")
+        }
+        return "user " + (options + ["--shell=/bin/bash", "--lock"]).joined(separator: " ")
+    }
+
+    // One `sshkey` for each line of the keys; pykickstart warns at a user's second, and Anaconda installs each.
+    var authorizedKeys: [String] {
+        seed.authorizedKeys.flatMap { $0.unicodeScalars.split(whereSeparator: Self.breaksLine) }
+            .map { String(String.UnicodeScalarView($0)).trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
+
+    var sections: [String] {
+        [
+            "%packages", "@^" + Self.environment, "%end",
+            "",
+            "%post --nochroot --erroronfail", Self.setUpCommand, "%end",
+            "",
+            "%onerror", InstallerAnswers.errorCommand, "%end",
+        ]
+    }
+
+    // The %post's one line, in the installer's system: the disc Anaconda read the kickstart from holds the rest.
+    static let setUpCommand = InstallerAnswers.setUpCommand(finding: "findfs LABEL=\(volumeName)")
+
+    static func keyboard(_ layouts: [String]) -> String {
+        let given = "--xlayouts=" + LinuxKeyboards.kickstart(layouts).map(word).joined(separator: ",")
+        return layouts.count > 1 ? given + " --switch=" + word(LinuxKeyboards.switchOption) : given
+    }
+
+    // pykickstart splits lines as shlex does, and Python's splitlines ends one at many control characters.
+    static func word(_ text: String) -> String {
+        let scalars = text.unicodeScalars.map { isControl($0) ? " " : $0 }
+        return CloudInitSeed.shellWord(String(String.UnicodeScalarView(scalars)))
+    }
+
+    static func isControl(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.value < 0x20 || (0x7F...0x9F).contains(scalar.value) || scalar.value == 0x2028 || scalar.value == 0x2029
+    }
+
+    static func breaksLine(_ scalar: Unicode.Scalar) -> Bool {
+        [0x0A, 0x0B, 0x0C, 0x0D, 0x1C, 0x1D, 0x1E, 0x85, 0x2028, 0x2029].contains(scalar.value)
+    }
+
+    // The installed system enforces SELinux, which the installer's only permits, so what this writes gets its labels.
+    var setUpScript: String {
+        #"""
+        #!/bin/sh
+        set -u
+        console=/dev/hvc0
+        here=$(dirname "$0")
+        target=${ANA_INSTALL_PATH:-/mnt/sysimage}
+        staged=/var/lib/osmates/install
+        agent=\#(CloudInitSeed.agentFileName)
+        installer=\#(CloudInitSeed.installScriptName)
+        user=\#(CloudInitSeed.shellWord(seed.user))
+        sudoers=\#(Self.sudoersPath)
+
+        say() {
+            printf '\n\#(LinuxDesktop.consolePrefix)%s\n' "$*" > "$console"
+        }
+
+        fail() {
+            : > \#(InstallerAnswers.failureMark)
+            say "failed $1: exit $2"
+            exit "$2"
+        }
+
+        [ -d "$target/etc" ] || fail target 1
+        say "progress 80"
+        mkdir -p "$target$staged" || fail copy $?
+        cp "$here/$agent" "$here/$installer" "$target$staged/" || fail copy $?
+        chroot "$target" sh "$staged/$installer" > "$console" 2>&1 || fail agent $?
+        rm -rf "$target$staged"
+        [ -x "$target\#(CloudInitSeed.agentPath)" ] || fail agent 1
+        { printf '%s ALL=(ALL) NOPASSWD:ALL\n' "$user" > "$target$sudoers" && chmod 0440 "$target$sudoers"; } \
+            || fail sudo $?
+        chroot "$target" restorecon -F \#(CloudInitSeed.agentPath) \#(CloudInitSeed.agentUnitPath) \
+            \#(CloudInitSeed.rosettaUnitPath) "$sudoers" > "$console" 2>&1 || fail selinux $?
+        say "progress 90"
+
+        """#
+    }
+
+    // Anaconda set the system up, so a unit that failed at this boot leaves it degraded, which the person can fix.
+    public static let finishScript = #"""
+        state=$(systemctl is-system-running --wait 2> /dev/null)
+        case $state in
+        running | degraded) ;;
+        *)
+            printf '\n\#(LinuxDesktop.consolePrefix)failed boot: %s\n' "${state:-unknown}" > /dev/hvc0
+            exit 1
+            ;;
+        esac
+        printf '\n\#(LinuxDesktop.consolePrefix)progress 100\n\n\#(LinuxDesktop.consolePrefix)installed\n' > /dev/hvc0
+        systemctl --no-block poweroff
+
+        """#
+}

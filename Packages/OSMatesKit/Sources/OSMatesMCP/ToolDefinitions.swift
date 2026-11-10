@@ -146,15 +146,14 @@ extension VirtualMachineToolbox {
                 Creates a virtual machine from an image without starting it: a Linux image such as debian-13, an arm64 \
                 Linux disk image by https URL with checksum or by path, macos for the newest macOS this Mac runs or one \
                 from an IPSW file, or windows for Windows 11 from an ISO image. debian-13-desktop is Debian with an \
-                Xfce desktop that signs in by itself, set up for a few minutes in its creation. omarchy is Omarchy, \
-                Arch Linux with Hyprland, installed from its 6 GB ISO in a minute or two after the download; it signs \
-                in by itself too and takes no user_data. Resources left out take the image's defaults. The first \
-                machine from an image downloads it; \
-                macos downloads tens of GB and installs for several minutes, then boots once to create the \
-                account, install the guest agent and set the language, region, time zone and the U.S. keyboard, and \
-                ends stopped; windows installs for about 20 minutes. It \
-                runs as a job: see wait_seconds. A creation that was interrupted, which vm_list shows, \
-                goes on with resume, or goes with vm_delete.
+                Xfce desktop that signs in by itself, set up in a few minutes. omarchy is Omarchy, Arch Linux with \
+                Hyprland, installed from its 6 GB ISO in a minute or two after the download, and signs in by itself \
+                too. ubuntu-26.04-server-iso and fedora-44-server-iso install a server from its official ISO. These \
+                three take no user_data. Resources left out take the image's defaults. The first machine from an \
+                image downloads it; macos downloads tens of GB, installs for several minutes and boots once to set up \
+                its account, agent, locale and U.S. keyboard; windows installs for about 20 minutes. It runs as a job: \
+                see wait_seconds. An interrupted creation, which vm_list shows, goes on with resume or goes with \
+                vm_delete.
                 """,
             inputSchema: object(
                 [

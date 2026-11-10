@@ -52,14 +52,15 @@ import Testing
 
         #expect(
             model.choices.map(\.id) == [
-                "debian-13", "ubuntu-26.04", "fedora-44", "debian-13-desktop", "omarchy", "linux", "macos",
-                "macos-file", "windows", "import",
+                "debian-13", "ubuntu-26.04", "fedora-44", "debian-13-desktop", "omarchy", "ubuntu-26.04-server-iso",
+                "fedora-44-server-iso", "linux", "macos", "macos-file", "windows", "import",
             ])
         #expect(model.choices.filter(\.takesFile).map(\.template.id) == ["macos", "windows"])
         #expect(model.latestRestoreImage == FakeRestoreImageCatalog.latest)
         #expect(
             model.downloadSizes.keys.sorted() == [
-                "debian-13", "debian-13-desktop", "fedora-44", "omarchy", "ubuntu-26.04",
+                "debian-13", "debian-13-desktop", "fedora-44", "fedora-44-server-iso", "omarchy", "ubuntu-26.04",
+                "ubuntu-26.04-server-iso",
             ])
     }
 

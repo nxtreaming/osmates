@@ -44,7 +44,7 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
     // The catalog image a cloud image template downloads: its own id, or the image a desktop goes on (ADR-0136).
     public var image: String
     public var desktop: LinuxDesktop?
-    // The installer the template's ISO runs, which sets the desktop up itself (ADR-0156).
+    // The installer the template's ISO runs, which sets the system up itself (ADR-0156, ADR-0173).
     public var installer: LinuxInstaller?
     // A new machine's 3D acceleration, which a request may turn on or off (ADR-0157).
     public var acceleratedGraphics: Bool
@@ -106,10 +106,11 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         system == .linux && source != .otherApp && installer == nil && !becomesTemplate
     }
 
-    // Where OSMates sets the language, region, time zone and keyboard up: Windows' answer file, macOS's set-up, and the
-    // cloud-init of a Linux machine that takes user-data (ADR-0115, ADR-0125, ADR-0165).
+    // Where OSMates sets the language, region, time zone and keyboard up: Windows' answer file, macOS's set-up, the
+    // cloud-init of a Linux machine that takes user-data, and an installer that takes them (ADR-0115, ADR-0125,
+    // ADR-0165, ADR-0173).
     public var takesLocale: Bool {
-        source != .otherApp && (system != .linux || takesUserData)
+        source != .otherApp && (system != .linux || takesUserData || installer?.takesLocale == true)
     }
 
     // Secure Boot, set from the loader of the disk a Linux machine is made from; an installer's system and another
@@ -119,7 +120,7 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
     }
 
     public var isDesktop: Bool {
-        desktop != nil || installer != nil
+        desktopTitle != nil
     }
 
     public var desktopTitle: String? {
@@ -199,22 +200,52 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
 
     // Omarchy's configurator asks 32 GiB; its install used under 2 GiB of memory and 4.5 GB of disk (ADR-0156). Its
     // configuration is made for screens of two pixels a point, and Hyprland picks scale 2 from the display's size
-    // (ADR-0157).
+    // (ADR-0157). Ubuntu Server asks 1.5 GB of memory and 5 GB of disk for an ISO install. Fedora Server runs in about
+    // 1 GiB and occupies about 2.5 GiB; its minimum memory leaves Anaconda's package transaction room. Both are
+    // headless as their cloud images are (ADR-0173).
     static func installerTemplates(images: [GuestImage]) -> [MachineTemplate] {
-        guard let omarchy = images.first(where: { $0.id == LinuxInstaller.omarchy.rawValue }) else { return [] }
-        return [
-            MachineTemplate(
-                id: omarchy.id, title: "Omarchy", system: .linux, engine: .virtualization, source: .cloudImage,
-                defaults: MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30),
-                minimums: MachineResources(
-                    cpuCount: MachineRequirements.linux.cpuCount, memorySize: 4 << 30, diskSize: 32 << 30),
-                display: DisplaySpec(width: 2880, height: 1800, scale: 2), downloadSize: omarchyISOSize,
-                unpackedSize: omarchyISOSize, installedSize: 6 << 30, image: omarchy.id, installer: .omarchy,
-                acceleratedGraphics: true, sound: true)
-        ]
+        var templates: [MachineTemplate] = []
+        if let omarchy = images.first(where: { $0.id == "omarchy" }) {
+            templates.append(
+                MachineTemplate(
+                    id: omarchy.id, title: "Omarchy", system: .linux, engine: .virtualization, source: .cloudImage,
+                    defaults: MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30),
+                    minimums: MachineResources(
+                        cpuCount: MachineRequirements.linux.cpuCount, memorySize: 4 << 30, diskSize: 32 << 30),
+                    display: DisplaySpec(width: 2880, height: 1800, scale: 2), downloadSize: omarchyISOSize,
+                    unpackedSize: omarchyISOSize, installedSize: 6 << 30, image: omarchy.id, installer: .omarchy,
+                    acceleratedGraphics: true, sound: true))
+        }
+        if let ubuntu = images.first(where: { $0.id == ubuntuServerISOID }) {
+            templates.append(
+                MachineTemplate(
+                    id: ubuntu.id, title: "Ubuntu Server 26.04 LTS (ISO)", system: .linux,
+                    engine: .virtualization, source: .cloudImage,
+                    defaults: MachineResources(cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30),
+                    minimums: MachineResources(
+                        cpuCount: MachineRequirements.linux.cpuCount, memorySize: 2 << 30, diskSize: 8 << 30),
+                    display: nil, downloadSize: ubuntuServerISOSize, unpackedSize: ubuntuServerISOSize,
+                    installedSize: 6 << 30, image: ubuntu.id, installer: .subiquity))
+        }
+        if let fedora = images.first(where: { $0.id == fedoraServerISOID }) {
+            templates.append(
+                MachineTemplate(
+                    id: fedora.id, title: "Fedora Server 44 (ISO)", system: .linux, engine: .virtualization,
+                    source: .cloudImage,
+                    defaults: MachineResources(cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30),
+                    minimums: MachineResources(
+                        cpuCount: MachineRequirements.linux.cpuCount, memorySize: 2 << 30, diskSize: 8 << 30),
+                    display: nil, downloadSize: fedoraServerISOSize, unpackedSize: fedoraServerISOSize,
+                    installedSize: 3 << 30, image: fedora.id, installer: .anaconda))
+        }
+        return templates
     }
 
     static let omarchyISOSize: UInt64 = 6_071_351_296
+    public static let ubuntuServerISOID = "ubuntu-26.04-server-iso"
+    static let ubuntuServerISOSize: UInt64 = 3_076_861_952
+    public static let fedoraServerISOID = "fedora-44-server-iso"
+    static let fedoraServerISOSize: UInt64 = 3_662_544_896
 
     // Its download and unpacked sizes are the image's, known once it is inspected or the server answers (ADR-0090).
     public static let linuxImage = MachineTemplate(

@@ -18,7 +18,7 @@ These limits can affect a plan. For problems in features that exist, see [Fix a 
 
 - The library offers Debian 13 with Xfce and Omarchy with Hyprland.
 - Another desktop on Debian, Ubuntu or Fedora needs [your own user-data](linux.md#add-your-own-user-data).
-- Omarchy takes no user-data.
+- Omarchy, and Ubuntu Server and Fedora Server from their ISOs, take no user-data.
 
 ## Network and editions
 

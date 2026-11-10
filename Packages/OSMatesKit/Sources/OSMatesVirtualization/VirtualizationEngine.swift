@@ -167,9 +167,9 @@ public final class VirtualizationEngine: VirtualMachineEngine {
                 rebind: { lease in try await bindNetwork(network, lease, system, networkPath) }
             )
         }
-        // A console sign-in types into a pipe of its own (ADR-0156).
+        // An installer's console input types into a pipe of its own (ADR-0156).
         let console = spec.serialConsoleLog.map {
-            (log: $0, pipe: Pipe(), input: spec.consoleSignIn.map { (signIn: $0, pipe: Pipe()) })
+            (log: $0, pipe: Pipe(), input: spec.consoleInput.map { (words: $0, pipe: Pipe()) })
         }
         let caching = diskCaching(spec.id)
         let rootDisk = rootDiskImage(spec.id)
@@ -230,7 +230,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
                 console: console.map { console in
                     (
                         console.pipe.fileHandleForReading, console.log, consoleLogs,
-                        console.input.map { ConsoleTypist($0.signIn, writingTo: $0.pipe.fileHandleForWriting) }
+                        console.input.map { ConsoleTypist($0.words, writingTo: $0.pipe.fileHandleForWriting) }
                     )
                 },
                 room: (
