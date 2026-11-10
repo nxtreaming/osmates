@@ -96,3 +96,7 @@ are rare and small. A new target needs an edit in Xcode, or of `project.pbxproj`
   [ADR-0151](0151-mac-pairing-and-remote-machine-control.md) on
   2026-11-04: swift-certificates, swift-asn1 and swift-crypto join the package, linked into `osmates-remoted`
   alone with NIOWebSocket.
+- Amended by [ADR-0164](0164-free-pro-and-team-editions.md) on 2026-11-10: the project has a second local package, `Packages/OSMatesEdition`, which only
+  osmatesd links and which adds the official app's private package at `Packages/OSMatesEdition/Pro` when a checkout has
+  it. A checkout with it builds in `.build/xcode-official`; `make edition` builds the official app and checks it, and
+  `make release` of the default channel needs it.

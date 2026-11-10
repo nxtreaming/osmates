@@ -75,7 +75,7 @@ import Testing
 
         #expect(launches(of: mac3) == 0)
         let refused = try await status("mac3")
-        #expect(refused.macOSWait == nil && refused.state == .stopped, "not in the line")
+        #expect(refused.startWait == nil && refused.state == .stopped, "not in the line")
     }
 
     // Each of these would refuse the start with its own error, had the check come after it.

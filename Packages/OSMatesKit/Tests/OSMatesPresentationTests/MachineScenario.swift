@@ -64,7 +64,7 @@ struct MachineScenario: Sendable, CustomTestStringConvertible {
         let status = VirtualMachineStatus(
             id: id, name: "dev", state: state, workerProcessIdentifier: state.isFinal || !hasWorker ? nil : 7,
             detail: pause?.description, pauseReason: pause, display: hasDisplay ? Self.display : nil,
-            control: control, macOSWait: waitsInLine ? MacOSWait(running: ["mac1", "mac2"], place: 1) : nil,
+            control: control, startWait: waitsInLine ? StartWait(running: ["mac1", "mac2"], place: 1) : nil,
             canSuspend: canSuspend)
         var configuration: MachineConfiguration?
         if case .library(let isEphemeral) = origin {

@@ -98,7 +98,7 @@ import Testing
     static let library = MachineTraits(engine: .virtualization, system: .linux, origin: .library(isEphemeral: false))
 
     func page(
-        _ report: MachineReport, traits: MachineTraits = library, isStarting: Bool = false, wait: MacOSWait? = nil
+        _ report: MachineReport, traits: MachineTraits = library, isStarting: Bool = false, wait: StartWait? = nil
     ) -> MachineStatePage.Content? {
         MachineStatePage.Content(report, traits: traits, machine: "ubuntu", isStarting: isStarting, wait: wait)
     }
@@ -171,7 +171,7 @@ import Testing
         let starting = try #require(page(MachineReport(state: .stopped), isStarting: true))
         #expect(starting.action == .start)
         #expect(starting.isStarting)
-        let wait = MacOSWait(running: ["sequoia", "tahoe"], place: 1)
+        let wait = StartWait(running: ["sequoia", "tahoe"], place: 1)
         let waiting = try #require(page(MachineReport(state: .stopped), isStarting: true, wait: wait))
         #expect(waiting.wait == "\(wait.description).")
     }
@@ -340,7 +340,7 @@ import Testing
         contents += [
             MachineStatePage.Content(
                 MachineReport(state: .stopped), traits: traits, machine: "macos-26", isStarting: true,
-                wait: MacOSWait(running: ["sequoia", "tahoe"], place: 1))
+                wait: StartWait(running: ["sequoia", "tahoe"], place: 1))
         ].compactMap(\.self)
         #expect(contents.count == reports.count + 1)
         for content in contents {

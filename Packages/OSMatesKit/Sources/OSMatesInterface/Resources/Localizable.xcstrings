@@ -567,6 +567,9 @@
     "Account" : {
 
     },
+    "Account Settings…" : {
+
+    },
     "Act on a control" : {
 
     },
@@ -647,6 +650,9 @@
 
     },
     "Agent activity" : {
+
+    },
+    "Agent sandboxes" : {
 
     },
     "Agents" : {
@@ -822,6 +828,9 @@
 
     },
     "Answer…" : {
+
+    },
+    "Any number" : {
 
     },
     "Apple did not answer" : {
@@ -1268,6 +1277,9 @@
     "Compacting the Disk" : {
 
     },
+    "Confirmed through" : {
+
+    },
     "Connect" : {
 
     },
@@ -1421,6 +1433,9 @@
     "Copyright" : {
 
     },
+    "Coverage" : {
+
+    },
     "Crash and resource reports" : {
 
     },
@@ -1461,6 +1476,9 @@
 
     },
     "Credential grant changed" : {
+
+    },
+    "Credentials" : {
 
     },
     "Custom Size" : {
@@ -1646,6 +1664,9 @@
     "Edition" : {
 
     },
+    "Edition Unavailable" : {
+
+    },
     "Edit…" : {
 
     },
@@ -1689,6 +1710,9 @@
 
     },
     "Every Hour" : {
+
+    },
+    "Every beta runs everything, with no account." : {
 
     },
     "Every packet of “%@” goes through OSMates, which is slower." : {
@@ -2043,6 +2067,9 @@
     "Include beta versions" : {
 
     },
+    "Included" : {
+
+    },
     "Included in OSMates" : {
 
     },
@@ -2050,6 +2077,15 @@
 
     },
     "Inspector" : {
+
+    },
+    "Install Anyway" : {
+
+    },
+    "Install Anyway…" : {
+
+    },
+    "Install OSMates %@ anyway?" : {
 
     },
     "Installation File" : {
@@ -2178,6 +2214,9 @@
 
     },
     "It reaches this Mac’s services at every address but loopback." : {
+
+    },
+    "It runs as OSMates Free: two machines at once and none of Pro’s features. Machines and their settings stay, and renewing Pro’s updates turns Pro on again." : {
 
     },
     "It runs your machines, also after you quit OSMates." : {
@@ -2316,6 +2355,9 @@
     "Keep it when OSMates deletes older automatic snapshots" : {
 
     },
+    "Keep the Mac awake" : {
+
+    },
     "Keep the machine as it is, to make new machines from" : {
 
     },
@@ -2426,6 +2468,9 @@
 
     },
     "License" : {
+
+    },
+    "License Agreement" : {
 
     },
     "Limited by %@" : {
@@ -2570,6 +2615,9 @@
     "Machines and Jobs" : {
 
     },
+    "Machines at once" : {
+
+    },
     "Machines on it lose their connection for a few seconds, and get new addresses, when OSMates’ background service restarts." : {
 
     },
@@ -2643,6 +2691,9 @@
 
     },
     "Model APIs" : {
+
+    },
+    "More than two machines at once" : {
 
     },
     "Mount shared folders again" : {
@@ -2767,6 +2818,9 @@
 
     },
     "New Token…" : {
+
+    },
+    "Newer Release" : {
 
     },
     "No Acknowledgments" : {
@@ -2914,6 +2968,9 @@
     "Not in Library" : {
 
     },
+    "Not included" : {
+
+    },
     "Not listening: %@" : {
 
     },
@@ -2997,6 +3054,16 @@
         }
       }
     },
+    "OSMates %@ came out after this Mac’s Pro updates ended on %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "OSMates %1$@ came out after this Mac’s Pro updates ended on %2$@."
+          }
+        }
+      }
+    },
     "OSMates %@ is installed, and version %@ still runs these machines and jobs. The machines you suspend or shut down come back once the update is finished." : {
       "localizations" : {
         "en" : {
@@ -3010,13 +3077,28 @@
     "OSMates Can’t Finish the Update Here" : {
 
     },
+    "OSMates Free" : {
+
+    },
+    "OSMates Free needs no account and sends nothing." : {
+
+    },
+    "OSMates Free runs every system with snapshots, clones, shares, networks and the egress allowlist. Agents get the command line, MCP and every tool. Team gives Pro to each named seat." : {
+
+    },
     "OSMates Isn’t Running" : {
 
     },
     "OSMates Needs Your Approval" : {
 
     },
+    "OSMates Pro" : {
+
+    },
     "OSMates Remote" : {
+
+    },
+    "OSMates Team" : {
 
     },
     "OSMates Was Updated" : {
@@ -3056,6 +3138,9 @@
     "OSMates can’t tell whether these apps are on this Mac until it can read their settings." : {
 
     },
+    "OSMates confirms the account again before then while the Mac is online." : {
+
+    },
     "OSMates copies the machine and checks the copy before it removes the machine from where it is now. Snapshots take their own room on the other volume." : {
 
     },
@@ -3063,6 +3148,12 @@
 
     },
     "OSMates could not tell which program it is, so it can be allowed for this session only." : {
+
+    },
+    "OSMates couldn’t confirm this Mac’s account since %@, so it runs Free until it can. Machines that run keep running." : {
+
+    },
+    "OSMates couldn’t read this Mac’s account, so it runs Free until it can." : {
 
     },
     "OSMates couldn’t save “%@”." : {
@@ -3442,6 +3533,12 @@
     "Privacy Policy" : {
 
     },
+    "Pro stays, for good, on every release dated on or before this day. A later release runs as Free unless you renew." : {
+
+    },
+    "Pro updates through" : {
+
+    },
     "Problems" : {
 
     },
@@ -3544,6 +3641,9 @@
     "Reading OSMates’ logs…" : {
 
     },
+    "Reading This Mac’s Edition" : {
+
+    },
     "Reading agent activity…" : {
 
     },
@@ -3593,6 +3693,9 @@
 
     },
     "Recording ended" : {
+
+    },
+    "Recording export" : {
 
     },
     "Recording removed" : {
@@ -3705,6 +3808,12 @@
     "Rename…" : {
 
     },
+    "Renew Pro’s updates for %@ to get it with Pro. Installed without renewing, it runs as OSMates Free. This version keeps Pro." : {
+
+    },
+    "Renew Pro’s updates to get it with Pro. Installed without renewing, it runs as OSMates Free. This version keeps Pro." : {
+
+    },
     "Renew a paired Mac’s key" : {
 
     },
@@ -3738,6 +3847,9 @@
     "Required" : {
 
     },
+    "Requires OSMates Pro." : {
+
+    },
     "Resize the display" : {
 
     },
@@ -3751,6 +3863,9 @@
 
     },
     "Restart When Not Responding" : {
+
+    },
+    "Restart when not responding" : {
 
     },
     "Restart “%@”" : {
@@ -4032,6 +4147,9 @@
 
     },
     "Search Recordings" : {
+
+    },
+    "See Plans" : {
 
     },
     "See its screen, state and logs" : {
@@ -4985,7 +5103,13 @@
     "This Mac’s Screen (%@)" : {
 
     },
+    "This Mac’s account gives it everything Pro adds." : {
+
+    },
     "This Mac’s key is gone from the login keychain. A new key works once every paired Mac pairs again." : {
+
+    },
+    "This Mac’s license ended on %@. Machines that run keep running, and the settings stay, so renewing turns Pro on again." : {
 
     },
     "This Mac’s loopback is never reached" : {
@@ -5007,6 +5131,9 @@
 
     },
     "This build never checks for updates." : {
+
+    },
+    "This copy is built from source, so it runs Free with no account. OSMates Pro comes with the app from osmates.com." : {
 
     },
     "This copy of OSMates was replaced while it ran. Relaunch to use the new one." : {
@@ -5034,6 +5161,9 @@
 
     },
     "This range holds more than 100,000 records. Choose a shorter range to see the oldest." : {
+
+    },
+    "This release came out after this Mac’s Pro updates ended on %@, so it runs Free. Renew Pro’s updates, or install a release from before that day." : {
 
     },
     "This run hears the Mac’s microphone until the machine stops" : {
@@ -5253,6 +5383,9 @@
     "Updates couldn’t start: %@" : {
 
     },
+    "Updates finished without the app" : {
+
+    },
     "Updating to %@" : {
 
     },
@@ -5432,6 +5565,9 @@
 
     },
     "What It May Do" : {
+
+    },
+    "What Pro Adds" : {
 
     },
     "What Stays Behind" : {

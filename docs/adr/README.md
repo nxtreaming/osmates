@@ -164,4 +164,5 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0161 | [A shut-down machine becomes a template that never starts or changes, and new machines are its APFS clones](0161-templates-for-new-machines.md) | proposed |
 | 0162 | [Runs and clones that name no machine take a template for agents, which the first such job makes from Debian's cloud image](0162-template-for-agents.md) | proposed |
 | 0163 | [`osmates code` opens a coding agent in a lasting Linux machine that holds a folder as its workspace, and snapshots it at each open](0163-coding-agent-machines.md) | proposed |
+| 0164 | [OSMates comes as Free, Pro and Team, and osmatesd decides each Mac's edition through one port](0164-free-pro-and-team-editions.md) | proposed |
 | 0165 | [A new Linux machine takes its locale, time zone and keyboard from cloud-init, and OSMates types only on US there](0165-linux-creation-sets-locale-time-zone-and-keyboard.md) | proposed |

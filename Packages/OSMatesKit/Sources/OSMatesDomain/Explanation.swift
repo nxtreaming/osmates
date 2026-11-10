@@ -73,11 +73,13 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
     case captureScreen(machine: String)
     // The same disc change, forced past a guest that holds its disc (ADR-0152).
     case changeDiscAnyway(machine: String, DiscChange)
+    // What this Mac runs and its account, in Settings > Account and `osmates account` (ADR-0164).
+    case accountSettings
 
     public enum Kind: String, CaseIterable, Codable, Hashable, Sendable {
         case start, startFromDisk, shutDown, resumeCreation, delete, signIn, setPassword, renewHostKey
         case snapshotWithoutMemory, pushWorkspace, listImages, openPage, openLoginItems, captureScreen
-        case changeDiscAnyway
+        case changeDiscAnyway, accountSettings
     }
 
     public var kind: Kind {
@@ -97,6 +99,7 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
         case .openLoginItems: .openLoginItems
         case .captureScreen: .captureScreen
         case .changeDiscAnyway: .changeDiscAnyway
+        case .accountSettings: .accountSettings
         }
     }
 
@@ -107,7 +110,7 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
             .pushWorkspace(let name), .resumeCreation(let name, _), .delete(let name), .captureScreen(let name),
             .changeDiscAnyway(let name, _):
             name
-        case .listImages, .openPage, .openLoginItems:
+        case .listImages, .openPage, .openLoginItems, .accountSettings:
             nil
         }
     }
@@ -124,7 +127,7 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
     public var purpose: String {
         switch self {
         case .start(let machine, true, _): "start \(machine) once without its network"
-        case .start(let machine, _, true): "start \(machine) once one of the two stops"
+        case .start(let machine, _, true): "start \(machine) once a machine that runs stops"
         case .start(let machine, _, _): "start \(machine)"
         case .startFromDisk(let machine): "start \(machine) from its disk, discarding its saved memory"
         case .shutDown(let machine): "shut down \(machine)"
@@ -142,6 +145,7 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
         case .captureScreen(let machine): "see what \(machine)'s display shows now"
         case .changeDiscAnyway(let machine, .eject): "eject the disc from \(machine) anyway"
         case .changeDiscAnyway(let machine, .insert): "change the disc in \(machine) anyway"
+        case .accountSettings: "see this Mac's edition and account"
         }
     }
 
@@ -172,17 +176,22 @@ public enum InstallationFileKind: String, Codable, Hashable, Sendable, CaseItera
 // A page OSMates sends the reader to.
 public enum OSMatesLink: String, Codable, Hashable, Sendable, CaseIterable {
     case windowsArm64Download
+    // What each edition holds, which a refusal for the edition offers (ADR-0164).
+    case plans
 
     public var url: URL {
         switch self {
         case .windowsArm64Download:
             URL(string: "https://www.microsoft.com/software-download/windows11arm64") ?? URL(filePath: "/")
+        case .plans:
+            URL(string: "https://osmates.com/pricing") ?? URL(filePath: "/")
         }
     }
 
     public var purpose: String {
         switch self {
         case .windowsArm64Download: "download Windows 11 for Arm from Microsoft"
+        case .plans: "see what OSMates Pro and Team add"
         }
     }
 }

@@ -14,7 +14,8 @@ Each component has a folder here:
 
 ## Licenses and notices
 
-OSMates source and official builds use the [MIT License](../LICENSE).
+OSMates source uses the [MIT License](../LICENSE). The official app from osmates.com adds a private part under its
+[license agreement](../docs/legal/eula.md), which leaves every component below under its own license.
 Help > Acknowledgments in the app lists every component OSMates links, carries or downloads.
 Each entry gives its license, use and notices, from the SPDX 2.3 document the build writes into the app.
 Each release puts its SBOM, `OSMates-<version>.spdx.json`, beside its disk image and links it from the release notes.
@@ -24,7 +25,7 @@ The app carries these Windows guest components unchanged:
 
 - virtio-win's drivers, under BSD 3-Clause.
 - The installer of WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos,
-  <https://github.com/winfsp/winfsp>, under GPLv3 with its exception for free and open source software.
+  <https://github.com/winfsp/winfsp>, under GPLv3, handed on unmodified as an aggregate beside OSMates.
   Each release that carries WinFsp puts `winfsp-2.1-source.tar.gz`, an archive of tag `v2.1`, beside the disk image.
 
 The app updates itself with [Sparkle](https://github.com/sparkle-project/Sparkle).
@@ -75,9 +76,10 @@ Apache-2.0 WITH Swift-exception, `LicenseRef-libtpms-TCG` or `LicenseRef-mingw-w
 does, AND when both do. A crate of the agent comes in through `Cargo.lock`, so a new dependency needs no manifest here,
 only an allowed license and a license file in its package.
 
-- WinFsp's `LicenseRef-WinFsp` is allowed only for a component OSMates carries unlinked: its exception lets an MIT
-  program hand on the unmodified installer when the program names WinFsp with a link to its repository in its UI and
-  documentation and is not linked or distributed with proprietary software. Official builds are MIT too.
+- `GPL-3.0-only` is allowed only for a component OSMates carries unlinked and unmodified, whose source each release
+  puts beside its disk image: WinFsp's installer. `ComponentManifestTests` checks that every GPL component names its
+  `sourceArchive`. WinFsp's own exception for free and open source software doesn't cover an app with a proprietary
+  part, so the official app doesn't rely on it.
 - What OSMates downloads on first use, EDK2, is not checked.
 - The mingw-w64 runtime's headers and IDLs taken from Wine are LGPL-2.1-or-later. None reaches the agent, which
   compiles no C and imports Windows through `windows-link`'s `raw-dylib`, so no library built from an IDL is linked.

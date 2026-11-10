@@ -141,7 +141,7 @@ public struct DisposableRun: Sendable {
         }
         return try await JobQueue.waitWhileStarting(started, within: startTimeout, in: service, lookUp: lookUp) {
             status in
-            await progress(JobProgress(message: status.macOSWait?.text ?? "Starting \(host: clone.name)"))
+            await progress(JobProgress(message: status.startWait?.text ?? "Starting \(host: clone.name)"))
         }
     }
 

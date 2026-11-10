@@ -73,9 +73,11 @@ public final class FakeUpdateService: UpdateService {
         }
     }
 
-    public func drain(_ choices: [String: UpdateChoice], application: String) async throws -> UpdatePlan {
+    public func drain(_ choices: [String: UpdateChoice], application: String, unattended: Bool) async throws
+        -> UpdatePlan
+    {
         state.withLock { state in
-            state.calls.append("drain")
+            state.calls.append(unattended ? "drain unattended" : "drain")
             state.drains.append((choices, application))
             if let change = state.onDrain {
                 state.plan = change(state.plan)

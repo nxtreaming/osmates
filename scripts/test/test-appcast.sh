@@ -163,7 +163,17 @@ for downloads in "" https://osmates.com/beta/files; do
     fi
 done
 
+# write dates the item the release commit's date, which it needs before it looks for Sparkle.
+for date in "" 2026-11-10 "2026-11-10 08:30:00"; do
+    if output="$(OSMATES_DOWNLOADS=https://downloads.osmates.com/ OSMATES_RELEASE_DATE="$date" \
+        "$APPCAST" write "$WORK/OSMates-1.0.0.dmg" "$WORK/written" 2>&1)" ||
+        [[ "$output" != *"set OSMATES_RELEASE_DATE to the release commit's date in UTC"* ]]; then
+        echo "FAIL: write took OSMATES_RELEASE_DATE '$date': $output"
+        failures=$((failures + 1))
+    fi
+done
+
 if [[ $failures -gt 0 ]]; then
     exit 1
 fi
-echo "appcast.sh fetch, published, earlier and write's downloads: all cases passed."
+echo "appcast.sh fetch, published, earlier and write's downloads and date: all cases passed."

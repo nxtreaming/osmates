@@ -55,6 +55,7 @@
 		1B0000000000000000000027 /* OSMatesImages in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000027 /* OSMatesImages */; };
 		1B0000000000000000000028 /* OSMatesDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000028 /* OSMatesDomain */; };
 		1B0000000000000000000130 /* OSMatesCredentialProxy in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000130 /* OSMatesCredentialProxy */; };
+		1B0000000000000000000131 /* OSMatesEdition in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000131 /* OSMatesEdition */; };
 		1B0000000000000000000029 /* OSMatesClients in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000029 /* OSMatesClients */; };
 		1B0000000000000000000031 /* OSMatesApplication in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000031 /* OSMatesApplication */; };
 		1B0000000000000000000032 /* OSMatesDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000032 /* OSMatesDomain */; };
@@ -169,6 +170,7 @@
 /* Begin PBXFileReference section */
 		0A0000000000000000000005 /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Shared.xcconfig; sourceTree = "<group>"; };
 		0A000000000000000000000B /* OSMatesKit */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = OSMatesKit; sourceTree = "<group>"; };
+		0A000000000000000000000F /* OSMatesEdition */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = OSMatesEdition; sourceTree = "<group>"; };
 		0A000000000000000000000C /* UnitTests.xctestplan */ = {isa = PBXFileReference; lastKnownFileType = text; path = UnitTests.xctestplan; sourceTree = "<group>"; };
 		0A000000000000000000000E /* UITests.xctestplan */ = {isa = PBXFileReference; lastKnownFileType = text; path = UITests.xctestplan; sourceTree = "<group>"; };
 		0C0000000000000000000031 /* OSMates.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OSMates.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -332,6 +334,7 @@
 				1B0000000000000000000028 /* OSMatesDomain in Frameworks */,
 				1B0000000000000000000029 /* OSMatesClients in Frameworks */,
 				1B0000000000000000000130 /* OSMatesCredentialProxy in Frameworks */,
+				1B0000000000000000000131 /* OSMatesEdition in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -448,6 +451,7 @@
 			isa = PBXGroup;
 			children = (
 				0A000000000000000000000B /* OSMatesKit */,
+				0A000000000000000000000F /* OSMatesEdition */,
 			);
 			path = Packages;
 			sourceTree = "<group>";
@@ -569,6 +573,7 @@
 				1A0000000000000000000028 /* OSMatesDomain */,
 				1A0000000000000000000029 /* OSMatesClients */,
 				1A0000000000000000000130 /* OSMatesCredentialProxy */,
+				1A0000000000000000000131 /* OSMatesEdition */,
 			);
 			productName = osmatesd;
 			productReference = 0E0000000000000000000031 /* osmatesd */;
@@ -1531,6 +1536,10 @@
 		1A0000000000000000000130 /* OSMatesCredentialProxy */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesCredentialProxy;
+		};
+		1A0000000000000000000131 /* OSMatesEdition */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesEdition;
 		};
 		1A0000000000000000000031 /* OSMatesApplication */ = {
 			isa = XCSwiftPackageProductDependency;

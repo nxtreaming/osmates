@@ -30,7 +30,7 @@ public actor MCPEndpoint: RemoteEndpoint {
                 openSource: { _ in throw noMacFiles })
             return MCPServer(
                 toolbox: toolbox, name: "osmates", version: version, instructions: VirtualMachineToolbox.instructions,
-                routing: send)
+                edition: link.edition, routing: send)
         }
     }
 

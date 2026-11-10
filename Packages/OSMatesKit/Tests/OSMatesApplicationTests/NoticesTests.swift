@@ -618,6 +618,20 @@ import Testing
         #expect(try await current(notices).allSatisfy(\.isWithdrawn))
     }
 
+    // ADR-0164: a start the edition left out is in the trail only; no notice asks for Pro.
+    @Test func aLoginStartTheEditionLeftOutPostsNothing() async throws {
+        let dev = VirtualMachineID()
+        let (notices, running) = makeNotices()
+        defer { running.cancel() }
+
+        note(
+            notices, .notStartedAtLogin(ServiceError.editionRequired(.startAtLogin, .free(.account)).explanation), dev,
+            "dev")
+        try await settle(notices)
+
+        #expect(seen.isEmpty)
+    }
+
     // Event sequences start again with each osmatesd, and a delivered diff stays in Notification Center.
     @Test func diffsOfTwoOsmatesdRunsAtTheSameSequenceDiffer() async throws {
         let id = VirtualMachineID()

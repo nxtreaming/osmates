@@ -62,7 +62,8 @@ struct MCPCommand: AsyncParsableCommand {
             try await StdioTransport.serve(resuming: resuming, handOver: Handoff.exec) { send in
                 MCPServer(
                     toolbox: toolbox, name: "osmates", version: version,
-                    instructions: VirtualMachineToolbox.instructions, clientName: { reported.name = $0 }, send: send)
+                    instructions: VirtualMachineToolbox.instructions, edition: service,
+                    clientName: { reported.name = $0 }, send: send)
             }
         }
     }

@@ -94,5 +94,9 @@ or Settings tab of `license` needs to be read.
   ADR-0095's point 9 and point 5's `license --json` go with the command;
 - `docs/architecture.md`: `Licensing` leaves the use cases the app and the CLI run, and the rule on the use cases
   of the app, the CLI and the MCP tools loses its `Licensing` clause.
+- Point 3 and the consequence that paid editions start from nothing are superseded by [ADR-0164](0164-free-pro-and-team-editions.md) on 2026-11-10:
+  OSMates comes as Free, Pro and Team, osmatesd decides each Mac's edition through `EditionSource`, and the app, the
+  command line, MCP and the guide may say what each edition holds and who needs which. Prices, checkout and terms stay
+  on osmates.com. Point 1 holds: no license file comes back, and the account client lives in the private package.
 
 Tests: `SettingsUITests`, `LicenseUITests`, `GuideTests`, `ReferenceVocabularyTests`, `ThreatModelTests`, `APIBaselineTests`, `IntegrationTests.APIOutputs.theHostsOutputs`, `SettingsUITests.testAKeptTabThatIsGoneOpensGeneral`, `GuideTests.commandsAreInTheReference`, `GuideTests.everyPageIsInTheNavigation`, `GuideTests.siteLinksResolve`, `GuideTests.siteLinkProblemsAreTheSitesPages`.

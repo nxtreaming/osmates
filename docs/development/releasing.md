@@ -72,6 +72,16 @@ WinFsp's source and `pyspdxtools` 0.8.5 into `.build/sbom`, with its dependencie
 stapling it writes `OSMates-<version>.spdx.json` for the app in the DMG, which `pyspdxtools` validates, and puts it and
 `winfsp-2.1-source.tar.gz` beside the DMG in `feed/`, which `make publish` uploads.
 
+A release of the default channel is the official app ([ADR-0164](../adr/0164-free-pro-and-team-editions.md)): it
+stops before building unless `Packages/OSMatesEdition/Pro` is a submodule the commit records, checked out at that
+commit with no changes, and after building unless `osmatesd` alone carries `OSMatesPro` and does not read the Debug
+default `TestEdition`. A beta needs no private package, since it gives everyone everything. Every release writes the
+release commit's date in UTC to the app's `OSMatesReleaseDate`, which Pro's year of updates covers releases by, and
+checks it. `appcast.sh write` dates the release's appcast item with the same date, which the app's Sparkle delegate
+compares with the year of updates, and checks it. A release of the default channel also stops until
+`ThirdParty/virtio-win/component.json` names viofs' source commit, which goes beside the DMG with WinFsp's, as the
+official app hands WinFsp on under plain GPLv3. See [Editions](building.md#editions).
+
 ### First release
 
 A missing appcast can mean an unconfigured bucket, so the command stops without one. For the first release, use

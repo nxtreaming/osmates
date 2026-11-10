@@ -37,7 +37,13 @@ WINDOWS_AGENT_GUIDE=$GUIDES/windows-guest-agent
 CODE_INPUTS=(OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesRemoteHelper OSMatesSBOMTool Icon OSMates.xcodeproj
     Packages osmates-agent Configs scripts ThirdParty)
 BUILD_INPUTS=("${CODE_INPUTS[@]}" docs/releases docs/guide/known-issues.md)
+# The official app's private package, which only the official build's checkout has (ADR-0164). A build with it keeps
+# derived data of its own, as Xcode keeps a package graph per folder.
+PRIVATE_EDITION="$ROOT/Packages/OSMatesEdition/Pro"
 DERIVED="$ROOT/.build/release/xcode"
+if [[ -f "$PRIVATE_EDITION/Package.swift" ]]; then
+    DERIVED="$ROOT/.build/release/xcode-official"
+fi
 export SPARKLE_BIN="$DERIVED/SourcePackages/artifacts/sparkle/Sparkle/bin"
 
 die() {
@@ -92,6 +98,9 @@ preflight() {
     [[ -f "$ROOT/docs/releases/$VERSION.md" ]] || die "docs/releases/$VERSION.md is missing: every release has notes"
     [[ "$(setting MARKETING_VERSION)" == "$VERSION" ]] ||
         die "MARKETING_VERSION in Configs/Shared.xcconfig is $(setting MARKETING_VERSION), not $VERSION"
+    # Before the tree's check, which would take a private package at another commit for a change of the tree.
+    check_edition
+    check_aggregate_sources
     git -C "$ROOT" diff --quiet HEAD -- || die "the tree has changes: a release builds a commit"
     local untracked
     untracked="$(git -C "$ROOT" ls-files --others --exclude-standard -- "${BUILD_INPUTS[@]}")"
@@ -127,6 +136,38 @@ preflight() {
     appcast fetch "$OUT/feed" "$VERSION"
     # The SBOM's tool, the source archives and the validator, before anything is notarized.
     "$ROOT/scripts/build/sbom.sh" prepare
+}
+
+# A release of the default channel is the official app, with the private package at the commit this one records; a
+# beta gives everyone the beta's entitlement and needs none (ADR-0164).
+check_edition() {
+    [[ -z "${CHANNEL:-}" ]] || return 0
+    [[ -f "$PRIVATE_EDITION/Package.swift" ]] ||
+        die "a release of the default channel is the official app, which needs the private package in" \
+            "Packages/OSMatesEdition/Pro: see docs/development/building.md#editions"
+    local mode kind recorded checked
+    read -r mode kind recorded _ < <(git -C "$ROOT" ls-tree HEAD Packages/OSMatesEdition/Pro) || true
+    [[ "${mode:-}" == 160000 && "${kind:-}" == commit ]] ||
+        die "Packages/OSMatesEdition/Pro is not a submodule HEAD records, so the release could not be built again"
+    checked="$(git -C "$PRIVATE_EDITION" rev-parse HEAD 2>/dev/null)" ||
+        die "Packages/OSMatesEdition/Pro is not a checkout of the private package"
+    [[ "$checked" == "$recorded" ]] ||
+        die "Packages/OSMatesEdition/Pro is at $checked, not $recorded, which HEAD records"
+    [[ -z "$(git -C "$PRIVATE_EDITION" status --porcelain)" ]] || die "Packages/OSMatesEdition/Pro has changes"
+}
+
+# The official app hands on WinFsp under plain GPLv3, so viofs' virtiofs.exe, which runs on WinFsp's DLL, goes with its
+# source too, beside each release as WinFsp's does (ADR-0164 point 17); a beta has no proprietary part yet.
+check_aggregate_sources() {
+    [[ -z "${CHANNEL:-}" ]] || return 0
+    jq -e '.sourceArchive.commit | strings | length == 40' "$ROOT/ThirdParty/virtio-win/component.json" >/dev/null ||
+        die "ThirdParty/virtio-win/component.json names no sourceArchive for viofs, which the official app hands on" \
+            "with WinFsp under GPLv3: see ThirdParty/virtio-win/README.md"
+}
+
+# The release commit's date, which Pro's year of updates covers a release by (ADR-0164).
+release_date() {
+    TZ=UTC0 git -C "$ROOT" log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd HEAD
 }
 
 record_field() {
@@ -167,7 +208,8 @@ archive() {
         -destination "generic/platform=macOS" -derivedDataPath "$DERIVED" -archivePath "$OUT/OSMates.xcarchive" \
         CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$APPLICATION" DEVELOPMENT_TEAM="$TEAM" \
         OSMATES_INSTALLER_IDENTITY="$INSTALLER" SPARKLE_PUBLIC_ED_KEY="$SPARKLE_PUBLIC_ED_KEY" \
-        OSMATES_RELEASE_CHANNEL="$CHANNEL" OSMATES_REPORTS_URL="$REPORTS_URL" OSMATES_FEED_URL="$FEED_URL" -quiet
+        OSMATES_RELEASE_CHANNEL="$CHANNEL" OSMATES_RELEASE_DATE="$RELEASE_DATE" OSMATES_REPORTS_URL="$REPORTS_URL" \
+        OSMATES_FEED_URL="$FEED_URL" -quiet
     xcodebuild -exportArchive -archivePath "$OUT/OSMates.xcarchive" \
         -exportOptionsPlist "$ROOT/Configs/ExportOptions.plist" -exportPath "$OUT/export" -quiet
     ditto -c -k --keepParent "$OUT/OSMates.xcarchive/dSYMs" "$OUT/OSMates-$VERSION-dSYMs.zip"
@@ -207,6 +249,37 @@ plist_is() {
 check_channel() {
     plist_is "$1/Contents/Info.plist" OSMatesReleaseChannel "$CHANNEL"
     plist_is "$1/Contents/Helpers/OSMatesWorker.app/Contents/Info.plist" OSMatesReleaseChannel "$CHANNEL"
+}
+
+# Only osmatesd decides the edition, and a release of the default channel's carries the private package. Xcode reads a
+# package manifest it read before from its cache, by the manifest's text alone, so one read without the private
+# package builds the app from source until the cache goes. `10OSMatesPro` starts the private module's mangled names.
+# The app's SPDX document declares the license agreement exactly when osmatesd carries it. Debug builds alone read
+# TestEdition (ADR-0164).
+check_edition_reach() {
+    local app="$1" daemon="$1/Contents/Helpers/osmatesd" file carries=no declares=no
+    local document="$1/Contents/Resources/Acknowledgments/OSMates.spdx.json"
+    if [[ -z "${CHANNEL:-}" ]] && ! grep -q 10OSMatesPro "$daemon"; then
+        die "osmatesd does not carry OSMatesPro: Xcode built from a manifest it had read without the private package." \
+            "Run swift package purge-cache, then release again"
+    fi
+    grep -q 10OSMatesPro "$daemon" && carries=yes
+    grep -q LicenseRef-OSMates-License-Agreement "$document" 2>/dev/null && declares=yes
+    if [[ "$carries" == yes && "$declares" == no ]]; then
+        die "osmatesd carries OSMatesPro, but $document does not declare the license agreement"
+    elif [[ "$carries" == no && "$declares" == yes ]]; then
+        die "$document declares the license agreement, but osmatesd does not carry OSMatesPro." \
+            "Run swift package purge-cache, then release again"
+    fi
+    for file in "$app/Contents/MacOS/OSMates" "$app/Contents/Helpers/osmates" "$app/Contents/Helpers/osmates-remoted" \
+        "$app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker"; do
+        if grep -q 10OSMatesPro "$file"; then
+            die "$file carries OSMatesPro: only osmatesd decides the edition (ADR-0164)"
+        fi
+    done
+    if grep -q TestEdition "$daemon"; then
+        die "osmatesd reads the TestEdition default, which only a Debug build reads (ADR-0164)"
+    fi
 }
 
 # macOS 27 or later: LaunchServices refuses the app on an earlier macOS and names the version, so no OSMates code has
@@ -304,6 +377,8 @@ verify_app() {
     check_sparkle "$app"
     plist_is "$info" OSMatesReportsURL "$REPORTS_URL"
     check_channel "$app"
+    plist_is "$info" OSMatesReleaseDate "$RELEASE_DATE"
+    check_edition_reach "$app"
     check_minimum_macos "$app"
     check_reports_reach "$app"
     check_remote_reach "$app"
@@ -431,6 +506,7 @@ main() {
     done
     OUT="$ROOT/.build/release/$VERSION"
     DMG="$OUT/OSMates-$VERSION.dmg"
+    RELEASE_DATE="$(release_date)"
     rm -rf "$OUT"
     mkdir -p "$OUT"
     preflight
@@ -442,7 +518,7 @@ main() {
     write_cask
     OSMATES_DOWNLOADS="$DOWNLOADS" "$ROOT/scripts/build/sbom.sh" write "$DMG" "$OUT/beside"
     notes
-    SPARKLE_PRIVATE_KEY="$SPARKLE_KEY" OSMATES_DOWNLOADS="$DOWNLOADS" \
+    SPARKLE_PRIVATE_KEY="$SPARKLE_KEY" OSMATES_DOWNLOADS="$DOWNLOADS" OSMATES_RELEASE_DATE="$RELEASE_DATE" \
         appcast write "$DMG" "$OUT/feed" ${CHANNEL:+"$CHANNEL"}
     # Only now: generate_appcast takes any .tar.gz in its folder for an update.
     cp "$OUT/beside"/* "$OUT/feed/"

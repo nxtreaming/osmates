@@ -1,0 +1,172 @@
+import Foundation
+import OSMatesDomain
+import Testing
+
+// Free runs two machines at once, Pro adds the features the answers of 2026-11-09 name, a lapse stops nothing running
+// and keeps what protects, and Pro stays on the releases of its year (ADR-0164).
+@Suite struct EditionTests {
+    static let day: TimeInterval = 86_400
+    static let now = Date(timeIntervalSince1970: 1_800_000_000)
+    static let pro = Entitlement(
+        edition: .pro, basis: .account, features: Set(EditionFeature.allCases),
+        updatesThrough: now.addingTimeInterval(200 * day), validThrough: now.addingTimeInterval(14 * day))
+
+    // Turning a Pro setting on is a new use, turning it off never needs the edition, and a grant renewed changes what
+    // is set (ADR-0164 point 9).
+    @Test func eachProSettingIsAUseOfItsFeature() {
+        #expect(MachineSettingChange.keepsMacAwake(true).editionUse! == (.keepMacAwake, .add))
+        #expect(MachineSettingChange.keepsMacAwake(false).editionUse! == (.keepMacAwake, .remove))
+        #expect(MachineSettingChange.startsAtLogin(true).editionUse! == (.startAtLogin, .add))
+        #expect(MachineSettingChange.watchdog(false).editionUse! == (.watchdog, .remove))
+        #expect(MachineSettingChange.revokeCredential(CredentialID()).editionUse! == (.proxyCredentials, .remove))
+        #expect(MachineSettingChange.egress(.mode(.allowlist)).editionUse == nil, "the allowlist is Free")
+        #expect(MachineSettingChange.acceleratedGraphics(true).editionUse == nil)
+    }
+
+    @Test func theMacSaysWhatItRunsAndWhy() {
+        let ended = Date(timeIntervalSince1970: 1_796_083_200)
+        #expect(
+            Entitlement.free(.builtFromSource).standing == "This Mac runs OSMates Free: this copy is built from source."
+        )
+        #expect(Entitlement.free(.account).standing == "This Mac runs OSMates Free.")
+        #expect(Entitlement.beta.standing == "This Mac runs OSMates Pro, as every beta does.")
+        #expect(
+            Entitlement.free(.account, lapse: .ended(on: ended)).standing
+                == "This Mac runs OSMates Free: its license ended on 2026-12-01.")
+        #expect(
+            Entitlement.free(.account, lapse: .releaseAfterUpdates(updatesThrough: ended)).standing
+                == "This Mac runs OSMates Free: this release came out after its Pro updates ended on 2026-12-01.")
+        #expect(
+            Entitlement.free(.account, lapse: .unreadable).standing
+                == "This Mac runs OSMates Free: its account couldn't be read.")
+    }
+
+    @Test func freeRunsTwoMachinesAtOnceAndProDropsTheLimit() {
+        let free = Entitlement.free(.builtFromSource)
+        #expect(free.machineLimit == 2)
+        #expect(free.admitsStart(whileHolding: 0))
+        #expect(free.admitsStart(whileHolding: 1))
+        #expect(!free.admitsStart(whileHolding: 2))
+        #expect(Self.pro.machineLimit == nil)
+        #expect(Self.pro.admitsStart(whileHolding: 40))
+    }
+
+    // Past the limit only a new start is refused: five machines that run after a lapse are five that hold places.
+    @Test func aLapsedMacRefusesNewStartsPastTwoAndNothingElse() {
+        let lapsed = Self.pro.inForce(at: Self.now.addingTimeInterval(15 * Self.day), released: nil)
+        #expect(lapsed.machineLimit == 2)
+        #expect(!lapsed.admitsStart(whileHolding: 5))
+        #expect(!lapsed.admitsStart(whileHolding: 2))
+        #expect(lapsed.admitsStart(whileHolding: 1))
+    }
+
+    // The egress allowlist is no feature: it is Free (answer 3). There is no trial (answer 5).
+    @Test func proAddsTheDecidedFeaturesOnly() {
+        #expect(
+            Set(EditionFeature.allCases) == [
+                .moreMachines, .startAtLogin, .keepMacAwake, .unattendedUpdate, .watchdog, .recordingExport,
+                .proxyCredentials, .agentSandbox,
+            ])
+        #expect(!EditionBasis.allCases.map(\.rawValue).contains("trial"))
+        #expect(Entitlement.free(.account).features.isEmpty)
+    }
+
+    @Test func aGateTurnsOnWithTheFeatureAndOffAlways() {
+        let free = Entitlement.free(.account, lapse: .ended(on: Self.now))
+        for feature in EditionFeature.allCases {
+            #expect(Self.pro.allows(feature, .add), "\(feature)")
+            #expect(Self.pro.allows(feature, .keep), "\(feature)")
+            #expect(!free.allows(feature, .add), "\(feature)")
+            #expect(free.allows(feature, .remove), "\(feature)")
+        }
+    }
+
+    // A credential already granted keeps serving after a lapse; keep-awake, Start at Login and the watchdog stop at
+    // their next use, with their settings kept (answer 9).
+    @Test func aLapseKeepsTheProtectionsSetAndStopsTheRestAtTheirNextUse() {
+        let lapsed = Self.pro.inForce(at: Self.now.addingTimeInterval(15 * Self.day), released: nil)
+        #expect(lapsed.allows(.proxyCredentials, .keep))
+        #expect(!lapsed.allows(.proxyCredentials, .add))
+        for feature in EditionFeature.allCases where feature != .proxyCredentials {
+            #expect(!lapsed.allows(feature, .keep), "\(feature)")
+        }
+        #expect(EditionFeature.allCases.filter(\.keepsWhatIsSet) == [.proxyCredentials])
+    }
+
+    @Test func theAccountsWordHoldsUntilItsDateThenTheMacRunsFree() {
+        let valid = Self.now.addingTimeInterval(14 * Self.day)
+        #expect(Self.pro.inForce(at: valid, released: nil) == Self.pro)
+        let after = Self.pro.inForce(at: valid.addingTimeInterval(1), released: nil)
+        #expect(after == .free(.account, lapse: .unconfirmed(since: valid)))
+        #expect(after.edition == .free && after.features.isEmpty && after.updatesThrough == nil)
+        #expect(after.inForce(at: valid.addingTimeInterval(90 * Self.day), released: nil) == after)
+    }
+
+    // Pro stays, for good, on every release dated within its year; a later one runs Free (answer 10).
+    @Test func proStaysOnTheReleasesOfItsYear() throws {
+        let through = try #require(Self.pro.updatesThrough)
+        #expect(Self.pro.covers(released: through))
+        #expect(Self.pro.covers(released: through.addingTimeInterval(-300 * Self.day)))
+        #expect(!Self.pro.covers(released: through.addingTimeInterval(1)))
+        #expect(Self.pro.inForce(at: Self.now, released: through) == Self.pro)
+        let later = Self.pro.inForce(at: Self.now, released: through.addingTimeInterval(Self.day))
+        #expect(later == .free(.account, lapse: .releaseAfterUpdates(updatesThrough: through)))
+        var settled = Self.pro
+        settled.validThrough = nil
+        #expect(settled.inForce(at: through.addingTimeInterval(3_000 * Self.day), released: through) == settled)
+    }
+
+    // A Debug build or one from source has no release date; Team and the beta have no year of updates.
+    @Test func aBuildWithoutADateOrALicenceWithoutAYearIsCovered() {
+        #expect(Self.pro.covers(released: nil))
+        let team = Entitlement(edition: .team, basis: .account, features: Set(EditionFeature.allCases))
+        #expect(team.covers(released: .distantFuture))
+        #expect(Entitlement.beta.covers(released: .distantFuture))
+    }
+
+    // The beta is free for everyone: everything, no limit, no account and no end (answer 12).
+    @Test func theBetaGivesEveryoneEverything() {
+        let beta = Entitlement.beta
+        #expect(beta.basis == .beta)
+        #expect(beta.features == EditionFeature.allCases.sorted())
+        #expect(beta.machineLimit == nil)
+        #expect(beta.validThrough == nil && beta.updatesThrough == nil && beta.lapse == nil)
+        #expect(beta.inForce(at: .distantFuture, released: .distantFuture) == beta)
+    }
+
+    @Test func featuresAreSortedOnceAndCrossWhole() throws {
+        let entitlement = Entitlement(
+            edition: .pro, basis: .account, features: [.watchdog, .agentSandbox, .moreMachines],
+            updatesThrough: Self.now, validThrough: Self.now, lapse: nil,
+            renewalPrice: RenewalPrice(amount: Decimal(string: "49.99") ?? 0, currency: "USD"))
+        #expect(entitlement.features == [.agentSandbox, .moreMachines, .watchdog])
+        for value in [
+            entitlement, .beta, .free(.builtFromSource), .free(.account, lapse: .ended(on: Self.now)),
+            .free(.account, lapse: .unconfirmed(since: Self.now)),
+            .free(.account, lapse: .releaseAfterUpdates(updatesThrough: Self.now)), .free(.account, lapse: .unreadable),
+        ] {
+            let decoded = try JSONDecoder().decode(Entitlement.self, from: JSONEncoder().encode(value))
+            #expect(decoded == value)
+        }
+        #expect(
+            Set(EditionLapse.EncodedCase.allCases.map(\.rawValue)) == [
+                "ended", "unconfirmed", "releaseAfterUpdates", "unreadable",
+            ])
+    }
+
+    // A beta is what ADR-0092 calls one: before 1.0.0, or on the beta channel.
+    @Test func aBuildIsABetaBeforeOnePointZeroOrOnTheBetaChannel() {
+        #expect(EditionBuild(version: "0.1.0", channel: nil, released: nil).stage == .beta)
+        #expect(EditionBuild(version: "0.9.0", channel: "", released: nil).stage == .beta)
+        #expect(EditionBuild(version: "1.2.0", channel: "beta", released: nil).stage == .beta)
+        #expect(EditionBuild(version: "1.0.0", channel: "", released: nil).stage == .release)
+    }
+
+    @Test func readsTheReleaseDateTheReleaseWrites() {
+        let build = EditionBuild(version: "1.0.0", channel: "", releaseDate: "2026-11-10T08:30:00Z")
+        #expect(build.released == Date(timeIntervalSince1970: 1_794_299_400))
+        for unreadable in [nil, "", "$(OSMATES_RELEASE_DATE)", "10 November 2026"] {
+            #expect(EditionBuild(version: "1.0.0", channel: nil, releaseDate: unreadable).released == nil)
+        }
+    }
+}

@@ -19,15 +19,17 @@ enum RecoveryText {
     }
 }
 
-// A failure's action from the library's alert or a detail: a destructive one asks first, and a page opens in the
-// browser.
+// A failure's action from the library's alert or a detail: a destructive one asks first, a page opens in the browser,
+// and Account Settings… opens Settings > Account (ADR-0164 point 18).
 @MainActor
 enum LibraryActions {
     static func perform(
         _ action: RecoveryAction, for failure: LibraryModel.Failure? = nil, in model: LibraryModel,
-        openURL: OpenURLAction
+        openURL: OpenURLAction, openSettings: OpenSettingsAction
     ) {
         switch action {
+        case .accountSettings:
+            SettingsPane.show(.account, with: openSettings)
         case .delete(let name):
             guard let item = model.items.first(where: { $0.name == name }) else { return }
             Task { await Confirmation.delete(item, in: model) }

@@ -129,6 +129,8 @@ On an unattended Mac, run this in the logged-in user's session:
 /Applications/OSMates.app/Contents/MacOS/OSMates --finish-update
 ```
 
+It needs [OSMates Pro](editions.md#what-pro-adds). Finish Update in the app doesn't.
+
 It uses the default choice for each machine and job. To choose, add `--choose <id>=<choice>` for each one. Use `suspend`, `shutDown`, `wait` or `cancel`. `osmates status` lists the IDs and available choices.
 
 | Exit code | Meaning |

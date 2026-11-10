@@ -202,6 +202,10 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case deviceProtocolMismatch(update: String)
     // Virtualization.framework runs at most two macOS machines; `running` are osmatesd's own (ADR-0104).
     case macOSMachineLimit(machine: String, running: [String], othersHoldSlots: Bool, canWait: Bool)
+    // A Pro feature the Mac's edition leaves out, with what it runs and why (ADR-0164).
+    case editionRequired(EditionFeature, Entitlement)
+    // The machines the edition runs at once: `running` hold the places, those first in line among them (ADR-0164).
+    case editionMachineLimit(machine: String, running: [String], Entitlement, canWait: Bool)
     // A handed file that cannot install its system, found after its copy, which the creation discards (ADR-0104), or
     // before anything was recorded, without a creation (ADR-0115).
     case installationMediaRefused(creation: String?, file: String, WindowsMediaProblem)
@@ -1023,6 +1027,12 @@ extension ServiceError: CustomStringConvertible {
                 suggestion: "Update OSMates on \(update), then try again.")
         case .macOSMachineLimit(let machine, let running, let othersHoldSlots, let canWait):
             Self.macOSLimit(machine, running: running, othersHoldSlots: othersHoldSlots, canWait: canWait)
+        case .editionRequired(let feature, let entitlement):
+            Explanation(
+                problem: "\(feature.activity) needs OSMates Pro. \(entitlement.standing)",
+                suggestion: Self.toGetPro(entitlement), actions: Self.editionActions(entitlement))
+        case .editionMachineLimit(let machine, let running, let entitlement, let canWait):
+            Self.editionLimit(machine, running: running, entitlement, canWait: canWait)
         case .installationMediaRefused(let creation, let file, let problem):
             problem.explanation(file: file, creation: creation)
         case .notTypeable(let refusal, nil):
@@ -1184,6 +1194,38 @@ extension ServiceError: CustomStringConvertible {
             problem: "\(machine) cannot start: \(limit), and another app, or OSMates in another user's session, runs "
                 + "macOS machines\(besides).",
             suggestion: "Stop that app's macOS machines, then start \(machine) again.", kind: .temporary)
+    }
+
+    // A refusal for the edition offers the plans and the Mac's account, nothing else; the account first when the Mac
+    // had Pro or Team (ADR-0164).
+    public static func editionActions(_ entitlement: Entitlement) -> [RecoveryAction] {
+        entitlement.lapse == nil ? [.openPage(.plans), .accountSettings] : [.accountSettings, .openPage(.plans)]
+    }
+
+    // What turns the feature on, without a word about price; the settings stay meanwhile (ADR-0164 point 9).
+    static func toGetPro(_ entitlement: Entitlement) -> String {
+        switch (entitlement.lapse, entitlement.basis) {
+        case (.ended?, _): "Its settings stay, and renewing Pro turns it on again."
+        case (.unconfirmed?, _), (.unreadable?, _):
+            "Its settings stay, and it works again once OSMates confirms the Mac's account."
+        case (.releaseAfterUpdates?, _):
+            "Its settings stay. Renew Pro's updates, or install a release from before that date."
+        case (nil, .builtFromSource): "OSMates Pro comes with the app from osmates.com."
+        case (nil, _): "OSMates Pro and Team add it."
+        }
+    }
+
+    private static func editionLimit(_ machine: String, running: [String], _ entitlement: Entitlement, canWait: Bool)
+        -> Explanation
+    {
+        let limit = entitlement.machineLimit ?? Entitlement.freeMachineLimit
+        let during = running.isEmpty ? "" : " while \(names(running)) run"
+        let lapse = entitlement.lapse == nil && entitlement.basis != .builtFromSource ? "" : " \(entitlement.standing)"
+        let wait: [RecoveryAction] = canWait ? [.start(machine: machine, withoutNetwork: false, queue: true)] : []
+        return Explanation(
+            problem: "\(machine) can't start\(during): OSMates Free runs \(StartWait.count(limit)) at once.\(lapse)",
+            suggestion: "Shut one of them down, or wait for one to stop. OSMates Pro runs any number.",
+            actions: wait + editionActions(entitlement), kind: .temporary)
     }
 
     // No step of OSMates' fixes it, and System Settings' panes are no action (ADR-0104). A Mac older than the one the

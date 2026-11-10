@@ -46,6 +46,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     var handOver: (_ worker: Int32) -> Void = { _ in }
     // Opens a link in the app the worker belongs to (ADR-0079, ADR-0155).
     var openLink: (AppLink) -> Void = { _ in }
+    // Opens Settings > Account in that app (ADR-0164 point 18).
+    var openAccountSettings: () -> Void = {}
 
     // Unattended, the window opened without the person's request: the display area has the focus, not the display, and
     // keys go nowhere until the person comes to it (ADR-0074).
@@ -187,7 +189,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             _ = model.commands
             _ = model.clipboard
             _ = model.sound
-            _ = model.macOSWait
+            _ = model.startWait
         } onChange: { [weak self] in
             Task { @MainActor in
                 self?.observeModel()
@@ -410,7 +412,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         guard isStopped || model.report.state == .paused,
             let content = MachineStatePage.Content(
                 model.report, traits: model.traits, machine: model.spec.name, isStarting: model.isStarting,
-                wait: model.macOSWait)
+                wait: model.startWait)
         else { return hidePage() }
         let shown = MachineStatePage(content) { [weak self] action in self?.perform(action) }
         if let page {
@@ -754,7 +756,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     // waits for the sheet that shows.
     private func allows(_ action: MachineAction) -> Bool {
         // The window knows its own start waits in line, which its report does not say (ADR-0104).
-        if action == .cancelStart { return model.macOSWait != nil }
+        if action == .cancelStart { return model.startWait != nil }
         guard model.commands.actions.allows(action) else { return false }
         switch action {
         case .start, .startWithBasicDisplay: return isStopped
@@ -1160,13 +1162,22 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
     }
 
-    // A start from the disk asks first, with no default button: it discards the saved memory.
+    // A page opens in the browser and Account Settings… in the app; a start from the disk asks first, with no default
+    // button: it discards the saved memory.
     private func confirm(_ action: RecoveryAction) {
+        switch action {
         // Eject Anyway and Change Anyway throw nothing away, and work on a running machine too (ADR-0152).
-        if case .changeDiscAnyway(_, let change) = action {
+        case .changeDiscAnyway(_, let change):
             return run(failure: String(localized: "The disc of \(model.spec.name) did not change")) {
                 try await $0.changeDisc(change)
             }
+        case .openPage(let page):
+            NSWorkspace.shared.open(page.url)
+            return
+        case .accountSettings:
+            return openAccountSettings()
+        default:
+            break
         }
         guard action.isDestructive else { return start(action) }
         let alert = NSAlert()

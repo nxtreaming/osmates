@@ -27,11 +27,15 @@ public struct XPCUpdateService: UpdateService {
             }, Self.plan)
     }
 
-    public func drain(_ choices: [String: UpdateChoice], application: String) async throws -> UpdatePlan {
+    public func drain(_ choices: [String: UpdateChoice], application: String, unattended: Bool) async throws
+        -> UpdatePlan
+    {
         let build = connection.build
         return try await connection.sendBootstrap(
             {
-                XPCDictionaryBox(dictionary: BootstrapMessages.drain(choices, application: application, build: build))
+                XPCDictionaryBox(
+                    dictionary: BootstrapMessages.drain(
+                        choices, application: application, unattended: unattended, build: build))
             }, Self.plan)
     }
 

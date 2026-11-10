@@ -76,6 +76,7 @@ public enum CommandLineRecovery {
         case .snapshotWithoutMemory(let machine): "osmates snapshot create \(word(machine))"
         case .pushWorkspace(let machine): "osmates workspace push \(word(machine)) <folder>"
         case .listImages: "osmates vm images"
+        case .accountSettings: "osmates account"
         case .openPage(let link): link.url.absoluteString
         // No command turns it on; the line names where the person does.
         case .openLoginItems: "turn on OSMates in System Settings > General > Login Items & Extensions."

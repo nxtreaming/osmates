@@ -163,9 +163,12 @@ public actor UpdateTransition {
         }
     }
 
-    // With the choices by item id; the others take their default. One finish at a time.
+    // With the choices by item id; the others take their default. One finish at a time. `unattended`: a finish with
+    // nobody at the Mac, `OSMates --finish-update`.
     @discardableResult
-    public func finish(choices: [String: UpdateChoice], progress: @escaping Progress) async throws
+    public func finish(
+        choices: [String: UpdateChoice], unattended: Bool = false, progress: @escaping Progress
+    ) async throws
         -> UpdateSituation
     {
         guard let own = app.own.build, await !app.isReplaced() else { return .replaced }
@@ -193,7 +196,7 @@ public actor UpdateTransition {
                 offer.defaultChoice.map { (offer.id, $0) }
             })
         let chosen = defaults.merging(choices) { _, chosen in chosen }
-        plan = try await service.drain(chosen, application: app.launchPath.path)
+        plan = try await service.drain(chosen, application: app.launchPath.path, unattended: unattended)
         await progress(.finishing(plan))
         // An osmatesd of this build ends the machines of another, and brings them back itself.
         let isCurrent = identity.build == own

@@ -53,6 +53,7 @@ public enum UpdateBootstrap {
         public static let engine = "engine"
         public static let engineRevision = "engineRevision"
         public static let application = "application"
+        public static let unattended = "unattended"
         public static let pid = "pid"
         public static let phase = "phase"
         public static let identity = "identity"

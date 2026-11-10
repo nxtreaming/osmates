@@ -6,6 +6,7 @@ import OSMatesClients
 import OSMatesContracts
 import OSMatesCredentialProxy
 import OSMatesDomain
+import OSMatesEdition
 import OSMatesImages
 import OSMatesPlatform
 import OSMatesStorage
@@ -228,6 +229,26 @@ let authorityFolder: URL
         path: "OSMates/Credentials", directoryHint: .isDirectory)
 #endif
 let credentialLibrary = CredentialLibrary(store: credentialStore)
+// What this Mac may run: a beta's everything, the official app's account, or Free in a build from source. osmatesd
+// decides at each check, and its clients ask it (ADR-0164).
+let editionBuild = EditionBuild.installed(at: application, version: version)
+let editionSource: any EditionSource
+#if DEBUG
+    if let test = TestEdition.named() {
+        editionSource = test
+    } else {
+        editionSource = EditionSources.choose(for: editionBuild, official: OfficialEdition.source(for: editionBuild))
+    }
+#else
+    editionSource = EditionSources.choose(for: editionBuild, official: OfficialEdition.source(for: editionBuild))
+#endif
+let editions = Editions(
+    source: editionSource, build: editionBuild,
+    log: { logger.error("\($0, privacy: .public)") })
+Task {
+    let entitlement = await editions.entitlement()
+    logger.notice("osmatesd decides the edition: \(entitlement.description, privacy: .public)")
+}
 let credentialBroker = CredentialBroker(
     proxy: NetworkCredentialProxy(authority: KeychainAuthority(folder: authorityFolder, key: authorityKey)),
     credentials: credentialLibrary)
@@ -251,7 +272,8 @@ let supervisor = VirtualMachineSupervisor(
     audit: trail,
     systems: DefaultsHostSystemHistory(),
     rosettaAvailability: rosettaAvailability,
-    credentials: credentialLibrary
+    credentials: credentialLibrary,
+    editions: editions
 )
 let recorder = SessionRecorder(store: recordingStore, source: supervisor, audit: trail)
 // Remote: settings, tokens and the agent sessions osmates-remoted opens with them (ADR-0150).
@@ -404,6 +426,7 @@ do {
             helperConnected: { await remote.helperConnected() },
             helperEnded: { await remote.helperEnded() }),
         credentials: supervisor,
+        editions: editions,
         exit: closeAndExit
     )
     // A build replaced in place runs under the job definition it was registered with until it is registered again.

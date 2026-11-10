@@ -14,6 +14,7 @@ public struct RecordingView: View {
 
     let opened: RecordingsModel.Opened
     @Environment(RecordingsModel.self) private var recordings
+    @Environment(AccountModel.self) private var account: AccountModel?
     @Environment(\.agentsHandlers) private var handlers
     @State private var model: RecordingModel?
     @State private var selection: RecordingModel.Step.ID?
@@ -66,7 +67,12 @@ public struct RecordingView: View {
                         Image(systemName: "square.and.arrow.up")
                     }
                 }
-                .help(String(localized: "Save the recording as a folder others can read", bundle: .module))
+                .disabled(exportRequirement != nil)
+                .help(
+                    exportRequirement == nil
+                        ? String(localized: "Save the recording as a folder others can read", bundle: .module)
+                        : EditionWords.requiresPro
+                )
                 .accessibilityIdentifier("agents.recording.export")
             }
         }
@@ -79,6 +85,12 @@ public struct RecordingView: View {
                 ?? model.steps.first { !$0.isSystem }?.id ?? model.steps.first?.id
         }
         .onDisappear { model?.close() }
+        .task { await account?.refresh() }
+    }
+
+    // Viewing is in every edition; the export is Pro's (ADR-0164 point 12).
+    private var exportRequirement: EditionRequirement? {
+        account?.requirement(for: .recordingExport, isOn: false)
     }
 
     private func content(_ model: RecordingModel) -> some View {

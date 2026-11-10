@@ -170,7 +170,7 @@ import Testing
         #expect(bundle.files["crates/memchr-2.8.3/UNLICENSE"] != nil)
         #expect(
             document.hasExtractedLicensingInfos.map(\.licenseId).sorted() == [
-                "LicenseRef-WinFsp", "LicenseRef-edk2-debian", "LicenseRef-libtpms-TCG", "LicenseRef-mingw-w64-runtime",
+                "LicenseRef-edk2-debian", "LicenseRef-libtpms-TCG", "LicenseRef-mingw-w64-runtime",
             ])
     }
 
@@ -192,6 +192,36 @@ import Testing
 
         #expect(document.package(OSMatesElement.app)?.licenseDeclared == "MIT")
         #expect(document.package(OSMatesElement.app)?.copyrightText == "Copyright © 2026 Ngo Quoc Dat")
+    }
+
+    // The official app carries the private package, which its license agreement covers with the app as a whole; the
+    // guest agents stay MIT, and the release's disk image declares what the app does (ADR-0164 point 17).
+    @Test func theOfficialAppDeclaresItsLicenseAgreement() throws {
+        var inputs = try Self.inputs()
+        let agreement = ComponentManifestTests.repository.appending(path: "docs/legal/eula.md")
+        inputs.app.agreement = agreement
+        let document = try Self.builder.bundle(inputs).document
+
+        let declared = "MIT AND LicenseRef-OSMates-License-Agreement"
+        #expect(document.package(OSMatesElement.app)?.licenseDeclared == declared)
+        #expect(document.package(OSMatesElement.agent(.linux))?.licenseDeclared == "MIT")
+        let text = try #require(
+            document.hasExtractedLicensingInfos.first { $0.licenseId == SBOMBuilder.agreementLicense })
+        #expect(text.extractedText == (try String(contentsOf: agreement, encoding: .utf8)))
+        #expect(text.extractedText.hasPrefix("# OSMates License Agreement"))
+
+        let folder = FileManager.default.temporaryDirectory.appending(path: "release-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let dmg = folder.appending(path: "OSMates-1.0.0.dmg")
+        try Data("a disk image".utf8).write(to: dmg)
+        let release = try Self.builder.release(
+            of: document, diskImage: dmg, sources: [],
+            downloads: try #require(URL(string: "https://downloads.osmates.com/")))
+        #expect(release.package(OSMatesElement.diskImage)?.licenseDeclared == declared)
+
+        inputs.app.agreement = folder.appending(path: "missing.md")
+        #expect(throws: ThirdPartyError.self) { try Self.builder.bundle(inputs) }
     }
 
     @Test func refusesAComponentOutsideThePolicy() throws {

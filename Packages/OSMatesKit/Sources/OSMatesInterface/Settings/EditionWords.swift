@@ -1,0 +1,72 @@
+import Foundation
+import OSMatesDomain
+import OSMatesPresentation
+
+// Settings > Account and the footers of the controls an edition leaves out, in the app's words (ADR-0164 point 18).
+enum EditionWords {
+    static func edition(_ edition: Edition) -> String {
+        switch edition {
+        case .free: String(localized: "OSMates Free", bundle: .module)
+        case .pro: String(localized: "OSMates Pro", bundle: .module)
+        case .team: String(localized: "OSMates Team", bundle: .module)
+        }
+    }
+
+    static func feature(_ feature: EditionFeature) -> String {
+        switch feature {
+        case .moreMachines: String(localized: "More than two machines at once", bundle: .module)
+        case .startAtLogin: String(localized: "Start at Login", bundle: .module)
+        case .keepMacAwake: String(localized: "Keep the Mac awake", bundle: .module)
+        case .unattendedUpdate: String(localized: "Updates finished without the app", bundle: .module)
+        case .watchdog: String(localized: "Restart when not responding", bundle: .module)
+        case .recordingExport: String(localized: "Recording export", bundle: .module)
+        case .proxyCredentials: String(localized: "Credentials", bundle: .module)
+        case .agentSandbox: String(localized: "Agent sandboxes", bundle: .module)
+        }
+    }
+
+    // Why this Mac runs what it runs, and what changes it.
+    static func standing(_ entitlement: Entitlement) -> String {
+        switch (entitlement.lapse, entitlement.basis) {
+        case (.ended(let date)?, _):
+            String(
+                localized:
+                    "This Mac’s license ended on \(day(date)). Machines that run keep running, and the settings stay, so renewing turns Pro on again.",
+                bundle: .module)
+        case (.unconfirmed(let date)?, _):
+            String(
+                localized:
+                    "OSMates couldn’t confirm this Mac’s account since \(day(date)), so it runs Free until it can. Machines that run keep running.",
+                bundle: .module)
+        case (.releaseAfterUpdates(let date)?, _):
+            String(
+                localized:
+                    "This release came out after this Mac’s Pro updates ended on \(day(date)), so it runs Free. Renew Pro’s updates, or install a release from before that day.",
+                bundle: .module)
+        case (.unreadable?, _):
+            String(
+                localized: "OSMates couldn’t read this Mac’s account, so it runs Free until it can.", bundle: .module)
+        case (nil, .builtFromSource):
+            String(
+                localized:
+                    "This copy is built from source, so it runs Free with no account. OSMates Pro comes with the app from osmates.com.",
+                bundle: .module)
+        case (nil, .beta):
+            String(localized: "Every beta runs everything, with no account.", bundle: .module)
+        case (nil, .account):
+            entitlement.edition == .free
+                ? String(localized: "OSMates Free needs no account and sends nothing.", bundle: .module)
+                : String(localized: "This Mac’s account gives it everything Pro adds.", bundle: .module)
+        }
+    }
+
+    static func machinesAtOnce(_ entitlement: Entitlement) -> String {
+        entitlement.machineLimit.map { $0.formatted() } ?? String(localized: "Any number", bundle: .module)
+    }
+
+    static let requiresPro = String(localized: "Requires OSMates Pro.", bundle: .module)
+
+    static func day(_ date: Date) -> String {
+        date.formatted(.dateTime.day().month().year())
+    }
+}

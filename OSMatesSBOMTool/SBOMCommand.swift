@@ -35,6 +35,8 @@ struct BundleCommand: ParsableCommand {
     var version: String
     @Option(help: "The commit built, if any.")
     var commit: String?
+    @Option(help: "The license agreement of the official app, for a build that carries its private package.")
+    var agreement: String?
 
     func run() throws {
         try reportingErrors {
@@ -64,7 +66,7 @@ struct BundleCommand: ParsableCommand {
         }
     }
 
-    // The source's license is MIT, and its copyright line is LICENSE's.
+    // The source's license is MIT, and its copyright line is LICENSE's; the official app adds its agreement.
     private func app(root: URL) throws -> SBOMBuilder.App {
         let license = try String(contentsOf: root.appending(path: "LICENSE"), encoding: .utf8)
         guard license.hasPrefix("MIT License"),
@@ -72,7 +74,8 @@ struct BundleCommand: ParsableCommand {
         else { throw ValidationError("LICENSE is not the MIT License with a copyright line.") }
         return SBOMBuilder.App(
             version: version, commit: commit, license: "MIT",
-            copyright: String(copyright).replacing("(c)", with: "©"), supplier: "Person: Ngo Quoc Dat")
+            copyright: String(copyright).replacing("(c)", with: "©"), supplier: "Person: Ngo Quoc Dat",
+            agreement: agreement.map { URL(filePath: $0) })
     }
 }
 

@@ -6,11 +6,14 @@ import Testing
 
 @testable import OSMatesInterface
 
-// The app's Settings in words: its panes in order, Show Reports' rows and the beta connection (ADR-0126, ADR-0155).
+// The app's Settings in words: its panes in order, Show Reports' rows, the beta connection and the edition (ADR-0126,
+// ADR-0155, ADR-0164).
 @Suite struct SettingsWordsTests {
     @Test func thePanesAreInTheirOrderAndAGoneOneOpensGeneral() {
         #expect(
-            SettingsPane.allCases.map(\.title) == ["General", "Agents", "Command Line", "Remote", "Updates", "Privacy"])
+            SettingsPane.allCases.map(\.title) == [
+                "General", "Account", "Agents", "Command Line", "Remote", "Updates", "Privacy",
+            ])
         #expect(SettingsPane(rawValue: "license") == nil)
         #expect(SettingsPane(rawValue: "commandLine") == .commandLine)
         #expect(Set(SettingsPane.allCases.map(\.symbolName)).count == SettingsPane.allCases.count)
@@ -68,8 +71,32 @@ import Testing
             + [LaunchAgentStatus.enabled, .requiresApproval, .notRegistered].map(SettingsWords.service)
             + QuitChoice.allCases.map(SettingsWords.quit)
             + ReportProcess.allCases.map { SettingsWords.report(.crash($0)) }
+            + Edition.allCases.map(EditionWords.edition) + EditionFeature.allCases.map(EditionWords.feature)
+            + Self.standings.map(EditionWords.standing)
         for word in words {
             #expect(!word.contains("\u{2014}") && !word.contains("\u{00B7}"), "\(word)")
         }
+    }
+
+    static let day = Date(timeIntervalSince1970: 1_800_000_000)
+    static let standings: [Entitlement] = [
+        .free(.builtFromSource), .beta, .free(.account),
+        Entitlement(edition: .pro, basis: .account, features: Set(EditionFeature.allCases)),
+        .free(.account, lapse: .ended(on: day)), .free(.account, lapse: .unconfirmed(since: day)),
+        .free(.account, lapse: .releaseAfterUpdates(updatesThrough: day)), .free(.account, lapse: .unreadable),
+    ]
+
+    // Why the Mac runs what it runs, with no price, trial or countdown; Free's limit as a number.
+    @Test func theEditionSaysWhyAndNamesNoPrice() {
+        let words = Self.standings.map(EditionWords.standing)
+        #expect(Set(words).count == Self.standings.count)
+        for word in words {
+            #expect(!word.contains("$") && !word.localizedCaseInsensitiveContains("trial"), "\(word)")
+        }
+        #expect(EditionWords.standing(.free(.builtFromSource)).contains("built from source"))
+        #expect(EditionWords.machinesAtOnce(.free(.account)) == 2.formatted())
+        #expect(EditionWords.machinesAtOnce(.beta) == "Any number")
+        #expect(EditionWords.requiresPro == "Requires OSMates Pro.")
+        #expect(Set(EditionFeature.allCases.map(EditionWords.feature)).count == EditionFeature.allCases.count)
     }
 }

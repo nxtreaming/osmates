@@ -226,5 +226,10 @@ builds and publishes, with repository secrets while the repository is private.
   S3 API and names the files under `OSMATES_DOWNLOADS`, while the beta is private the folder `beta/` of
   `osmates-downloads` behind osmates.com's gated routes (6, 7); the release needs the R2 values to build, and the
   automation posts the notes to Discord after Publish (8).
+- Amended by [ADR-0164](0164-free-pro-and-team-editions.md) on 2026-11-10: the app carries `OSMatesReleaseDate`, the release commit's date in UTC from
+  `OSMATES_RELEASE_DATE`, which only `make release` sets and `verify_app` checks; a release of the default channel
+  stops unless the private package is the submodule HEAD records and osmatesd alone carries it. Point 19 there: each
+  appcast item is dated the release commit's date, which `appcast.sh write` sets and checks, and Sparkle's delegate
+  offers a Pro Mac only the releases its year of updates covers, a later one after Install Anyway….
 
 Tests: `LaunchAgentRegistrationTests`, `scripts/test/test-appcast.sh`, `UpdatesUITests`, `FinderListTests`, `IntegrationTests.ReleaseInstall.installsOnACleanMac`, `IntegrationTests.ReleaseInstall.updatesThroughSparkle`, `SBOMBuilderTests.linksAreStaticOrDynamic`, `IntegrationTests.Acknowledgments.everyFrameworkInTheBundleIsAComponent`, `ReleaseInstall`.

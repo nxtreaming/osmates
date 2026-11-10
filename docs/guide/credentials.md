@@ -14,6 +14,8 @@ Only you manage credentials, from Terminal. Agents see placeholders and grants i
 
 ## Add a credential
 
+It needs [OSMates Pro](editions.md#what-pro-adds).
+
 Pipe the value in, or type it when asked. It isn't shown as you type.
 
 ```sh
@@ -35,6 +37,8 @@ osmates credential change gh --variable GITHUB_TOKEN
 Changing a credential's hosts asks for the value again, so nobody without it can send it to another host. Running machines it's granted to use the new value and hosts from their next request.
 
 ## Grant it to a machine
+
+It needs [OSMates Pro](editions.md#what-pro-adds). Revoking a grant doesn't.
 
 ```sh
 osmates credential grant gh dev

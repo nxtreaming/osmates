@@ -12,6 +12,9 @@ MARKETING_VERSION = 0.1.0
 CURRENT_PROJECT_VERSION = $(MARKETING_VERSION)
 // Sparkle's channel of the release, empty for the default one; `make release CHANNEL=beta` sets it (ADR-0092).
 OSMATES_RELEASE_CHANNEL =
+// The release commit's date in UTC, empty for no build but a release's: Pro's year of updates covers a release by it
+// (ADR-0164).
+OSMATES_RELEASE_DATE =
 // Sparkle's feed, empty for no build but a release's, so no other build reaches the network (ADR-0154).
 OSMATES_FEED_URL =
 // Where the app sends the reports the person turns on, empty for no build but a release's: `make release` sets it.

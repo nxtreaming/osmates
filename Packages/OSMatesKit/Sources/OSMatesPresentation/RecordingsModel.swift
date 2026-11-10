@@ -49,15 +49,17 @@ public final class RecordingsModel {
     @ObservationIgnored private var askedName: (id: VirtualMachineID, name: String)?
     @ObservationIgnored private let service: any RecordingService
     @ObservationIgnored private let audit: any AuditService
+    @ObservationIgnored private let edition: any EditionSource
     @ObservationIgnored private let write: @Sendable (RecordingExport, URL) async throws -> [String]
 
     // `write` is the export writer the composition root makes over the Mac's files, as `osmates recordings export`'s.
     public init(
-        service: any RecordingService, audit: any AuditService,
+        service: any RecordingService, audit: any AuditService, edition: any EditionSource,
         write: @escaping @Sendable (RecordingExport, URL) async throws -> [String]
     ) {
         self.service = service
         self.audit = audit
+        self.edition = edition
         self.write = write
     }
 
@@ -110,9 +112,10 @@ public final class RecordingsModel {
         recordings.first { $0.id == id }
     }
 
-    // The ATIF folder, as the command line writes it, into a new folder.
+    // The ATIF folder, as the command line writes it, into a new folder; the edition's, as viewing is not (ADR-0164).
     public func export(_ id: RecordingID, to folder: URL) async {
         do {
+            try await edition.require(.recordingExport, .add)
             let export = try await RecordingTrajectory(recordings: service, audit: audit).build(id, paths: .relative)
             let problems = try await write(export, folder) + export.problems
             exported = Exported(

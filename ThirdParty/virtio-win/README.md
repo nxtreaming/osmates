@@ -14,6 +14,11 @@ Drivers for the virtio devices of OSMates' engine in Windows 11 on Arm, from the
 - Taken from: `viogpudo/w11/ARM64/`, `NetKVM/w11/ARM64/` and `viofs/w11/ARM64/` in the release's image, whose URL and
   SHA-256 are in `component.json` with every file's
 - License: BSD 3-Clause, in `LICENSE` (the image's `virtio-win_license.txt`)
+- Source beside each release: `virtiofs.exe` runs on WinFsp's DLL, which the official app hands on under plain GPLv3
+  ([WinFsp](../winfsp/README.md)), so its exact source goes with it. `sourceArchive` in `component.json` names the
+  commit of `kvm-guest-drivers-windows` that built this release's viofs, with GitHub's archive of it; a release of the
+  default channel stops until it does. Find the commit from the release's build record, then check that the archive's
+  `viofs/svc` builds the `virtiofs.exe` this folder carries, or carries the same sources.
 - Signature: Microsoft's attestation. Each catalog, and the files' embedded signatures, are signed by Microsoft
   Windows Hardware Compatibility Publisher with the key usage Windows Hardware Driver Attested Verification
   (`1.3.6.1.4.1.311.10.3.5.1`), from one dashboard submission. They are not WHQL-signed

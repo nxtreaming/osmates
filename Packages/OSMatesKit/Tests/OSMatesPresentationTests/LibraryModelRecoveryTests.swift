@@ -35,7 +35,7 @@ extension LibraryModelTests {
 
         #expect(await model.perform(wait, for: failure) == nil)
         try await until { item(model, "mac3")?.canCancelStart == true }
-        #expect(item(model, "mac3")?.macOSWait?.running == ["mac1", "mac2"])
+        #expect(item(model, "mac3")?.startWait?.running == ["mac1", "mac2"])
         await model.cancelStart(try #require(item(model, "mac3")))
         try await until { item(model, "mac3")?.state == .stopped }
         running.cancel()

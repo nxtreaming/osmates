@@ -204,7 +204,7 @@ public actor HostUpdate: UpdateHost {
         if outdated, !gate.isDraining {
             gate.startDraining()
             await supervisor.pauseCreationsForUpdate()
-            await supervisor.endMacOSQueueForUpdate()
+            await supervisor.endStartLineForUpdate()
         }
         for (id, choice) in choices where ended[id] == nil {
             self.choices[id] = choice

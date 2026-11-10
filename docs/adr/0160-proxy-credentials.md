@@ -242,6 +242,9 @@ macOS machine, granting says that Allowed Destinations Only is needed.
 - This decision changes point 12 of [ADR-0151](0151-mac-pairing-and-remote-machine-control.md): `osmatesd` carries
   X509, SwiftASN1 and BoringSSL for the authority (point 6).
 
+- Amended by [ADR-0164](0164-free-pro-and-team-editions.md): adding, changing and granting a credential and installing the authority need OSMates Pro;
+  grants set keep serving in every edition, and revoking, ending and removing never need it.
+
 Tests: `CredentialTests`, `CredentialGrantTests`, `CredentialSubstitutionTests`, `CredentialLibraryTests`,
 `SupervisorCredentialTests`, `KeychainCredentialAttributesTests`, `CredentialMessagesTests`,
 `DaemonRequestAuditTests.recordsCredentialsWithoutTheirValues`, `CredentialBrokerTests`, `CredentialRoutesTests`,

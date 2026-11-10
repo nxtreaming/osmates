@@ -11,13 +11,17 @@ extension VirtualMachineSupervisor: CredentialService {
         return definitions.map { Self.summary(of: $0, among: machines, at: date) }
     }
 
+    // Adding, changing and granting a credential need the edition; one set keeps serving, and revoking or removing it
+    // never needs it (ADR-0164 point 9).
     public func addCredential(_ request: CredentialRequest, value: Data) async throws -> CredentialSummary {
-        CredentialSummary(try await credentialLibrary().add(request, value: value))
+        try await editions.require(.proxyCredentials, .add)
+        return CredentialSummary(try await credentialLibrary().add(request, value: value))
     }
 
     public func changeCredential(named name: String, _ change: CredentialChange, value: Data?) async throws
         -> CredentialSummary
     {
+        try await editions.require(.proxyCredentials, .add)
         let credentials = try credentialLibrary()
         // Each machine it is granted to must allow its new hosts as a new grant would.
         if let uses = change.uses {
@@ -94,6 +98,7 @@ extension VirtualMachineSupervisor: CredentialService {
             guard machine.grants.isEmpty else { throw ServiceError.credentialsStillGranted(machine: machine.name) }
             request = .remove
         } else {
+            try await editions.require(.proxyCredentials, .add)
             request = .install(authority: try await broker.authority().certificate, approve: true)
         }
         let control = try await startedMachine(machine.id)

@@ -20,6 +20,7 @@ struct LibraryView: View {
     @Environment(RecordingsModel.self) private var recordings
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openURL) private var openURL
+    @Environment(\.openSettings) private var openSettings
     @Environment(\.diagnostics) private var diagnosticsFactory
     @Environment(\.scenePhase) private var scenePhase
     // Written here, read once at launch by LibraryNavigation.restore(from:).
@@ -235,10 +236,11 @@ struct LibraryView: View {
     }
 
     // A question's link opens the Agent Question window at it, a paired Mac's question's too (ADR-0077, ADR-0151
-    // point 7, ADR-0155 point 11), the update's its sheet (ADR-0111); a machine's link selects it in the library, in
-    // its Snapshots view or Activity or Recordings for it, or opens its Settings window (ADR-0079, ADR-0155); a file,
-    // opened or dropped, waits for the creator (ADR-0122), another app's machine for its import (ADR-0117). Anything
-    // else is dropped. A beta link's callback belongs to its web session, and its code is never logged (ADR-0154).
+    // point 7, ADR-0155 point 11), the update's its sheet (ADR-0111), the account's Settings > Account (ADR-0164
+    // point 18); a machine's link selects it in the library, in its Snapshots view or Activity or Recordings for it, or
+    // opens its Settings window (ADR-0079, ADR-0155); a file, opened or dropped, waits for the creator (ADR-0122),
+    // another app's machine for its import (ADR-0117). Anything else is dropped. A beta link's callback belongs to its
+    // web session, and its code is never logged (ADR-0154).
     private func open(_ url: URL) {
         if url.isFileURL, url.pathExtension == MachineBundle.pathExtension {
             openBundle(url)
@@ -259,6 +261,10 @@ struct LibraryView: View {
         }
         if UpdateModel.isLink(url) {
             update.change()
+            return
+        }
+        if AccountModel.isSettingsLink(url) {
+            SettingsPane.show(.account, with: openSettings)
             return
         }
         guard let link = AppLink(url) else {
@@ -401,7 +407,7 @@ struct LibraryView: View {
     }
 
     private func perform(_ action: RecoveryAction, for failure: LibraryModel.Failure?) {
-        LibraryActions.perform(action, for: failure, in: model, openURL: openURL)
+        LibraryActions.perform(action, for: failure, in: model, openURL: openURL, openSettings: openSettings)
     }
 
     private func title(of failure: LibraryModel.Failure) -> String {

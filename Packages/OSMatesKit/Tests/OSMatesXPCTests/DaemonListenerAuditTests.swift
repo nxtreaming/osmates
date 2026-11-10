@@ -421,6 +421,29 @@ import Testing
         #expect(recorder.calls.first?.by.kind == .app && recorder.results == [.ok])
     }
 
+    // ADR-0164: `OSMates --finish-update` drains only on a Mac whose edition finishes updates without the app; the
+    // sheet's finish drains in every edition.
+    @Test func refusesAnUnattendedDrainWithoutTheEdition() async throws {
+        var router = router()
+        router.editions = Editions.over(FakeEditionSource(.free(.account)))
+        let unattended = BootstrapMessages.drain(
+            [:], application: "/Applications/OSMates.app", unattended: true, build: "bbbb2222")
+        let refused = await router.reply(to: BootstrapRequest(name: "drain", message: unattended), from: peer(.app))
+
+        #expect(BootstrapMessages.name(of: refused) == UpdateBootstrap.Message.refused.rawValue)
+        let reason: String? = refused[UpdateBootstrap.Key.reason]
+        #expect(reason?.hasPrefix("Finishing an update without the app needs OSMates Pro.") == true)
+        #expect(reason?.hasSuffix("Finish the update in OSMates.") == true)
+        #expect(host.drains.isEmpty, "nothing drained")
+
+        let attended = BootstrapMessages.drain([:], application: "/Applications/OSMates.app", build: "bbbb2222")
+        let drained = await router.reply(to: BootstrapRequest(name: "drain", message: attended), from: peer(.app))
+        #expect(BootstrapMessages.name(of: drained) == UpdateBootstrap.Message.plan.rawValue)
+        router.editions = Editions.over(FakeEditionSource(.pro()))
+        _ = await router.reply(to: BootstrapRequest(name: "drain", message: unattended), from: peer(.app))
+        #expect(host.drains.count == 2)
+    }
+
     @Test func refusesAuditRequestsFromAnAgentsSession() async throws {
         let peer = try await agentPeer()
         for request in [DaemonRequest.auditRecords(AuditQuery()), .auditMachines, .verifyAudit] {

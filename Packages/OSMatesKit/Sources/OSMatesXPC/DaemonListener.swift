@@ -115,6 +115,7 @@ public final class DaemonListener: Sendable {
         startAtLogin: LoginStart? = nil,
         remote: Remote? = nil,
         credentials: (any CredentialService)? = nil,
+        editions: (any EditionSource)? = nil,
         exit: @escaping @Sendable () -> Void
     ) throws {
         let restart = Restart(exit: exit)
@@ -123,7 +124,8 @@ public final class DaemonListener: Sendable {
             person: person, coordinator: coordinator, openAgentSession: openAgentSession, networkObject: networkObject,
             build: build, host: host, restart: restart, audit: audit, auditing: auditing,
             commandLineClient: commandLineClient, recording: recording, recordings: recordings, notices: notices,
-            daemonLog: daemonLog, startAtLogin: startAtLogin, remote: remote, credentials: credentials)
+            daemonLog: daemonLog, startAtLogin: startAtLogin, remote: remote, credentials: credentials,
+            editions: editions)
         // A session ends with its process, not with a connection (ADR-0143).
         whenAgentSessionsEnd { await router.agentSessionEnded($0) }
         func listen(_ role: PeerRole) throws -> XPCListener {
@@ -403,6 +405,8 @@ struct Router: Sendable {
     var remote: DaemonListener.Remote? = nil
     // The person's credentials, which only the app and the command line reach (ADR-0160).
     var credentials: (any CredentialService)? = nil
+    // What this Mac may run, which osmatesd decides (ADR-0164).
+    var editions: (any EditionSource)? = nil
     let agentInputs = AgentInputs()
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "xpc")
@@ -975,6 +979,9 @@ struct Router: Sendable {
                     .credentialTrust(try await credentialed().trustCredentialAuthority(on: machine, remove: remove)),
                     nil
                 )
+            case .edition:
+                guard let editions else { throw ServiceError.invalidInput("This osmatesd decides no edition.") }
+                return (.edition(try await editions.entitlement()), nil)
             case .startAtLogin:
                 guard let startAtLogin else {
                     throw ServiceError.invalidInput("This osmatesd starts no machine at login.")
@@ -1129,6 +1136,15 @@ extension Router {
             guard let drain = request.drain else {
                 return BootstrapMessages.refused("The drain names no application.", build: build)
             }
+            // A finish with nobody at the Mac is Pro's, refused before anything drains (ADR-0164).
+            if drain.unattended, let editions {
+                do {
+                    try await editions.require(.unattendedUpdate, .add)
+                } catch {
+                    let reason = (error as? ServiceError)?.description ?? String(describing: error)
+                    return BootstrapMessages.refused("\(reason) Finish the update in OSMates.", build: build)
+                }
+            }
             let ticket = try? await audit?.begin(
                 AuditCall(op: "updateDrain", detail: AuditDetail.drain(drain.choices)), by: AuditActor(kind: .app),
                 tool: nil)
@@ -1164,7 +1180,7 @@ extension Router {
 struct BootstrapRequest: Sendable {
     let name: String
     let sender: String
-    let drain: (choices: [String: UpdateChoice], application: String)?
+    let drain: BootstrapMessages.DrainRequest?
     let worker: ForeignWorker?
     let remoteSessions: [RemoteDetachedSession]
 

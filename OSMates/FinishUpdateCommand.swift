@@ -51,7 +51,7 @@ enum FinishUpdateCommand {
     private static func finish(_ transition: UpdateTransition, choices: [String: UpdateChoice]) async -> Never {
         let printer = StepPrinter()
         do {
-            let result = try await transition.finish(choices: choices) { situation in
+            let result = try await transition.finish(choices: choices, unattended: true) { situation in
                 await printer.show(situation)
             }
             guard case .current = result else { fail(describe(result), status: EXIT_FAILURE) }

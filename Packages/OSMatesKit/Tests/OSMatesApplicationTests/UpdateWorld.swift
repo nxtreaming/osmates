@@ -30,7 +30,8 @@ final class UpdateWorld: Sendable {
     init(
         own: OwnBuild = .build(FakeInstalledApp.a),
         rosettaAvailability: @escaping @Sendable () -> RosettaAvailability = { .installed },
-        timing: VirtualMachineSupervisor.Timing = UpdateWorld.timing
+        timing: VirtualMachineSupervisor.Timing = UpdateWorld.timing,
+        editions: Editions = .everything
     ) {
         let app = FakeInstalledApp(own: own)
         self.app = app
@@ -42,7 +43,7 @@ final class UpdateWorld: Sendable {
         supervisor = VirtualMachineSupervisor(
             networks: networks, launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
             processes: processes, processIdentifier: 100, version: "0.2.0", timing: timing,
-            build: FakeInstalledApp.a, gate: gate, rosettaAvailability: rosettaAvailability)
+            build: FakeInstalledApp.a, gate: gate, rosettaAvailability: rosettaAvailability, editions: editions)
         jobs = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: files, gate: gate)
         gate.nameHolders(running: supervisor, jobs: jobs)
     }

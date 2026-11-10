@@ -2214,29 +2214,6 @@
             ],
             "type": "object"
           },
-          "MacOSWait": {
-            "properties": {
-              "place": {
-                "type": "integer"
-              },
-              "running": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "since": {
-                "format": "date-time",
-                "type": "string"
-              }
-            },
-            "required": [
-              "place",
-              "running",
-              "since"
-            ],
-            "type": "object"
-          },
           "MachineGeneration": {
             "properties": {
               "value": {
@@ -2436,7 +2413,8 @@
           },
           "OSMatesLink": {
             "enum": [
-              "windowsArm64Download"
+              "windowsArm64Download",
+              "plans"
             ],
             "type": "string"
           },
@@ -2887,6 +2865,17 @@
                   "changeDiscAnyway"
                 ],
                 "type": "object"
+              },
+              {
+                "properties": {
+                  "accountSettings": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "accountSettings"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -3204,6 +3193,40 @@
             ],
             "type": "object"
           },
+          "StartLimit": {
+            "enum": [
+              "macOS",
+              "edition"
+            ],
+            "type": "string"
+          },
+          "StartWait": {
+            "properties": {
+              "limit": {
+                "$ref": "#/$defs/StartLimit"
+              },
+              "place": {
+                "type": "integer"
+              },
+              "running": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "since": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "limit",
+              "place",
+              "running",
+              "since"
+            ],
+            "type": "object"
+          },
           "Suspension": {
             "properties": {
               "bytes": {
@@ -3335,9 +3358,6 @@
               "id": {
                 "$ref": "#/$defs/VirtualMachineID"
               },
-              "macOSWait": {
-                "$ref": "#/$defs/MacOSWait"
-              },
               "name": {
                 "type": "string"
               },
@@ -3346,6 +3366,9 @@
               },
               "shutdownWait": {
                 "$ref": "#/$defs/ShutdownWait"
+              },
+              "startWait": {
+                "$ref": "#/$defs/StartWait"
               },
               "state": {
                 "$ref": "#/$defs/VirtualMachineState"
@@ -4014,9 +4037,6 @@
               "job": {
                 "type": "string"
               },
-              "macOSWait": {
-                "$ref": "#/$defs/MacOSWait"
-              },
               "name": {
                 "type": "string"
               },
@@ -4118,6 +4138,9 @@
               "shutdownWait": {
                 "$ref": "#/$defs/ShutdownWait"
               },
+              "startWait": {
+                "$ref": "#/$defs/StartWait"
+              },
               "state": {
                 "$ref": "#/$defs/VirtualMachineState"
               },
@@ -4169,9 +4192,6 @@
               "job": {
                 "type": "string"
               },
-              "macOSWait": {
-                "$ref": "#/$defs/MacOSWait"
-              },
               "name": {
                 "type": "string"
               },
@@ -4180,6 +4200,9 @@
               },
               "shutdownWait": {
                 "$ref": "#/$defs/ShutdownWait"
+              },
+              "startWait": {
+                "$ref": "#/$defs/StartWait"
               },
               "state": {
                 "$ref": "#/$defs/VirtualMachineState"
@@ -10556,7 +10579,8 @@
           },
           "OSMatesLink": {
             "enum": [
-              "windowsArm64Download"
+              "windowsArm64Download",
+              "plans"
             ],
             "type": "string"
           },
@@ -10855,6 +10879,17 @@
                 },
                 "required": [
                   "changeDiscAnyway"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "accountSettings": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "accountSettings"
                 ],
                 "type": "object"
               }
@@ -16983,29 +17018,6 @@
             ],
             "type": "object"
           },
-          "MacOSWait": {
-            "properties": {
-              "place": {
-                "type": "integer"
-              },
-              "running": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "since": {
-                "format": "date-time",
-                "type": "string"
-              }
-            },
-            "required": [
-              "place",
-              "running",
-              "since"
-            ],
-            "type": "object"
-          },
           "MachineAccess": {
             "properties": {
               "folders": {
@@ -17394,7 +17406,8 @@
           },
           "OSMatesLink": {
             "enum": [
-              "windowsArm64Download"
+              "windowsArm64Download",
+              "plans"
             ],
             "type": "string"
           },
@@ -17845,6 +17858,17 @@
                   "changeDiscAnyway"
                 ],
                 "type": "object"
+              },
+              {
+                "properties": {
+                  "accountSettings": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "accountSettings"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -18292,6 +18316,40 @@
             ],
             "type": "object"
           },
+          "StartLimit": {
+            "enum": [
+              "macOS",
+              "edition"
+            ],
+            "type": "string"
+          },
+          "StartWait": {
+            "properties": {
+              "limit": {
+                "$ref": "#/$defs/StartLimit"
+              },
+              "place": {
+                "type": "integer"
+              },
+              "running": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "since": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "limit",
+              "place",
+              "running",
+              "since"
+            ],
+            "type": "object"
+          },
           "Suspension": {
             "properties": {
               "bytes": {
@@ -18380,9 +18438,6 @@
               "id": {
                 "$ref": "#/$defs/VirtualMachineID"
               },
-              "macOSWait": {
-                "$ref": "#/$defs/MacOSWait"
-              },
               "name": {
                 "type": "string"
               },
@@ -18391,6 +18446,9 @@
               },
               "shutdownWait": {
                 "$ref": "#/$defs/ShutdownWait"
+              },
+              "startWait": {
+                "$ref": "#/$defs/StartWait"
               },
               "state": {
                 "$ref": "#/$defs/VirtualMachineState"
@@ -20325,6 +20383,17 @@
               },
               {
                 "properties": {
+                  "waitingForMachine": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "waitingForMachine"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
                   "installingMacOS": {
                     "properties": {
                       "fraction": {
@@ -21312,29 +21381,6 @@
             ],
             "type": "object"
           },
-          "MacOSWait": {
-            "properties": {
-              "place": {
-                "type": "integer"
-              },
-              "running": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "since": {
-                "format": "date-time",
-                "type": "string"
-              }
-            },
-            "required": [
-              "place",
-              "running",
-              "since"
-            ],
-            "type": "object"
-          },
           "MachineCreation": {
             "properties": {
               "failure": {
@@ -21481,7 +21527,8 @@
           },
           "OSMatesLink": {
             "enum": [
-              "windowsArm64Download"
+              "windowsArm64Download",
+              "plans"
             ],
             "type": "string"
           },
@@ -21874,6 +21921,17 @@
                   "changeDiscAnyway"
                 ],
                 "type": "object"
+              },
+              {
+                "properties": {
+                  "accountSettings": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "accountSettings"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -21939,6 +21997,40 @@
               "installingUpdates"
             ],
             "type": "string"
+          },
+          "StartLimit": {
+            "enum": [
+              "macOS",
+              "edition"
+            ],
+            "type": "string"
+          },
+          "StartWait": {
+            "properties": {
+              "limit": {
+                "$ref": "#/$defs/StartLimit"
+              },
+              "place": {
+                "type": "integer"
+              },
+              "running": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "since": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "limit",
+              "place",
+              "running",
+              "since"
+            ],
+            "type": "object"
           },
           "Suspension": {
             "properties": {
@@ -22094,9 +22186,6 @@
               "id": {
                 "$ref": "#/$defs/VirtualMachineID"
               },
-              "macOSWait": {
-                "$ref": "#/$defs/MacOSWait"
-              },
               "name": {
                 "type": "string"
               },
@@ -22105,6 +22194,9 @@
               },
               "shutdownWait": {
                 "$ref": "#/$defs/ShutdownWait"
+              },
+              "startWait": {
+                "$ref": "#/$defs/StartWait"
               },
               "state": {
                 "$ref": "#/$defs/VirtualMachineState"
@@ -23429,29 +23521,6 @@
             ],
             "type": "string"
           },
-          "MacOSWait": {
-            "properties": {
-              "place": {
-                "type": "integer"
-              },
-              "running": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "since": {
-                "format": "date-time",
-                "type": "string"
-              }
-            },
-            "required": [
-              "place",
-              "running",
-              "since"
-            ],
-            "type": "object"
-          },
           "MachineHardware": {
             "properties": {
               "cpuCount": {
@@ -23481,7 +23550,8 @@
           },
           "OSMatesLink": {
             "enum": [
-              "windowsArm64Download"
+              "windowsArm64Download",
+              "plans"
             ],
             "type": "string"
           },
@@ -23899,6 +23969,17 @@
                   "changeDiscAnyway"
                 ],
                 "type": "object"
+              },
+              {
+                "properties": {
+                  "accountSettings": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "accountSettings"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -24147,6 +24228,40 @@
             ],
             "type": "string"
           },
+          "StartLimit": {
+            "enum": [
+              "macOS",
+              "edition"
+            ],
+            "type": "string"
+          },
+          "StartWait": {
+            "properties": {
+              "limit": {
+                "$ref": "#/$defs/StartLimit"
+              },
+              "place": {
+                "type": "integer"
+              },
+              "running": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "since": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "limit",
+              "place",
+              "running",
+              "since"
+            ],
+            "type": "object"
+          },
           "Suspension": {
             "properties": {
               "bytes": {
@@ -24228,9 +24343,6 @@
               "id": {
                 "$ref": "#/$defs/VirtualMachineID"
               },
-              "macOSWait": {
-                "$ref": "#/$defs/MacOSWait"
-              },
               "name": {
                 "type": "string"
               },
@@ -24239,6 +24351,9 @@
               },
               "shutdownWait": {
                 "$ref": "#/$defs/ShutdownWait"
+              },
+              "startWait": {
+                "$ref": "#/$defs/StartWait"
               },
               "state": {
                 "$ref": "#/$defs/VirtualMachineState"
@@ -24582,7 +24697,7 @@
             "type": "array"
           },
           "queue": {
-            "description": "A macOS machine waits while two run; false refuses instead. Default true.",
+            "description": "Waits while two macOS machines run, or the two machines OSMates Free runs; false refuses. Default true.",
             "type": "boolean"
           },
           "snapshot": {
@@ -26708,7 +26823,7 @@
             "type": "boolean"
           },
           "queue": {
-            "description": "A macOS machine waits while two run; false refuses instead. Default true.",
+            "description": "Waits while two macOS machines run, or the two machines OSMates Free runs; false refuses. Default true.",
             "type": "boolean"
           },
           "wait_for": {
@@ -27103,32 +27218,10 @@
             ],
             "type": "string"
           },
-          "MacOSWait": {
-            "properties": {
-              "place": {
-                "type": "integer"
-              },
-              "running": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "since": {
-                "format": "date-time",
-                "type": "string"
-              }
-            },
-            "required": [
-              "place",
-              "running",
-              "since"
-            ],
-            "type": "object"
-          },
           "OSMatesLink": {
             "enum": [
-              "windowsArm64Download"
+              "windowsArm64Download",
+              "plans"
             ],
             "type": "string"
           },
@@ -27521,6 +27614,17 @@
                   "changeDiscAnyway"
                 ],
                 "type": "object"
+              },
+              {
+                "properties": {
+                  "accountSettings": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "accountSettings"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -27557,6 +27661,40 @@
               "installingUpdates"
             ],
             "type": "string"
+          },
+          "StartLimit": {
+            "enum": [
+              "macOS",
+              "edition"
+            ],
+            "type": "string"
+          },
+          "StartWait": {
+            "properties": {
+              "limit": {
+                "$ref": "#/$defs/StartLimit"
+              },
+              "place": {
+                "type": "integer"
+              },
+              "running": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "since": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "limit",
+              "place",
+              "running",
+              "since"
+            ],
+            "type": "object"
           },
           "Suspension": {
             "properties": {
@@ -27748,9 +27886,6 @@
               "job": {
                 "type": "string"
               },
-              "macOSWait": {
-                "$ref": "#/$defs/MacOSWait"
-              },
               "name": {
                 "type": "string"
               },
@@ -27851,6 +27986,9 @@
               },
               "shutdownWait": {
                 "$ref": "#/$defs/ShutdownWait"
+              },
+              "startWait": {
+                "$ref": "#/$defs/StartWait"
               },
               "state": {
                 "$ref": "#/$defs/VirtualMachineState"
@@ -28157,32 +28295,10 @@
             ],
             "type": "string"
           },
-          "MacOSWait": {
-            "properties": {
-              "place": {
-                "type": "integer"
-              },
-              "running": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "since": {
-                "format": "date-time",
-                "type": "string"
-              }
-            },
-            "required": [
-              "place",
-              "running",
-              "since"
-            ],
-            "type": "object"
-          },
           "OSMatesLink": {
             "enum": [
-              "windowsArm64Download"
+              "windowsArm64Download",
+              "plans"
             ],
             "type": "string"
           },
@@ -28575,6 +28691,17 @@
                   "changeDiscAnyway"
                 ],
                 "type": "object"
+              },
+              {
+                "properties": {
+                  "accountSettings": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "accountSettings"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -28611,6 +28738,40 @@
               "installingUpdates"
             ],
             "type": "string"
+          },
+          "StartLimit": {
+            "enum": [
+              "macOS",
+              "edition"
+            ],
+            "type": "string"
+          },
+          "StartWait": {
+            "properties": {
+              "limit": {
+                "$ref": "#/$defs/StartLimit"
+              },
+              "place": {
+                "type": "integer"
+              },
+              "running": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "since": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "limit",
+              "place",
+              "running",
+              "since"
+            ],
+            "type": "object"
           },
           "Suspension": {
             "properties": {
@@ -28717,9 +28878,6 @@
               "job": {
                 "type": "string"
               },
-              "macOSWait": {
-                "$ref": "#/$defs/MacOSWait"
-              },
               "name": {
                 "type": "string"
               },
@@ -28728,6 +28886,9 @@
               },
               "shutdownWait": {
                 "$ref": "#/$defs/ShutdownWait"
+              },
+              "startWait": {
+                "$ref": "#/$defs/StartWait"
               },
               "state": {
                 "$ref": "#/$defs/VirtualMachineState"

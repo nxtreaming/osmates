@@ -1,0 +1,159 @@
+{
+  "$defs": {
+    "Edition": {
+      "enum": [
+        "free",
+        "pro",
+        "team"
+      ],
+      "type": "string"
+    },
+    "EditionBasis": {
+      "enum": [
+        "builtFromSource",
+        "beta",
+        "account"
+      ],
+      "type": "string"
+    },
+    "EditionFeature": {
+      "enum": [
+        "moreMachines",
+        "startAtLogin",
+        "keepMacAwake",
+        "unattendedUpdate",
+        "watchdog",
+        "recordingExport",
+        "proxyCredentials",
+        "agentSandbox"
+      ],
+      "type": "string"
+    },
+    "EditionLapse": {
+      "oneOf": [
+        {
+          "properties": {
+            "ended": {
+              "properties": {
+                "on": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "on"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ended"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "unconfirmed": {
+              "properties": {
+                "since": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "since"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "unconfirmed"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "releaseAfterUpdates": {
+              "properties": {
+                "updatesThrough": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "updatesThrough"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "releaseAfterUpdates"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "unreadable": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "unreadable"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RenewalPrice": {
+      "properties": {
+        "amount": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "amount",
+        "currency"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/account.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "basis": {
+      "$ref": "#/$defs/EditionBasis"
+    },
+    "edition": {
+      "$ref": "#/$defs/Edition"
+    },
+    "features": {
+      "items": {
+        "$ref": "#/$defs/EditionFeature"
+      },
+      "type": "array"
+    },
+    "lapse": {
+      "$ref": "#/$defs/EditionLapse"
+    },
+    "renewalPrice": {
+      "$ref": "#/$defs/RenewalPrice"
+    },
+    "updatesThrough": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "validThrough": {
+      "format": "date-time",
+      "type": "string"
+    }
+  },
+  "required": [
+    "basis",
+    "edition",
+    "features"
+  ],
+  "type": "object"
+}

@@ -335,6 +335,10 @@ public actor MCPServer {
     private let toolbox: any MCPToolbox
     private let serverInfo: JSONValue
     private let instructions: String
+    // The Mac's edition, read once when a client first asks for the instructions (ADR-0164).
+    private let edition: (any EditionSource)?
+    private var editionRead = false
+    private var sessionInstructions: String?
     private let send: @Sendable (JSONValue, MCPRoute) async -> Void
     private let reportClient: @Sendable (String) -> Void
     // The version an `initialize` handshake chose for legacy requests on this connection, and what the client
@@ -363,12 +367,13 @@ public actor MCPServer {
         name: String,
         version: String,
         instructions: String,
+        edition: (any EditionSource)? = nil,
         clientName: @escaping @Sendable (String) -> Void = { _ in },
         send: @escaping @Sendable (JSONValue) async -> Void
     ) {
         self.init(
-            toolbox: toolbox, name: name, version: version, instructions: instructions, clientName: clientName,
-            routing: { message, _ in await send(message) })
+            toolbox: toolbox, name: name, version: version, instructions: instructions, edition: edition,
+            clientName: clientName, routing: { message, _ in await send(message) })
     }
 
     // `routing` also says which exchange each message belongs to.
@@ -377,12 +382,14 @@ public actor MCPServer {
         name: String,
         version: String,
         instructions: String,
+        edition: (any EditionSource)? = nil,
         clientName: @escaping @Sendable (String) -> Void = { _ in },
         routing send: @escaping @Sendable (JSONValue, MCPRoute) async -> Void
     ) {
         self.toolbox = toolbox
         serverInfo = ["name": .string(name), "version": .string(version)]
         self.instructions = instructions
+        self.edition = edition
         reportClient = clientName
         self.send = send
     }
@@ -731,7 +738,7 @@ public actor MCPServer {
     // Nil when the request ends without a response, as a subscription the client cancelled does.
     private func answer(_ method: String, params: JSONValue?, id: JSONValue) async throws -> JSONValue? {
         if method == "initialize" {
-            return initialize(params)
+            return initialize(params, instructions: await sessionsInstructions())
         }
         let request = try classify(method, params: params)
         Self.logger.info("\(method, privacy: .public) (\(request.version, privacy: .public))")
@@ -747,7 +754,7 @@ public actor MCPServer {
                 "capabilities": [
                     "tools": [:], "resources": ["subscribe": true], "extensions": .object([Self.tasksExtension: [:]]),
                 ],
-                "instructions": .string(instructions),
+                "instructions": .string(await sessionsInstructions()),
             ]
         case "ping" where !isModern:
             result = [:]
@@ -962,7 +969,7 @@ public actor MCPServer {
     }
 
     // Answers a legacy client's handshake with the version it asked for, or the newest legacy version.
-    private func initialize(_ params: JSONValue?) -> JSONValue {
+    private func initialize(_ params: JSONValue?, instructions: String) -> JSONValue {
         let requested = params?["protocolVersion"]?.stringValue ?? ""
         let version = Self.legacyVersions.contains(requested) ? requested : Self.legacyVersions[0]
         legacyVersion = version
@@ -988,6 +995,19 @@ public actor MCPServer {
             "serverInfo": serverInfo,
             "instructions": .string(instructions),
         ]
+    }
+
+    // A source that cannot be read adds nothing, as no edition limits a build from source's reference run.
+    private func sessionsInstructions() async -> String {
+        guard let edition else { return instructions }
+        if !editionRead {
+            editionRead = true
+            let entitlement = try? await edition.entitlement()
+            if entitlement?.machineLimit != nil {
+                sessionInstructions = instructions + " " + VirtualMachineToolbox.limitSentence
+            }
+        }
+        return sessionInstructions ?? instructions
     }
 }
 

@@ -19,7 +19,7 @@ extension VirtualMachineToolbox {
             let reason =
                 switch machine.state {
                 case .paused: machine.detail.map { " (\($0))" } ?? ""
-                case .starting: machine.macOSWait.map { " (\($0.summary))" } ?? ""
+                case .starting: machine.startWait.map { " (\($0.summary))" } ?? ""
                 case .suspended: machine.suspension.map { " (memory \($0.summary))" } ?? ""
                 case .offline: machine.detail.map { " (\($0))" } ?? ""
                 default: ""
@@ -143,7 +143,7 @@ extension VirtualMachineToolbox {
         if let suspension = info.status.suspension, info.status.state == .suspended {
             lines.append(HostText(host: describe(suspension, of: info.status.name)))
         }
-        if let wait = info.status.macOSWait {
+        if let wait = info.status.startWait {
             lines.append("\(wait).")
         }
         if let failure = info.status.lastFailure {

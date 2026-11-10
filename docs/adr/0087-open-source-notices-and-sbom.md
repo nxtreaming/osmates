@@ -206,5 +206,12 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
 - Amended by [ADR-0156](0156-omarchy-installs-from-its-signed-iso.md) on 2026-11-09: musl 1.2.5 is linked into OSMates
   too, for the SHA-512-crypt of `src/crypt/crypt_sha512.c`, which the package carries unchanged; `carried` in its
   manifest holds the file's SHA-256.
+- Point 8 is amended by [ADR-0164](0164-free-pro-and-team-editions.md) point 17 on 2026-11-10: the official app is
+  MIT code plus a private package under the OSMates License Agreement (`docs/legal/eula.md`), and builds from source
+  stay MIT. WinFsp ships as its unmodified installer under plain GPLv3 (`GPL-3.0-only`), an aggregate with its source
+  beside each release, since its FLOSS exception doesn't cover an app with proprietary parts; the license policy
+  allows `GPL-3.0-only` only for a component carried unlinked, and viofs' source goes beside each release of the
+  default channel too. The official app's package is `MIT AND LicenseRef-OSMates-License-Agreement`, with the
+  agreement's text, and the policy no longer judges the app's own license, which only its disk image contains.
 
 Tests: `SPDXDocumentTests`, `AcknowledgmentsTests`, `LicenseExpressionTests`, `LicensePolicyTests`, `CargoMetadataTests`, `ComponentManifestTests`, `SBOMBuilderTests`, `AcknowledgmentsModelTests`, `WindowsDriverTests.matchesTheComponentManifest`, `SecureBootCertificateTests`, `FirmwarePackageTests.matchesTheComponentManifest`, `IntegrationTests.Acknowledgments`, `theBundleCarriesAValidDocument`, `everyFileInWindowsDriversBelongsToAComponent`, `theAgentsCratesMatchCargoTree`, `theAgentPackagesMatchGuestAgentsJSON`, `everyFrameworkInTheBundleIsAComponent`, `theCLIPrintsTheAppsVersion`, `AcknowledgmentsUITests`, `AcknowledgmentsModelTests.searchesWordByWord`, `MenuBarScreenshots.acknowledgments`, `testFindSearchesWordByWord`, `testTheDetailIsAFormAboveTheNotice`.

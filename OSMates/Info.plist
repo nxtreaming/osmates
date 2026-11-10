@@ -135,6 +135,8 @@
     <true/>
     <key>OSMatesReleaseChannel</key>
     <string>$(OSMATES_RELEASE_CHANNEL)</string>
+    <key>OSMatesReleaseDate</key>
+    <string>$(OSMATES_RELEASE_DATE)</string>
     <key>OSMatesReportsURL</key>
     <string>$(OSMATES_REPORTS_URL)</string>
 </dict>

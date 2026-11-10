@@ -5,8 +5,9 @@ import OSMatesDomain
 public protocol UpdateService: Sendable {
     func identity() async throws -> ServiceIdentity
     func plan() async throws -> UpdatePlan
-    // The choices by item id; `application` is the path of the app that sends them.
-    func drain(_ choices: [String: UpdateChoice], application: String) async throws -> UpdatePlan
+    // The choices by item id; `application` is the path of the app that sends them; `unattended`, a finish with
+    // nobody at the Mac, which the edition decides (ADR-0164).
+    func drain(_ choices: [String: UpdateChoice], application: String, unattended: Bool) async throws -> UpdatePlan
     // Only from a client of osmatesd's own build.
     func bringBackStatus() async throws -> [BringBack]
 }

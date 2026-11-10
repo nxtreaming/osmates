@@ -18,7 +18,8 @@
     "License.txt": "68ae2fa9d8e6110ebdc9a236beecf118e279f8a26530daf09c9e682c231f7879"
   },
   "purl": "pkg:generic/winfsp",
-  "license": "LicenseRef-WinFsp",
+  "license": "GPL-3.0-only",
+  "licenseComments": "WinFsp is GPLv3 with an exception for free and open source software, in License.txt. The official OSMates app has a proprietary part, so it hands on the unmodified installer under plain GPLv3, as an aggregate, with the source of the release beside each disk image; the exception is not relied on.",
   "copyright": "WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos",
   "notices": ["License.txt"],
   "usage": ["inOSMates", "onAnswerDisc"]

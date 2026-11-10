@@ -1362,7 +1362,7 @@
                 "valueName": "no-network"
               },
               {
-                "abstract": "A macOS machine waits for one of the two macOS machines that run to stop instead of being refused.",
+                "abstract": "Wait for one of the machines that hold the places to stop instead of being refused: two macOS machines, or OSMates Free's two machines.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -1420,7 +1420,7 @@
               }
             ],
             "commandName": "start",
-            "discussion": "--wait agent also waits for the guest agent, and prints the guest's addresses, whether it reaches the internet and resolves names, and whether its clock was set; it waits longer for a guest that writes to its disks while it boots, up to 10 minutes. --no-window starts a machine with its window closed, which the Dock icon opens; its screen and input still work. A machine whose network does not start stops with why; --no-network starts it once without its network device. A macOS machine is refused while two macOS machines run, and exits 75; --queue has it wait for one of them to stop. A Windows machine's cold start installs the app's Windows drivers once a set, after a snapshot, before its agent serves; --install-drivers installs them at this start whatever it got before. --basic-display starts a Windows machine once without its virtio GPU, at 1024x768.",
+            "discussion": "--wait agent also waits for the guest agent, and prints the guest's addresses, whether it reaches the internet and resolves names, and whether its clock was set; it waits longer for a guest that writes to its disks while it boots, up to 10 minutes. --no-window starts a machine with its window closed, which the Dock icon opens; its screen and input still work. A machine whose network does not start stops with why; --no-network starts it once without its network device. A macOS machine is refused while two macOS machines run, and any machine while the two OSMates Free runs at once run; it exits 75, and --queue has it wait for one of them to stop. A Windows machine's cold start installs the app's Windows drivers once a set, after a snapshot, before its agent serves; --install-drivers installs them at this start whatever it got before. --basic-display starts a Windows machine once without its virtio GPU, at 1024x768.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -5298,7 +5298,7 @@
             "valueName": "file"
           },
           {
-            "abstract": "A macOS clone waits for one of the two macOS machines that run to stop instead of being refused.",
+            "abstract": "Wait for one of the machines that hold the places to stop instead of being refused: two macOS machines, or OSMates Free's two machines.",
             "isOptional": true,
             "isRepeating": false,
             "kind": "flag",
@@ -5453,7 +5453,7 @@
           }
         ],
         "commandName": "run",
-        "discussion": "Clones the machine, or the snapshot that --snapshot names, starts the clone, copies --copy-in files in, runs the program, copies --copy-out files out whether it succeeded or not, and deletes the clone whatever happens; a clone the person took control of stays until they give it back, close its window or stop it. --workspace copies a folder in as `osmates workspace push` does, before --copy-in, and takes its diff after --copy-out, to --diff or OSMates' folder of diffs; a diff that fails keeps the clone, named here. With --desktop, a clone at its login screen is signed in first with the source's password. The source machine does not change. The program's output streams here as it comes. A clone that boots slowly is waited for while it writes to its disks, up to 10 minutes, and a program whose guest agent does not answer is followed as `vm exec` follows one. This command exits with the program's exit status, 1 for one outside 0 to 255 as a Windows program's can be, 128 plus the signal that ended it, 124 when it ran out of time, and 125 when the run failed, with the reason. Control-C stops it and deletes the clone; one the person took control of stays, without its workspace. A macOS clone is refused while two macOS machines run, unless --queue has it wait for one of them to stop. Without a machine the clone is of the template for agents: Debian without a desktop, 2 CPUs, 1 GiB of memory and an 8 GiB disk. The first such run makes it, a minute or two more, and `osmates template list` lists it.",
+        "discussion": "Clones the machine, or the snapshot that --snapshot names, starts the clone, copies --copy-in files in, runs the program, copies --copy-out files out whether it succeeded or not, and deletes the clone whatever happens; a clone the person took control of stays until they give it back, close its window or stop it. --workspace copies a folder in as `osmates workspace push` does, before --copy-in, and takes its diff after --copy-out, to --diff or OSMates' folder of diffs; a diff that fails keeps the clone, named here. With --desktop, a clone at its login screen is signed in first with the source's password. The source machine does not change. The program's output streams here as it comes. A clone that boots slowly is waited for while it writes to its disks, up to 10 minutes, and a program whose guest agent does not answer is followed as `vm exec` follows one. This command exits with the program's exit status, 1 for one outside 0 to 255 as a Windows program's can be, 128 plus the signal that ended it, 124 when it ran out of time, and 125 when the run failed, with the reason. Control-C stops it and deletes the clone; one the person took control of stays, without its workspace. A macOS clone is refused while two macOS machines run, and any clone while the two machines OSMates Free runs at once run, unless --queue has it wait for one of them to stop. Without a machine the clone is of the template for agents: Debian without a desktop, 2 CPUs, 1 GiB of memory and an 8 GiB disk. The first such run makes it, a minute or two more, and `osmates template list` lists it.",
         "shouldDisplay": true,
         "superCommands": [
           "osmates"
@@ -9168,7 +9168,7 @@
               }
             ],
             "commandName": "show",
-            "discussion": "Each step has its time, its tool and JSON-RPC id, its requests, how it ended and the screens it shows. --json prints the ATIF document, with the recording's own files as its paths.",
+            "discussion": "Each step has its time, its tool and JSON-RPC id, its requests, how it ended and the screens it shows. --json prints the ATIF document, with the recording's own files as its paths, which is an export and needs OSMates Pro.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -9208,7 +9208,7 @@
               }
             ],
             "commandName": "export",
-            "discussion": "Writes trajectory.json with images/, trees/, casts/ and video/ beside it into a new or empty folder, checking each file's SHA-256 against the recording's index while it copies and the index against the audit trail. Exits 1, naming what differs or is missing, or a recording that is still open, after writing the rest. A call the trail has no result for, such as one osmatesd's exit cut, is only a note.",
+            "discussion": "Writes trajectory.json with images/, trees/, casts/ and video/ beside it into a new or empty folder, checking each file's SHA-256 against the recording's index while it copies and the index against the audit trail. Exits 1, naming what differs or is missing, or a recording that is still open, after writing the rest. A call the trail has no result for, such as one osmatesd's exit cut, is only a note. Exporting needs OSMates Pro.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -10576,6 +10576,36 @@
             ]
           }
         ],
+        "superCommands": [
+          "osmates"
+        ]
+      },
+      {
+        "abstract": "Show this Mac's edition, why it runs it, and what it adds to OSMates Free.",
+        "arguments": [
+          {
+            "abstract": "Print machine-readable JSON.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "flag",
+            "names": [
+              {
+                "kind": "long",
+                "name": "json"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "json"
+            },
+            "shouldDisplay": true,
+            "valueName": "json"
+          }
+        ],
+        "commandName": "account",
+        "discussion": "osmatesd decides the edition at each check. A build from source runs OSMates Free and has no account. Every beta runs everything, with no account. OSMates Free runs two machines at once; Pro and Team add more machines, Start at Login, keeping the Mac awake, updates finished without the app, watchdog restarts, recording export, credentials and agent sandboxes. Nothing that runs stops when a license ends: its settings stay, and what needs Pro is refused from then on.",
+        "shouldDisplay": true,
         "superCommands": [
           "osmates"
         ]

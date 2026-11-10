@@ -303,6 +303,16 @@ Follow [Pair from Terminal](remote.md#pair-from-terminal) on both Macs. Use `osm
 
 If the keychain refuses access, follow [Restore access to this Mac's key](remote.md#restore-access-to-this-macs-key).
 
+## See this Mac's edition
+
+```sh
+osmates account
+```
+
+It shows the edition, how many machines can run at once and the Pro features. Add `--json` for a script.
+
+OSMates Free runs two machines at once. A third start is refused. Add `--queue` to `osmates vm start` and it waits for one to stop.
+
 ## Read the output from a script
 
 ```sh

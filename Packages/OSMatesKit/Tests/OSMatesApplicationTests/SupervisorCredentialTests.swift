@@ -25,12 +25,12 @@ import Testing
         credentials = CredentialLibrary(store: keychain)
     }
 
-    func makeSupervisor() -> VirtualMachineSupervisor {
+    func makeSupervisor(editions: Editions = .everything) -> VirtualMachineSupervisor {
         VirtualMachineSupervisor(
             networks: networks, launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
             processes: FakeProcessMonitor(running: [4242]), processIdentifier: 100, version: "1.0",
             timing: VirtualMachineSupervisor.Timing(rejoinGrace: .milliseconds(50), stopTimeout: .milliseconds(300)),
-            credentials: credentials)
+            credentials: credentials, editions: editions)
     }
 
     @discardableResult
@@ -61,6 +61,32 @@ import Testing
         try await supervisor.events(after: nil, of: machine, waiting: .zero).compactMap { event in
             if case .credential(let credential) = event.kind { credential } else { nil }
         }
+    }
+
+    // ADR-0164: adding, changing and granting a credential need the edition; what is set stays, and comes off without
+    // it.
+    @Test func credentialsNeedTheEditionAndComeOffWithoutIt() async throws {
+        let edition = FakeEditionSource(.pro())
+        let supervisor = makeSupervisor(editions: .over(edition))
+        try await machine(supervisor)
+        _ = try await add(supervisor)
+        _ = try await supervisor.grantCredential(CredentialGrantRequest(credential: "gh", machine: "dev"))
+        let lapsed = Entitlement.free(.account, lapse: .ended(on: Date(timeIntervalSince1970: 1_796_083_200)))
+        edition.set(lapsed)
+        let refusal = ServiceError.editionRequired(.proxyCredentials, lapsed)
+
+        await #expect(throws: refusal) { try await add(supervisor, "npm") }
+        await #expect(throws: refusal) {
+            try await supervisor.grantCredential(CredentialGrantRequest(credential: "gh", machine: "dev"))
+        }
+        await #expect(throws: refusal) {
+            try await supervisor.changeCredential(named: "gh", CredentialChange(value: true), value: Self.value)
+        }
+        #expect(try await library.machine(named: "dev").credentials?.count == 1, "the grant set stays")
+
+        _ = try await supervisor.revokeCredential(named: "gh", from: .machine("dev"))
+        _ = try await supervisor.removeCredential(named: "gh")
+        #expect(try await supervisor.credentials().isEmpty)
     }
 
     @Test func grantsOntoAnAllowlistThatAllowsEveryHost() async throws {

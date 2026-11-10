@@ -656,7 +656,7 @@ public final class LibraryModel {
         guard item.canStart else { return }
         do {
             let status = try await service.startMachine(named: item.id.description, options: options)
-            if item.hasDisplay, status.macOSWait == nil {
+            if item.hasDisplay, status.startWait == nil {
                 windowsToShow.insert(item.id)
             }
             try await reloadListing()
@@ -730,7 +730,7 @@ public final class LibraryModel {
         case .changeDiscAnyway(_, let change):
             if let item { await changeDisc(change, of: item) }
         case .shutDown, .signIn, .setPassword, .snapshotWithoutMemory, .pushWorkspace, .listImages, .openLoginItems,
-            .captureScreen:
+            .captureScreen, .accountSettings:
             break
         }
         return nil

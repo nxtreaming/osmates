@@ -80,5 +80,7 @@ Report security issues as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
-OSMates source and official builds use the [MIT License](LICENSE).
+OSMates source uses the [MIT License](LICENSE). A build you make from it is yours under that license.
+The official app from osmates.com adds a private part under the [OSMates License Agreement](docs/legal/eula.md).
+The name and icon follow the [trademark policy](docs/legal/trademarks.md).
 See [third-party licenses and notices](ThirdParty/README.md#licenses-and-notices) for the components it includes and downloads.

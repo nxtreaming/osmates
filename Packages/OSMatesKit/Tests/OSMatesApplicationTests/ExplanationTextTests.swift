@@ -65,7 +65,7 @@ import Testing
             "macOSMachineLimit", "previousWorkerRunning", "workerNotReady", "machinePaused", "guestAgentBusy",
             "guestAgentSilent", "diskBeingCompacted", "diskBeingGrown", "machineBeingReverted", "updatePending",
             "otherBuild", "approvalPending", "approvalExpired", "controlHeld", "controlPausedByPerson",
-            "machineOffline", "machineBeingMoved",
+            "machineOffline", "machineBeingMoved", "editionMachineLimit",
         ]
         let wrongInput: Set<String> = [
             "installationMediaRefused", "restoreImageRefused", "unsupportedImage", "imageChecksumRequired",
