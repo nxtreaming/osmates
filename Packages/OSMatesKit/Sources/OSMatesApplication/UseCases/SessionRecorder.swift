@@ -18,6 +18,18 @@ public actor SessionRecorder: SessionRecording {
         var stopping: Task<Void, Never>?
     }
 
+    // The recording's copy of its machine's egress log (ADR-0101 point 17).
+    private struct EgressCopy {
+        var position: EgressLogPosition
+        var copy: EgressLogCopy
+        // The copies under way, one after another; a close waits for the last.
+        var chain: Task<Void, Never>?
+        // Past its budget or a failed write.
+        var stopped = false
+        // A read that failed, said once until one goes through.
+        var failing = false
+    }
+
     private struct Recording {
         var id: RecordingID
         var machine: RecordedMachine
@@ -36,6 +48,7 @@ public actor SessionRecorder: SessionRecording {
         var videoRefused = false
         // Its video ends before its close line; a second close waits for the first.
         var closeUnderWay: Task<Void, Never>?
+        var egress: EgressCopy?
     }
 
     private struct Cast {
@@ -73,6 +86,8 @@ public actor SessionRecorder: SessionRecording {
     private let store: any RecordingStore
     private let source: any RecordingSource
     private let audit: any AuditRecorder
+    // The machines' egress logs and their folder.
+    private let egress: (log: any EgressLog, folder: URL)?
     private let limits: RecordingLimits
     private let now: @Sendable () -> Date
     private let events: AsyncStream<VirtualMachineEvent>
@@ -93,6 +108,9 @@ public actor SessionRecorder: SessionRecording {
     // By the seq of the request that took the pending screen's place: an agent's screenshot, or its own call's next.
     private var standIns: [UInt64: Screen] = [:]
     private var deferred: [UInt64: Screen] = [:]
+    // Where the machine's egress log ended as a call began that no recording held yet, by its seq: the recording its
+    // keep opens copies from there.
+    private var egressMarks: [UInt64: EgressLogPosition] = [:]
     private var hourly: Task<Void, Never>?
     private var prunePass: Task<Void, Never>?
     private var pruneAgain = false
@@ -103,11 +121,13 @@ public actor SessionRecorder: SessionRecording {
 
     public init(
         store: any RecordingStore, source: any RecordingSource, audit: any AuditRecorder,
-        limits: RecordingLimits = RecordingLimits(), now: @escaping @Sendable () -> Date = { .now }
+        egress: (log: any EgressLog, folder: URL)? = nil, limits: RecordingLimits = RecordingLimits(),
+        now: @escaping @Sendable () -> Date = { .now }
     ) {
         self.store = store
         self.source = source
         self.audit = audit
+        self.egress = egress
         self.limits = limits
         self.now = now
         (events, eventInput) = AsyncStream.makeStream(of: VirtualMachineEvent.self)
@@ -143,6 +163,9 @@ public actor SessionRecorder: SessionRecording {
         }
         let key = Key(session: call.session, machine: machine.id)
         inFlight[call.seq] = (key, call)
+        if recordings[key] == nil, let egress {
+            egressMarks[call.seq] = egress.log.end(of: EgressLogs.file(of: machine.id, in: egress.folder))
+        }
         if call.startsJob {
             jobCalls[call.seq] = call
             if jobCalls.count > Self.keptJobCalls, let oldest = jobCalls.keys.min() {
@@ -175,6 +198,7 @@ public actor SessionRecorder: SessionRecording {
         guard let (key, call) = inFlight.removeValue(forKey: seq) else { return }
         let standIn = standIns.removeValue(forKey: seq)
         let moved = deferred.removeValue(forKey: seq)
+        let mark = egressMarks.removeValue(forKey: seq)
         if reply == .refused {
             jobCalls[seq] = nil
             restore(standIn ?? moved)
@@ -184,8 +208,9 @@ public actor SessionRecorder: SessionRecording {
             jobCalls[seq] = nil
         }
         guard let machine = await recorded(call.machine), machine.setting != .off,
-            await openRecording(key, machine: machine, seq: seq) != nil
+            await openRecording(key, machine: machine, seq: seq, egressFrom: mark) != nil
         else { return }
+        defer { copyEgress(key, seq: seq) }
         recordings[key]?.toolCalls.insert(call.toolCall)
         switch reply {
         case .screenshot(let screenshot):
@@ -248,11 +273,18 @@ public actor SessionRecorder: SessionRecording {
         }
     }
 
+    // What the job's network logged while it ran goes to its call.
     public func jobEnded(_ ticket: AuditTicket, _ status: JobStatus) async {
-        if let seq = ticket.seq {
-            jobCalls[seq] = nil
+        var key = casts[status.id]?.key
+        if let seq = ticket.seq, let call = jobCalls.removeValue(forKey: seq), key == nil,
+            let machine = await recorded(call.machine)
+        {
+            key = Key(session: call.session, machine: machine.id)
         }
         endCast(status.id, Self.end(of: status))
+        if let key {
+            copyEgress(key, seq: ticket.seq)
+        }
     }
 
     public nonisolated func note(_ event: VirtualMachineEvent) {
@@ -262,6 +294,9 @@ public actor SessionRecorder: SessionRecording {
 
     public func sessionEnded(_ session: AgentSessionID) async {
         ended.insert(session)
+        for (seq, flight) in inFlight where flight.key.session == session {
+            egressMarks[seq] = nil
+        }
         inFlight = inFlight.filter { $0.value.key.session != session }
         jobCalls = jobCalls.filter { $0.value.session != session }
         standIns = standIns.filter { $0.value.key.session != session }
@@ -372,7 +407,10 @@ public actor SessionRecorder: SessionRecording {
 
     // MARK: - Recordings
 
-    private func openRecording(_ key: Key, machine: RecordedMachine, seq: UInt64?) async -> RecordingID? {
+    // A recording copies its machine's egress log from where it ended as the call that opens it began.
+    private func openRecording(
+        _ key: Key, machine: RecordedMachine, seq: UInt64?, egressFrom mark: EgressLogPosition? = nil
+    ) async -> RecordingID? {
         if let current = recordings[key] {
             guard limits.rolls(opened: current.opened, calls: current.toolCalls.count, now: now()) else {
                 return current.id
@@ -387,11 +425,18 @@ public actor SessionRecorder: SessionRecording {
         let id = RecordingID()
         let opened = now()
         let actor = actors[key.session] ?? AuditActor(kind: .agent, session: key.session.description)
+        let copy = egress.map { egress in
+            EgressCopy(
+                position: mark ?? seq.flatMap { egressMarks[$0] }
+                    ?? egress.log.end(of: EgressLogs.file(of: machine.id, in: egress.folder)),
+                copy: EgressLogCopy(machine: machine.id, limit: limits.egress))
+        }
         do {
             try store.create(id, machine: machine.id)
             let line = try RecordingIndexLine.open(at: opened, seq: seq, by: actor, machine: machine).line
             try store.append(line, to: RecordingFiles.index, of: id, machine: machine.id)
-            recordings[key] = Recording(id: id, machine: machine, opened: opened, bytes: UInt64(line.count))
+            recordings[key] = Recording(
+                id: id, machine: machine, opened: opened, bytes: UInt64(line.count), egress: copy)
         } catch {
             try? store.remove(id, machine: machine.id)
             return nil
@@ -425,6 +470,7 @@ public actor SessionRecorder: SessionRecording {
     // Open casts end with the recording; the trail records the index's SHA-256 through its close line.
     private func closeRecording(_ key: Key, id: RecordingID, _ reason: RecordingCloseReason) async {
         await stopVideo(key, .closed)
+        await finishEgress(key, id: id)
         guard let recording = recordings[key], recording.id == id else { return }
         if case .waiting(let screen, let task)? = pending[key.machine], screen.key == key {
             task.cancel()
@@ -499,7 +545,19 @@ public actor SessionRecorder: SessionRecording {
                     try? store.append(line, to: RecordingFiles.index, of: recording.id, machine: recording.machine)
                 }
             }
-            let files = Set(lines.compactMap(\.file)).count
+            // A copy the crash cut between the file and its index line: the index names the file as it is.
+            var named = Set(lines.compactMap(\.file))
+            let copied = lines.last { $0.type == .egress && $0.file == RecordingFiles.egress }?.bytes
+            if let bytes = try? store.size(of: RecordingFiles.egress, of: recording.id, machine: recording.machine),
+                bytes > 0, bytes != copied,
+                let sha256 = try? store.sha256(of: RecordingFiles.egress, of: recording.id, machine: recording.machine),
+                let line = try? RecordingIndexLine.egress(at: now(), seq: nil, bytes: bytes, sha256: sha256).line,
+                (try? store.append(line, to: RecordingFiles.index, of: recording.id, machine: recording.machine))
+                    != nil
+            {
+                named.insert(RecordingFiles.egress)
+            }
+            let files = named.count
             var close = RecordingIndexLine(type: .close, at: now())
             close.reason = RecordingCloseReason.leftOpen.rawValue
             close.files = files
@@ -690,6 +748,105 @@ public actor SessionRecorder: SessionRecording {
             if let code = exit.exitCode { return "exit \(code)" }
         }
         return status.state == .failed ? "failed" : status.state.rawValue
+    }
+
+    // MARK: - Egress log
+
+    // Off the request's way: one copy after another of what the machine's egress log got since the last, for the
+    // request at whose end it is made.
+    private func copyEgress(_ key: Key, seq: UInt64?) {
+        guard let recording = recordings[key], let copying = recording.egress, !copying.stopped,
+            recording.closeUnderWay == nil
+        else { return }
+        let previous = copying.chain
+        let id = recording.id
+        recordings[key]?.egress?.chain = Task {
+            await previous?.value
+            await self.copyEgressNow(key, id: id, seq: seq)
+        }
+    }
+
+    // The close's own copy comes after those under way, before the close line.
+    private func finishEgress(_ key: Key, id: RecordingID) async {
+        await recordings[key]?.egress?.chain?.value
+        await copyEgressNow(key, id: id, seq: nil)
+    }
+
+    // The machine's lines go in whole, within the budget; low room leaves them in the log for the next copy.
+    private func copyEgressNow(_ key: Key, id: RecordingID, seq: UInt64?) async {
+        guard let egress, let state = recordings[key]?.egress, recordings[key]?.id == id, !state.stopped else {
+            return
+        }
+        let (log, file, position) = (egress.log, EgressLogs.file(of: key.machine, in: egress.folder), state.position)
+        // A spent budget still reads a byte, so a line waiting past it is capped.
+        let room = max(Int(clamping: state.copy.room), 1)
+        let read = await Task.detached(priority: .utility) {
+            Result { try log.read(file, after: position, maxBytes: room) }
+        }.value
+        // Nothing awaits from here on, so the chain the copy reads now is the one it writes back.
+        guard recordings[key]?.id == id, var current = recordings[key]?.egress, !current.stopped else { return }
+        defer { recordings[key]?.egress = current }
+        let taken: EgressLogRead
+        switch read {
+        case .success(let value):
+            taken = value
+            current.failing = false
+        case .failure(let error):
+            if !current.failing {
+                write(
+                    .missed(
+                        at: now(), seq: seq, what: RecordingFiles.egress,
+                        reason: "the machine's egress log could not be read: \(error)"), key)
+            }
+            current.failing = true
+            return
+        }
+        if taken.lost {
+            write(
+                .missed(
+                    at: now(), seq: seq, what: RecordingFiles.egress,
+                    reason: "the machine's egress log rotated away lines before they were copied"), key)
+        }
+        let batch = current.copy.batch(of: taken.lines)
+        if batch.lines > 0 {
+            if case .lowRoom(let free)? = limits.mayWrite(
+                .egress, spent: current.copy.bytes, adding: UInt64(batch.data.count), free: store.availableRoom())
+            {
+                noteLowRoom(.egress, free: free, key, seq: seq)
+                return
+            }
+            do {
+                try store.append(batch.data, to: RecordingFiles.egress, of: id, machine: key.machine)
+            } catch {
+                current.stopped = true
+                write(.missed(at: now(), seq: seq, what: RecordingFiles.egress, reason: String(describing: error)), key)
+                return
+            }
+            let first = current.copy.lines + 1
+            current.copy.wrote(batch)
+            recordings[key]?.short.remove(.egress)
+            recordings[key]?.spent[.egress] = current.copy.bytes
+            recordings[key]?.bytes += UInt64(batch.data.count)
+            if first == 1 {
+                recordings[key]?.files += 1
+            }
+            write(
+                .egress(
+                    at: now(), seq: seq, first: first, lines: batch.lines, skipped: batch.skipped,
+                    bytes: current.copy.bytes, sha256: current.copy.sha256), key)
+        } else if batch.skipped > 0 {
+            let reason =
+                batch.skipped == 1
+                ? "a line of the machine's egress log is no egress record of it"
+                : "\(batch.skipped) lines of the machine's egress log are no egress records of it"
+            write(.missed(at: now(), seq: seq, what: RecordingFiles.egress, reason: reason), key)
+        }
+        current.position = taken.next
+        if batch.isCut || taken.more {
+            current.stopped = true
+            recordings[key]?.capped.insert(.egress)
+            write(.capped(at: now(), seq: seq, budget: .egress), key)
+        }
     }
 
     // MARK: - Video

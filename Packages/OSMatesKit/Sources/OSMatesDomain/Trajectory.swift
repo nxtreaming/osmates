@@ -190,6 +190,8 @@ public struct TrajectoryStepExtra: Codable, Hashable, Sendable {
     public var frames: [FrameID]?
     public var trees: [String]?
     public var casts: [String]?
+    // The lines of `egress.jsonl` copied at the end of its requests (ADR-0101 point 17).
+    public var egress: [TrajectoryLines]?
     // The step's image is the newest screen before it: the step changed nothing OSMates saw.
     public var unchanged: Bool?
     // A system step's event from the trail.
@@ -212,7 +214,47 @@ public struct TrajectoryRecordingExtra: Codable, Hashable, Sendable {
     public var trees: [String]
     // The display's videos that left a file (ADR-0101 point 13).
     public var videos: [String]?
+    // The machine's egress log while the recording was open (point 17).
+    public var egress: TrajectoryEgress?
     public var problems: [String]
+}
+
+// What the machine's egress log kept of its network, as its network access when the recording opened says, and the
+// file of the lines copied; no file when none was. The lines hold the guest's names, so the document quotes none.
+public struct TrajectoryEgress: Codable, Hashable, Sendable {
+    public var logging: EgressLogging?
+    public var file: String?
+    public var lines: Int
+
+    public init(logging: EgressLogging?, file: String?, lines: Int) {
+        self.logging = logging
+        self.file = file
+        self.lines = lines
+    }
+}
+
+// Lines of a file by their numbers from 1, both included.
+public struct TrajectoryLines: Codable, Hashable, Sendable {
+    public var first: Int
+    public var last: Int
+
+    public init(first: Int, last: Int) {
+        self.first = first
+        self.last = last
+    }
+
+    // Adjacent or overlapping ranges as one, in order.
+    public static func merged(_ ranges: [TrajectoryLines]) -> [TrajectoryLines] {
+        var merged: [TrajectoryLines] = []
+        for range in ranges.sorted(by: { ($0.first, $0.last) < ($1.first, $1.last) }) {
+            if let last = merged.last, range.first <= last.last + 1 {
+                merged[merged.count - 1].last = max(last.last, range.last)
+            } else {
+                merged.append(range)
+            }
+        }
+        return merged
+    }
 }
 
 // One agent step per MCP tool call of the recording's session, from the trail, with its screens from the index.
@@ -278,7 +320,8 @@ public enum TrajectoryBuilder {
         let attached = attach(screens.filter { $0.cause == .lease || $0.cause == .resumed }, to: events)
 
         let videos = RecordingFiles.videos(in: index).map { path($0.file) }
-        var steps = [opening(open, id: id, session: session, hasVideo: !videos.isEmpty)]
+        let egress = egress(of: index, machine: open?.machine, path: path)
+        var steps = [opening(open, id: id, session: session, hasVideo: !videos.isEmpty, egress: egress)]
         let items = (calls.map(Item.call) + events.map(Item.event)).sorted { $0.seq < $1.seq }
         for item in items {
             let id = steps.count + 1
@@ -315,8 +358,29 @@ public enum TrajectoryBuilder {
                 TrajectoryRecordingExtra(
                     recording: id, machine: open?.machine, firstSeq: records.first?.seq,
                     lastSeq: records.last?.seq, casts: casts, trees: trees, videos: videos.isEmpty ? nil : videos,
-                    problems: problems)))
+                    egress: egress, problems: problems)))
         return (document, problems)
+    }
+
+    // Nil for a recording that neither names the machine's network access nor copied a line.
+    private static func egress(of index: [RecordingIndexLine], machine: RecordedMachine?, path: (String) -> String)
+        -> TrajectoryEgress?
+    {
+        let lines = index.filter { $0.type == .egress }.compactMap(\.lines).reduce(0, +)
+        let file = RecordingFiles.egressLog(in: index).map { path($0.file) }
+        guard machine?.egress != nil || file != nil else { return nil }
+        return TrajectoryEgress(logging: machine?.egressLogging, file: file, lines: lines)
+    }
+
+    // The ranges of `egress.jsonl` its requests' copies wrote.
+    private static func egressLines(of seqs: Set<UInt64>, in index: [RecordingIndexLine]) -> [TrajectoryLines] {
+        let ranges = index.compactMap { line -> TrajectoryLines? in
+            guard line.type == .egress, line.seq.map(seqs.contains) == true, let first = line.first,
+                let count = line.lines, count > 0
+            else { return nil }
+            return TrajectoryLines(first: first, last: first + count - 1)
+        }
+        return TrajectoryLines.merged(ranges)
     }
 
     // Each lease screen goes to the newest start of a lease at or before it, each resumed screen to the newest resume.
@@ -336,9 +400,9 @@ public enum TrajectoryBuilder {
     }
 
     // The setting may have changed since the open line, so the index's videos tell whether there is one.
-    private static func opening(_ open: RecordingIndexLine?, id: RecordingID, session: String, hasVideo: Bool)
-        -> TrajectoryStep
-    {
+    private static func opening(
+        _ open: RecordingIndexLine?, id: RecordingID, session: String, hasVideo: Bool, egress: TrajectoryEgress?
+    ) -> TrajectoryStep {
         var extra = TrajectoryStepExtra()
         extra.machine = open?.machine
         extra.recording = id
@@ -353,8 +417,32 @@ public enum TrajectoryBuilder {
             "OSMates recorded \(open.by?.client ?? "an agent")'s session \(session) on \(machine.name) "
             + "(\(machine.system.rawValue) on \(machine.engine.rawValue)\(display)): the screens it got and OSMates "
             + "took while it held the machine, the trees it read and its programs' output\(video)."
+            + network(egress, machine: machine.name)
         return TrajectoryStep(
             stepID: 1, timestamp: open.time, source: .system, message: message, extra: TrajectoryExtra(extra))
+    }
+
+    // What the machine's egress log holds, in sentences after the opening's.
+    private static func network(_ egress: TrajectoryEgress?, machine: String) -> String {
+        guard let egress else { return "" }
+        var sentences: [String] = []
+        switch egress.logging {
+        case .unseen?:
+            sentences.append("OSMates saw none of \(machine)'s network: Virtualization.framework carried it.")
+        case .partial?:
+            sentences.append(
+                "\(machine)'s network was open, so its egress log keeps only refusals to the Mac's loopback and the "
+                    + "credential proxy's requests.")
+        case .traffic?, nil:
+            break
+        }
+        if let file = egress.file {
+            let lines = egress.lines == 1 ? "1 line" : "\(egress.lines) lines"
+            sentences.append("\(lines) of \(machine)'s egress log \(egress.lines == 1 ? "is" : "are") in \(file).")
+        } else if egress.logging != .unseen {
+            sentences.append("\(machine)'s egress log got no line.")
+        }
+        return sentences.map { " " + $0 }.joined()
     }
 
     private static func step(
@@ -397,6 +485,8 @@ public enum TrajectoryBuilder {
         extra.trees = trees.isEmpty ? nil : trees.map(path)
         let casts = index.filter { $0.type == .cast && $0.seq.map(seqs.contains) == true }.compactMap(\.file)
         extra.casts = casts.isEmpty ? nil : casts.map(path)
+        let egress = egressLines(of: seqs, in: index)
+        extra.egress = egress.isEmpty ? nil : egress
         extra.unchanged = unchanged
         let callID = first.tool?.call ?? call.key
         var content = [TrajectoryContent.text(outcome(of: call, results: results, jobs: jobs))]

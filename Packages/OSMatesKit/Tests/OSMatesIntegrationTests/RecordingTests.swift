@@ -15,12 +15,14 @@ extension IntegrationTests {
         let environment = IntegrationEnvironment.current
 
         func machine(
-            _ prefix: String, recording: Bool = true, window: Bool = true, in environment: IntegrationEnvironment
+            _ prefix: String, recording: Bool = true, window: Bool = true, options: [String] = [],
+            in environment: IntegrationEnvironment
         ) throws -> String {
             let name = "\(prefix)-\(UUID().uuidString.prefix(6).lowercased())"
-            try environment.run(
-                environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G", "--user", "osmates",
-                "--display", "1280x800")
+            try IntegrationEnvironment.run(
+                environment.cli,
+                ["vm", "create", name, "--memory", "2G", "--disk", "8G", "--user", "osmates", "--display", "1280x800"]
+                    + options)
             try IntegrationEnvironment.run(
                 environment.cli, ["vm", "start", name] + (window ? [] : ["--no-window"]) + ["--wait", "agent"])
             try environment.stillsTheConsole(of: name)
@@ -214,6 +216,82 @@ extension IntegrationTests {
             #expect(
                 !own.contains { $0.date.map { $0 > paused && $0 < resumed } ?? false },
                 "no screen of OSMates' own while the person had the machine: \(own)")
+        }
+
+        // An allowlist machine's egress log lines of the session go into the export, those before and after it do not,
+        // and the vm_exec step names the lines its curl logged (ADR-0101 point 17).
+        @Test(.timeLimit(.minutes(15))) func copiesTheMachinesEgressLog() async throws {
+            let environment = try #require(environment)
+            let name = try machine(
+                "rec-egress", options: ["--egress", "allowlist", "--allow", "example.com"], in: environment)
+            defer { environment.remove(name) }
+            let marker = Self.marker()
+            let curl = { (host: String) in
+                ["curl", "-sS", "-o", "/dev/null", "--max-time", "10", "https://\(host)"]
+            }
+            _ = try environment.exec(name, curl("before-\(marker).example.org"))
+            let session = try MCPSession(environment: environment, machine: name)
+            _ = try session.call("screen_capture", ["vm": name])
+            let exec = try session.call(
+                "vm_exec",
+                [
+                    "vm": name,
+                    "argv": [
+                        "/bin/sh", "-c",
+                        "curl -sS -o /dev/null --max-time 10 https://example.com; "
+                            + "curl -sS -o /dev/null --max-time 10 https://during-\(marker).example.org; sleep 1; true",
+                    ],
+                ])
+            #expect(exec["isError"] as? Bool != true, "\(text(exec))")
+            let execID = session.lastID
+            session.close()
+            let recording = try #require(try await environment.recording(of: name) { $0.closed != nil })
+            _ = try environment.exec(name, curl("after-\(marker).example.org"))
+
+            let folder = try environment.export(recording.id)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let document = try IntegrationEnvironment.trajectory(in: folder)
+            let egress = try #require(document.extra?.osmates.egress, "the export's egress")
+            #expect(egress.logging == .traffic && egress.file == "egress.jsonl" && egress.lines > 0, "\(egress)")
+            let records = try String(contentsOf: folder.appending(path: "egress.jsonl"), encoding: .utf8)
+                .split(separator: "\n").map { try EgressRecord.decode(line: Data($0.utf8)) }
+            #expect(records.count == egress.lines)
+            let names = Set(records.compactMap(\.name))
+            #expect(names.contains("example.com") && names.contains("during-\(marker).example.org"), "\(names)")
+            #expect(
+                !names.contains("before-\(marker).example.org") && !names.contains("after-\(marker).example.org"),
+                "only the session's lines: \(names)")
+            #expect(records.contains { $0.name == "during-\(marker).example.org" && $0.decision == .refused })
+            let step = try #require(
+                document.steps.first { $0.toolCalls?.first?.toolCallID == "\(execID)" }, "vm_exec's step")
+            let ranges = try #require(step.extra?.osmates.egress, "vm_exec's lines")
+            // The worker logs within milliseconds, and the script waits a second before its reply.
+            let stepNames = Set(
+                records.enumerated().filter { line in ranges.contains { ($0.first...$0.last).contains(line.offset + 1) }
+                }
+                .compactMap(\.element.name))
+            #expect(stepNames.contains("during-\(marker).example.org"), "\(ranges): \(stepNames)")
+        }
+
+        // An open Virtualization.framework machine runs on the framework's NAT: its export says OSMates saw none of
+        // its network instead of giving an empty file (ADR-0086 decision 1, ADR-0101 point 17).
+        @Test(.timeLimit(.minutes(15))) func saysAMachineOnTheFrameworksNATKeepsNoEgressLog() async throws {
+            let environment = try #require(environment)
+            let name = try machine("rec-nat", in: environment)
+            defer { environment.remove(name) }
+            let session = try MCPSession(environment: environment, machine: name)
+            _ = try session.call("screen_capture", ["vm": name])
+            _ = try session.call(
+                "vm_exec",
+                ["vm": name, "argv": ["curl", "-sS", "-o", "/dev/null", "--max-time", "10", "https://example.com"]])
+            session.close()
+            let recording = try #require(try await environment.recording(of: name) { $0.closed != nil })
+            let folder = try environment.export(recording.id)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let document = try IntegrationEnvironment.trajectory(in: folder)
+            #expect(document.extra?.osmates.egress == TrajectoryEgress(logging: .unseen, file: nil, lines: 0))
+            #expect(document.steps.first?.message.contains("OSMates saw none of \(name)'s network") == true)
+            #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "egress.jsonl").path))
         }
 
         @Test(.timeLimit(.minutes(20))) func keepsAThrowawayClonesRecording() async throws {

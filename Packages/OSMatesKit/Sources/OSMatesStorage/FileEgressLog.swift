@@ -3,7 +3,8 @@ import OSMatesApplication
 import OSMatesDomain
 
 // Each machine's egress log as JSON Lines: whole lines appended with O_APPEND, the file renamed to `<id>.1.jsonl` and
-// on at 8 MiB with four kept, and a tail read across them without a partial last line (ADR-0086 decision 16).
+// on at 8 MiB with four kept, and a tail read across them without a partial last line (ADR-0086 decision 16). A reader
+// that goes on where it stopped follows its file by device and inode through the renames, as log shippers do.
 public struct FileEgressLog: EgressLog {
     public let fileLimit: Int
     public let filesKept: Int
@@ -73,6 +74,135 @@ public struct FileEgressLog: EgressLog {
             }
         }
         return removed
+    }
+
+    // The newest file's end: between a rotation's rename and the next write, that is the first rotation.
+    public func end(of file: URL) -> EgressLogPosition {
+        for url in parts(of: file).reversed() {
+            guard let part = Part(url) else { continue }
+            defer { part.close() }
+            return EgressLogPosition(file: part.identity, offset: part.lastLineEnd())
+        }
+        return .noFile
+    }
+
+    public func read(_ file: URL, after position: EgressLogPosition, maxBytes: Int) throws -> EgressLogRead {
+        let parts = opened(file)
+        defer {
+            for part in parts {
+                part.close()
+            }
+        }
+        guard !parts.isEmpty else {
+            return EgressLogRead(lines: [], next: position.file == nil ? position : .noFile)
+        }
+        var first = 0
+        var offset: UInt64 = 0
+        var lost = false
+        if let identity = position.file {
+            if let index = parts.firstIndex(where: { $0.identity == identity }), parts[index].size >= position.offset {
+                first = index
+                offset = position.offset
+            } else {
+                lost = true
+            }
+        }
+        var lines: [Data] = []
+        var remaining = max(maxBytes, 0)
+        var next = EgressLogPosition(file: parts[first].identity, offset: offset)
+        for index in first..<parts.count {
+            let part = parts[index]
+            let start = index == first ? offset : 0
+            let isCurrent = index == parts.count - 1
+            // What the file held as it was opened: lines written since wait for the next read.
+            let wanted = min(remaining, part.size > start ? Int(clamping: part.size - start) : 0)
+            let data = try part.read(from: start, count: wanted)
+            let atEnd = wanted < remaining || data.count < wanted
+            var taken = data.lastIndex(of: 0x0A).map { $0 + 1 } ?? 0
+            // A rotated file is never written again: a last line without its line feed is its last.
+            if atEnd, !isCurrent {
+                taken = data.count
+            }
+            lines += data.prefix(taken).split(separator: 0x0A).map { Data($0) }
+            remaining -= taken
+            next = EgressLogPosition(file: part.identity, offset: start + UInt64(taken))
+            guard atEnd else {
+                return EgressLogRead(lines: lines, next: next, lost: lost, more: true)
+            }
+        }
+        return EgressLogRead(lines: lines, next: next, lost: lost)
+    }
+
+    // The log's files, oldest first and each once: opened from the current back, so a rotation meanwhile shows as a
+    // file seen twice, not as one missed.
+    private func opened(_ file: URL) -> [Part] {
+        var opened: [Part] = []
+        for url in parts(of: file).reversed() {
+            guard let part = Part(url) else { continue }
+            if opened.contains(where: { $0.identity == part.identity }) {
+                part.close()
+                continue
+            }
+            opened.append(part)
+        }
+        return opened.reversed()
+    }
+
+    // A plain file of the log, opened without following a link or waiting on a pipe.
+    private struct Part {
+        let descriptor: Int32
+        let identity: EgressLogPosition.File
+        let size: UInt64
+
+        init?(_ url: URL) {
+            let descriptor = open(url.path(percentEncoded: false), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+            guard descriptor >= 0 else { return nil }
+            var status = stat()
+            guard fstat(descriptor, &status) == 0, status.st_mode & S_IFMT == S_IFREG else {
+                Darwin.close(descriptor)
+                return nil
+            }
+            self.descriptor = descriptor
+            identity = EgressLogPosition.File(device: UInt64(UInt32(bitPattern: status.st_dev)), inode: status.st_ino)
+            size = UInt64(max(status.st_size, 0))
+        }
+
+        func close() {
+            Darwin.close(descriptor)
+        }
+
+        // Up to `count` bytes from `offset`, fewer at the file's end.
+        func read(from offset: UInt64, count: Int) throws -> Data {
+            var data = Data(count: count)
+            var filled = 0
+            while filled < count {
+                let read = data.withUnsafeMutableBytes { buffer -> Int in
+                    guard let base = buffer.baseAddress else { return 0 }
+                    return pread(descriptor, base + filled, count - filled, off_t(offset) + off_t(filled))
+                }
+                guard read >= 0 else { throw CocoaError(.fileReadUnknown) }
+                guard read > 0 else { break }
+                filled += read
+            }
+            return Data(data.prefix(filled))
+        }
+
+        // After the last line feed, so a line the writer has yet to end is read whole later.
+        func lastLineEnd() -> UInt64 {
+            var end = size
+            let chunk: UInt64 = 4096
+            while end > 0 {
+                let start = end > chunk ? end - chunk : 0
+                guard let data = try? read(from: start, count: Int(end - start)), data.count == Int(end - start) else {
+                    return size
+                }
+                if let newline = data.lastIndex(of: 0x0A) {
+                    return start + UInt64(newline) + 1
+                }
+                end = start
+            }
+            return 0
+        }
     }
 
     // The current file last, the oldest rotation first.
