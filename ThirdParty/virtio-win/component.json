@@ -7,6 +7,12 @@
     "url": "https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.302-1/virtio-win-0.1.302.iso",
     "sha256": "303f7ae40dad495d6ae474fdc571df58958a4dbc5c37a522d80f9a203867949d"
   },
+  "sourceArchive": {
+    "name": "kvm-guest-drivers-windows-mm322-source.tar.gz",
+    "url": "https://github.com/virtio-win/kvm-guest-drivers-windows/archive/abb444cab4ea2284e844e78c0efe76355936a741.tar.gz",
+    "sha256": "b205514106c0f37cc82e0ff20cfa5bd5c2d4ab9c0a4aea69f57fcefce57015c4",
+    "commit": "abb444cab4ea2284e844e78c0efe76355936a741"
+  },
   "files": {
     "LICENSE": "accd84cb35eff899d619ff40e6fea8074305cdf0e7191db71a5d9c3a015e3b02",
     "viogpudo/viogpudo.inf": "849cfefa9364b4a3e80dd44ce898e3b4766af5c4a475ea0a95ddb4c9f1cb2e4b",
