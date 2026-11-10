@@ -68,6 +68,15 @@ import Testing
                     machine: "dev", from: "Macintosh HD", to: "Samsung T7", copiedBytes: 8 << 30,
                     note: "If dev starts on another Mac, it gets a new identity there, and iCloud in it asks you to "
                         + "sign in again."))
+        case .macOSUpdate:
+            .macOSUpdate(
+                MacOSUpdateResult(
+                    machine: "mac", version: try #require(MacOSVersion("27.0.1")),
+                    items: [
+                        SoftwareUpdateItem(
+                            label: "macOS 27.2-26B123", title: "macOS 27.2", version: MacOSVersion("27.2"),
+                            size: 6_067_473 << 10)
+                    ], snapshot: snapshot, account: "ana", outcome: .updated(to: try #require(MacOSVersion("27.2")))))
         }
     }
 

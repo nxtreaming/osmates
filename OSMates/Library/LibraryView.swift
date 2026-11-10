@@ -22,6 +22,7 @@ struct LibraryView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.openSettings) private var openSettings
     @Environment(\.diagnostics) private var diagnosticsFactory
+    @Environment(\.daemon) private var daemon
     @Environment(\.scenePhase) private var scenePhase
     // Written here, read once at launch by LibraryNavigation.restore(from:).
     @AppStorage(LibraryNavigation.selectionKey) private var storedSelection = ""
@@ -83,6 +84,18 @@ struct LibraryView: View {
                 MoveMachineSheet(
                     entry: entry, volumes: model.volumes, size: { await model.moveSize(of: entry) },
                     move: { volume in Task { await model.move(entry, to: volume) } })
+            }
+        }
+        .sheet(
+            isPresented: Binding(
+                get: { requests.updateMacOSSheet != nil }, set: { if !$0 { requests.endUpdateMacOSSheet() } })
+        ) {
+            if let id = requests.updateMacOSSheet, let entry = model.items.first(where: { $0.id == id }),
+                let daemon
+            {
+                UpdateMacOSSheet(
+                    model: UpdateMacOSModel(machine: entry.name, service: daemon.service, jobs: daemon.jobs),
+                    account: entry.configuration?.account.user)
             }
         }
         .sheet(isPresented: Binding(get: { diagnostics != nil }, set: { if !$0 { diagnostics = nil } })) {

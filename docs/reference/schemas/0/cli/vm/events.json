@@ -635,6 +635,9 @@
       ],
       "type": "string"
     },
+    "MacOSVersion": {
+      "type": "string"
+    },
     "MachineMemory": {
       "properties": {
         "budget": {
@@ -1048,6 +1051,22 @@
         "notSupported"
       ],
       "type": "string"
+    },
+    "SnapshotReference": {
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
     },
     "VirtualMachineEngineKind": {
       "enum": [
@@ -2626,6 +2645,54 @@
           },
           "required": [
             "credential"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "macOSChanged": {
+              "properties": {
+                "from": {
+                  "$ref": "#/$defs/MacOSVersion"
+                },
+                "to": {
+                  "$ref": "#/$defs/MacOSVersion"
+                },
+                "wayBack": {
+                  "$ref": "#/$defs/SnapshotReference"
+                }
+              },
+              "required": [
+                "from",
+                "to"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "macOSChanged"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "macOSUpdateNotSaved": {
+              "properties": {
+                "offered": {
+                  "$ref": "#/$defs/MacOSVersion"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "macOSUpdateNotSaved"
           ],
           "type": "object"
         }

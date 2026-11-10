@@ -49,6 +49,7 @@ public enum SnapshotWords {
         case .beforeDrivers: String(localized: "Windows Drivers", bundle: .module)
         case .guest: String(localized: "Program in the Machine", bundle: .module)
         case .codeSession: String(localized: "Coding Session", bundle: .module)
+        case .beforeMacOSUpdate: String(localized: "macOS Update", bundle: .module)
         }
     }
 
@@ -88,6 +89,22 @@ public enum SnapshotWords {
                 bundle: .module)
         case .codeSession(let agent, let date):
             return String(localized: "Taken as you opened \(agent.title) at \(Formats.time(date))", bundle: .module)
+        case .beforeMacOSUpdate(let mark):
+            return macOSUpdateDetail(mark)
+        }
+    }
+
+    // Versions are checked numbers, never the guest's words (ADR-0133).
+    private static func macOSUpdateDetail(_ mark: MacOSUpdateMark) -> String {
+        switch (mark.requested, mark.to ?? mark.upgrade) {
+        case (true, let version?):
+            String(localized: "Saved before Update macOS installed \(version.description)", bundle: .module)
+        case (true, nil):
+            String(localized: "Saved before Update macOS installed an update", bundle: .module)
+        case (false, let version?):
+            String(localized: "Saved while Software Update offered macOS \(version.description)", bundle: .module)
+        case (false, nil):
+            String(localized: "Saved while Software Update offered a macOS update", bundle: .module)
         }
     }
 

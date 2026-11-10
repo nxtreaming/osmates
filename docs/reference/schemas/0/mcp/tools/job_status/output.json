@@ -1095,6 +1095,141 @@
       ],
       "type": "object"
     },
+    "MacOSOffer": {
+      "properties": {
+        "since": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "update": {
+          "$ref": "#/$defs/MacOSVersion"
+        },
+        "upgrade": {
+          "$ref": "#/$defs/MacOSVersion"
+        }
+      },
+      "required": [
+        "since"
+      ],
+      "type": "object"
+    },
+    "MacOSRecord": {
+      "properties": {
+        "listedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "offer": {
+          "$ref": "#/$defs/MacOSOffer"
+        },
+        "reportedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "version": {
+          "$ref": "#/$defs/MacOSVersion"
+        },
+        "wayBack": {
+          "$ref": "#/$defs/SnapshotReference"
+        }
+      },
+      "required": [
+        "reportedAt",
+        "version"
+      ],
+      "type": "object"
+    },
+    "MacOSUpdateMark": {
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/MacOSVersion"
+        },
+        "requested": {
+          "type": "boolean"
+        },
+        "to": {
+          "$ref": "#/$defs/MacOSVersion"
+        },
+        "upgrade": {
+          "$ref": "#/$defs/MacOSVersion"
+        }
+      },
+      "required": [
+        "from",
+        "requested"
+      ],
+      "type": "object"
+    },
+    "MacOSUpdateOutcome": {
+      "oneOf": [
+        {
+          "properties": {
+            "updated": {
+              "properties": {
+                "to": {
+                  "$ref": "#/$defs/MacOSVersion"
+                }
+              },
+              "required": [
+                "to"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "updated"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "unchanged": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "unchanged"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "notRestarted": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "notRestarted"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "notBack": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "notBack"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "shutDown": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "shutDown"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "MacOSVersion": {
+      "type": "string"
+    },
     "MachineGeneration": {
       "properties": {
         "value": {
@@ -1298,6 +1433,29 @@
         "plans"
       ],
       "type": "string"
+    },
+    "PartitionGrowth": {
+      "properties": {
+        "diskSize": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "failures": {
+          "type": "integer"
+        },
+        "problem": {
+          "type": "string"
+        },
+        "retries": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "diskSize",
+        "failures",
+        "retries"
+      ],
+      "type": "object"
     },
     "PauseReason": {
       "oneOf": [
@@ -2025,6 +2183,25 @@
             "codeSession"
           ],
           "type": "object"
+        },
+        {
+          "properties": {
+            "beforeMacOSUpdate": {
+              "properties": {
+                "_0": {
+                  "$ref": "#/$defs/MacOSUpdateMark"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "beforeMacOSUpdate"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -2051,6 +2228,95 @@
       ],
       "type": "object"
     },
+    "SnapshotRecord": {
+      "properties": {
+        "createdAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "disc": {
+          "format": "uri",
+          "type": "string"
+        },
+        "discController": {
+          "type": "boolean"
+        },
+        "frameworkSound": {
+          "$ref": "#/$defs/FrameworkSound"
+        },
+        "guestTools": {
+          "type": "boolean"
+        },
+        "hardware": {
+          "$ref": "#/$defs/MachineHardware"
+        },
+        "hostBuild": {
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "includesMemory": {
+          "type": "boolean"
+        },
+        "isCrashConsistent": {
+          "type": "boolean"
+        },
+        "isKept": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "networkPath": {
+          "$ref": "#/$defs/SavedNetworkPath"
+        },
+        "origin": {
+          "$ref": "#/$defs/SnapshotOrigin"
+        },
+        "partitionGrowth": {
+          "$ref": "#/$defs/PartitionGrowth"
+        },
+        "rosetta": {
+          "type": "boolean"
+        },
+        "windowsDrivers": {
+          "$ref": "#/$defs/WindowsDriverRecord"
+        },
+        "withoutNetwork": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "createdAt",
+        "hardware",
+        "id",
+        "includesMemory",
+        "isCrashConsistent",
+        "isKept",
+        "name",
+        "origin",
+        "withoutNetwork"
+      ],
+      "type": "object"
+    },
+    "SnapshotReference": {
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
     "SnapshotSchedule": {
       "enum": [
         "never",
@@ -2058,6 +2324,36 @@
         "daily"
       ],
       "type": "string"
+    },
+    "SoftwareUpdateItem": {
+      "properties": {
+        "isRecommended": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "restarts": {
+          "type": "boolean"
+        },
+        "size": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        },
+        "version": {
+          "$ref": "#/$defs/MacOSVersion"
+        }
+      },
+      "required": [
+        "isRecommended",
+        "label",
+        "restarts",
+        "title"
+      ],
+      "type": "object"
     },
     "SoundSettings": {
       "properties": {
@@ -2594,6 +2890,9 @@
         },
         "lastBuild": {
           "$ref": "#/$defs/AppBuild"
+        },
+        "macOS": {
+          "$ref": "#/$defs/MacOSRecord"
         },
         "memorySize": {
           "minimum": 0,
@@ -4386,6 +4685,48 @@
         "to"
       ],
       "title": "moved",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "account": {
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/SoftwareUpdateItem"
+          },
+          "type": "array"
+        },
+        "job": {
+          "type": "string"
+        },
+        "machine": {
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/MacOSUpdateOutcome"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/SnapshotRecord"
+        },
+        "update": {
+          "$ref": "#/$defs/SoftwareUpdateItem"
+        },
+        "upgrade": {
+          "$ref": "#/$defs/SoftwareUpdateItem"
+        },
+        "version": {
+          "$ref": "#/$defs/MacOSVersion"
+        }
+      },
+      "required": [
+        "items",
+        "job",
+        "machine",
+        "version"
+      ],
+      "title": "macOSUpdate",
       "type": "object"
     }
   ],

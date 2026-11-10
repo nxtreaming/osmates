@@ -1113,6 +1113,9 @@
     "Checking every record of the trail…" : {
 
     },
+    "Checking for macOS updates…" : {
+
+    },
     "Checking the Code" : {
 
     },
@@ -1239,6 +1242,9 @@
 
     },
     "Cloned From" : {
+
+    },
+    "Close" : {
 
     },
     "Closing the lid or a low battery still puts the Mac to sleep." : {
@@ -2089,6 +2095,9 @@
 
     },
     "Installation File" : {
+
+    },
+    "Installed" : {
 
     },
     "Installing" : {
@@ -3193,6 +3202,9 @@
     "OSMates keeps it in your Keychain, creates your account with it and uses it once to install its guest agent. An IPSW older than macOS 27 runs Setup Assistant instead." : {
 
     },
+    "OSMates keeps the password in your Keychain and gives it to Software Update in the machine." : {
+
+    },
     "OSMates keeps the password in your Keychain, and types it to sign in." : {
 
     },
@@ -3215,6 +3227,9 @@
 
     },
     "OSMates saves the disk first. Unsaved work in open apps is lost." : {
+
+    },
+    "OSMates saves the machine as a snapshot first and installs nothing if it can’t. macOS then restarts the machine to install, which can take 30 minutes or more." : {
 
     },
     "OSMates saves the machine as it is first." : {
@@ -3443,6 +3458,9 @@
 
     },
     "Password" : {
+
+    },
+    "Password of “%@”" : {
 
     },
     "Paste a UUID such as B6D43842-9000-753E-9406-B310EAFA2B1E." : {
@@ -4038,6 +4056,9 @@
     "Save the machine as it is now" : {
 
     },
+    "Save the machine, then install the macOS update Software Update offers it" : {
+
+    },
     "Save the machine’s memory on this Mac and turn it off" : {
 
     },
@@ -4059,6 +4080,12 @@
     "Saved before OSMates installed Windows drivers %@" : {
 
     },
+    "Saved before Update macOS installed %@" : {
+
+    },
+    "Saved before Update macOS installed an update" : {
+
+    },
     "Saved before a program in the machine reverted to %@" : {
 
     },
@@ -4071,6 +4098,12 @@
     "Saved memory discarded" : {
 
     },
+    "Saved while Software Update offered a macOS update" : {
+
+    },
+    "Saved while Software Update offered macOS %@" : {
+
+    },
     "Save…" : {
 
     },
@@ -4078,6 +4111,9 @@
 
     },
     "Saving Memory" : {
+
+    },
+    "Saving the machine…" : {
 
     },
     "Scheduled" : {
@@ -4979,6 +5015,9 @@
     "The trajectory, its images, trees, casts and videos go into a new folder." : {
 
     },
+    "The update goes on in the machine if you close this." : {
+
+    },
     "Then OSMates Runs" : {
 
     },
@@ -5377,6 +5416,15 @@
     "Update" : {
 
     },
+    "Update macOS" : {
+
+    },
+    "Update macOS in “%@”" : {
+
+    },
+    "Update macOS…" : {
+
+    },
     "Updates" : {
 
     },
@@ -5649,9 +5697,6 @@
     "Windows Drivers" : {
 
     },
-    "Windows and Linux machines share the clipboard with this Mac." : {
-
-    },
     "Windows drivers installed" : {
 
     },
@@ -5698,6 +5743,9 @@
 
     },
     "Windows takes a new scale the next time someone signs in." : {
+
+    },
+    "Windows, Linux and macOS machines share the clipboard with this Mac." : {
 
     },
     "With Allowed Destinations Only, every packet of “%@” goes through OSMates, which is slower." : {
@@ -5864,6 +5912,12 @@
     "macOS" : {
 
     },
+    "macOS %@ is offered as an upgrade. Install it from System Settings in the machine." : {
+
+    },
+    "macOS Update" : {
+
+    },
     "macOS asks once whether OSMates may use the local network." : {
 
     },
@@ -5898,6 +5952,9 @@
 
     },
     "macOS needs Remote Login, in System Settings > General > Sharing in the machine, and before macOS 27 the guest agent from My Shared Files." : {
+
+    },
+    "macOS version changed" : {
 
     },
     "manage its lifecycle" : {

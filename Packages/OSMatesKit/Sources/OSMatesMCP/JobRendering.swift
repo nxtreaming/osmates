@@ -210,6 +210,11 @@ extension VirtualMachineToolbox {
             let line = "Moved \(move.machine) from \(move.from) to \(move.to)." + (move.note.map { " \($0)" } ?? "")
             return MCPToolResult(
                 content: [.text(line)], structuredContent: (try? JSONValue(encoding: move)) ?? [:])
+        // The person's job alone, which no agent's session sees; the title in it is the guest's words (ADR-0133).
+        case .macOSUpdate(let update):
+            return MCPToolResult(
+                content: [.text(GuestData.text(update.text))],
+                structuredContent: (try? JSONValue(encoding: update)) ?? [:])
         }
     }
 

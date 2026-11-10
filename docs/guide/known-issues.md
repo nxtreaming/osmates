@@ -8,8 +8,8 @@ Updating inside a macOS machine to 14.8.9, 15.8, 15.8.1 or 26.7.x can leave a bl
 
 Workaround: keep a snapshot so you can go back if the update breaks the machine.
 
-1. Take a snapshot before updating macOS inside the machine.
-2. If the update breaks it, revert to that snapshot.
+1. Update with Machine > Update macOS… or `osmates vm update-macos <machine>`, which saves the machine first. See [Update macOS inside a machine](macos.md#update-macos-inside-a-machine).
+2. If the update breaks it, revert to its `Before macOS <version>` snapshot.
 3. To use the affected version, install a new machine from its IPSW instead.
 
 ## Check Private Relay in a macOS machine
@@ -128,12 +128,6 @@ No workaround yet.
 After about 35 seconds without a keypress, Windows can lose all letters typed into its password box. This also affects `osmates vm type`.
 
 Workaround: use `osmates vm sign-in <machine>`. It sends a non-typing key before the password. If you're typing another way, first send a key such as `osmates vm key <machine> control`.
-
-## Retry a paste into macOS
-
-`osmates vm type --method paste` can time out while your Mac swaps memory.
-
-Workaround: run the command again.
 
 ## Recreate Windows if initial setup missed a step
 

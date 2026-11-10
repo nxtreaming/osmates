@@ -139,6 +139,7 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0130 | [The API is versioned with OSMates, and its JSON Schemas are published](0130-api-versioning-and-published-json-schemas.md) | proposed |
 | 0131 | [Programs in a guest may ask for their machine's snapshots, reverts and restarts once the person allows it](0131-guest-initiated-snapshots-reverts-and-restarts.md) | proposed |
 | 0132 | [A macOS machine starts only where its hardware model runs, and says when iCloud may ask again](0132-macos-hardware-compatibility-and-icloud-identity.md) | proposed |
+| 0133 | [A macOS machine is saved while Software Update offers it an update, and before OSMates installs one](0133-macos-snapshots-before-os-updates.md) | proposed |
 | 0134 | [A Linux machine runs x86_64 programs through Rosetta when the person turns it on](0134-optional-rosetta-for-linux-programs.md) | proposed |
 | 0136 | [Debian desktop creation with Xfce and resizing through X11 and Hyprland Lua](0136-debian-desktop-creation-with-xfce.md) | proposed |
 | 0141 | [The license file is withdrawn, and OSMates says nothing about payment until paid editions are decided](0141-license-files-and-payment-messages-removed.md) | proposed |

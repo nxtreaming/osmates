@@ -21,9 +21,11 @@ public enum ClipboardSharing: String, Codable, Hashable, Sendable, CaseIterable 
         }
     }
 
-    // The agents of Windows and Linux watch, read and set the user's clipboard; macOS's reads none.
+    // The agents of Windows, Linux and macOS watch, read and set the user's clipboard.
     public static func sharesWithTheMac(_ system: GuestOperatingSystem) -> Bool {
-        system == .windows || system == .linux
+        switch system {
+        case .windows, .linux, .macOS: true
+        }
     }
 }
 
@@ -583,10 +585,8 @@ public enum ClipboardError: Error, Hashable, Sendable {
 extension ClipboardError: CustomStringConvertible {
     public var description: String {
         switch self {
-        case .notOnThisGuest(.macOS?):
-            "macOS guests share no clipboard with the Mac yet."
         case .notOnThisGuest:
-            "Only Windows and Linux guests share their clipboard with the Mac."
+            "Only Windows, Linux and macOS guests share their clipboard with the Mac."
         case .notAPNG:
             "The image is not a PNG."
         case .textTooLarge(let bytes):

@@ -16,6 +16,12 @@ extension HostText: SchemaDescribed {
     public static var schemaPlaceholder: HostText { HostText() }
 }
 
+// "27.0.1": 1 to 4 numbers of at most 3 digits (ADR-0133).
+extension MacOSVersion: SchemaDescribed {
+    public static func schema(in types: TypeSchema) -> JSONSchema { .string }
+    public static var schemaPlaceholder: MacOSVersion { known(MacOSVersion("27.0.1")) }
+}
+
 extension JobID: SchemaDescribed {
     public static func schema(in types: TypeSchema) -> JSONSchema { .string }
     public static var schemaPlaceholder: JobID { known(JobID("job-000000000000")) }

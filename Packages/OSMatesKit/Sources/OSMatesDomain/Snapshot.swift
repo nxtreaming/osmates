@@ -174,10 +174,13 @@ public enum SnapshotOrigin: Codable, Hashable, Sendable {
     case beforeGuestRevert(target: String)
     // As `osmates code` opened a session of `agent` on the machine, which `osmates code --undo` returns to (ADR-0163).
     case codeSession(agent: CodingAgent, at: Date)
+    // While Software Update offered a macOS machine an update that restarts it, or before Update macOS… installed one
+    // (ADR-0133).
+    case beforeMacOSUpdate(MacOSUpdateMark)
 
     public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
         case manual, agentSession, agent, beforeRevert, schedule, beforeUpdate, beforeDrivers, guest, beforeGuestRevert
-        case codeSession
+        case codeSession, beforeMacOSUpdate
     }
 
     public var kind: Kind {
@@ -192,6 +195,7 @@ public enum SnapshotOrigin: Codable, Hashable, Sendable {
         case .guest: .guest
         case .beforeGuestRevert: .beforeGuestRevert
         case .codeSession: .codeSession
+        case .beforeMacOSUpdate: .beforeMacOSUpdate
         }
     }
 
@@ -201,6 +205,10 @@ public enum SnapshotOrigin: Codable, Hashable, Sendable {
 
     public var session: AgentSessionMark? {
         if case .agentSession(let mark) = self { mark } else { nil }
+    }
+
+    public var macOSUpdate: MacOSUpdateMark? {
+        if case .beforeMacOSUpdate(let mark) = self { mark } else { nil }
     }
 
     // The name an automatic snapshot gets, within a snapshot name's length.
@@ -219,6 +227,7 @@ public enum SnapshotOrigin: Codable, Hashable, Sendable {
             case .guest: nil
             case .beforeGuestRevert(let target): "Before a program in the machine reverted to \(target)"
             case .codeSession(let agent, let date): SnapshotRecord.codeSessionName(for: agent, at: date)
+            case .beforeMacOSUpdate(let mark): mark.snapshotName
             }
         return name.map { String($0.prefix(SnapshotRecord.maximumNameLength)) }
     }

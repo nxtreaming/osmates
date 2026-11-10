@@ -81,7 +81,7 @@ The menu includes:
 - Start or Resume (⌘R), Pause, Suspend, Shut Down (⇧⌘R), Restart and Force Stop…;
 - Show Window, Open in Terminal and Open in VS Code;
 - Take Control or Resume Agent, End Agent Session and Undo Agent Session…;
-- Take Snapshot…, Insert Disc… or Change Disc…, Eject, Compact Disk… and [Export Disk…](files.md#export-a-disk);
+- Take Snapshot…, [Update macOS…](macos.md#update-macos-inside-a-machine) for a running macOS machine, Insert Disc… or Change Disc…, Eject, Compact Disk… and [Export Disk…](files.md#export-a-disk);
 - Make Template or Turn Back into Machine, and New Machine from Template…;
 - Machine Settings… (⌥⌘,), Show Agent Activity and Show Recordings;
 - Delete Machine… (⌘⌫).
@@ -134,13 +134,13 @@ The subtitle says Press ⌃⌥ to release the keyboard while captured. With Voic
 
 A window opened by Terminal or an agent doesn't capture keys until clicked. The first click brings it forward; the next click in the display captures the keyboard.
 
-⌘V still pastes into Windows or Linux if clipboard sharing from your Mac is on. On OSMates' own engine, ⌃⌘P still [captures the pointer](#capture-the-pointer-for-games).
+⌘V still pastes into the machine if clipboard sharing from your Mac is on. On OSMates' own engine, ⌃⌘P still [captures the pointer](#capture-the-pointer-for-games).
 
 With Mac Style shortcuts in Windows or Linux, Control-click is a right click. Control with another key, scrolling or another mouse button stays Ctrl. On OSMates' own engine, trackpad scrolling keeps the inertia from your Mac and pinch sends Ctrl plus the wheel. A mouse wheel scrolls by notches.
 
 ### Use the toolbar and menus
 
-The toolbar has Start, Pause or Resume, Shut Down, Take Snapshot and Keys. Windows and Linux also have Clipboard. Windows, macOS, Debian 13 Desktop and Omarchy have Sound. Sound in the toolbar or I/O menu controls mute and microphone; macOS and Linux changes apply at the next start. See [Windows sound](windows.md#hear-and-record-sound), [macOS sound](macos.md#hear-and-record-sound) and [Linux sound](linux.md#hear-and-record-sound).
+The toolbar has Start, Pause or Resume, Shut Down, Take Snapshot, Keys and Clipboard. Windows, macOS, Debian 13 Desktop and Omarchy have Sound. Sound in the toolbar or I/O menu controls mute and microphone; macOS and Linux changes apply at the next start. See [Windows sound](windows.md#hear-and-record-sound), [macOS sound](macos.md#hear-and-record-sound) and [Linux sound](linux.md#hear-and-record-sound).
 
 Choose View > Customize Toolbar… to add Force Stop, Restart or Capture Keyboard.
 
@@ -150,7 +150,7 @@ The window's Machine menu has Start, Pause or Resume, Suspend, Shut Down, Restar
 - Machine Settings… (⌥⌘,), Show in Library, Show Agent Activity and Show Recordings;
 - Take Control, Resume Agent, End Agent Session and Undo Agent Session….
 
-I/O has Capture Keyboard or Release Keyboard, Capture Pointer on OSMates' own engine, Send Keys, Keyboard Shortcuts and Clipboard for Windows and Linux, Sound, Disc and [Network Access](network.md#limit-what-a-machine-reaches).
+I/O has Capture Keyboard or Release Keyboard, Capture Pointer on OSMates' own engine, Send Keys, Keyboard Shortcuts for Windows and Linux, Clipboard, Sound, Disc and [Network Access](network.md#limit-what-a-machine-reaches).
 
 Show in Library selects the machine there. The Dock menu offers Start, Pause or Resume, Suspend, Shut Down and Take Snapshot…. Help > OSMates Help opens this guide.
 

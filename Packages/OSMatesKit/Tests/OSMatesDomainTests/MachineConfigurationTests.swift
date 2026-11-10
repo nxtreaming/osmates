@@ -90,7 +90,7 @@ import Testing
         try machine.validate()
         machine.operatingSystem = .macOS
         machine.display = DisplaySpec(width: 1920, height: 1200)
-        #expect(throws: VirtualMachineSpecError.invalidClipboard(.notOnThisGuest(.macOS))) { try machine.validate() }
+        try machine.validate()
     }
 
     // An optional field, not compatibility decoding: unset means the system's own style (ADR-0054).

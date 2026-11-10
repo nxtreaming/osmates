@@ -310,8 +310,25 @@ let termination = TerminationSignal(bound: .seconds(3)) {
     await recorder.closeAll(.osmatesdExit)
     await trail.close()
 }
+// A running macOS machine is saved while Software Update offers it an update, and Update macOS… saves it before it
+// installs one (ADR-0133).
+let macOSUpdateLogger = Logger(subsystem: "com.osmates.OSMates", category: "macos-updates")
+#if DEBUG
+    // A file's text as every macOS guest's `softwareupdate --list`, for guest checks on a guest offered nothing.
+    let simulatedListing: @Sendable () -> Data? = {
+        UserDefaults.standard.string(forKey: "TestSoftwareUpdateListing").flatMap {
+            try? Data(contentsOf: URL(filePath: $0))
+        }
+    }
+#else
+    let simulatedListing: @Sendable () -> Data? = { nil }
+#endif
+let macOSUpdates = MacOSUpdates(
+    supervisor: supervisor, library: library, gate: gate,
+    log: { macOSUpdateLogger.notice("\($0, privacy: .public)") }, simulatedListing: simulatedListing)
 let jobs = JobQueue(
-    service: supervisor, output: FileJobOutputStore(), host: hostFiles, gate: gate, audit: trail, recording: recorder)
+    service: supervisor, output: FileJobOutputStore(), host: hostFiles, gate: gate, audit: trail, recording: recorder,
+    macOSUpdates: macOSUpdates)
 gate.nameHolders(running: supervisor, jobs: jobs)
 // The snapshots taken by schedule (ADR-0079).
 let automaticSnapshots = AutomaticSnapshots(supervisor: supervisor, library: library, gate: gate)
@@ -336,6 +353,10 @@ if installed.own != .replaced {
     Task {
         await supervisor.notify(with: watchdog)
         await watchdog.run()
+    }
+    Task {
+        await supervisor.notify(with: macOSUpdates)
+        await macOSUpdates.run()
     }
     Task { await supervisor.keepEgressLogs(FileEgressLog(), in: egressFolder) }
     Task { await supervisor.serveCredentials(with: credentialBroker) }

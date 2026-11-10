@@ -25,15 +25,17 @@ final class NoticeNotifications {
             case .resumeFile:
                 (RecoveryAction.resumeCreation(name: "", file: .iso).title(needsFile: true), "arrow.clockwise")
             case .page: (RecoveryAction.openPage(.windowsArm64Download).title(), "safari")
+            case .snapshots: (MachineAction.showSnapshots.title, "clock.arrow.circlepath")
             }
         return UNNotificationAction(
             identifier: action.rawValue, title: title, options: bringsForward(action) ? [.foreground] : [],
             icon: UNNotificationActionIcon(systemImageName: symbol))
     }
 
-    // Start shows the machine's window and a resume that takes a file shows the open panel; the others need no window.
+    // Start shows the machine's window, a resume that takes a file shows the open panel and Show Snapshots the
+    // library; the others need no window.
     private static func bringsForward(_ action: NoticeAction) -> Bool {
-        action == .start || action == .resumeFile
+        action == .start || action == .resumeFile || action == .snapshots
     }
 
     static func content(of notice: Notice) -> UNMutableNotificationContent {
@@ -55,6 +57,7 @@ final class NoticeNotifications {
     }
 
     weak var library: LibraryModel?
+    weak var navigation: LibraryNavigation?
     private let authorization: NotificationAuthorization
     private let diffs: WorkspaceNotifications
     private let logger = Logger(subsystem: "com.osmates.OSMates", category: "notifications")
@@ -122,6 +125,12 @@ final class NoticeNotifications {
             if let machine = notice.machine {
                 await library.reveal(machine)
             }
+            return
+        }
+        if NoticeAction(rawValue: action) == .snapshots, let machine = notice.machine {
+            await bringForward()
+            guard let library, await library.waitUntilLoaded(within: .seconds(30)) else { return }
+            navigation?.show(machine: machine, in: .snapshots)
             return
         }
         guard let offered = NoticeAction(rawValue: action),

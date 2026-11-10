@@ -70,6 +70,8 @@ public actor Notices: MachineEventSink, NoticeService {
     private var unresponsive: Set<VirtualMachineID> = []
     private var refusedWatchdogs: Set<VirtualMachineID> = []
     private var memoryOvers: [VirtualMachineID: (token: UUID, wait: Task<Void, Never>?)] = [:]
+    // The macOS saves told, once for each machine and offered version for osmatesd's life (ADR-0133).
+    private var toldMacOSSaves: Set<NoticeID> = []
     private var machines: [VirtualMachineID: NoticeMachine] = [:]
     private var states: [VirtualMachineID: VirtualMachineState] = [:]
     private var pausedForRoom: [VirtualMachineID: PauseReason] = [:]
@@ -141,6 +143,9 @@ public actor Notices: MachineEventSink, NoticeService {
             for notice in [NoticeID.ready(id), .creation(id), .hang(id), .login(id), .memory(id), .watchdog(id)] {
                 withdraw(notice)
             }
+            for notice in notices.values where notice.machine == id && notice.id.isMacOSSave {
+                withdraw(notice.id)
+            }
         case .guestUnresponsive:
             unresponsive.insert(id)
             await arm(id, after: timing.hangWait)
@@ -194,6 +199,13 @@ public actor Notices: MachineEventSink, NoticeService {
         case .memoryWithinBudget:
             dropMemoryOver(id)
             withdraw(.memory(id))
+        // The watch tries every 30 minutes; the person hears once of each update it could not save for.
+        case .macOSUpdateNotSaved(let offered, let reason):
+            let notice = NoticeID.macOSSave(id, offered: offered)
+            if toldMacOSSaves.insert(notice).inserted {
+                publish(
+                    notice, .macOSUpdateNotSaved(machine: id, name: event.name, offered: offered, reason: reason))
+            }
         case .workspaceDiffTaken(let path, let changes, let returnPaths, true):
             publish(
                 .diff(event.sequence, startedAt: startedAt),

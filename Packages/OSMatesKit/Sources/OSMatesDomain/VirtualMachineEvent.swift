@@ -144,6 +144,12 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         case watchdogLeftStopped(Explanation)
         // osmatesd's own, never a worker's (ADR-0160).
         case credential(CredentialEvent)
+        // The guest agent reported another macOS than the one recorded, and the newest snapshot saved before an
+        // update from the old one, if any (ADR-0133).
+        case macOSChanged(from: MacOSVersion, to: MacOSVersion, wayBack: SnapshotReference?)
+        // The watch could not save the machine while Software Update offered it `offered`, nil for an update without a
+        // version, and tries again in 30 minutes (ADR-0133).
+        case macOSUpdateNotSaved(offered: MacOSVersion?, reason: String)
     }
 
     public var sequence: UInt64
@@ -325,7 +331,28 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
         case .discUnavailable(let drive, let name, let reason):
             "disc drive \(drive) is empty: \(name) could not be opened, as \(reason)"
         case .credential(let event): event.description
+        case .macOSChanged(let from, let to, let wayBack?):
+            "macOS went from \(from) to \(to); to go back, revert to \"\(wayBack.name)\" (\(wayBack.id.uuidString))"
+        case .macOSChanged(let from, let to, nil):
+            "macOS went from \(from) to \(to); no snapshot was saved before it"
+        case .macOSUpdateNotSaved(let offered, let reason):
+            "the snapshot before \(offered.map { "macOS \($0)" } ?? "a macOS update") could not be taken: \(reason)"
         }
+    }
+}
+
+// A snapshot by its identifier and the name it had, which automatic snapshots may share (ADR-0079).
+public struct SnapshotReference: Codable, Hashable, Sendable {
+    public var id: UUID
+    public var name: String
+
+    public init(id: UUID, name: String) {
+        self.id = id
+        self.name = name
+    }
+
+    public init(_ snapshot: SnapshotRecord) {
+        self.init(id: snapshot.id, name: snapshot.name)
     }
 }
 
@@ -563,6 +590,14 @@ extension VirtualMachineEvent.Kind {
             )
         case .workspaceKept(let reason): ("workspaceKept", ["reason": AuditValue(reason)])
         case .workspaceForgotten(let reason): ("workspaceForgotten", ["reason": AuditValue(reason)])
+        // A change in the guest OSMates did not make, as an update installed from its own System Settings (ADR-0133).
+        case .macOSChanged(let from, let to, let wayBack):
+            (
+                "macOSChanged",
+                ["from": AuditValue(from.description), "to": AuditValue(to.description)].merging(
+                    wayBack.map { ["snapshot": AuditValue($0.id.uuidString)] } ?? [:]
+                ) { _, new in new }
+            )
         case .credential(let event):
             (
                 "credential",
@@ -580,7 +615,7 @@ extension VirtualMachineEvent.Kind {
             .shareReplayOff, .soundUnavailable, .displayFellBack, .displayRecovered, .windowsDriversNotInstalled,
             .rosettaUnavailable, .rosettaRegistered, .rosettaNotRegistered, .memoryOverBudget, .memoryWithinBudget,
             .discInserted, .discEjected, .discUnavailable, .screenKeptOn, .screenNotKeptOn, .watchdogRestarting,
-            .watchdogLeftStopped, .watchdogRefused:
+            .watchdogLeftStopped, .watchdogRefused, .macOSUpdateNotSaved:
             nil
         }
     }
@@ -620,6 +655,7 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case watchdogRestarting, watchdogLeftStopped, watchdogRefused
         case moveStarted, moveEnded
         case credential
+        case macOSChanged, macOSUpdateNotSaved
     }
 
     public var encodedCase: EncodedCase {
@@ -709,6 +745,8 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case .watchdogLeftStopped: .watchdogLeftStopped
         case .watchdogRefused: .watchdogRefused
         case .credential: .credential
+        case .macOSChanged: .macOSChanged
+        case .macOSUpdateNotSaved: .macOSUpdateNotSaved
         }
     }
 }

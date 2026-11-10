@@ -1696,6 +1696,15 @@ public actor MachineLibrary {
         return true
     }
 
+    // What the macOS guest agent reported and Software Update listed, as the watch read them (ADR-0133).
+    public func recordMacOS(_ record: MacOSRecord, of id: VirtualMachineID) async throws {
+        guard var current = try await machines().first(where: { $0.id == id }), current.macOS != record,
+            current.operatingSystem == .macOS, !current.isEphemeral
+        else { return }
+        current.macOS = record
+        try await storing { [current] in try await store.update(current) }
+    }
+
     // The guest took the host name its clone was left to take (ADR-0156).
     public func recordGuestHostName(_ hostName: String, of id: VirtualMachineID) async throws {
         guard var current = try await machines().first(where: { $0.id == id }), current.guestHostName == hostName
@@ -1965,6 +1974,8 @@ public actor MachineLibrary {
         }
         // A clone of a snapshot holds the state the snapshot keeps, as after a revert (ADR-0094).
         clone.lastBuild = isEphemeral ? nil : (snapshot == nil ? source.lastBuild : appBuild)
+        // Its agent reports the snapshot's macOS at its first start (ADR-0133).
+        clone.macOS = isEphemeral || snapshot != nil ? nil : source.macOS
         // A clone is another machine that may run again what its source ran (ADR-0064).
         clone.generation = source.generation.map { .random(onVolume: $0.volume) }
         clone.network = source.network.map { network in
@@ -2270,7 +2281,7 @@ public actor MachineLibrary {
     }
 
     // After an automatic snapshot or a lower keep: the oldest of each of `kinds` beyond the policy's keep, leaving the
-    // revert targets alone. Returns those deleted, and why it stopped if a deletion failed, which leaves the snapshot
+    // revert targets and a macOS machine's way back alone. Returns those deleted, and why it stopped if a deletion failed, which leaves the snapshot
     // that caused it in place (ADR-0079).
     public func prune(_ machine: MachineConfiguration, kinds: [SnapshotOrigin.Kind]) async
         -> (pruned: [SnapshotRecord], failure: String?)
@@ -2283,7 +2294,8 @@ public actor MachineLibrary {
             return ([], String(describing: error))
         }
         var pruned: [SnapshotRecord] = []
-        for snapshot in kinds.flatMap({ current.snapshotPolicy.prunable(snapshots, of: $0) })
+        let spared = current.sparedSnapshots
+        for snapshot in kinds.flatMap({ current.snapshotPolicy.prunable(snapshots, of: $0, sparing: spared) })
         where !revertTargets.contains(snapshot.id) {
             do {
                 try await deleteSnapshot(snapshot, of: current)
@@ -2352,6 +2364,8 @@ public actor MachineLibrary {
         current.windowsDrivers = snapshot.windowsDrivers
         current.guestNotice = (current.guestNotice ?? GuestNotice()).reverted(
             GuestNotice.Revert(snapshot, at: .now, by: who, bootedBecause: reason))
+        // The guest's macOS is the snapshot's, which its agent reports at the next connection (ADR-0133).
+        current.macOS = nil
         // The snapshot keeps the state it goes back to, so its next start saves nothing (ADR-0094).
         let recordedBuild = recordsBuild(in: &current)
         if current != recorded || recordedBuild {

@@ -298,6 +298,13 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
   name.
 - Points 5, 7 and 9 are amended by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): a time equal to the file's at 100 ns is left as it is,
   machines on Virtualization.framework take shares, and `sharesRoot` is the mount point in Linux and macOS.
+- macOS machines (2026-11-10): points 10 and 12 stay Windows' only. The macOS session helper got the clipboard and
+  desktop programs ([ADR-0045](0045-clipboard.md) point 12, [ADR-0041](0041-programs-on-the-users-desktop.md)), not
+  drag and drop: `drop/files` and `drag/files` still answer `-32007` there, and a macOS machine's window takes no
+  drop. Doing it needs an AppKit event loop and windows in the helper, an `NSDraggingSession` begun from a press the
+  helper posts at the drop's point, and a destination window at the edge a drag leaves by, each a class the helper
+  makes through the Objective-C runtime, then guest checks of each. Until then the person copies and pastes files or
+  uses a share, which the guide's limits page says.
 - The consequence on WinFsp's notices and source is [ADR-0087](0087-open-source-notices-and-sbom.md)'s: Help > Acknowledgments shows the notice
   and the link, and each release puts GitHub's archive of the tag `v2.1` beside its disk image.
 - Point 6 is amended by [ADR-0098](0098-persistent-audit-trail-with-hash-chains.md): OSMates' own folders, `~/Library/Application Support/OSMates` and `~/Library/Caches/OSMates`, are protected

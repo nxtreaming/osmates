@@ -414,6 +414,7 @@ public enum ToolOutputs {
                 case .workspaceDiff: ToolOutputs.workspace
                 case .exported: try plain(DiskExportResult.self)
                 case .moved: try plain(MachineMoveResult.self)
+                case .macOSUpdate: try plain(MacOSUpdateResult.self)
                 }
             var object = try definition(of: result).adding("job", .string, required: alwaysAJob)
             object.title = kind.rawValue

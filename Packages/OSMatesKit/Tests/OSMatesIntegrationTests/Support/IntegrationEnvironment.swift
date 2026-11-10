@@ -460,15 +460,18 @@ extension IntegrationEnvironment {
         }
     }
 
-    // A guest that cannot run a program on the desktop of the user at the screen or choose its architecture
-    // says so.
-    func expectsNoDesktopOrArchitecture(in machine: String, sourceLocation: SourceLocation = #_sourceLocation) {
-        for options in [["--desktop"], ["--arch", "x64"]] {
-            let failure = failure(["vm", "exec", machine] + options + ["--", "true"])
-            #expect(
-                failure?.contains("The guest cannot do that") == true, "\(options): \(failure ?? "it ran")",
-                sourceLocation: sourceLocation)
-        }
+    // A macOS guest runs a program on the desktop of the user at the screen, through its session helper, and says it
+    // cannot choose the architecture (ADR-0041).
+    func expectsDesktopNotArchitecture(
+        in machine: String, user: String, sourceLocation: SourceLocation = #_sourceLocation
+    ) throws {
+        #expect(
+            try guestOutput(machine, options: ["--desktop"], "/usr/bin/id", "-un") == user,
+            sourceLocation: sourceLocation)
+        let failure = failure(["vm", "exec", machine, "--arch", "x64", "--", "/usr/bin/true"])
+        #expect(
+            failure?.contains("The guest cannot do that") == true, "--arch x64: \(failure ?? "it ran")",
+            sourceLocation: sourceLocation)
     }
 
     func guestOutput(_ machine: String, options: [String] = [], _ arguments: String...) throws -> String {

@@ -457,7 +457,13 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         set { state.withLock { $0.clipboard.refusal = newValue } }
     }
 
-    // What it answers to watches and reads only, as a macOS agent, which sets text.
+    // The user's staging folder the agent names, a Windows one unless set, as a macOS agent's is.
+    public var clipboardStagingFolder: String {
+        get { state.withLock { $0.clipboard.folder } }
+        set { state.withLock { $0.clipboard.folder = newValue } }
+    }
+
+    // What it answers to watches and reads only, as an agent that cannot read its clipboard.
     public var clipboardReadRefusal: ServiceError? {
         get { state.withLock { $0.clipboard.readRefusal } }
         set { state.withLock { $0.clipboard.readRefusal = newValue } }
@@ -1428,7 +1434,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
             let digest = { (data: Data) in SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
             return GuestClipboardState(
                 sequence: clipboard.sequence, origin: clipboard.origin, isConcealed: clipboard.concealed, user: user,
-                folder: Self.clipboardFolder,
+                folder: clipboard.folder,
                 text: content.text.map {
                     let bytes = clipboard.textBytes ?? UInt64($0.utf8.count)
                     return .init(
@@ -2002,4 +2008,5 @@ public struct FakeClipboard: Sendable {
     // A set that answers only once released, as a guest busy with it (ADR-0085).
     var holdsSets = false
     var heldSets: [CheckedContinuation<Void, Never>] = []
+    var folder = FakeGuestAgent.clipboardFolder
 }

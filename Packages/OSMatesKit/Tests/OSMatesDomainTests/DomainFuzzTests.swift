@@ -12,13 +12,15 @@ import Testing
 // person's crash reports for a summary (ADR-0126); the boot check of another app's disk and of an unpacked image
 // (ADR-0117); checksums and user-data a person or an MCP client gives; the cast osmatesd writes of a program's output;
 // the console text diagnostics keep; a desktop creation's console lines (ADR-0136) and the template for agents'
-// (ADR-0162); and what a helper reads of another Mac and the app of its helper (ADR-0151).
+// (ADR-0162); what a helper reads of another Mac and the app of its helper (ADR-0151); and a macOS guest's
+// `softwareupdate --list` (ADR-0133).
 enum DomainFuzzTargets {
     static let all: [FuzzTarget] = [
         WorkspaceStreamFuzz.target, SSHHostKeyFuzz.target, GPTFuzz.target, AsciicastTextFuzz.target, UDFFuzz.target,
         WIMListFuzz.target, CrashSummaryFuzz.target, EFIBootCheckFuzz.target, ImageChecksumFuzz.target,
         UserDataFuzz.target, CastWriterFuzz.target, DiagnosticsTextFuzz.target, DesktopSetUpConsoleFuzz.target,
         PairingMessageFuzz.target, DeviceMessageFuzz.target, TemplateSealConsoleFuzz.target,
+        SoftwareUpdateListingFuzz.target,
     ]
     static let names = all.map(\.name)
 

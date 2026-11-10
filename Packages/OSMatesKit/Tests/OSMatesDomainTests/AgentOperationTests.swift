@@ -151,6 +151,13 @@ import Testing
         #expect(throws: AgentOperationError.personOnly("Compacting a disk")) {
             try AgentOperation.classify(.compactDisk(machine: "dev"), by: "me", media: nil, diffs: diffs) { _ in dev }
         }
+        // It installs with the account's password and restarts the guest; an agent runs softwareupdate itself
+        // (ADR-0133).
+        #expect(throws: AgentOperationError.personOnly("Updating macOS")) {
+            try AgentOperation.classify(
+                .updateMacOS(machine: "dev", label: nil, install: false), by: "me", media: nil, diffs: diffs
+            ) { _ in dev }
+        }
         // A move takes the machine off for as long as its copy runs, onto a volume the person chose (ADR-0159).
         #expect(throws: AgentOperationError.personOnly("Moving a machine to another volume")) {
             try AgentOperation.classify(

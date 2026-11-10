@@ -25,19 +25,23 @@ public struct SupervisorNoticeSource: NoticeSource {
             ((try? await library.machines()) ?? []).map { ($0.id, $0) }, uniquingKeysWith: { $1 })
         let creations = Dictionary(
             ((try? await library.creations()) ?? []).map { ($0.id, $0) }, uniquingKeysWith: { $1 })
-        return active.compactMap { status in
+        var machines: [NoticeMachine] = []
+        for status in active {
             if let configuration = configurations[status.id] {
-                return NoticeMachine(
-                    status, isInstalling: false, creator: configuration.creator,
-                    hasDisplay: (status.display ?? configuration.display) != nil,
-                    watchdog: configuration.watchdog == true && !configuration.isEphemeral)
+                // macOS installing an update is silent through its restart, as an installation is (ADR-0133).
+                machines.append(
+                    NoticeMachine(
+                        status, isInstalling: await supervisor.isUpdatingMacOS(status.id),
+                        creator: configuration.creator, hasDisplay: (status.display ?? configuration.display) != nil,
+                        watchdog: configuration.watchdog == true && !configuration.isEphemeral))
+            } else if let creation = creations[status.id] {
+                machines.append(
+                    NoticeMachine(
+                        status, isInstalling: true, creator: creation.request.creator, hasDisplay: status.display != nil
+                    ))
             }
-            if let creation = creations[status.id] {
-                return NoticeMachine(
-                    status, isInstalling: true, creator: creation.request.creator, hasDisplay: status.display != nil)
-            }
-            return nil
         }
+        return machines
     }
 
     public func creations() async -> [NoticeCreation] {

@@ -102,6 +102,7 @@ extension MachineAction {
         case .undoAgentSession: "arrow.uturn.backward"
         case .takeSnapshot: "camera"
         case .showSnapshots: "clock.arrow.circlepath"
+        case .updateMacOS: "arrow.down.circle"
         case .openSettings: "gearshape"
         case .insertDisc: "opticaldisc"
         case .ejectDisc: "eject"

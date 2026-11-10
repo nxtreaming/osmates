@@ -142,6 +142,47 @@ import Testing
         #expect(line.contains("before its first start on OSMates 0.3.0, after 0.2.0"), "\(line)")
     }
 
+    // ADR-0133: why it was saved, the versions only, and the macOS line of `vm_info` with the newest save.
+    @Test func saysWhichMacOSUpdateASnapshotCameBefore() throws {
+        let from = try #require(MacOSVersion("27.0.1"))
+        let mark = MacOSUpdateMark(from: from, to: MacOSVersion("27.2"), requested: false)
+        let saved = SnapshotRecord(
+            name: "Before macOS 27.2", createdAt: Date(timeIntervalSince1970: 2_000_000_000), includesMemory: false,
+            origin: .beforeMacOSUpdate(mark),
+            hardware: MachineHardware(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30, display: nil))
+
+        let line = VirtualMachineToolbox.describe(
+            SnapshotDetails(record: saved, reclaimableBytes: nil, hasScreen: false)
+        ).description
+        #expect(line.contains("while Software Update offered macOS 27.2 to 27.0.1"), "\(line)")
+
+        let record = MacOSRecord(
+            version: from, reportedAt: Date(timeIntervalSince1970: 2_000_000_000),
+            offer: MacOSOffer(
+                update: MacOSVersion("27.2"), upgrade: MacOSVersion("28.0"),
+                since: Date(timeIntervalSince1970: 2_000_000_000)),
+            listedAt: Date(timeIntervalSince1970: 2_000_000_000))
+        #expect(
+            VirtualMachineToolbox.describe(record, snapshots: [saved])
+                == "macOS 27.0.1; Software Update offers macOS 27.2 and macOS 28.0 as an upgrade (checked "
+                + "2033-05-18T03:33:20Z). Saved as \"Before macOS 27.2\" (\(saved.id.uuidString)) at "
+                + "2033-05-18T03:33:20Z.")
+        var nothing = record
+        nothing.offer = nil
+        #expect(
+            VirtualMachineToolbox.describe(nothing, snapshots: [])
+                == "macOS 27.0.1; Software Update offers no update that restarts it (checked 2033-05-18T03:33:20Z).")
+
+        // After the update: the save from the version before is the way back, while it is there.
+        let updated = MacOSRecord(
+            version: try #require(MacOSVersion("27.2")), reportedAt: Date(timeIntervalSince1970: 2_000_000_000),
+            wayBack: SnapshotReference(saved))
+        #expect(
+            VirtualMachineToolbox.describe(updated, snapshots: [saved])
+                == "macOS 27.2. To go back to macOS 27.0.1, revert to \"Before macOS 27.2\" (\(saved.id.uuidString)).")
+        #expect(VirtualMachineToolbox.describe(updated, snapshots: []) == "macOS 27.2.")
+    }
+
     // A snapshot without memory takes no wait, but a wrong one is still refused.
     @Test func refusesAWaitPastThirtySecondsBeforeTheSnapshot() async throws {
         let harness = Harness()

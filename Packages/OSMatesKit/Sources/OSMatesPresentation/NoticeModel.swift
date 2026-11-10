@@ -151,7 +151,8 @@ public final class NoticeModel {
     }
 
     // A creation while OSMates is the active app, a machine the library starts itself, a hang while its window is in
-    // front. Room, diffs and a machine left out at login or left stopped by its watchdog always post.
+    // front. Room, diffs, a machine left out at login or left stopped by its watchdog, and a macOS update with no save
+    // always post.
     private func isLookedAt(_ notice: Notice) -> Bool {
         switch notice.subject {
         case .ready(let machine, let name, _):
@@ -160,7 +161,8 @@ public final class NoticeModel {
             context.appIsActive()
         case .notResponding(_, _, _, let worker):
             worker != nil && context.frontmostProcess() == worker
-        case .roomRunningLow, .pausedForRoom, .diffTaken, .notStartedAtLogin, .overMemoryBudget, .stoppedByWatchdog:
+        case .roomRunningLow, .pausedForRoom, .diffTaken, .notStartedAtLogin, .overMemoryBudget, .stoppedByWatchdog,
+            .macOSUpdateNotSaved:
             false
         }
     }

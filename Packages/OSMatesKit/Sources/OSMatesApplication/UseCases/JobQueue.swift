@@ -29,14 +29,18 @@ public actor JobQueue {
     private let audit: (any AuditRecorder)?
     // An agent's program's output also goes to its session's recording (ADR-0101 point 7).
     private let recording: (any SessionRecording)?
+    // Update macOS…, which saves the machine before it installs (ADR-0133).
+    private let macOSUpdates: MacOSUpdates?
     private var entries: [JobID: Entry] = [:]
 
     public init(
         service: VirtualMachineSupervisor, output: any JobOutputStore, host: any HostFileSystem,
         retention: Duration = .seconds(60 * 60), startTimeout: Duration = .seconds(180),
         progressInterval: Duration = .seconds(1), gate: UpdateGate = UpdateGate(),
-        audit: (any AuditRecorder)? = nil, recording: (any SessionRecording)? = nil
+        audit: (any AuditRecorder)? = nil, recording: (any SessionRecording)? = nil,
+        macOSUpdates: MacOSUpdates? = nil
     ) {
+        self.macOSUpdates = macOSUpdates
         self.gate = gate
         self.audit = audit
         self.recording = recording
@@ -216,6 +220,12 @@ public actor JobQueue {
             return .exported(try await exportDisk(request, job: id, into: media, progress: progress))
         case .moveMachine(let request):
             return .moved(try await moveMachine(request, job: id, progress: progress))
+        case .updateMacOS(let machine, let label, let install):
+            guard let macOSUpdates else { throw ServiceError.invalidInput("This osmatesd does not update macOS.") }
+            return .macOSUpdate(
+                try await macOSUpdates.update(
+                    machine: machine, label: label, install: install,
+                    progress: { await progress(JobProgress(message: $0)) }, output: write))
         }
     }
 

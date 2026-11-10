@@ -101,6 +101,10 @@ import Testing
             MachineActions(entry.condition).items(in: .libraryContextMenu).map { $0.map(\.action) } == [
                 [.resumeCreation], [.delete],
             ])
+        // Update macOS… of a running macOS machine, beside Take Snapshot… (ADR-0133).
+        let mac = try actions(M(state: .running, system: .macOS), .libraryContextMenu)
+        #expect(mac.contains([.takeSnapshot, .updateMacOS, .openSettings]), "\(mac)")
+        #expect(!(try actions(M(state: .stopped, system: .macOS), .libraryContextMenu).joined().contains(.updateMacOS)))
     }
 
     @Test func theAppsMachineMenuDisablesWhatIsOff() throws {
@@ -109,7 +113,8 @@ import Testing
             menu == [
                 [.start, .pause, .suspend, .shutDown, .restart, .forceStop], [.showWindow, .openTerminal, .openVSCode],
                 [.takeControl, .endAgentSession, .undoAgentSession],
-                [.takeSnapshot, .insertDisc, .ejectDisc, .compactDisk, .exportDisk], [.makeTemplate, .newFromTemplate],
+                [.takeSnapshot, .updateMacOS, .insertDisc, .ejectDisc, .compactDisk, .exportDisk],
+                [.makeTemplate, .newFromTemplate],
                 [.openSettings, .showActivity, .showRecordings], [.showInFinder, .moveToVolume], [.delete],
             ])
         #expect(

@@ -18,15 +18,14 @@ import Testing
         #expect(ClipboardSharing.allCases.map(\.rawValue) == ["off", "to-guest", "to-mac", "both"])
         #expect(ClipboardSharing.allCases.map(\.carriesToGuest) == [false, true, false, true])
         #expect(ClipboardSharing.allCases.map(\.carriesToMac) == [false, false, true, true])
-        #expect(ClipboardSharing.standard(for: .windows) == .both && ClipboardSharing.standard(for: .linux) == .both)
-        #expect(ClipboardSharing.standard(for: .macOS) == .off)
+        #expect(GuestOperatingSystem.allCases.allSatisfy { ClipboardSharing.standard(for: $0) == .both })
         #expect(throws: DecodingError.self) {
             try JSONDecoder().decode(ClipboardSharing.self, from: Data("\"on\"".utf8))
         }
         try ClipboardSharing.both.validate(for: .windows)
         try ClipboardSharing.toMac.validate(for: .linux)
-        try ClipboardSharing.off.validate(for: .macOS)
-        #expect(throws: ClipboardError.notOnThisGuest(.macOS)) { try ClipboardSharing.toGuest.validate(for: .macOS) }
+        try ClipboardSharing.toGuest.validate(for: .macOS)
+        try ClipboardSharing.off.validate(for: nil)
         #expect(throws: ClipboardError.notOnThisGuest(nil)) { try ClipboardSharing.both.validate(for: nil) }
     }
 

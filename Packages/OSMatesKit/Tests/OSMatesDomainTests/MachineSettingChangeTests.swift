@@ -39,11 +39,9 @@ import Testing
         try machine.validate()
     }
 
-    @Test func refusesSharingOnMacOS() throws {
+    @Test func macOSSharesItsClipboard() throws {
         let spec = Self.spec(of: Self.machine(.macOS))
-        #expect(throws: ClipboardError.notOnThisGuest(.macOS)) {
-            try MachineSettingChange.clipboard(.both).validate(for: spec)
-        }
+        try MachineSettingChange.clipboard(.both).validate(for: spec)
         try MachineSettingChange.clipboard(.off).validate(for: spec)
         var unknown = spec
         unknown.guestSystem = nil

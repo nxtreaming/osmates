@@ -1387,7 +1387,8 @@
         "workspace-push",
         "workspace-diff",
         "export-disk",
-        "move"
+        "move",
+        "update-macos"
       ],
       "type": "string"
     },
@@ -1719,6 +1720,25 @@
             "moved"
           ],
           "type": "object"
+        },
+        {
+          "properties": {
+            "macOSUpdate": {
+              "properties": {
+                "_0": {
+                  "$ref": "#/$defs/MacOSUpdateResult"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "macOSUpdate"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -1957,6 +1977,178 @@
       ],
       "type": "object"
     },
+    "MacOSOffer": {
+      "properties": {
+        "since": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "update": {
+          "$ref": "#/$defs/MacOSVersion"
+        },
+        "upgrade": {
+          "$ref": "#/$defs/MacOSVersion"
+        }
+      },
+      "required": [
+        "since"
+      ],
+      "type": "object"
+    },
+    "MacOSRecord": {
+      "properties": {
+        "listedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "offer": {
+          "$ref": "#/$defs/MacOSOffer"
+        },
+        "reportedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "version": {
+          "$ref": "#/$defs/MacOSVersion"
+        },
+        "wayBack": {
+          "$ref": "#/$defs/SnapshotReference"
+        }
+      },
+      "required": [
+        "reportedAt",
+        "version"
+      ],
+      "type": "object"
+    },
+    "MacOSUpdateMark": {
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/MacOSVersion"
+        },
+        "requested": {
+          "type": "boolean"
+        },
+        "to": {
+          "$ref": "#/$defs/MacOSVersion"
+        },
+        "upgrade": {
+          "$ref": "#/$defs/MacOSVersion"
+        }
+      },
+      "required": [
+        "from",
+        "requested"
+      ],
+      "type": "object"
+    },
+    "MacOSUpdateOutcome": {
+      "oneOf": [
+        {
+          "properties": {
+            "updated": {
+              "properties": {
+                "to": {
+                  "$ref": "#/$defs/MacOSVersion"
+                }
+              },
+              "required": [
+                "to"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "updated"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "unchanged": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "unchanged"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "notRestarted": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "notRestarted"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "notBack": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "notBack"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "shutDown": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "shutDown"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "MacOSUpdateResult": {
+      "properties": {
+        "account": {
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/SoftwareUpdateItem"
+          },
+          "type": "array"
+        },
+        "machine": {
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/MacOSUpdateOutcome"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/SnapshotRecord"
+        },
+        "update": {
+          "$ref": "#/$defs/SoftwareUpdateItem"
+        },
+        "upgrade": {
+          "$ref": "#/$defs/SoftwareUpdateItem"
+        },
+        "version": {
+          "$ref": "#/$defs/MacOSVersion"
+        }
+      },
+      "required": [
+        "items",
+        "machine",
+        "version"
+      ],
+      "type": "object"
+    },
+    "MacOSVersion": {
+      "type": "string"
+    },
     "MachineConfiguration": {
       "properties": {
         "acceleratedGraphics": {
@@ -2043,6 +2235,9 @@
         },
         "lastBuild": {
           "$ref": "#/$defs/AppBuild"
+        },
+        "macOS": {
+          "$ref": "#/$defs/MacOSRecord"
         },
         "memorySize": {
           "minimum": 0,
@@ -3193,6 +3388,25 @@
             "codeSession"
           ],
           "type": "object"
+        },
+        {
+          "properties": {
+            "beforeMacOSUpdate": {
+              "properties": {
+                "_0": {
+                  "$ref": "#/$defs/MacOSUpdateMark"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "beforeMacOSUpdate"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -3292,6 +3506,22 @@
       ],
       "type": "object"
     },
+    "SnapshotReference": {
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
     "SnapshotSchedule": {
       "enum": [
         "never",
@@ -3299,6 +3529,36 @@
         "daily"
       ],
       "type": "string"
+    },
+    "SoftwareUpdateItem": {
+      "properties": {
+        "isRecommended": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "restarts": {
+          "type": "boolean"
+        },
+        "size": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        },
+        "version": {
+          "$ref": "#/$defs/MacOSVersion"
+        }
+      },
+      "required": [
+        "isRecommended",
+        "label",
+        "restarts",
+        "title"
+      ],
+      "type": "object"
     },
     "SoundSettings": {
       "properties": {

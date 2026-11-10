@@ -80,18 +80,18 @@ extension VirtualMachineToolboxTests {
         #expect(empty["isError"] == true)
     }
 
-    // A macOS agent sets text and answers -32007 to a watch, which leaves the write unverified, not failed.
+    // An agent that sets text and answers -32007 to a watch leaves the write unverified, not failed.
     @Test func writesAClipboardItCannotReadBack() async throws {
         try await startMachine()
         control.guest.clipboardReadRefusal = .guestFeatureUnavailable(
-            "the agent cannot read the clipboard in macOS guests")
+            "the agent cannot read the clipboard in these guests")
 
         let result = try await harness.callTool("vm_write_clipboard", ["vm": "alpine", "text": "from mcp"])
 
         #expect(result["isError"] != true, "\(text(result))")
         #expect(result["structuredContent"]?["verification"]?["status"] == "unverified")
         #expect(text(result).contains("The guest cannot read its clipboard back."), "\(text(result))")
-        #expect(!text(result).contains("macOS guests"), "evidence never quotes the guest")
+        #expect(!text(result).contains("these guests"), "evidence never quotes the guest")
         #expect(control.guest.clipboard == ["from mcp"])
     }
 

@@ -66,6 +66,34 @@ import Testing
         #expect(guest.clipboardSets.count == sets, "the guest's clipboard stays as it was")
     }
 
+    // A macOS guest keeps the Mac's names and its paths are POSIX ones; it tells no case apart either.
+    @Test func putsFilesInAMacOSGuestUnderTheirNames() async throws {
+        let staging = "/private/var/folders/x1/T/OSMates Clipboard"
+        guest.clipboardStagingFolder = staging
+        host[file: "/Users/dat/Q: why?.txt"] = Data("a".utf8)
+        let (copy, _) = try await files.put(["/Users/dat/Q: why?.txt"], origin: .mac, concealed: false) { _ in }
+        let tar = try #require(guest.commands.last)
+        #expect(tar.arguments == ["osmates-agent", "archive", "extract", staging])
+        let name = try #require(copy.paths.first.map(GuestFile.parent).map(GuestFile.lastComponent))
+        #expect(copy.paths == ["\(staging)/\(name)/Q: why?.txt"])
+
+        host[file: "/Users/dat/a"] = Data("c".utf8)
+        host[file: "/Users/other/A"] = Data("d".utf8)
+        await #expect {
+            _ = try await files.put(["/Users/dat/a", "/Users/other/A"], origin: .host, concealed: false) { _ in }
+        } throws: { error in
+            if case .clipboardLeftOut = error as? ServiceError { true } else { false }
+        }
+    }
+
+    @Test func packsAMacOSGuestsFiles() throws {
+        #expect(
+            try ClipboardFiles.packing(["/Users/dat/Desktop/a.txt", "/Users/dat/Desktop/b", "/tmp/c"])
+                == [
+                    "osmates-agent", "archive", "create", "-C", "/Users/dat/Desktop", "a.txt", "b", "-C", "/tmp", "c",
+                ])
+    }
+
     @Test func copiesGuestFilesToTheMac() async throws {
         guest.copyInGuest(
             ClipboardContent(files: ["C:\\Users\\dat\\Desktop\\a.txt", "C:\\Users\\dat\\Desktop\\b", "D:\\c.png"]),

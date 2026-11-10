@@ -680,6 +680,53 @@
       ],
       "type": "object"
     },
+    "MacOSOffer": {
+      "properties": {
+        "since": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "update": {
+          "$ref": "#/$defs/MacOSVersion"
+        },
+        "upgrade": {
+          "$ref": "#/$defs/MacOSVersion"
+        }
+      },
+      "required": [
+        "since"
+      ],
+      "type": "object"
+    },
+    "MacOSRecord": {
+      "properties": {
+        "listedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "offer": {
+          "$ref": "#/$defs/MacOSOffer"
+        },
+        "reportedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "version": {
+          "$ref": "#/$defs/MacOSVersion"
+        },
+        "wayBack": {
+          "$ref": "#/$defs/SnapshotReference"
+        }
+      },
+      "required": [
+        "reportedAt",
+        "version"
+      ],
+      "type": "object"
+    },
+    "MacOSVersion": {
+      "type": "string"
+    },
     "MachineGeneration": {
       "properties": {
         "value": {
@@ -979,6 +1026,22 @@
         "includesMemory",
         "keep",
         "schedule"
+      ],
+      "type": "object"
+    },
+    "SnapshotReference": {
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
       ],
       "type": "object"
     },
@@ -1374,6 +1437,9 @@
     },
     "lastBuild": {
       "$ref": "#/$defs/AppBuild"
+    },
+    "macOS": {
+      "$ref": "#/$defs/MacOSRecord"
     },
     "memorySize": {
       "minimum": 0,

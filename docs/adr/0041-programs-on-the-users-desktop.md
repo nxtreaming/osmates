@@ -43,8 +43,8 @@ image with a desktop; until then those systems answer that the fields are not av
    - `architecture` picks which code of a program built for more than one runs. `x64` also covers Arm64EC code,
      which runs in an x64 process. Without it, the system chooses.
 2. **Scope by system.** Windows implements both fields. Linux and macOS answer `-32007` for each, with the system
-   named in the message, until they support desktop sessions. macOS keeps its clipboard on
-   `launchctl asuser` with `sudo -u pbcopy`; only its signed-out answer changes to `-32008`.
+   named in the message, until they support desktop sessions. macOS's clipboard answers `-32008` when nobody is
+   signed in.
 3. **The user at the screen** (Windows) is the user of the console session's token (`WTSGetActiveConsoleSessionId`,
    `WTSQueryUserToken`), read from that one token (`GetTokenInformation` `TokenUser`, `LookupAccountSidW`), so a
    sign-out between two reads cannot mismatch a name and a SID. `user` is resolved with `LookupAccountNameW` and
@@ -187,4 +187,16 @@ image with a desktop; until then those systems answer that the fields are not av
   waits for its autologin and types no password; macOS still answers `-32007` until desktop session
   support is added.
 
-Tests: `every_method_refuses_unknown_fields`, `the_bootstrap_ignores_unknown_fields`, `refuses_malformed_start_fields`, `a_start_holds_a_slot_not_the_lock`, `desktop_and_architecture_are_not_available`, `checks_the_user_at_the_screen`, `a_windows_login_screen_is_logonui_without_a_user`, `quotes_as_the_c_runtime_parses`, `classifies_programs_and_refuses_batch_files`, `merges_without_case_and_sorts`, `refuses_malformed_messages`, `a_helper_job_ends_with_its_last_handle_until_it_is_kept`, `GuestProcessTests`, `GuestAgentClientTests`, `VirtualMachineToolboxTests`, `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`, `ToolSchemaTests`, `IntegrationTests.Windows`, `IntegrationTests.AgentCore`, `IntegrationTests.MacOS`, `osmates-agent tests`.
+- Points 2 and 9 are amended on 2026-11-10 ([ADR-0081](0081-macos-accessibility-tree.md) point 17): macOS runs
+  `desktop` programs through the session helper of the user at the screen. The daemon makes the three pipes and sends
+  the program's ends with the helper's `start` call, as `SCM_RIGHTS` on the helper's socket. The helper starts the
+  program as its user, in its Aqua session and a process group of its own, with the account's environment, the user's
+  `TMPDIR` and the request's variables, in the account's home unless `cwd` names a folder; `osmates-agent` is the
+  agent's own executable. The helper keeps the program's end as a zombie until the daemon reaps it, and answers
+  `wait` within 10 seconds each time; the daemon signals the group, as for its own programs. A `start` is never sent
+  again to a helper that restarted, and a program whose helper restarted ends without a code, which the daemon learns
+  from the kernel (`EVFILT_PROC`). `user` names the account at the screen, and another answers `-32008` with that
+  user. `architecture` still answers `-32007`. A program the helper starts asks macOS's privacy questions as OSMates
+  Agent, its responsible app; an app opened with `open` asks as itself.
+
+Tests: `every_method_refuses_unknown_fields`, `the_bootstrap_ignores_unknown_fields`, `refuses_malformed_start_fields`, `a_start_holds_a_slot_not_the_lock`, `architecture_is_not_available`, `checks_the_user_at_the_screen`, `a_windows_login_screen_is_logonui_without_a_user`, `quotes_as_the_c_runtime_parses`, `classifies_programs_and_refuses_batch_files`, `merges_without_case_and_sorts`, `refuses_malformed_messages`, `a_helper_job_ends_with_its_last_handle_until_it_is_kept`, `a_desktop_program_runs_on_the_pipes_the_daemon_sent`, `a_desktop_program_killed_by_a_signal_says_so`, `a_start_needs_its_descriptors_and_a_program`, `a_start_is_not_sent_again_to_the_next_helper`, `GuestProcessTests`, `GuestAgentClientTests`, `VirtualMachineToolboxTests`, `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`, `ToolSchemaTests`, `IntegrationTests.Windows`, `IntegrationTests.AgentCore`, `IntegrationTests.MacOS`, `osmates-agent tests`.

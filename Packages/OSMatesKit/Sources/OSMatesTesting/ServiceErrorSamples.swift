@@ -32,6 +32,7 @@ public enum ServiceErrorSamples {
     static let machine = "mac3"
     static let id = VirtualMachineID()
     static let job = JobID()
+    static let snapshot = UUID()
     static let frame = FrameID(epoch: DisplayEpoch(rawValue: 0x5e0c_9b21), number: 1287)
     static let silence = GuestSilence(agentSilentFor: .seconds(40), quietFor: .seconds(30), answeredSinceStart: true)
     static let problem = HostNetworkProblem(
@@ -110,7 +111,8 @@ public enum ServiceErrorSamples {
         case .clipboardChanged: [.clipboardChanged]
         case .clipboardLeftOut: [.clipboardLeftOut("The image is over the clipboard's limits.")]
         case .clipboardWithheld: [.clipboardWithheld("text copied on the Mac")]
-        case .clipboardNotOnThisGuest: [.clipboardNotOnThisGuest("macOS guests share no clipboard with the Mac yet.")]
+        case .clipboardNotOnThisGuest:
+            [.clipboardNotOnThisGuest("Only Windows, Linux and macOS guests share their clipboard with the Mac.")]
         case .shortcutsNotOnThisGuest: [.shortcutsNotOnThisGuest("macOS machines have no keyboard shortcut style.")]
         case .soundNotOnThisMachine:
             [
@@ -233,6 +235,23 @@ public enum ServiceErrorSamples {
         case .templateRefused: TemplateRefusal.allCases.map { .templateRefused(machine, reason: $0) }
         case .notATemplate: [.notATemplate(machine)]
         case .noAgentTemplate: [.noAgentTemplate]
+        case .macOSUpdate:
+            [
+                .macOSUpdate(machine: machine, .notMacOS), .macOSUpdate(machine: machine, .temporary),
+                .macOSUpdate(machine: machine, .noAgent),
+                .macOSUpdate(machine: machine, .versionUnknown),
+                .macOSUpdate(machine: machine, .listingFailed("softwareupdate exited with 1")),
+                .macOSUpdate(machine: machine, .noSuchUpdate(label: "macOS 27.3-26C100")),
+                .macOSUpdate(machine: machine, .upgrade(title: "macOS 28", major: 28)),
+                .macOSUpdate(machine: machine, .notASystemUpdate("Command Line Tools for Xcode 27.2")),
+                .macOSUpdate(machine: machine, .updating), .macOSUpdate(machine: machine, .noAccount),
+                .macOSUpdate(machine: machine, .notSaved("The snapshot could not be taken: the volume is full")),
+                .macOSUpdate(
+                    machine: machine,
+                    .installFailed(
+                        exitCode: 1, lines: ["Error downloading macOS 27.2"], account: "ana",
+                        snapshot: "Before macOS 27.2", snapshotID: snapshot)),
+            ]
         case .noDiscDrive:
             [
                 .noDiscDrive(machine: machine, drive: 2, required: false),

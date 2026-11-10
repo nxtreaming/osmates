@@ -140,8 +140,7 @@ extension VirtualMachineCommand {
 
         @Option(
             help: """
-                How the clipboard meets the Mac's: off, to-guest, to-mac or both; both for Windows and Linux by \
-                default.
+                How the clipboard meets the Mac's: off, to-guest, to-mac or both; both by default.
                 """)
         var clipboard: SharingArgument?
 

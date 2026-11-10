@@ -377,7 +377,7 @@ extension IntegrationTests {
             #expect(try environment.osmatesSSHDirectly(name, "sw_vers -productName") == "macOS")
             #expect(try environment.exec(name, ["test", "-f", "/etc/ssh/ssh_host_ed25519_key.pub"]).exitCode == 0)
             try await MacOSForwards.forwards(to: name, environment)
-            environment.expectsNoDesktopOrArchitecture(in: name)
+            try environment.expectsDesktopNotArchitecture(in: name, user: user)
             let info = try #require(
                 try decoder.decode(
                     MachineInfo.self, from: Data(environment.run(environment.cli, "vm", "info", name, "--json").utf8)

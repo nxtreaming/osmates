@@ -811,7 +811,7 @@ public final class MachineSettingsModel {
     public func setKeep(_ keep: Int) async {
         var lowered = policy
         lowered.keep = keep
-        let deletes = lowered.prunable(snapshots.map(\.record)).count
+        let deletes = lowered.prunable(snapshots.map(\.record), sparing: configuration?.sparedSnapshots ?? []).count
         if keep < policy.keep, deletes > 0 {
             keepConfirmation = KeepConfirmation(keep: keep, deletes: deletes)
             return
@@ -1156,6 +1156,17 @@ public final class WindowRequests {
 
     public func endMoveSheet() {
         moveSheet = nil
+    }
+
+    // Update macOS…, which the library window takes as its sheet (ADR-0133).
+    public private(set) var updateMacOSSheet: VirtualMachineID?
+
+    public func requestUpdateMacOSSheet(of machine: VirtualMachineID) {
+        updateMacOSSheet = machine
+    }
+
+    public func endUpdateMacOSSheet() {
+        updateMacOSSheet = nil
     }
 
     public func takeSnapshotSheet(of machine: VirtualMachineID) -> Bool {

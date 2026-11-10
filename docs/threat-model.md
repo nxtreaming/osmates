@@ -537,6 +537,13 @@ in an hour; the fourth time the machine stays stopped with one notice. Only the 
 for a temporary machine, and a clone does not take it
 ([ADR-0158](adr/0158-watchdog-restarts-unresponsive-machines.md)).
 
+A macOS guest lists its own updates to osmatesd. A label reaches softwareupdate's arguments only when it is printable,
+at most 128 bytes and never starts with `-`; titles are guest text; versions are checked numbers. A guest that lists
+fake updates gets at most one snapshot every 6 hours, which the policy's Keep bounds. Update macOS…, the person's
+only, puts the account's password on softwareupdate's standard input and nowhere else, never in the job's request,
+output, events, the trail or a log; a line of output that holds it is left out
+([ADR-0133](adr/0133-macos-snapshots-before-os-updates.md)).
+
 ## Parsers
 
 | Parser | Code | Bytes from | Runs in | A crash costs | Target |
@@ -569,6 +576,7 @@ for a temporary machine, and a clone does not take it
 | Console lines and the kernel faults they tell of | `OSMatesApplication/ConsoleFaults.swift`, `OSMatesDomain/GuestKernelFault.swift` | the guest | worker, vCPU or the console's reader | the machine | `console-faults` |
 | The console lines of a desktop creation's set-up: progress, installed, the failure's words | `OSMatesDomain/DesktopSetUpReport.swift` | the guest | `osmatesd` | the creation | `desktop-setup-console` |
 | The console lines of the template for agents' set-up: sealed, the failure's words | `OSMatesDomain/AgentTemplate.swift` (`TemplateSealReport`) | the guest | `osmatesd` | the creation | `template-seal-console` |
+| A macOS guest's `softwareupdate --list`: labels, titles, versions, sizes, whether an item restarts ([ADR-0133](adr/0133-macos-snapshots-before-os-updates.md)) | `OSMatesDomain/MacOSUpdate.swift` | the guest | `osmatesd` | the watch's listing or one Update macOS… | `softwareupdate-listing` |
 | The agent's frames | `OSMatesGuestAgent/GuestAgentChannel.swift` | the guest's agent | worker | the machine | `agent-frames` |
 | The agent's hello and replies: guest info, files, processes, clipboard text and BGRA images, accessibility trees, tunnels, shares, disks, network checks, USB controllers, sessions, drags, keyboard layouts, Rosetta's registration, a macOS guest's locale | `OSMatesGuestAgent/GuestAgentChannel.swift`, `GuestAgentClient.swift`, `ClipboardPixels.swift`; a checked tree's projections and comparison in `OSMatesDomain/AccessibilityRead.swift`, without recursion | the guest's agent | worker | the machine | `agent-replies` |
 | The workspace stream and the patch made of it | `OSMatesDomain/WorkspaceStream.swift`, `GitPatch.swift` | the guest's agent | `osmatesd` | requests in flight | `workspace-stream` |
