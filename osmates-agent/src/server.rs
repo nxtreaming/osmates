@@ -43,6 +43,7 @@ const METHODS: &[&str] = &[
     "display/set",
     "drop/files",
     "drag/files",
+    "drag/ready",
     "accessibility/tree",
     "accessibility/act",
     "tunnel/open",
@@ -299,6 +300,7 @@ fn dispatch(method: &str, params: Value, data: &[u8], connection: u64) -> Answer
         "display/set" => answer(display::set(serde_json::from_value(params)?)),
         "drop/files" => answer(dragdrop::files(serde_json::from_value(params)?)),
         "drag/files" => answer(dragdrop::take(serde_json::from_value(params)?)),
+        "drag/ready" => answer(dragdrop::ready(serde_json::from_value(params)?)),
         "accessibility/tree" => answer(accessibility::tree(serde_json::from_value(params)?)),
         "accessibility/act" => answer(accessibility::act(serde_json::from_value(params)?)),
         "tunnel/open" => answer(TUNNELS.open(serde_json::from_value(params)?)),
@@ -473,10 +475,11 @@ mod tests {
             "locale/set",
             "login/focus",
             "trust/set",
+            "drag/ready",
         ] {
             assert!(METHODS.contains(&method), "{method}");
         }
-        assert_eq!(METHODS.len(), 44);
+        assert_eq!(METHODS.len(), 45);
         for method in METHODS {
             let response = host.call(method, json!({ "process": "0123456789abcdef" }));
             assert_ne!(
@@ -525,6 +528,7 @@ mod tests {
                 json!({ "paths": [r"C:\a"], "x": 1, "y": 1, "button": 1 }),
             ),
             ("drag/files", json!({ "x": 1, "y": 1, "button": 1 })),
+            ("drag/ready", json!({})),
             ("accessibility/tree", json!({ "scope": "window" })),
             ("accessibility/act", json!({ "ref": 1 })),
             ("tunnel/open", json!({ "id": 1 })),

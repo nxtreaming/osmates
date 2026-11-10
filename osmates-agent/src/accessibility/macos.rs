@@ -391,6 +391,11 @@ pub fn locked() -> Result<bool, RpcError> {
     Ok(super::ax::locked(&windows, screen.points, shielding))
 }
 
+// The main display, as the tree places its elements on it; None when CoreGraphics gives none.
+pub fn screen() -> Result<Option<Screen>, RpcError> {
+    Ok(Native::new()?.screen())
+}
+
 // Whether macOS trusts this process for accessibility, read without asking.
 pub fn trusted() -> Result<bool, RpcError> {
     let frameworks = ffi::frameworks()?;

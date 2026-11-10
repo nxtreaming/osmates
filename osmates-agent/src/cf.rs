@@ -235,19 +235,25 @@ impl Cf {
     }
 }
 
-// A file URL's string, as `public.file-url` holds it.
-pub fn file_url(path: &str, folder: bool) -> Option<Cf> {
+// A file URL, which is an NSURL to AppKit.
+pub fn file_location(path: &str, folder: bool) -> Option<Cf> {
     let path = string(path);
-    // SAFETY: a CFString path; the URL comes back owned, and its string is retained here.
+    // SAFETY: a CFString path; the URL comes back owned.
     unsafe {
-        let url = Cf::owned(CFURLCreateWithFileSystemPath(
+        Cf::owned(CFURLCreateWithFileSystemPath(
             std::ptr::null(),
             path.raw(),
             POSIX_PATH,
             u8::from(folder),
-        ))?;
-        Cf::retained(CFURLGetString(url.raw()))
+        ))
     }
+}
+
+// A file URL's string, as `public.file-url` holds it.
+pub fn file_url(path: &str, folder: bool) -> Option<Cf> {
+    let url = file_location(path, folder)?;
+    // SAFETY: a CFURL, whose string is retained here.
+    unsafe { Cf::retained(CFURLGetString(url.raw())) }
 }
 
 impl Clone for Cf {

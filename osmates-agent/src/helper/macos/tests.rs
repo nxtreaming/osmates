@@ -7,6 +7,8 @@ use super::*;
 use crate::accessibility::walk::Accessibility;
 use crate::accessibility::walk::tests::{FakeSource, button, rect};
 use crate::clipboard::macos::tests::{Board, FakePasteboard, guest};
+use crate::helper::macos::drags::Event;
+use crate::helper::macos::drags::tests::{FakeSurface, QUICK};
 use crate::helper::wire::header;
 use crate::local_folder::prepare;
 
@@ -57,6 +59,7 @@ struct Fake {
     no_appkit: Mutex<Option<RpcError>>,
     locked: AtomicBool,
     staging: Mutex<Option<PathBuf>>,
+    surface: Arc<FakeSurface>,
 }
 
 impl Host for Arc<Fake> {
@@ -119,6 +122,14 @@ impl Host for Arc<Fake> {
             return Err(RpcError::screen_locked("dat"));
         }
         Ok(())
+    }
+
+    fn surface(&self) -> Result<Arc<dyn Surface>, RpcError> {
+        Ok(Arc::new(Arc::clone(&self.surface)))
+    }
+
+    fn drag_timing(&self) -> Timing {
+        QUICK
     }
 
     fn accessibility(&self) -> Worker {
@@ -1158,4 +1169,102 @@ fn a_start_is_not_sent_again_to_the_next_helper() {
             user_name(501)
         )
     );
+}
+
+// The daemon's drop reaches the helper's window, and its answer comes once the drag that the host's press began ended.
+#[test]
+fn a_drop_crosses_to_the_helpers_window_and_back() {
+    let host = fake(true);
+    let registry = Arc::new(Registry::default());
+    served(&registry, 501, Arc::clone(&host));
+    let file = folder("dropped");
+    fs::write(&file, "x").unwrap();
+    let path = file.to_string_lossy().into_owned();
+    let dropping = {
+        let registry = Arc::clone(&registry);
+        let path = path.clone();
+        thread::spawn(move || {
+            call(
+                &registry,
+                501,
+                "drop",
+                json!({ "paths": [path], "x": 10, "y": 20 }),
+            )
+        })
+    };
+    let (ready, _) = call(&registry, 501, "ready", json!({})).unwrap();
+    assert_eq!(ready, json!({}));
+    host.surface.report(Event::Began);
+    host.surface
+        .report(Event::Ended(crate::dragdrop::Effect::Link));
+    let (dropped, _) = dropping.join().unwrap().unwrap();
+    assert_eq!(dropped, json!({ "effect": "link" }));
+    assert_eq!(
+        host.surface.shown.lock().unwrap()[0].1,
+        Some(vec![path]),
+        "the window holds the staged files"
+    );
+    let _ = fs::remove_file(file);
+}
+
+// The files go to the host at once; the window stays for the host's release.
+#[test]
+fn a_take_answers_its_files_before_its_window_goes() {
+    let host = fake(true);
+    let registry = Arc::new(Registry::default());
+    served(&registry, 501, Arc::clone(&host));
+    let file = folder("taken");
+    fs::write(&file, "abc").unwrap();
+    let path = file.to_string_lossy().into_owned();
+    let taking = {
+        let registry = Arc::clone(&registry);
+        thread::spawn(move || call(&registry, 501, "drag", json!({ "x": 0, "y": 5 })))
+    };
+    call(&registry, 501, "ready", json!({})).unwrap();
+    host.surface.report(Event::Entered(vec![path.clone()]));
+    let (taken, _) = taking.join().unwrap().unwrap();
+    assert_eq!(
+        taken,
+        json!({ "files": [{ "path": path, "folder": false, "count": 1, "bytes": 3 }] })
+    );
+    assert!(host.surface.closed.lock().unwrap().is_empty());
+    host.surface.report(Event::Done);
+    wait_until(|| host.surface.closed.lock().unwrap().len() == 1);
+    let _ = fs::remove_file(file);
+}
+
+#[test]
+fn a_locked_screen_takes_no_drop_or_drag() {
+    let host = fake(true);
+    host.locked.store(true, Ordering::SeqCst);
+    let registry = Arc::new(Registry::default());
+    served(&registry, 501, Arc::clone(&host));
+    for (method, params) in [
+        ("drop", json!({ "paths": ["/tmp"], "x": 1, "y": 1 })),
+        ("drag", json!({ "x": 1, "y": 1 })),
+        ("ready", json!({})),
+    ] {
+        let error = call(&registry, 501, method, params).unwrap_err();
+        assert_eq!(error.code, RpcError::NOT_SIGNED_IN, "{method}");
+        assert_eq!(error.data, Some(json!({ "user": "dat", "locked": true })));
+    }
+    assert!(host.surface.shown.lock().unwrap().is_empty());
+}
+
+#[test]
+fn drag_calls_refuse_unknown_fields() {
+    let host = fake(true);
+    let registry = Arc::new(Registry::default());
+    served(&registry, 501, Arc::clone(&host));
+    for (method, params) in [
+        (
+            "drop",
+            json!({ "paths": ["/tmp"], "x": 1, "y": 1, "effect": "move" }),
+        ),
+        ("drag", json!({ "x": 1, "y": 1, "button": "left" })),
+        ("ready", json!({ "now": true })),
+    ] {
+        let error = call(&registry, 501, method, params).unwrap_err();
+        assert_eq!(error.code, RpcError::INVALID_PARAMS, "{method}");
+    }
 }

@@ -1,19 +1,31 @@
-// Drag and drop between the Mac and the guest's window (ADR-0043), through OLE's drag and drop in the session helper.
-// `drop/files`: files the person dropped on the machine's window, dropped again in Windows at the same point of the
-// display, so that whatever window is there takes them as it would from Explorer. OLE brings a drag to another
-// process's window only while a button is down, so the helper presses the left button on a window of its own there,
-// and its drop source lets the button go and drops once the window under it takes the files. `drag/files`: the files
-// of a drag the person carried off the window, which a window of the helper's own under the pointer reads and ends
-// there, taking nothing.
+// Drag and drop between the Mac and the guest's window (ADR-0043), through the session helper. `drop/files`: files the
+// person dropped on the machine's window, dropped again in the guest at the same point of the display, so that whatever
+// window is there takes them as it would from Explorer or Finder. `drag/files`: the files of a drag the person carried
+// off the window, which a window of the helper's own under the pointer reads and ends there, taking nothing.
+//
+// In Windows, OLE brings a drag to another process's window only while a button is down, so the helper presses the
+// left button on a window of its own there, and its drop source lets the button go and drops once the window under it
+// takes the files. In macOS a drag begins only at a press, which the host sends: `drag/ready` answers once the helper's
+// window waits for it (helper/macos/drags.rs).
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
+use crate::clipboard::System;
 use crate::protocol::RpcError;
 
 pub const MAX_PATHS: usize = 1000;
-// What Windows takes as a path, in UTF-16 units.
+// What Windows takes as a path, in UTF-16 units, and macOS in bytes.
 const MAX_PATH_UNITS: usize = 32767;
+const MAX_POSIX_PATH: usize = 1024;
 const MAX_COORDINATE: u32 = 16384;
+
+#[cfg(windows)]
+const SYSTEM: System = System::Windows;
+#[cfg(target_os = "macos")]
+const SYSTEM: System = System::MacOS;
+#[cfg(target_os = "linux")]
+const SYSTEM: System = System::Linux;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,15 +38,23 @@ pub struct Params {
 
 impl Params {
     pub fn checked(self) -> Result<Self, RpcError> {
+        self.checked_on(SYSTEM)
+    }
+
+    pub fn checked_on(self, system: System) -> Result<Self, RpcError> {
         if self.paths.is_empty() || self.paths.len() > MAX_PATHS {
             return Err(RpcError::invalid_params(format!(
                 "a drop has 1 to {MAX_PATHS} paths, not {}",
                 self.paths.len()
             )));
         }
-        if let Some(path) = self.paths.iter().find(|path| !is_absolute(path)) {
+        let (absolute, form): (fn(&str) -> bool, &str) = match system {
+            System::Windows => (is_absolute, "Windows"),
+            System::MacOS | System::Linux => (is_absolute_posix, "POSIX"),
+        };
+        if let Some(path) = self.paths.iter().find(|path| !absolute(path)) {
             return Err(RpcError::invalid_params(format!(
-                "{path:?} is not an absolute Windows path"
+                "{path:?} is not an absolute {form} path"
             )));
         }
         on_display(self.x, self.y)?;
@@ -59,6 +79,10 @@ pub(crate) fn is_absolute(path: &str) -> bool {
     (drive || path.starts_with(r"\\"))
         && !path.contains('\0')
         && path.encode_utf16().count() <= MAX_PATH_UNITS
+}
+
+fn is_absolute_posix(path: &str) -> bool {
+    path.starts_with('/') && !path.contains('\0') && path.len() <= MAX_POSIX_PATH
 }
 
 // What the window at the point did with the files.
@@ -110,11 +134,15 @@ pub struct Dragged {
     pub bytes: u64,
 }
 
-#[cfg(not(windows))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadyParams {}
+
+#[cfg(target_os = "linux")]
 pub fn files(params: Params) -> Result<Dropped, RpcError> {
     params.checked()?;
     Err(RpcError::unavailable(
-        "the agent drops files in Windows guests only",
+        "the agent drops files in Windows and macOS guests only",
     ))
 }
 
@@ -127,11 +155,17 @@ pub fn files(params: Params) -> Result<Dropped, RpcError> {
     crate::helper::Helper::start(&token)?.drop(params)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub fn files(params: Params) -> Result<Dropped, RpcError> {
+    let params = params.checked()?;
+    macos::call("drop", serde_json::to_value(&params)?)
+}
+
+#[cfg(target_os = "linux")]
 pub fn take(params: TakeParams) -> Result<Taken, RpcError> {
     params.checked()?;
     Err(RpcError::unavailable(
-        "the agent takes drags in Windows guests only",
+        "the agent takes drags in Windows and macOS guests only",
     ))
 }
 
@@ -141,6 +175,50 @@ pub fn take(params: TakeParams) -> Result<Taken, RpcError> {
     crate::session::require_unlocked()?;
     let (token, _screen) = crate::session::screen(None)?;
     crate::helper::Helper::start(&token)?.drag(params)
+}
+
+#[cfg(target_os = "macos")]
+pub fn take(params: TakeParams) -> Result<Taken, RpcError> {
+    let params = params.checked()?;
+    macos::call("drag", serde_json::to_value(params)?)
+}
+
+// Windows' helper makes its own input, so only macOS waits for the host's.
+#[cfg(not(target_os = "macos"))]
+pub fn ready(_params: ReadyParams) -> Result<Value, RpcError> {
+    Err(RpcError::unavailable(
+        "the session helper waits for the host's pointer in macOS guests only",
+    ))
+}
+
+#[cfg(target_os = "macos")]
+pub fn ready(params: ReadyParams) -> Result<Value, RpcError> {
+    macos::call("ready", serde_json::to_value(params)?)
+}
+
+// The session helper of the user at the screen, whose windows on AppKit's main thread take the host's input.
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::time::Duration;
+
+    use serde::de::DeserializeOwned;
+    use serde_json::Value;
+
+    use crate::protocol::RpcError;
+
+    // Past the helper's own patience for a drop: the window's showing, the host's press and the drag's end.
+    const EXCHANGE: Duration = Duration::from_secs(16);
+
+    pub fn call<T: DeserializeOwned>(method: &str, params: Value) -> Result<T, RpcError> {
+        let helper = crate::helper::Resident::current(EXCHANGE)?;
+        let (answer, _) = helper.call(method, params, &[], EXCHANGE)?;
+        serde_json::from_value(answer).map_err(|error| {
+            RpcError::new(
+                RpcError::INTERNAL_ERROR,
+                format!("the session helper answered {method} with {error}"),
+            )
+        })
+    }
 }
 
 #[cfg(windows)]
@@ -948,9 +1026,13 @@ mod tests {
     use serde_json::json;
 
     fn params(value: serde_json::Value) -> Result<Params, RpcError> {
+        params_on(System::Windows, value)
+    }
+
+    fn params_on(system: System, value: serde_json::Value) -> Result<Params, RpcError> {
         serde_json::from_value::<Params>(value)
             .map_err(RpcError::from)
-            .and_then(Params::checked)
+            .and_then(|params| params.checked_on(system))
     }
 
     #[test]
@@ -1777,22 +1859,74 @@ mod tests {
         }
     }
 
-    #[cfg(not(windows))]
+    // macOS takes the user's own paths, as Finder gives them, whatever their names.
     #[test]
-    fn takes_drags_only_in_windows() {
+    fn takes_absolute_macos_paths_on_the_display() {
+        let checked = params_on(
+            System::MacOS,
+            json!({
+                "paths": ["/Users/dat/Desktop/Báo cáo.pdf", "/var/folders/x/T/OSMates Clipboard/1a/C:a", "/Volumes/osmates/work"],
+                "x": 2879,
+                "y": 0,
+            }),
+        )
+        .unwrap();
+        assert_eq!(checked.paths.len(), 3);
+        for value in [
+            json!({ "paths": [r"C:\a"], "x": 1, "y": 1 }),
+            json!({ "paths": ["Desktop/a"], "x": 1, "y": 1 }),
+            json!({ "paths": ["/a\u{0}b"], "x": 1, "y": 1 }),
+            json!({ "paths": [format!("/{}", "a".repeat(MAX_POSIX_PATH))], "x": 1, "y": 1 }),
+        ] {
+            let error = params_on(System::MacOS, value.clone()).unwrap_err();
+            assert_eq!(error.code, RpcError::INVALID_PARAMS, "{value}");
+        }
+    }
+
+    #[test]
+    fn ready_takes_nothing() {
+        assert!(serde_json::from_value::<ReadyParams>(json!({})).is_ok());
+        assert!(serde_json::from_value::<ReadyParams>(json!({ "x": 1 })).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn takes_drags_only_in_windows_and_macos() {
         let error = take(TakeParams { x: 1, y: 1 }).unwrap_err();
         assert_eq!(error.code, RpcError::UNAVAILABLE);
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     #[test]
-    fn drops_only_in_windows() {
+    fn drops_only_in_windows_and_macos() {
+        let error = files(Params {
+            paths: vec!["/a".into()],
+            x: 1,
+            y: 1,
+        })
+        .unwrap_err();
+        assert_eq!(error.code, RpcError::UNAVAILABLE);
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn only_macos_waits_for_the_hosts_pointer() {
+        assert_eq!(
+            ready(ReadyParams {}).unwrap_err().code,
+            RpcError::UNAVAILABLE
+        );
+    }
+
+    // A path macOS does not take is refused before the session helper is asked.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_refuses_a_windows_path_before_its_helper() {
         let error = files(Params {
             paths: vec![r"C:\a".into()],
             x: 1,
             y: 1,
         })
         .unwrap_err();
-        assert_eq!(error.code, RpcError::UNAVAILABLE);
+        assert_eq!(error.code, RpcError::INVALID_PARAMS);
     }
 }
