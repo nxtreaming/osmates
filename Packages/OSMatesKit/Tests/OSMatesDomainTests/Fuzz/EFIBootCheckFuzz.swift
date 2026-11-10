@@ -108,6 +108,11 @@ enum EFIBootCheckFuzz {
             }
         }
         _ = try? EFIBootCheck.check(size: UInt64(disk.count), read: read)
+        if let found = try? EFIBootCheck.loader(size: UInt64(disk.count), read: read), let file = found.file {
+            guard file.count <= EFIBootCheck.largestLoader, file.count <= disk.count else {
+                fatalError("efi-boot-check: a loader larger than its bound")
+            }
+        }
         if let mac = MacOSBootCheck.check(size: UInt64(disk.count), read: read) {
             guard mac.container >= 1, mac.firstLBA * 512 < UInt64(disk.count) else {
                 fatalError("efi-boot-check: a macOS container outside the disk")
