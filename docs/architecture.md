@@ -592,7 +592,9 @@ separate cross-build transition and can restore machines that were stopped for t
 
 The daemon alone writes the audit trail and recording indexes outside machine bundles. Those records outlive machine
 deletion, and shares must not expose them. Guest files copied onto the Mac pass through checked extraction and
-quarantine rules; explicitly shared folders have a different trust contract. See
+quarantine rules; explicitly shared folders have a different trust contract. The daemon keeps, while a machine runs,
+a baseline of the files of its writable shares that the Mac runs, and tells what changed at its stop or an agent
+session's end ([ADR-0168](adr/0168-writable-shares-report-return-paths.md)). See
 [ADR-0098](adr/0098-persistent-audit-trail-with-hash-chains.md),
 [ADR-0101](adr/0101-recording-and-exporting-agent-sessions.md),
 [ADR-0129](adr/0129-quarantining-files-transferred-from-guests.md) and the [file

@@ -4513,6 +4513,12 @@
     "move": {
       "$ref": "#/$defs/JobID"
     },
+    "repositoryShares": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "rosetta": {
       "properties": {
         "availability": {

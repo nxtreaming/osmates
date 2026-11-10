@@ -1044,6 +1044,90 @@
       ],
       "type": "string"
     },
+    "ReturnPathChange": {
+      "properties": {
+        "before": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "groups": {
+          "items": {
+            "$ref": "#/$defs/ReturnPathGroup"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "$ref": "#/$defs/ReturnPathChange.Kind"
+        },
+        "now": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "share": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "folder",
+        "groups",
+        "kind",
+        "path",
+        "share"
+      ],
+      "type": "object"
+    },
+    "ReturnPathChange.Kind": {
+      "enum": [
+        "added",
+        "changed",
+        "removed"
+      ],
+      "type": "string"
+    },
+    "ReturnPathGroup": {
+      "enum": [
+        "hooks",
+        "git",
+        "agents",
+        "ci",
+        "editor-and-shell",
+        "build"
+      ],
+      "type": "string"
+    },
+    "ReturnPathReport": {
+      "properties": {
+        "changes": {
+          "items": {
+            "$ref": "#/$defs/ReturnPathChange"
+          },
+          "type": "array"
+        },
+        "moment": {
+          "$ref": "#/$defs/ReturnPathReport.Moment"
+        },
+        "more": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "changes",
+        "moment",
+        "more"
+      ],
+      "type": "object"
+    },
+    "ReturnPathReport.Moment": {
+      "enum": [
+        "stop",
+        "sessionEnd"
+      ],
+      "type": "string"
+    },
     "RosettaAvailability": {
       "enum": [
         "installed",
@@ -2693,6 +2777,48 @@
           },
           "required": [
             "macOSUpdateNotSaved"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "returnPathsChanged": {
+              "properties": {
+                "_0": {
+                  "$ref": "#/$defs/ReturnPathReport"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "returnPathsChanged"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "returnPathsUnwatched": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                },
+                "share": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason",
+                "share"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "returnPathsUnwatched"
           ],
           "type": "object"
         }
