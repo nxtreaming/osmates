@@ -1,65 +1,56 @@
 # Connect clients and other Macs
 
-Connect an HTTP client to OSMates on this Mac, or pair your Macs to use each other's machines. Both options are free and start turned off.
+Connect an HTTP client to OSMates on this Mac, or pair your Macs to use each other's machines. Both are off until you turn them on.
 
-## Turn it on
+## Serve MCP over HTTP
 
-For an MCP client running on this Mac:
+Use this for a script, test harness or agent that connects over HTTP instead of starting `osmates mcp`.
 
-1. Choose OSMates > Settings… and open Remote.
-2. Under This Mac, turn on Serve MCP over HTTP on this Mac.
-3. Copy the URL, then [make a token](#make-a-token) for the client.
+### Turn it on
 
-From Terminal:
+1. Choose **OSMates > Settings…** and open **Remote**.
+2. Under **This Mac**, turn on **Serve MCP over HTTP on this Mac**.
+
+In Terminal:
 
 ```sh
 osmates remote set local on
 osmates remote status
 ```
 
-This serves MCP at `http://127.0.0.1:7330/mcp`. It suits a script, test harness or agent that connects over HTTP instead of starting `osmates mcp`.
+MCP is served at `http://127.0.0.1:7330/mcp`. Only programs on this Mac can reach it, and they need a token. Other computers and your machines can't connect.
 
-Only programs on this Mac can reach it, through `127.0.0.1` or `localhost`. OSMates rejects other host names and browser-page origins. Other computers and your virtual machines can't connect. A program running as your account still needs a token.
+To close it and end every client session, run `osmates remote set local off`.
 
-To close the listener and end all its client sessions:
+### Make a token
 
-```sh
-osmates remote set local off
-```
+1. In **Settings > Remote**, under **Tokens**, click **New Token…**.
+2. Name it for the client.
+3. Under **Tools**, choose **Read Only**, **Operator** or **Full**. See [Pick a profile](agents.md#pick-a-profile).
+4. Optionally set an expiry, then click **Make Token**.
+5. Click **Copy Token** and save it in the client's settings.
 
-Ending a session releases any machine it was controlling.
+The token is shown once. It starts with `osm_` and works only on this Mac.
 
-## Make a token
-
-1. In Settings > Remote, under Tokens, click New Token….
-2. Name it for the client that will use it.
-3. Choose Read Only, Operator or Full under Tools. See [Pick a profile](agents.md#pick-a-profile).
-4. Set an expiry if wanted, then click Make Token.
-5. Use Copy Token or Copy Header and save it in the client's settings now.
-
-OSMates shows the token once. It keeps only a hash and can't show the token again. Tokens start with `osm_`, followed by 52 letters and digits, and work only on the Mac that made them.
-
-From Terminal:
+In Terminal:
 
 ```sh
 osmates remote token create my-script --profile operator
 osmates remote token create ci --days 30
 ```
 
-The default profile is Operator. Without an expiry, a token lasts until you revoke it. `--days` accepts 1 to 365 days.
+The default profile is Operator. Without `--days`, a token lasts until you revoke it. `--days` takes 1 to 365. Give each client its own token.
 
-Give each client its own token. See [Check or disconnect clients](#check-or-disconnect-clients) for how tokens and sessions work together.
+### Point a client at it
 
-## Point a client at it
-
-Enter these values in a client that supports Streamable HTTP:
+In a client that supports Streamable HTTP, enter:
 
 | Setting | Value |
 |---|---|
 | URL | `http://127.0.0.1:7330/mcp` |
 | Header | `Authorization: Bearer <token>` |
 
-Replace `<token>` with the token you copied. A client that accepts a JSON server configuration may use:
+A client that takes a JSON configuration can use:
 
 ```json
 {
@@ -73,53 +64,41 @@ Replace `<token>` with the token you copied. A client that accepts a JSON server
 }
 ```
 
-An SDK's Streamable HTTP client uses the same URL and header. OSMates supports MCP 2026-07-28 and versions from 2025-03-26 through 2025-11-25 over HTTP.
+The client gets the same [MCP tools](https://osmates.com/docs/mcp) as `osmates mcp`, limited by the token's profile. Before it uses a machine, you're asked on your Mac.
 
-HTTP clients get the same [MCP tools and profiles](../reference/mcp.json) as `osmates mcp`, limited by the token's profile. Before a client uses a machine, OSMates asks you on your Mac. One session controls the machine while driving it.
-
-Permissions and Activity in the library identify the client by its token name, alongside the name the client reports.
-
-An HTTP client can't open files on your Mac. Create machines from installation media or import machines through the app or local `osmates mcp`.
-
-## Check or disconnect clients
-
-List current sessions and tokens:
+### Check or disconnect clients
 
 ```sh
 osmates remote connections
 osmates remote tokens
 ```
 
-For MCP 2026-07-28, all requests using one token share a session, including machine control and Undo Agent Session. Earlier versions create a session for each `initialize` request.
-
-A session ends after 30 minutes without requests, when its token expires or is revoked, or when you turn Remote off. Revoke a token to disconnect its clients immediately:
+A session ends after 30 minutes without requests, when its token expires or is revoked, or when you turn Remote off. To disconnect a client now, revoke its token:
 
 ```sh
 osmates remote token revoke my-script
 ```
 
-Those clients need a new token to reconnect.
-
-While requests arrive, a Mac connected to power stays awake. Once requests stop, it can sleep. See [Keep a host reachable](#keep-a-host-reachable) for unattended access.
-
 ## Pair your Macs
 
-Pairing connects your Macs on the same network or through a VPN you run yourself. The Mac with the machines is the host. The other Mac connects to it.
+The Mac with the machines is the host. The other Mac connects to it, on the same network or through a VPN you run.
 
-1. On the host, open OSMates > Settings… > Remote. Under This Network, turn on Let your other Macs connect. Under Paired Macs, click Pair a Mac…. It waits five minutes.
-2. On the other Mac, open Settings > Remote and click Connect to a Mac…. Choose the host from nearby Macs, or enter its name or address, then click Connect.
-3. Type the six-digit code shown on the other Mac into the host's pairing sheet. Click Pair. You have five attempts if the code is wrong.
-4. Check that the host says it paired with the other Mac by name. On the other Mac, click It Did or It Didn't to match that result.
+1. On the host, open **Settings… > Remote**. Under **This Network**, turn on **Let your other Macs connect**.
+2. Under **Paired Macs**, click **Pair a Mac…**. The host waits five minutes.
+3. On the other Mac, open **Settings > Remote** and click **Connect to a Mac…**.
+4. Choose the host, or enter its name or address, then click **Connect**.
+5. Type the six-digit code from the other Mac into the host's sheet and click **Pair**. You have five attempts.
+6. On the other Mac, click **It Did** if the host names it as paired.
 
-You can enter a name such as `studio.local`, a local network address or a VPN address such as `100.64.0.2` or `[fd7a:115c:a1e0::2]`.
+Allow local network access on both Macs when macOS asks. Without it, nearby Macs don't appear.
 
-When macOS asks to let OSMates find and connect to local network devices, allow it on both Macs. Without that permission, nearby Macs don't appear and only an address routed through your VPN can connect.
+If the other Mac isn't listed, enter its name or address, such as `studio.local` or a VPN address like `100.64.0.2`.
 
-Each Mac keeps the other's key, so later connections don't need a code. A different key can't take its place. Compare the first digits of the keys beside the pairing code or in Settings > Remote if needed.
-
-Closing a pairing sheet ends pairing and ignores later answers. It can't undo a code the host already accepted. If you close after clicking Pair, check Paired Macs on both computers and [unpair](#unpair-a-mac) any unintended connection.
+Later connections don't need a code. If you close the sheet after clicking **Pair**, check **Paired Macs** on both Macs and [unpair](#unpair-a-mac) any you didn't intend.
 
 ### Pair from Terminal
+
+This also works for a Mac without a screen. Both commands need an interactive terminal.
 
 On the host:
 
@@ -134,65 +113,66 @@ On the other Mac:
 osmates remote pair --to studio.local
 ```
 
-Enter the displayed code at the host's prompt. Then confirm on the other Mac that the host reported success. Both commands need an interactive terminal. This also works for a Mac without a screen.
-
-`osmates remote devices` lists Macs that can connect to this one and hosts this Mac can reach, with their keys.
+Enter the code at the host's prompt. `osmates remote devices` lists paired Macs and their keys.
 
 ## Use a paired Mac
 
-Select a host under Remote Macs in the library sidebar. Its list shows machines, their states and any agents controlling them. If the host can't be reached, the library says so and keeps the last information it received.
+Select the host under **Remote Macs** in the library sidebar. You see its machines, their states and any agents controlling them. The list is read-only, so open and drive machines on the host itself.
 
-The list is read-only. Open and drive machine windows on the host itself.
+When an agent on the host asks you a question, it appears on every paired Mac that has OSMates open. Answer on whichever Mac you're using, including for a host without a screen.
 
-When an agent on the host asks a question, it appears on every paired Mac where OSMates is open:
-
-- The Agent Question window names the host.
-- A notification opens that question even if the library is closed. Don't Allow also works from the notification.
-- Permissions lists it under Waiting for You, after local questions. The [menu bar](app.md#use-the-menu-bar) counts it too.
-
-Answer on the Mac you're using. The host records which Mac answered. This lets you answer for a host without a screen. Questions that no longer exist on the host disappear when the Macs reconnect.
-
-## Drive another Mac's machines from an agent
-
-After pairing, follow [Drive another Mac's machines](agents.md#drive-another-macs-machines) to register the host with your agent.
+To drive the host's machines from an agent, see [Drive another Mac's machines](agents.md#drive-another-macs-machines).
 
 ## Keep a host reachable
 
-The host must be awake, logged in and running OSMates' background service. After a restart, log in before connecting. Logging out or sleeping makes it unreachable.
+The host must be awake and logged in. After a restart, log in before connecting.
 
-Use [Keep This Mac Awake While It Runs](app.md#keep-a-machine-running-while-youre-away) on a running machine if you need the host to stay available.
+A running machine with **Keep This Mac Awake While It Runs** on keeps the host awake. See [Keep a machine running while you're away](power.md#keep-a-machine-running-while-youre-away).
 
-This Network listens on port 7331 on every network connected to your Mac. It advertises `_osmates._tcp` on the local network using your Mac's network name. Only paired Macs pass its encrypted handshake. New Macs can show a pairing code only while Pair a Mac… is open.
+## Restore access to this Mac's key
 
-Virtual machines can't reach this listener. OSMates closes their connections before replying, regardless of the destination address. Your own VPN can connect a paired Mac from another location.
+The pairing key is in your login keychain. If macOS needs your permission to use it, for example after a build from source, network listening stops. **Settings > Remote** shows why.
 
-### Restore access to this Mac's key
+1. Click **Allow…** in **Settings > Remote**.
+2. Click **Always Allow** in the Keychain dialog.
 
-The device key is in your login keychain. Locking that keychain stops This Network until you unlock it.
+In Terminal, run `osmates remote key allow`. Your Macs stay paired.
 
-If Keychain needs permission to use the key, for example after a build from source, OSMates stops network listening and connections to paired hosts. It doesn't wait for a hidden dialog. Settings > Remote explains the problem even when This Network is off. `osmates remote status --json` reports it in `deviceKey`.
-
-1. Click Allow… in Settings > Remote.
-2. Click Always Allow in the Keychain dialog.
-
-The same key works again and your Macs stay paired. From Terminal, use `osmates remote key allow`.
-
-If you clicked Deny, choose Allow… to answer again. If the key is missing or you want to replace it, choose New Device Key… or run `osmates remote key new`. The command asks first; `--yes` skips that question. Every Mac must pair with this new key again.
+If the key is missing, choose **New Device Key…** or run `osmates remote key new`. Every Mac must pair with the new key again.
 
 ## Unpair a Mac
 
-In Settings > Remote, click Unpair… beside the Mac under Paired Macs. Or run:
+In **Settings > Remote**, click **Unpair…** beside the Mac. In Terminal:
 
 ```sh
 osmates remote unpair studio
 ```
 
-On the host, this ends the Mac's connections and agent sessions, releases machine control and revokes its agents' permissions. On the connecting Mac, it removes the host from Remote Macs. Pair again to reconnect.
+On the host, this ends the Mac's connections and agent sessions and revokes its agents' permissions. On the other Mac, the host leaves **Remote Macs**. Pair again to reconnect.
 
-## Check what remote access supports
+## Use your machines from another device
 
-This beta supports local HTTP clients, paired Mac machine lists, remote questions and agents driving a paired host's machines.
+Share your Mac's screen to see machine windows, or use ssh to run commands.
 
-Viewing and driving a remote machine in its own window isn't available yet. Neither is browser access from an iPhone or iPad with passkeys and notifications over your VPN.
+1. On the Mac running OSMates, open **System Settings > General > Sharing**.
+2. Turn on **Screen Sharing**. Turn on **Remote Login** for ssh.
+3. From another Mac, connect with Screen Sharing. From an iPhone, iPad or other computer, use a VNC app.
+4. For commands, connect with `ssh` and run `osmates` there.
 
-An OSMates relay address for access from other networks or cloud agents isn't available yet.
+Screen Sharing shows your whole screen, machine windows included.
+
+Your Mac must be awake and logged in. After a restart with FileVault on, it waits at the login screen. With Remote Login on, an Apple silicon Mac on macOS 26 or later can unlock FileVault over ssh. Then log in once through Screen Sharing.
+
+## Limits
+
+- MCP over HTTP can't open files on your Mac. Create machines from installation files, or import them, in the app or with `osmates mcp`.
+- A paired host's machine can't be viewed or driven in a window on your Mac.
+- Access from a browser on an iPhone or iPad isn't available yet.
+- Access from other networks or cloud agents without your own VPN isn't available yet.
+
+## If it doesn't work
+
+- [MCP client can't connect to localhost](known-issues.md#mcp-client-cant-connect-to-localhost)
+- [Mac isn't found when pairing](known-issues.md#mac-isnt-found-when-pairing)
+- [Paired Mac is unreachable while asleep](known-issues.md#paired-mac-is-unreachable-while-asleep)
+- [Keychain asks for the pairing key again](known-issues.md#keychain-asks-for-the-pairing-key-again)

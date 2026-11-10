@@ -1,19 +1,16 @@
-# Write scripts for OSMates
+# Write scripts
 
-Check the exit status before reading a result. Use `--json` so your script can read values without depending on messages written for people.
+Scripts can rely on `--json` output, exit statuses, error objects and published schemas. Everything else, including text for people, can change between releases.
 
 ## Read the output
 
-1. Add `--json` to a command that supports it, such as `osmates vm info dev --json`.
-2. Read standard output as JSON. Read standard error separately for messages and failures.
-3. Check the exit status before deciding what to do next.
+1. Add `--json` to the command, for example `osmates vm info dev --json`.
+2. Read standard output as JSON. Messages and failures go to standard error.
+3. Check the exit status before you use the result.
 
-Most commands print one JSON value, with sorted keys and ISO 8601 dates. Two print JSON Lines, one object per line:
+Most commands print one JSON value with sorted keys and ISO 8601 dates. Two print JSON Lines, one object per line: `vm events --json` and `audit show --json`.
 
-- `vm events --json`, with or without `--follow`;
-- `audit show --json`.
-
-`vm set --json` always prints the machine's updated info, including disk size and forwarded ports. These flags select a different output:
+Three options print something other than the usual result:
 
 | Command | Output |
 |---|---|
@@ -21,113 +18,94 @@ Most commands print one JSON value, with sorted keys and ISO 8601 dates. Two pri
 | `vm import --check --json` | What the import would bring in |
 | `diagnostics --list --json` | The parts the archive would contain |
 
-Guest strings stay inside their JSON values. Control and invisible characters use `\u` escapes, including U+2028 and U+2029. A reader such as Python's `str.splitlines` still sees one line per value.
-
-## Check the exit status
+## Read the exit status
 
 | Status | Meaning |
 |---|---|
 | `0` | The command succeeded |
 | `1` | The command failed |
-| `64` | The command line was wrong; nothing ran |
-| `65` | The input was wrong, discovered while running |
+| `64` | The command line was wrong. Nothing ran |
+| `65` | The input was wrong |
 | `75` | The same command may work later |
 | `130` | Control-C cancelled the work |
 
-For example, an unsuitable Windows installation file gives status 65. Trying to start a third macOS machine without waiting, or an unfinished OSMates update, can give status 75.
+A third macOS machine started without `--queue` gives 75. An unsuitable Windows installation file gives 65.
 
-### Read a program's exit status
+### Statuses from a program
 
-`vm exec` and `osmates run` use the program's exit status, with these exceptions:
+`vm exec` and `osmates run` return the program's own status, except:
 
 | Status | Meaning |
 |---|---|
 | `124` | The program ran out of time |
-| `125` | OSMates couldn't complete the command |
+| `125` | The command couldn't be completed |
 | `128 + signal` | A signal ended the program |
 | `1` | The program's status was outside 0 to 255 |
 
-Windows programs can return statuses outside 0 to 255. A shell sees only eight bits, but `vm exec --json` keeps the full status in its result.
+`vm exec --json` exits 0 once the program ends. Read the program's status from the `exitCode` field. A script with `set -e` can then still read a failed program's output.
 
-`vm exec --json` exits 0 once the program ends and OSMates prints the result. Read the program's status from that result. This lets a script using `set -e` inspect a failed program's output.
+Windows programs can return statuses above 255. The shell sees 8 bits, and `vm exec --json` keeps the full value.
 
-`osmates ssh` and `osmates code` use SSH's exit status.
-
-### Handle a failed check or cancelled job
-
-`vm resize`, `vm sign-in`, `vm copy`, `vm wait`, `audit verify` and `recordings export` print their result before exiting 1 when their check fails.
-
-A job cancelled elsewhere ends the command following it with status 1, or 125 for `osmates run`. If that command's own Control-C cancels the job, it exits 130.
+A check that fails prints its result and then exits 1. This applies to `vm resize`, `vm sign-in`, `vm copy`, `vm wait`, `audit verify` and `recordings export`.
 
 ## Handle an error
 
-With `--json`, a failed command normally leaves standard output empty. The last line of standard error contains an `error` object.
+With `--json`, a failed command leaves standard output empty. The last line of standard error is an `error` object.
 
-| Field | How to use it |
+| Field | Use |
 |---|---|
-| `code` | Identify the failure, when a code is present, such as `machineNotRunning` |
-| `kind` | Read `failed`, `temporary` or `wrongInput` |
-| `message` | Show the problem and suggested remedy to a person |
-| `actions` | Read the steps OSMates offers to fix it |
+| `code` | Identify the failure, for example `machineNotRunning`. Not always present |
+| `kind` | `failed`, `temporary` or `wrongInput` |
+| `message` | Show it to a person |
+| `actions` | Steps that may fix it |
 
-For `temporary`, try the same command later. For `wrongInput`, change the input first.
+For `temporary`, run the command again later. For `wrongInput`, change the input first.
 
-Each action has a `purpose` and a `destructive` flag. It gives either a `command` with `<placeholders>` to fill in or a `url` to open. Check whether an action discards something before running it.
+Each action has a `purpose` and a `destructive` flag. It carries either a `command` with `<placeholders>` or a `url`. Check `destructive` before you run it.
 
-Messages for people may precede the error on standard error, but never follow it. There are three exceptions to the usual output rules:
+A wrong command line exits 64 with a text usage error, even with `--json`.
 
-- A failed check prints its result on standard output first.
-- `vm events --json` and `audit show --json` keep any lines printed before a failure.
-- A wrong command line prints a text usage error and exits 64, even with `--json`.
+### MCP tool errors
 
-### Handle an MCP tool error
-
-A failed MCP call sets `isError`. Its structured content contains `error` with the same `code`, `kind` and `message` fields. Its `actions` give tool calls instead of shell commands.
-
-`osmates agent` commands with `--json` print their tool's structured content. `osmates agent call` prints the named tool's result. Their errors follow the [MCP error schema](../reference/schemas/0/mcp/error.json), with tool actions you can run as `osmates agent call <tool> '<arguments>'`.
+A failed MCP call sets `isError`. The structured content holds the same `error` object, and its `actions` are tool calls. Run one with `osmates agent call <tool> '<arguments>'`.
 
 ## Validate results with schemas
 
-Use the [API index](../reference/api.json) to find output schemas, exit statuses and error codes. Schemas use JSON Schema 2020-12. Published copies live under `https://osmates.com/schemas/`, followed by the API major version.
+The [API index](../reference/api.json) lists every output schema, exit status and error code. Schemas use JSON Schema 2020-12 and live under `https://osmates.com/schemas/0/`.
 
-| What you need | Schema path under `schemas/0/` |
+| What you need | Path |
 |---|---|
-| A command's output | `cli/vm/info.json`, for example |
-| A command's alternate output | `cli/vm/exec.detach.json`, for example |
+| A command's output | `cli/vm/info.json` |
+| A command's alternate output | `cli/vm/exec.detach.json` |
 | A command error | `cli/error.json` |
-| An MCP tool's arguments | `mcp/tools/vm_exec/input.json`, for example |
-| An MCP tool's structured result | `mcp/tools/vm_exec/output.json`, for example |
+| An MCP tool's arguments | `mcp/tools/vm_exec/input.json` |
+| An MCP tool's result | `mcp/tools/vm_exec/output.json` |
 | An MCP error | `mcp/error.json` |
-| The `info` and `events` resources | `mcp/resources/info.json` and `mcp/resources/events.json` |
 | A network access log line | `files/egress-log.json` |
 
-A JSON Lines schema describes one line. Each schema contains the types it needs, so a validator needn't fetch other files. Use the newest schema for your API major version; it accepts all outputs from that major version.
+A JSON Lines schema describes one line. Each schema is self-contained.
 
-Objects may contain fields the schema doesn't list yet. Values are never `null`. Ignore unknown fields and don't depend on key order.
+Objects can gain fields. Ignore fields you don't know and don't depend on key order. Values are never `null`.
 
-Every tool has structured content, but MCP results with images omit it and put the same information in text. Failed image results still include their structured `error`.
-
-A long-running tool may return a job with `state: "running"`, or its finished result with `job`. Its schema covers both. Each branch's `title` names the result type, including `running`.
-
-`audit show --json` prints stored lines unchanged, including a line that isn't an audit record.
+MCP results with images have no structured content. The same information is in the text.
 
 ## Check compatibility before updating
 
-Read the version with `osmates --version`, `osmates status --json` or MCP's `serverInfo`. The API uses OSMates' version and follows [Semantic Versioning](https://semver.org).
+Read the version with `osmates --version` or `osmates status --json`. The API follows the OSMates version and [Semantic Versioning](https://semver.org).
 
-Before 1.0.0, any release may change the API. Check the release notes before updating a script. Features added in a beta may also change before release.
+Before 1.0.0, any release can change the API. Read the release notes before you update a script. Beta features can change before release.
 
 From 1.0.0:
 
-- Breaking changes require a major version.
+- A breaking change needs a major version.
 - New commands, options, tools and fields arrive in minor versions.
-- Patch versions leave the API unchanged.
-- A removal is marked deprecated in a minor version before the next major removes it.
+- Patch versions don't change the API.
+- A removal is marked deprecated one minor version before the next major removes it.
 
-Within a major version, output can gain fields, values and cases. Treat an unfamiliar value as unknown.
+Within a major version, output can gain fields and values. Treat a value you don't know as unknown.
 
-### Choose what your script relies on
+### What you can rely on
 
-The compatibility promise covers commands, arguments, options, JSON output and exit statuses. It also covers error objects, error codes and kinds, MCP tools, profiles, tool arguments and structured results.
+The promise covers commands, options, JSON output, exit statuses, error objects, MCP tools, profiles, tool arguments and structured results.
 
-Text for people can change: help, descriptions, suggestions, tool-result text, output without `--json` and messages on standard error. JSON key order, library files and diagnostics archives aren't part of the promise either.
+It doesn't cover help text, output without `--json`, messages on standard error, tool-result text, JSON key order or diagnostics archives.

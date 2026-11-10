@@ -1,17 +1,17 @@
-# Check what you need
+# Requirements
 
-Check your Mac, choose resources for each machine and get an installation file.
+OSMates needs macOS 27 or later on a Mac with Apple silicon. Each machine needs its own memory and disk space.
 
 ## Check your Mac
 
-1. Check that you're running macOS 27 or later on a Mac with Apple silicon.
-2. Check the free space on the volume that contains your home folder. New Machine shows how much space you need before you click Create.
+1. Choose **Apple menu > About This Mac** and confirm macOS 27 or later.
+2. Check the free space on the volume that holds your home folder.
 
-OSMates uses public Apple APIs. It runs under your account, without root access or a privileged helper.
+**New Machine** shows the space a machine needs before you click **Create**. The free-space limits are in [Manage disk space](storage.md#keep-room-on-your-mac).
 
-## See what each machine gets
+## What each machine gets
 
-Every machine runs an Arm64 system. Use the defaults below or choose your own values in New Machine. OSMates refuses values below the minimums.
+Every machine runs an Arm64 system. Change the defaults in **New Machine**, down to the minimums.
 
 | System | New machine gets | At least |
 |---|---|---|
@@ -28,16 +28,17 @@ Every machine runs an Arm64 system. Use the defaults below or choose your own va
 | Linux from Another App | 4 CPUs, 4 GiB memory, 32 GiB disk | 1 CPU, 512 MiB memory, 4 GiB disk |
 | macOS from Another App | 4 CPUs, 8 GiB memory, 64 GiB disk | 2 CPUs, 4 GiB memory, 4 GiB disk |
 
+- CPUs and memory can't exceed what your Mac has.
+- A macOS restore image can ask for more than the minimum.
+- A Linux disk must be at least as large as its disk image.
+- An imported machine keeps its disk size. Its CPUs and memory come from the original machine.
+
 `osmates vm images` prints the same defaults.
-
-CPUs and memory must also fit within the resources on your Mac. A macOS restore image can require more than the minimums above.
-
-A Linux disk must be at least as large as its disk image. An imported machine keeps its disk size. Its CPU and memory settings come from the original machine, within these limits.
 
 ## Get an installation file
 
-- Windows: get the Windows 11 Arm64 ISO from Microsoft and your own license.
-- macOS: let OSMates download the newest compatible restore image from Apple, or choose an IPSW file you already have.
-- Linux: choose Debian, Ubuntu, Fedora or Omarchy. OSMates downloads the image the first time you use it. You can also use an Arm64 disk image from a file or an HTTPS URL with its checksum.
+- **Windows:** download the Windows 11 Arm64 ISO from Microsoft. You need your own license.
+- **macOS:** let OSMates download Apple's newest restore image, or choose an IPSW file you already have.
+- **Linux:** pick Debian, Ubuntu, Fedora or Omarchy. The image downloads the first time you use it. Or use an Arm64 disk image from a file, or from an HTTPS URL with its checksum.
 
-Next, [install OSMates](install.md) or [create a machine](app.md#create-a-machine).
+Next, [install OSMates](install.md).

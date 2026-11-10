@@ -1,22 +1,26 @@
 [
   {
     "title": "Get started",
-    "pages": ["index", "requirements", "install", "editions"]
+    "pages": ["index", "requirements", "install", "editions", "create-machine", "import-machine", "app"]
   },
   {
-    "title": "Everyday use",
-    "pages": ["app", "files", "snapshots", "templates", "volumes", "network"]
+    "title": "Use machines",
+    "pages": ["window", "power", "settings", "storage", "volumes"]
   },
   {
-    "title": "Guest systems",
-    "pages": ["windows", "windows-guest-agent", "linux", "macos"]
+    "title": "Snapshots, files and network",
+    "pages": ["snapshots", "clone", "templates", "files", "network", "ssh", "egress", "credentials"]
   },
   {
-    "title": "Agents and automation",
-    "pages": ["agents", "code", "credentials", "remote", "cli", "api"]
+    "title": "Windows, Linux and macOS",
+    "pages": ["windows", "windows-use", "windows-guest-agent", "linux", "linux-use", "macos"]
   },
   {
-    "title": "Help",
-    "pages": ["faq", "not-yet", "known-issues", "diagnostics"]
+    "title": "Agents",
+    "pages": ["agents", "agent-access", "agent-control", "agent-history", "agent-sandbox", "agent-tools", "code"]
+  },
+  {
+    "title": "Automation and help",
+    "pages": ["cli", "api", "remote", "known-issues", "diagnostics", "not-yet", "faq"]
   }
 ]

@@ -1,10 +1,10 @@
 # Copy files and share folders
 
-Move files between your Mac and a machine, share a folder or share the clipboard. For code changes, copy a repository into a machine and bring back a patch to review.
+Copy files between your Mac and a machine, share a folder of your Mac, or share the clipboard. The machine must be running with the guest agent answering.
 
 ## Copy files
 
-Use `osmates vm copy` in Terminal. Put the machine's name before its path:
+In Terminal, put the machine's name before its path:
 
 ```sh
 osmates vm copy notes.txt dev:/tmp/
@@ -12,13 +12,13 @@ osmates vm copy dev:/var/log .
 osmates vm copy notes.txt 'win:C:\Users\Public\'
 ```
 
-The guest path must be absolute. On Windows, include the drive letter. A destination ending in a slash, or an existing folder, receives the item under its original name.
+- The guest path must be absolute. On Windows, include the drive letter.
+- A destination that ends in a slash, or an existing folder, receives the item under its original name.
+- Files copied into Linux or macOS belong to root. The [command reference](https://osmates.com/docs/cli/vm/copy) lists the option for another account.
 
-The guest agent copies files without a network connection or SSH key. Folders travel as tar streams. OSMates checks each file's SHA-256 checksum at the destination.
+Copies need no network and no SSH key. Each file is checked with a SHA-256 checksum at the destination.
 
-Files copied into Linux or macOS belong to root by default. To assign them to another guest account, use the account option in the [command reference](https://osmates.com/docs/cli). Sparse files, such as raw disk images, arrive in full and use space for their empty regions too.
-
-To stream input and output of any size, use `vm exec -i`:
+To stream data of any size, use `vm exec -i`:
 
 ```sh
 tar c src | osmates vm exec -i dev -- tar x -C /srv
@@ -26,13 +26,13 @@ tar c src | osmates vm exec -i dev -- tar x -C /srv
 
 ## Share a folder of your Mac
 
-1. Select the machine and choose Machine > Machine Settings… > Sharing.
-2. Click + and choose a folder.
-3. Turn on Read Only if the machine should only read its files.
+1. Select the machine and choose **Machine > Machine Settings… > Sharing**.
+2. Click **+** and choose a folder.
+3. Turn on **Read Only** if the machine shouldn't change it.
 
-Changes apply while the machine runs. To remove a share, select it and click - or press Delete. Changing Read Only affects only that folder.
+Shares apply while the machine runs. To remove one, select it and click **-**.
 
-From Terminal:
+In Terminal:
 
 ```sh
 osmates vm set dev --share code=$HOME/Projects/code
@@ -40,66 +40,72 @@ osmates vm set dev --share docs=$HOME/Documents/specs --read-only
 osmates vm set dev --unshare code
 ```
 
-`osmates vm info dev` lists the shares.
+Find a share in the machine:
 
-| System | Where to find a share |
+| System | Location |
 |---|---|
-| Windows | The drive labelled `osmates`, usually Z: unless that letter is taken |
+| Windows | The drive labelled `osmates`, usually Z: |
 | Linux | `/mnt/osmates/<name>` |
 | macOS | `/Volumes/osmates/<name>` |
 
-Windows uses virtio-win's viofs and WinFsp, installed at the first sign-in. Your account in a Linux guest owns the shared files.
+File watchers such as inotify see changes you make on your Mac in writable shares. Add `--no-events` to turn that off.
 
-Changes made on your Mac reach file watchers such as inotify and FileSystemWatcher in writable shares. Add `--no-events` to leave those notifications out. For Linux and macOS deletions, see [Keep watched files inside a shared subfolder](known-issues.md#keep-watched-files-inside-a-shared-subfolder).
-
-If a Linux or macOS guest shows stale content, mount the shares again:
+If a Linux or macOS machine shows stale content, mount the shares again:
 
 ```sh
 osmates vm remount-shares dev
 ```
 
-A clone keeps its source's shares. `osmates run` and the MCP tool `vm_run` get none. Agent tools can't add shares.
+A clone keeps its source's shares. `osmates run` and agent tools get none.
 
-Reading a shared file in Windows can fail intermittently. See [known issues](known-issues.md#retry-a-failed-read-from-a-windows-shared-folder).
+### Drag files in and out of a Windows machine
 
-## See what a machine changed that your Mac runs
+Drag files from Finder into the machine window. They arrive where you drop them. To copy the other way, drag a file out of the window onto your Mac.
 
-Programs in a machine can change files in a writable shared folder that your Mac runs later. Git hooks, `.git/config`, editor tasks and build files are examples.
+Shared files are used in place. Other files are copied when you drop them.
 
-OSMates notes these files when the machine starts. It checks them again when the machine stops or an agent's session ends. When one was added, changed or removed:
+## See what a machine changed in a shared folder
+
+Programs in a machine can change files in a writable shared folder that your Mac runs later, such as Git hooks, `.git/config`, editor tasks and build files. OSMates notes these files when the machine starts and checks them again when it stops or an agent's session ends.
+
+When one was added, changed or removed:
 
 - A notification lists the files. Click **Show in Finder** to see them.
-- Activity in the library has a line for each file. In Terminal, run `osmates audit show dev`.
+- Activity shows a line for each file. In Terminal, run `osmates audit show dev`.
 
 Look at a changed file before Git or your editor runs it.
 
-Read-only folders aren't checked. **Sharing** shows a warning for a writable folder that holds a Git repository. Turn on **Read Only**, or copy the repository in as a workspace instead. See [Work on a copy of a repository](#work-on-a-copy-of-a-repository).
+**Sharing** warns when a writable folder holds a Git repository. Turn on **Read Only**, or [work on a copy of the repository](#work-on-a-copy-of-a-repository) instead.
 
-A large folder can be checked only in part. See [Limits](#limits).
+Limits:
 
-## Drag files onto a Windows machine
-
-Drag files from Finder into the machine's window. They arrive where you drop them in Windows. A shared file uses its path in the share; other files are copied first.
-
-To copy the other way, drag a file from Windows out of the window and drop it on your Mac. Shared files use the original file on your Mac. Other files copy when you drop them.
+- Read-only folders aren't checked, and symbolic links aren't followed.
+- A folder with more than 200,000 files and folders, or more than 10,000 files your Mac runs, is checked only in part. `osmates vm events dev` says so.
+- A file over 16 MiB, and every file after the first 256 MiB read in a folder, is compared by size and date, not content.
 
 ## Share the clipboard
 
-1. Open the machine's window and choose I/O > Clipboard, or Clipboard in the toolbar.
-2. Pick Off, Mac to Machine, Machine to Mac or Both Ways.
-3. Paste with ⌘V to send your Mac's clipboard into the machine. For copies back, keep the machine's window in front when its clipboard changes.
+1. In the machine window, choose **I/O > Clipboard**.
+2. Choose **Off**, **Mac to Machine**, **Machine to Mac** or **Both Ways**.
+3. Press ⌘V to paste your Mac's clipboard into the machine.
 
-Windows and macOS take text, images and files. Linux takes plain text only; Last Copy lists an image or files it left out. Linux needs `wl-clipboard` or `xclip` in the guest. See [Give it a display](linux.md#give-it-a-display). Without them, Status says the clipboard isn't available and ⌘V goes to the guest.
+To copy back, keep the machine window in front when its clipboard changes.
 
-If a macOS guest asks whether OSMates Agent can paste from other apps, allow it. Until you do, copies in the guest don't reach your Mac.
+| System | What is shared |
+|---|---|
+| Windows | Text, images and files |
+| macOS | Text, images and files |
+| Linux | Plain text |
 
-The menu works while the machine runs or is paused. Use Machine Settings… > Sharing to change the setting at any time.
+On Linux, the guest needs `xclip` (X11) or `wl-clipboard` (Wayland). Without them, **Status** says the clipboard isn't available. See [Give it a display](linux-use.md#give-it-a-display).
 
-Status explains what the clipboard is doing. Last Copy shows what it carried, the direction and time, and anything left out with a reason.
+**Status** shows what the clipboard is doing. **Last Copy** shows the direction, the time and anything left out. The same setting is in **Machine Settings… > Sharing**.
 
-New machines share the clipboard both ways. Clones keep the source setting. Machines an agent creates or clones have clipboard sharing off.
+If a macOS machine asks whether OSMates Agent can paste from other apps, allow it. Until you do, copies in the guest don't reach your Mac.
 
-From Terminal, `--clipboard` on `vm create`, `vm clone` or `vm set` takes `off`, `to-guest`, `to-mac` or `both`:
+New machines share both ways. Clones keep the source's setting. Machines an agent creates start with sharing off.
+
+In Terminal:
 
 ```sh
 osmates vm set win --clipboard to-guest
@@ -107,107 +113,40 @@ osmates vm clipboard read win
 echo hello | osmates vm clipboard write win
 ```
 
-`vm clipboard` reads or writes only the guest's clipboard. It doesn't touch the clipboard on your Mac. On Linux it reads and writes plain text.
+`vm clipboard` reads and writes only the machine's clipboard.
 
 ## Open files copied from a guest
 
-Files copied from a guest arrive with quarantine information, like downloads. macOS checks an app or script before it first opens.
+Files you copy out of a machine arrive with quarantine information, like downloads. macOS checks an app or script before it first opens.
 
-This applies to:
+This applies to `vm copy`, `osmates run --copy-out`, `vm clipboard read --files` and files pasted from a Windows or macOS machine, and files dragged from a Windows one. Files in a shared folder aren't quarantined.
 
-- `vm copy`, `vm_pull`, `osmates run --copy-out` and `vm_run`'s `copy_out`;
-- `vm clipboard read --files`;
-- files pasted from a Windows or macOS machine's window, and files dragged from a Windows one.
+Volumes that can't store quarantine information refuse the copy. Some network and FAT volumes are like this. Copy to a local folder instead.
 
-Files written into a shared folder aren't quarantined. Neither are changes applied from a workspace patch with `git apply`.
-
-`vm clipboard read --files` never replaces a file. A name already in the destination stops the copy. Volumes that can't store quarantine information refuse copies, including some network and FAT volumes. Use a folder on the local disk instead.
-
-If you trust the copied files and want to remove quarantine information, run:
+If you trust the files, remove the quarantine:
 
 ```sh
 xattr -dr com.apple.quarantine ~/Downloads/build
 ```
 
-If read-only files prevent this, make them writable and run `xattr` again. This changes their file modes:
-
-```sh
-chmod -R u+rwX ~/Downloads/build
-```
+If read-only files block this, make them writable first with `chmod -R u+rwX ~/Downloads/build`.
 
 ## Work on a copy of a repository
 
-A workspace is a folder copied from your Mac into a machine. OSMates returns changes as a patch and applies nothing to the original folder.
-
-1. Create a temporary clone and start it:
-
-   ```sh
-   osmates vm clone dev scratch --preset agent-sandbox
-   osmates vm start scratch --wait agent
-   ```
-
-2. Copy your repository into it:
-
-   ```sh
-   osmates workspace push scratch ~/Projects/app
-   ```
-
-3. Make your changes in the machine, then collect the patch:
-
-   ```sh
-   osmates workspace diff scratch
-   ```
-
-`workspace push` copies tracked files, untracked files that aren't ignored and submodules. It includes Git objects, refs, the index and hooks, with a configuration written by OSMates. Your credentials and Git settings stay on your Mac. Other folders copy in full. A folder writable through a shared folder is refused.
-
-`workspace diff` writes a patch for `git apply` against the folder as it was pushed. Read the report beside the patch before applying it. It flags changes that could run code on your Mac:
-
-- Git hooks and settings such as `.gitattributes`;
-- agent settings such as `.mcp.json` and `CLAUDE.md`;
-- CI configuration and build scripts;
-- editor tasks and shell settings such as `.vscode/tasks.json` and `.envrc`;
-- links, executables and names that refer to the same file on your Mac.
-
-The `agent-sandbox` preset makes a temporary clone with no shares, clipboard sharing off and agent sessions recorded. Windows and macOS clones are muted too. Its network access is never open, and its guest keeps its screen on and unlocked. See [Give an agent a sandbox](agents.md#give-an-agent-a-sandbox).
-
-When a temporary machine with a workspace stops, OSMates collects its diff before deleting it. If that fails, the machine stays until you run `workspace diff` or `vm delete`.
-
-Use `osmates run --workspace` to do this around one command, and `osmates code` to give a coding agent a machine of its own that keeps the copy. See [Code with an agent in its own machine](code.md). Agents use `vm_workspace_push` and `vm_workspace_diff`.
-
-## Export a disk
-
-1. Shut the machine down.
-2. Select it in the library.
-3. Choose Machine > Export Disk…
-4. Choose RAW or qcow2 under Format.
-5. Click Export.
-
-If the machine has more than one disk, choose one under Disk. Storage in the machine's Overview shows the progress and Cancel.
-
-From Terminal:
+`workspace push` copies a repository into a machine. `workspace diff` brings back the changes as a patch for `git apply`. Nothing is applied to your folder.
 
 ```sh
-osmates vm export dev ~/Desktop/dev.qcow2 --format qcow2
-osmates vm export dev ~/Desktop/data.img --disk 2
+osmates vm clone dev scratch --preset agent-sandbox
+osmates vm start scratch --wait agent
+osmates workspace push scratch ~/Projects/app
+osmates workspace diff scratch
 ```
 
-An export runs as a job you can follow or cancel. It reads a clone of the disk, so you can start the machine again while it exports.
+Read the report beside the patch before you apply it. It flags changes that could run code on your Mac, such as Git hooks, CI configuration and agent settings.
 
-In Terminal, the destination must be new unless you add `--replace`. OSMates won't export into its own library. A cancelled or failed export removes a new output file. A replaced file is left empty.
+For the full workflow, see [Code with an agent in its own machine](code.md).
 
-RAW uses only allocated space on volumes that support sparse files, such as APFS. On exFAT it uses the disk's full size. FAT32 can't store files over 4 GB.
+## If it doesn't work
 
-Import the result with `osmates vm import <file>` to get a new MAC address. For Linux, `osmates vm create <name> --image <file>` sets it up again with cloud-init.
-
-## Limits
-
-Each shared folder is checked for what a machine changed within these limits:
-
-| Limit | Past it |
-|---|---|
-| 200,000 files and folders | Only part of the folder is checked. `osmates vm events dev` says so. |
-| 10,000 files your Mac runs | Only part of the folder is checked. `osmates vm events dev` says so. |
-| 16 MiB for one file | The file is compared by size and date, not content. |
-| 256 MiB of files read in one folder | The rest are compared by size and date too. |
-
-Symbolic links aren't followed.
+- Deleted files in a shared folder go unreported: [Shared folder doesn't report deleted files](known-issues.md#shared-folder-doesnt-report-deleted-files).
+- Reads from a Windows share fail now and then: [Reading from a Windows shared folder fails](known-issues.md#reading-from-a-windows-shared-folder-fails).

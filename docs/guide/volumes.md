@@ -1,74 +1,77 @@
 # Keep machines on another drive
 
-Put machines on an external drive or another volume, move them between volumes and find their files in Finder. A machine whose drive isn't attached shows as Offline until you attach it again.
+Put machines on an external drive or another volume, move them between volumes and find them in Finder. A machine on a drive that isn't attached shows as Offline.
 
 ## Choose a volume
 
-Machines live in a library on an APFS volume. The library on your startup disk is in `~/Library/Application Support/OSMates/Machines`. Any other APFS volume gets a library in its `OSMates Machines` folder when you create or move the first machine there.
+The volume must be APFS and attached to your Mac. Snapshots, clones and suspended machines rely on APFS file cloning.
 
-The volume must be APFS and attached to your Mac, because snapshots, clones and suspended machines rely on APFS file cloning. OSMates lists other volumes with the reason it can't use them, such as ExFAT, read-only or a network volume. To use a drive formatted another way, reformat it as APFS in Disk Utility first. Reformatting erases the drive.
+`osmates vm volumes` lists the volumes and, for each one OSMates can't use, the reason, such as ExFAT, read-only or network. To use a drive formatted another way, reformat it as APFS in Disk Utility. Reformatting erases the drive.
 
-From Terminal:
+Run:
 
 ```sh
 osmates vm volumes
 ```
 
+Machines on your startup disk live in `~/Library/Application Support/OSMates/Machines`. Another volume gets an `OSMates Machines` folder when you create or move the first machine there.
+
 ## Create a machine on another volume
 
-1. Choose File > New Machine… (⌘N) and pick a system.
-2. In the form, choose the drive in Volume. It appears when another volume is attached.
-3. Check Needed and Available for that volume, then click Create.
+1. Choose **File > New Machine…** (⌘N) and pick a system.
+2. Choose the drive in **Volume**. It appears when another volume is attached.
+3. Compare **Needed** and **Available**, then click **Create**.
 
-From Terminal, add `--volume` with the volume's name or UUID. Two drives with the same name need the UUID that `osmates vm volumes` shows:
+In Terminal, pass the volume's name or UUID. Two drives with the same name need the UUID from `osmates vm volumes`.
 
 ```sh
-osmates vm create dev --volume "Samsung T7"
+osmates vm create <machine> --volume "Samsung T7"
 ```
 
-Downloads stay in OSMates' image cache on your startup disk, so the startup disk needs room for the download, and the chosen volume needs room for the machine.
+Downloads stay on your startup disk, so it needs room for the download too.
 
 ## Move a machine
 
-1. Shut the machine down.
-2. Select it and choose Machine > Move to…, or Control-click it.
-3. Choose a volume and click Move.
+1. Shut down the machine.
+2. Select it and choose **Machine > Move to…**.
+3. Choose a volume and click **Move**.
 
-The Overview shows the progress, with Cancel. From Terminal:
+The Overview shows progress. Click **Cancel** to stop.
+
+In Terminal:
 
 ```sh
-osmates vm move-to dev "Samsung T7"
-osmates vm move-to dev "Macintosh HD"
+osmates vm move-to <machine> "Samsung T7"
 ```
 
-OSMates copies the machine, reads the copy back and compares it, and only then removes the original. If you cancel the move, or it fails, the machine stays where it was. A move takes longer for a large machine, because the copy is written once and read twice.
+The original is removed only after OSMates reads the copy back and compares it. If you cancel or the move fails, the machine stays where it was.
 
-Snapshots share space with the machine's disk only on the same volume. After a move, each snapshot takes its own room, so a machine with snapshots needs more space on the new volume than it took before.
+Snapshots share space with the disk only on the same volume. After a move, each snapshot takes its own space. Check that the new volume has more room than the machine used before.
 
 Running, suspended and temporary machines can't move. Agents can't move machines.
 
-### Move a macOS machine to an external drive
+### macOS machines on an unplugged drive
 
-A macOS machine on a drive you can unplug can start on another Mac. If it does, it gets a new identity there, and iCloud in it asks you to sign in again. The move sheet and `vm move-to` say so. See [Use iCloud](macos.md#use-icloud).
+A macOS machine on a drive you can unplug can start on another Mac. It gets a new identity there, and iCloud asks you to sign in again. See [Use iCloud](macos.md#use-icloud).
 
 ## Unplug and attach a drive
 
-Shut down the machines on a drive before you eject it. While the drive isn't attached, its machines show as Offline in the library, `vm list` and `vm_list`. OSMates can't start, change or delete them, and their names stay taken. Nothing of them is made again on your Mac.
+Shut down the machines on a drive before you eject it.
 
-If you unplug a drive while a machine on it runs, the machine keeps running until you shut it down, but its system can't read or write its disk. Shut it down, then attach the drive again.
+While the drive is away, its machines show as Offline in the library and in `vm list`. You can't start, change or delete them. Their names stay taken.
 
-When you attach the drive again, its machines come back as they were. A drive renamed in Finder, or attached as "Samsung T7 1", still works.
+If you unplug a drive while a machine runs, the machine keeps running but can't read or write its disk. Shut it down, then attach the drive again.
 
-The first time OSMates uses a removable drive, macOS may ask whether OSMates and OSMates Worker can access files on a removable volume. Click Allow.
+When you attach the drive, its machines are back as they were. Renaming the drive in Finder doesn't matter.
+
+The first time you use a removable drive, macOS asks whether OSMates and OSMates Worker can access removable volumes. Click **Allow**.
 
 ## Show a machine in Finder
 
-Select a machine and choose Machine > Show in Finder, or Control-click it. Finder shows the machine as one file with the Machine icon, named by its identifier. Opening it selects the machine in OSMates.
+Select a machine and choose **Machine > Show in Finder**. Finder shows one file with the Machine icon, named by its identifier. Opening it selects the machine in OSMates.
 
-Don't duplicate or copy a machine in Finder to run a copy. OSMates keeps such copies out of the library, never starts them and never changes them. To run a copy, use [Clone](snapshots.md#clone-a-machine). You can delete a copy in Finder.
+Don't copy a machine in Finder to run the copy. OSMates ignores such copies. To get a working copy, use [Clone a machine](clone.md#clone-a-machine). You can delete a copy in Finder.
 
-To move a machine by hand, shut it down and move its file into the `OSMates Machines` folder of a volume that already holds machines. OSMates finds it there once no copy remains where it was.
+To move a machine by hand, shut it down and move its file into the `OSMates Machines` folder of a volume that already holds machines. OSMates finds it once no copy remains in the old place.
 
-## Back up machines on another drive
-
-The [Time Machine setting](app.md#back-up-machines-with-time-machine) applies to every library, including those on other drives. A moved machine keeps the setting. Time Machine backs up an external drive only if you include it in Time Machine settings.
+Time Machine and external drives: see [Back up machines with Time Machine](storage.md#back-up-machines-with-time-machine).

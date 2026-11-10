@@ -231,7 +231,7 @@ without reinstallation" (Apple Platform Security). Debian's and Ubuntu's unatten
   while a stop waits for Windows.
 - The consequences are amended by
   [ADR-0092](0092-publishing-docs-with-each-release.md): the stop's
-  wait and the recovery key, which they say the README covers, are in `docs/guide/windows.md`.
+  wait and the recovery key, which they say the README covers, are in `docs/guide/windows-use.md`.
 - Point 4 is amended by [ADR-0064](0064-hypervisor-memory-and-suspend.md) (point 20): a revert turns a
   running, paused or starting machine off once the snapshot its policy takes first is saved, without the
   guest's shutdown, and still waits for a machine that was already shutting down.

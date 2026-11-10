@@ -12,20 +12,18 @@ OSMates comes as Free, Pro and Team. Free needs no account and runs two machines
 
 Plans and prices are at https://osmates.com/pricing.
 
-## What Free includes
-
-Free runs Windows, Linux and macOS machines with snapshots, clones, shared folders and every network setting, including the allowlist. Agents get the command line, MCP and every tool. Remote's direct connections and Time Machine backups are in Free too.
+Free includes machines for Windows, Linux and macOS, snapshots, clones, shared folders, every network setting, agents with the command line and MCP, direct Remote connections and Time Machine backups.
 
 ## What Pro adds
 
-- More than two machines at once.
+- More than two machines at once. A third start waits with **Wait to Start**.
 - **Start at Login**, which also starts machines again after a power failure.
 - **Keep This Mac Awake While It Runs**.
 - **Restart When Not Responding**.
 - Updates finished without the app open.
 - Recording export.
 - [Credentials](credentials.md) that stay out of your machines.
-- Agent sandboxes.
+- [Agent sandboxes](agent-sandbox.md).
 
 Team gives each named seat everything in Pro.
 
@@ -42,13 +40,13 @@ In Terminal:
 osmates account
 ```
 
+It shows the edition, how many machines can run at once and the Pro features. Add `--json` for a script.
+
 ## When a setting needs Pro
 
 A setting that needs Pro is off and dimmed, with **Requires OSMates Pro.** under it. Click **See Plans** to compare editions.
 
-A setting you turned on before stays on, and you can always turn it off. Machines that run never stop because of your edition.
-
-On Free, a third machine's start offers **Wait to Start**. It starts once one of the two stops.
+A setting you turned on before stays on, and you can turn it off. Machines that run never stop because of your edition.
 
 ## After Pro's year of updates
 
