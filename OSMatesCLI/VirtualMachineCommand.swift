@@ -37,7 +37,8 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 to its disks while it boots, up to 10 minutes. --no-window starts a machine with its window closed, \
                 which the Dock icon opens; its screen and input still work. A machine whose network does not start \
                 stops with why; --no-network starts it once without its network device. A macOS machine is refused \
-                while two macOS machines run, and exits 75; --queue has it wait for one of them to stop. A Windows \
+                while two macOS machines run, and any machine while the two OSMates Free runs at once run; it exits \
+                75, and --queue has it wait for one of them to stop. A Windows \
                 machine's cold start installs the app's Windows drivers once a set, after a snapshot, before its \
                 agent serves; --install-drivers installs them at this start whatever it got before. \
                 --basic-display starts a Windows machine once without its virtio GPU, at 1024x768.
@@ -62,7 +63,9 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         var noNetwork = false
 
         @Flag(
-            help: "A macOS machine waits for one of the two macOS machines that run to stop instead of being refused.")
+            help: ArgumentHelp(
+                "Wait for one of the machines that hold the places to stop instead of being refused: two macOS "
+                    + "machines, or OSMates Free's two machines."))
         var queue = false
 
         @Flag(help: "Start a Windows machine once without its virtio GPU, on Windows' basic display.")
@@ -116,7 +119,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             }
             guard wait != .none else {
                 let started = try await service.startMachine(named: machine, options: options)
-                if let wait = started.macOSWait {
+                if let wait = started.startWait {
                     printNow("\(started.name) is \(wait.summary).")
                 } else {
                     printNow(starting ?? "Starting \(started.name) (\(started.id)).")
@@ -170,7 +173,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                         "  (in a worker of OSMates \(status.workerBuild ?? ""), process "
                             + "\(status.workerProcessIdentifier.map(String.init) ?? "unknown"))"
                     case .paused: status.detail.map { "  (\($0))" } ?? ""
-                    case .starting: status.macOSWait.map { "  (\($0.summary))" } ?? ""
+                    case .starting: status.startWait.map { "  (\($0.summary))" } ?? ""
                     case .suspended: status.suspension.map { "  (\($0.summary))" } ?? ""
                     case .offline: status.detail.map { "  (\($0))" } ?? ""
                     default: ""

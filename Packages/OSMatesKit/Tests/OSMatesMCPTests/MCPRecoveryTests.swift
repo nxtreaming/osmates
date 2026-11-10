@@ -15,7 +15,7 @@ import Testing
             switch action.kind {
             case .listImages:
                 #expect(calls.isEmpty && sentence == nil)
-            case .setPassword, .renewHostKey, .openPage, .openLoginItems, .changeDiscAnyway:
+            case .setPassword, .renewHostKey, .openPage, .openLoginItems, .changeDiscAnyway, .accountSettings:
                 #expect(calls.isEmpty && sentence?.hasPrefix("Ask the person to ") == true, "\(action)")
             default:
                 #expect(!calls.isEmpty && sentence?.hasPrefix("To \(action.purpose), call ") == true, "\(action)")
@@ -189,7 +189,7 @@ private struct Unexpected: Error {}
     @Test func aWaitingMachineSaysWhatItWaitsForAndCarriesNoFailure() throws {
         let status = VirtualMachineStatus(
             id: VirtualMachineID(), name: "mac3", state: .starting,
-            macOSWait: MacOSWait(running: ["mac1", "mac2"], place: 2))
+            startWait: StartWait(running: ["mac1", "mac2"], place: 2))
 
         let result = try VirtualMachineToolbox.infoResult(MachineInfo(status: status))
 

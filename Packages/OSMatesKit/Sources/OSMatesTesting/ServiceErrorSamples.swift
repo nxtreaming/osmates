@@ -18,6 +18,15 @@ public enum ServiceErrorSamples {
         }
     }
 
+    // Free from source and by each lapse, whose words and actions differ (ADR-0164).
+    static let editionStandings: [Entitlement] = [
+        .free(.builtFromSource),
+        .free(.account, lapse: .ended(on: Date(timeIntervalSince1970: 1_796_083_200))),
+        .free(.account, lapse: .unconfirmed(since: Date(timeIntervalSince1970: 1_796_083_200))),
+        .free(.account, lapse: .releaseAfterUpdates(updatesThrough: Date(timeIntervalSince1970: 1_796_083_200))),
+        .free(.account, lapse: .unreadable),
+    ]
+
     // The user names the agent reported, which only the guest's words carry.
     public static let user = "alice"
     static let machine = "mac3"
@@ -316,6 +325,18 @@ public enum ServiceErrorSamples {
                 .macOSMachineLimit(machine: machine, running: ["mac1", "mac2"], othersHoldSlots: false, canWait: true),
                 .macOSMachineLimit(machine: machine, running: ["mac1"], othersHoldSlots: true, canWait: false),
             ]
+        case .editionRequired:
+            EditionFeature.allCases.map { .editionRequired($0, .free(.account)) }
+                + editionStandings.map { .editionRequired(.keepMacAwake, $0) }
+        case .editionMachineLimit:
+            [
+                .editionMachineLimit(machine: "dev3", running: ["dev1", "dev2"], .free(.account), canWait: true),
+                .editionMachineLimit(
+                    machine: "dev3", running: ["dev1", "dev2"], .free(.builtFromSource), canWait: false),
+            ]
+                + editionStandings.map {
+                    .editionMachineLimit(machine: "dev3", running: ["dev1", "dev2"], $0, canWait: true)
+                }
         case .installationMediaRefused:
             [
                 .installationMediaRefused(creation: "win", file: "Win11_x64.iso", .setupDidNotStart("Not Found"))
@@ -399,6 +420,7 @@ public enum RecoveryActionSamples {
         case .openLoginItems: .openLoginItems
         case .captureScreen: .captureScreen(machine: "debian")
         case .changeDiscAnyway: .changeDiscAnyway(machine: "win", .eject(drive: 1, force: true))
+        case .accountSettings: .accountSettings
         }
     }
 
@@ -409,5 +431,6 @@ public enum RecoveryActionSamples {
         .start(machine: "dev", withoutNetwork: true, queue: false),
         .start(machine: "mac3", withoutNetwork: false, queue: true),
         .changeDiscAnyway(machine: "debian", .insert(URL(filePath: "/Users/me/osmdisc2.iso"), drive: 2, force: true)),
+        .openPage(.plans),
     ]
 }

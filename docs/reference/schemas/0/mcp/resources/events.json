@@ -569,7 +569,8 @@
     },
     "OSMatesLink": {
       "enum": [
-        "windowsArm64Download"
+        "windowsArm64Download",
+        "plans"
       ],
       "type": "string"
     },
@@ -868,6 +869,17 @@
           },
           "required": [
             "changeDiscAnyway"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "accountSettings": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "accountSettings"
           ],
           "type": "object"
         }

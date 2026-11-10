@@ -130,6 +130,8 @@ public protocol RemoteSessionLink: Sendable {
     var service: any VirtualMachineService { get }
     var jobs: any JobService { get }
     var access: (any AgentAccessService)? { get }
+    // What the Mac runs, which the session's instructions name where it limits machines (ADR-0164).
+    var edition: (any EditionSource)? { get }
     // An older client's DELETE, 30 minutes idle or the token's expiry: osmatesd ends the session and its leases.
     func end() async
     // Only the XPC session closes; osmatesd keeps the agent session 2 minutes for the next helper.

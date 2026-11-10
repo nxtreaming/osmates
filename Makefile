@@ -3,7 +3,10 @@
 PROJECT       := OSMates.xcodeproj
 SCHEME        := OSMates
 CONFIGURATION ?= Debug
-DERIVED_DATA  := .build/xcode
+# The official app's private package, which only the official build's checkout has (ADR-0164). A build with it keeps
+# derived data of its own, as Xcode keeps a package graph per folder.
+PRIVATE_EDITION := $(wildcard Packages/OSMatesEdition/Pro/Package.swift)
+DERIVED_DATA  := .build/xcode$(if $(PRIVATE_EDITION),-official)
 APP           := $(DERIVED_DATA)/Build/Products/$(CONFIGURATION)/OSMates.app
 RUNNER        := $(DERIVED_DATA)/Build/Products/$(CONFIGURATION)/OSMatesUITests-Runner.app
 PACKAGE       := Packages/OSMatesKit
@@ -14,7 +17,8 @@ ANGLE         := $(PACKAGE)/Frameworks/libEGL.xcframework $(PACKAGE)/Frameworks/
 VIRGL_INPUTS  := $(foreach id,angle libepoxy virglrenderer,ThirdParty/$(id)/component.json \
 	$(wildcard ThirdParty/$(id)/patches/*.patch))
 SWIFT_SOURCES := OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesRemoteHelper OSMatesSBOMTool OSMatesUITests \
-	$(PACKAGE)/Package.swift $(PACKAGE)/Sources $(PACKAGE)/Tests
+	$(PACKAGE)/Package.swift $(PACKAGE)/Sources $(PACKAGE)/Tests Packages/OSMatesEdition/Package.swift \
+	Packages/OSMatesEdition/Sources
 AGENT         := osmates-agent
 AGENT_VARIANT := .build/agent-variant
 UPDATE_VARIANT := .build/xcode-update-variant
@@ -94,7 +98,7 @@ FUZZ_ASAN_OPTIONS := handle_sigtrap=1:strip_env=0:max_allocation_size_mb=512:all
 DMG           ?=
 SBOM_OUTPUT   ?= $(dir $(DMG))
 
-.PHONY: help all build build-tests agent agent-variant update-variant libtpms virgl test fuzz fuzz-names fuzz-swift \
+.PHONY: help all build edition build-tests agent agent-variant update-variant libtpms virgl test fuzz fuzz-names fuzz-swift \
 	fuzz-agent integration windows-base macos-base screenshots \
 	uitest contract soak format lint check clean integration-locked windows-base-locked macos-base-locked uitest-locked \
 	contract-locked soak-locked release publish announce sbom docs-reference api-baseline cask-check shell-check
@@ -108,6 +112,19 @@ build: $(LIBTPMS) $(VIRGL) ## Build the app and sync string catalogs.
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" \
 		$(XCODEBUILD_FLAGS) -quiet build
 	scripts/build/sync-strings.sh $(DERIVED_DATA) $(CONFIGURATION)
+
+## The official app: the build above with the private package in Packages/OSMatesEdition/Pro, which only the official
+## build's checkout has; without it the app builds from source, Free, with make build. Xcode reads a package manifest it
+## read before from its cache, by the manifest's text alone, so one read without the private package builds the app
+## from source until `swift package purge-cache` (ADR-0164).
+edition: ## Build the official app with its private package.
+	@test -n "$(PRIVATE_EDITION)" || { echo "make edition: Packages/OSMatesEdition/Pro holds no private package." \
+		"See docs/development/building.md#editions; make build builds the app from source." >&2; exit 1; }
+	$(MAKE) --no-print-directory build
+	@grep -q 10OSMatesPro "$(APP)/Contents/Helpers/osmatesd" || { echo "make edition: osmatesd does not carry" \
+		"OSMatesPro, as Xcode built from a manifest it had read without the private package. Run" \
+		"swift package purge-cache, then make edition again." >&2; exit 1; }
+	@echo "$(APP) is the official app."
 
 ## The unit tests as Xcode and its test tools build them, through the scheme's test plan (ADR-0038), and the UI tests
 ## of its second plan, which CI compiles and does not run (ADR-0047).

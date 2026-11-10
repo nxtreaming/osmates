@@ -58,7 +58,8 @@ struct RecordingsCommand: AsyncParsableCommand {
             abstract: "Show a recording's steps, a line each, without what its programs printed or its trees.",
             discussion: """
                 Each step has its time, its tool and JSON-RPC id, its requests, how it ended and the screens it \
-                shows. --json prints the ATIF document, with the recording's own files as its paths.
+                shows. --json prints the ATIF document, with the recording's own files as its paths, which is an \
+                export and needs OSMates Pro.
                 """)
 
         @Argument(help: "The recording, such as rec-0123456789ab.", transform: RecordingsCommand.recording)
@@ -68,6 +69,9 @@ struct RecordingsCommand: AsyncParsableCommand {
 
         func run() async throws {
             let service = makeService()
+            if output.json {
+                try await service.require(.recordingExport, .add)
+            }
             let export = try await RecordingTrajectory(recordings: service, audit: service).build(
                 recording, paths: .absolute)
             if output.json {
@@ -122,7 +126,8 @@ struct RecordingsCommand: AsyncParsableCommand {
                 Writes trajectory.json with images/, trees/, casts/ and video/ beside it into a new or empty folder, \
                 checking each file's SHA-256 against the recording's index while it copies and the index against the \
                 audit trail. Exits 1, naming what differs or is missing, or a recording that is still open, after \
-                writing the rest. A call the trail has no result for, such as one osmatesd's exit cut, is only a note.
+                writing the rest. A call the trail has no result for, such as one osmatesd's exit cut, is only a note. \
+                Exporting needs OSMates Pro.
                 """)
 
         @Argument(help: "The recording, such as rec-0123456789ab.", transform: RecordingsCommand.recording)
@@ -133,6 +138,7 @@ struct RecordingsCommand: AsyncParsableCommand {
 
         func run() async throws {
             let service = makeService()
+            try await service.require(.recordingExport, .add)
             let export = try await RecordingTrajectory(recordings: service, audit: service).build(
                 recording, paths: .relative)
             let folder = URL(

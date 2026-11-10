@@ -2,6 +2,12 @@
   "cli": {
     "commands": [
       {
+        "command": "account",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/account.json"
+      },
+      {
         "command": "agent act",
         "exitStatuses": [],
         "form": "value",
@@ -652,6 +658,8 @@
     "diskNotGrowable",
     "displayNotDrawn",
     "displayUnavailable",
+    "editionMachineLimit",
+    "editionRequired",
     "egressAllowlistNeedsSpec",
     "exportRefused",
     "forwardUnavailable",

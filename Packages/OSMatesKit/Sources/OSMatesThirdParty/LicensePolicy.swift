@@ -24,8 +24,9 @@ public struct LicensePolicy: Sendable {
             "Apache-2.0 WITH LLVM-exception", "Apache-2.0 WITH Swift-exception", "LicenseRef-libtpms-TCG",
             "LicenseRef-mingw-w64-runtime", "BSL-1.0",
         ],
-        // WinFsp's exception lets an MIT program hand on its unmodified installer, never link it.
-        containedOnly: ["LicenseRef-WinFsp"])
+        // An unmodified program handed on beside OSMates, never linked, with its source beside each release: WinFsp's
+        // installer (ADR-0164 point 17).
+        containedOnly: ["GPL-3.0-only"])
 
     public func allows(_ expression: LicenseExpression, _ carriage: Carriage) -> Bool {
         switch expression {
@@ -55,10 +56,11 @@ public struct LicensePolicy: Sendable {
         }
     }
 
-    // Every package a link or a CONTAINS reaches, and the text of every LicenseRef.
+    // Every package a link or a CONTAINS reaches, and the text of every LicenseRef. The app's own license, which its
+    // disk image contains, is OSMates' choice, not a component's (ADR-0164 point 17).
     public func check(_ document: SPDXDocument) throws {
         let packages = Dictionary(document.packages.map { ($0.spdxID, $0) }, uniquingKeysWith: { first, _ in first })
-        for relationship in document.relationships {
+        for relationship in document.relationships where relationship.relatedSpdxElement != OSMatesElement.app {
             let carriage: Carriage
             switch relationship.relationshipType {
             case .staticLink, .dynamicLink: carriage = .linked

@@ -346,7 +346,9 @@ import Testing
         let url = try #require(URL(string: link))
         let parts = url.path.split(separator: "/").map(String.init)
         // `beta` is the private beta's page, which osmates.com serves to testers (ADR-0154).
-        if parts.isEmpty || (parts.count == 1 && ["download", "privacy", "terms", "refund", "beta"].contains(parts[0]))
+        // `pricing` is the plans page a refusal for the edition offers (ADR-0164).
+        if parts.isEmpty
+            || (parts.count == 1 && ["download", "privacy", "terms", "refund", "beta", "pricing"].contains(parts[0]))
         {
             return nil
         }
@@ -386,6 +388,7 @@ import Testing
         ("https://osmates.com/", false, nil),
         ("https://osmates.com/download", false, nil),
         ("https://osmates.com/beta", false, nil),
+        ("https://osmates.com/pricing", false, nil),
         ("https://osmates.com/beta/files", false, "no page /beta/files"),
         ("https://osmates.com/nope", false, "no page /nope"),
         ("https://osmates.com/docs/cli/vm/create", false, nil),

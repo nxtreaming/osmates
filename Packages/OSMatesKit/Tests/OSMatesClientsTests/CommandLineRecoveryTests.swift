@@ -29,7 +29,7 @@ import Testing
                 "osmates: mac3 cannot start while mac1 and mac2 run: Virtualization.framework runs at most two macOS "
                     + "machines at once.",
                 "Shut one of them down, or wait for one to stop.",
-                "To start mac3 once one of the two stops: osmates vm start mac3 --queue",
+                "To start mac3 once a machine that runs stops: osmates vm start mac3 --queue",
             ])
     }
 

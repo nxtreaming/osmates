@@ -68,7 +68,7 @@ struct Harness {
         openFile: @escaping @Sendable (String) throws -> HandedFile = Harness.openFile,
         openSource: @escaping @Sendable (String) throws -> HandedSource = { HandedSource(try Harness.openFile($0)) },
         holdClock: any Clock<Duration> = ContinuousClock(), wrap: (any MCPToolbox) -> any MCPToolbox = { $0 },
-        credentials: CredentialLibrary? = nil
+        credentials: CredentialLibrary? = nil, edition: (any EditionSource)? = nil
     ) {
         let client = client
         supervisor = VirtualMachineSupervisor(
@@ -86,7 +86,7 @@ struct Harness {
             openSource: openSource)
         toolbox.holdClock = holdClock
         server = MCPServer(
-            toolbox: wrap(toolbox), name: "osmates", version: "1.0", instructions: instructions,
+            toolbox: wrap(toolbox), name: "osmates", version: "1.0", instructions: instructions, edition: edition,
             send: { await client.send($0) })
     }
 

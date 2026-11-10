@@ -48,7 +48,7 @@ extension DaemonRequest {
             .daemonLog, .notices, .handleNotice, .remoteHello, .remoteHelperState,
             .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus, .remoteTokens,
             .remoteConnections, .remoteDevices, .pairingStatus, .reportRemoteNetwork, .askPairing, .pairingAskEnded,
-            .remoteDialed, .deviceConnection, .deviceKeyDone, .credentials:
+            .remoteDialed, .deviceConnection, .deviceKeyDone, .credentials, .edition:
             .none
         // The router records a paired Mac's request as its own, by the Mac (ADR-0151 point 7).
         case .asDevice:
@@ -132,7 +132,7 @@ extension DaemonRequest {
             .deviceConnection, .asDevice, .remoteDevices, .unpairDevice, .openPairingWindow, .pairingStatus,
             .typePairingCode, .closePairingWindow, .connectRemoteMac, .deviceKeyDone, .allowDeviceKey,
             .renewDeviceKey, .credentials, .addCredential, .changeCredential, .removeCredential,
-            .revokeCredential(_, .all):
+            .revokeCredential(_, .all), .edition:
             nil
         }
     }
@@ -238,7 +238,7 @@ extension DaemonRequest {
             .openRemoteAgentSession, .remoteStatus, .remoteTokens, .remoteConnections, .reportRemoteNetwork,
             .askPairing, .pairingAskEnded, .remoteDialed, .deviceConnection, .asDevice, .remoteDevices,
             .openPairingWindow, .pairingStatus, .typePairingCode, .closePairingWindow, .deviceKeyDone,
-            .allowDeviceKey, .renewDeviceKey, .credentials:
+            .allowDeviceKey, .renewDeviceKey, .credentials, .edition:
             [:]
         }
     }

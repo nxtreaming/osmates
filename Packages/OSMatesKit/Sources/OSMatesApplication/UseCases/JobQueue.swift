@@ -356,8 +356,8 @@ public actor JobQueue {
         }
     }
 
-    // A macOS machine that waits in line reports its wait as the progress, and its time to start counts from its launch;
-    // a cancel takes it out of the line (ADR-0104).
+    // A machine that waits in line reports its wait as the progress, and its time to start counts from its launch;
+    // a cancel takes it out of the line (ADR-0104, ADR-0164).
     private func start(
         _ name: String, readiness: MachineReadiness, options: StartOptions, progress: @escaping FileTransfers.Progress
     ) async throws -> JobResult {
@@ -365,7 +365,7 @@ public actor JobQueue {
         let earlier = try? await service.events(after: nil, of: name, waiting: .zero).last?.sequence
         var status = try await service.startMachine(named: name, options: options)
         status = try await Self.waitWhileStarting(status, within: startTimeout, in: service) { status in
-            await progress(JobProgress(message: status.macOSWait?.text ?? "Starting \(host: name)"))
+            await progress(JobProgress(message: status.startWait?.text ?? "Starting \(host: name)"))
         }
         guard status.state == .running else {
             throw ServiceFailure(explanation: Self.notStarted(status))
@@ -422,13 +422,13 @@ public actor JobQueue {
             lookUp ?? { status in try await service.virtualMachines().first { $0.id == status.id } ?? status }
         var status = started
         var deadline: SuspendingClock.Instant?
-        var shown = status.macOSWait
+        var shown = status.startWait
         if shown != nil {
             await noting(status)
         }
         do {
             while status.state == .starting {
-                if status.macOSWait != nil {
+                if status.startWait != nil {
                     deadline = nil
                 } else if deadline == nil {
                     deadline = .now + limit
@@ -436,13 +436,13 @@ public actor JobQueue {
                 if let deadline, SuspendingClock.now >= deadline { break }
                 try await Task.sleep(for: .milliseconds(250))
                 status = try await lookUp(status)
-                if status.macOSWait != shown {
-                    shown = status.macOSWait
+                if status.startWait != shown {
+                    shown = status.startWait
                     await noting(status)
                 }
             }
         } catch is CancellationError {
-            await service.cancelMacOSWait(of: started.id)
+            await service.cancelStartWait(of: started.id)
             throw CancellationError()
         }
         return status

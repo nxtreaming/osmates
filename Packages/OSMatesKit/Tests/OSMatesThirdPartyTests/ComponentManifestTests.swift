@@ -155,7 +155,8 @@ import Testing
             "A crate compiles C: check the Windows agent's link again and set mingw-w64-runtime's checkedWith.")
     }
 
-    // WinFsp's exception asks for this notice and a link to its repository in the UI (ADR-0043).
+    // Help > Acknowledgments names WinFsp with its notice and a link to its repository (ADR-0043), and the official app
+    // hands it on under plain GPLv3 with its source (ADR-0164 point 17).
     @Test func winFspNoticeCarriesItsCopyrightAndLink() throws {
         let winFsp = try Self.manifest("winfsp")
         let license = try Self.text("ThirdParty/winfsp/License.txt").split(whereSeparator: \.isWhitespace)
@@ -164,8 +165,17 @@ import Testing
         #expect(winFsp.copyright == "WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos")
         #expect(license.contains(winFsp.copyright))
         #expect(winFsp.homepage == URL(string: "https://github.com/winfsp/winfsp"))
-        #expect(winFsp.license == .license("LicenseRef-WinFsp"))
+        #expect(winFsp.license == .license("GPL-3.0-only"))
         #expect(winFsp.sourceArchive?.name == "winfsp-2.1-source.tar.gz")
+    }
+
+    // GPLv3 asks for the source of what OSMates hands on under it, which each release puts beside its disk image.
+    @Test func everyGPLComponentHasItsSourceBesideTheRelease() throws {
+        let copyleft = try Self.manifests().filter { $0.license.description.contains("GPL") }
+        #expect(copyleft.map(\.id) == ["winfsp"])
+        for manifest in copyleft {
+            #expect(manifest.sourceArchive?.commit.count == 40, "\(manifest.id)")
+        }
     }
 
     @Test func refusesAnUnknownUsage() {

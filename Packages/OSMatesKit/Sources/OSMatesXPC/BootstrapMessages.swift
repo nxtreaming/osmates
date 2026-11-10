@@ -134,9 +134,14 @@ enum BootstrapMessages {
             step: UpdateStep(reading: step), reason: dictionary[Key.reason])
     }
 
-    static func drain(_ choices: [String: UpdateChoice], application: String, build: String) -> XPCDictionary {
+    static func drain(
+        _ choices: [String: UpdateChoice], application: String, unattended: Bool = false, build: String
+    ) -> XPCDictionary {
         var dictionary = message(.drain, build: build)
         dictionary[Key.application] = application
+        if unattended {
+            dictionary[Key.unattended] = true
+        }
         let array = xpc_array_create_empty()
         for (id, choice) in choices.sorted(by: { $0.key < $1.key }) {
             var entry = XPCDictionary()
@@ -148,7 +153,7 @@ enum BootstrapMessages {
         return dictionary
     }
 
-    static func drainRequest(from message: XPCDictionary) -> (choices: [String: UpdateChoice], application: String)? {
+    static func drainRequest(from message: XPCDictionary) -> DrainRequest? {
         guard let application: String = message[Key.application] else { return nil }
         var choices: [String: UpdateChoice] = [:]
         for entry in elements(of: message[Key.choices]) {
@@ -156,7 +161,14 @@ enum BootstrapMessages {
             let choice: String = entry[Key.choice] ?? ""
             choices[id] = UpdateChoice(reading: choice)
         }
-        return (choices, application)
+        return DrainRequest(choices: choices, application: application, unattended: message[Key.unattended] ?? false)
+    }
+
+    struct DrainRequest: Sendable {
+        var choices: [String: UpdateChoice]
+        var application: String
+        // `OSMates --finish-update`, with nobody at the Mac.
+        var unattended: Bool
     }
 
     // MARK: - A worker of another build (ADR-0093 point 14)

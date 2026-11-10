@@ -51,7 +51,8 @@ extension VirtualMachineToolbox {
     }
 
     private static let vm = string("The machine's name or identifier, as vm_list shows it.")
-    private static let queue = boolean("A macOS machine waits while two run; false refuses instead. Default true.")
+    private static let queue = boolean(
+        "Waits while two macOS machines run, or the two machines OSMates Free runs; false refuses. Default true.")
     private static let waitSeconds = integer(
         "How long to wait for the operation before answering with a job to follow; default 20.", 0...30)
     private static let coordinateSpace = string(

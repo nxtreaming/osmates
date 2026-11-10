@@ -12,12 +12,14 @@ unchanged, puts it on a Windows machine's answer disc, and the first logon insta
   OSMates puts GitHub's archive of it, checked by the SHA-256 and the commit there, beside its disk image as
   `winfsp-2.1-source.tar.gz`, as GPLv3 section 6(d) asks for the installer it hands on
   ([ADR-0087](../../docs/adr/0087-open-source-notices-and-sbom.md))
-- License: GPLv3 with WinFsp's exception for free and open source software, in `License.txt`. The exception lets
-  OSMates, which is MIT in source and in its official builds, hand on the unmodified installer, as long as OSMates
-  names WinFsp with a link to its repository in its user interface and documentation, and is not linked or distributed
-  with proprietary software. Help > Acknowledgments shows the notice and the link. SPDX's list has no such exception,
-  so the expression is `LicenseRef-WinFsp`, whose text is `License.txt`, and the license policy allows it only for a
-  component OSMates carries unlinked.
+- License: GPLv3 with WinFsp's exception for free and open source software, in `License.txt`. The exception doesn't
+  cover a program distributed with proprietary software, which the official app is once it carries its private part,
+  so OSMates hands on the unmodified installer under plain GPLv3 (`GPL-3.0-only`) as an aggregate: it never links
+  WinFsp, and the source of the release goes beside each disk image ([ADR-0164](../../docs/adr/0164-free-pro-and-team-editions.md)
+  point 17). The license policy allows `GPL-3.0-only` only for a component OSMates carries unlinked. Help >
+  Acknowledgments still shows the notice and the link.
+- viofs' `virtiofs.exe` runs on WinFsp's DLL, so its exact source goes beside each release too, from
+  [virtio-win](../virtio-win/README.md)'s `sourceArchive`.
 - Signature: the MSI is signed by Navimatics LLC, the project's company, with a DigiCert code signing certificate; its
   Arm64 driver carries Microsoft's attestation signature, as virtio-win's drivers do
   ([ADR-0043](../../docs/adr/0043-shared-folders.md)).

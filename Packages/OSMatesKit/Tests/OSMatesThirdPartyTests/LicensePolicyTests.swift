@@ -47,21 +47,20 @@ import Testing
         }
     }
 
-    @Test func allowsWinFspOnlyWhenContained() throws {
-        try policy.check(Self.document("LicenseRef-WinFsp", .contains, texts: ["LicenseRef-WinFsp"]))
-        try policy.check(
-            Self.document("LicenseRef-WinFsp", .contains, from: OSMatesElement.answerDisc, texts: ["LicenseRef-WinFsp"])
-        )
+    // WinFsp's installer goes beside OSMates under plain GPLv3, an aggregate, never linked (ADR-0164 point 17).
+    @Test func allowsGPLv3OnlyWhenContained() throws {
+        try policy.check(Self.document("GPL-3.0-only", .contains))
+        try policy.check(Self.document("GPL-3.0-only", .contains, from: OSMatesElement.answerDisc))
         for link in [SPDXDocument.RelationshipType.staticLink, .dynamicLink] {
             #expect(throws: ThirdPartyError.self) {
-                try policy.check(Self.document("LicenseRef-WinFsp", link, texts: ["LicenseRef-WinFsp"]))
+                try policy.check(Self.document("GPL-3.0-only", link))
             }
         }
     }
 
     @Test func refusesWhatIsOutsideThePolicyWhenContained() {
         for element in [OSMatesElement.app, OSMatesElement.answerDisc] {
-            for license in ["GPL-3.0-only", "LicenseRef-other"] {
+            for license in ["GPL-3.0-or-later", "AGPL-3.0-only", "LicenseRef-WinFsp", "LicenseRef-other"] {
                 #expect(
                     throws: ThirdPartyError.licenseOutsidePolicy(
                         package: "it 1.0", expression: license, relationship: "CONTAINS")

@@ -37,8 +37,15 @@ for found in "Rust:$rust" "Rust's LLVM:$rust_llvm" "llvm-mingw's LLVM:$mingw_llv
     esac
 done
 commit=$(git -C "$root" rev-parse HEAD 2>/dev/null || true)
+# The official app carries the private package, which Packages/OSMatesEdition's manifest adds on the same condition,
+# under its license agreement; release.sh checks the document against osmatesd (ADR-0164).
+agreement=
+if [ -f "$root/Packages/OSMatesEdition/Pro/Package.swift" ]; then
+    agreement="$root/docs/legal/eula.md"
+fi
 
 "$tool" bundle --repository "$root" --resources "$resources" \
     --cargo "linux=$work/linux.json" --cargo "macOS=$work/macOS.json" --cargo "windows=$work/windows.json" \
     --rust-notices "$work/COPYRIGHT-library.txt" --rust "$rust" --rust-llvm "$rust_llvm" \
-    --llvm-mingw-llvm "$mingw_llvm" --version "${MARKETING_VERSION:?}" ${commit:+--commit "$commit"}
+    --llvm-mingw-llvm "$mingw_llvm" --version "${MARKETING_VERSION:?}" ${commit:+--commit "$commit"} \
+    ${agreement:+--agreement "$agreement"}

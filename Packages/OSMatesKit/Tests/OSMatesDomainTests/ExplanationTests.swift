@@ -57,7 +57,7 @@ import Testing
     @Test func namesEachPurposeAndTheMachineItActsOn() {
         #expect(
             RecoveryAction.start(machine: "mac3", withoutNetwork: false, queue: true).purpose
-                == "start mac3 once one of the two stops")
+                == "start mac3 once a machine that runs stops")
         #expect(
             RecoveryAction.start(machine: "dev", withoutNetwork: true, queue: false).purpose
                 == "start dev once without its network")
@@ -86,15 +86,33 @@ import Testing
     }
 
     @Test func aWaitNamesTheMachinesItWaitsForAndItsPlace() {
-        let first = MacOSWait(running: ["mac1", "mac2"], place: 1)
+        let first = StartWait(running: ["mac1", "mac2"], place: 1)
         #expect(
             first.description
                 == "Waiting for mac1 or mac2 to stop: Virtualization.framework runs at most two macOS machines at once")
         #expect(first.summary == "waiting for mac1 or mac2 to stop")
-        let second = MacOSWait(running: ["mac1"], place: 2)
+        let second = StartWait(running: ["mac1"], place: 2)
         #expect(second.description.hasPrefix("Waiting for mac1 to stop:"))
         #expect(second.description.hasSuffix(", second in line"))
-        #expect(MacOSWait(running: [], place: 1).summary == "waiting for a macOS machine to stop")
+        #expect(StartWait(running: [], place: 1).summary == "waiting for a macOS machine to stop")
+    }
+
+    // Every machine holds the edition's place as a macOS machine holds the framework's (ADR-0164).
+    @Test func anyMachineHoldsAPlaceTheEditionCounts() {
+        for state in [VirtualMachineState.starting, .running, .paused, .stopping] {
+            #expect(MachinePlaces.holdsOne(state: state, endingWorkerRuns: false))
+        }
+        #expect(MachinePlaces.holdsOne(state: .failed, endingWorkerRuns: true))
+        for state in [VirtualMachineState.stopped, .failed, .suspended] {
+            #expect(!MachinePlaces.holdsOne(state: state, endingWorkerRuns: false))
+        }
+    }
+
+    @Test func aWaitForTheEditionNamesFreesTwoMachines() {
+        let wait = StartWait(limit: .edition, running: ["dev1", "dev2"], place: 1)
+        #expect(wait.description == "Waiting for dev1 or dev2 to stop: OSMates Free runs two machines at once")
+        #expect(
+            StartWait(limit: .edition, running: [], place: 3).summary == "waiting for a machine to stop, third in line")
     }
 }
 

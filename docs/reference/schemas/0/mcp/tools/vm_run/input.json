@@ -77,7 +77,7 @@
       "type": "array"
     },
     "queue": {
-      "description": "A macOS machine waits while two run; false refuses instead. Default true.",
+      "description": "Waits while two macOS machines run, or the two machines OSMates Free runs; false refuses. Default true.",
       "type": "boolean"
     },
     "snapshot": {

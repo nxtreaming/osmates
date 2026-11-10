@@ -7,21 +7,35 @@ import OSMatesSBOM
 public struct SBOMBuilder: Sendable {
     public static let namespacePrefix = "https://osmates.com/spdx/"
     public static let creator = "Tool: osmates-sbom"
+    // The official app's license agreement, docs/legal/eula.md (ADR-0164 point 17).
+    public static let agreementLicense = "LicenseRef-OSMates-License-Agreement"
 
     public struct App: Hashable, Sendable {
         public var version: String
         public var commit: String?
+        // The source's, which the guest agents keep.
         public var license: String
         public var copyright: String
         // SPDX's "Person: <name>" or "Organization: <name>".
         public var supplier: String
+        // The license agreement's text, for a build that carries the official app's private package, which the
+        // agreement covers with the app as a whole.
+        public var agreement: URL?
 
-        public init(version: String, commit: String?, license: String, copyright: String, supplier: String) {
+        public init(
+            version: String, commit: String?, license: String, copyright: String, supplier: String,
+            agreement: URL? = nil
+        ) {
             self.version = version
             self.commit = commit
             self.license = license
             self.copyright = copyright
             self.supplier = supplier
+            self.agreement = agreement
+        }
+
+        public var licenseDeclared: String {
+            agreement == nil ? license : "\(license) AND \(SBOMBuilder.agreementLicense)"
         }
     }
 
@@ -87,7 +101,7 @@ public struct SBOMBuilder: Sendable {
 
     public func bundle(_ inputs: Inputs) throws -> Bundle {
         var writer = Writer(app: inputs.app, policy: policy)
-        writer.describeApp()
+        try writer.describeApp()
         for entry in inputs.agents.agents.sorted(by: { $0.system.rawValue < $1.system.rawValue }) {
             writer.addAgent(entry)
         }
@@ -202,16 +216,26 @@ private struct Writer {
         }
     }
 
-    mutating func describeApp() {
+    mutating func describeApp() throws {
         let source = app.commit.map { "git+https://github.com/osmates/osmates@\($0)" } ?? SPDXDocument.noAssertion
         packages.append(
             .init(
                 spdxID: OSMatesElement.app, name: "OSMates", versionInfo: app.version, supplier: app.supplier,
-                downloadLocation: source, homepage: "https://osmates.com", licenseDeclared: app.license,
+                downloadLocation: source, homepage: "https://osmates.com", licenseDeclared: app.licenseDeclared,
                 copyrightText: app.copyright,
                 comment: app.commit.map { "From commit \($0)." },
                 externalRefs: [.purl("pkg:generic/osmates@\(app.version)")], primaryPackagePurpose: "APPLICATION"))
         relationships.append(.init(SPDXDocument.identifier, .describes, OSMatesElement.app))
+        if let agreement = app.agreement {
+            guard FileManager.default.fileExists(atPath: agreement.path) else {
+                throw ThirdPartyError.missingNotice(agreement.path)
+            }
+            extractedLicenses.append(
+                .init(
+                    licenseId: SBOMBuilder.agreementLicense,
+                    extractedText: Acknowledgments.Notice.text(try Data(contentsOf: agreement)),
+                    name: "OSMates License Agreement"))
+        }
     }
 
     // A macOS package's SHA-256 changes with every pkgbuild, so only an executable is named as a file (ADR-0040).

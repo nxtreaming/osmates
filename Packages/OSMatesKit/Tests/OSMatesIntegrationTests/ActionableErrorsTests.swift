@@ -214,10 +214,10 @@ extension IntegrationTests {
             #expect(refused.status == 75 && refused.took < .seconds(2), "\(refused.status) \(refused.took)")
             #expect(
                 refused.errors.contains(
-                    "To start \(names[2]) once one of the two stops: osmates vm start \(names[2]) --queue"),
+                    "To start \(names[2]) once a machine that runs stops: osmates vm start \(names[2]) --queue"),
                 "\(refused.errors)")
             try environment.run(environment.cli, "vm", "start", names[2], "--queue", "--wait", "none")
-            #expect(try environment.info(of: names[2]).status.macOSWait != nil)
+            #expect(try environment.info(of: names[2]).status.startWait != nil)
 
             let first = try environment.info(of: names[0]).status
             let worker = try #require(first.workerProcessIdentifier)

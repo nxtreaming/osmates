@@ -463,6 +463,13 @@ extension XPCVirtualMachineService: CredentialService {
     }
 }
 
+// The edition osmatesd decided, for the app, the command line and MCP (ADR-0164 point 3).
+extension XPCVirtualMachineService: EditionSource {
+    public func entitlement() async throws -> Entitlement {
+        try await send(.edition, "edition") { if case .edition(let entitlement) = $0 { entitlement } else { nil } }
+    }
+}
+
 extension XPCVirtualMachineService: AuditService {
     public func auditRecords(_ query: AuditQuery) async throws -> AuditPage {
         try await send(.auditRecords(query), "auditRecords") { if case .auditPage(let page) = $0 { page } else { nil } }

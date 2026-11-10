@@ -1585,29 +1585,6 @@
       ],
       "type": "object"
     },
-    "MacOSWait": {
-      "properties": {
-        "place": {
-          "type": "integer"
-        },
-        "running": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "since": {
-          "format": "date-time",
-          "type": "string"
-        }
-      },
-      "required": [
-        "place",
-        "running",
-        "since"
-      ],
-      "type": "object"
-    },
     "MachineAccess": {
       "properties": {
         "folders": {
@@ -1996,7 +1973,8 @@
     },
     "OSMatesLink": {
       "enum": [
-        "windowsArm64Download"
+        "windowsArm64Download",
+        "plans"
       ],
       "type": "string"
     },
@@ -2447,6 +2425,17 @@
             "changeDiscAnyway"
           ],
           "type": "object"
+        },
+        {
+          "properties": {
+            "accountSettings": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "accountSettings"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -2894,6 +2883,40 @@
       ],
       "type": "object"
     },
+    "StartLimit": {
+      "enum": [
+        "macOS",
+        "edition"
+      ],
+      "type": "string"
+    },
+    "StartWait": {
+      "properties": {
+        "limit": {
+          "$ref": "#/$defs/StartLimit"
+        },
+        "place": {
+          "type": "integer"
+        },
+        "running": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "since": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "limit",
+        "place",
+        "running",
+        "since"
+      ],
+      "type": "object"
+    },
     "Suspension": {
       "properties": {
         "bytes": {
@@ -2982,9 +3005,6 @@
         "id": {
           "$ref": "#/$defs/VirtualMachineID"
         },
-        "macOSWait": {
-          "$ref": "#/$defs/MacOSWait"
-        },
         "name": {
           "type": "string"
         },
@@ -2993,6 +3013,9 @@
         },
         "shutdownWait": {
           "$ref": "#/$defs/ShutdownWait"
+        },
+        "startWait": {
+          "$ref": "#/$defs/StartWait"
         },
         "state": {
           "$ref": "#/$defs/VirtualMachineState"

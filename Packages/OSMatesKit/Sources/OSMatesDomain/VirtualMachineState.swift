@@ -110,8 +110,8 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
     public var control: ControlSummary?
     // Why its last start failed, or why its saved memory did not load, until its next start (ADR-0104).
     public var failure: Explanation?
-    // A macOS machine's start that waits for one of the two that run to stop (ADR-0104).
-    public var macOSWait: MacOSWait?
+    // A start that waits in line for a place: a macOS one or the edition's (ADR-0104, ADR-0164).
+    public var startWait: StartWait?
     // What a suspended machine saved, which its bundle keeps (ADR-0064).
     public var suspension: Suspension?
     // The version of a worker of another build that runs it (ADR-0093 point 14).
@@ -131,7 +131,7 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
         shutdownWait: ShutdownWait? = nil,
         control: ControlSummary? = nil,
         failure: Explanation? = nil,
-        macOSWait: MacOSWait? = nil,
+        startWait: StartWait? = nil,
         suspension: Suspension? = nil,
         workerBuild: String? = nil,
         canSuspend: Bool = false,
@@ -147,7 +147,7 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
         self.shutdownWait = shutdownWait
         self.control = control
         self.failure = failure
-        self.macOSWait = macOSWait
+        self.startWait = startWait
         self.suspension = suspension
         self.workerBuild = workerBuild
         self.canSuspend = canSuspend

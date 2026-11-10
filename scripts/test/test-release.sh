@@ -91,6 +91,92 @@ takes "$GATED_FEED" "$GATED_FILES" beta check_sparkle "$app"
 refuses "SUFeedURL is '$GATED_FEED', not 'https://downloads.osmates.com/appcast.xml'" \
     https://downloads.osmates.com/appcast.xml https://downloads.osmates.com/ "" check_sparkle "$app"
 
+# The release's date is the release commit's in UTC, which the build carries; no other build has one (ADR-0164).
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :OSMatesReleaseDate' "$ROOT/OSMates/Info.plist")" == '$(OSMATES_RELEASE_DATE)' ]] ||
+    fail "Info.plist's OSMatesReleaseDate is not \$(OSMATES_RELEASE_DATE)"
+[[ "$(sed -n 's/^OSMATES_RELEASE_DATE *= *//p' "$ROOT/Configs/Shared.xcconfig")" == "" ]] ||
+    fail "Shared.xcconfig gives OSMATES_RELEASE_DATE a value"
+grep -q 'OSMATES_RELEASE_DATE="$RELEASE_DATE"' "$SCRIPTS/../release/release.sh" ||
+    fail "release.sh does not build with its date"
+
+repo() {
+    git -c user.name=OSMates -c user.email=tests@osmates.invalid -c commit.gpgsign=false -C "$@"
+}
+
+EDITION="$WORK/edition"
+PRIVATE="$WORK/private"
+mkdir -p "$EDITION" "$PRIVATE"
+repo "$EDITION" init -q
+repo "$PRIVATE" init -q
+GIT_COMMITTER_DATE="2026-11-10T08:30:00+07:00" repo "$EDITION" commit -q --allow-empty -m first
+dated() {
+    ROOT="$EDITION"
+    [[ "$(release_date)" == 2026-11-10T01:30:00Z ]] || die "release_date says $(release_date)"
+}
+takes "" "" "" dated
+
+# check_edition in a checkout at $EDITION: the official app needs the private package at the commit HEAD records.
+edition_in() {
+    ROOT="$EDITION"
+    PRIVATE_EDITION="$EDITION/Packages/OSMatesEdition/Pro"
+    check_edition
+}
+takes "$GATED_FEED" "$GATED_FILES" beta edition_in
+refuses "needs the private package in Packages/OSMatesEdition/Pro" "" "" "" edition_in
+echo '// swift-tools-version: 6.2' >"$PRIVATE/Package.swift"
+repo "$PRIVATE" add Package.swift
+repo "$PRIVATE" commit -q -m private
+recorded="$(repo "$PRIVATE" rev-parse HEAD)"
+git clone -q "$PRIVATE" "$EDITION/Packages/OSMatesEdition/Pro"
+refuses "is not a submodule HEAD records" "" "" "" edition_in
+takes "$GATED_FEED" "$GATED_FILES" beta edition_in
+repo "$EDITION" update-index --add --cacheinfo "160000,$recorded,Packages/OSMatesEdition/Pro"
+repo "$EDITION" commit -q -m "record the private package"
+takes "" "" "" edition_in
+echo "// changed" >>"$EDITION/Packages/OSMatesEdition/Pro/Package.swift"
+refuses "Packages/OSMatesEdition/Pro has changes" "" "" "" edition_in
+repo "$EDITION/Packages/OSMatesEdition/Pro" commit -q -am other
+refuses "which HEAD records" "" "" "" edition_in
+
+# check_aggregate_sources: the official app hands on viofs' source with WinFsp under GPLv3; a beta needs none.
+sources_in() {
+    ROOT="$EDITION"
+    check_aggregate_sources
+}
+mkdir -p "$EDITION/ThirdParty/virtio-win"
+echo '{"name": "virtio-win"}' >"$EDITION/ThirdParty/virtio-win/component.json"
+refuses "names no sourceArchive for viofs" "" "" "" sources_in
+takes "$GATED_FEED" "$GATED_FILES" beta sources_in
+echo '{"sourceArchive": {"commit": "0123456789abcdef0123456789abcdef01234567"}}' \
+    >"$EDITION/ThirdParty/virtio-win/component.json"
+takes "" "" "" sources_in
+
+# check_edition_reach: osmatesd alone carries the private module, an official release's must, the app's SPDX document
+# declares the license agreement exactly then, and no Release build reads TestEdition.
+reach="$WORK/Reach.app"
+spdx="$reach/Contents/Resources/Acknowledgments/OSMates.spdx.json"
+mkdir -p "$reach/Contents/MacOS" "$reach/Contents/Helpers/OSMatesWorker.app/Contents/MacOS" "$(dirname "$spdx")"
+for file in MacOS/OSMates Helpers/osmates Helpers/osmates-remoted Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker; do
+    echo program >"$reach/Contents/$file"
+done
+echo osmatesd >"$reach/Contents/Helpers/osmatesd"
+echo '{"licenseDeclared": "MIT"}' >"$spdx"
+refuses "osmatesd does not carry OSMatesPro" "" "" "" check_edition_reach "$reach"
+takes "$GATED_FEED" "$GATED_FILES" beta check_edition_reach "$reach"
+echo '{"licenseDeclared": "MIT AND LicenseRef-OSMates-License-Agreement"}' >"$spdx"
+refuses "declares the license agreement, but osmatesd does not carry" "$GATED_FEED" "$GATED_FILES" beta \
+    check_edition_reach "$reach"
+echo '$s10OSMatesPro0B7EditionV' >"$reach/Contents/Helpers/osmatesd"
+takes "" "" "" check_edition_reach "$reach"
+echo '{"licenseDeclared": "MIT"}' >"$spdx"
+refuses "does not declare the license agreement" "" "" "" check_edition_reach "$reach"
+echo '{"licenseDeclared": "MIT AND LicenseRef-OSMates-License-Agreement"}' >"$spdx"
+echo '$s10OSMatesPro0B7EditionV' >"$reach/Contents/Helpers/osmates"
+refuses "osmates carries OSMatesPro" "" "" "" check_edition_reach "$reach"
+echo program >"$reach/Contents/Helpers/osmates"
+echo TestEdition >>"$reach/Contents/Helpers/osmatesd"
+refuses "reads the TestEdition default" "" "" "" check_edition_reach "$reach"
+
 # The notes link the SBOM, the source archive and the release before under OSMATES_DOWNLOADS.
 notes_in() {
     ROOT="$WORK/root"
@@ -185,4 +271,4 @@ stops "R2_FOLDER is beta: a folder name ending in /" R2_FOLDER=beta
 if [[ $failures -gt 0 ]]; then
     exit 1
 fi
-echo "release.sh's feed and downloads, the notes' links and publish.sh: all cases passed."
+echo "release.sh's feed and downloads, its edition and date, the notes' links and publish.sh: all cases passed."

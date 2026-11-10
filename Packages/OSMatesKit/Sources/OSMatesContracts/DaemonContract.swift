@@ -252,6 +252,9 @@ public indirect enum DaemonRequest: Codable, Sendable {
     case revokeCredential(name: String, from: CredentialRevocation)
     case trustCredentialAuthority(machine: String, remove: Bool)
 
+    // What this Mac may run, as osmatesd decides it (ADR-0164 point 3).
+    case edition
+
     // A client sends it again when its session was cut before the reply (ADR-0093 point 15).
     public var isReadOnly: Bool {
         switch self {
@@ -260,7 +263,7 @@ public indirect enum DaemonRequest: Codable, Sendable {
             .snapshotScreen, .resourceLimits, .log, .events, .job, .jobOutput, .listJobs, .machineAccess, .approvals,
             .waitForApproval, .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings,
             .recordingIndex, .daemonLog, .notices, .handleNotice, .remoteHello, .remoteHelperState, .checkRemoteToken,
-            .remoteStatus, .remoteTokens, .remoteConnections, .remoteDevices, .pairingStatus, .credentials:
+            .remoteStatus, .remoteTokens, .remoteConnections, .remoteDevices, .pairingStatus, .credentials, .edition:
             true
         default:
             false
@@ -324,6 +327,9 @@ public indirect enum DaemonRequest: Codable, Sendable {
             [.app, .person, .worker, .agent]
         case .writePreparationDisc:
             [.app, .person]
+        // An agent's session reads it too, for what the MCP server tells agents (ADR-0164 point 3).
+        case .edition:
+            [.app, .person, .agent]
         }
     }
 }
@@ -404,6 +410,7 @@ public enum DaemonReply: Codable, Sendable {
     case credential(CredentialSummary)
     case credentialTrust(GuestTrustState)
     case credentialRoutes(CredentialRoutes?)
+    case edition(Entitlement)
     case done
     case failure(ServiceError)
     case rejected(String)

@@ -9,9 +9,11 @@ set -euo pipefail
 # release tag's version is out, for the release workflow (ADR-0092). earlier prints the release before on the channel,
 # from the fetched appcast, which the notes link (ADR-0094). fetch, published and write read the bucket through R2's
 # S3 API, never the downloads' URLs, which answer 401 while the beta is private; write names the files under
-# OSMATES_DOWNLOADS (ADR-0154).
+# OSMATES_DOWNLOADS (ADR-0154). write dates the item OSMATES_RELEASE_DATE, the release commit's UTC date the app
+# carries, which Pro's year of updates is checked against (ADR-0164 point 19).
 
 DOWNLOADS="${OSMATES_DOWNLOADS:-}"
+RELEASE_DATE="${OSMATES_RELEASE_DATE:-}"
 ACCOUNT=osmates
 NAMESPACE='local-name()'
 
@@ -128,6 +130,8 @@ write() {
     local dmg="$1" folder="$2" channel="${3:-}"
     [[ -z "$channel" || "$channel" == beta ]] || usage
     [[ "$DOWNLOADS" == */ ]] || die "set OSMATES_DOWNLOADS to the URL the appcast names its files under, ending in /"
+    [[ "$RELEASE_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] ||
+        die "set OSMATES_RELEASE_DATE to the release commit's date in UTC, such as 2026-11-10T08:30:00Z"
     [[ -x "${SPARKLE_BIN:-}/generate_appcast" ]] || die "SPARKLE_BIN names no folder with Sparkle's generate_appcast"
     local name version other_channel_newest="" feed="$folder/appcast.xml"
     name="$(basename "$dmg")"
@@ -145,6 +149,8 @@ write() {
         fi
     fi
     cp "$dmg" "$folder/$name"
+    # generate_appcast dates a new item by its file's creation, which an earlier modification date moves back.
+    TZ=UTC0 touch -t "$(TZ=UTC0 date -j -f %Y-%m-%dT%H:%M:%SZ "$RELEASE_DATE" +%Y%m%d%H%M.%S)" "$folder/$name"
     with_key generate_appcast --download-url-prefix "$DOWNLOADS" --embed-release-notes \
         ${channel:+--channel "$channel"} "$folder"
     check "$feed" "$version" "$channel" "$folder/$name" "$other_channel_newest"
@@ -189,6 +195,9 @@ check() {
     [[ "$field" == 27.0 ]] || die "$version's minimum system version is $field, not 27.0"
     field="$(xpath "string($item/*[$NAMESPACE='channel'])" "$feed")"
     [[ "$field" == "$channel" ]] || die "$version is on the channel '$field', not '$channel'"
+    field="$(xpath "string($item/pubDate)" "$feed")"
+    [[ "$(LC_ALL=C TZ=UTC0 date -j -f '%a, %d %b %Y %H:%M:%S %z' "$field" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)" == "$RELEASE_DATE" ]] ||
+        die "$version's date is '$field', not the release commit's $RELEASE_DATE"
     [[ "$(versions_in_channel "$feed" "$channel" | newest)" == "$version" ]] ||
         die "$version is not the newest item of its channel"
     if [[ -n "$other" ]]; then

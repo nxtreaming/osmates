@@ -149,6 +149,40 @@ import Testing
         }
     }
 
+    // The app, the command line and an agent's session read the edition osmatesd decided, safe to send again; a worker
+    // never asks, and an osmatesd that decides none says so (ADR-0164 point 3).
+    @Test func theAppThePersonAndAgentsReadTheEdition() async throws {
+        #expect(DaemonRequest.edition.allowedCallers == [.app, .person, .agent])
+        #expect(DaemonRequest.edition.isReadOnly)
+        let undecided = await send(.edition, from: peer(.app))
+        #expect(Self.refusal(undecided) == .invalidInput("This osmatesd decides no edition."))
+
+        var router = router
+        let source = FakeEditionSource(
+            Entitlement(edition: .pro, basis: .account, features: Set(EditionFeature.allCases)))
+        router.editions = Editions(source: source, build: EditionBuild(version: "1.0.0", channel: nil, released: nil))
+        let agent = await agentPeer()
+        for caller in [peer(.app), peer(.commandLine), agent] {
+            let reply = await router.respond(to: .success((.edition, nil)), from: caller, isFirst: caller.receive()).0
+            guard case .edition(let entitlement) = reply else {
+                Issue.record("\(caller.caller) reads no edition: \(reply)")
+                continue
+            }
+            #expect(entitlement.edition == .pro && entitlement.machineLimit == nil)
+        }
+        #expect(source.reads == 3)
+        let worker = peer(.worker)
+        let refused = await router.respond(to: .success((.edition, nil)), from: worker, isFirst: worker.receive()).0
+        #expect(Self.refusal(refused) == .invalidInput("osmatesd does not take edition from the worker."))
+
+        let encoded = try MessageEnvelope.encode(DaemonReply.edition(.free(.account, lapse: .unreadable)))
+        guard case .edition(let decoded) = try MessageEnvelope.decode(DaemonReply.self, from: encoded).body else {
+            Issue.record("The reply did not cross whole.")
+            return
+        }
+        #expect(decoded == .free(.account, lapse: .unreadable))
+    }
+
     @Test func anAgentSessionCannotReachPersonOnlyRequests() async throws {
         let peer = await agentPeer()
         #expect(peer.caller == .agent)

@@ -85,10 +85,10 @@ import Testing
         let second = try await start("mac4", queue: true)
         let again = try await start("mac3")
 
-        #expect(first.state == .starting && first.macOSWait?.place == 1)
-        #expect(first.macOSWait?.running == ["mac1", "mac2"])
-        #expect(second.macOSWait?.place == 2)
-        #expect(again.macOSWait?.place == 1, "a start of a waiting machine returns its wait")
+        #expect(first.state == .starting && first.startWait?.place == 1)
+        #expect(first.startWait?.running == ["mac1", "mac2"])
+        #expect(second.startWait?.place == 2)
+        #expect(again.startWait?.place == 1, "a start of a waiting machine returns its wait")
         #expect(launches(of: mac3) == 0 && launches(of: mac4) == 0)
         #expect(try await status("mac4").detail?.hasSuffix("second in line") == true)
     }
@@ -105,9 +105,9 @@ import Testing
 
         try await world.eventually { launches(of: mac3) == 1 }
         #expect(launches(of: mac4) == 0)
-        #expect(try await status("mac4").macOSWait?.place == 1)
+        #expect(try await status("mac4").startWait?.place == 1)
         #expect(try await savedFirst(mac3) == 1)
-        #expect(try await status("mac3").macOSWait == nil)
+        #expect(try await status("mac3").startWait == nil)
     }
 
     @Test func aHandOnWhoseRoomCheckFailsFailsThatStart() async throws {
@@ -152,7 +152,7 @@ import Testing
         try await world.supervisor.report(
             WorkerReport(.failed, detail: "not started", worker: 8, endsWorker: true), for: mac2.id)
 
-        #expect(try await start("mac3", queue: true).macOSWait?.running == ["mac1", "mac2"])
+        #expect(try await start("mac3", queue: true).startWait?.running == ["mac1", "mac2"])
         world.launcher.exit(8)
 
         try await world.eventually { launches(of: mac3) == 1 }
@@ -229,8 +229,8 @@ import Testing
         try await world.supervisor.report(
             WorkerReport(.failed, detail: "refused", startFailure: .machineLimit, worker: 9), for: mac3.id)
 
-        #expect(try await status("mac3").macOSWait?.place == 1)
-        #expect(try await status("mac4").macOSWait?.place == 2)
+        #expect(try await status("mac3").startWait?.place == 1)
+        #expect(try await status("mac4").startWait?.place == 2)
         #expect(launches(of: mac3) == 1, "it waits for mac2 to stop, not at once")
         try await world.eventually { world.networks.held.isEmpty }
         #expect(await world.networks.networks().isEmpty)
@@ -243,7 +243,7 @@ import Testing
             WorkerReport(.failed, detail: "refused", startFailure: .machineLimit, worker: 10), for: mac3.id)
 
         let failed = try await status("mac3")
-        #expect(failed.state == .failed && failed.macOSWait == nil)
+        #expect(failed.state == .failed && failed.startWait == nil)
         #expect(failed.failure?.code == "macOSMachineLimit")
         #expect(
             failed.failure?.problem.description.contains("another app, or OSMates in another user's session") == true)
@@ -264,7 +264,7 @@ import Testing
             WorkerReport(.failed, detail: "refused", startFailure: .machineLimit, worker: 9), for: mac3.id)
         world.launcher.exit(9)
 
-        await world.supervisor.cancelMacOSWait(of: mac3.id)
+        await world.supervisor.cancelStartWait(of: mac3.id)
 
         #expect(try await status("mac3").state == .stopped)
         try await world.eventually { world.networks.held.isEmpty }
@@ -281,7 +281,7 @@ import Testing
         let mac3 = try await macOS("mac3")
         let job = try await world.jobs.startJob(
             .startMachine(name: "mac3", readiness: .running, options: StartOptions(queue: true)))
-        try await world.eventually { try await status("mac3").macOSWait != nil }
+        try await world.eventually { try await status("mac3").startWait != nil }
         #expect(await world.supervisor.runningNames() == ["mac1", "mac2"])
 
         world.update()
@@ -427,7 +427,7 @@ import Testing
         _ = try await world.supervisor.revert("mac2", to: "warm")
         _ = try await world.supervisor.checkIn(mac2.id, worker: 8, control: FakeMachineControl())
         let mac3 = try await macOS("mac3")
-        #expect(try await start("mac3", queue: true).macOSWait?.running == ["mac1", "mac2"])
+        #expect(try await start("mac3", queue: true).startWait?.running == ["mac1", "mac2"])
 
         try await world.supervisor.report(
             .stopped, detail: "The saved memory did not load: it differs", restoreFailure: "it differs", for: mac2.id)
@@ -435,7 +435,7 @@ import Testing
         try await world.eventually { launches(of: mac2) == 2 }
         try await Task.sleep(for: .milliseconds(200))
         #expect(launches(of: mac3) == 0)
-        #expect(try await status("mac3").macOSWait?.place == 1)
+        #expect(try await status("mac3").startWait?.place == 1)
     }
 
     // A stop that discards memory still discards it once it has ended the machine's wait (ADR-0064).
@@ -443,12 +443,12 @@ import Testing
         _ = try await twoRunning()
         let mac3 = try await macOS("mac3")
         await world.store.suspend(mac3.id, UpdateWorld.suspension)
-        #expect(try await start("mac3", queue: true).macOSWait?.place == 1)
+        #expect(try await start("mac3", queue: true).startWait?.place == 1)
 
         _ = try await world.supervisor.stop(mac3.id, force: false, workspace: .take, discardingMemory: true)
 
         #expect(await world.store.suspensions[mac3.id] == nil)
-        #expect(try await status("mac3").macOSWait == nil)
+        #expect(try await status("mac3").startWait == nil)
         let mac4 = try await macOS("mac4")
         _ = try await start("mac4", queue: true)
         _ = try await world.supervisor.stop(mac4.id, force: false, workspace: .take, discardingMemory: true)
@@ -466,13 +466,13 @@ import Testing
         _ = try await world.supervisor.checkIn(mac3.id, worker: 9, control: FakeMachineControl())
         try await world.supervisor.report(
             WorkerReport(.failed, detail: "refused", startFailure: .machineLimit, worker: 9), for: mac3.id)
-        #expect(try await status("mac3").macOSWait?.place == 1)
+        #expect(try await status("mac3").startWait?.place == 1)
 
         await #expect(
             throws: ServiceError.macOSMachineLimit(
                 machine: "mac4", running: ["mac2", "mac3"], othersHoldSlots: false, canWait: true)
         ) { try await start("mac4") }
-        #expect(try await start("mac4", queue: true).macOSWait?.place == 2)
+        #expect(try await start("mac4", queue: true).startWait?.place == 2)
         #expect(launches(of: mac4) == 0)
     }
 
@@ -512,13 +512,13 @@ extension VirtualMachineSupervisorTests {
         try await supervisor.report(WorkerReport(.running, worker: 8), for: machines[1].id)
         _ = try await supervisor.createSnapshot(of: "mac1", named: "clean", includingMemory: false)
         let waiting = try await supervisor.startMachine(named: "mac3", options: StartOptions(queue: true))
-        #expect(waiting.macOSWait?.place == 1)
+        #expect(waiting.startWait?.place == 1)
 
         let result = try await reverting(supervisor, "mac1", to: "clean")
 
         #expect(result.status.state == .starting)
         #expect(launcher.launched.filter { $0 == machines[0].id }.count == 2)
         #expect(launcher.launched.filter { $0 == machines[2].id }.isEmpty)
-        #expect(try await supervisor.info(of: "mac3").status.macOSWait?.place == 1)
+        #expect(try await supervisor.info(of: "mac3").status.startWait?.place == 1)
     }
 }

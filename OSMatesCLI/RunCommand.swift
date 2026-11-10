@@ -24,9 +24,10 @@ struct RunCommand: AsyncParsableCommand, CommandExitStatuses {
             outside 0 to 255 as a Windows program's can be, 128 plus the signal that ended it, 124 when it ran out \
             of time, and 125 when the run failed, with the reason. Control-C stops it and deletes the clone; one the \
             person took control of stays, without its workspace. A macOS clone is refused while two macOS machines \
-            run, unless --queue has it wait for one of them to stop. Without a machine the clone is of the template \
-            for agents: Debian without a desktop, 2 CPUs, 1 GiB of memory and an 8 GiB disk. The first such run makes \
-            it, a minute or two more, and `osmates template list` lists it.
+            run, and any clone while the two machines OSMates Free runs at once run, unless --queue has it wait for \
+            one of them to stop. Without a machine the clone is of the template for agents: Debian without a \
+            desktop, 2 CPUs, 1 GiB of memory and an 8 GiB disk. The first such run makes it, a minute or two more, \
+            and `osmates template list` lists it.
             """
     )
 
@@ -57,7 +58,10 @@ struct RunCommand: AsyncParsableCommand, CommandExitStatuses {
     @Option(help: ArgumentHelp("Where the workspace's patch goes.", valueName: "file"))
     var diff: String?
 
-    @Flag(help: "A macOS clone waits for one of the two macOS machines that run to stop instead of being refused.")
+    @Flag(
+        help: ArgumentHelp(
+            "Wait for one of the machines that hold the places to stop instead of being refused: two macOS "
+                + "machines, or OSMates Free's two machines."))
     var queue = false
 
     @OptionGroup var program: ProgramOptions
