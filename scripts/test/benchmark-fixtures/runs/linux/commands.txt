@@ -1,0 +1,57 @@
+2026-11-10T12:00:01Z osmates vm start bench-20261110t120000z --wait agent --no-window
+2026-11-10T12:00:02Z osmates vm start bench-20261110t120000z --wait agent --no-window
+2026-11-10T12:00:03Z osmates vm start bench-20261110t120000z --wait agent --no-window
+2026-11-10T12:00:04Z osmates vm start bench-20261110t120000z --wait agent --no-window
+2026-11-10T12:00:05Z osmates vm start bench-20261110t120000z --wait agent --no-window
+2026-11-10T12:00:06Z osmates vm exec bench-20261110t120000z --json --env BENCH_FILE=/var/tmp/osmates-bench.dat --env BENCH_ENGINE=libaio --env BENCH_THREAD=0 -- fio --section=sequential-read --output-format=json /var/tmp/benchmark.fio
+2026-11-10T12:00:07Z osmates vm exec bench-20261110t120000z --json --env BENCH_FILE=/var/tmp/osmates-bench.dat --env BENCH_ENGINE=libaio --env BENCH_THREAD=0 -- fio --section=sequential-read --output-format=json /var/tmp/benchmark.fio
+2026-11-10T12:00:08Z osmates vm exec bench-20261110t120000z --json --env BENCH_FILE=/var/tmp/osmates-bench.dat --env BENCH_ENGINE=libaio --env BENCH_THREAD=0 -- fio --section=sequential-read --output-format=json /var/tmp/benchmark.fio
+2026-11-10T12:00:09Z osmates vm exec bench-20261110t120000z --json --env BENCH_FILE=/var/tmp/osmates-bench.dat --env BENCH_ENGINE=libaio --env BENCH_THREAD=0 -- fio --section=sequential-write --output-format=json /var/tmp/benchmark.fio
+2026-11-10T12:00:10Z osmates vm exec bench-20261110t120000z --json --env BENCH_FILE=/var/tmp/osmates-bench.dat --env BENCH_ENGINE=libaio --env BENCH_THREAD=0 -- fio --section=sequential-write --output-format=json /var/tmp/benchmark.fio
+2026-11-10T12:00:11Z osmates vm exec bench-20261110t120000z --json --env BENCH_FILE=/var/tmp/osmates-bench.dat --env BENCH_ENGINE=libaio --env BENCH_THREAD=0 -- fio --section=sequential-write --output-format=json /var/tmp/benchmark.fio
+2026-11-10T12:00:12Z osmates vm exec bench-20261110t120000z --json --env BENCH_FILE=/var/tmp/osmates-bench.dat --env BENCH_ENGINE=libaio --env BENCH_THREAD=0 -- fio --section=random-read --output-format=json /var/tmp/benchmark.fio
+2026-11-10T12:00:13Z osmates vm exec bench-20261110t120000z --json --env BENCH_FILE=/var/tmp/osmates-bench.dat --env BENCH_ENGINE=libaio --env BENCH_THREAD=0 -- fio --section=random-read --output-format=json /var/tmp/benchmark.fio
+2026-11-10T12:00:14Z osmates vm exec bench-20261110t120000z --json --env BENCH_FILE=/var/tmp/osmates-bench.dat --env BENCH_ENGINE=libaio --env BENCH_THREAD=0 -- fio --section=random-read --output-format=json /var/tmp/benchmark.fio
+2026-11-10T12:00:15Z osmates vm exec bench-20261110t120000z --json --env BENCH_FILE=/var/tmp/osmates-bench.dat --env BENCH_ENGINE=libaio --env BENCH_THREAD=0 -- fio --section=random-write --output-format=json /var/tmp/benchmark.fio
+2026-11-10T12:00:16Z osmates vm exec bench-20261110t120000z --json --env BENCH_FILE=/var/tmp/osmates-bench.dat --env BENCH_ENGINE=libaio --env BENCH_THREAD=0 -- fio --section=random-write --output-format=json /var/tmp/benchmark.fio
+2026-11-10T12:00:17Z osmates vm exec bench-20261110t120000z --json --env BENCH_FILE=/var/tmp/osmates-bench.dat --env BENCH_ENGINE=libaio --env BENCH_THREAD=0 -- fio --section=random-write --output-format=json /var/tmp/benchmark.fio
+2026-11-10T12:00:18Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:19Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:20Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:21Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:22Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:23Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:24Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:25Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:26Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:27Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:28Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:29Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:30Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:31Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:32Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:33Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:34Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:35Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:36Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:37Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:38Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:39Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:40Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:41Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:42Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:43Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:44Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:45Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:46Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:47Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:48Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:49Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:50Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:51Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:52Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:53Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:54Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:55Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:56Z osmates run bench-debian -- /bin/echo osmates-bench
+2026-11-10T12:00:57Z osmates run bench-debian -- /bin/echo osmates-bench

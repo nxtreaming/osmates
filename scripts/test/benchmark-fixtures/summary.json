@@ -1,0 +1,566 @@
+{
+  "placeholder": false,
+  "metrics": [
+    {
+      "metric": "run-first-command",
+      "label": "Command to first output",
+      "unit": "s",
+      "method": "From `osmates run <machine> -- <program>` to the program's first output. The program runs in a new clone."
+    },
+    {
+      "metric": "run-to-exit",
+      "label": "Command to exit",
+      "unit": "s",
+      "method": "The same runs, until `osmates run` exits with the clone deleted."
+    },
+    {
+      "metric": "boot-to-agent",
+      "label": "Boot to agent",
+      "unit": "s",
+      "method": "`osmates vm start --wait agent` on a stopped clone, until the guest agent first answers."
+    },
+    {
+      "metric": "fio-sequential-read",
+      "label": "Disk sequential read",
+      "unit": "MB/s",
+      "method": "The job file's `sequential-read` job: 1 MiB reads at queue depth 8 for 10 seconds."
+    },
+    {
+      "metric": "fio-sequential-write",
+      "label": "Disk sequential write",
+      "unit": "MB/s",
+      "method": "The `sequential-write` job: 1 MiB writes at queue depth 8 for 10 seconds."
+    },
+    {
+      "metric": "fio-random-read",
+      "label": "Disk random read",
+      "unit": "IOPS",
+      "method": "The `random-read` job: 4 KiB reads by 4 jobs at queue depth 8 for 10 seconds."
+    },
+    {
+      "metric": "fio-random-write",
+      "label": "Disk random write",
+      "unit": "IOPS",
+      "method": "The `random-write` job: 4 KiB writes by 4 jobs at queue depth 8 for 10 seconds."
+    },
+    {
+      "metric": "iperf3-guest-to-host",
+      "label": "Network to the Mac",
+      "unit": "Gbit/s",
+      "method": "iperf3 from the guest to a server on the Mac at the guest's gateway, for 10 seconds after 2 left out. The rate the Mac received."
+    },
+    {
+      "metric": "screenshot",
+      "label": "Screenshot",
+      "unit": "s",
+      "method": "`osmates vm screenshot` of the running clone, from the command to its exit."
+    },
+    {
+      "metric": "snapshot",
+      "label": "Snapshot",
+      "unit": "s",
+      "method": "`osmates snapshot create` of the running clone, disks only."
+    },
+    {
+      "metric": "snapshot-with-memory",
+      "label": "Snapshot with memory",
+      "unit": "s",
+      "method": "`osmates snapshot create --memory` of the running clone."
+    },
+    {
+      "metric": "revert-to-memory",
+      "label": "Revert to memory",
+      "unit": "s",
+      "method": "`osmates snapshot revert` of the running clone to its snapshot with memory."
+    }
+  ],
+  "runs": [
+    {
+      "run": "20261110T150000Z",
+      "system": "windows",
+      "machine": "bench-windows",
+      "machineConfiguration": {
+        "cpuCount": 4,
+        "memorySize": 8589934592,
+        "diskSize": 68719476736,
+        "diskBus": null,
+        "network": "nat",
+        "acceleratedGraphics": false,
+        "origin": "winbase",
+        "source": {
+          "image": "windows",
+          "build": "26200.7171"
+        }
+      },
+      "guest": "Windows 11 Pro 26H2",
+      "started": "2026-11-10T15:00:00Z",
+      "ended": "2026-11-10T15:25:00Z",
+      "invocation": "make benchmark BENCH_MACHINE=bench-windows BENCH_OPTIONS=\"--only boot,iperf3,screenshot,snapshot --boots 10 --screenshots 2 --snapshots 1\"",
+      "mac": {
+        "name": "Mac mini",
+        "model": "Mac16,11",
+        "chip": "Apple M4 Pro",
+        "cores": 12,
+        "memoryGiB": 24
+      },
+      "macos": {
+        "version": "27.0.1",
+        "build": "27A510"
+      },
+      "osmates": {
+        "version": "0.1.0",
+        "build": "7",
+        "configuration": "Release",
+        "commit": "254b673f"
+      },
+      "tools": {},
+      "files": [
+        {
+          "name": "samples.csv",
+          "sha256": "0dbf374b2147d75e85e8f57f5fddb6b7cdea957f1a94b834efefc0dce93c55a1"
+        },
+        {
+          "name": "commands.txt",
+          "sha256": "655078a1a3c0683277af7de1737c2c7b561015965d2f542342c99101b8839308"
+        }
+      ],
+      "metrics": [
+        {
+          "metric": "run-first-command",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured: left out of this run with --only"
+        },
+        {
+          "metric": "run-to-exit",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured: left out of this run with --only"
+        },
+        {
+          "metric": "boot-to-agent",
+          "samples": 10,
+          "p50": 48.9,
+          "p95": 52.12,
+          "min": 46.9,
+          "max": 52.3,
+          "command": "osmates vm start bench-20261110t150000z --wait agent --no-window",
+          "note": ""
+        },
+        {
+          "metric": "fio-sequential-read",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured: left out of this run with --only"
+        },
+        {
+          "metric": "fio-sequential-write",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured: left out of this run with --only"
+        },
+        {
+          "metric": "fio-random-read",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured: left out of this run with --only"
+        },
+        {
+          "metric": "fio-random-write",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured: left out of this run with --only"
+        },
+        {
+          "metric": "iperf3-guest-to-host",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured: no iperf3.exe in .cache/test-tools/bench/windows-iperf3; ESnet ships no Windows build"
+        },
+        {
+          "metric": "screenshot",
+          "samples": 2,
+          "p50": 0.405,
+          "p95": 0.411,
+          "min": 0.398,
+          "max": 0.412,
+          "command": "osmates vm screenshot bench-20261110t150000z -o screenshot.png",
+          "note": ""
+        },
+        {
+          "metric": "snapshot",
+          "samples": 1,
+          "p50": 2.468,
+          "p95": 2.468,
+          "min": 2.468,
+          "max": 2.468,
+          "command": "osmates snapshot create bench-20261110t150000z --name bench-disk-1",
+          "note": ""
+        },
+        {
+          "metric": "snapshot-with-memory",
+          "samples": 1,
+          "p50": 9.875,
+          "p95": 9.875,
+          "min": 9.875,
+          "max": 9.875,
+          "command": "osmates snapshot create bench-20261110t150000z --name bench-memory-1 --memory",
+          "note": ""
+        },
+        {
+          "metric": "revert-to-memory",
+          "samples": 1,
+          "p50": 6.25,
+          "p95": 6.25,
+          "min": 6.25,
+          "max": 6.25,
+          "command": "osmates snapshot revert bench-20261110t150000z bench-memory-1",
+          "note": ""
+        }
+      ]
+    },
+    {
+      "run": null,
+      "system": "macOS",
+      "machine": null,
+      "machineConfiguration": null,
+      "guest": null,
+      "started": null,
+      "ended": null,
+      "invocation": null,
+      "mac": null,
+      "macos": null,
+      "osmates": null,
+      "tools": null,
+      "files": [],
+      "metrics": [
+        {
+          "metric": "run-first-command",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured yet"
+        },
+        {
+          "metric": "run-to-exit",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured yet"
+        },
+        {
+          "metric": "boot-to-agent",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured yet"
+        },
+        {
+          "metric": "fio-sequential-read",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured yet"
+        },
+        {
+          "metric": "fio-sequential-write",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured yet"
+        },
+        {
+          "metric": "fio-random-read",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured yet"
+        },
+        {
+          "metric": "fio-random-write",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured yet"
+        },
+        {
+          "metric": "iperf3-guest-to-host",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured yet"
+        },
+        {
+          "metric": "screenshot",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured yet"
+        },
+        {
+          "metric": "snapshot",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured yet"
+        },
+        {
+          "metric": "snapshot-with-memory",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured yet"
+        },
+        {
+          "metric": "revert-to-memory",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured yet"
+        }
+      ]
+    },
+    {
+      "run": "20261110T120000Z",
+      "system": "linux",
+      "machine": "bench-debian",
+      "machineConfiguration": {
+        "cpuCount": 4,
+        "memorySize": 4294967296,
+        "diskSize": 34359738368,
+        "diskBus": null,
+        "network": "nat",
+        "acceleratedGraphics": false,
+        "origin": null,
+        "source": {
+          "image": "debian-13",
+          "digest": "sha512:3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f"
+        }
+      },
+      "guest": "Debian GNU/Linux 13 (trixie)",
+      "started": "2026-11-10T12:00:00Z",
+      "ended": "2026-11-10T12:59:00Z",
+      "invocation": "make benchmark BENCH_MACHINE=bench-debian BENCH_OPTIONS=\"--only run,boot,fio\"",
+      "mac": {
+        "name": "Mac mini",
+        "model": "Mac16,11",
+        "chip": "Apple M4 Pro",
+        "cores": 12,
+        "memoryGiB": 24
+      },
+      "macos": {
+        "version": "27.0.1",
+        "build": "27A510"
+      },
+      "osmates": {
+        "version": "0.1.0",
+        "build": "7",
+        "configuration": "Release",
+        "commit": "254b673f"
+      },
+      "tools": {
+        "fio": "fio-3.39"
+      },
+      "files": [
+        {
+          "name": "samples.csv",
+          "sha256": "e451d1e64566c65a246402fb9d80f85c52509961af456a24d3aee63d545491e2"
+        },
+        {
+          "name": "commands.txt",
+          "sha256": "4a6ecb211f74134b0cdd57a058658f7463c39b9fbf10561d078ebf4797bb7431"
+        },
+        {
+          "name": "benchmark.fio",
+          "sha256": "f28c95475f4ab506bcca6bc12a193cd8a91c85c9df39e3ae5d4ef144d7f0f4e6"
+        }
+      ],
+      "metrics": [
+        {
+          "metric": "run-first-command",
+          "samples": 20,
+          "p50": 4.004,
+          "p95": 4.472,
+          "min": 3.861,
+          "max": 5.63,
+          "command": "osmates run bench-debian -- /bin/echo osmates-bench",
+          "note": ""
+        },
+        {
+          "metric": "run-to-exit",
+          "samples": 20,
+          "p50": 5.505,
+          "p95": 5.989,
+          "min": 5.377,
+          "max": 7.104,
+          "command": "osmates run bench-debian -- /bin/echo osmates-bench",
+          "note": ""
+        },
+        {
+          "metric": "boot-to-agent",
+          "samples": 5,
+          "p50": 6.077,
+          "p95": 6.305,
+          "min": 5.902,
+          "max": 6.33,
+          "command": "osmates vm start bench-20261110t120000z --wait agent --no-window",
+          "note": ""
+        },
+        {
+          "metric": "fio-sequential-read",
+          "samples": 3,
+          "p50": 4151.5,
+          "p95": 4168.152,
+          "min": 4123.457,
+          "max": 4170.002,
+          "command": "osmates vm exec bench-20261110t120000z --json --env BENCH_FILE=/var/tmp/osmates-bench.dat --env BENCH_ENGINE=libaio --env BENCH_THREAD=0 -- fio --section=sequential-read --output-format=json /var/tmp/benchmark.fio",
+          "note": ""
+        },
+        {
+          "metric": "fio-sequential-write",
+          "samples": 3,
+          "p50": 2198.765,
+          "p95": 2226.876,
+          "min": 2101.25,
+          "max": 2230.0,
+          "command": "osmates vm exec bench-20261110t120000z --json --env BENCH_FILE=/var/tmp/osmates-bench.dat --env BENCH_ENGINE=libaio --env BENCH_THREAD=0 -- fio --section=sequential-write --output-format=json /var/tmp/benchmark.fio",
+          "note": ""
+        },
+        {
+          "metric": "fio-random-read",
+          "samples": 3,
+          "p50": 83199.5,
+          "p95": 83546.675,
+          "min": 82770.0,
+          "max": 83585.25,
+          "command": "osmates vm exec bench-20261110t120000z --json --env BENCH_FILE=/var/tmp/osmates-bench.dat --env BENCH_ENGINE=libaio --env BENCH_THREAD=0 -- fio --section=random-read --output-format=json /var/tmp/benchmark.fio",
+          "note": ""
+        },
+        {
+          "metric": "fio-random-write",
+          "samples": 3,
+          "p50": 40960.25,
+          "p95": 40998.5,
+          "min": 39871.0,
+          "max": 41002.75,
+          "command": "osmates vm exec bench-20261110t120000z --json --env BENCH_FILE=/var/tmp/osmates-bench.dat --env BENCH_ENGINE=libaio --env BENCH_THREAD=0 -- fio --section=random-write --output-format=json /var/tmp/benchmark.fio",
+          "note": ""
+        },
+        {
+          "metric": "iperf3-guest-to-host",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured: left out of this run with --only"
+        },
+        {
+          "metric": "screenshot",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured: left out of this run with --only"
+        },
+        {
+          "metric": "snapshot",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured: left out of this run with --only"
+        },
+        {
+          "metric": "snapshot-with-memory",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured: left out of this run with --only"
+        },
+        {
+          "metric": "revert-to-memory",
+          "samples": 0,
+          "p50": null,
+          "p95": null,
+          "min": null,
+          "max": null,
+          "command": null,
+          "note": "not measured: left out of this run with --only"
+        }
+      ]
+    }
+  ]
+}

@@ -44,8 +44,8 @@ XCODEBUILD_FLAGS ?= -allowProvisioningUpdates
 # The MCP clients `make contract` drives; each calls its model, and needs its command-line tool signed in.
 CLIENTS       ?= claude,codex,gemini,cursor,hermes
 
-# The stopped machine `make benchmark` measures on clones of, such as the macOS base, and benchmark.py's options, such as
-# --runs 5; the Release build it runs (ADR-0171).
+# The stopped machine `make benchmark` measures on clones of, such as a clone of the macOS base, and benchmark.py's
+# options, such as --runs 5; the Release build it runs (ADR-0171).
 BENCH_MACHINE ?=
 BENCH_OPTIONS ?=
 BENCH_APP     := $(DERIVED_DATA)/Build/Products/Release/OSMates.app
@@ -402,17 +402,20 @@ contract-locked: build ## Run contract while the integration lock is held.
 
 ifneq ($(filter benchmark,$(MAKECMDGOALS)),)
 ifeq ($(strip $(BENCH_MACHINE)),)
-$(error Set BENCH_MACHINE to a stopped machine, such as the macOS base)
+$(error Set BENCH_MACHINE to a stopped machine, such as a clone of the macOS base)
 endif
 endif
 
 ## One guest at a time on clones of BENCH_MACHINE, with this tree's Release build and its osmatesd registered for the run;
-## the samples and the p50 and p95 table go into .build/benchmark/<run> (ADR-0171).
+## the samples, the commands, the Mac and the build, and the summary the site reads go into .build/benchmark/<run>
+## (ADR-0171).
 benchmark-locked: ## Run benchmark while the integration lock is held.
 	$(MAKE) --no-print-directory build CONFIGURATION=Release
 	scripts/test/with-daemon.sh "$(abspath $(BENCH_APP))" python3 -I scripts/test/benchmark.py run \
 		--app "$(abspath $(BENCH_APP))" --machine "$(BENCH_MACHINE)" --guest-tools "$(abspath $(BENCH_TOOLS))" \
-		--fio-msi "$(abspath $(FIO_MSI))" $(BENCH_OPTIONS)
+		--fio-msi "$(abspath $(FIO_MSI))" \
+		--invocation 'make benchmark BENCH_MACHINE=$(BENCH_MACHINE)$(if $(BENCH_OPTIONS), BENCH_OPTIONS="$(BENCH_OPTIONS)")' \
+		$(BENCH_OPTIONS)
 
 ## The MCP TypeScript SDK's client, at the versions scripts/test/mcp-conformance pins, against this build's
 ## `osmates mcp serve` in both protocol eras, and with CONFORMANCE_MACHINE on a running clone of it (ADR-0171).

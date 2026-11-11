@@ -1,47 +1,90 @@
 # Usage: python3 -I scripts/test/benchmark.py run --app <OSMates.app> --machine <stopped machine> [options]
-#        python3 -I scripts/test/benchmark.py summary [--output <file>] <samples.csv>...
-# `run` measures one guest at a time on clones of a stopped machine and writes <output>/samples.csv, a row a sample
-# with the command that made it, the Mac, its macOS build and the OSMates build, then <output>/summary.csv with p50 and
-# p95 a metric. `summary` writes that table for samples of several runs, such as one run per system.
+#        python3 -I scripts/test/benchmark.py summary [--output <file>] <run folder>...
+#        python3 -I scripts/test/benchmark.py summary --placeholder [--output <file>]
+# `run` measures one guest at a time on clones of a stopped machine and writes one folder: samples.csv (a row a
+# sample), commands.txt (every command it ran), benchmark.fio (the disk jobs), run.json (the Mac, its macOS build, the
+# OSMates build and the measured machine's configuration) and summary.json. `summary` joins the folders of one run per
+# system into the JSON the site reads.
 
 import argparse
 import base64
 import csv
+import hashlib
 import json
 import os
 import plistlib
 import re
 import shlex
+import shutil
 import socket
 import statistics
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-COLUMNS = [
-    "run", "machine", "system", "guest", "metric", "unit", "sample", "value", "command", "mac", "macos", "osmates",
-    "note",
-]
-SUMMARY_COLUMNS = [
-    "machine", "system", "guest", "metric", "unit", "samples", "p50", "p95", "min", "max", "command", "mac", "macos",
-    "osmates", "run", "note",
-]
-GROUPS = ["boot", "fio", "iperf3", "screenshot", "snapshot", "run"]
-BUSY = {"starting", "running", "paused", "stopping"}
-SYSTEMS = {"linux", "macOS", "windows"}
-NOOP = {"linux": ["/usr/bin/true"], "macOS": ["/usr/bin/true"], "windows": ["cmd.exe", "/c", "exit 0"]}
+ROOT = Path(__file__).resolve().parents[2]
+JOB_FILE = Path(__file__).resolve().with_name("benchmark.fio")
 
-# fio's options for each disk metric; random I/O runs 4 jobs of queue depth 8, 32 requests in flight.
-FIO_JOBS = [
-    ("fio-sequential-read", "MB/s", "read", ["--rw=read", "--bs=1m", "--iodepth=8", "--numjobs=1"]),
-    ("fio-sequential-write", "MB/s", "write", ["--rw=write", "--bs=1m", "--iodepth=8", "--numjobs=1"]),
-    ("fio-random-read", "IOPS", "read",
-     ["--rw=randread", "--bs=4k", "--iodepth=8", "--numjobs=4", "--group_reporting"]),
-    ("fio-random-write", "IOPS", "write",
-     ["--rw=randwrite", "--bs=4k", "--iodepth=8", "--numjobs=4", "--group_reporting"]),
+COLUMNS = [
+    "run", "machine", "system", "guest", "metric", "unit", "sample", "value", "time", "command", "mac", "macos",
+    "osmates", "note",
 ]
+GROUPS = ["run", "boot", "fio", "iperf3", "screenshot", "snapshot"]
+SYSTEMS = ["windows", "macOS", "linux"]
+BUSY = {"starting", "running", "paused", "stopping"}
+FILES = ["samples.csv", "commands.txt", "benchmark.fio"]
+FACTS = [
+    "run", "system", "machine", "machineConfiguration", "guest", "started", "ended", "invocation", "mac", "macos",
+    "osmates", "tools",
+]
+
+# The site shows each metric with its label and method, in this order; `code` in a method is set as code.
+METRICS = [
+    ("run-first-command", "run", "s", "Command to first output",
+     "From `osmates run <machine> -- <program>` to the program's first output. The program runs in a new clone."),
+    ("run-to-exit", "run", "s", "Command to exit", "The same runs, until `osmates run` exits with the clone deleted."),
+    ("boot-to-agent", "boot", "s", "Boot to agent",
+     "`osmates vm start --wait agent` on a stopped clone, until the guest agent first answers."),
+    ("fio-sequential-read", "fio", "MB/s", "Disk sequential read",
+     "The job file's `sequential-read` job: 1 MiB reads at queue depth 8 for 10 seconds."),
+    ("fio-sequential-write", "fio", "MB/s", "Disk sequential write",
+     "The `sequential-write` job: 1 MiB writes at queue depth 8 for 10 seconds."),
+    ("fio-random-read", "fio", "IOPS", "Disk random read",
+     "The `random-read` job: 4 KiB reads by 4 jobs at queue depth 8 for 10 seconds."),
+    ("fio-random-write", "fio", "IOPS", "Disk random write",
+     "The `random-write` job: 4 KiB writes by 4 jobs at queue depth 8 for 10 seconds."),
+    ("iperf3-guest-to-host", "iperf3", "Gbit/s", "Network to the Mac",
+     "iperf3 from the guest to a server on the Mac at the guest's gateway, for 10 seconds after 2 left out. "
+     "The rate the Mac received."),
+    ("screenshot", "screenshot", "s", "Screenshot",
+     "`osmates vm screenshot` of the running clone, from the command to its exit."),
+    ("snapshot", "snapshot", "s", "Snapshot", "`osmates snapshot create` of the running clone, disks only."),
+    ("snapshot-with-memory", "snapshot", "s", "Snapshot with memory",
+     "`osmates snapshot create --memory` of the running clone."),
+    ("revert-to-memory", "snapshot", "s", "Revert to memory",
+     "`osmates snapshot revert` of the running clone to its snapshot with memory."),
+]
+UNITS = {metric: unit for metric, _, unit, _, _ in METRICS}
+GROUP_OF = {metric: group for metric, group, _, _, _ in METRICS}
+
+MARKER = "osmates-bench"
+FIRST = {"linux": ["/bin/echo", MARKER], "macOS": ["/bin/echo", MARKER], "windows": ["cmd.exe", "/c", f"echo {MARKER}"]}
+NOOP = {"linux": ["/usr/bin/true"], "macOS": ["/usr/bin/true"], "windows": ["cmd.exe", "/c", "exit 0"]}
+FIO_JOBS = [
+    ("fio-sequential-read", "sequential-read", "read"),
+    ("fio-sequential-write", "sequential-write", "write"),
+    ("fio-random-read", "random-read", "read"),
+    ("fio-random-write", "random-write", "write"),
+]
+# Where the job file and its data file go, and fio's engine, a system each.
+FIO_PLACES = {
+    "linux": ("/var/tmp/benchmark.fio", "/var/tmp/osmates-bench.dat", "libaio", "0"),
+    "macOS": ("/private/var/tmp/benchmark.fio", "/private/var/tmp/osmates-bench.dat", "posixaio", "0"),
+    "windows": ("C:\\Users\\Public\\benchmark.fio", "C\\:\\osmates-bench.dat", "windowsaio", "1"),
+}
 WINDOWS_FIO = "C:\\Program Files\\fio\\fio.exe"
 WINDOWS_TOOLS = "C:\\Users\\Public\\osmates-bench"
 MACOS_TOOLS = "/private/var/tmp/osmates-bench"
@@ -58,6 +101,10 @@ LINUX_INSTALL = (
 
 class Failure(Exception):
     pass
+
+
+def now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def percentiles(values):
@@ -82,23 +129,30 @@ def formatted(value):
     return f"{value:.3f}"
 
 
-def fio_value(text, direction, unit):
+def shown(argument):
+    text = str(argument)
+    prefix = f"{ROOT}/"
+    return text[len(prefix):] if text.startswith(prefix) else text
+
+
+def fio_result(text, direction, unit):
     # fio can print notes before its JSON.
     start = text.find("{")
     if start < 0:
         raise Failure(f"fio printed no JSON: {text[:200]!r}")
-    jobs = json.loads(text[start:]).get("jobs") or []
+    report = json.loads(text[start:])
+    jobs = report.get("jobs") or []
     if not jobs:
         raise Failure("fio reported no job")
     side = jobs[0][direction]
-    return side["bw_bytes"] / 1e6 if unit == "MB/s" else side["iops"]
+    return (side["bw_bytes"] / 1e6 if unit == "MB/s" else side["iops"]), report.get("fio version", "")
 
 
-def iperf3_value(text):
+def iperf3_result(text):
     report = json.loads(text)
     if "error" in report:
         raise Failure(f"iperf3: {report['error']}")
-    return report["end"]["sum_received"]["bits_per_second"] / 1e9
+    return report["end"]["sum_received"]["bits_per_second"] / 1e9, report.get("start", {}).get("version", "")
 
 
 def gateway(system, text):
@@ -116,71 +170,160 @@ def gateway(system, text):
     raise Failure(f"no default gateway in {text!r}")
 
 
-def summarize(rows):
-    groups = {}
+def read_samples(path):
+    with open(path, newline="") as file:
+        reader = csv.DictReader(file)
+        if reader.fieldnames != COLUMNS:
+            raise Failure(f"{path} has columns {reader.fieldnames}, not {COLUMNS}")
+        return list(reader)
+
+
+def rounded(value):
+    return round(value, 3)
+
+
+def metric_summary(metric, rows, groups):
+    members = [row for row in rows if row["metric"] == metric]
+    values = [float(row["value"]) for row in members if row["value"] != ""]
+    notes = sorted({row["note"] for row in members if row["note"]})
+    if not members and GROUP_OF[metric] not in groups:
+        notes = ["not measured: left out of this run with --only"]
+    line = {
+        "metric": metric, "samples": len(values), "p50": None, "p95": None, "min": None, "max": None,
+        "command": members[0]["command"] or None if members else None, "note": "; ".join(notes),
+    }
+    if values:
+        p50, p95 = percentiles(values)
+        line.update(p50=rounded(p50), p95=rounded(p95), min=rounded(min(values)), max=rounded(max(values)))
+    return line
+
+
+def file_hash(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def run_summary(folder):
+    folder = Path(folder)
+    try:
+        facts = json.loads((folder / "run.json").read_text())
+    except (OSError, json.JSONDecodeError) as error:
+        raise Failure(f"{folder} has no run.json to read: {error}")
+    if facts.get("failure") or not facts.get("ended"):
+        raise Failure(f"the run in {folder} did not finish: {facts.get('failure') or 'no end time'}")
+    rows = read_samples(folder / "samples.csv")
     for row in rows:
-        key = (row["run"], row["machine"], row["metric"])
-        groups.setdefault(key, []).append(row)
-    table = []
-    for members in groups.values():
-        first = members[0]
-        values = [float(row["value"]) for row in members if row["value"] != ""]
-        notes = sorted({row["note"] for row in members if row["note"]})
-        line = {column: first[column] for column in SUMMARY_COLUMNS if column in first}
-        line["samples"] = str(len(values))
-        line["note"] = "; ".join(notes)
-        if values:
-            p50, p95 = percentiles(values)
-            line.update(p50=formatted(p50), p95=formatted(p95), min=formatted(min(values)), max=formatted(max(values)))
-        else:
-            line.update(p50="", p95="", min="", max="")
-        table.append(line)
-    return table
+        if (row["run"], row["machine"], row["system"]) != (facts["run"], facts["machine"], facts["system"]):
+            raise Failure(f"{folder}/samples.csv has a row of {row['run']} on {row['machine']}, not of its run.json")
+        if UNITS.get(row["metric"]) != row["unit"]:
+            raise Failure(f"{folder}/samples.csv has {row['metric']} in {row['unit']!r}")
+    groups = facts.get("groups", GROUPS)
+    measured = {row["metric"] for row in rows}
+    for metric, group, _, _, _ in METRICS:
+        if group in groups and metric not in measured:
+            raise Failure(f"{folder}/samples.csv has no row of {metric}, which its run measured")
+    summary = {key: facts.get(key) for key in FACTS}
+    summary["files"] = [
+        {"name": name, "sha256": file_hash(folder / name)} for name in FILES if (folder / name).is_file()
+    ]
+    summary["metrics"] = [metric_summary(metric, rows, groups) for metric, _, _, _, _ in METRICS]
+    return summary
 
 
-def write_summary(rows, output):
-    writer = csv.DictWriter(output, fieldnames=SUMMARY_COLUMNS, lineterminator="\n")
-    writer.writeheader()
-    writer.writerows(summarize(rows))
+def definitions():
+    return [
+        {"metric": metric, "label": label, "unit": unit, "method": method}
+        for metric, _, unit, label, method in METRICS
+    ]
 
 
-def read_samples(paths):
-    rows = []
-    for path in paths:
-        with open(path, newline="") as file:
-            reader = csv.DictReader(file)
-            if reader.fieldnames != COLUMNS:
-                raise Failure(f"{path} has columns {reader.fieldnames}, not {COLUMNS}")
-            rows.extend(reader)
-    return rows
+def unmeasured(system):
+    run = {key: None for key in FACTS}
+    run.update(system=system, files=[], metrics=[
+        {"metric": metric, "samples": 0, "p50": None, "p95": None, "min": None, "max": None, "command": None,
+         "note": "not measured yet"}
+        for metric, _, _, _, _ in METRICS
+    ])
+    return run
+
+
+# A system without a run of its own reads as not measured yet.
+def joined(folders):
+    runs = {}
+    for folder in folders:
+        run = run_summary(folder)
+        if run["system"] not in SYSTEMS:
+            raise Failure(f"run {run['run']} is of {run['system']}, not one of {', '.join(SYSTEMS)}")
+        if run["system"] in runs:
+            other = runs[run["system"]]["run"]
+            raise Failure(f"runs {other} and {run['run']} are both of {run['system']}: join one run a system")
+        runs[run["system"]] = run
+    return {"placeholder": False, "metrics": definitions(),
+            "runs": [runs.get(system) or unmeasured(system) for system in SYSTEMS]}
+
+
+def placeholder():
+    return {"placeholder": True, "metrics": definitions(), "runs": [unmeasured(system) for system in SYSTEMS]}
+
+
+def write_json(document, output):
+    output.write(json.dumps(document, indent=2, ensure_ascii=False) + "\n")
 
 
 def host_text(arguments):
     return subprocess.run(arguments, check=True, capture_output=True, text=True).stdout.strip()
 
 
-def mac_description():
-    model = host_text(["/usr/sbin/sysctl", "-n", "hw.model"])
-    chip = host_text(["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"])
-    memory = int(host_text(["/usr/sbin/sysctl", "-n", "hw.memsize"])) // 2**30
-    return f"{model}, {chip}, {memory} GiB"
+def sysctl(name):
+    return host_text(["/usr/sbin/sysctl", "-n", name])
 
 
-def macos_build():
-    return f"{host_text(['/usr/bin/sw_vers', '-productVersion'])} ({host_text(['/usr/bin/sw_vers', '-buildVersion'])})"
+# What the measured clones were made with, without the MAC address, the machine's identifier or the image's location.
+def machine_configuration(configuration):
+    network = configuration.get("network")
+    if not network:
+        kind = None
+    elif "vmnet" in network:
+        kind = f"vmnet {network['vmnet']['network']['mode']}"
+    else:
+        kind = next(iter(network))
+    origin, source = configuration.get("origin"), configuration.get("source")
+    return {
+        "cpuCount": configuration["cpuCount"], "memorySize": configuration["memorySize"],
+        "diskSize": configuration["diskSize"], "diskBus": configuration.get("diskBus"), "network": kind,
+        "acceleratedGraphics": configuration.get("acceleratedGraphics", False),
+        "origin": origin["name"] if origin else None,
+        "source": {key: source[key] for key in ("image", "version", "build", "digest") if source.get(key)}
+        if source else None,
+    }
 
 
-def osmates_build(app, configuration):
+def mac_facts():
+    # Only the model's name: the rest of system_profiler's answer has the serial number.
+    hardware = json.loads(host_text(["/usr/sbin/system_profiler", "-json", "SPHardwareDataType"]))
+    return {
+        "name": hardware["SPHardwareDataType"][0].get("machine_name", ""), "model": sysctl("hw.model"),
+        "chip": sysctl("machdep.cpu.brand_string"), "cores": int(sysctl("hw.physicalcpu")),
+        "memoryGiB": int(sysctl("hw.memsize")) // 2**30,
+    }
+
+
+def macos_facts():
+    return {"version": host_text(["/usr/bin/sw_vers", "-productVersion"]),
+            "build": host_text(["/usr/bin/sw_vers", "-buildVersion"])}
+
+
+def osmates_facts(app, configuration):
     with open(Path(app) / "Contents/Info.plist", "rb") as file:
         info = plistlib.load(file)
-    git = ["git", "-C", str(Path(__file__).resolve().parents[2])]
+    git = ["git", "-C", str(ROOT)]
     try:
         commit = host_text(git + ["rev-parse", "--short", "HEAD"])
         if host_text(git + ["status", "--porcelain", "--untracked-files=no"]):
             commit += "+changes"
     except (OSError, subprocess.CalledProcessError):
         commit = "outside a checkout"
-    return f"{info['CFBundleShortVersionString']} ({info['CFBundleVersion']}) {configuration} {commit}"
+    return {"version": info["CFBundleShortVersionString"], "build": info["CFBundleVersion"],
+            "configuration": configuration, "commit": commit}
 
 
 class Bench:
@@ -191,14 +334,27 @@ class Bench:
         self.output.mkdir(parents=True, exist_ok=True)
         self.samples = self.output / "samples.csv"
         self.commands = self.output / "commands.txt"
-        self.run_id = options.run
         self.machine = options.machine
-        self.clone = "bench-" + re.sub(r"[^a-z0-9]+", "-", self.run_id.lower()).strip("-")
+        self.clone = "bench-" + re.sub(r"[^a-z0-9]+", "-", options.run.lower()).strip("-")
         self.system = None
         self.guest = ""
+        mac, macos, build = mac_facts(), macos_facts(), osmates_facts(options.app, options.configuration)
+        name = f"{mac['name']} ({mac['model']})" if mac["name"] else mac["model"]
+        self.text = {
+            "mac": f"{name}, {mac['chip']}, {mac['memoryGiB']} GiB",
+            "macos": f"{macos['version']} ({macos['build']})",
+            "osmates": f"{build['version']} ({build['build']}) {build['configuration']} {build['commit']}",
+        }
         self.facts = {
-            "mac": mac_description(), "macos": macos_build(),
-            "osmates": osmates_build(options.app, options.configuration),
+            "run": options.run, "machine": self.machine, "system": None, "machineConfiguration": None, "guest": "",
+            "started": now(),
+            "ended": None, "invocation": options.invocation, "mac": mac, "macos": macos, "osmates": build,
+            "tools": {}, "groups": options.only,
+            "counts": {
+                "runs": options.runs, "boots": options.boots, "fio": options.fio_runs,
+                "iperf3": options.iperf3_runs, "screenshots": options.screenshots, "snapshots": options.snapshots,
+                "settleSeconds": options.settle,
+            },
         }
         self.server = None
         self.server_log = None
@@ -206,16 +362,25 @@ class Bench:
         with open(self.samples, "w", newline="") as file:
             csv.writer(file, lineterminator="\n").writerow(COLUMNS)
         self.commands.write_text("")
+        self.save()
 
     def say(self, text):
         print(text, flush=True)
 
-    def osmates(self, arguments, timeout=900, check=True):
-        command = shlex.join(["osmates"] + arguments)
+    def save(self):
+        (self.output / "run.json").write_text(json.dumps(self.facts, indent=2, ensure_ascii=False) + "\n")
+
+    def log(self, words):
+        command = shlex.join(shown(word) for word in words)
         with open(self.commands, "a") as file:
-            file.write(f"{datetime.now(timezone.utc).strftime('%H:%M:%S')} {command}\n")
+            file.write(f"{now()} {command}\n")
+        return command
+
+    def osmates(self, arguments, timeout=900, check=True):
+        command = self.log(["osmates"] + arguments)
         try:
-            done = subprocess.run([self.cli] + arguments, capture_output=True, text=True, timeout=timeout)
+            done = subprocess.run([self.cli] + arguments, capture_output=True, text=True, timeout=timeout,
+                                  cwd=self.output)
         except subprocess.TimeoutExpired:
             raise Failure(f"{command} did not end within {timeout} seconds")
         if check and done.returncode != 0:
@@ -230,8 +395,9 @@ class Bench:
     def info(self, machine):
         return json.loads(self.osmates(["vm", "info", machine, "--json"]).stdout)
 
-    def guest_command(self, argv, timeout=900, check=True):
-        arguments = ["vm", "exec", self.clone, "--json", "--"] + argv
+    def guest_command(self, argv, timeout=900, check=True, environment=()):
+        options = [word for pair in environment for word in ("--env", pair)]
+        arguments = ["vm", "exec", self.clone, "--json"] + options + ["--"] + argv
         # The command exits with the program's status, and prints its JSON whenever the program ran.
         done = self.osmates(arguments, timeout=timeout, check=False)
         try:
@@ -246,17 +412,17 @@ class Bench:
             raise Failure(f"{shlex.join(argv)} exited {result.get('exitCode')} in the guest: {errors.strip()}")
         return arguments, output
 
-    def record(self, metric, unit, sample, value, arguments, note=""):
-        command = shlex.join(["osmates"] + arguments) if arguments else ""
+    def record(self, metric, sample, value, arguments, note=""):
+        command = shlex.join(shown(word) for word in ["osmates"] + arguments) if arguments else ""
         row = [
-            self.run_id, self.machine, self.system, self.guest, metric, unit, str(sample),
-            "" if value is None else formatted(value), command, self.facts["mac"], self.facts["macos"],
-            self.facts["osmates"], note,
+            self.options.run, self.machine, self.system, self.guest, metric, UNITS[metric], str(sample),
+            "" if value is None else formatted(value), now(), command, self.text["mac"], self.text["macos"],
+            self.text["osmates"], note,
         ]
         with open(self.samples, "a", newline="") as file:
             csv.writer(file, lineterminator="\n").writerow(row)
         if value is not None:
-            self.say(f"{metric} {sample}: {formatted(value)} {unit}")
+            self.say(f"{metric} {sample}: {formatted(value)} {UNITS[metric]}")
 
     def wait_for_state(self, machine, state, limit):
         deadline = time.monotonic() + limit
@@ -273,6 +439,19 @@ class Bench:
             raise Failure(f"one guest at a time: stop {', '.join(busy)} first")
 
     def run(self):
+        try:
+            self.measure()
+        except (Failure, OSError, subprocess.SubprocessError, ValueError, KeyError) as failure:
+            self.facts["failure"] = str(failure)
+            self.save()
+            raise
+        self.facts["ended"] = now()
+        self.save()
+        with open(self.output / "summary.json", "w") as file:
+            write_json(joined([self.output]), file)
+        self.say(f"Wrote {self.samples}, {self.commands} and {self.output / 'summary.json'}.")
+
+    def measure(self):
         groups = self.options.only
         self.check_alone()
         source = self.info(self.machine)
@@ -281,6 +460,9 @@ class Bench:
             raise Failure(f"{self.machine} names no system OSMates knows: {self.system}")
         if source["status"]["state"] != "stopped":
             raise Failure(f"{self.machine} is {source['status']['state']}: the benchmark clones a stopped machine")
+        self.facts["system"] = self.system
+        self.facts["machineConfiguration"] = machine_configuration(source["configuration"])
+        self.save()
         try:
             if set(groups) - {"run"}:
                 self.in_clone(groups)
@@ -288,9 +470,6 @@ class Bench:
             self.clean_up()
         if "run" in groups:
             self.first_commands()
-        with open(self.output / "summary.csv", "w", newline="") as file:
-            write_summary(read_samples([self.samples]), file)
-        self.say(f"Wrote {self.samples} and {self.output / 'summary.csv'}.")
 
     def in_clone(self, groups):
         self.osmates(["vm", "clone", self.machine, self.clone, "--egress", "open", "--owner-pid", str(os.getpid())])
@@ -302,11 +481,16 @@ class Bench:
             if sample == 1:
                 agent = self.info(self.clone).get("agent", {})
                 self.guest = agent.get("guest", {}).get("operatingSystem", "")
+                self.facts["guest"] = self.guest
+                self.save()
             if "boot" in groups:
-                self.record("boot-to-agent", "s", sample, seconds, arguments)
+                self.record("boot-to-agent", sample, seconds, arguments)
             if sample < boots:
                 self.osmates(["vm", "stop", self.clone])
                 self.wait_for_state(self.clone, "stopped", self.options.stop_limit)
+        if set(groups) & {"fio", "iperf3", "screenshot", "snapshot"} and self.options.settle:
+            self.say(f"Waiting {self.options.settle} seconds for the guest to settle after its boot.")
+            time.sleep(self.options.settle)
         if "fio" in groups:
             self.measure_disk()
         if "iperf3" in groups:
@@ -377,28 +561,34 @@ class Bench:
 
     def measure_disk(self):
         program = self.fio_program()
-        if self.system == "windows":
-            target, engine, extra = "C\\:\\osmates-bench.fio", "windowsaio", ["--thread"]
-        elif self.system == "macOS":
-            target, engine, extra = "/private/var/tmp/osmates-bench.fio", "posixaio", []
-        else:
-            target, engine, extra = "/var/tmp/osmates-bench.fio", "libaio", []
-        layout = [f"--filename={target}", f"--size={self.options.fio_size}", "--direct=1", f"--ioengine={engine}",
-                  "--output-format=json"] + extra
-        common = layout + ["--time_based", f"--runtime={self.options.fio_seconds}", "--ramp_time=3"]
-        # The disk image goes through the Mac's page cache: fio lays the file out and reads it once first.
-        self.guest_command([program, "--name=warm-up", "--rw=read", "--bs=1m", "--iodepth=8", "--numjobs=1"]
-                           + layout)
+        jobs, data, engine, thread = FIO_PLACES[self.system]
+        shutil.copyfile(JOB_FILE, self.output / "benchmark.fio")
+        destination = "C:\\Users\\Public\\" if self.system == "windows" else jobs
+        self.osmates(["vm", "copy", str(JOB_FILE), f"{self.clone}:{destination}"])
+        environment = [f"BENCH_FILE={data}", f"BENCH_ENGINE={engine}", f"BENCH_THREAD={thread}"]
+
+        def fio(section):
+            return self.guest_command([program, f"--section={section}", "--output-format=json", jobs],
+                                      environment=environment)
+
         try:
-            for metric, unit, direction, job in FIO_JOBS:
+            fio("warm-up")
+            for metric, section, direction in FIO_JOBS:
                 for sample in range(1, self.options.fio_runs + 1):
-                    arguments, output = self.guest_command([program, f"--name={metric}"] + job + common)
-                    self.record(metric, unit, sample, fio_value(output, direction, unit), arguments)
+                    arguments, output = fio(section)
+                    value, version = fio_result(output, direction, UNITS[metric])
+                    self.facts["tools"]["fio"] = version
+                    self.record(metric, sample, value, arguments)
         finally:
+            self.save()
             if self.system == "windows":
-                self.guest_command(["cmd.exe", "/c", "del C:\\osmates-bench.fio"], check=False)
+                remove = ["cmd.exe", "/c", "del C:\\osmates-bench.dat"]
             else:
-                self.guest_command(["/bin/rm", "-f", target], check=False)
+                remove = ["/bin/rm", "-f", data]
+            try:
+                self.guest_command(remove, check=False)
+            except Failure as failure:
+                print(f"benchmark: {failure}", file=sys.stderr)
 
     def iperf3_program(self):
         if self.system == "macOS":
@@ -422,12 +612,18 @@ class Bench:
             return ["/sbin/route", "-n", "get", "default"]
         return ["powershell.exe", "-NoProfile", "-Command", WINDOWS_GATEWAY]
 
+    def host_version(self, program):
+        self.log([program, "--version"])
+        lines = host_text([program, "--version"]).splitlines()
+        # The first line is the version; the next one names this Mac.
+        return lines[0].split(" (")[0] if lines else ""
+
     def measure_network(self):
         program = self.iperf3_program()
         if program is None:
             folder = self.tools() / "windows-iperf3"
-            self.record("iperf3-guest-to-host", "Gbit/s", 0, None, [],
-                        f"not measured: no iperf3.exe in {folder}; ESnet ships no Windows build")
+            self.record("iperf3-guest-to-host", 0, None, [],
+                        f"not measured: no iperf3.exe in {shown(folder)}; ESnet ships no Windows build")
             return
         host = Path(self.options.iperf3)
         if not host.is_file():
@@ -436,11 +632,13 @@ class Bench:
         address = gateway(self.system, route)
         # Only the guest's side of the Mac listens, not its other networks.
         if not mac_has_address(address):
-            self.record("iperf3-guest-to-host", "Gbit/s", 0, None, [],
+            self.record("iperf3-guest-to-host", 0, None, [],
                         f"not measured: the guest's gateway {address} is no address of this Mac")
             return
+        self.facts["tools"]["macIperf3"] = self.host_version(str(host))
         port = str(self.options.iperf3_port)
         server = [str(host), "--server", "--bind", address, "--port", port, "--forceflush"]
+        self.log(server)
         log = self.output / "iperf3-server.log"
         self.server_log = open(log, "w")
         self.server = subprocess.Popen(server, stdout=self.server_log, stderr=subprocess.STDOUT)
@@ -454,37 +652,80 @@ class Bench:
             arguments, output = self.guest_command(
                 [program, "--client", address, "--port", port, "--time", str(self.options.iperf3_seconds),
                  "--omit", "2", "--json"])
-            self.record("iperf3-guest-to-host", "Gbit/s", sample, iperf3_value(output), arguments, note)
+            value, version = iperf3_result(output)
+            self.facts["tools"]["iperf3"] = version
+            self.record("iperf3-guest-to-host", sample, value, arguments, note)
+        self.save()
         self.stop_server()
 
     def measure_screenshots(self):
         image = self.output / "screenshot.png"
         for sample in range(1, self.options.screenshots + 1):
-            arguments = ["vm", "screenshot", self.clone, "-o", str(image)]
+            arguments = ["vm", "screenshot", self.clone, "-o", image.name]
             seconds = self.timed(arguments, timeout=120)
             if not image.is_file() or image.stat().st_size == 0:
                 raise Failure(f"vm screenshot wrote no image at {image}")
             image.unlink()
-            arguments[-1] = "screenshot.png"
-            self.record("screenshot", "s", sample, seconds, arguments)
+            self.record("screenshot", sample, seconds, arguments)
 
     def measure_snapshots(self):
         for sample in range(1, self.options.snapshots + 1):
             disk, memory = f"bench-disk-{sample}", f"bench-memory-{sample}"
             arguments = ["snapshot", "create", self.clone, "--name", disk]
-            self.record("snapshot", "s", sample, self.timed(arguments), arguments)
+            self.record("snapshot", sample, self.timed(arguments), arguments)
             arguments = ["snapshot", "create", self.clone, "--name", memory, "--memory"]
-            self.record("snapshot-with-memory", "s", sample, self.timed(arguments), arguments)
+            self.record("snapshot-with-memory", sample, self.timed(arguments), arguments)
             arguments = ["snapshot", "revert", self.clone, memory]
-            self.record("revert-to-memory", "s", sample, self.timed(arguments), arguments)
+            self.record("revert-to-memory", sample, self.timed(arguments), arguments)
             self.guest_command(NOOP[self.system])
             for name in (disk, memory):
                 self.osmates(["snapshot", "delete", self.clone, name])
 
+    def first_output(self, arguments, timeout):
+        command = self.log(["osmates"] + arguments)
+        started = time.monotonic()
+        process = subprocess.Popen([self.cli] + arguments, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   cwd=self.output)
+        seen = []
+        printed = bytearray()
+        errors = []
+
+        def read_output():
+            while True:
+                chunk = process.stdout.read1(65536)
+                if not chunk:
+                    return
+                printed.extend(chunk)
+                if not seen and MARKER.encode() in printed:
+                    seen.append(time.monotonic())
+
+        readers = [threading.Thread(target=read_output),
+                   threading.Thread(target=lambda: errors.append(process.stderr.read()))]
+        for reader in readers:
+            reader.start()
+        try:
+            process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+            raise Failure(f"{command} did not end within {timeout} seconds")
+        finally:
+            for reader in readers:
+                reader.join()
+        ended = time.monotonic()
+        stderr = b"".join(errors).decode("utf-8", "replace").strip()
+        if process.returncode != 0:
+            raise Failure(f"{command} exited {process.returncode}: {stderr}")
+        if not seen:
+            raise Failure(f"{command} never printed {MARKER}: {bytes(printed[:200])!r}")
+        return seen[0] - started, ended - started
+
     def first_commands(self):
         for sample in range(1, self.options.runs + 1):
-            arguments = ["run", self.machine, "--"] + NOOP[self.system]
-            self.record("run-first-command", "s", sample, self.timed(arguments, timeout=1800), arguments)
+            arguments = ["run", self.machine, "--"] + FIRST[self.system]
+            first, exit = self.first_output(arguments, timeout=1800)
+            self.record("run-first-command", sample, first, arguments)
+            self.record("run-to-exit", sample, exit, arguments)
 
 
 def groups_of(text):
@@ -496,47 +737,53 @@ def groups_of(text):
 
 
 def main(arguments):
-    root = Path(__file__).resolve().parents[2]
     parser = argparse.ArgumentParser(prog="benchmark.py")
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run")
     run.add_argument("--app", required=True)
     run.add_argument("--machine", required=True)
     run.add_argument("--configuration", default="Release")
-    started = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    run.add_argument("--run", default=started)
+    run.add_argument("--invocation")
+    run.add_argument("--run", default=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
     run.add_argument("--output")
     run.add_argument("--only", type=groups_of, default=GROUPS)
     run.add_argument("--runs", type=int, default=20)
     run.add_argument("--boots", type=int, default=5)
+    run.add_argument("--settle", type=int, default=60)
     run.add_argument("--fio-runs", type=int, default=3)
-    run.add_argument("--fio-seconds", type=int, default=10)
-    run.add_argument("--fio-size", default="4g")
     run.add_argument("--iperf3-runs", type=int, default=3)
     run.add_argument("--iperf3-seconds", type=int, default=10)
     run.add_argument("--iperf3-port", type=int, default=5201)
     run.add_argument("--screenshots", type=int, default=20)
     run.add_argument("--snapshots", type=int, default=5)
-    run.add_argument("--guest-tools", default=str(root / ".cache/test-tools/bench"))
+    run.add_argument("--guest-tools", default=str(ROOT / ".cache/test-tools/bench"))
     run.add_argument("--iperf3")
-    run.add_argument("--fio-msi", default=str(root / ".cache/test-tools/fio-3.43-x64.msi"))
+    run.add_argument("--fio-msi", default=str(ROOT / ".cache/test-tools/fio-3.43-x64.msi"))
     run.add_argument("--stop-limit", type=int, default=600)
     run.add_argument("--poll", type=float, default=2)
     summary = commands.add_parser("summary")
     summary.add_argument("--output")
-    summary.add_argument("samples", nargs="+")
+    summary.add_argument("--placeholder", action="store_true")
+    summary.add_argument("folders", nargs="*")
     options = parser.parse_args(arguments)
     try:
         if options.command == "summary":
-            rows = read_samples(options.samples)
+            if options.placeholder == bool(options.folders):
+                raise Failure("name the run folders to join, or --placeholder alone")
+            document = placeholder() if options.placeholder else joined(options.folders)
             if options.output:
-                with open(options.output, "w", newline="") as file:
-                    write_summary(rows, file)
+                with open(options.output, "w") as file:
+                    write_json(document, file)
             else:
-                write_summary(rows, sys.stdout)
+                write_json(document, sys.stdout)
             return 0
-        options.output = options.output or str(root / ".build/benchmark" / options.run)
+        options.output = options.output or str(ROOT / ".build/benchmark" / options.run)
         options.iperf3 = options.iperf3 or str(Path(options.guest_tools) / "macos/iperf3")
+        # The osmates calls run in the output folder, so a relative path would name a file there.
+        for name in ("app", "guest_tools", "fio_msi", "output", "iperf3"):
+            setattr(options, name, os.path.abspath(getattr(options, name)))
+        options.invocation = options.invocation or shlex.join(
+            ["python3", "-I", "scripts/test/benchmark.py"] + [shown(word) for word in arguments])
         Bench(options).run()
         return 0
     except Failure as failure:

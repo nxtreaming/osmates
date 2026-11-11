@@ -1,0 +1,55 @@
+{
+  "run": "20261110T150000Z",
+  "machine": "bench-windows",
+  "system": "windows",
+  "machineConfiguration": {
+    "cpuCount": 4,
+    "memorySize": 8589934592,
+    "diskSize": 68719476736,
+    "diskBus": null,
+    "network": "nat",
+    "acceleratedGraphics": false,
+    "origin": "winbase",
+    "source": {
+      "image": "windows",
+      "build": "26200.7171"
+    }
+  },
+  "guest": "Windows 11 Pro 26H2",
+  "started": "2026-11-10T15:00:00Z",
+  "ended": "2026-11-10T15:25:00Z",
+  "invocation": "make benchmark BENCH_MACHINE=bench-windows BENCH_OPTIONS=\"--only boot,iperf3,screenshot,snapshot --boots 10 --screenshots 2 --snapshots 1\"",
+  "mac": {
+    "name": "Mac mini",
+    "model": "Mac16,11",
+    "chip": "Apple M4 Pro",
+    "cores": 12,
+    "memoryGiB": 24
+  },
+  "macos": {
+    "version": "27.0.1",
+    "build": "27A510"
+  },
+  "osmates": {
+    "version": "0.1.0",
+    "build": "7",
+    "configuration": "Release",
+    "commit": "254b673f"
+  },
+  "tools": {},
+  "groups": [
+    "boot",
+    "iperf3",
+    "screenshot",
+    "snapshot"
+  ],
+  "counts": {
+    "runs": 20,
+    "boots": 10,
+    "fio": 3,
+    "iperf3": 3,
+    "screenshots": 2,
+    "snapshots": 1,
+    "settleSeconds": 60
+  }
+}
