@@ -178,3 +178,17 @@ date: 2026-11-09
   the 64 contexts, as each is a process on the Mac. A blob's host memory reaches the guest only from a descriptor the
   renderer calls shared memory, of at least the blob's length, and a map's cache mode only as one Linux knows, as the
   render server's word is the guest's. OpenGL through vrend is unchanged.
+- Points 3, 4 and 7 are amended on 2026-11-11: a sampler state that wraps with `CLAMP_TO_BORDER` no longer ends its
+  context on an OpenGL ES host without texture border clamp, which ANGLE on Metal is. Gallium has no cap for that
+  mode, so Mesa's driver sends it to any host; vrend passed `GL_CLAMP_TO_BORDER` on, ANGLE raised `GL_INVALID_ENUM`,
+  and vrend ended the context, as point 3 says of a host OpenGL error. Xorg's glamor makes such a sampler state as it
+  starts, for pictures that do not repeat, so the Debian 13 Desktop's X server lost its context seven seconds after
+  each start and its screen stayed black, and Chromium's GPU process on Omarchy lost its own. Another patch has vrend
+  take the closest mode the host has: `CLAMP_TO_EDGE`, which samples the edge texels where the border color would be,
+  and, for `MIRROR_CLAMP` and `MIRROR_CLAMP_TO_BORDER`, which ANGLE lacks and which ended the context at its next draw
+  or context switch, `GL_EXT_texture_mirror_clamp_to_edge`, which ANGLE has, or else mirrored repeat. Border colors
+  are left out on such a host: a scaled or rotated picture that does not repeat shows its edge pixels past its edges,
+  where it would fade to transparent. Host tests make and bind every sampler state Mesa's driver encodes, each wrap
+  mode, filter, comparison, anisotropy, LOD bias, LOD range and border, and draw with each wrap mode and with views in
+  other formats; before the patch only `CLAMP_TO_BORDER`, `MIRROR_CLAMP` and `MIRROR_CLAMP_TO_BORDER` ended their
+  context.
