@@ -214,5 +214,8 @@ API refuse `GITHUB_TOKEN` a move of a ref across a change to `.github/workflows`
 - Point 8 is amended by [ADR-0164](0164-free-pro-and-team-editions.md) on 2026-11-11: only a build before 1.0.0 gives
   everyone the beta's entitlement. A build of the beta channel from 1.0.0 on is still a beta in About and on Sparkle's
   beta channel, and follows the editions as a release does.
+- Point 8 is amended again by [ADR-0164](0164-free-pro-and-team-editions.md) on 2026-11-11: a build with the official
+  app's private package follows the editions on any version and channel, so only a build without it before 1.0.0 gives
+  everyone the beta's entitlement. About and Sparkle's channels still read point 8's beta.
 
 Tests: `GuideTests`, `RequirementsDocumentTests`, `ReleaseNotesTests`, `ClientListingTests`, `scripts/test/test-appcast.sh`, `GuideTests.siteLinkProblemsAreTheSitesPages`, `ReleaseStageTests`, `ReleaseChannelTests`, `IntegrationTests.ReleaseInstall.updatesThroughSparkle`, `AcknowledgmentsUITests`, `LibraryUITests.testSidebarSaysBetaAndLinksKnownIssues`, `EngineWindowUITests.testAboutPanelSaysBeta`.

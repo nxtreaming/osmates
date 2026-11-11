@@ -29,7 +29,9 @@ import Testing
             Entitlement.free(.builtFromSource).standing == "This Mac runs OSMates Free: this copy is built from source."
         )
         #expect(Entitlement.free(.account).standing == "This Mac runs OSMates Free.")
-        #expect(Entitlement.beta.standing == "This Mac runs OSMates Pro, as every build before 1.0 does.")
+        #expect(
+            Entitlement.beta.standing
+                == "This Mac runs OSMates Pro: before 1.0, a copy without account sign-in runs everything.")
         #expect(
             Entitlement.free(.account, lapse: .ended(on: ended)).standing
                 == "This Mac runs OSMates Free: its license ended on 2026-12-01.")
@@ -124,8 +126,8 @@ import Testing
         #expect(Entitlement.beta.covers(released: .distantFuture))
     }
 
-    // The beta is free for everyone: everything, no limit, no account and no end (answer 12).
-    @Test func theBetaGivesEveryoneEverything() {
+    // A build without the private package before 1.0.0: everything, no limit, no account and no end.
+    @Test func aBuildWithoutThePrivatePackageBeforeOnePointZeroRunsEverything() {
         let beta = Entitlement.beta
         #expect(beta.basis == .beta)
         #expect(beta.features == EditionFeature.allCases.sorted())
@@ -154,7 +156,7 @@ import Testing
             ])
     }
 
-    // The beta's entitlement goes by the version alone: a beta of Sparkle's channel from 1.0.0 on is not before it.
+    // The version alone tells whether a build is before 1.0.0: a beta of Sparkle's channel from 1.0.0 on is not.
     @Test func onlyTheVersionSaysABuildIsBeforeOnePointZero() {
         #expect(EditionBuild(version: "0.1.0", channel: nil, released: nil).isBeforeOnePointZero)
         #expect(EditionBuild(version: "0.9.0", channel: "", released: nil).isBeforeOnePointZero)

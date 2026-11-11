@@ -6,7 +6,7 @@ import OSMatesTesting
 import Testing
 
 // Sparkle offers a Pro Mac only the releases its year of updates covers; one past it comes only through Install Anyway,
-// and a build from source, one before 1.0.0, Team and Free are never limited (ADR-0164 point 19).
+// and a build without the private package, Team and Free are never limited (ADR-0164 point 19).
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct UpdateCoverageTests {
     struct Release: Equatable {
@@ -90,35 +90,40 @@ import Testing
         }
     }
 
-    func updater(
-        _ sparkle: FakeSparkleUpdater = FakeSparkleUpdater(), version: String = "1.2.0", channel: String? = nil
-    ) -> SoftwareUpdater {
-        SoftwareUpdater(
-            sparkle: sparkle, channel: channel, version: version,
-            suite: "com.osmates.tests.coverage.\(UUID().uuidString)")
+    func updater(_ sparkle: FakeSparkleUpdater = FakeSparkleUpdater(), channel: String? = nil) -> SoftwareUpdater {
+        SoftwareUpdater(sparkle: sparkle, channel: channel, suite: "com.osmates.tests.coverage.\(UUID().uuidString)")
     }
 
-    // Only the version counts: a beta of Sparkle's channel from 1.0.0 on waits for its account's year, as a release
-    // does.
-    @Test func aBuildBeforeOnePointZeroHasNoYearBeforeOsmatesdAnswers() {
-        #expect(updater(version: "0.9.0").coverage == .every)
-        #expect(updater(version: "0.9.0", channel: "beta").coverage == .every)
-        #expect(updater(version: "1.3.0", channel: "beta").coverage == .unread)
-        #expect(updater().coverage == .unread)
-        #expect(SoftwareUpdater(sparkle: nil, channel: "beta").coverage == .unread, "no version, so osmatesd decides")
-        #expect(SoftwareUpdater(sparkle: nil, channel: nil).coverage == .unread)
-    }
-
-    @Test func aBetaFromOnePointZeroKeepsToItsYearOfUpdates() {
-        let updater = updater(version: "1.3.0", channel: "beta")
+    // Only osmatesd knows whether the build carries the account client, so no build checks before it answers, a beta
+    // before 1.0.0 included.
+    @Test(arguments: [nil, "", "beta"])
+    func noBuildChecksBeforeOsmatesdAnswers(channel: String?) {
+        let updater = updater(channel: channel)
+        #expect(updater.coverage == .unread)
         #expect(!updater.mayCheck(inBackground: false))
+        #expect(SoftwareUpdater(sparkle: nil, channel: channel).coverage == .unread)
+    }
 
+    // A beta with the account client keeps to its account's year of updates, as a release does.
+    @Test func aBetaWithAnAccountKeepsToItsYearOfUpdates() {
+        let updater = updater(channel: "beta")
         updater.cover(.pro(updatesThrough: Self.end))
         #expect(updater.mayCheck(inBackground: true))
         let offer = updater.offer(
             [Self.later, Self.before], released: \.released, version: { "1.\($0.version).0" },
             isNewer: { $0.version > $1.version })
         #expect(item(offer) == Self.before)
+    }
+
+    // A beta without it has no year once osmatesd says so, and Sparkle picks as it does.
+    @Test func aBetaWithoutAnAccountHasNoYearOnceOsmatesdSaysSo() {
+        let updater = updater(channel: "beta")
+        updater.cover(.beta)
+        #expect(updater.coverage == .every && updater.mayCheck(inBackground: true))
+        let offer = updater.offer(
+            [Self.later, Self.before], released: \.released, version: { "1.\($0.version).0" },
+            isNewer: { $0.version > $1.version })
+        #expect(picksItself(offer))
     }
 
     func until(_ condition: @MainActor () -> Bool) async throws {

@@ -4,8 +4,8 @@
     import OSMatesDomain
 
     // A Debug osmatesd whose default TestEdition names a JSON Entitlement at its launch takes that file as its source,
-    // read at each check, so tests run Free, Pro or a lapse without an account; a build before 1.0.0 is a beta
-    // otherwise (ADR-0164).
+    // read at each check, so tests run Free, Pro or a lapse without an account; a build before 1.0.0 without the
+    // private package runs everything otherwise (ADR-0164).
     struct TestEdition: EditionSource {
         static let defaultKey = "TestEdition"
 

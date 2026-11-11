@@ -12,7 +12,7 @@ OSMates comes as Free, Pro and Team. Free needs no account and runs two machines
 
 Plans and prices are at https://osmates.com/pricing.
 
-Free includes machines for Windows, Linux and macOS, snapshots, clones, shared folders, every network setting, agents with the command line and MCP, direct Remote connections and Time Machine backups.
+Free includes machines for Windows, Linux and macOS, snapshots, clones, shared folders, every network setting, agents with the command line and MCP, [remote connections](remote.md) and Time Machine backups.
 
 ## What Pro adds
 
@@ -54,14 +54,14 @@ Pro comes with a year of updates. Every release dated within that year keeps Pro
 
 OSMates doesn't install a later release by itself. **Settings > Updates** says one exists. Click **Install Anyway…** to install it. It runs as Free until you renew the updates.
 
-## Before 1.0
+## Account sign-in
 
-Every build before OSMates 1.0 runs everything, with no account. Nothing is sold before 1.0.
+The app with account sign-in follows your edition on every version, beta versions included. Until you sign in, it runs Free.
 
-From 1.0, beta versions follow your edition, as releases do.
+A copy that has no account sign-in runs everything before OSMates 1.0. From 1.0, it runs Free.
 
 ## Build from source
 
-A build from source runs Free and needs no account. The MIT License lets you change it.
+A build from source has no account sign-in. The MIT License lets you change it.
 
 To share a rebuilt app, give it its own name and icon, as the [trademark policy](../legal/trademarks.md) explains. The official app from osmates.com comes under the [OSMates License Agreement](../legal/eula.md).

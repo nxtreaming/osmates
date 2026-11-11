@@ -318,7 +318,8 @@ Your Mac must be awake and logged in. After a restart with FileVault on, it wait
 - MCP over HTTP can't open files on your Mac. Create machines from installation files, or import them, in the app or with `osmates mcp`.
 - A macOS machine at its login window sends no picture. Click **Sign In** to log in.
 - A GNOME or KDE desktop can't be viewed from another Mac. Sign in to Xfce, or open the machine on the host.
-- Access from other networks or cloud agents without your own VPN isn't available yet.
+- Another network reaches this Mac only through a VPN you run, such as your tailnet.
+- An agent that runs in the cloud can't connect to this Mac.
 
 ## If it doesn't work
 

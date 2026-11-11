@@ -82,11 +82,11 @@ import Testing
             ])
         #expect(
             AccountText.lines(.beta) == [
-                "This Mac runs OSMates Pro, as every build before 1.0 does.",
+                "This Mac runs OSMates Pro: before 1.0, a copy without account sign-in runs everything.",
                 "Machines at once: any number",
                 "Pro features: Agent sandboxes, Keep the Mac awake, More than two machines at once, Credentials, "
                     + "Recording export, Start at Login, Updates finished without the app, Watchdog restarts",
-                "A build before 1.0 needs no account, and nothing is sold before 1.0.",
+                "This copy has no account sign-in, and needs none before 1.0.",
             ])
         let pro = Entitlement(
             edition: .pro, basis: .account, features: [.moreMachines], updatesThrough: Self.ended,

@@ -2,7 +2,8 @@ import OSMatesDomain
 import XCTest
 
 // Settings > Account over the Debug app's TestAppEdition, and the Power pane's toggles a Free Mac leaves out
-// (ADR-0164 point 18). osmatesd's own edition stays the beta's, so a setting a test turns on still goes through.
+// (ADR-0164 point 18). osmatesd's own edition is that of a build before 1.0.0 without the private package, everything,
+// so a setting a test turns on still goes through.
 final class AccountSettingsUITests: UITestCase {
     private var app: XCUIApplication!
     private var folder: URL?
@@ -46,17 +47,20 @@ final class AccountSettingsUITests: UITestCase {
         return UITestSupport.text(of: element)
     }
 
-    // A Debug build before 1.0.0 runs everything, and says why.
+    // A Debug build before 1.0.0 without the private package runs everything, says why, and links no agreement.
     @MainActor
     func testABuildBeforeOnePointZeroRunsEverythingAndSaysWhy() throws {
         try launch(nil)
         SettingsUITestSupport.open("Account", in: app)
 
         XCTAssertEqual(text("settings.account.edition"), "OSMates Pro")
-        XCTAssertTrue(text("settings.account.standing").contains("Every build before OSMates 1.0 runs everything"))
+        let standing = text("settings.account.standing")
+        XCTAssertTrue(standing.contains("Before OSMates 1.0, a copy without account sign-in runs everything"))
         XCTAssertEqual(text("settings.account.machines"), "Any number")
         XCTAssertFalse(element("settings.account.updatesThrough").exists, "a build before 1.0.0 has no year of updates")
         XCTAssertTrue(text("settings.account.feature.keepMacAwake").contains("Included"))
+        XCTAssertTrue(element("settings.account.plans").exists)
+        XCTAssertFalse(element("settings.account.licenseAgreement").exists, "the agreement covers the private package")
     }
 
     // What Free includes, what Pro adds, and the plans; no badge, countdown or price.
