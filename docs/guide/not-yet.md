@@ -25,7 +25,7 @@ These limits can affect a plan. For problems in features that exist, see [Fix a 
 - Bridged networks aren't available.
 - Static addresses aren't available.
 - IPv6 on NAT isn't available.
-- Accounts and buying Pro or Team aren't available. Every build before 1.0 runs everything. See [Choose an edition](editions.md).
+- Accounts and buying Pro or Team aren't available yet. See [Choose an edition](editions.md).
 
 ## Apple's limits
 

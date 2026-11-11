@@ -40,9 +40,10 @@ follow [Troubleshooting](troubleshooting.md).
 ## Editions
 
 OSMates comes as Free, Pro and Team, and `osmatesd` decides each Mac's edition
-([ADR-0164](../adr/0164-free-pro-and-team-editions.md)). A build from this repository is complete and Free: it has no
-account and sends nothing. Every build before 1.0.0 runs everything, Debug builds and both channels included. From
-1.0.0, a build of Sparkle's beta channel follows the editions, as a release does.
+([ADR-0164](../adr/0164-free-pro-and-team-editions.md)). A build from this repository is complete: it has no account
+and sends nothing. Before 1.0.0 it runs everything, Debug builds and both channels included; from 1.0.0 it is Free. A
+build with the private package below follows the editions through its account on every version and channel, a beta
+before 1.0.0 included.
 
 The official app adds a private package, which only the official build's checkout has, at
 `Packages/OSMatesEdition/Pro`, a submodule of a private repository. It is a SwiftPM package with the product and
@@ -55,6 +56,9 @@ module `OSMatesPro`, which depends on `../../OSMatesKit` and exports
 3. If it says Xcode built from a manifest it had read without the package, run `swift package purge-cache` and run
    `make edition` again. Xcode keeps a package manifest it has read by its text, so it may not see the folder appear
    or go until the cache is cleared. In Xcode, the same build needs the cache cleared too.
+
+In a checkout with the private package, a Debug `osmatesd` follows the account too. Run the UI and integration tests
+that need Pro or more than two machines in a checkout without it, or set `TestEdition` to a Pro entitlement.
 
 Tests choose an edition in a Debug build: write an `Entitlement` as JSON to a file, then run
 

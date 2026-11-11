@@ -227,6 +227,37 @@ Some facts shape the seam:
   app, so it needs the private package and viofs' source; a beta before 1.0.0 built with the private package needs
   viofs' source too. `SoftwareUpdater` lets Sparkle check before osmatesd answers only in a build before 1.0.0.
   `eula.md` and `trademarks.md` name legal@osmates.com as the contact, and the agreement has no governing-law clause.
+- On 2026-11-11, the context's line on the beta, points 5, 6, 7, 10, 17, 18 and 19, the first consequence, the
+  consequence on viofs' source, the last alternative and the amendment above are amended again: selling starts once the
+  account service is ready, during the private beta too, so the official app's account comes before the beta's rule.
+  `EditionSources.choose` returns the official source whenever the build carries the private package, on any version
+  and either channel; a build without it gets `BetaEdition` before 1.0.0 and `FreeEdition` from 1.0.0, so the basis
+  `beta` is a build without the private package before 1.0.0. Beta testers get no plan of their own: a tester's Mac
+  runs what its account holds, Free without Pro or Team. Pro and Team are as decided.
+  - The context's line on the beta reads: only a build without the private package runs everything before 1.0.0, and
+    Pro and Team are sold once the account service is ready. The last alternative's reason reads "testers get no plan
+    of their own".
+  - The first consequence reads: only a build without the private package runs everything before 1.0.0, Debug builds
+    included, and is Free from 1.0.0; a build with it asks the account on every version and channel. In a checkout
+    with the private package a Debug osmatesd follows the account too, so tests that need Pro set `TestEdition`, as
+    tests of Free and of a lapse do.
+  - The consequence on viofs' source reads: every official release, a beta before 1.0.0 with the private package
+    included, needs viofs' source commit in `ThirdParty/virtio-win/component.json` first. Point 17's "A beta has no
+    proprietary part yet, so it needs none" reads "A beta before 1.0.0 without the private package needs none".
+  - `SoftwareUpdater` lets no build check before osmatesd answers, since only osmatesd knows whether it carries the
+    account client.
+  - `make release` takes any release whose checkout has the private package for the official app, so a beta before
+    1.0.0 with it needs the submodule recorded and clean, `osmatesd` carrying `OSMatesPro`, and viofs' source. Only a
+    beta before 1.0.0 may leave the package out.
+  - Settings > Account links the license agreement only for the basis `account`, as only the private package is
+    under it.
+  - `Entitlement.standing`, Settings > Account and `osmates account` say that before 1.0 a copy without account
+    sign-in runs everything. The guide and the agreement no longer say that every build before 1.0 runs everything or
+    that nothing is sold before 1.0.
+- On 2026-11-11, point 2's "Remote's direct paths" reads "every remote path": OSMates runs no relay, and the Remote and
+  Team + Remote plans are dropped. Every remote path is direct, through the person's own network, VPN or tailnet, and
+  in every edition, so `EditionFeature` has no remote case. MCP from cloud clients through the person's own Tailscale
+  Funnel, with OAuth on the Mac, comes after 1.0 in its own decision.
 
 Tests: `EditionTests`, `EditionsTests`, `InstalledEditionBuildTests`, `ReleaseStageTests`,
 `PeerRoleTests.theAppThePersonAndAgentsReadTheEdition`, `DaemonRequestAuditTests`, `scripts/test/test-release.sh`,
@@ -239,4 +270,4 @@ Tests: `EditionTests`, `EditionsTests`, `InstalledEditionBuildTests`, `ReleaseSt
 `AccountSettingsUITests`, `MachineWindowModelTests.anEditionRefusalOffersThePlansAndTheAccountAsTheLibraryDoes`,
 `SBOMBuilderTests.theOfficialAppDeclaresItsLicenseAgreement`, `LicensePolicyTests.allowsGPLv3OnlyWhenContained`,
 `ComponentManifestTests.everyGPLComponentHasItsSourceBesideTheRelease`, `GuideTests`, `scripts/test/test-appcast.sh`,
-`scripts/test/test-release.sh`.
+`scripts/test/test-release.sh`, `SoftwareUpdaterTests`.
