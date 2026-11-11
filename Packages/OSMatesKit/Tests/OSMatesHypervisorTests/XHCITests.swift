@@ -1054,7 +1054,7 @@ import Testing
         var characters: [Int: Character] = [:]
         for (character, keystroke) in zip(text, try USKeyboardLayout.keystrokes(typing: text)) {
             let shift = keystroke.modifiers.contains(.shift) ? 0x100 : 0
-            characters[Int(USBInput.usage(keystroke.key)) | shift] = character
+            characters[Int(KeyboardUsage.of(keystroke.key)) | shift] = character
         }
         var down: Set<UInt8> = []
         var typed = ""

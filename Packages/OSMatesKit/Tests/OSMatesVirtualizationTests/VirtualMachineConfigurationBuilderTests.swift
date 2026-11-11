@@ -191,7 +191,8 @@ import Virtualization
         #expect(!VirtualMachineConfigurationBuilder.savedMemoryNeedsUSBDriver(mac), "macOS drives its USB controller")
     }
 
-    // The accelerated GPU replaces the framework's; the keyboard and pointer stay the framework's USB devices.
+    // The accelerated GPU replaces the framework's, and the guest agent's keyboard and tablet the framework's USB
+    // devices, which get nothing from the view without its display (ADR-0175).
     @Test func theAcceleratedGPUIsALinuxDisplaysOnlyGPU() throws {
         let spec = VirtualMachineSpec(
             name: "omarchy", cpuCount: 2, memorySize: 2 << 30,
@@ -202,11 +203,12 @@ import Virtualization
             for: spec, networkAttachment: nil, gpu: gpu)
         #expect(accelerated.graphicsDevices.isEmpty)
         #expect(accelerated.customVirtioDevices.count == 1 && accelerated.customVirtioDevices.first === gpu)
-        #expect(accelerated.keyboards.first is VZUSBKeyboardConfiguration)
-        #expect(accelerated.pointingDevices.first is VZUSBScreenCoordinatePointingDeviceConfiguration)
+        #expect(accelerated.keyboards.isEmpty && accelerated.pointingDevices.isEmpty)
 
         let framework = try VirtualMachineConfigurationBuilder().assemble(for: spec, networkAttachment: nil)
         #expect(framework.customVirtioDevices.isEmpty)
+        #expect(framework.keyboards.first is VZUSBKeyboardConfiguration)
+        #expect(framework.pointingDevices.first is VZUSBScreenCoordinatePointingDeviceConfiguration)
         let graphics = try #require(framework.graphicsDevices.first as? VZVirtioGraphicsDeviceConfiguration)
         #expect(graphics.scanouts.map(\.widthInPixels) == [1280] && graphics.scanouts.map(\.heightInPixels) == [800])
     }

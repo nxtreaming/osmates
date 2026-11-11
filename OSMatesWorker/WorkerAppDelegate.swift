@@ -133,7 +133,13 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             bindNetwork: { attachment, lease, system, path in
                 try await networks.bind(attachment, lease: lease, system: system, path: path)
             },
-            presentDisplay: { [weak self] view, _, input in self?.present(view, input: input) },
+            presentDisplay: { [weak self] view, _, input in
+                switch input {
+                case .framework(let person): self?.present(view, input: person)
+                case .accelerated(let pointer, let keys):
+                    self?.present(view, input: RoutedDisplayInput(view: pointer, keys: keys))
+                }
+            },
             guestAgent: VirtualizationEngine.GuestAgentEndpoint(
                 port: GuestAgentChannel.port, setUpPort: GuestAgentChannel.setUpPort
             ) { connection, frozenTime in
@@ -148,6 +154,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             makeVideo: makeVideo, makeViewSource: makeGuestViews,
             sound: SoundHosts.framework(), discImages: discImages,
             makeGPURenderer: { try VirglRenderer(libraries: frameworks, renderServer: renderServer) },
+            openGuestInput: { connection in try await GuestInputConnection.open(over: connection) },
             fileDrags: (drop: dropFiles, dragOut: dragOut)
         )
         raiseOpenFileLimit()
@@ -167,7 +174,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .virtualization: virtualization,
             .hypervisor: HypervisorEngine(
                 presentDisplay: { [weak self] view, _, keys in
-                    self?.present(view, input: EngineDisplayInput(view: view, keys: keys))
+                    self?.present(view, input: RoutedDisplayInput(view: view, keys: keys))
                 },
                 bindNetwork: networks.link,
                 connectGuestAgent: { connection, frozenTime in

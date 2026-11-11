@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Metal
+import OSMatesDomain
 import OSMatesGPU
 import OSMatesTesting
 import QuartzCore
@@ -177,15 +178,15 @@ import Virtualization
         #expect(ScanoutLayout.drawableSize(of: size, scale: 0) == size, "a window without a screen")
     }
 
-    // The display sits over the framework's view, its sibling, at its window's pixels; the framework's view takes the
-    // events and the focus.
-    @Test func theDisplaySitsOverTheFrameworksViewAtItsPixels() throws {
+    // The display sits over the view of the person's pointer, its sibling, at its window's pixels; the pointer's view
+    // takes the events and the focus (ADR-0175).
+    @Test func theDisplaySitsOverThePointersViewAtItsPixels() throws {
         let gpu = try started(FakeGPURenderer())
         defer { gpu.stop() }
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 640, height: 400), styleMask: [.titled], backing: .buffered,
             defer: false)
-        let machineView = VZVirtualMachineView()
+        let machineView = AcceleratedInputView(shown: DisplaySpec(width: 1280, height: 800)) { _ in }
         let view = AcceleratedDisplayView(machineView, gpu: gpu)
         defer { view.stop() }
         #expect(view.subviews == [machineView, view.scanout], "siblings, the display on top")
@@ -202,7 +203,7 @@ import Virtualization
 
         #expect(view.scanout.hitTest(NSPoint(x: 100, y: 100)) == nil)
         let hit = try #require(view.hitTest(NSPoint(x: 100, y: 100)))
-        #expect(hit === machineView || hit.isDescendant(of: machineView), "the framework's view takes the event")
+        #expect(hit === machineView, "the pointer's view takes the event")
         #expect(window.makeFirstResponder(machineView) && window.firstResponder === machineView)
     }
 }

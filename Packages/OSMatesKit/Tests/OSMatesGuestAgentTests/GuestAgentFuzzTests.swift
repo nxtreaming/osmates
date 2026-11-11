@@ -8,10 +8,12 @@ import Testing
 
 @testable import OSMatesGuestAgent
 
-// The host's side of the agent protocol against what a guest's agent sends, and its capture connection (ADR-0032,
-// ADR-0103, ADR-0174).
+// The host's side of the agent protocol against what a guest's agent sends, and its capture and input connections
+// (ADR-0032, ADR-0103, ADR-0174, ADR-0175).
 enum GuestAgentFuzzTargets {
-    static let all: [FuzzTarget] = [AgentFramesFuzz.target, AgentRepliesFuzz.target, CaptureFramesFuzz.target]
+    static let all: [FuzzTarget] = [
+        AgentFramesFuzz.target, AgentRepliesFuzz.target, CaptureFramesFuzz.target, InputLightsFuzz.target,
+    ]
     static let names = all.map(\.name)
 
     static func named(_ name: String) -> FuzzTarget {

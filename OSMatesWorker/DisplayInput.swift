@@ -72,15 +72,31 @@ extension PersonInput: DisplayInput {
     private static var toldTouchTypes = false
 }
 
-// The engine's view takes the person's keys from the router only, and its keyboard gets them at once: the window's
-// input turns keep them in order with the pointer (ADR-0043).
-final class EngineDisplayInput: DisplayInput {
-    private let view: any HypervisorDisplayView
+// The engine's view, and an accelerated Linux display's on Virtualization.framework, take the person's keys from the
+// router only, and the pointer themselves: both go to the machine as the window's input in the window's input turns,
+// which keep them in order (ADR-0043, ADR-0175).
+final class RoutedDisplayInput: DisplayInput {
+    private let view: NSView
     private let keys: @Sendable (KeyTransition) -> Void
+    private let showsMacPointer: @MainActor (Bool) -> Void
+    private let hold: @MainActor (Bool) -> Bool
+    private let recentre: @MainActor () -> Void
 
     init(view: any HypervisorDisplayView, keys: @escaping @Sendable (KeyTransition) -> Void) {
         self.view = view
         self.keys = keys
+        showsMacPointer = { view.showsMacPointer = $0 }
+        hold = { view.holdPointer($0) }
+        recentre = { view.recentrePointer() }
+    }
+
+    // Capture Pointer has no relative mouse to go to there.
+    init(view: AcceleratedInputView, keys: @escaping @Sendable (KeyTransition) -> Void) {
+        self.view = view
+        self.keys = keys
+        showsMacPointer = { view.showsMacPointer = $0 }
+        hold = { _ in false }
+        recentre = {}
     }
 
     var focusView: NSView { view }
@@ -117,15 +133,15 @@ final class EngineDisplayInput: DisplayInput {
 
     // The view takes no gestures or touches, and moves reach it by its tracking area, which the window's capture drops.
     func watch(_ isWatching: Bool, in container: DisplayContainerView) {
-        view.showsMacPointer = isWatching
+        showsMacPointer(isWatching)
     }
 
     func holdPointer(_ holds: Bool) -> Bool {
-        view.holdPointer(holds)
+        hold(holds)
     }
 
     func recentrePointer() {
-        view.recentrePointer()
+        recentre()
     }
 }
 

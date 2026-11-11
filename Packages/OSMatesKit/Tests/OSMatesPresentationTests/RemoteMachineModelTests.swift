@@ -42,12 +42,14 @@ import Testing
 
     func model(
         system: GuestOperatingSystem = .windows, engine: VirtualMachineEngineKind? = .hypervisor,
-        state: VirtualMachineState = .running, refusing: ServiceError? = nil, stalled: (() -> Void)? = nil
+        acceleratedGraphics: Bool? = nil, state: VirtualMachineState = .running, refusing: ServiceError? = nil,
+        stalled: (() -> Void)? = nil
     ) -> RemoteMachineModel {
         let (channel, decoder, clock, asked) = (channel, decoder, clock, asked)
         let model = RemoteMachineModel(
             machine: RemoteMachine(
-                id: VirtualMachineID(), name: "win", state: state, system: system, engine: engine),
+                id: VirtualMachineID(), name: "win", state: state, system: system, engine: engine,
+                acceleratedGraphics: acceleratedGraphics),
             on: "Studio",
             connection: RemoteMachineModel.Connection(
                 open: {
@@ -476,8 +478,8 @@ import Testing
         let model = model()
         #expect(!model.canSendKeys, "no view yet")
         try await showing(model)
-        #expect(model.sendKeys == SendKeys.groups(for: .windows, engine: .hypervisor))
-        #expect(model.lackingKeys == SendKeys.lacking(for: .windows, engine: .hypervisor) && !model.lackingKeys.isEmpty)
+        #expect(model.sendKeys == SendKeys.groups(for: .windows, keyboard: .everyKey))
+        #expect(model.lackingKeys == SendKeys.lacking(for: .windows, keyboard: .everyKey) && !model.lackingKeys.isEmpty)
         #expect(model.canSendKeys)
         model.send(.controlAltDelete)
         #expect(
@@ -494,7 +496,11 @@ import Testing
         #expect(inputs.count == 8, "a paused machine takes no keys")
 
         let linux = self.model(system: .linux, engine: nil)
-        #expect(linux.sendKeys == SendKeys.groups(for: .linux, engine: .virtualization))
+        #expect(linux.sendKeys == SendKeys.groups(for: .linux, keyboard: .framework))
         #expect(linux.lackingKeys.isEmpty, "without its engine, only the keys both engines take")
+
+        let accelerated = self.model(system: .linux, engine: .virtualization, acceleratedGraphics: true)
+        #expect(accelerated.sendKeys == SendKeys.groups(for: .linux, keyboard: .everyKey))
+        #expect(accelerated.lackingKeys.contains(.printScreen), "the guest agent's keyboard has every key")
     }
 }

@@ -134,12 +134,12 @@ import Testing
 // What Send Keys offers each system (ADR-0048, ADR-0054).
 @Suite struct SendKeysTests {
     // Every entry the menus show, the Keys a Mac Keyboard Lacks submenu's too.
-    static func all(for system: GuestOperatingSystem, engine: VirtualMachineEngineKind) -> [SendKeys] {
-        SendKeys.groups(for: system, engine: engine).joined() + SendKeys.lacking(for: system, engine: engine)
+    static func all(for system: GuestOperatingSystem, keyboard: SendKeys.Keyboard) -> [SendKeys] {
+        SendKeys.groups(for: system, keyboard: keyboard).joined() + SendKeys.lacking(for: system, keyboard: keyboard)
     }
 
     @Test func windowsListsTaskManagerAndTheWindowsShortcuts() {
-        let groups = SendKeys.groups(for: .windows, engine: .hypervisor)
+        let groups = SendKeys.groups(for: .windows, keyboard: .everyKey)
         #expect(
             groups == [
                 [.controlAltDelete, .taskManager],
@@ -156,7 +156,7 @@ import Testing
 
     // ⌘V is the Mac's paste while the clipboard carries to the guest, so the history needs its own item.
     @Test func windowsListsWindowsVWhileCommandVIsTheMacPaste() {
-        #expect(SendKeys.groups(for: .windows, engine: .hypervisor).joined().contains(.windowsV))
+        #expect(SendKeys.groups(for: .windows, keyboard: .everyKey).joined().contains(.windowsV))
         #expect(SendKeys.windowsV.keystroke == Keystroke(.v, modifiers: [.command]))
         #expect(SendKeys.windowsKey.keystroke == Keystroke(.command))
     }
@@ -164,31 +164,31 @@ import Testing
     @Test(arguments: [GuestOperatingSystem.windows, .linux])
     func engineWindowsListTheKeysAMacKeyboardLacks(system: GuestOperatingSystem) {
         #expect(
-            SendKeys.lacking(for: system, engine: .hypervisor) == [
+            SendKeys.lacking(for: system, keyboard: .everyKey) == [
                 .printScreen, .altPrintScreen, .insert, .pause, .break, .scrollLock, .numLock, .menu,
             ])
-        #expect(!SendKeys.groups(for: system, engine: .hypervisor).joined().contains(.printScreen), "in the submenu")
+        #expect(!SendKeys.groups(for: system, keyboard: .everyKey).joined().contains(.printScreen), "in the submenu")
         #expect(SendKeys.break.keystroke == Keystroke(.pause, modifiers: [.control]))
         #expect(SendKeys.altPrintScreen.keystroke == Keystroke(.printScreen, modifiers: [.option]))
     }
 
     @Test func everyEntryIsAKeystrokeTheEngineCanSend() {
         for system in [GuestOperatingSystem.windows, .linux, .macOS] {
-            for keys in Self.all(for: system, engine: .hypervisor) {
+            for keys in Self.all(for: system, keyboard: .everyKey) {
                 #expect(Keystroke(keys.keystroke.description) == keys.keystroke, "\(keys)")
             }
         }
     }
 
     @Test func macOSListsSystemShortcuts() {
-        let keys = SendKeys.groups(for: .macOS, engine: .virtualization)
+        let keys = SendKeys.groups(for: .macOS, keyboard: .framework)
         #expect(keys == [[.commandTab, .spotlight, .missionControl, .forceQuit, .screenshot, .lockScreen]])
         #expect(SendKeys.missionControl.keystroke == Keystroke(.up, modifiers: [.control]))
-        #expect(SendKeys.lacking(for: .macOS, engine: .virtualization).isEmpty)
+        #expect(SendKeys.lacking(for: .macOS, keyboard: .framework).isEmpty)
     }
 
     @Test func linuxListsConsoleSwitchesAndCtrlAltDelete() {
-        let keys = SendKeys.groups(for: .linux, engine: .virtualization)
+        let keys = SendKeys.groups(for: .linux, keyboard: .framework)
         #expect(keys.first?.first == .controlAltDelete)
         #expect(keys.joined().contains(.console(2)))
         #expect(SendKeys.console(2).keystroke == Keystroke(.f2, modifiers: [.control, .option]))
@@ -196,10 +196,25 @@ import Testing
 
     // Help, the context menu key and the JIS keys reached no Linux guest through the framework's USB keyboard.
     @Test func frameworkListsDropKeysWithoutAMacCode() {
-        #expect(SendKeys.lacking(for: .linux, engine: .virtualization).isEmpty)
-        for keys in Self.all(for: .linux, engine: .virtualization) {
+        #expect(SendKeys.lacking(for: .linux, keyboard: .framework).isEmpty)
+        for keys in Self.all(for: .linux, keyboard: .framework) {
             let key = keys.keystroke.key
             #expect(MacKeyCodes.code(of: key) != nil && !MacKeyCodes.droppedByTheFrameworksUSBKeyboard.contains(key))
+        }
+    }
+
+    // ADR-0175: the guest agent's keyboard has every key, so its entries are the engine's.
+    @Test func aLinuxMachineWith3DAccelerationListsTheEnginesKeys() {
+        let keyboard = SendKeys.Keyboard(engine: .virtualization, acceleratedGraphics: true)
+        #expect(keyboard == .everyKey)
+        #expect(SendKeys.Keyboard(engine: .virtualization, acceleratedGraphics: false) == .framework)
+        #expect(SendKeys.Keyboard(engine: .hypervisor, acceleratedGraphics: false) == .everyKey)
+        #expect(SendKeys.lacking(for: .linux, keyboard: keyboard).contains(.printScreen))
+        for keys in Self.all(for: .linux, keyboard: keyboard) {
+            #expect(LinuxKeyCodes.code(ofUsage: KeyboardUsage.of(keys.keystroke.key)) != nil, "\(keys)")
+            for modifier in keys.keystroke.modifiers {
+                #expect(LinuxKeyCodes.code(ofUsage: KeyboardUsage.of(modifier.key)) != nil, "\(keys)")
+            }
         }
     }
 }

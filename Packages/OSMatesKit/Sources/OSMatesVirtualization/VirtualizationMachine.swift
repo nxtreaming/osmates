@@ -27,10 +27,16 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     static let microphoneAccessCheck = Duration.seconds(2)
     // How long a resize of the accelerated GPU's display waits for the guest's driver to read it.
     static let displayReadLimit = Duration.seconds(2)
+    // How long an accelerated run waits before it opens the guest agent's input connection again, and again for an
+    // agent that has yet to update itself to one with `input/open`.
+    static let guestInputRetry = Duration.seconds(1)
+    static let guestInputUpdateRetry = Duration.seconds(10)
 
     nonisolated let events: AsyncStream<MachineEvent>
-    // VZVirtualMachineView hands the person's input to the guest itself.
-    nonisolated let windowInputs = AsyncStream<WindowInput> { $0.finish() }
+    // VZVirtualMachineView hands the person's input to the guest itself; the accelerated display's view sends the
+    // person's pointer and keys here, for the runner to hand the guest agent's devices (ADR-0175).
+    nonisolated let windowInputs: AsyncStream<WindowInput>
+    private let windowInputContinuation: AsyncStream<WindowInput>.Continuation?
 
     private let virtualMachine: VZVirtualMachine
     private let eventContinuation: AsyncStream<MachineEvent>.Continuation
@@ -50,10 +56,12 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     private let pausedTime = PausedClock()
     private let guestAgent: VirtualizationEngine.GuestAgentEndpoint?
     private let provisioning: GuestProvisioning?
-    // The framework's view, which takes the person's and agents' input.
+    // The framework's view, which takes the person's and agents' input; an accelerated run has none.
     private let machineView: VZVirtualMachineView?
-    // What the window shows: the framework's view, or the accelerated GPU's display over it.
+    // What the window shows: the framework's view, or the accelerated GPU's display over the view of the person's
+    // pointer.
     let displayView: NSView?
+    private let acceleratedInput: AcceleratedInputView?
     // The person's way to the guest's keyboard from the window, beside agents' input.
     let personInput: PersonInput?
     private let displayStream: DisplayStream?
@@ -91,6 +99,12 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     private var drives: FrameworkDrives
     // A Linux machine's virgl GPU in place of the framework's, whose display the window and the stream draw from.
     private let accelerated: AcceleratedGPU?
+    // An accelerated run's keyboard and tablet, which the guest agent makes over a connection of its own that the run
+    // opens again after each end (ADR-0175).
+    private let guestInput: GuestInputDevices?
+    let inputPath: InputPath
+    private let openGuestInput: VirtualizationEngine.GuestInputOpener?
+    private var guestInputLink: Task<Void, Never>?
 
     // The machine pauses before its volume fills: `room` names its writable files, writable disks first, and the
     // reserve's base (ADR-0073). The console's pipe is read into its log.
@@ -114,10 +128,12 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         sound: (state: FrameworkSoundState, access: (@Sendable () -> MicrophoneAccess)?)? = nil,
         drives: FrameworkDrives,
         accelerated: AcceleratedGPU? = nil,
+        openGuestInput: VirtualizationEngine.GuestInputOpener? = nil,
         fileDrags: (drop: FileDropHandler, dragOut: FileDragOut)? = nil
     ) throws {
         self.drives = drives
         self.accelerated = accelerated
+        self.openGuestInput = openGuestInput
         self.checkShareFolder = checkShareFolder
         self.makeVideo = makeVideo
         self.makeViewSource = makeViewSource
@@ -165,21 +181,44 @@ final class VirtualizationMachine: NSObject, RunningMachine {
                 assign: { device.attachment = $0 })
         }
         self.display = display
-        if let display {
+        inputPath = InputPath(display: display, accelerated: accelerated != nil)
+        if inputPath == .guestAgent, let display, let accelerated {
+            // Without the framework's display its view hands nothing to its devices (ADR-0175).
+            let (inputs, continuation) = AsyncStream.makeStream(of: WindowInput.self)
+            let inputView = AcceleratedInputView(shown: display) { continuation.yield($0) }
+            let view = AcceleratedDisplayView(inputView, gpu: accelerated.gpu)
+            windowInputs = inputs
+            windowInputContinuation = continuation
+            guestInput = GuestInputDevices()
+            machineView = nil
+            acceleratedInput = inputView
+            displayView = view
+            personInput = nil
+            displayStream = DisplayStream(
+                view: view, width: display.width, height: display.height, machine: name,
+                sources: .scanout(accelerated.gpu))
+        } else if inputPath == .frameworkView, let display {
             let machineView: VZVirtualMachineView =
                 fileDrags.map { FileDragMachineView(dropFiles: $0.drop, dragOut: $0.dragOut) } ?? VZVirtualMachineView()
             machineView.virtualMachine = virtualMachine
             // The display changes size only when asked, so that screenshot pixels stay guest pixels; its window asks.
             machineView.automaticallyReconfiguresDisplay = false
-            let view: NSView = accelerated.map { AcceleratedDisplayView(machineView, gpu: $0.gpu) } ?? machineView
+            windowInputs = AsyncStream { $0.finish() }
+            windowInputContinuation = nil
+            guestInput = nil
             self.machineView = machineView
-            displayView = view
+            acceleratedInput = nil
+            displayView = machineView
             personInput = PersonInput(view: machineView, state: input, passesEvents: keyboard == .mac)
             displayStream = DisplayStream(
-                view: view, width: display.width, height: display.height, machine: name,
-                sources: accelerated.map { .scanout($0.gpu) } ?? .screenCaptureKit)
+                view: machineView, width: display.width, height: display.height, machine: name,
+                sources: .screenCaptureKit)
         } else {
+            windowInputs = AsyncStream { $0.finish() }
+            windowInputContinuation = nil
+            guestInput = nil
             machineView = nil
+            acceleratedInput = nil
             displayView = nil
             personInput = nil
             displayStream = nil
@@ -200,6 +239,15 @@ final class VirtualizationMachine: NSObject, RunningMachine {
 
     private var graphicsDisplay: VZGraphicsDisplay? {
         virtualMachine.graphicsDevices.first?.displays.first
+    }
+
+    // How the window hands the person's input to the guest: through the framework's view, or for an accelerated run
+    // as the window's input, which the runner turns into the guest agent's events.
+    var displayInput: VirtualizationDisplayInput? {
+        if let acceleratedInput, let windowInputContinuation {
+            return .accelerated(acceleratedInput) { windowInputContinuation.yield(.action($0.action)) }
+        }
+        return personInput.map(VirtualizationDisplayInput.framework)
     }
 
     // A paused machine still runs: its window, its screen and its agent's connection stay.
@@ -476,6 +524,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         await applyHolds()
         reportHolds()
         watchMicrophoneAccess()
+        openGuestInputs()
     }
 
     // 15 s plus 15 s per GiB of the saved state. The guest renews its address on the new run's network (ADR-0078).
@@ -804,6 +853,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         drives.removeAll()
         (displayView as? AcceleratedDisplayView)?.stop()
         accelerated?.stop()
+        guestInputLink?.cancel()
+        windowInputContinuation?.finish()
         link?.end()
         monitor?.stop()
         liftEnd?.cancel()
@@ -853,24 +904,30 @@ final class VirtualizationMachine: NSObject, RunningMachine {
 
     private func state(of shown: FrameCounter.Shown, undrawn: String?) -> DisplayState {
         DisplayState(
-            frame: shown.frame, width: shown.width, height: shown.height, pointer: input.pointer, undrawn: undrawn,
-            isResizing: shown.isResizing)
+            frame: shown.frame, width: shown.width, height: shown.height, pointer: guestInput?.pointer ?? input.pointer,
+            undrawn: undrawn, isResizing: shown.isResizing)
     }
 
     // The frame is compared with the stream's read in the same stretch on the main actor as the synthesizer takes the
     // display's size, which the end of a reconfiguration sets for both.
     func perform(_ actions: [InputAction], shown frame: FrameID?) async throws {
-        guard let machineView, let display, let displayStream else { throw VirtualizationError.displayUnavailable }
-        try InputAction.check(actions, against: frame, shown: state(of: displayStream.frames.shown(), undrawn: nil))
-        try await InputSynthesizer(
-            view: machineView, display: display, state: input, keyboard: keyboard, pointer: pointer
-        ).perform(actions)
+        try await perform(actions, shown: frame, deadline: nil)
     }
 
-    // As agents' input, through the framework's view, with each press, move, scroll and character inside the gate.
+    // As agents' input, with each press, move, scroll and character inside the gate.
     func performViewInput(_ actions: [InputAction], shown frame: FrameID?, deadline: InputDeadline) async throws {
-        guard let machineView, let display, let displayStream else { throw VirtualizationError.displayUnavailable }
+        try await perform(actions, shown: frame, deadline: deadline)
+    }
+
+    // Through the framework's view, or an accelerated run's guest agent's devices (ADR-0175).
+    private func perform(_ actions: [InputAction], shown frame: FrameID?, deadline: InputDeadline?) async throws {
+        guard let display, let displayStream else { throw VirtualizationError.displayUnavailable }
         try InputAction.check(actions, against: frame, shown: state(of: displayStream.frames.shown(), undrawn: nil))
+        if let guestInput {
+            return try await guestInput.perform(
+                actions, width: display.width, height: display.height, deadline: deadline)
+        }
+        guard let machineView else { throw VirtualizationError.displayUnavailable }
         try await InputSynthesizer(
             view: machineView, display: display, state: input, keyboard: keyboard, pointer: pointer,
             deadline: deadline
@@ -900,10 +957,79 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     }
 
     func releaseHeldInput() async {
+        if let guestInput {
+            return await guestInput.releaseHeld()
+        }
         guard let machineView, let display else { return }
         await InputSynthesizer(
             view: machineView, display: display, state: input, keyboard: keyboard, pointer: pointer
         ).releaseHeld()
+    }
+
+    // MARK: - The guest agent's keyboard and tablet (ADR-0175)
+
+    private enum GuestInputEnd: Equatable {
+        case ended
+        // No agent listens yet.
+        case unreachable
+        // The agent answered without opening it.
+        case refused(GuestInputOpenFailure)
+    }
+
+    // From the start until the run ends: a second after each connection ends or the agent is not there yet, and 10
+    // seconds after the agent refused, which says why once.
+    private func openGuestInputs() {
+        guard guestInput != nil, guestInputLink == nil else { return }
+        guard openGuestInput != nil, guestAgent != nil else {
+            Self.logger.error(
+                "\(self.name, privacy: .public) has no keyboard or pointer: this process opens no guest agent input")
+            return
+        }
+        guestInputLink = Task { [weak self] in
+            var told: GuestInputOpenFailure?
+            while !Task.isCancelled {
+                guard let end = await self?.carryGuestInput() else { return }
+                guard case .refused(let failure) = end else {
+                    try? await Task.sleep(for: Self.guestInputRetry)
+                    continue
+                }
+                if failure != told {
+                    told = failure
+                    Self.logger.notice("\(failure.description, privacy: .public)")
+                }
+                try? await Task.sleep(for: Self.guestInputUpdateRetry)
+            }
+        }
+    }
+
+    // One connection, attached while it lasts.
+    private func carryGuestInput() async -> GuestInputEnd {
+        guard let guestInput, let openGuestInput, let guestAgent, !hasEnded else { return .unreachable }
+        let channel: any GuestInputChannel
+        do {
+            channel = try await openGuestInput(try await connectSocket(toPort: guestAgent.port))
+        } catch let failure as GuestInputOpenFailure {
+            return .refused(failure)
+        } catch {
+            return .unreachable
+        }
+        guard !hasEnded, !Task.isCancelled else {
+            channel.close()
+            return .ended
+        }
+        guestInput.attach(channel)
+        Self.logger.notice("The guest agent opened the keyboard and tablet of \(self.name, privacy: .public)")
+        do {
+            for try await _ in channel.lights {}
+            Self.logger.notice("The guest agent's input connection of \(self.name, privacy: .public) closed")
+        } catch {
+            Self.logger.error(
+                "The guest agent's input connection of \(self.name, privacy: .public) ended: \(String(describing: error), privacy: .public)"
+            )
+        }
+        guestInput.detach(channel)
+        channel.close()
+        return .ended
     }
 
     // The renderer holds the accelerated GPU's resources and contexts, which a save would not keep (ADR-0157).
@@ -1281,6 +1407,7 @@ extension VirtualizationMachine: @MainActor VZGraphicsDisplayObserver {
             pixelsPerInch: density ?? current.pixelsPerInch)
         guard shown != current else { return }
         display = shown
+        acceleratedInput?.shown = shown
         eventContinuation.yield(.displayChanged(shown))
     }
 }
@@ -1367,5 +1494,20 @@ struct DiskImageChanges {
             stamps[file] = stamp
         }
         return count
+    }
+}
+
+// Where the person's and agents' input goes.
+enum InputPath: Equatable {
+    // The framework's view, to the framework's keyboard and pointer.
+    case frameworkView
+    // The guest agent's keyboard and tablet: without the framework's display its view gives its devices nothing
+    // (ADR-0175).
+    case guestAgent
+    // A machine without a display takes none.
+    case none
+
+    init(display: DisplaySpec?, accelerated: Bool) {
+        self = display == nil ? .none : accelerated ? .guestAgent : .frameworkView
     }
 }

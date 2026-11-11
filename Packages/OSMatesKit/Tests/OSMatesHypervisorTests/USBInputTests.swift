@@ -248,7 +248,7 @@ import Testing
                 reports.append(USBInput.keyboardReport(modifiers: shift))
             }
             for key in run.keys {
-                reports.append(USBInput.keyboardReport(modifiers: shift, keys: [USBInput.usage(key)]))
+                reports.append(USBInput.keyboardReport(modifiers: shift, keys: [KeyboardUsage.of(key)]))
                 reports.append(USBInput.keyboardReport(modifiers: shift))
             }
             if shift != 0 {
@@ -617,7 +617,7 @@ import Testing
     @Test func everyKeysUsageIsInTheDeclaredRange() throws {
         let maximums = try #require(Self.keyArrayMaximums())
         for key in Key.allCases where key.modifier == nil {
-            let usage = Int(USBInput.usage(key))
+            let usage = Int(KeyboardUsage.of(key))
             #expect(usage <= maximums.logical && usage <= maximums.usage, "\(key)")
         }
     }
