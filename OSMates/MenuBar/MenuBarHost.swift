@@ -8,6 +8,7 @@ struct MenuBarHost: View {
     @Environment(LibraryModel.self) private var library
     @Environment(AgentQuestions.self) private var questions
     @Environment(UpdateModel.self) private var update
+    @Environment(RemoteViewersModel.self) private var viewers
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -15,7 +16,7 @@ struct MenuBarHost: View {
         MenuBarMenu(
             MenuBarContent(
                 items: library.items, isLoaded: library.isLoaded, isUnreachable: library.connectionProblem != nil,
-                isUpdating: library.otherBuild != nil, questions: questions.all),
+                isUpdating: library.otherBuild != nil, questions: questions.all, viewers: viewers.names),
             update: update,
             handlers: MenuBarHandlers(
                 perform: { action, item in Task { await actions.perform(action, on: item) } },

@@ -19,17 +19,24 @@ public struct AgentPointerCue: Hashable, Sendable {
     public var height: Int
     // False once the caller's time for approaches is spent: the pointer takes its place at once.
     public var animated: Bool
+    // A view's pointer names it (ADR-0108, ADR-0174).
+    public var epoch: DisplayEpoch?
 
-    public init(point: DisplayPoint, kind: Kind, width: Int, height: Int, animated: Bool = true) {
+    public init(
+        point: DisplayPoint, kind: Kind, width: Int, height: Int, animated: Bool = true, epoch: DisplayEpoch? = nil
+    ) {
         self.point = point
         self.kind = kind
         self.width = width
         self.height = height
         self.animated = animated
+        self.epoch = epoch
     }
 
     // Nil for an action without points: keys, typing and pastes show nothing.
-    public init?(action: InputAction, width: Int, height: Int, animated: Bool = true) {
+    public init?(
+        action: InputAction, width: Int, height: Int, animated: Bool = true, epoch: DisplayEpoch? = nil
+    ) {
         let kind: Kind
         switch action {
         case .move: kind = .move
@@ -41,18 +48,26 @@ public struct AgentPointerCue: Hashable, Sendable {
         case .press, .keyDown, .keyUp, .type, .keystrokes, .paste: return nil
         }
         guard let point = action.points.first else { return nil }
-        self.init(point: point, kind: kind, width: width, height: height, animated: animated)
+        self.init(point: point, kind: kind, width: width, height: height, animated: animated, epoch: epoch)
     }
 
     // The box clamped to the display, its centre the target; nil for a box wholly off it.
-    public init?(element box: ElementBox, width: Int, height: Int, animated: Bool = true) {
+    public init?(
+        element box: ElementBox, width: Int, height: Int, animated: Bool = true, epoch: DisplayEpoch? = nil
+    ) {
         let left = max(0, box.x)
         let top = max(0, box.y)
         let right = min(width, box.x + box.width)
         let bottom = min(height, box.y + box.height)
         guard right > left, bottom > top else { return nil }
         let clamped = ElementBox(x: left, y: top, width: right - left, height: bottom - top)
-        self.init(point: clamped.center, kind: .element(clamped), width: width, height: height, animated: animated)
+        self.init(
+            point: clamped.center, kind: .element(clamped), width: width, height: height, animated: animated,
+            epoch: epoch)
+    }
+
+    public var pointAfter: DisplayPoint {
+        if case .drag(let path) = kind, let end = path.last { end } else { point }
     }
 
     public var restsBeforeTheAction: Bool {

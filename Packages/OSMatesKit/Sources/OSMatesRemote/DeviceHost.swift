@@ -332,7 +332,7 @@ public struct DeviceHost: Sendable {
                 }
             }
             group.addTask {
-                // A Sign In waits up to 3 minutes for the login screen, so it and a control run beside the reading.
+                // A Sign In, a stop or an undo takes minutes, so each runs beside the reading.
                 let underWay = EventRequestsUnderWay()
                 await withDiscardingTaskGroup { running in
                     while let frame = await reader.next() {
@@ -341,64 +341,22 @@ public struct DeviceHost: Sendable {
                             break
                         }
                         activity()
-                        switch request {
-                        case .answer(let id, let answer):
-                            let failure: String?
-                            do {
-                                try await requests.answer(id, with: answer, as: device)
-                                failure = nil
-                            } catch {
-                                failure = Self.refusal(error).message
+                        guard let work = EventRequestsUnderWay.Work(request) else {
+                            await channel.send(
+                                DeviceFrames.encode(await Self.answer(request, by: requests, as: device)))
+                            continue
+                        }
+                        switch underWay.admit(work) {
+                        case .runs:
+                            running.addTask {
+                                let event = await Self.answer(request, by: requests, as: device)
+                                underWay.end(work)
+                                await channel.send(DeviceFrames.encode(event))
                             }
-                            await channel.send(DeviceFrames.encode(DeviceEvent.answered(id, failure: failure)))
-                        case .signIn(let machine, let assumingLocked):
-                            let work = EventRequestsUnderWay.Work.signIn(machine)
-                            switch underWay.admit(work) {
-                            case .runs:
-                                running.addTask {
-                                    let event: DeviceEvent
-                                    do {
-                                        let verification = try await requests.signIn(
-                                            machine, assumingLocked: assumingLocked, as: device)
-                                        event = .signedIn(machine: machine, status: verification.status, failure: nil)
-                                    } catch {
-                                        event = .signedIn(
-                                            machine: machine, status: nil, failure: Self.refusal(error).message)
-                                    }
-                                    underWay.end(work)
-                                    await channel.send(DeviceFrames.encode(event))
-                                }
-                            case .answeredWithTheOneUnderWay:
-                                break
-                            case .refused(let message):
-                                await channel.send(
-                                    DeviceFrames.encode(
-                                        DeviceEvent.signedIn(machine: machine, status: nil, failure: message)))
-                            }
-                        case .control(let machine, let change):
-                            let work = EventRequestsUnderWay.Work.control(machine, change)
-                            switch underWay.admit(work) {
-                            case .runs:
-                                running.addTask {
-                                    let failure: String?
-                                    do {
-                                        try await requests.control(change, of: machine, as: device)
-                                        failure = nil
-                                    } catch {
-                                        failure = Self.refusal(error).message
-                                    }
-                                    underWay.end(work)
-                                    await channel.send(
-                                        DeviceFrames.encode(
-                                            DeviceEvent.controlled(machine: machine, change: change, failure: failure)))
-                                }
-                            case .answeredWithTheOneUnderWay:
-                                break
-                            case .refused(let message):
-                                await channel.send(
-                                    DeviceFrames.encode(
-                                        DeviceEvent.controlled(machine: machine, change: change, failure: message)))
-                            }
+                        case .answeredWithTheOneUnderWay:
+                            break
+                        case .refused(let message):
+                            await channel.send(DeviceFrames.encode(Self.failed(request, message)))
                         }
                     }
                     running.cancelAll()
@@ -409,6 +367,52 @@ public struct DeviceHost: Sendable {
             group.cancelAll()
         }
         await channel.close(trust.device(of: fingerprint) == device ? nil : Self.notPaired)
+    }
+
+    private static func answer(
+        _ request: DeviceEventRequest, by requests: any RemoteDeviceRequests, as device: RemoteDeviceID
+    ) async -> DeviceEvent {
+        do {
+            switch request {
+            case .signIn(let machine, let assumingLocked):
+                let verification = try await requests.signIn(machine, assumingLocked: assumingLocked, as: device)
+                return .signedIn(machine: machine, status: verification.status, failure: nil)
+            case .control(let machine, let change):
+                try await requests.control(change, of: machine, as: device)
+                return .controlled(machine: machine, change: change, failure: nil)
+            case .sessionUndo(let machine):
+                return .sessionUndo(
+                    machine: machine, undo: try await requests.sessionUndo(of: machine, as: device), failure: nil)
+            case .undoAgentSession(let machine, let snapshot):
+                try await requests.undoAgentSession(of: machine, expecting: snapshot, as: device)
+                return .undone(machine: machine, snapshot: snapshot, failure: nil)
+            case .power(let machine, let action):
+                try await requests.power(action, of: machine, as: device)
+                return .powered(machine: machine, action: action, failure: nil)
+            case .answer(let id, let answer):
+                try await requests.answer(id, with: answer, as: device)
+                return .answered(id, failure: nil)
+            }
+        } catch {
+            if case .undoAgentSession(let machine, let snapshot) = request {
+                return .undone(machine: machine, snapshot: snapshot, failure: refusal(error))
+            }
+            return failed(request, refusal(error).message)
+        }
+    }
+
+    private static func failed(_ request: DeviceEventRequest, _ message: String) -> DeviceEvent {
+        switch request {
+        case .signIn(let machine, _): .signedIn(machine: machine, status: nil, failure: message)
+        case .control(let machine, let change): .controlled(machine: machine, change: change, failure: message)
+        case .sessionUndo(let machine): .sessionUndo(machine: machine, undo: nil, failure: message)
+        case .undoAgentSession(let machine, let snapshot):
+            .undone(
+                machine: machine, snapshot: snapshot,
+                failure: DeviceRefusal(code: ServiceError.EncodedCase.remoteUnavailable.rawValue, message: message))
+        case .power(let machine, let action): .powered(machine: machine, action: action, failure: message)
+        case .answer(let id, _): .answered(id, failure: message)
+        }
     }
 
     // Every change, oldest first, in events of at most maximumQuestions; the last sequence sent.
@@ -486,17 +490,33 @@ public struct DeviceHost: Sendable {
     }
 }
 
-// A paired Mac's Sign Ins and controls under way on its events connection: one at a time for a machine and kind, 16 in
-// all. The Mac answers every wait of a machine and kind with one answer, so a repeat of the one under way needs none.
+// One at a time for a machine and kind, 16 in all: the Mac answers every wait of a machine and kind with one answer.
 final class EventRequestsUnderWay: Sendable {
     enum Work: Hashable, Sendable {
         case signIn(String)
         case control(String, PersonControl)
+        case sessionUndo(String)
+        case undo(String, UUID)
+        case power(String, RemoteMachinePower)
+
+        init?(_ request: DeviceEventRequest) {
+            switch request {
+            case .signIn(let machine, _): self = .signIn(machine)
+            case .control(let machine, let change): self = .control(machine, change)
+            case .sessionUndo(let machine): self = .sessionUndo(machine)
+            case .undoAgentSession(let machine, let snapshot): self = .undo(machine, snapshot)
+            case .power(let machine, let action): self = .power(machine, action)
+            case .answer: return nil
+            }
+        }
 
         fileprivate var slot: Slot {
             switch self {
-            case .signIn(let machine): Slot(machine: machine, signsIn: true)
-            case .control(let machine, _): Slot(machine: machine, signsIn: false)
+            case .signIn(let machine): Slot(machine: machine, kind: .signIn)
+            case .control(let machine, _): Slot(machine: machine, kind: .control)
+            case .sessionUndo(let machine): Slot(machine: machine, kind: .sessionUndo)
+            case .undo(let machine, _): Slot(machine: machine, kind: .undo)
+            case .power(let machine, _): Slot(machine: machine, kind: .power)
             }
         }
     }
@@ -508,8 +528,12 @@ final class EventRequestsUnderWay: Sendable {
     }
 
     fileprivate struct Slot: Hashable {
+        enum Kind: Hashable {
+            case signIn, control, sessionUndo, undo, power
+        }
+
         var machine: String
-        var signsIn: Bool
+        var kind: Kind
     }
 
     static let most = 16
@@ -521,7 +545,7 @@ final class EventRequestsUnderWay: Sendable {
             if let running = underWay[work.slot] {
                 return running == work
                     ? .answeredWithTheOneUnderWay
-                    : .refused("another change of this machine's control is still under way")
+                    : .refused("another request of this kind for this machine is still under way")
             }
             guard underWay.count < Self.most else {
                 return .refused("this Mac has \(Self.most) requests of the other Mac under way")

@@ -7,8 +7,8 @@ import Synchronization
 import Testing
 
 // A machine on a paired Mac in a window of this Mac: frames acknowledged once admitted, holds, the person's input
-// within the viewer's bounds and on the newest admitted frame, and Sign In and control on the other Mac (ADR-0174
-// points 7, 11 and 12).
+// within the viewer's bounds and on the newest admitted frame, the agent's pointer, and Sign In, control, Undo Agent
+// Session, power and Send Keys on the other Mac (ADR-0174 points 7, 11 and 12).
 @MainActor @Suite(.timeLimit(.minutes(1))) struct RemoteMachineModelTests {
     static let display = ViewPixels(width: 1920, height: 1200)
 
@@ -25,6 +25,14 @@ import Testing
         let controls = Mutex<[PersonControl]>([])
         let signInStatus = Mutex(Verification.Status.verified)
         let refusal = Mutex<ServiceError?>(nil)
+        let opens = Mutex(0)
+        // The socket of the next open, else the first one.
+        let nextChannel = Mutex<FakeViewChannel?>(nil)
+        let sessionUndo = Mutex<RemoteSessionUndo?>(nil)
+        let undone = Mutex<[UUID]>([])
+        let powers = Mutex<[RemoteMachinePower]>([])
+        // A power change waits until this is true.
+        let powerAnswers = Mutex(true)
     }
 
     let channel = FakeViewChannel()
@@ -33,16 +41,19 @@ import Testing
     let asked = Asked()
 
     func model(
-        system: GuestOperatingSystem = .windows, refusing: ServiceError? = nil, stalled: (() -> Void)? = nil
+        system: GuestOperatingSystem = .windows, engine: VirtualMachineEngineKind? = .hypervisor,
+        state: VirtualMachineState = .running, refusing: ServiceError? = nil, stalled: (() -> Void)? = nil
     ) -> RemoteMachineModel {
         let (channel, decoder, clock, asked) = (channel, decoder, clock, asked)
         let model = RemoteMachineModel(
-            machine: RemoteMachine(id: VirtualMachineID(), name: "win", state: .running, system: system),
+            machine: RemoteMachine(
+                id: VirtualMachineID(), name: "win", state: state, system: system, engine: engine),
             on: "Studio",
             connection: RemoteMachineModel.Connection(
                 open: {
                     if let refusing { throw refusing }
-                    return channel
+                    asked.opens.withLock { $0 += 1 }
+                    return asked.nextChannel.withLock { $0 } ?? channel
                 }, decoder: decoder,
                 signIn: { locked in
                     asked.signIns.withLock { $0.append(locked) }
@@ -51,6 +62,19 @@ import Testing
                 },
                 control: { change in
                     asked.controls.withLock { $0.append(change) }
+                    if let refusal = asked.refusal.withLock({ $0 }) { throw refusal }
+                },
+                sessionUndo: { asked.sessionUndo.withLock { $0 } },
+                undoAgentSession: { undo, confirm in
+                    guard await confirm(undo) else { return }
+                    if let refusal = asked.refusal.withLock({ $0 }) { throw refusal }
+                    asked.undone.withLock { $0.append(undo.snapshot) }
+                },
+                power: { action in
+                    asked.powers.withLock { $0.append(action) }
+                    while !asked.powerAnswers.withLock({ $0 }) {
+                        try await Task.sleep(for: .milliseconds(5))
+                    }
                     if let refusal = asked.refusal.withLock({ $0 }) { throw refusal }
                 }),
             timing: RemoteMachineModel.Timing(alive: .seconds(5), tick: .seconds(3600)),
@@ -260,7 +284,7 @@ import Testing
             machine: model.machine, on: "Studio",
             connection: RemoteMachineModel.Connection(
                 open: { other }, decoder: FakeFrameDecoder(admitting: true), signIn: { _ in .verified },
-                control: { _ in }))
+                control: { _ in }, sessionUndo: { nil }, undoAgentSession: { _, _ in }, power: { _ in }))
         await second.open()
         other.workerSends(.ack(sequence: 1, dropped: false))
         try await until { second.phase == .ended(.malformed) }
@@ -318,5 +342,159 @@ import Testing
         #expect(model.phase == .ended(.closed) && channel.isClosed)
         model.key(.down(.a))
         #expect(inputs.isEmpty)
+    }
+
+    // ADR-0085: drawn on the frame of the point's epoch, while the agent drives and the view shows.
+    @Test func theAgentsPointerShowsOnTheFrameOfItsEpochWhileTheAgentDrives() async throws {
+        let model = model()
+        try await showing(model)
+        let epoch = DisplayEpoch(rawValue: 1)
+        channel.workerSends(.lease(ControlSummary(holder: "“codex”", name: "codex", isPaused: false)))
+        channel.workerSends(.agentPointer(ViewPoint(epoch: epoch, x: 960, y: 600)))
+        try await until { model.agentPointerPlace != nil }
+        // The pixel's centre, through the video's 1000 by 625 points.
+        let place = try #require(model.agentPointerPlace)
+        #expect(abs(place.x - 960.5 / 1.92) < 0.001 && abs(place.y - 600.5 / 1.92) < 0.001)
+
+        channel.workerSends(.agentPointer(ViewPoint(epoch: DisplayEpoch(rawValue: 2), x: 960, y: 600)))
+        try await until { model.agentPointer?.epoch == DisplayEpoch(rawValue: 2) }
+        #expect(model.agentPointerPlace == nil, "another epoch than the frame shown")
+
+        channel.workerSends(.agentPointer(ViewPoint(epoch: epoch, x: 0, y: 0)))
+        channel.workerSends(.held(.locked))
+        try await until { model.phase == .held(.locked) }
+        #expect(model.agentPointerPlace == nil, "a held view shows none")
+        channel.workerSends(.resumed)
+        try await until { model.agentPointerPlace != nil }
+        let corner = try #require(model.agentPointerPlace)
+        #expect(abs(corner.x - 0.5 / 1.92) < 0.001 && abs(corner.y - 0.5 / 1.92) < 0.001)
+
+        channel.workerSends(.lease(ControlSummary(holder: "“codex”", name: "codex", isPaused: true)))
+        try await until { model.lease?.isPaused == true }
+        #expect(model.agentPointerPlace == nil, "the person has the machine")
+    }
+
+    // ADR-0077 point 10: the snapshot goes back only once the person confirmed it.
+    @Test func endAndUndoAgentSessionFollowTheLeaseAndUndoAsksThePersonFirst() async throws {
+        let model = model()
+        try await showing(model)
+        #expect(!model.canEndAgentSession && !model.canUndoAgentSession)
+        await model.endAgentSession()
+        #expect(asked.controls.withLock { $0 }.isEmpty, "no agent, nothing to end")
+        channel.workerSends(.lease(ControlSummary(holder: "“codex”", name: "codex", isPaused: true)))
+        try await until { model.canEndAgentSession && model.canUndoAgentSession }
+
+        await model.undoAgentSession()
+        #expect(model.actionFailure == .noSessionSnapshot)
+        model.actionFailure = nil
+
+        let snapshot = RemoteSessionUndo(
+            snapshot: UUID(), createdAt: Date(timeIntervalSince1970: 2_000_000_000), agent: "codex",
+            savedFirst: .wholeMachine)
+        asked.sessionUndo.withLock { $0 = snapshot }
+        await model.undoAgentSession()
+        #expect(asked.undone.withLock { $0 }.isEmpty && model.actionFailure == nil, "nobody confirmed: nothing goes")
+
+        let confirmed = Locked<[RemoteSessionUndo]>([])
+        model.confirmUndo = { undo in
+            confirmed.withLock { $0.append(undo) }
+            return true
+        }
+        await model.undoAgentSession()
+        #expect(confirmed.withLock { $0 } == [snapshot])
+        #expect(asked.undone.withLock { $0 } == [snapshot.snapshot])
+        #expect(!model.isUndoing)
+
+        asked.refusal.withLock { $0 = .remoteUnavailable("The machine is busy.") }
+        await model.undoAgentSession()
+        guard case .refused(.undoAgentSession, let text) = model.actionFailure else {
+            Issue.record("\(String(describing: model.actionFailure))")
+            return
+        }
+        #expect(text.contains("The machine is busy"))
+        await model.endAgentSession()
+        #expect(asked.controls.withLock { $0 } == [.end])
+        guard case .refused(.endAgentSession, _) = model.actionFailure else {
+            Issue.record("\(String(describing: model.actionFailure))")
+            return
+        }
+    }
+
+    @Test func powerFollowsTheMachinesStateWaitsForItsAnswerAndStartViewsTheMachineAgain() async throws {
+        let model = model()
+        try await showing(model)
+        #expect(model.canShutDown && model.canSuspend && !model.canStart && !model.isMachineOff)
+
+        asked.powerAnswers.withLock { $0 = false }
+        let shuttingDown = Task { await model.shutDown() }
+        try await until { model.powering == .shutDown }
+        #expect(!model.canShutDown && !model.canSuspend, "one change at a time")
+        asked.powerAnswers.withLock { $0 = true }
+        await shuttingDown.value
+        #expect(model.powering == nil && asked.powers.withLock { $0 } == [.shutDown])
+
+        channel.workerSends(.ended(.machineStopped))
+        try await until { model.phase == .ended(.machineStopped) }
+        model.update(RemoteMachine(id: model.machine.id, name: "win", state: .suspended, system: .windows))
+        #expect(model.isMachineOff && model.canStart && !model.canShutDown && model.startAction == .resume)
+        model.update(RemoteMachine(id: model.machine.id, name: "win", state: .stopped, system: .windows))
+        #expect(model.startAction == .start)
+
+        asked.refusal.withLock { $0 = .remoteUnavailable("The volume is gone.") }
+        await model.start()
+        guard case .refused(.power(.start), let text) = model.actionFailure else {
+            Issue.record("\(String(describing: model.actionFailure))")
+            return
+        }
+        #expect(text.contains("The volume is gone"))
+        #expect(asked.opens.withLock { $0 } == 1, "a refused start opens nothing")
+
+        asked.refusal.withLock { $0 = nil }
+        let next = FakeViewChannel()
+        asked.nextChannel.withLock { $0 = next }
+        await model.start()
+        #expect(asked.powers.withLock { $0 } == [.shutDown, .start, .start])
+        #expect(asked.opens.withLock { $0 } == 2 && model.phase == .opening, "the view opens again")
+        next.workerSends(.mark(milliseconds: 0))
+        next.workerSends(.stream(ViewStreamFormat(size: Self.display, parameterSets: Data([1]))))
+        next.workerSends(Self.frame(1, key: true))
+        try await until { model.phase == .showing }
+
+        // A window closed while its start waits opens nothing.
+        model.update(RemoteMachine(id: model.machine.id, name: "win", state: .stopped, system: .windows))
+        asked.powerAnswers.withLock { $0 = false }
+        let starting = Task { await model.start() }
+        try await until { model.powering == .start }
+        model.close()
+        asked.powerAnswers.withLock { $0 = true }
+        await starting.value
+        #expect(asked.opens.withLock { $0 } == 2 && model.phase == .ended(.closed))
+    }
+
+    // ADR-0048: the machine window's keys for the system and engine, each as the view's key changes.
+    @Test func sendKeysGoesAsTheViewsKeysAndOffersWhatTheEngineTakes() async throws {
+        let model = model()
+        #expect(!model.canSendKeys, "no view yet")
+        try await showing(model)
+        #expect(model.sendKeys == SendKeys.groups(for: .windows, engine: .hypervisor))
+        #expect(model.lackingKeys == SendKeys.lacking(for: .windows, engine: .hypervisor) && !model.lackingKeys.isEmpty)
+        #expect(model.canSendKeys)
+        model.send(.controlAltDelete)
+        #expect(
+            inputs.map(\.input) == [
+                .keyDown(.control), .keyDown(.option), .keyDown(.forwardDelete), .keyUp(.forwardDelete),
+                .keyUp(.option), .keyUp(.control),
+            ])
+        model.send(.windowsKey)
+        #expect(inputs.dropFirst(6).map(\.input) == [.keyDown(.command), .keyUp(.command)])
+
+        model.update(RemoteMachine(id: model.machine.id, name: "win", state: .paused, system: .windows))
+        #expect(!model.canSendKeys)
+        model.send(.altTab)
+        #expect(inputs.count == 8, "a paused machine takes no keys")
+
+        let linux = self.model(system: .linux, engine: nil)
+        #expect(linux.sendKeys == SendKeys.groups(for: .linux, engine: .virtualization))
+        #expect(linux.lackingKeys.isEmpty, "without its engine, only the keys both engines take")
     }
 }

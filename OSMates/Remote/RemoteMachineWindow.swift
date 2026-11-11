@@ -6,8 +6,13 @@ import OSMatesPresentation
 import OSMatesVideo
 import SwiftUI
 
+extension FocusedValues {
+    // The app's Machine menu acts on it while its window is in front.
+    @Entry var remoteMachine: RemoteMachineModel?
+}
+
 // A paired Mac's machine in a window of this Mac, opened from Remote Macs. The view's socket comes through this Mac's
-// osmates-remoted, which parsed every message on it, and Sign In and control go on the Mac's events connection
+// osmates-remoted, which parsed every message on it, and the window's commands go on the Mac's events connection
 // (ADR-0151 point 5, ADR-0174).
 struct RemoteMachineWindow: View {
     static let id = "remote-machine"
@@ -55,6 +60,7 @@ struct RemoteMachineWindow: View {
             session?.close()
             session = nil
         }
+        .focusedSceneValue(\.remoteMachine, session?.model)
     }
 
     private var found: (mac: RemoteMacsModel.Mac, machine: RemoteMachine)? {
@@ -90,8 +96,19 @@ final class RemoteWindowSession {
                 },
                 decoder: decoder,
                 signIn: { locked in try await remoteMacs.signIn(machineID, on: macID, assumingLocked: locked) },
-                control: { change in try await remoteMacs.control(change, of: machineID, on: macID) }))
+                control: { change in try await remoteMacs.control(change, of: machineID, on: macID) },
+                sessionUndo: { try await remoteMacs.sessionUndo(of: machineID, on: macID) },
+                undoAgentSession: { undo, confirm in
+                    try await remoteMacs.undoAgentSession(of: machineID, on: macID, from: undo, confirming: confirm)
+                },
+                power: { action in try await remoteMacs.power(action, of: machineID, on: macID) }))
         capture = RemoteInputCapture(view: display, model: model)
+        // Another sheet already showing answers no, as in the machine's window.
+        model.confirmUndo = { [weak display, weak model] undo in
+            guard let model, let window = display?.window, window.attachedSheet == nil else { return false }
+            return await Confirmation.ask(
+                RemoteMachineWords.undoAgentSession(undo, of: model), style: .withoutDefault, on: window)
+        }
     }
 
     func close() {

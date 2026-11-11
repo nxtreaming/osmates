@@ -192,7 +192,8 @@ public final class FakeRemoteViewOpener: RemoteViewOpener, Sendable {
 
 // osmatesd's side of a device's views, for the router's tests: each open's machine and device, and a socket.
 public final class FakeRemoteViewHosting: RemoteViewHosting, Sendable {
-    private let state = Mutex((opened: [(String, DeviceReference)](), refusal: ServiceError?.none))
+    private let state = Mutex(
+        (opened: [(String, DeviceReference)](), refusal: ServiceError?.none, viewers: RemoteViewers()))
 
     public init() {}
 
@@ -214,6 +215,14 @@ public final class FakeRemoteViewHosting: RemoteViewHosting, Sendable {
     }
 
     public var opened: [(String, DeviceReference)] { state.withLock { $0.opened } }
+
+    public func viewers(after sequence: UInt64?, waiting wait: Duration) async throws -> RemoteViewers {
+        state.withLock { $0.viewers }
+    }
+
+    public func show(_ viewers: RemoteViewers) {
+        state.withLock { $0.viewers = viewers }
+    }
 }
 
 // A guest's capture connection as tests play it: the events the test sends, and the credits and full requests the
@@ -293,5 +302,37 @@ public final class FakeCaptureChannel: CaptureChannel, Sendable {
     // The connection broke, as the guest's stream ends on a violation.
     public func fail() {
         continuation.finish(throwing: ServiceError.invalidInput("the capture connection broke its protocol"))
+    }
+}
+
+// Each read takes the next queued answer, else waits a little and answers the last one again.
+public final class FakeRemoteViewers: RemoteViewersService, Sendable {
+    private let state = Mutex(
+        (answers: [Result<RemoteViewers, ServiceError>](), asked: [UInt64?](), last: RemoteViewers()))
+
+    public init() {}
+
+    public func answer(_ viewers: RemoteViewers) {
+        state.withLock { $0.answers.append(.success(viewers)) }
+    }
+
+    public func fail(_ error: ServiceError) {
+        state.withLock { $0.answers.append(.failure(error)) }
+    }
+
+    public var asked: [UInt64?] { state.withLock { $0.asked } }
+
+    public func remoteViewers(after sequence: UInt64?, waiting wait: Duration) async throws -> RemoteViewers {
+        state.withLock { $0.asked.append(sequence) }
+        let deadline = ContinuousClock.now + min(wait, .milliseconds(200))
+        repeat {
+            if let next = state.withLock({ $0.answers.isEmpty ? nil : $0.answers.removeFirst() }) {
+                let viewers = try next.get()
+                state.withLock { $0.last = viewers }
+                return viewers
+            }
+            try await Task.sleep(for: .milliseconds(5))
+        } while ContinuousClock.now < deadline
+        return state.withLock { $0.last }
     }
 }

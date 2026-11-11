@@ -106,8 +106,19 @@ public protocol RemoteDeviceRequests: Sendable {
     func answer(_ question: ApprovalID, with answer: ApprovalAnswer, as device: RemoteDeviceID) async throws
     // Typed from the password this Mac keeps, recorded by the device (ADR-0034, ADR-0174).
     func signIn(_ machine: String, assumingLocked: Bool, as device: RemoteDeviceID) async throws -> Verification
-    // Take Control or Resume Agent, recorded by the device (ADR-0085, ADR-0174).
+    // Recorded by the device (ADR-0085, ADR-0174).
     func control(_ change: PersonControl, of machine: String, as device: RemoteDeviceID) async throws
+    // Nil without a session's snapshot (ADR-0079).
+    func sessionUndo(of machine: String, as device: RemoteDeviceID) async throws -> RemoteSessionUndo?
+    // Only while `snapshot` is still the machine's latest session snapshot (ADR-0077 point 10).
+    func undoAgentSession(of machine: String, expecting snapshot: UUID, as device: RemoteDeviceID) async throws
+    // Start opens no window on this Mac (ADR-0151 point 1).
+    func power(_ action: RemoteMachinePower, of machine: String, as device: RemoteDeviceID) async throws
+}
+
+// For the app's marks alone (ADR-0174).
+public protocol RemoteViewersService: Sendable {
+    func remoteViewers(after sequence: UInt64?, waiting wait: Duration) async throws -> RemoteViewers
 }
 
 // Where osmatesd keeps Remote's settings, the digests of the person's tokens and the paired Macs.

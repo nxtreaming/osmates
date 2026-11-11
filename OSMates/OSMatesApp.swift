@@ -57,6 +57,7 @@ struct OSMatesApp: App {
     @State private var pairing: PairingModel
     @State private var nearbyMacs = NearbyMacsModel(nearby: BonjourNearbyMacs())
     @State private var remoteMacs: RemoteMacsModel
+    @State private var viewers: RemoteViewersModel
     @State private var betaConnection: BetaModel?
     @State private var account: AccountModel
     private let daemon: DaemonServices
@@ -179,8 +180,11 @@ struct OSMatesApp: App {
         notifications.approvals.questions = questions
         // With the window on screen the new question shows in its count; else its link opens or restores the window.
         notifications.approvals.isInFront = { NSApp.isActive && questions.isOnScreen }
+        let viewers = RemoteViewersModel(service: service)
+        _viewers = State(initialValue: viewers)
         if !Self.runsCommand {
             remoteMacs.follow()
+            viewers.follow()
         }
         _betaConnection = State(initialValue: Self.beta.map { BetaModel(account: $0, updater: Self.updater) })
         // Its first round a minute after a launch with windows, then a round a day (ADR-0126 point 10).
@@ -449,6 +453,7 @@ struct OSMatesApp: App {
                 .environment(navigation)
                 .environment(questions)
                 .environment(update)
+                .environment(viewers)
         } label: {
             Image("osmates.menubar", label: Text("OSMates"))
         }

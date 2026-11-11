@@ -111,10 +111,45 @@ public final class RemoteMacsModel {
         throw ServiceError.remoteUnavailable(failure ?? "the other Mac didn't sign the machine in")
     }
 
-    // Take Control or Resume Agent, which the other Mac records by this one (ADR-0085).
+    // The other Mac records it by this one (ADR-0085).
     public func control(_ change: PersonControl, of machine: VirtualMachineID, on mac: RemoteDeviceID) async throws {
         let event = try await ask(.control(machine: machine.description, change: change), of: mac, within: .seconds(15))
         guard case .controlled(_, _, let failure) = event else { throw RemoteMachineRequests.noAnswer }
+        if let failure { throw ServiceError.remoteUnavailable(failure) }
+    }
+
+    public func sessionUndo(of machine: VirtualMachineID, on mac: RemoteDeviceID) async throws -> RemoteSessionUndo? {
+        let event = try await ask(.sessionUndo(machine: machine.description), of: mac, within: .seconds(15))
+        guard case .sessionUndo(_, let undo, let failure) = event else { throw RemoteMachineRequests.noAnswer }
+        if let failure { throw ServiceError.remoteUnavailable(failure) }
+        return undo
+    }
+
+    // A refusal for a newer session snapshot asks the person again, as the machine's window does (ADR-0077 point 10).
+    public func undoAgentSession(
+        of machine: VirtualMachineID, on mac: RemoteDeviceID, from undo: RemoteSessionUndo,
+        confirming confirm: (RemoteSessionUndo) async -> Bool
+    ) async throws {
+        var undo = undo
+        while await confirm(undo) {
+            let event = try await ask(
+                .undoAgentSession(machine: machine.description, expecting: undo.snapshot), of: mac,
+                within: .seconds(600))
+            guard case .undone(_, _, let failure) = event else { throw RemoteMachineRequests.noAnswer }
+            guard let failure else { return }
+            guard failure.code == ServiceError.EncodedCase.sessionSnapshotChanged.rawValue,
+                let next = try await sessionUndo(of: machine, on: mac), next.snapshot != undo.snapshot
+            else { throw ServiceError.remoteUnavailable(failure.message) }
+            undo = next
+        }
+    }
+
+    // A shutdown waits for the guest, Windows' updates included (ADR-0060).
+    public func power(_ action: RemoteMachinePower, of machine: VirtualMachineID, on mac: RemoteDeviceID)
+        async throws
+    {
+        let event = try await ask(.power(machine: machine.description, action: action), of: mac, within: .seconds(300))
+        guard case .powered(_, _, let failure) = event else { throw RemoteMachineRequests.noAnswer }
         if let failure { throw ServiceError.remoteUnavailable(failure) }
     }
 
@@ -233,7 +268,7 @@ public final class RemoteMacsModel {
         case .refused(let refusal):
             update(id) { $0.problem = refusal.message }
         // What a remote machine window asked for.
-        case .signedIn, .controlled:
+        case .signedIn, .controlled, .sessionUndo, .undone, .powered:
             requests.deliver(event)
         }
     }
@@ -244,17 +279,22 @@ public final class RemoteMacsModel {
     }
 }
 
-// A remote machine window's Sign In and control on its Mac's events connection: each waits for the host's answer of the
-// same machine and kind, which a cut connection or the wait's end gives up on.
+// Each waits for the host's answer of the same machine and kind, until the connection or the wait ends.
 final class RemoteMachineRequests: Sendable {
     private enum Kind: Hashable {
         case signIn(String)
         case control(String, PersonControl)
+        case sessionUndo(String)
+        case undo(String, UUID)
+        case power(String, RemoteMachinePower)
 
         init?(_ request: DeviceEventRequest) {
             switch request {
             case .signIn(let machine, _): self = .signIn(machine)
             case .control(let machine, let change): self = .control(machine, change)
+            case .sessionUndo(let machine): self = .sessionUndo(machine)
+            case .undoAgentSession(let machine, let snapshot): self = .undo(machine, snapshot)
+            case .power(let machine, let action): self = .power(machine, action)
             case .answer: return nil
             }
         }
@@ -263,6 +303,9 @@ final class RemoteMachineRequests: Sendable {
             switch event {
             case .signedIn(let machine, _, _): self = .signIn(machine)
             case .controlled(let machine, let change, _): self = .control(machine, change)
+            case .sessionUndo(let machine, _, _): self = .sessionUndo(machine)
+            case .undone(let machine, let snapshot, _): self = .undo(machine, snapshot)
+            case .powered(let machine, let action, _): self = .power(machine, action)
             default: return nil
             }
         }

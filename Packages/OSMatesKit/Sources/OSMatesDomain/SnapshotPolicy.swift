@@ -99,7 +99,7 @@ public struct SnapshotPolicyEdit: Codable, Hashable, Sendable {
 
 // What a revert saves before it puts a snapshot back, which osmatesd, the app, the worker and the CLI all say from
 // this one rule (ADR-0079).
-public enum SavedBeforeRevert: Hashable, Sendable {
+public enum SavedBeforeRevert: Codable, Hashable, Sendable {
     // The disks: of a stopped machine, or of one whose policy saves no memory or that is shutting down, which is
     // stopped first, so that work not on its disks is lost.
     case disk(runningWorkIsLost: Bool)

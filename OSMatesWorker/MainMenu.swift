@@ -122,7 +122,7 @@ enum MainMenu {
                 [.control, .command], to: menu)
         }
         menu.addItem(.separator())
-        let keys = NSMenuItem(title: String(localized: "Send Keys"), action: nil, keyEquivalent: "")
+        let keys = NSMenuItem(title: SendKeysWords.menu, action: nil, keyEquivalent: "")
         keys.submenu = sendKeysMenu(traits: traits)
         menu.addItem(keys)
         if traits.hasShortcutStyles {
@@ -204,7 +204,7 @@ enum MainMenu {
     // keyboard shortcuts.
     @MainActor
     static func sendKeysMenu(traits: MachineTraits, withStyles: Bool = false) -> NSMenu {
-        let menu = NSMenu(title: String(localized: "Send Keys"))
+        let menu = NSMenu(title: SendKeysWords.menu)
         for (index, group) in traits.sendKeys.enumerated() {
             if index > 0 {
                 menu.addItem(.separator())
@@ -214,11 +214,11 @@ enum MainMenu {
             }
         }
         if !traits.lackingKeys.isEmpty {
-            let lacking = NSMenu(title: MachineText.lackingKeys)
+            let lacking = NSMenu(title: SendKeysWords.lacking)
             for keys in traits.lackingKeys {
                 lacking.addItem(item(for: keys, system: traits.system))
             }
-            let item = NSMenuItem(title: MachineText.lackingKeys, action: nil, keyEquivalent: "")
+            let item = NSMenuItem(title: SendKeysWords.lacking, action: nil, keyEquivalent: "")
             item.submenu = lacking
             menu.addItem(.separator())
             menu.addItem(item)
@@ -236,9 +236,10 @@ enum MainMenu {
     @MainActor
     private static func item(for keys: SendKeys, system: GuestOperatingSystem?) -> NSMenuItem {
         let item = NSMenuItem(
-            title: MachineText.keys(keys), action: #selector(MachineWindowController.sendKeys(_:)), keyEquivalent: "")
+            title: SendKeysWords.title(keys), action: #selector(MachineWindowController.sendKeys(_:)),
+            keyEquivalent: "")
         item.representedObject = keys
-        item.toolTip = MachineText.keysHelp(keys, system: system)
+        item.toolTip = SendKeysWords.help(keys, system: system)
         return item
     }
 

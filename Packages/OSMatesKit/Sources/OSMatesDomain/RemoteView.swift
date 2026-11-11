@@ -236,6 +236,32 @@ public struct RemoteViewOpened: Codable, Hashable, Sendable {
     }
 }
 
+// For this Mac's app alone: no listing, tool or schema of an agent's says who views (ADR-0174).
+public struct RemoteViewers: Codable, Hashable, Sendable {
+    public struct Viewed: Codable, Hashable, Sendable {
+        public var machine: VirtualMachineID
+        // Once per view, in the order the views opened.
+        public var devices: [DeviceReference]
+
+        public init(machine: VirtualMachineID, devices: [DeviceReference]) {
+            self.machine = machine
+            self.devices = devices
+        }
+    }
+
+    public var machines: [Viewed]
+    public var sequence: UInt64
+
+    public init(machines: [Viewed] = [], sequence: UInt64 = 0) {
+        self.machines = machines
+        self.sequence = sequence
+    }
+
+    public func devices(of machine: VirtualMachineID) -> [DeviceReference] {
+        machines.first { $0.machine == machine }?.devices ?? []
+    }
+}
+
 // The session's parameter sets for the frames after it, and the size it encodes.
 public struct ViewStreamFormat: Hashable, Sendable {
     public var size: ViewPixels

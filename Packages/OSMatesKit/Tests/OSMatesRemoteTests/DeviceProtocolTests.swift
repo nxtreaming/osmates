@@ -386,6 +386,65 @@ import Testing
         await dialed.value
     }
 
+    // ADR-0077 point 10, ADR-0151 point 1.
+    @Test func aPairedMacsWindowEndsAndUndoesTheSessionAndChangesThePower() async throws {
+        trust.update(paired: [laptop], pairingUntil: nil)
+        let requests = FakeRemoteDeviceHelper(paired: [laptop])
+        let confirmed = RemoteSessionUndo(
+            snapshot: UUID(), createdAt: Date(timeIntervalSince1970: 2_000_000_000), agent: "claude-code",
+            savedFirst: .disk(runningWorkIsLost: true))
+        requests.setSessionUndo(confirmed, of: "win")
+        let (dialing, served, _) = connect(.events, host: requests)
+        let dialed = Task {
+            await dialing.dial(
+                RemoteDial(address: "studio.local", pin: DeviceFingerprint(spki: hostSPKI), mac: nil, route: .events))
+        }
+        let (app, _) = try await handed()
+        func event() async throws -> DeviceEvent {
+            while true {
+                let event = try DeviceFrames.event(try #require(await app.reader.next()))
+                if case .machines = event { continue }
+                return event
+            }
+        }
+        #expect(try await event() == .opened(host: "Studio"))
+        #expect(try await event() == .caughtUp)
+
+        _ = await app.send(DeviceFrames.encode(DeviceEventRequest.control(machine: "win", change: .end)))
+        #expect(try await event() == .controlled(machine: "win", change: .end, failure: nil))
+        #expect(requests.controls.map(\.0) == [.end] && requests.controls.map(\.2) == [laptop.id])
+
+        _ = await app.send(DeviceFrames.encode(DeviceEventRequest.sessionUndo(machine: "win")))
+        #expect(try await event() == .sessionUndo(machine: "win", undo: confirmed, failure: nil))
+        let newer = RemoteSessionUndo(
+            snapshot: UUID(), createdAt: Date(timeIntervalSince1970: 2_000_000_600), agent: "codex", savedFirst: nil)
+        requests.setSessionUndo(newer, of: "win")
+        _ = await app.send(
+            DeviceFrames.encode(DeviceEventRequest.undoAgentSession(machine: "win", expecting: confirmed.snapshot)))
+        guard case .undone("win", confirmed.snapshot, let refusal?) = try await event() else {
+            Issue.record("an undo of a snapshot no longer the latest went through")
+            return
+        }
+        #expect(refusal.code == ServiceError.EncodedCase.sessionSnapshotChanged.rawValue)
+        _ = await app.send(
+            DeviceFrames.encode(DeviceEventRequest.undoAgentSession(machine: "win", expecting: newer.snapshot)))
+        #expect(try await event() == .undone(machine: "win", snapshot: newer.snapshot, failure: nil))
+        #expect(requests.undos.map(\.1) == [confirmed.snapshot, newer.snapshot])
+        #expect(requests.undos.allSatisfy { $0.0 == "win" && $0.2 == laptop.id })
+
+        for action in RemoteMachinePower.allCases {
+            _ = await app.send(DeviceFrames.encode(DeviceEventRequest.power(machine: "win", action: action)))
+            #expect(try await event() == .powered(machine: "win", action: action, failure: nil))
+        }
+        #expect(requests.powers.map(\.0) == RemoteMachinePower.allCases)
+        #expect(requests.powers.allSatisfy { $0.1 == "win" && $0.2 == laptop.id })
+
+        trust.update(paired: [], pairingUntil: nil)
+        await served.value
+        app.close()
+        await dialed.value
+    }
+
     // One Sign In and one control a machine at a time, 16 in all; another change of a control under way is refused.
     @Test func aMacsRequestsUnderWayAreOneAMachineAndKind() {
         let underWay = EventRequestsUnderWay()
@@ -399,6 +458,19 @@ import Testing
         }
         underWay.end(.control("win", .pause))
         #expect(underWay.admit(.control("win", .resume)) == .runs)
+        let snapshot = UUID()
+        #expect(underWay.admit(.undo("win", snapshot)) == .runs)
+        guard case .refused = underWay.admit(.undo("win", UUID())) else {
+            Issue.record("two undos of one machine at once")
+            return
+        }
+        underWay.end(.undo("win", snapshot))
+        #expect(underWay.admit(.power("win", .shutDown)) == .runs)
+        guard case .refused = underWay.admit(.power("win", .start)) else {
+            Issue.record("a start while a shutdown runs")
+            return
+        }
+        underWay.end(.power("win", .shutDown))
 
         for number in 0..<(EventRequestsUnderWay.most - 2) {
             #expect(underWay.admit(.signIn("dev-\(number)")) == .runs)

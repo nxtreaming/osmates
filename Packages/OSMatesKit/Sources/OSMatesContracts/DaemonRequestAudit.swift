@@ -50,7 +50,7 @@ extension DaemonRequest {
             .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus, .remoteTokens,
             .remoteConnections, .remoteDevices, .pairingStatus, .reportRemoteNetwork, .askPairing, .pairingAskEnded,
             .remoteDialed, .deviceConnection, .deviceKeyDone, .credentials, .edition, .reportTailnet,
-            .passkeySignedIn, .remoteViewEnded:
+            .passkeySignedIn, .remoteViewEnded, .sessionUndo, .remoteViewers:
             .none
         // The router records a paired Mac's request as its own, by the Mac (ADR-0151 point 7).
         case .asDevice:
@@ -111,7 +111,7 @@ extension DaemonRequest {
             .editSnapshot(let name, _, _), .snapshotScreen(let name, _), .resourceLimits(let name),
             .log(_, let name, _), .acquireControl(let name, _, _), .releaseControl(let name),
             .personControl(_, let name), .undoAgentSession(let name, _), .makeTemplate(let name),
-            .removeTemplate(let name), .openRemoteView(let name):
+            .removeTemplate(let name), .openRemoteView(let name), .sessionUndo(let name):
             AuditMachine(name: name)
         case .events(_, let name, _): name.map { AuditMachine(name: $0) }
         case .cloneMachine(let request): AuditMachine(name: request.name)
@@ -136,7 +136,7 @@ extension DaemonRequest {
             .typePairingCode, .closePairingWindow, .connectRemoteMac, .deviceKeyDone, .allowDeviceKey,
             .renewDeviceKey, .credentials, .addCredential, .changeCredential, .removeCredential,
             .revokeCredential(_, .all), .edition, .reportTailnet, .registerPasskey, .passkeySignedIn,
-            .addPushSubscription, .removePushSubscription, .invitePasskey:
+            .addPushSubscription, .removePushSubscription, .invitePasskey, .remoteViewers:
             nil
         }
     }
@@ -254,7 +254,7 @@ extension DaemonRequest {
             .askPairing, .pairingAskEnded, .remoteDialed, .deviceConnection, .asDevice, .remoteDevices,
             .openPairingWindow, .pairingStatus, .typePairingCode, .closePairingWindow, .deviceKeyDone,
             .allowDeviceKey, .renewDeviceKey, .credentials, .edition, .reportTailnet, .passkeySignedIn, .invitePasskey,
-            .openRemoteView, .remoteViewEnded:
+            .openRemoteView, .remoteViewEnded, .sessionUndo, .remoteViewers:
             [:]
         }
     }

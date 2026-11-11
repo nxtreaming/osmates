@@ -113,6 +113,20 @@ public final class FakePasskeyHelper: RemotePasskeyHelperService, RemoteDeviceRe
     public func control(_ change: PersonControl, of machine: String, as device: RemoteDeviceID) async throws {
         throw ServiceError.deviceNotAllowed("the browser takes no control yet")
     }
+
+    public func sessionUndo(of machine: String, as device: RemoteDeviceID) async throws -> RemoteSessionUndo? {
+        throw ServiceError.deviceNotAllowed("a browser may not undo an agent's session")
+    }
+
+    public func undoAgentSession(of machine: String, expecting snapshot: UUID, as device: RemoteDeviceID)
+        async throws
+    {
+        throw ServiceError.deviceNotAllowed("a browser may not undo an agent's session")
+    }
+
+    public func power(_ action: RemoteMachinePower, of machine: String, as device: RemoteDeviceID) async throws {
+        throw ServiceError.deviceNotAllowed("a browser may not start, shut down or suspend a machine")
+    }
 }
 
 // Tailscale's command line as the tests set it: this Mac's name and addresses, and the PEM `tailscale cert` gives.

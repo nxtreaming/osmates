@@ -53,4 +53,6 @@ public protocol RemoteViewHosting: Sendable {
     func openRemoteView(of machine: String, for device: DeviceReference) async throws -> (
         opened: RemoteViewOpened, socket: FileHandle
     )
+    // Only views the worker opened; once the sequence is past `after`, waiting up to `wait`.
+    func viewers(after sequence: UInt64?, waiting wait: Duration) async throws -> RemoteViewers
 }

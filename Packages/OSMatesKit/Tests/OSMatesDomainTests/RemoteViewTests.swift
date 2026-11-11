@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesDomain
@@ -167,14 +168,67 @@ import Testing
         #expect(try DeviceFrames.event(DeviceFrames.encode(controlled)) == controlled)
     }
 
-    // Take Control and Resume Agent alone: ending the agent's session stays the host's person's.
-    @Test func aPairedMacEndsNoAgentSession() {
-        #expect(throws: DeviceFrames.Problem.outOfBounds) {
-            try DeviceFrames.eventRequest(DeviceFrames.encode(DeviceEventRequest.control(machine: "win", change: .end)))
+    @Test func aPairedMacsSessionAndPowerRequestsAreDeviceFramesWithinBounds() throws {
+        let snapshot = UUID()
+        let requests: [DeviceEventRequest] =
+            [
+                .control(machine: "win", change: .end), .sessionUndo(machine: "win"),
+                .undoAgentSession(machine: "win", expecting: snapshot),
+            ] + RemoteMachinePower.allCases.map { .power(machine: "win", action: $0) }
+        for request in requests {
+            #expect(try DeviceFrames.eventRequest(DeviceFrames.encode(request)) == request)
         }
-        #expect(throws: DeviceFrames.Problem.outOfBounds) {
-            try DeviceFrames.event(
-                DeviceFrames.encode(DeviceEvent.controlled(machine: "win", change: .end, failure: nil)))
+        for empty: DeviceEventRequest in [
+            .sessionUndo(machine: ""), .undoAgentSession(machine: "", expecting: snapshot),
+            .power(machine: "", action: .start), .power(machine: String(repeating: "a", count: 257), action: .suspend),
+        ] {
+            #expect(throws: DeviceFrames.Problem.outOfBounds) {
+                try DeviceFrames.eventRequest(DeviceFrames.encode(empty))
+            }
+        }
+
+        let undo = RemoteSessionUndo(
+            snapshot: snapshot, createdAt: Date(timeIntervalSince1970: 2_000_000_000), agent: "claude-code",
+            savedFirst: .nothing(.volumeLow(path: "/Volumes/VMs", resumesAt: 1 << 30)))
+        let changed = DeviceRefusal(code: "sessionSnapshotChanged", message: "win has a newer session snapshot.")
+        let events: [DeviceEvent] = [
+            .controlled(machine: "win", change: .end, failure: nil),
+            .sessionUndo(machine: "win", undo: undo, failure: nil),
+            .sessionUndo(machine: "win", undo: nil, failure: nil),
+            .sessionUndo(machine: "win", undo: nil, failure: "No machine is named win."),
+            .undone(machine: "win", snapshot: snapshot, failure: nil),
+            .undone(machine: "win", snapshot: snapshot, failure: changed),
+            .powered(machine: "win", action: .shutDown, failure: "win isn't running."),
+        ]
+        for event in events {
+            #expect(try DeviceFrames.event(DeviceFrames.encode(event)) == event)
+        }
+        var long = undo
+        long.agent = String(repeating: "a", count: 1025)
+        var deepPath = undo
+        deepPath.savedFirst = .nothing(.volumeFull(path: String(repeating: "/a", count: 2049)))
+        for wrong: DeviceEvent in [
+            .sessionUndo(machine: "win", undo: undo, failure: "both"),
+            .sessionUndo(machine: "win", undo: long, failure: nil),
+            .sessionUndo(machine: "win", undo: deepPath, failure: nil),
+            .undone(
+                machine: "win", snapshot: snapshot,
+                failure: DeviceRefusal(code: "", message: String(repeating: "m", count: 2049))),
+            .powered(machine: "win", action: .start, failure: String(repeating: "f", count: 2049)),
+        ] {
+            #expect(throws: DeviceFrames.Problem.outOfBounds) { try DeviceFrames.event(DeviceFrames.encode(wrong)) }
+        }
+    }
+
+    // So the fuzzer starts from every kind.
+    @Test func everyDeviceMessageSeedIsAFrame() {
+        for seed in DeviceMessageFuzz.target.seeds {
+            let data = Data(seed.bytes)
+            let read =
+                (try? DeviceFrames.event(data)) != nil || (try? DeviceFrames.eventRequest(data)) != nil
+                || (try? DeviceFrames.viewControl(data)) != nil || (try? DeviceFrames.mcpControl(data)) != nil
+                || DeviceFrames.isMCPLine(data)
+            #expect(read, "\(seed.label)")
         }
     }
 

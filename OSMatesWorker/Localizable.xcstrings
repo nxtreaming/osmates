@@ -34,19 +34,10 @@
     "Allowed Destinations Only" : {
 
     },
-    "Alt+Print Screen" : {
-
-    },
-    "Alt+Tab" : {
-
-    },
     "Always Show Toolbar in Full Screen" : {
 
     },
     "Blocked" : {
-
-    },
-    "Break (Ctrl+Pause)" : {
 
     },
     "Bring All to Front" : {
@@ -76,12 +67,6 @@
     "Close Window" : {
 
     },
-    "Command-Space (Spotlight)" : {
-
-    },
-    "Command-Tab (App Switcher)" : {
-
-    },
     "Continue" : {
 
     },
@@ -92,22 +77,6 @@
 
     },
     "Copying to the guest" : {
-
-    },
-    "Ctrl+Alt+Delete" : {
-
-    },
-    "Ctrl+Alt+F%lld (Console %lld)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Ctrl+Alt+F%1$lld (Console %2$lld)"
-          }
-        }
-      }
-    },
-    "Ctrl+Shift+Esc (Task Manager)" : {
 
     },
     "Customize Toolbar…" : {
@@ -146,9 +115,6 @@
     "File" : {
 
     },
-    "Force Quit Applications" : {
-
-    },
     "Help" : {
 
     },
@@ -185,13 +151,7 @@
     "Keyboard released" : {
 
     },
-    "Keys a Mac Keyboard Lacks" : {
-
-    },
     "Let OSMates control this Mac’s interface?" : {
-
-    },
-    "Lock Screen" : {
 
     },
     "Mac Style" : {
@@ -200,13 +160,7 @@
     "Machine" : {
 
     },
-    "Menu" : {
-
-    },
     "Minimize" : {
-
-    },
-    "Mission Control" : {
 
     },
     "Muted" : {
@@ -216,9 +170,6 @@
 
     },
     "Nothing in the guest took the dropped files" : {
-
-    },
-    "Num Lock" : {
 
     },
     "OK" : {
@@ -237,12 +188,6 @@
 
     },
     "Paste" : {
-
-    },
-    "Pause" : {
-
-    },
-    "Print Screen" : {
 
     },
     "Quit OSMates" : {
@@ -287,16 +232,7 @@
     "Release Pointer" : {
 
     },
-    "Screenshot" : {
-
-    },
-    "Scroll Lock" : {
-
-    },
     "Select All" : {
-
-    },
-    "Send Keys" : {
 
     },
     "Show All" : {
@@ -321,9 +257,6 @@
 
     },
     "Suspend or shut down “%@”?" : {
-
-    },
-    "The Super key, alone." : {
 
     },
     "The agent was not resumed" : {
@@ -351,9 +284,6 @@
 
     },
     "The files could not be dropped in the guest." : {
-
-    },
-    "The guest decides what this does; a Linux console usually restarts." : {
 
     },
     "The keyboard shortcuts did not change" : {
@@ -393,30 +323,6 @@
 
     },
     "Window" : {
-
-    },
-    "Windows Key" : {
-
-    },
-    "Windows+D (Desktop)" : {
-
-    },
-    "Windows+E (File Explorer)" : {
-
-    },
-    "Windows+L (Lock)" : {
-
-    },
-    "Windows+R (Run)" : {
-
-    },
-    "Windows+Shift+S (Screenshot)" : {
-
-    },
-    "Windows+Tab (Task View)" : {
-
-    },
-    "Windows+V (Clipboard History)" : {
 
     },
     "Zoom" : {

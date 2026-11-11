@@ -144,9 +144,40 @@ A macOS machine's view needs one permission in the machine. Clones of the machin
 
 The view starts by itself once you allow it. macOS asks about the permission again from time to time. Answer in the machine's window on the host.
 
-### Take control or sign in
+### Take control from an agent
 
-A click, scroll or key in the window takes the machine from an agent that drives it. Click **Take Control** in the toolbar to do it without touching the machine. Click **Resume Agent** to give it back.
+While an agent drives the machine, its pointer shows in the window with its name.
+
+A click, scroll or key in the window takes the machine from the agent. Click **Take Control** in the toolbar to do it without touching the machine.
+
+Click **Resume Agent** to give the machine back. Click **End Agent Session** to end the agent's session instead. Both are also in the **Machine** menu while the window is in front.
+
+### Undo an agent's session
+
+Undo returns the machine's disks to where they were before the agent's session. Changes since then are lost, yours too. Copies on the host stay.
+
+1. Take control from the agent.
+2. Click **Undo Agent Session…** in the toolbar.
+3. Read what the host saves first, then click **Undo Session**.
+
+The host records it as your Mac's.
+
+### Start, shut down or suspend a machine
+
+Click **Shut Down** in the toolbar to ask the machine's system to shut down.
+
+Click **Start** in the window to start a machine that's off. The view opens again once it runs. The host doesn't open the machine's window for it.
+
+Choose **Machine > Suspend** to save the machine's memory on the host and turn it off. Click **Resume** to go on from there.
+
+### Send keys your Mac keeps or lacks
+
+1. Click **Keys** in the toolbar.
+2. Choose a key, such as **Ctrl+Alt+Delete**.
+
+The window offers the keys the machine's own window does, as in [Use a machine's window](window.md). They're also under **Machine > Send Keys**. Sending keys takes the machine from an agent that drives it.
+
+### Sign in to a machine
 
 For a macOS or Windows machine, click **Sign In** in the toolbar. The host types the password it keeps for the machine. The host records it as your Mac's.
 
@@ -154,7 +185,14 @@ For a macOS or Windows machine, click **Sign In** in the toolbar. The host types
 
 When the machine can't send its screen, the window dims and says why and what to do. The view goes on by itself once the screen comes back.
 
-If the window says the view ended, click **Open Again**. Input that can't reach the machine within 10 seconds ends the view, so it never lands late.
+If the window says the view ended, click **Open Again**. If the machine stopped, click **Start**. Input that can't reach the machine within 10 seconds ends the view, so it never lands late.
+
+### See who views a machine on the host
+
+When another Mac or a browser views a machine, the host shows it in two places:
+
+- Under the toolbar of the machine's window, **Viewed from** and the device's name.
+- In the menu bar extra, an eye beside the machine. Its submenu names the device.
 
 ## Keep a host reachable
 
@@ -237,7 +275,9 @@ You see your machines and any questions waiting. Tap **Answer** to allow or refu
 
 On a computer, you can also click the view and type on the keyboard.
 
-A tap or a key takes the machine from an agent that drives it. To give control back, choose **Resume Agent** on this Mac, as in [Take control from an agent](agent-control.md).
+While an agent drives the machine, the line above the view names it. Its pointer shows in the view with its name.
+
+A tap or a key takes the machine from the agent. The line then says the agent is paused. To give control back, choose **Resume Agent** on this Mac, as in [Take control from an agent](agent-control.md).
 
 A machine can be viewed from 2 places at a time. Paired Macs and browsers count together. An open view keeps you signed in. It closes when you sign out, remove the passkey or reach the session's 12 hours.
 
@@ -278,7 +318,6 @@ Your Mac must be awake and logged in. After a restart with FileVault on, it wait
 - MCP over HTTP can't open files on your Mac. Create machines from installation files, or import them, in the app or with `osmates mcp`.
 - A macOS machine at its login window sends no picture. Click **Sign In** to log in.
 - A GNOME or KDE desktop can't be viewed from another Mac. Sign in to Xfce, or open the machine on the host.
-- The window doesn't show the agent's pointer.
 - Access from other networks or cloud agents without your own VPN isn't available yet.
 
 ## If it doesn't work

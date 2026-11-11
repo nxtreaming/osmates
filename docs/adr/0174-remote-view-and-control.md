@@ -199,11 +199,14 @@ date: 2026-11-10
   open-view request with its count and trail, `/v1/view` and its relay on both Macs, the worker's view with its socket,
   marks and input through the gate on both engines, the guest's capture connection and the engine's frames as sources,
   the viewing Mac's hand-off of the view to the app, Sign In from a device, the browser's view at the tailnet
-  name, the remote window with Take Control, Resume Agent and Sign In, and `osmates-capture` in macOS guests.
+  name, the remote window with Take Control, Resume Agent and Sign In, `osmates-capture` in macOS guests, a paired
+  Mac's End and Undo Agent Session, Start, Shut Down and Suspend on the host and the wire, the agent's pointer sent to
+  every view, the agent's pointer and who drives in the browser's view, "Viewed from" in the machine window's
+  accessory and the menu bar extra's mark, and the remote window's End and Undo Agent Session, Start, Shut Down,
+  Suspend, Send Keys and agent's pointer.
 - A Debug build's `osmates remote view-driver <Mac> <machine>` plays a view without the remote window, for guest checks;
   Release builds don't have it.
-- Not built yet: the agent's pointer in views; "Viewed from" in the machine window's accessory and the host's menu bar
-  mark; the ScreenCast portal's capture for GNOME and KDE on Wayland, `osmates-agent-pipewire`.
+- Not built yet: the ScreenCast portal's capture for GNOME and KDE on Wayland, `osmates-agent-pipewire`.
 - A macOS machine needs Screen & System Audio Recording allowed once in the guest; a view says so and what to do. A
   GNOME or KDE machine on Wayland holds its view as `waylandUnsupported` until the portal's capture is built.
 - Frames go from the guest to this Mac's worker, and from the worker to the paired Mac or the signed-in browser only,
@@ -334,10 +337,84 @@ date: 2026-11-10
      and asks `osmatesd` with `asDevice(personControl)` or `asDevice(signIn)`, which records it by the Mac. A
      `control` that ends the agent's session is refused on the wire and in `osmatesd`.
   - Not built: the agent's pointer in the window, End Agent Session, Undo Agent Session, Start, Shut Down and Send
-    Keys from it.
+    Keys from it. The host's side and the wire of all but Send Keys, a view's keys, came in a later amendment, and
+    the window's own in the one after it.
   - Changes: ADR-0151 point 7, `personControl` in a paired Mac's set and `control` on `/v1/events`; ADR-0085, Take
     Control and Resume Agent from a paired Mac's window; ADR-0103 point 7, `device-message` reads `control` and
     `controlled`.
+- 2026-11-11, a paired Mac's control of a session and of a machine's power, the agent's pointer in views and the host's
+  marks, as ADR-0151 point 1 planned and the remote window amendment left unbuilt:
+  1. **The set.** `asDevice` serves a paired Mac `personControl` with `end` too, `undoAgentSession`, `startMachine`,
+     `stop` and `suspendMachine`, each recorded by the Mac, and `sessionUndo`, a read of what Undo Agent Session
+     returns the machine to (the snapshot's id and time, its agent and what the revert saves first, from the rule
+     ADR-0079 gives every surface), which only a device asks for and the trail leaves out. The machine window's rules
+     hold: Undo reverts only to the snapshot the person confirmed, and a newer one comes back as
+     `sessionSnapshotChanged` for the window to ask about; End Agent Session, Start, Shut Down and Suspend ask
+     nothing. `osmatesd` serves Start with no window on this Mac, since a view never needs one, refuses a `stop` that
+     forces, discards the memory or leaves the workspace, and refuses a passkey every one of these and Take Control,
+     which no page offers yet: a browser views, types, clicks and signs in. The refusal of `end` on the wire and in
+     `osmatesd` is gone.
+  2. **The wire.** `/v1/events` takes `control` with `end`, `sessionUndo`, `undoAgentSession` with the snapshot
+     expected, and `power` with `start`, `shutDown` or `suspend`, and answers `controlled`, `sessionUndo`, `undone`,
+     whose refusal keeps its code, and `powered`, each bounded as the other frames are. The host's helper runs each
+     beside the connection's other requests, one at a time for a machine and kind. The viewing Mac's `RemoteMacsModel`
+     waits 15 seconds for a read, 5 minutes for a power change and 10 minutes for an undo, which saves the machine
+     first.
+  3. **The agent's pointer.** The worker sends `agentPointer` to every view from the cues the machine window's pointer
+     takes (ADR-0085), with or without a window: a cue's point in the display's pixels of the epoch its action was
+     checked against, a drag's end once it went, and none once the agent no longer drives. A view that opens while
+     the agent drives starts with it. The same point is not sent again, and a newer one replaces one the socket has
+     yet to take, as `mark`'s and `lease`'s do (`ViewOutput`).
+  4. **The host's marks.** The worker reports each open view's device in the machine's report, and the window shows
+     "Viewed from" and the devices' names under the toolbar, with the `eye` symbol, while a view is open.
+     `osmatesd` answers the app's `remoteViewers`, a wait of up to 30 seconds for a change, with each machine's
+     devices in the order their views opened, counting only views the worker opened. Only the app may ask: no
+     listing, tool or schema of an agent's says who views a machine. The menu bar extra lists the devices in the
+     machine's submenu and puts the `eye` over the machine's symbol.
+  - Changes: ADR-0151 points 1 and 7, the set and the frames; ADR-0085 point 8, the agent's pointer in viewers;
+    ADR-0048, "Viewed from" in the window; ADR-0111, the menu bar extra's mark; ADR-0103 point 7, `device-message`
+    reads the new frames.
+- 2026-11-11, the remote window's own commands and the agent's pointer in it, which the remote window amendment left
+  unbuilt:
+  1. **The toolbar and the Machine menu.** The toolbar has Start, or Resume for a suspended machine, while the machine
+     is off and Shut Down while it runs, as the library toolbar's one lifecycle button; Keys, the machine window's
+     Send Keys menu; Take Control, or Resume Agent, End Agent Session and Undo Agent Session… while the person has the
+     machine, as the machine window's control row offers them; and Sign In. While the window is in front, the app's
+     Machine menu has Start or Resume (⌘R), Suspend and Shut Down (⇧⌘R), then Take Control, Resume Agent, End Agent
+     Session and Undo Agent Session…, then Sign In and Send Keys, since the window has no I/O menu. Each command goes
+     on the Mac's `/v1/events` through `RemoteMacsModel`, waits for its answer and shows a refusal's words in an
+     alert. Power changes go one at a time. What is on follows the machine's state in Remote Macs and the lease the
+     view gets; the host decides each request.
+  2. **Start and Undo.** A start the host answered opens the view again, unless the window closed or opened it again
+     meanwhile, and a stopped view's page offers Start beside Open Again. Undo Agent Session… reads `sessionUndo`
+     first, says when there is no session snapshot, and asks the machine window's question with no default button,
+     the copies named as the host's ("Copies on “Studio” stay as they are."); a newer snapshot asks again.
+  3. **Send Keys.** The machine window's entries for the machine's system and engine, from `SendKeysWords`, which the
+     machine window now reads too. A paired Mac's machine listing carries the machine's engine; one started from a
+     spec file has none and gets the keys both engines take, Windows the engine's. An entry goes as the view's key
+     changes, the modifiers down in order, the key, then up the other way, so it takes the machine from a driving
+     agent as the window's Send Keys does. It needs the view's first mark and a running machine.
+  4. **The agent's pointer.** The window draws `agentPointer` with the machine window's own pointer view, the arrow in
+     the accent color with the agent's short name, where `ViewGeometry.videoPoint` puts the point, on frames of its
+     epoch only, while the lease says the agent drives and the view isn't held. A new point glides, fades with Reduce
+     Motion, or jumps while the window isn't on screen, then dims at rest; a new size or place of the video moves it
+     at once. It is a view over the video, not a child window, since agents' screenshots read the host's display, and
+     clicks pass through it. There is no target ring or element box: the message carries a point alone.
+  - Changes: ADR-0048, the remote window's commands and Send Keys; ADR-0085 point 8, the pointer drawn in the remote
+    window; ADR-0151 point 7, a machine's engine in a paired Mac's listing.
+- 2026-11-11, the agent's pointer and who drives in the browser's view, from the messages the view already gets:
+  1. **The pointer.** The page reads `agentPointer` and draws the machine window's arrow, in the accent colour with a
+     white outline, with the agent's short name beside it, where `ViewGeometry.videoPoint` puts the point in the video
+     it shows, on frames of the point's epoch only. It shows while the lease says the agent drives; a pause, the
+     lease's end, `none`, another epoch or the view's end hides it until the next point. It glides, fades and dims as
+     ADR-0085 points 8 and 9 have it, Reduce Motion included, and only a new point moves it: a new size or frame
+     places it at once. There is no target ring or element box, since the message carries a point alone. The page
+     moves it through the CSSOM, which the policy allows where it refuses a style attribute.
+  2. **Who drives.** A line under the toolbar names the agent from `lease` while it drives, with how to take control,
+     and says it's paused once the person's click or key, or Take Control elsewhere, paused it, in the remote window's
+     words. The note over the video keeps the opening, held and ended words. The page still offers no Take Control,
+     Resume Agent or End: a browser views, types, clicks and signs in.
+  - Changes: the browser's view amendment's point 3.
 - 2026-11-11, `osmates-capture` in macOS guests, as decision 6 has it:
   1. **The program.** A Swift executable beside `osmates-agent` in OSMates Agent.app's `Contents/MacOS`, from the
      package `osmates-agent/macos/capture`. `package-mac-agent.sh` builds it with SwiftPM in release without debug
@@ -384,4 +461,4 @@ date: 2026-11-10
   - Changes: ADR-0032, the macOS agent answers `capture/open`; [ADR-0081](0081-macos-accessibility-tree.md) points 3,
     4 and 7, the bundle's second executable and the helper's `capture`.
 
-Tests: `RemoteViewsTests`, `RemoteViewHostingTests`, `ViewRelayTests`, `ViewSourcesTests`, `ViewSocketTests`, `USBInputGateTests`, `RemoteDeviceAuditTests.aPairedMacsViewAndSignInAreRecordedByTheMac`, `RemoteDeviceAuditTests.aPasskeysViewIsRecordedByThePasskey`, `IntegrationTests.RemoteView`, `RemoteViewTests`, `CallersHeldInputTests`, `CaptureMessageTests`, `GuestScreenCaptureTests`, `ViewInputGateTests`, `ViewRateTests`, `ViewLedgerTests`, `LowLatencyEncoderTests`, `ViewStreamTests`, `ExplanationTextTests`, `view-message`, `capture-frames`, `capture_wire::tests`, `capture::tests`, `capture::console::tests`, `RemoteWebTests`, `WebAuthnTests`, `RemotePasskeysTests`, `TailnetWebTests`, `WebScriptTests`, `RemoteFuzzTests`, `webauthn`, `tailnet-http`, `ViewReceiverTests`, `RendererFramesTests`, `InputSynthesizerTests.aClosedGateSendsNoPressMoveOrScrollAndAReleaseStillGoes`, `InputSynthesizerTests.anItemPastItsDeadlineLeavesNothingDown`, `DeviceProtocolTests.aSignInUnderWayHoldsNoOtherRequestOfTheMac`, `RemoteViewTests.aPairedMacEndsNoAgentSession`, `RemoteMachineModelTests`, `RemoteMacsModelTests.aRemoteWindowsSignInAndControlWaitForTheirAnswerOnTheMacsEvents`, `DeviceProtocolTests.aPairedMacSeesMachinesAndQuestionsAndItsAnswersGoBackByTheMac`, `RemoteViewTests.aViewsOpeningAndASignInAreDeviceFramesWithinBounds`, `CaptureRectsTests`, `CaptureResizeTests`, `WireTests`, `FixtureTests`, `CaptureMessageTests.readsWhatTheMacOSCaptureSends`, `capture::tests::macos`, `helper::macos::tests::the_capture_descriptor_goes_only_to_the_console_users_helper`, `helper::macos::tests::the_request_for_screen_recording_is_made_once_per_helper_life_and_never_at_login`, `server::tests::a_capture_opens_only_on_a_vsock_connection`.
+Tests: `RemoteViewsTests`, `RemoteViewHostingTests`, `ViewRelayTests`, `ViewSourcesTests`, `ViewSocketTests`, `USBInputGateTests`, `RemoteDeviceAuditTests.aPairedMacsViewAndSignInAreRecordedByTheMac`, `RemoteDeviceAuditTests.aPasskeysViewIsRecordedByThePasskey`, `IntegrationTests.RemoteView`, `RemoteViewTests`, `CallersHeldInputTests`, `CaptureMessageTests`, `GuestScreenCaptureTests`, `ViewInputGateTests`, `ViewRateTests`, `ViewLedgerTests`, `LowLatencyEncoderTests`, `ViewStreamTests`, `ExplanationTextTests`, `view-message`, `capture-frames`, `capture_wire::tests`, `capture::tests`, `capture::console::tests`, `RemoteWebTests`, `WebAuthnTests`, `RemotePasskeysTests`, `TailnetWebTests`, `WebScriptTests`, `RemoteFuzzTests`, `webauthn`, `tailnet-http`, `ViewReceiverTests`, `RendererFramesTests`, `InputSynthesizerTests.aClosedGateSendsNoPressMoveOrScrollAndAReleaseStillGoes`, `InputSynthesizerTests.anItemPastItsDeadlineLeavesNothingDown`, `DeviceProtocolTests.aSignInUnderWayHoldsNoOtherRequestOfTheMac`, `RemoteMachineModelTests`, `RemoteMacsModelTests.aRemoteWindowsSignInAndControlWaitForTheirAnswerOnTheMacsEvents`, `DeviceProtocolTests.aPairedMacSeesMachinesAndQuestionsAndItsAnswersGoBackByTheMac`, `RemoteViewTests.aViewsOpeningAndASignInAreDeviceFramesWithinBounds`, `CaptureRectsTests`, `CaptureResizeTests`, `WireTests`, `FixtureTests`, `CaptureMessageTests.readsWhatTheMacOSCaptureSends`, `capture::tests::macos`, `helper::macos::tests::the_capture_descriptor_goes_only_to_the_console_users_helper`, `helper::macos::tests::the_request_for_screen_recording_is_made_once_per_helper_life_and_never_at_login`, `server::tests::a_capture_opens_only_on_a_vsock_connection`, `RemoteViewTests.aPairedMacsSessionAndPowerRequestsAreDeviceFramesWithinBounds`, `RemoteViewTests.everyDeviceMessageSeedIsAFrame`, `DeviceProtocolTests.aPairedMacsWindowEndsAndUndoesTheSessionAndChangesThePower`, `RemoteDeviceAuditTests.aPairedMacsSessionAndPowerAreRecordedByTheMacAndNoBrowsers`, `PeerRoleTests.aDevicesSetIsItsWindowsAndWhoViewsIsTheApps`, `RemoteMacsModelTests.aRemoteWindowsUndoAsksAgainAboutANewerSnapshotAndPowerWaitsForItsAnswer`, `RemoteViewsTests.eachViewShowsTheAgentsPointerWhileTheAgentDrives`, `RemoteViewsTests.theWindowsReportNamesEachOpenViewsDevice`, `VirtualMachineSupervisorTests.whoViewsAMachineIsReadUntilItChanges`, `RemoteViewersModelTests`, `MenuBarContentTests.aViewedMachinesRowNamesItsViewers`, `MenuBarWordsTests.aViewedMachineNamesItsDevicesOnce`, `MachineWindowChromeViewsTests.theViewedAccessorySaysWhoViews`, `WebScriptTests.theAgentsPointerIsWhereViewGeometryPutsItWhileTheAgentDrives`, `WebScriptTests.theLeaseLineSaysWhoDrivesAndThatThePersonPausedIt`, `RemoteMachineModelTests.theAgentsPointerShowsOnTheFrameOfItsEpochWhileTheAgentDrives`, `RemoteMachineModelTests.endAndUndoAgentSessionFollowTheLeaseAndUndoAsksThePersonFirst`, `RemoteMachineModelTests.powerFollowsTheMachinesStateWaitsForItsAnswerAndStartViewsTheMachineAgain`, `RemoteMachineModelTests.sendKeysGoesAsTheViewsKeysAndOffersWhatTheEngineTakes`, `RemoteMachineWordsTests`.

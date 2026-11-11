@@ -357,7 +357,7 @@ public actor VirtualMachineRunner {
     var windowShows = false
     var windowClosedByThePerson = false
     // The boxes of the elements the guest last listed, by ref, for the agent's pointer.
-    private var elementBoxes: (width: Int, height: Int, boxes: [String: ElementBox])?
+    private var elementBoxes: (width: Int, height: Int, epoch: DisplayEpoch?, boxes: [String: ElementBox])?
     // The machine's last element reads, for reads of what changed since one (ADR-0142).
     private var elementReads = AccessibilityReads()
     // The window's last request for a display, and the last display shown, while paused: both wait for the guest.
@@ -462,6 +462,7 @@ public actor VirtualMachineRunner {
     // A view's socket pair: this end for the view, the other for osmatesd to hand on (ADR-0174).
     let viewChannels: (@Sendable () throws -> (local: any ViewChannel, remote: FileHandle))?
     var views: [UUID: RunnerView] = [:]
+    var viewsAgentPointer: ViewPoint?
 
     public init(
         id: VirtualMachineID,
@@ -2507,7 +2508,9 @@ extension VirtualMachineRunner: MachineControl {
             if !isRelease {
                 heldByCallers.note(action, by: caller)
             }
-            let cue = shown.flatMap { AgentPointerCue(action: action, width: $0.width, height: $0.height) }
+            let cue = shown.flatMap {
+                AgentPointerCue(action: action, width: $0.width, height: $0.height, epoch: $0.frame.epoch)
+            }
             await approach(cue)
             try Task.checkCancellation()
             await performed(cue)
@@ -3285,9 +3288,9 @@ extension VirtualMachineRunner: MachineControl {
     // While an agent drives, its pointer goes to the element the guest listed, as an action of the agent's that a stop
     // ends before the request; once the request is with the guest agent it completes there (ADR-0085).
     private func approachElement(_ ref: String) async throws {
-        guard control.map({ !$0.isPaused }) == true, pointerPresenter != nil, let listed = elementBoxes,
-            let box = listed.boxes[ref],
-            let cue = AgentPointerCue(element: box, width: listed.width, height: listed.height)
+        guard control.map({ !$0.isPaused }) == true, pointerPresenter != nil || !views.isEmpty,
+            let listed = elementBoxes, let box = listed.boxes[ref],
+            let cue = AgentPointerCue(element: box, width: listed.width, height: listed.height, epoch: listed.epoch)
         else { return }
         try await runAgentInput {
             await self.approach(cue)
@@ -3336,7 +3339,7 @@ extension VirtualMachineRunner: MachineControl {
                 for (earlier, now) in finished.earlierRefs {
                     boxes[earlier] = boxes[now]
                 }
-                elementBoxes = (tree.displayWidth, tree.displayHeight, boxes)
+                elementBoxes = (tree.displayWidth, tree.displayHeight, shown?.frame.epoch, boxes)
                 return finished.read
             }
             let left = request.timeout - took

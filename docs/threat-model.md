@@ -437,8 +437,8 @@ timing of the CPU's caches. OSMates does not try to close that channel.
 
 - What crosses: while the person has This Network on, TCP to port 7331 of every interface; for a peer the filter
   admits, a TLS 1.3 handshake with a client certificate; then an HTTP/1.1 upgrade and WebSocket frames: pairing
-  messages from a Mac in the pairing window, and from a paired Mac its answers to the person's questions and, for its
-  `osmates mcp --mac`, an opening and MCP lines of up to 16 MiB. On the other side, a paired host's frames reach the
+  messages from a Mac in the pairing window, and from a paired Mac its answers to the person's questions, its machine
+  window's requests and, for its `osmates mcp --mac`, an opening and MCP lines of up to 16 MiB. On the other side, a paired host's frames reach the
   helper that dialed it ([ADR-0151](adr/0151-mac-pairing-and-remote-machine-control.md)).
 - Entry points: `OSMatesRemote/DeviceListener.swift` (Network.framework's TLS, NIOHTTP1's decoder, NIOWebSocket's frame
   decoder and aggregator), `DeviceIdentity.swift` (the verify block, swift-certificates' parser for a self-signed
@@ -455,15 +455,20 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   only from a paired Mac's key or, while the 5-minute pairing window is open, any; a route checks the key again.
   Pairing needs the code both Macs compute from their keys and committed nonces typed on the host, 5 tries, one Mac
   at a time, and the other Mac's person's confirmation. A paired Mac's requests reach `osmatesd` as `device` for the
-  library, the questions and their answers, a machine's view, Sign In, Take Control and Resume Agent alone; its MCP sessions are agent sessions held to the host's profiles,
-  grants, questions and leases, and open no file of the host. 64 connections, 10 seconds to the upgrade, 1 MiB a
+  library, the questions and their answers, a machine's view, Sign In, Take Control, Resume Agent, End Agent Session,
+  `sessionUndo`, Undo Agent Session to the session snapshot its person confirmed, Start, Shut Down and Suspend alone.
+  The answers, the view, Sign In, the session controls and the power changes are recorded by the Mac. `sessionUndo`
+  reads the session snapshot's id, time, agent and what the revert saves first, and the trail leaves it out. Never a
+  forced stop, a discarded memory, a workspace let go or a window opened on this Mac. Its MCP sessions are agent
+  sessions held to the host's profiles, grants, questions and leases, and open no file of the host. 64 connections, 10 seconds to the upgrade, 1 MiB a
   frame but an MCP line's 16 MiB. Unpairing ends its connections, sessions and grants. Every frame is parsed strictly
   within its bounds; an MCP line passes on only as one line of UTF-8 JSON. The helper uses its key with the keychain's
   dialogs off, but for the read the person asks for with Allow…, and never makes a new key in place of one the paired
   Macs pin.
 - Left: a paired Mac, or a program of the person's account that asks the keychain for the device key, is the person
-  within those limits; a Mac on the network can reach the TLS handshake and, while the window is open, show a code
-  nobody types. The key is not bound to the hardware.
+  within those limits, who may shut a machine down or return its disks to an agent's session snapshot, losing the
+  changes since; a Mac on the network can reach the TLS handshake and, while the window is open, show a code nobody
+  types. The key is not bound to the hardware.
 
 ### Browsers in the tailnet to `osmates-remoted`
 
@@ -486,7 +491,8 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   checks 20 times a second. A passkey is added only through a link made on this Mac, once within 10 minutes; its
   key is ES256 and every sign-in a fresh challenge it signed with the person verified, whose counter `osmatesd`
   checks. A session is a 256-bit cookie, Secure, HttpOnly and SameSite=Strict, 12 hours and 30 minutes idle. A
-  signed-in browser is `device` for the library, the questions and their answers, and views of the machines. A view's
+  signed-in browser is `device` for the library, the questions and their answers, and views of the machines;
+  `osmatesd` refuses a passkey every control of an agent's session and of a machine's power. A view's
   upgrade needs this origin and the session's cookie, and the view ends with the session. The pages run only their own
   scripts and set text as text. Push goes only to the browsers' own push services, encrypted to the subscription,
   naming no guest text; the TLS key stays in memory.
@@ -746,7 +752,7 @@ output, events, the trail or a log; a line of output that holds it is left out
 | An MCP client's lines: JSON-RPC requests and notifications, their ids and cancellations, tool calls and their arguments | `OSMatesMCP/StdioTransport.swift`, `JSONRPC.swift`, `MCPServer.swift`, `MachineTools.swift`, `GuestTools.swift`, `ScreenTools.swift`, `ElementTools.swift`, `AccessTools.swift` | an MCP client | `osmates mcp` | that agent's session; a line is read whole, at the client's own cost | `mcp-messages` |
 | An MCP request over HTTP: Host, Origin, the bearer token, MCP's mirrored headers and their `=?base64?` names, the Mcp-Session-Id and the body against them, after NIOHTTP1's decoder | `OSMatesMCP/StreamableHTTPExchange.swift`, `OSMatesMCP/MCPEndpoint.swift` | a program of the person's user on loopback | `osmates-remoted` | the helper's sessions, which `osmatesd` keeps 2 minutes | `mcp-http` |
 | A device connection's pairing frames: hello, commitment, nonce, reveal, the host's answer and the other Mac's confirmation, and the progress lines the helper hands the app | `OSMatesDomain/DeviceMessage.swift`, `Pairing.swift`, through `OSMatesRemote/DeviceHost.swift` and `DeviceClient.swift` | another computer on the network or the person's VPN | `osmates-remoted`, the app, `osmates` | that pairing | `pairing-message` |
-| A paired Mac's events and answers, its Sign In, Take Control and Resume Agent and what came of them, its MCP opening and lines, and a view's opening | `OSMatesDomain/DeviceMessage.swift`, `RemoteDevice.swift`, through `OSMatesRemote/DeviceHost.swift`, `DeviceClient.swift` and `OSMatesPresentation/RemoteMacsModel.swift` | a paired Mac, a paired host | `osmates-remoted`, the app | that connection | `device-message` |
+| A paired Mac's events and answers, its Sign In, Take Control, Resume Agent, End and Undo Agent Session, Start, Shut Down and Suspend and what came of them, its MCP opening and lines, and a view's opening | `OSMatesDomain/DeviceMessage.swift`, `RemoteDevice.swift`, through `OSMatesRemote/DeviceHost.swift`, `DeviceClient.swift` and `OSMatesPresentation/RemoteMacsModel.swift` | a paired Mac, a paired host | `osmates-remoted`, the app | that connection | `device-message` |
 | A browser's passkey at the tailnet name: WebAuthn's client data and authenticator data, a credential id, an SPKI key and a signature | `OSMatesDomain/WebAuthn.swift`, through `OSMatesRemote/WebEndpoint.swift` | a browser in the person's tailnet | `osmates-remoted` | that sign-in | `webauthn` |
 | A request to the browser's endpoint at the tailnet name: Host, Origin, Content-Type and Content-Length, the cookie, the path and a question's id, the JSON bodies of passkey options, registrations, sign-ins, push subscriptions and answers, and a view's upgrade and its machine, after NIOHTTP1's decoder | `OSMatesRemote/WebEndpoint.swift`, `WebSessions.swift` | a computer in the person's tailnet | `osmates-remoted` | that browser's session | `tailnet-http` |
 | A view's messages: frames, streams, marks, input and its answers, held reasons and ends; on the viewing Mac, the frames' H.264 the app's decoder takes | `OSMatesDomain/RemoteView.swift`, `ViewInput.swift`, `ViewOutput.swift`, through `OSMatesPlatform/ViewSocket.swift`, `OSMatesRemote/ViewRelay.swift`, `OSMatesApplication/UseCases/RemoteViewSession.swift`, `OSMatesApplication/UseCases/ViewReceiver.swift`, `OSMatesPresentation/RemoteMachineModel.swift` and `OSMatesVideo/RendererFrames.swift` | a paired Mac, a paired host, a signed-in browser, the machine's worker | `osmates-remoted`, the worker, the app | that view | `view-message` |

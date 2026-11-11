@@ -733,6 +733,53 @@ extension XPCVirtualMachineService: RemoteDeviceHelperService, RemoteDeviceReque
             if case .lease(let lease) = reply { .some(lease) } else { nil }
         }
     }
+
+    public func sessionUndo(of machine: String, as device: RemoteDeviceID) async throws -> RemoteSessionUndo? {
+        try await send(.asDevice(device, .sessionUndo(machine: machine)), "asDevice") {
+            reply -> RemoteSessionUndo?? in
+            if case .sessionUndo(let undo) = reply { .some(undo) } else { nil }
+        }
+    }
+
+    public func undoAgentSession(of machine: String, expecting snapshot: UUID, as device: RemoteDeviceID)
+        async throws
+    {
+        _ = try await send(.asDevice(device, .undoAgentSession(machine: machine, expecting: snapshot)), "asDevice") {
+            if case .reverted(let result) = $0 { result } else { nil }
+        }
+    }
+
+    // A stop names the machine by its id; a name is looked up in the device's listing.
+    public func power(_ action: RemoteMachinePower, of machine: String, as device: RemoteDeviceID) async throws {
+        let request: DaemonRequest
+        switch action {
+        case .start:
+            request = .startMachine(named: machine, options: StartOptions(opensWindow: false))
+        case .suspend:
+            request = .suspendMachine(named: machine)
+        case .shutDown:
+            var id = VirtualMachineID(machine)
+            if id == nil {
+                id = try await machines(as: device).first { $0.name == machine }?.id
+            }
+            guard let id else { throw ServiceError.noSuchMachine(machine) }
+            request = .stop(id, force: false, workspace: .take, discardingMemory: false)
+        }
+        _ = try await send(.asDevice(device, request), "asDevice") { reply -> Bool? in
+            switch reply {
+            case .virtualMachine, .stopped: true
+            default: nil
+            }
+        }
+    }
+}
+
+extension XPCVirtualMachineService: RemoteViewersService {
+    public func remoteViewers(after sequence: UInt64?, waiting wait: Duration) async throws -> RemoteViewers {
+        try await send(.remoteViewers(after: sequence, wait: wait), "remoteViewers") {
+            if case .remoteViewers(let viewers) = $0 { viewers } else { nil }
+        }
+    }
 }
 
 // A machine's view for a device: the worker's socket, which osmatesd hands on (ADR-0174 point 1).

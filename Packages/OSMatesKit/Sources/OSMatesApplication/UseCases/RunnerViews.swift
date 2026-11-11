@@ -4,6 +4,8 @@ import OSMatesDomain
 // A device's views of the machine in its worker: the socket, the picture and the view's input (ADR-0174).
 struct RunnerView: Sendable {
     let session: RemoteViewSession
+    let viewer: String
+    let openedAt = ContinuousClock.now
     var queue = ViewInputQueue()
     // The item on its way to the machine, which the view's end cancels.
     var delivering: Task<Void, Never>?
@@ -42,6 +44,9 @@ extension VirtualMachineRunner {
         let session = RemoteViewSession(id: view, gate: ViewInputGate(), channel: pair.local)
         session.mark()
         session.send(.lease(control.map { ControlSummary($0.lease) }))
+        if let pointer = viewsAgentPointer {
+            session.send(.agentPointer(pointer))
+        }
         let picture: any ViewPicture
         do {
             picture = try await source.open(view) { [weak session] in session?.send($0) }
@@ -50,7 +55,8 @@ extension VirtualMachineRunner {
             throw error
         }
         session.attach(picture)
-        views[view] = RunnerView(session: session)
+        views[view] = RunnerView(session: session, viewer: viewer)
+        publishViewers()
         log("A view from \(viewer) opened (\(views.count) of \(Self.maximumViews))")
         Task { await session.markEvery() }
         Task { [weak self] in
@@ -69,6 +75,7 @@ extension VirtualMachineRunner {
         guard let ended = views.removeValue(forKey: view) else { return }
         ended.session.gate.close()
         ended.delivering?.cancel()
+        publishViewers()
         log("A view ended: \(end.rawValue)")
         let (id, worker, coordinator) = (id, worker, coordinator)
         Task {
@@ -91,9 +98,33 @@ extension VirtualMachineRunner {
         for view in views.values {
             view.session.send(.lease(summary))
         }
+        if control.map({ $0.isPaused }) ?? true {
+            sendAgentPointerToViews(nil)
+        }
+    }
+
+    // From the cue the window's pointer takes, so a view's pointer is the window's (ADR-0085, ADR-0174).
+    func showAgentPointerInViews(at point: DisplayPoint, of cue: AgentPointerCue) {
+        guard control.map({ !$0.isPaused }) == true, let epoch = cue.epoch,
+            ViewPoint.coordinates.contains(point.x), ViewPoint.coordinates.contains(point.y)
+        else { return }
+        sendAgentPointerToViews(ViewPoint(epoch: epoch, x: point.x, y: point.y))
+    }
+
+    private func sendAgentPointerToViews(_ point: ViewPoint?) {
+        guard point != viewsAgentPointer else { return }
+        viewsAgentPointer = point
+        for view in views.values {
+            view.session.send(.agentPointer(point))
+        }
     }
 
     public var viewCount: Int { views.count }
+
+    private func publishViewers() {
+        let viewers = views.values.sorted { $0.openedAt < $1.openedAt }.map(\.viewer)
+        publish { $0.viewers = viewers }
+    }
 
     private func letGoOfView(_ view: RunnerView) async {
         await withInputTurn {

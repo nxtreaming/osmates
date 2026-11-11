@@ -113,6 +113,20 @@ import Testing
         #expect(Self.refusal(fromCommandLine) != nil)
     }
 
+    // ADR-0151 point 7, ADR-0174.
+    @Test func aDevicesSetIsItsWindowsAndWhoViewsIsTheApps() {
+        let devices = Set(
+            DaemonRequestAuditTests.everything.filter { $0.allowedCallers.contains(.device) }.map(\.caseName))
+        #expect(
+            devices == [
+                "library", "approvals", "answerApproval", "openRemoteView", "signIn", "personControl", "sessionUndo",
+                "undoAgentSession", "startMachine", "stop", "suspendMachine",
+            ])
+        #expect(DaemonRequest.sessionUndo(machine: "dev").allowedCallers == [.device])
+        let viewers = DaemonRequest.remoteViewers(after: nil, wait: .zero)
+        #expect(viewers.allowedCallers == [.app] && viewers.isReadOnly)
+    }
+
     // The person's notices are the app's alone, safe to send again, and reach no agent (ADR-0110 point 2).
     @Test func onlyTheAppFollowsNotices() async throws {
         let requests: [DaemonRequest] = [

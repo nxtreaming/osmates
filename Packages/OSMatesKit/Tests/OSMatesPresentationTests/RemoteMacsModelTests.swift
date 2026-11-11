@@ -90,6 +90,76 @@ import Testing
         await #expect(throws: ServiceError.self) { try await resuming.value }
     }
 
+    // ADR-0077 point 10.
+    @Test func aRemoteWindowsUndoAsksAgainAboutANewerSnapshotAndPowerWaitsForItsAnswer() async throws {
+        let (model, _) = model()
+        await model.reload()
+        try await eventually { model.macs.first != nil }
+        channel.deliver(DeviceFrames.encode(DeviceEvent.opened(host: "Studio")))
+        try await eventually { model.macs.first?.reachable == true }
+        let machine = VirtualMachineID()
+        let name = machine.description
+
+        let ending = Task { try await model.control(.end, of: machine, on: Self.studio.id) }
+        try await eventually {
+            channel.sent.contains(DeviceFrames.encode(DeviceEventRequest.control(machine: name, change: .end)))
+        }
+        channel.deliver(DeviceFrames.encode(DeviceEvent.controlled(machine: name, change: .end, failure: nil)))
+        try await ending.value
+
+        let first = RemoteSessionUndo(
+            snapshot: UUID(), createdAt: Date(timeIntervalSince1970: 2_000_000_000), agent: "claude-code",
+            savedFirst: .wholeMachine)
+        let newer = RemoteSessionUndo(
+            snapshot: UUID(), createdAt: Date(timeIntervalSince1970: 2_000_000_600), agent: "codex", savedFirst: nil)
+        let reading = Task { try await model.sessionUndo(of: machine, on: Self.studio.id) }
+        try await eventually {
+            channel.sent.contains(DeviceFrames.encode(DeviceEventRequest.sessionUndo(machine: name)))
+        }
+        channel.deliver(DeviceFrames.encode(DeviceEvent.sessionUndo(machine: name, undo: first, failure: nil)))
+        #expect(try await reading.value == first)
+
+        let asked = Locked<[RemoteSessionUndo]>([])
+        let undoing = Task {
+            try await model.undoAgentSession(of: machine, on: Self.studio.id, from: first) { undo in
+                asked.withLock { $0.append(undo) }
+                return true
+            }
+        }
+        try await eventually {
+            channel.sent.contains(
+                DeviceFrames.encode(DeviceEventRequest.undoAgentSession(machine: name, expecting: first.snapshot)))
+        }
+        let changed = DeviceRefusal(
+            code: ServiceError.EncodedCase.sessionSnapshotChanged.rawValue, message: "a newer session snapshot")
+        channel.deliver(
+            DeviceFrames.encode(DeviceEvent.undone(machine: name, snapshot: first.snapshot, failure: changed)))
+        try await eventually {
+            channel.sent.filter { $0 == DeviceFrames.encode(DeviceEventRequest.sessionUndo(machine: name)) }.count == 2
+        }
+        channel.deliver(DeviceFrames.encode(DeviceEvent.sessionUndo(machine: name, undo: newer, failure: nil)))
+        try await eventually {
+            channel.sent.contains(
+                DeviceFrames.encode(DeviceEventRequest.undoAgentSession(machine: name, expecting: newer.snapshot)))
+        }
+        channel.deliver(DeviceFrames.encode(DeviceEvent.undone(machine: name, snapshot: newer.snapshot, failure: nil)))
+        try await undoing.value
+        #expect(asked.withLock { $0 } == [first, newer])
+
+        let sentBefore = channel.sent.count
+        try await model.undoAgentSession(of: machine, on: Self.studio.id, from: newer) { _ in false }
+        #expect(channel.sent.count == sentBefore, "Cancel sends nothing")
+
+        let shuttingDown = Task { try await model.power(.shutDown, of: machine, on: Self.studio.id) }
+        try await eventually {
+            channel.sent.contains(DeviceFrames.encode(DeviceEventRequest.power(machine: name, action: .shutDown)))
+        }
+        channel.deliver(DeviceFrames.encode(DeviceEvent.powered(machine: name, action: .start, failure: nil)))
+        channel.deliver(
+            DeviceFrames.encode(DeviceEvent.powered(machine: name, action: .shutDown, failure: "It isn't running.")))
+        await #expect(throws: ServiceError.remoteUnavailable("It isn't running.")) { try await shuttingDown.value }
+    }
+
     @Test func aPairedMacsQuestionIsAnsweredThroughItsHelper() async throws {
         let announced = Locked<[String]>([])
         let (model, _) = model(
