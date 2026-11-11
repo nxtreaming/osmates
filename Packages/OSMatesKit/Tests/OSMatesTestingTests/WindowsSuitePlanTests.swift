@@ -130,7 +130,7 @@ struct WindowsSuitePlanTests {
                 "activity", "host-sleep", "desktop-programs", "desktop-run", "paste",
                 "audit", "recording", "clipboard", "elements", "guest-data", "shares", "shares-reads", "share-events",
                 "share-watch", "click", "wheel",
-                "keyboard-wake", "typing", "throughput", "disk", "trim", "disk-fragment", "disk-snapshot",
+                "keyboard-wake", "typing", "idle-keys", "throughput", "disk", "trim", "disk-fragment", "disk-snapshot",
                 "disk-clone", "disk-clone-boot", "disk-clone-delete",
                 "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "restart-loop", "bitlocker",
                 "firmware-update", "disk-grow",
@@ -145,7 +145,7 @@ struct WindowsSuitePlanTests {
         // The recording drives Notepad after the trail's step (ADR-0101).
         #expect(try step("recording").needs == [.desktop])
         #expect(try step("stops").needs == [.desktop])
-        #expect(try step("diagnostics").needs == [.agent] && steps.count == 80)
+        #expect(try step("diagnostics").needs == [.agent] && steps.count == 81)
         // The wheel's parts of a notch after the click (ADR-0113).
         #expect(try step("wheel").needs == [.desktop])
         #expect(steps.map(\.id).firstIndex(of: "wheel") == steps.map(\.id).firstIndex(of: "click").map { $0 + 1 })
@@ -161,6 +161,7 @@ struct WindowsSuitePlanTests {
         #expect(try step("agent-down") == Plan.Step("agent-down", needs: [.agent]))
         // Notepad's typing after the keyboard's wake (ADR-0066).
         #expect(try step("typing") == Plan.Step("typing", needs: [.desktop]))
+        #expect(try step("idle-keys") == Plan.Step("idle-keys", needs: [.desktop]))
         // The agent's file as Windows sees it, right after the agent answers (ADR-0089).
         #expect(try step("agent-file") == Plan.Step("agent-file", needs: [.agent]))
         // After the agent and the network, before any step changes the machine (ADR-0056).

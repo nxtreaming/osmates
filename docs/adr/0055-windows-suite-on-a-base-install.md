@@ -397,5 +397,20 @@ at once is the running machine's writes while a copy of it boots, which the disk
 - Point 1 is amended by [ADR-0152](0152-optical-disc-changes-while-running.md) (2026-11-04): the
   `disc` step after `sound`, 77 in all, which inserts, changes and ejects discs while Windows runs; a base
   made before it has one drive fewer and is stale.
+- Points 1 and 4 are amended on 2026-11-11: `first-desktop` checks that the first logon left no failed step and
+  that the account's `PasswordExpires` is empty ([ADR-0072](0072-guest-side-faults.md),
+  [ADR-0024](0024-windows-machines.md)); a base made before has another answer file and is stale. The account's
+  password no longer expires, so a base older than 30 days is stale only because Windows catches up on what a
+  machine stopped for long missed. The `idle-keys` step after `typing`, 81 in all, types into the recorder after 65
+  seconds without input, and at the sign-in screen, after a Control that lifts its lock screen, types the password
+  and Return after 65 seconds of pointer moves without a key and after 65 seconds without input. Keys typed while
+  the password box shows must sign in; the step notes what the screen showed after the quiet minute. Windows takes
+  its sign-in screen back to the lock screen after about 35 seconds without input, and the keys that dismiss it do
+  not reach the box; the engine's keyboard holds every report in order until the guest takes it, and Windows keeps
+  it out of selective suspend on its defaults ([ADR-0059](0059-usb-remote-wakeup.md)), so the loss is Windows' and
+  `vm sign-in`'s Control avoids it ([ADR-0145](0145-windows-login-waits-for-password-focus.md) point 5).
+  `IntegrationTests.MacOS` does the same on Virtualization.framework's keyboard: Terminal after 65 seconds without
+  input, the lock screen's password after 65 seconds of pointer moves, and `vm sign-in --locked` after 65 seconds
+  without input.
 
-Tests: `WindowsSuitePlanTests`, `selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`, `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `comparesDevicesWithoutSerials`, `namesABaseAfterItsInputs`, `fingerprintsTheAnswerDisc`, `fingerprintsTheVariableStore`, `endsTheRunAtAThrow`, `restartsAnOldWorker`, `writesTheStepLines`, `listsTheDiskSteps`, `runsOneGuestAtATime`, `IntegrationBaseTests`, `keepsOneBase`, `IntegrationTests.Windows`, `makesABase`, `checksWindows`, `IntegrationTests`, `IntegrationTests.CloudImages.holdsADebianMachineOnAFragmentedDisk`, `IntegrationTests.AgentCore`, `IntegrationTests.CloudImages`, `IntegrationTests.DaemonRestart.aMachineOnASharedNetworkReconnectsAfterTheDaemonRestarts`, `IntegrationTests.MultiInstanceWorker`, `IntegrationTests.ReleaseSoak`.
+Tests: `WindowsSuitePlanTests`, `selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`, `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `comparesDevicesWithoutSerials`, `namesABaseAfterItsInputs`, `fingerprintsTheAnswerDisc`, `fingerprintsTheVariableStore`, `endsTheRunAtAThrow`, `restartsAnOldWorker`, `writesTheStepLines`, `listsTheDiskSteps`, `runsOneGuestAtATime`, `IntegrationBaseTests`, `keepsOneBase`, `IntegrationTests.Windows`, `makesABase`, `checksWindows`, `IntegrationTests`, `IntegrationTests.CloudImages.holdsADebianMachineOnAFragmentedDisk`, `IntegrationTests.AgentCore`, `IntegrationTests.CloudImages`, `IntegrationTests.DaemonRestart.aMachineOnASharedNetworkReconnectsAfterTheDaemonRestarts`, `IntegrationTests.MultiInstanceWorker`, `IntegrationTests.ReleaseSoak`, `idle-keys`, `first-desktop`.

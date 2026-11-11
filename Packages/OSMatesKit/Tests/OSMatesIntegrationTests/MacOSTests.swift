@@ -434,6 +434,7 @@ extension IntegrationTests {
             let asked = try environment.run(environment.cli, "vm", "sign-in", name, "--locked")
             #expect(asked.hasPrefix("Unverified: The password was typed"), "\(asked)")
             #expect(try await environment.eventually(timeout: .seconds(60)) { try showsTerminal() }, "the desktop")
+            try await typesAfterAMinuteWithoutKeys(screen, user: user)
 
             // ADR-0048: a Mac display takes a size at its density, which screenshots show pixel for pixel.
             let resized = try environment.run(environment.cli, "vm", "resize", name, "1600x1000")
