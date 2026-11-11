@@ -101,6 +101,7 @@ What reads the IDs:
 |---|---|---|---|---|---|
 | `1af4:1101` | PCI subsystem of every function | Red Hat, 2026-10-15 | assigned | PCI Local Bus 3.0, 6.2.4; QEMU `docs/specs/pci-ids.rst` | `DeviceIdentifiers.pciSubsystem`, `PCIFunction` |
 | `1b36:0008` | PCI host bridge, 00:00.0 | Red Hat's range for QEMU | not assigned, QEMU's: recorded deviation | QEMU `docs/specs/pci-ids.rst` | `DeviceIdentifiers.hostBridge`, `PCIHost` |
+| `1b36:000c` | PCI Express root port of a Linux machine, 00:01.0 ([ADR-0178](0178-linux-wakes-through-root-port-pme.md)) | Red Hat's range for QEMU | not assigned, QEMU's: recorded deviation | QEMU `docs/specs/pci-ids.rst` | `DeviceIdentifiers.rootPort`, `PCIRootPort` |
 | `1b36:000d` | xHCI controller | Red Hat's range for QEMU | not assigned, QEMU's: recorded deviation | QEMU `docs/specs/pci-ids.rst` | `DeviceIdentifiers.xhci`, `XHCIController` |
 | `1b36:0010` | NVMe controller, and Identify VID | Red Hat's range for QEMU | not assigned, QEMU's: recorded deviation; Linux applies `NVME_QUIRK_BOGUS_NID` | QEMU `docs/specs/pci-ids.rst`; NVMe 1.4, Identify Controller | `DeviceIdentifiers.nvme`, `NVMeController` |
 | `0x1AF4` | NVMe Identify SSVID | Red Hat | the subsystem's vendor | NVMe 1.4, Identify Controller | `NVMeController`, from the header |
@@ -123,7 +124,7 @@ What reads the IDs:
 | `1014:0001` | TPM's `TPM_DID_VID`, or a CRB's `TPM_CRB_INTF_ID` | IBM's PCI vendor ID | borrowed: libtpms reports IBM as the TPM's maker ([ADR-0022](0022-hypervisor-tpm.md)) | TCG PC Client Platform TPM Profile, `TPM_DID_VID` and `TPM_CRB_INTF_ID` | `DeviceIdentifiers.tpmDeviceAndVendor`, `TPMInterface`, `TPMCommandResponseBuffer` |
 | `OSMates`, `Virtual Machine Arm64`, … | SMBIOS strings | OSMates | free text, no registry ([ADR-0039](0039-hypervisor-smbios.md)) | SMBIOS 3.1 | `SMBIOSTables` |
 | random, locally administered | MAC address | OSMates | needs no OUI | IEEE 802, the locally administered bit | `MACAddress` |
-| `060000`, `0C0330`, `010802`, `038000`, `020000`, `018000` | PCI class codes | PCI-SIG | defined, not registered | PCI Code and ID Assignment | each device's `classCode` |
+| `060000`, `060400`, `0C0330`, `010802`, `038000`, `020000`, `018000` | PCI class codes | PCI-SIG | defined, not registered | PCI Code and ID Assignment | each device's `classCode` |
 | `03/01/01`, `03/00/00`, `08/06/50`, `EF/02/01`, `02/02/00`, `0A/00/00` | USB classes: keyboard, tablet and mouse, drive, the serial port's association and interfaces | USB-IF | defined, not registered | USB class codes; HID 1.11; CDC 1.2 | `USBHIDDevice`, `USBMassStorage`, `USBSerialPort` |
 | `ACPI0007`, `ARMH0011`, `PNP0C0F`, `MSFT0101`, `PNP0C0C`, `ACPI0013`, `PNP0C0A`, `ACPI0003`, `PNP0C02`, `PNP0A08`, `PNP0A03` | ACPI `_HID`s and `_CID` | UEFI Forum's ACPI and PNP lists, Arm, Microsoft | defined, not OSMates' | ACPI 6.5; Arm's and Microsoft's ACPI device IDs | `ACPITables` |
 | `OSMT0001` | the VM generation counter's ACPI `_HID`, which Microsoft's paper asks to be the vendor's own | OSMates | unregistered with the UEFI Forum: recorded deviation ([ADR-0064](0064-hypervisor-memory-and-suspend.md)) | ACPI 6.5, 6.1.5; Microsoft's "Virtual Machine Generation ID" | `DeviceIdentifiers.generationCounter`, `ACPITables` |
@@ -203,5 +204,9 @@ What reads the IDs:
 - The `1209:0006` row is added by
   [ADR-0113](0113-precise-scrolling-and-relative-pointer-capture.md): the
   relative mouse of Capture Pointer, from pid.codes' test range like the others, unregistered.
+- The `1b36:000c` row and class `060400` are added by
+  [ADR-0178](0178-linux-wakes-through-root-port-pme.md): the PCI Express root port of a Linux machine,
+  QEMU's `pcie-root-port` ID, a recorded deviation; a type 1 header carries the subsystem `1af4:1101` in a
+  Subsystem ID capability, as point 2 asks of every function.
 
 Tests: `DeviceIdentifiersTests`, `NVMeTests.becomesReadyAndIdentifiesItself`, `XHCITests`, `VirtioGPUTests`, `VirtioNetTests.answersAtTheDeviceNumbersItWasGiven`, `ACPITablesTests`, `TPMCommandResponseBufferTests.describesACRBInterfaceForTPM2`, `GuestAgentChannelTests.keepsTheBootstrap`, `MachineIdentityTests.namesEachDisksSubsystemTheSameAtEveryStart`, `USBSerialPortTests`, `WindowsDriverTests.bindsThroughTheINFsCompatibleID`, `WindowsSuitePlanTests`, `finds_the_serial_port_by_its_product_string`, `takes_no_other_port`, `keeps_the_channels`, `keeps_the_bootstrap`, `IntegrationTests.HypervisorEngine.carriesItsOwnDeviceIDs`, `IntegrationTests.Windows`, `carriesItsOwnDeviceIDs`.

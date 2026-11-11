@@ -201,7 +201,8 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
         pool = BlockIOThreads(name: "NVMe \(serial)", count: Self.threads, bufferSize: Self.largestTransfer)
         // Half the threads, so that reads always have some.
         writes = RunningWrites(share: Self.threads / 2)
-        group = SynchronizationGroup(storage: storage, label: "com.osmates.hypervisor.nvme.\(serial).sync")
+        group = SynchronizationGroup(
+            storage: storage, label: "com.osmates.hypervisor.nvme.\(serial).sync", name: serial)
         self.retryInterval = retryInterval
         self.stalled = stalled
         self.recovered = recovered
@@ -241,7 +242,7 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
         adminQueue.sync {}
         pool.stop()
         shutdowns.sync {}
-        group.drain()
+        group.close()
         interruptQueue.sync {}
         storage.close()
     }
@@ -689,6 +690,7 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
             guard isCurrent(fetched.generation) else { return nil }
             result = hostCall("write", transfer.range) { storeZeros(count, at: transfer.offset) }
         }
+        group.changed()
         switch result {
         case .done: written.add(UInt64(transfer.count), ordering: .relaxed)
         case .full(let transferred): written.add(UInt64(transferred), ordering: .relaxed)
@@ -770,6 +772,7 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
     private func punch(_ range: Range<UInt64>, _ fetched: Fetched) -> DeallocationResult? {
         guard isCurrent(fetched.generation) else { return nil }
         let result = hostCall("deallocation", range) { storage.deallocate(range) }
+        group.changed()
         switch result {
         case .done:
             break
@@ -865,7 +868,7 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
         completeAfterSync(fetched)
     }
 
-    // Once a sync that starts from now on has moved what the command did to permanent storage.
+    // Once a sync that started after what the command did has moved it to permanent storage.
     private func completeAfterSync(_ fetched: Fetched) {
         synchronize(
             Waiter(generation: fetched.generation, isCommand: true) { [self] result in
@@ -894,7 +897,7 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
 
     // MARK: - Syncs and a full volume
 
-    // A sync that starts from now on; one that finds the volume full holds the waiter until there is room.
+    // A sync that started after every change so far; a full volume holds the waiter until there is room.
     private func synchronize(_ waiter: Waiter) {
         group.synchronize { [self] result in
             guard result == .full else { return waiter.resume(result) }

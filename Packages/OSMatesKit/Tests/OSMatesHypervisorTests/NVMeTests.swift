@@ -693,6 +693,7 @@ import Testing
         #expect(run(command(0x00, namespace: 2), queue: 1) == 0x0B)
     }
 
+    // Flushes that follow a write the running sync may not hold share the next sync.
     @Test func groupsConcurrentFlushes() {
         enable()
         createQueues(1)
@@ -700,6 +701,7 @@ import Testing
         place(command(0x00, namespace: 1), queue: 1)
         ring(1)
         #expect(storage.waitForGate { $0 == .sync })
+        #expect(run(io(0x01, block: 1), queue: 1) == 0)
         place(command(0x00, namespace: 1), queue: 1)
         place(command(0x00, namespace: 1), queue: 1)
         ring(1)
@@ -708,7 +710,66 @@ import Testing
         for _ in 0..<3 {
             #expect(nextStatus(1) == 0)
         }
-        #expect(storage.syncs == 2, "one for the first flush, one shared by the two that came while it ran")
+        #expect(storage.syncs == 2, "one for the first flush, one shared by the two that came after the write")
+        #expect(storage.operations == [.sync, .write(offset: 512, count: 512), .sync])
+    }
+
+    @Test func neverAnswersAFlushWithASyncThatStartedBeforeAWriteItFollows() {
+        enable()
+        createQueues(1)
+        storage.holdSyncs(true)
+        #expect(run(io(0x01, block: 1), queue: 1) == 0)
+        place(command(0x00, namespace: 1), queue: 1)
+        ring(1)
+        #expect(storage.waitForGate { $0 == .sync })
+        #expect(run(io(0x01, block: 2), queue: 1) == 0)
+        place(command(0x00, namespace: 1), queue: 1)
+        ring(1)
+        #expect(eventually { controller.group.waiting == 1 })
+        storage.allowSyncs(1)
+        #expect(nextStatus(1) == 0)
+        #expect(storage.waitForGate { $0 == .sync })
+        settle()
+        #expect(entry(1, at: 3) == nil, "the second flush waits for the second sync")
+        storage.allowSyncs(1)
+        #expect(nextStatus(1) == 0)
+        #expect(
+            storage.operations == [
+                .write(offset: 512, count: 512), .sync, .write(offset: 1024, count: 512), .sync,
+            ])
+    }
+
+    // What a flush promises is already on permanent storage when nothing changed the image since a sync went through.
+    @Test func flushesAnImageNothingChangedWithoutASync() {
+        enable()
+        createQueues(1)
+        #expect(run(io(0x01, block: 1), queue: 1) == 0)
+        #expect(run(command(0x00, namespace: 1), queue: 1) == 0)
+        #expect(storage.syncs == 1)
+        #expect(run(command(0x00, namespace: 1), queue: 1) == 0)
+        #expect(run(io(0x02, block: 1), queue: 1) == 0)
+        #expect(run(io(0x02, block: 1, forceUnitAccess: true), queue: 1) == 0)
+        #expect(run(command(0x00, namespace: 0xFFFF_FFFF), queue: 1) == 0)
+        #expect(storage.syncs == 1, "reads change nothing")
+
+        #expect(run(deallocation([(block: 8, count: 8)]), queue: 1) == 0)
+        #expect(run(command(0x00, namespace: 1), queue: 1) == 0)
+        #expect(storage.syncs == 2, "a deallocation changes the image")
+        storage.failNext("write", with: EIO)
+        #expect(run(io(0x01, block: 3), queue: 1) == 0x280)
+        #expect(run(command(0x00, namespace: 1), queue: 1) == 0)
+        #expect(storage.syncs == 3, "a write that failed may still have changed it")
+    }
+
+    // A sync that failed proves nothing, so the next flush syncs again.
+    @Test func syncsAgainAfterAFailedFlush() {
+        enable()
+        createQueues(1)
+        #expect(run(io(0x01, block: 1), queue: 1) == 0)
+        storage.failNext("sync", with: EIO)
+        #expect(run(command(0x00, namespace: 1), queue: 1) == 0x280)
+        #expect(run(command(0x00, namespace: 1), queue: 1) == 0)
+        #expect(storage.syncs == 2)
     }
 
     @Test func synchronizesForceUnitAccess() {

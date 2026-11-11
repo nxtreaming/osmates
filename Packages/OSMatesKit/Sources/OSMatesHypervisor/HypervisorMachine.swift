@@ -248,23 +248,29 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let sendMessage: @Sendable (UInt64, UInt32) -> Void = { address, data in
             hv_gic_send_msi(address, data)
         }
-        func interruptLine(forSlot slot: Int) -> @Sendable (Bool) -> Void {
-            { level in hv_gic_set_spi(firstSPI + PCIInterrupts.line(forSlot: slot), level) }
+        let legacyLines = PCILegacyLines { line, level in hv_gic_set_spi(firstSPI + line, level) }
+        func interruptLine(forSlot slot: Int, below: Bool = false) -> @Sendable (Bool) -> Void {
+            legacyLines.line(forSlot: slot, below: below)
         }
+        // Windows has no sleep state on the engine, and its installed USB devices stay where they were (ADR-0178).
+        let usbBelowRootPort = spec.guestSystem != .windows
         let ports = try XHCIController.ports(
             fixed: [input.keyboard, input.tablet, serialPort], discs: drives,
             trailing: [USBAudioDevice(sound: sound), input.mouse])
         // A remote wakeup waits by the guest's counter, which a hold stops (ADR-0059).
         let usb = XHCIController(
             memory: ram, devices: ports,
-            interruptLine: interruptLine(forSlot: PCISlots.usb), sendMessage: sendMessage,
-            guestClock: { [weak self] in self?.gate.guestTime ?? .zero })
+            interruptLine: interruptLine(forSlot: PCISlots.usb, below: usbBelowRootPort), sendMessage: sendMessage,
+            guestClock: { [weak self] in self?.gate.guestTime ?? .zero }, expressEndpoint: usbBelowRootPort)
         self.usb = usb
         let diskSpecs = spec.disks
         guard let slots = PCISlots(diskCount: diskSpecs.count) else {
             throw HypervisorError.unsupported("more than \(PCISlots.diskLimit) disks")
         }
-        var functions: [Int: any PCIFunction & StatefulDevice] = [PCISlots.usb: usb]
+        var functions: [Int: any PCIFunction & StatefulDevice] = [
+            PCISlots.usb:
+                usbBelowRootPort ? PCIRootPort(below: usb, interruptLine: interruptLine(forSlot: PCISlots.usb)) : usb
+        ]
         for (index, disk) in diskSpecs.enumerated() {
             let controller = NVMeController(
                 memory: ram, storage: try FileBlockStorage(url: disk.image, readOnly: disk.readOnly),

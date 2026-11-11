@@ -93,4 +93,8 @@ EDK2's ArmVirtQemu firmware and Windows already have drivers for QEMU's virt dev
   wheel and pan take a Resolution Multiplier, and the HID devices answer GET_REPORT and SET_REPORT by report
   type and ID.
 
+- Point 3 is amended by [ADR-0178](0178-linux-wakes-through-root-port-pme.md): a Linux machine has a PCI
+  Express root port in slot 1 with the xHCI controller below it, and the legacy lines are a wired OR of the
+  functions that swizzle onto them.
+
 Tests: `IntegrationTests.HypervisorEngine`, `XHCITests`, `NVMeTests`, `FirmwareConfigurationTests`.

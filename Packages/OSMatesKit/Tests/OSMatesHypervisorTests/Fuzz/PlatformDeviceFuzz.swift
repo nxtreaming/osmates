@@ -69,7 +69,7 @@ enum PlatformDeviceFuzz {
             let supply = PowerSupply(battery: battery) { events.raise($0) }
             let presence = PhysicalPresence()
             let function = BARFunction()
-            let host = PCIHost(devices: [1: function])
+            let host = PCIHost(devices: [1: function, 2: PCIRootPort(below: BARFunction(), interruptLine: { _ in })])
             self.banks = banks
             self.uart = uart
             self.clock = clock
@@ -162,7 +162,7 @@ enum PlatformDeviceFuzz {
                     found.device.write(value, at: found.offset, width: width(&input))
                 }
             case .configuration:
-                // Bus 0, the host bridge or the function, any register: what firmware writes to assign the BARs.
+                // Bus 0's devices, any register: what firmware writes to assign the BARs and number the port's bus.
                 let device = UInt64(input.choice(3))
                 let register = UInt64(input.integer(UInt16.self) & 0xFFF)
                 let offset = device << 15 | register

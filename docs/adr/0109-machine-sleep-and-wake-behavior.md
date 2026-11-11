@@ -187,6 +187,9 @@ wakes and where they fell, and the guest's counter over each hold, over 100 shor
 - Guest sleep, which point 10 of [ADR-0059](0059-usb-remote-wakeup.md) handed to this item, is a separate
   decision.
 
+- Point 9's separate decision is [ADR-0178](0178-linux-wakes-through-root-port-pme.md): a Linux guest on the
+  engine suspends to idle and wakes by its keyboard through a root port's PME.
+
 - Point 8 is amended by
   [ADR-0086](0086-worker-enforces-network-egress-policy.md) on
   2026-11-03: a run whose network is detached on purpose is not joined again, and its attachment's loss is not

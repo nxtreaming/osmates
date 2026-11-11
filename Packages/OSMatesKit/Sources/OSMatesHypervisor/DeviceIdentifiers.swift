@@ -47,6 +47,7 @@ enum DeviceIdentifiers {
 
     // QEMU's IDs for the same models, from the range Red Hat gave QEMU; unregistered for OSMates.
     static let hostBridge = PCI(vendor: 0x1B36, device: 0x0008)
+    static let rootPort = PCI(vendor: 0x1B36, device: 0x000C)
     static let xhci = PCI(vendor: 0x1B36, device: 0x000D)
     static let nvme = PCI(vendor: 0x1B36, device: 0x0010)
     // Red Hat assigned it to OSMates on 2026-10-15, for every PCI function.

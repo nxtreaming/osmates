@@ -286,5 +286,25 @@ Identify Controller reports what 1.4 requires of it: an I/O controller, one firm
   the disk image.
 - [ADR-0079](0079-snapshots-and-machine-settings.md): a machine paused for disk space is reverted without the snapshot before, and the result says
   so.
+- Point 7 is amended on 2026-11-11: a waiter for a sync is answered by one that started after every change to the
+  image that returned before the waiter came, which need not start after the waiter. The controller counts each write,
+  Write Zeroes and deallocation as its host call returns, whatever it returned. A waiter is answered at once when
+  nothing changed since a sync went through, shares the sync under way when nothing changed since it started, and
+  otherwise waits for the next, which serves every waiter that came meanwhile. A sync that fails or finds the volume
+  full proves nothing: each waiter it served gets that result, and the next waiter syncs again. Of
+  Virtualization.framework's `VZDiskImageSynchronizationMode`, only `full` keeps what a Flush and FUA promise, so
+  `F_FULLFSYNC` stays, and a write the guest did not ask to be durable still completes without a sync. When a sync
+  ends a minute or more after the first one it counts, and when the disk closes, the worker logs the count if one of
+  its syncs took a second or more: how many did, of how many, in the seconds the line names, the longest, and how many
+  waiters needed no sync of their own. Writing the image back with `fsync` after every 16 MiB, so that a Flush finds
+  less to write, was measured and rejected: on the development machine at a load of 10 to 21, eight parallel 128 KiB
+  writes into a punched 256 MiB region and then `F_FULLFSYNC`, three rounds of 25 seconds each way, took a median of
+  441 to 473 ms a sync against 354 to 411 without, moved 293 to 370 MiB/s against 337 to 419, and its longest 1 MiB
+  write took 785 to 1,459 ms against 241 to 931. Tests:
+  `BlockStorageTests.neverAnswersAWaiterWithASyncThatStartedBeforeAChangeItFollows`,
+  `sharesASyncWithWaitersThatCameAfterTheLastChange`, `answersEveryWaiterWithTheResultAndSyncsAgain`,
+  `reportsAMinuteWithSlowSyncs`, `NVMeTests.groupsConcurrentFlushes`,
+  `neverAnswersAFlushWithASyncThatStartedBeforeAWriteItFollows`, `flushesAnImageNothingChangedWithoutASync`,
+  `syncsAgainAfterAFailedFlush`.
 
 Tests: `NVMeTests`, `BlockStorageTests`, `MachineHoldsTests`, `PCISlotsTests`, `VirtualMachineRunnerTests`, `reportsAPauseWhileTheHostDiskIsFull`, `stopsAPausedMachineAtOnce`, `refusesSnapshotsAndInputWhilePaused`, `setsTheGuestClockAfterAPause`, `reportsThePauseAgainAfterARejoin`, `reportsAPauseWhileTheClockIsBeingSet`, `setsTheClockOnAHeartbeatAfterAFailure`, `stopsAtOnceWhenTheMachinePausesWhileShuttingDown`, `refusesThePersonsPasteWhilePaused`, `stopsWatchingTheGuestsClipboardWhilePaused`, `refusesTheGuestsClipboardRequestsWhilePaused`, `appliesSettingChangesWhilePaused`, `refusesDropsAndDragsWhilePaused`, `dropsTheWindowsInputWhilePaused`, `refusesInputThatWaitedForItsTurnThroughAPause`, `finishesADropTheGuestTookBeforeThePause`, `VirtualMachineRunnerDisplayTests`, `refusesAResizeWhilePaused`, `asksForTheWindowsSizeOnceResumed`, `takesTheSizeShownDuringAPauseOnceResumed`, `setsTheDisplayAgainAfterAPauseCutItsGuestStep`, `waitsForTheGuestWhenAPauseCutsTheDeviceStep`, `waitsForTheGuestWhenAPauseComesBeforeTheSizeShows`, `showsTheSizeWhenAPauseEndsWithinOneReadOfTheDisplay`, `leavesTheDeviceAloneForAChangeQueuedThroughAPause`, `resizesOnceResumedBeforeOsmatesdHears`, `ClipboardSyncTests`, `copiesFilesPendingBeforeAPauseOnceItEnds`, `letsACopyUnderWayGoOnThroughAPause`, `VirtualMachineSupervisorTests`, `stopsAPausedMachine`, `showsWhyAMachineIsPaused`, `showsTheScreenOfAPausedMachine`, `refusesGuestCommandsWhilePaused`, `letsAProcessThatRunsWaitForTheGuest`, `refusesClipboardRequestsWhilePaused`, `thumbnailsPausedMachines`, `showsAPausedInstallationInItsCreation`, `finishesAnInstallationPausedPastItsTimeLimit`, `JobQueueCreationTests.jobProgressShowsThePauseOfAnInstallation`, `LibraryModelTests`, `showsAPausedInstallation`, `thumbnailsAPausedInstallationOnce`, `GuestAgentClientTests`, `waitsThroughAHoldOfTheGuest`, `runsTheDeadlineOnTheGuestsClock`, `looksAtTheDeadlineRarelyDuringAHold`, `VirtualMachineToolboxTests.listsWhyAMachineIsPaused`, `IntegrationTests.HypervisorEngine`, `pausesWhileTheHostDiskIsFull`, `joinsItsNetworkThroughVirtioNet`, `IntegrationTests.Windows`, `measuresTheDisk`.

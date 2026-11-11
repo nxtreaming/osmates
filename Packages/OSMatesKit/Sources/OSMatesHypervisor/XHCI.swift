@@ -51,13 +51,13 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
     private var deferredWakes: Set<Int> = []
     private var deferredChecks: Set<Check> = []
 
-    // `devices` by port from 1, nil for an empty one.
+    // `devices` by port from 1, nil for an empty one; an `expressEndpoint` has D3hot and PME (ADR-0178).
     init(
         memory: GuestMemory, devices: [(any USBDevice)?], interruptLine: @escaping @Sendable (Bool) -> Void,
         sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void,
         guestClock: @escaping @Sendable () -> Duration,
         after: (@Sendable (Duration, @escaping @Sendable () -> Void) -> Void)? = nil,
-        notice: (@Sendable (String) -> Void)? = nil, isochronousThread: Bool = true
+        notice: (@Sendable (String) -> Void)? = nil, isochronousThread: Bool = true, expressEndpoint: Bool = false
     ) {
         precondition(devices.count <= Self.portCount)
         self.memory = memory
@@ -75,6 +75,7 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
             vendor: DeviceIdentifiers.xhci.vendor, device: DeviceIdentifiers.xhci.device, classCode: 0x0C_0330,
             bars: [0: BAR(size: 0x4000, is64Bit: true)],
             messageTable: MessageTable(bar: 0, table: 0x3000, pending: 0x3800, vectors: 1),
+            capabilities: expressEndpoint ? [.express(rootPort: false), .powerManagement] : [],
             interruptLine: interruptLine,
             sendMessage: sendMessage)
         registers.withLock { resetController() }
@@ -859,6 +860,17 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         state.ports[number - 1] = status & ~PortStatus.linkState | LinkState.resume << 5
         logLink("xHCI port \(number) resumed by its device after \(Self.milliseconds(idle)) ms in U3")
         notifyPort(number, PortStatus.linkChange)
+        wakeTheSystem(for: number)
+    }
+
+    // A halted controller or one in D3hot posts no event, so only a PME tells the guest (ADR-0178).
+    private func wakeTheSystem(for number: Int) {
+        guard powerManagement != nil, !state.running || powerState != .d0 else { return }
+        if signalPowerEvent() {
+            logLink("xHCI port \(number) woke the guest with a PME")
+        } else if !powerEventEnabled {
+            logLink("xHCI port \(number) resumed with the controller halted and PME off")
+        }
     }
 
     private func schedule(_ check: Check, in delay: Duration) {
