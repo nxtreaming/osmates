@@ -138,10 +138,10 @@ preflight() {
     "$ROOT/scripts/build/sbom.sh" prepare
 }
 
-# Every release is the official app but a beta before 1.0.0, which gives everyone the beta's entitlement: a beta from
-# 1.0.0 on follows the editions, as a release does (ADR-0164 point 5).
+# The official app carries the account client and follows the editions on any version and channel. Only a beta before
+# 1.0.0 may leave the private package out, and then runs everything (ADR-0164 point 5).
 official_app() {
-    [[ -z "${CHANNEL:-}" ]] || ((10#${VERSION%%.*} >= 1))
+    [[ -z "${CHANNEL:-}" || -f "$PRIVATE_EDITION/Package.swift" ]] || ((10#${VERSION%%.*} >= 1))
 }
 
 # The official app carries the private package at the commit this one records (ADR-0164).
@@ -161,11 +161,10 @@ check_edition() {
     [[ -z "$(git -C "$PRIVATE_EDITION" status --porcelain)" ]] || die "Packages/OSMatesEdition/Pro has changes"
 }
 
-# A release with the private package, the official app's or a beta's before 1.0.0, hands on WinFsp under plain GPLv3,
-# so viofs' virtiofs.exe, which runs on WinFsp's DLL, goes with its source too, beside each release as WinFsp's does
-# (ADR-0164 point 17).
+# The official app hands on WinFsp under plain GPLv3, so viofs' virtiofs.exe, which runs on WinFsp's DLL, goes with its
+# source too, beside each release as WinFsp's does (ADR-0164 point 17).
 check_aggregate_sources() {
-    official_app || [[ -f "$PRIVATE_EDITION/Package.swift" ]] || return 0
+    official_app || return 0
     jq -e '.sourceArchive.commit | strings | length == 40' "$ROOT/ThirdParty/virtio-win/component.json" >/dev/null ||
         die "ThirdParty/virtio-win/component.json names no sourceArchive for viofs, which the official app hands on" \
             "with WinFsp under GPLv3: see ThirdParty/virtio-win/README.md"
