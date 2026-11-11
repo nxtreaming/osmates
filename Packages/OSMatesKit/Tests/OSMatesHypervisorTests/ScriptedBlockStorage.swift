@@ -20,6 +20,8 @@ final class ScriptedBlockStorage: BlockStorage, @unchecked Sendable {
     private var bytes: [UInt8]
     private var gatedOffsets: Set<UInt64> = []
     private var holdsSyncs = false
+    // Syncs that may pass while syncs are held.
+    private var syncAllowance = 0
     private var waiting: [Operation] = []
     private var log: [Operation] = []
     private var fullWrites = false
@@ -64,6 +66,14 @@ final class ScriptedBlockStorage: BlockStorage, @unchecked Sendable {
     func holdSyncs(_ holds: Bool) {
         condition.withLock {
             holdsSyncs = holds
+            condition.broadcast()
+        }
+    }
+
+    // While syncs are held, lets the next `count` through.
+    func allowSyncs(_ count: Int) {
+        condition.withLock {
+            syncAllowance += count
             condition.broadcast()
         }
     }
@@ -176,7 +186,12 @@ final class ScriptedBlockStorage: BlockStorage, @unchecked Sendable {
 
     func synchronize() -> SyncResult {
         condition.withLock {
-            arrive(.sync) { holdsSyncs }
+            arrive(.sync) {
+                guard holdsSyncs else { return false }
+                guard syncAllowance > 0 else { return true }
+                syncAllowance -= 1
+                return false
+            }
             if let error = failure("sync") { return .failed(error) }
             return fullSyncs ? .full : .done
         }

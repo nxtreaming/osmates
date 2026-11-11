@@ -100,7 +100,7 @@ import Testing
         }
     }
 
-    // Waiters that arrive while one sync runs share the next.
+    // Waiters that arrive after a change, while one sync runs, share the next.
     @Test func synchronizationGroupServesWaitersThatArrivedBeforeItStarted() {
         let storage = ScriptedBlockStorage()
         let group = SynchronizationGroup(storage: storage, label: "test.sync")
@@ -110,8 +110,10 @@ import Testing
             { result in served.withLock { $0[name] = result == .done ? storage.syncs : -1 } }
         }
         storage.holdSyncs(true)
+        group.changed()
         group.synchronize(waiter("first"))
         #expect(storage.waitForGate { $0 == .sync })
+        group.changed()
         group.synchronize(waiter("second"))
         group.synchronize(waiter("third"))
         #expect(group.waiting == 2)
@@ -121,17 +123,138 @@ import Testing
         #expect(storage.syncs == 2)
     }
 
-    @Test func synchronizationGroupAnswersEveryWaiterWithItsResult() {
+    // A change after a sync started keeps a later waiter from it, also when the sync ends before the waiter comes.
+    @Test func neverAnswersAWaiterWithASyncThatStartedBeforeAChangeItFollows() {
+        let storage = ScriptedBlockStorage()
+        let group = SynchronizationGroup(storage: storage, label: "test.sync")
+        let answered = Mutex<[String]>([])
+        storage.holdSyncs(true)
+        group.changed()
+        group.synchronize { _ in answered.withLock { $0.append("first after sync \(storage.syncs)") } }
+        #expect(storage.waitForGate { $0 == .sync })
+        group.changed()
+        storage.allowSyncs(1)
+        #expect(eventually { answered.withLock { $0.count } == 1 })
+        group.synchronize { _ in answered.withLock { $0.append("second after sync \(storage.syncs)") } }
+        #expect(storage.waitForGate { $0 == .sync })
+        #expect(answered.withLock { $0 } == ["first after sync 1"], "the second waits for a sync of its own")
+        storage.allowSyncs(1)
+        group.drain()
+        #expect(answered.withLock { $0 } == ["first after sync 1", "second after sync 2"])
+    }
+
+    @Test func sharesASyncWithWaitersThatCameAfterTheLastChange() {
+        let storage = ScriptedBlockStorage()
+        let group = SynchronizationGroup(storage: storage, label: "test.sync")
+        let answered = Mutex<[String]>([])
+        storage.holdSyncs(true)
+        group.changed()
+        group.synchronize { _ in answered.withLock { $0.append("first") } }
+        #expect(storage.waitForGate { $0 == .sync })
+        group.synchronize { _ in answered.withLock { $0.append("joined") } }
+        #expect(group.waiting == 0, "it waits for the sync under way")
+        settle()
+        #expect(answered.withLock { $0 }.isEmpty)
+        storage.holdSyncs(false)
+        group.drain()
+        #expect(answered.withLock { $0 } == ["first", "joined"])
+        group.synchronize { result in answered.withLock { $0.append("clean \(result == .done)") } }
+        #expect(answered.withLock { $0 }.last == "clean true", "answered at once")
+        #expect(storage.syncs == 1)
+
+        group.changed()
+        group.synchronize { _ in answered.withLock { $0.append("changed") } }
+        group.drain()
+        #expect(answered.withLock { $0 }.last == "changed")
+        #expect(storage.syncs == 2)
+    }
+
+    // A failed or full sync proves nothing: every waiter it served gets its result, and the next waiter syncs again.
+    @Test(arguments: [SyncResult.failed(EIO), .full])
+    func answersEveryWaiterWithTheResultAndSyncsAgain(outcome: SyncResult) {
         let storage = ScriptedBlockStorage()
         let group = SynchronizationGroup(storage: storage, label: "test.sync")
         let results = Mutex<[SyncResult]>([])
         storage.holdSyncs(true)
-        storage.fill(writes: false, syncs: true)
+        switch outcome {
+        case .failed(let error): storage.failNext("sync", with: error)
+        default: storage.fill(writes: false, syncs: true)
+        }
+        group.changed()
         for _ in 0..<2 {
             group.synchronize { result in results.withLock { $0.append(result) } }
         }
+        #expect(storage.waitForGate { $0 == .sync })
+        group.synchronize { result in results.withLock { $0.append(result) } }
         storage.holdSyncs(false)
         group.drain()
-        #expect(results.withLock { $0 }.allSatisfy { $0 == .full } && results.withLock { $0.count } == 2)
+        #expect(results.withLock { $0 } == [outcome, outcome, outcome])
+
+        storage.fill(writes: false, syncs: false)
+        group.synchronize { result in results.withLock { $0.append(result) } }
+        group.drain()
+        #expect(results.withLock { $0 }.last == .done)
+        #expect(storage.syncs == 2, "the image is synced again")
+    }
+
+    // A line when a sync ends a minute after the first one counted, and at close for the syncs left.
+    @Test func reportsAMinuteWithSlowSyncs() {
+        let storage = ScriptedBlockStorage()
+        let clock = Mutex(Duration.seconds(100))
+        let lines = Mutex<[String]>([])
+        // Each reading of the clock moves it on by `took`, so a sync takes that long by it.
+        let took = Mutex(Duration.zero)
+        let group = SynchronizationGroup(
+            storage: storage, label: "test.sync", name: "TEST",
+            now: {
+                clock.withLock { now in
+                    defer { now += took.withLock { $0 } }
+                    return now
+                }
+            },
+            notice: { line in lines.withLock { $0.append(line) } })
+        func sync(taking duration: Duration) {
+            took.withLock { $0 = duration }
+            group.changed()
+            group.synchronize { _ in }
+            group.drain()
+        }
+        sync(taking: .milliseconds(4))
+        sync(taking: .milliseconds(1500))
+        group.synchronize { _ in }
+        sync(taking: .milliseconds(2300))
+        #expect(lines.withLock { $0 }.isEmpty)
+        clock.withLock { $0 += .seconds(60) }
+        sync(taking: .milliseconds(4))
+        #expect(
+            lines.withLock { $0 } == [
+                "NVMe TEST: 2 of 3 syncs of the image took 1 s or more in 67 s, the longest 2.3 s; 1 waiters needed no sync of their own"
+            ])
+        clock.withLock { $0 += .seconds(60) }
+        sync(taking: .milliseconds(4))
+        #expect(lines.withLock { $0.count } == 1, "a minute without a slow sync says nothing")
+        sync(taking: .milliseconds(1200))
+        took.withLock { $0 = .zero }
+        clock.withLock { $0 += .seconds(20) }
+        group.close()
+        #expect(
+            lines.withLock { $0.last }
+                == "NVMe TEST: 1 of 2 syncs of the image took 1 s or more in 22 s, the longest 1.2 s; 0 waiters needed no sync of their own"
+        )
+        group.close()
+        #expect(lines.withLock { $0.count } == 2, "a close reports a count once")
+    }
+
+    func eventually(_ condition: () -> Bool) -> Bool {
+        let deadline = Date.now.addingTimeInterval(5)
+        while !condition() {
+            guard Date.now < deadline else { return false }
+            Thread.sleep(forTimeInterval: 0.001)
+        }
+        return true
+    }
+
+    func settle() {
+        Thread.sleep(forTimeInterval: 0.05)
     }
 }

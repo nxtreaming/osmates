@@ -199,28 +199,85 @@ final class FileBlockStorage: BlockStorage {
     }
 }
 
-// Group commit: one sync serves every waiter that arrived before it started.
+// Group commit: a waiter needs a sync that started after every change that returned before it came (ADR-0046).
 final class SynchronizationGroup: Sendable {
     typealias Waiter = @Sendable (SyncResult) -> Void
 
+    private struct State {
+        var running = false
+        var waiting: [Waiter] = []
+        // Waiters the sync under way serves, which nothing changed since it started.
+        var joined: [Waiter] = []
+        // The count of changes when the sync under way started, and when the last one that went through did.
+        var current: UInt64?
+        var synced: UInt64?
+        var tally = Tally()
+    }
+
+    // The minute's syncs, for the line that reports the slow ones.
+    private struct Tally {
+        var since: Duration?
+        var syncs = 0
+        var slow = 0
+        var longest = Duration.zero
+        var served = 0
+    }
+
+    static let slowSync = Duration.seconds(1)
+    static let tallyInterval = Duration.seconds(60)
+
     private let storage: any BlockStorage
     private let queue: DispatchQueue
-    private let state = Mutex<(running: Bool, waiting: [Waiter])>((false, []))
+    private let name: String
+    private let changes = Atomic<UInt64>(0)
+    private let state = Mutex(State())
+    private let now: @Sendable () -> Duration
+    private let notice: @Sendable (String) -> Void
+    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
 
-    init(storage: any BlockStorage, label: String) {
+    init(
+        storage: any BlockStorage, label: String, name: String = "",
+        now: (@Sendable () -> Duration)? = nil, notice: (@Sendable (String) -> Void)? = nil
+    ) {
         self.storage = storage
+        self.name = name
         queue = DispatchQueue(label: label)
+        self.now = now ?? { .nanoseconds(Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW))) }
+        self.notice = notice ?? { Self.logger.notice("\($0, privacy: .public)") }
+    }
+
+    // After a host call that may have changed the image returned, whatever it returned.
+    func changed() {
+        changes.wrappingAdd(1, ordering: .sequentiallyConsistent)
     }
 
     func synchronize(_ waiter: @escaping Waiter) {
-        let starts = state.withLock { state in
+        enum Action {
+            case answer, start, wait
+        }
+        let action = state.withLock { state -> Action in
+            let seen = changes.load(ordering: .sequentiallyConsistent)
+            if state.synced == seen {
+                state.tally.served += 1
+                return .answer
+            }
+            if state.current == seen {
+                state.tally.served += 1
+                state.joined.append(waiter)
+                return .wait
+            }
             state.waiting.append(waiter)
             defer { state.running = true }
-            return !state.running
+            return state.running ? .wait : .start
         }
-        if starts { queue.async { self.run() } }
+        switch action {
+        case .answer: waiter(.done)
+        case .start: queue.async { self.run() }
+        case .wait: break
+        }
     }
 
+    // Waiters for the next sync.
     var waiting: Int {
         state.withLock { $0.waiting.count }
     }
@@ -230,18 +287,64 @@ final class SynchronizationGroup: Sendable {
         queue.sync {}
     }
 
+    // Returns once no sync runs, and reports the slow syncs counted since the last line.
+    func close() {
+        drain()
+        let line = state.withLock { state -> String? in
+            defer { state.tally = Tally() }
+            return report(state.tally, until: now())
+        }
+        if let line { notice(line) }
+    }
+
     private func run() {
         while true {
-            let waiters = state.withLock { state -> [Waiter] in
+            let next = state.withLock { state -> (waiters: [Waiter], start: UInt64)? in
+                guard !state.waiting.isEmpty else {
+                    state.running = false
+                    return nil
+                }
                 defer { state.waiting = [] }
-                if state.waiting.isEmpty { state.running = false }
-                return state.waiting
+                let start = changes.load(ordering: .sequentiallyConsistent)
+                state.current = start
+                return (state.waiting, start)
             }
-            guard !waiters.isEmpty else { return }
+            guard let next else { return }
+            let started = now()
             let result = storage.synchronize()
-            for waiter in waiters {
+            let took = now() - started
+            let (joined, line) = state.withLock { state -> ([Waiter], String?) in
+                if result == .done { state.synced = next.start }
+                state.current = nil
+                defer { state.joined = [] }
+                return (state.joined, count(took, at: started + took, in: &state.tally))
+            }
+            if let line { notice(line) }
+            for waiter in next.waiters + joined {
                 waiter(result)
             }
         }
+    }
+
+    // A sync ending a minute or more after the first one counted reports them and starts the next count.
+    private func count(_ took: Duration, at end: Duration, in tally: inout Tally) -> String? {
+        var line: String?
+        if let since = tally.since, end - since >= Self.tallyInterval {
+            line = report(tally, until: end)
+            tally = Tally()
+        }
+        if tally.since == nil { tally.since = end }
+        tally.syncs += 1
+        if took >= Self.slowSync { tally.slow += 1 }
+        tally.longest = max(tally.longest, took)
+        return line
+    }
+
+    private func report(_ tally: Tally, until end: Duration) -> String? {
+        guard let since = tally.since, tally.slow > 0 else { return nil }
+        let longest = Double(tally.longest.components.seconds) + Double(tally.longest.components.attoseconds) / 1e18
+        let seconds = Int((end - since).components.seconds)
+        return "NVMe \(name): \(tally.slow) of \(tally.syncs) syncs of the image took 1 s or more in \(seconds) s, "
+            + "the longest \(String(format: "%.1f", longest)) s; \(tally.served) waiters needed no sync of their own"
     }
 }
