@@ -1,0 +1,36 @@
+name: osmates
+label: OSMates
+kind: backend
+version: 0.1.0
+manifest_version: 2
+author: OSMates
+license: MIT
+homepage: https://github.com/osmates/osmates/tree/main/integrations/hermes
+description: >
+  OSMates terminal backend for Hermes Agent: each task runs its terminal, file and code tools in a new clone of
+  an OSMates machine on this Mac, and the clone is deleted when the task ends. Select it with
+  `terminal.backend: osmates`.
+requires_hermes: ">=0.23.1"
+provides_tools: []
+provides_hooks: []
+config_schema:
+  machine:
+    type: str
+    default: ""
+    label: Machine
+    description: The OSMates machine or template each task clones. Empty clones the template for agents.
+  snapshot:
+    type: str
+    default: ""
+    label: Snapshot
+    description: A snapshot of the machine to clone instead of its current state.
+  user:
+    type: str
+    default: ""
+    label: Guest account
+    description: The account commands run as in the clone. Empty runs them as root.
+  sandbox:
+    type: bool
+    default: false
+    label: Agent sandbox
+    description: Make each clone an agent sandbox, with no shares and network access that is never open. Needs OSMates Pro.

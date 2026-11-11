@@ -1,0 +1,12 @@
+[project]
+name = "hermes-osmates"
+version = "0.1.0"
+description = "OSMates terminal backend for Hermes Agent: each task runs in a new clone of an OSMates machine."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = ["osmates>=0.1,<0.2"]
+
+[project.urls]
+Homepage = "https://osmates.com"
+Source = "https://github.com/osmates/osmates/tree/main/integrations/hermes"
