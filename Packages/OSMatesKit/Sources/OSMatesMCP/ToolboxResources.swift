@@ -6,6 +6,15 @@ import OSMatesDomain
 // notifies when the machine's events change; the screen changes too often to notify.
 extension VirtualMachineToolbox {
     static let scheme = "osmates://"
+    static let guideURI = "osmates://guide"
+
+    // OSMates' own text is everyone's; the tools follow the profile and the machines are read under the grants.
+    public func cacheScope(of result: MCPCacheable) -> MCPCacheScope {
+        switch result {
+        case .resourceTemplates, .resource(uri: Self.guideURI): .public
+        case .tools, .resources, .resource: .private
+        }
+    }
 
     public var resourceTemplates: [MCPResourceTemplate] {
         [
@@ -27,7 +36,7 @@ extension VirtualMachineToolbox {
     public func resources() async -> [MCPResource] {
         var resources = [
             MCPResource(
-                uri: "osmates://guide", name: "guide", title: "Using OSMates",
+                uri: Self.guideURI, name: "guide", title: "Using OSMates",
                 description: "How to use OSMates' tools well.", mimeType: "text/markdown")
         ]
         for machine in (try? await service.virtualMachines()) ?? [] {
@@ -47,7 +56,7 @@ extension VirtualMachineToolbox {
     }
 
     public func readResource(_ uri: String) async throws -> [MCPResourceContents] {
-        if uri == "osmates://guide" {
+        if uri == Self.guideURI {
             return [.text(uri: uri, mimeType: "text/markdown", Self.guide)]
         }
         guard let (name, kind) = Self.parse(uri) else { throw MCPResourceNotFound(uri: uri) }

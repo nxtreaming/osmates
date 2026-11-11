@@ -64,12 +64,40 @@ import Testing
         return fields
     }
 
-    static func modern(_ id: Int, _ method: String, _ params: [String: JSONValue] = [:]) -> JSONValue {
+    static func modern(
+        _ id: Int, _ method: String, _ params: [String: JSONValue] = [:], capabilities: JSONValue = [:]
+    ) -> JSONValue {
         var params = params
         params["_meta"] = [
-            "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": [:],
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": capabilities,
         ]
         return ["jsonrpc": "2.0", "id": .number(Double(id)), "method": .string(method), "params": .object(params)]
+    }
+
+    // The tasks extension through the listener: each poll, update and cancel names its task in Mcp-Name.
+    @Test func aClientFollowsATaskWithItsIDAsMcpName() async throws {
+        try await daemon.machine()
+        let (server, url, _) = try await server()
+        defer { Task { await server.close() } }
+        let tasks: JSONValue = ["extensions": ["io.modelcontextprotocol/tasks": [:]]]
+        let (created, _) = try await post(
+            url, Self.modern(1, "tools/call", ["name": "vm_start", "arguments": ["name": "dev"]], capabilities: tasks),
+            token: daemon.secret.text, fields: Self.modernFields("tools/call", name: "vm_start"))
+        let id = try #require(created?["result"]?["taskId"]?.stringValue, "\(String(describing: created))")
+        let task: [String: JSONValue] = ["taskId": .string(id), "inputResponses": [:]]
+
+        for (index, method) in ["tasks/get", "tasks/update", "tasks/cancel"].enumerated() {
+            let (answered, response) = try await post(
+                url, Self.modern(2 + index, method, task, capabilities: tasks), token: daemon.secret.text,
+                fields: Self.modernFields(method, name: id))
+            #expect(response.statusCode == 200, "\(method)")
+            #expect(answered?["result"]?["resultType"] == "complete", "\(method): \(String(describing: answered))")
+        }
+        let (refused, response) = try await post(
+            url, Self.modern(5, "tasks/get", task, capabilities: tasks), token: daemon.secret.text,
+            fields: Self.modernFields("tasks/get", name: "job-000000000000"))
+        #expect(response.statusCode == 400 && refused?["error"]?["code"] == -32020)
     }
 
     @Test func aClientListsTheToolsAndCallsOneIn2026_07_28() async throws {

@@ -1,0 +1,8 @@
+POST /mcp
+Host: 127.0.0.1:7330
+Content-Type: application/json
+MCP-Protocol-Version: 2026-07-28
+Mcp-Method: tasks/get
+Mcp-Name: job-1a2b3c4d5e6f
+
+{"jsonrpc":"2.0","id":2,"method":"tasks/get","params":{"taskId":"job-1a2b3c4d5e6f","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}

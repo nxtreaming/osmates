@@ -189,6 +189,12 @@ public enum StreamableHTTPExchange {
             ])
     }
 
+    // The body member each method's Mcp-Name carries: the core's, then the tasks extension's.
+    static let named: [(method: String, member: String)] = [
+        ("tools/call", "name"), ("resources/read", "uri"), ("prompts/get", "name"), ("tasks/get", "taskId"),
+        ("tasks/update", "taskId"), ("tasks/cancel", "taskId"),
+    ]
+
     // The 2026-07-28 headers against the body; nil when they agree.
     static func mismatch(_ head: HTTPHead, _ message: JSONRPCMessage, version: String) -> String? {
         guard message.params?["_meta"]?[MCPServer.protocolVersionKey]?.stringValue == version else {
@@ -199,10 +205,10 @@ public enum StreamableHTTPExchange {
         guard methods.count == 1, methods.first == method else {
             return "\(methodField) is missing or does not match the body's method."
         }
-        let named = ["tools/call": "name", "prompts/get": "name", "resources/read": "uri"][method]
         let names = head.values(nameField)
-        guard let key = named else {
-            return names.isEmpty ? nil : "\(nameField) is sent only with tools/call, resources/read and prompts/get."
+        guard let key = named.first(where: { $0.method == method })?.member else {
+            return names.isEmpty
+                ? nil : "\(nameField) is sent only with \(named.map { $0.method }.joined(separator: ", "))."
         }
         guard names.count == 1, let header = names.first, let value = decodedName(header) else {
             return "\(nameField) is missing or malformed."

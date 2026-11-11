@@ -66,6 +66,32 @@ struct StreamableHTTPExchangeTests {
         #expect((try? Self.post(call, Self.body(8, "tools/call", ["name": "vm_list"])).get()) != nil)
     }
 
+    // The tasks extension's requests carry their taskId as Mcp-Name, which must match it.
+    @Test func taskRequestsNameTheirTask() throws {
+        let task: [String: JSONValue] = ["taskId": "job-1a2b3c4d5e6f", "inputResponses": [:]]
+        for method in ["tasks/get", "tasks/update", "tasks/cancel"] {
+            var fields = Self.modern
+            fields["Mcp-Method"] = method
+            fields["Mcp-Name"] = "job-1a2b3c4d5e6f"
+            #expect(try Self.post(fields, Self.body(1, method, task)).get().kind == .request(id: 1, method: method))
+            fields["Mcp-Name"] = "=?base64?" + Data("job-1a2b3c4d5e6f".utf8).base64EncodedString() + "?="
+            #expect((try? Self.post(fields, Self.body(2, method, task)).get()) != nil, "\(method) in base64")
+
+            for name in ["job-000000000000", nil] {
+                fields["Mcp-Name"] = name
+                let answer = try #require(
+                    Self.post(fields, Self.body(3, method, task)).failure, "\(method) \(name ?? "")")
+                #expect(answer.status == 400 && Self.code(answer) == StreamableHTTPExchange.headerMismatch, "\(method)")
+            }
+        }
+        // 2025-11-25's tasks have no routing headers.
+        var legacy = Self.modern
+        legacy["MCP-Protocol-Version"] = "2025-11-25"
+        legacy["Mcp-Session-Id"] = "abc"
+        let posted = try Self.post(legacy, Self.body(4, "tasks/get", version: nil, task)).get()
+        #expect(posted.era == .legacy && posted.kind == .request(id: 4, method: "tasks/get"))
+    }
+
     @Test func mcpNameBase64Sentinel() throws {
         #expect(StreamableHTTPExchange.decodedName("vm_list") == "vm_list")
         let encoded = "=?base64?" + Data("Mạy ảnh".utf8).base64EncodedString() + "?="

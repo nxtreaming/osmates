@@ -75,5 +75,11 @@ It reads a finished task's result from `tasks/get`. Codex 0.167.0 still opens wi
   [ADR-0151](0151-mac-pairing-and-remote-machine-control.md) on
   2026-11-04: MCP also runs as lines between two Macs' helpers, for `osmates mcp --mac`, served on the paired
   Mac by the same `MCPServer` in stdio's mode.
+- Point 2 is amended on 2026-11-11: a cacheable 2026-07-28 result says `cacheScope` `public` only when it is OSMates'
+  own text, the same for every caller: `server/discover`, `resources/templates/list` and `osmates://guide`. `tools/list`
+  follows the client's profile, and `resources/list` and `osmates://{vm}/*` hold the person's machines under the
+  session's grants, so they say `private`, as MCP's caching page asks of per-user reads and filtered lists. Before,
+  every one said `public`. The toolbox decides the scope of each list and read, and `server/discover` is always
+  `public`, so stdio and HTTP give the same bytes.
 
-Tests: `IntegrationTests.AgentProtocol`, `OSMatesMCPTests`, `IntegrationTests.ClientContract`, `claudeCodeFollowsATaskToItsResult`, `codexSeesTheScreen`.
+Tests: `IntegrationTests.AgentProtocol`, `OSMatesMCPTests`, `MCPProtocolTests.cachesForEveryoneOnlyWhatIsTheSameForEveryone`, `IntegrationTests.ClientContract`, `claudeCodeFollowsATaskToItsResult`, `codexSeesTheScreen`.

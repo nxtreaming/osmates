@@ -33,7 +33,8 @@ enum MCPHTTPFuzz {
             "Accept: application/json, text/event-stream", "MCP-Protocol-Version: 2026-07-28",
             "MCP-Protocol-Version: 2025-06-18", "Mcp-Method: ", "Mcp-Name: =?base64?", "?=", "Mcp-Session-Id: ",
             #""jsonrpc":"2.0""#, #""id":"#, #""method":"#, #""params":"#, #""_meta":"#,
-            #""io.modelcontextprotocol/protocolVersion":"#, "tools/call", "tools/list", "initialize", "\n\n",
+            #""io.modelcontextprotocol/protocolVersion":"#, "tools/call", "tools/list", "initialize", "tasks/get",
+            #""taskId":"#, "\n\n",
         ].map { Array($0.utf8) },
         seeds: seeds
     ) { bytes in
@@ -140,6 +141,19 @@ enum MCPHTTPFuzz {
                 Mcp-Name: =?base64?dm1fbGlzdA==?=
 
                 {"jsonrpc":"2.0","id":"a","method":"tools/call","params":{"name":"vm_list","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}
+                """.utf8)),
+        FuzzSeed(
+            "modern-task-get",
+            Array(
+                """
+                POST /mcp
+                Host: 127.0.0.1:7330
+                Content-Type: application/json
+                MCP-Protocol-Version: 2026-07-28
+                Mcp-Method: tasks/get
+                Mcp-Name: job-1a2b3c4d5e6f
+
+                {"jsonrpc":"2.0","id":2,"method":"tasks/get","params":{"taskId":"job-1a2b3c4d5e6f","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}
                 """.utf8)),
         FuzzSeed(
             "legacy-initialize",
