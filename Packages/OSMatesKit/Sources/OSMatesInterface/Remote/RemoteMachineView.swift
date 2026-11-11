@@ -2,8 +2,7 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// A machine on a paired Mac: its display, which the app supplies, with the view's state over it and the toolbar's
-// Take Control, Resume Agent and Sign In (ADR-0174).
+// A machine on a paired Mac: the app's display, with the agent's pointer and the view's state over it (ADR-0174).
 public struct RemoteMachineView<Display: View>: View {
     @Bindable private var model: RemoteMachineModel
     private let display: Display
@@ -19,6 +18,11 @@ public struct RemoteMachineView<Display: View>: View {
         ZStack {
             if model.isOpen {
                 display
+                    .overlay {
+                        RemoteAgentPointer(
+                            holder: model.lease?.name, pointer: model.agentPointer,
+                            place: model.agentPointerPlace.map { CGPoint(x: $0.x, y: $0.y) })
+                    }
                     .opacity(model.heldReason == nil ? 1 : 0.3)
                     .accessibilityHidden(model.heldReason != nil)
             }
@@ -36,7 +40,7 @@ public struct RemoteMachineView<Display: View>: View {
                 .keyboardShortcut(.defaultAction)
         } message: {
             if let failure = model.actionFailure {
-                Text(verbatim: RemoteMachineWords.failureMessage(failure))
+                Text(verbatim: RemoteMachineWords.failureMessage(failure, machine: model.machine.name))
             }
         }
         .accessibilityElement(children: .contain)
@@ -80,6 +84,9 @@ public struct RemoteMachineView<Display: View>: View {
             } description: {
                 Text(RemoteMachineWords.whatToDo(after: end, mac: model.macName))
             } actions: {
+                if end == .machineStopped {
+                    startButton
+                }
                 Button(RemoteMachineWords.openAgain, action: openAgain)
             }
             .accessibilityIdentifier("remoteMachine.ended")
@@ -95,31 +102,59 @@ public struct RemoteMachineView<Display: View>: View {
                     Text(verbatim: suggestion)
                 }
             } actions: {
+                if model.isMachineOff {
+                    startButton
+                }
                 Button(RemoteMachineWords.openAgain, action: openAgain)
             }
             .accessibilityIdentifier("remoteMachine.refused")
         }
     }
 
+    // A start opens the view again once the other Mac runs the machine.
+    private var startButton: some View {
+        Button(model.startAction.title) {
+            Task { await model.start() }
+        }
+        .help(model.startAction.help)
+        .disabled(!model.canStart)
+        .accessibilityIdentifier("remoteMachine.startAgain")
+    }
+
+    // The library toolbar's one lifecycle button, then the machine window's Keys and control row (ADR-0048, ADR-0085).
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
-            if model.canResumeAgent {
-                Button {
-                    Task { await model.resumeAgent() }
-                } label: {
-                    Label(MachineAction.resumeAgent.title, systemImage: MachineAction.resumeAgent.symbolName)
+            if model.isMachineOff {
+                button(model.startAction, enabled: model.canStart, identifier: "remoteMachine.start") {
+                    await model.start()
                 }
-                .help(MachineAction.resumeAgent.help)
-                .accessibilityIdentifier("remoteMachine.resumeAgent")
             } else {
-                Button {
-                    Task { await model.takeControl() }
-                } label: {
-                    Label(MachineAction.takeControl.title, systemImage: MachineAction.takeControl.symbolName)
+                button(.shutDown, enabled: model.canShutDown, identifier: "remoteMachine.shutDown") {
+                    await model.shutDown()
                 }
-                .help(MachineAction.takeControl.help)
-                .disabled(!model.canTakeControl)
-                .accessibilityIdentifier("remoteMachine.takeControl")
+            }
+            Menu {
+                RemoteSendKeysItems(model: model)
+            } label: {
+                Label(SendKeysWords.toolbarLabel, systemImage: "keyboard")
+            }
+            .help(SendKeysWords.toolbarHelp)
+            .disabled(!model.canSendKeys)
+            .accessibilityIdentifier("remoteMachine.keys")
+            if model.canResumeAgent {
+                button(.resumeAgent, enabled: true, identifier: "remoteMachine.resumeAgent") {
+                    await model.resumeAgent()
+                }
+                button(.endAgentSession, enabled: model.canEndAgentSession, identifier: "remoteMachine.end") {
+                    await model.endAgentSession()
+                }
+                button(.undoAgentSession, enabled: model.canUndoAgentSession, identifier: "remoteMachine.undo") {
+                    await model.undoAgentSession()
+                }
+            } else {
+                button(.takeControl, enabled: model.canTakeControl, identifier: "remoteMachine.takeControl") {
+                    await model.takeControl()
+                }
             }
             if model.machine.system == .macOS || model.machine.system == .windows {
                 Button {
@@ -132,6 +167,19 @@ public struct RemoteMachineView<Display: View>: View {
                 .accessibilityIdentifier("remoteMachine.signIn")
             }
         }
+    }
+
+    private func button(
+        _ action: MachineAction, enabled: Bool, identifier: String, perform: @escaping @MainActor () async -> Void
+    ) -> some View {
+        Button {
+            Task { await perform() }
+        } label: {
+            Label(action.title, systemImage: action.symbolName)
+        }
+        .help(RemoteMachineWords.help(of: action, mac: model.macName))
+        .disabled(!enabled)
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -193,7 +241,7 @@ public enum RemoteMachineWords {
                 localized: "“\(mac)” closed the connection. Open the view again once it can be reached.",
                 bundle: .module)
         case .machineStopped:
-            String(localized: "Start it on “\(mac)”, then open the view again.", bundle: .module)
+            String(localized: "Start it on “\(mac)” from here, and the view opens again.", bundle: .module)
         case .inputOverflow:
             String(localized: "More input came than “\(mac)” takes at once. Open the view again.", bundle: .module)
         case .inputStalled:
@@ -216,17 +264,44 @@ public enum RemoteMachineWords {
         case .signInFailed, .refused(.signIn, _): String(localized: "“\(machine)” was not signed in", bundle: .module)
         case .refused(.takeControl, _): String(localized: "Control was not taken", bundle: .module)
         case .refused(.resumeAgent, _): String(localized: "The agent was not resumed", bundle: .module)
+        case .refused(.endAgentSession, _): String(localized: "The agent’s session did not end", bundle: .module)
+        case .noSessionSnapshot, .refused(.undoAgentSession, _):
+            String(localized: "The agent’s session was not undone", bundle: .module)
+        case .refused(.power(.start), _): String(localized: "“\(machine)” did not start", bundle: .module)
+        case .refused(.power(.shutDown), _): String(localized: "“\(machine)” did not shut down", bundle: .module)
+        case .refused(.power(.suspend), _): String(localized: "“\(machine)” was not suspended", bundle: .module)
         }
     }
 
     // osmatesd's words as it gives them, or the system's refusal of the password.
-    public static func failureMessage(_ failure: RemoteMachineModel.ActionFailure) -> String {
+    public static func failureMessage(_ failure: RemoteMachineModel.ActionFailure, machine: String) -> String {
         switch failure {
         case .signInFailed:
             String(
                 localized: "The machine didn’t take the password. Sign in at the machine’s window on its own Mac.",
                 bundle: .module)
+        case .noSessionSnapshot:
+            String(localized: "“\(machine)” has no snapshot of an agent’s session to return to.", bundle: .module)
         case .refused(_, let text): text
         }
+    }
+
+    // The machine's memory is saved on the Mac that runs it.
+    public static func help(of action: MachineAction, mac: String) -> String {
+        switch action {
+        case .suspend: String(localized: "Save the machine’s memory on “\(mac)” and turn it off", bundle: .module)
+        default: action.help
+        }
+    }
+
+    // The machine window's question, with the Mac that keeps the machine and the copies (ADR-0077 point 10).
+    @MainActor
+    public static func undoAgentSession(_ undo: RemoteSessionUndo, of model: RemoteMachineModel) -> ConfirmationWords {
+        let state = model.machine.state
+        return ConfirmationWords.undoAgentSession(
+            agent: undo.agent ?? model.lease?.name ?? String(localized: "the agent", bundle: .module),
+            machine: model.machine.name, returnsTo: undo.createdAt,
+            isRunning: state == .running || state == .paused || state == .stopping, savedFirst: undo.savedFirst,
+            host: model.macName)
     }
 }

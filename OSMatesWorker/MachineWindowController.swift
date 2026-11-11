@@ -40,6 +40,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     private var snapshotSheet: SnapshotSheet?
     // While an agent drives the machine (ADR-0077 point 12), and its pointer over the display (ADR-0085).
     private var controlAccessory: ControlAccessory?
+    private var viewedAccessory: ViewedAccessory?
     var agentPointer: AgentPointerOverlay? {
         didSet { followAgentPointer() }
     }
@@ -229,7 +230,31 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         toolbarDelegate.update(commands: model.commands)
         followPage()
         followControl(container == nil ? nil : report.control)
+        followViewers(report.viewers)
         machineWindow.toolbar?.validateVisibleItems()
+    }
+
+    // On the stopped page too: a view outlives the window's display.
+    private func followViewers(_ viewers: [String]) {
+        guard !viewers.isEmpty else {
+            if let accessory = viewedAccessory,
+                let index = machineWindow.titlebarAccessoryViewControllers.firstIndex(of: accessory)
+            {
+                keepingContentSize { machineWindow.removeTitlebarAccessoryViewController(at: index) }
+            }
+            viewedAccessory = nil
+            return
+        }
+        if let accessory = viewedAccessory {
+            if accessory.viewers != viewers {
+                keepingContentSize { accessory.show(viewers) }
+            }
+        } else {
+            let accessory = ViewedAccessory()
+            accessory.show(viewers)
+            viewedAccessory = accessory
+            keepingContentSize { machineWindow.addTitlebarAccessoryViewController(accessory) }
+        }
     }
 
     // The Clipboard and Sound items, which their menus' owners make.

@@ -101,6 +101,10 @@ private struct MachineMenu: View {
                 Text(verbatim: overlay.title)
                     .accessibilityIdentifier("menuBar.detail.\(id)")
             }
+            if let viewed = ViewedWords.viewed(by: row.viewers) {
+                Text(verbatim: viewed)
+                    .accessibilityIdentifier("menuBar.viewed.\(id)")
+            }
             ForEach(row.groups, id: \.self) { group in
                 Divider()
                 ForEach(group, id: \.self) { action in
@@ -119,8 +123,9 @@ private struct MachineMenu: View {
         .accessibilityIdentifier("menuBar.machine.\(id)")
     }
 
-    // A live microphone shows over the phase.
+    // A view from another device shows over a live microphone, and that over the phase.
     private var symbol: String {
-        row.usesMicrophone ? MachineStatus.Overlay.microphone.symbolName : row.status.phase.symbolName
+        if !row.viewers.isEmpty { return ViewedWords.symbolName }
+        return row.usesMicrophone ? MachineStatus.Overlay.microphone.symbolName : row.status.phase.symbolName
     }
 }

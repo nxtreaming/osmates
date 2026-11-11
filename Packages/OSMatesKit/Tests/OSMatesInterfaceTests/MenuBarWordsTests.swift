@@ -34,6 +34,14 @@ import Testing
         #expect(try line([mine, theirs]) == "2 questions are waiting…")
     }
 
+    // The window and the extra say it alike.
+    @Test func aViewedMachineNamesItsDevicesOnce() {
+        #expect(ViewedWords.viewed(by: []) == nil)
+        #expect(ViewedWords.viewed(by: ["Studio"]) == "Viewed from “Studio”")
+        #expect(ViewedWords.viewed(by: ["Studio", "iPhone", "Studio"]) == "Viewed from “Studio” and “iPhone”")
+        #expect(!ViewedWords.help.isEmpty)
+    }
+
     // A paused machine's line says what holds it; the overlays have lines of their own.
     @Test func aMachinesFirstLineIsItsPhase() {
         let running = MachineStatus(MachineCondition(phase: .running))

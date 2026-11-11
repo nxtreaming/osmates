@@ -111,10 +111,10 @@ public final class AgentPointerOverlay: AgentPointerPresenter {
                 content.pointerPosition = destination
                 content.pointerOpacity = 0
             }
-            await animate(duration, timing: .linear) { self.content.pointerOpacity = 1 }
+            await content.animate(duration, timing: .linear) { self.content.pointerOpacity = 1 }
         case .glide(let duration):
             AgentPointerView.withoutAnimation { content.pointerOpacity = 1 }
-            await animate(duration, timing: .easeOut) { self.content.pointerPosition = destination }
+            await content.animate(duration, timing: .easeOut) { self.content.pointerPosition = destination }
         }
         shownPixel = cue.point
         content.update(
@@ -148,7 +148,7 @@ public final class AgentPointerOverlay: AgentPointerPresenter {
             for point in path.dropFirst() {
                 guard turn == generation, isShown else { return }
                 let next = self.point(of: point)
-                await animate(AgentPointerMotion.dragSegment(reduceMotion: reduceMotion), timing: .linear) {
+                await content.animate(AgentPointerMotion.dragSegment(reduceMotion: reduceMotion), timing: .linear) {
                     self.content.pointerPosition = next
                 }
                 shownPixel = point
@@ -171,7 +171,7 @@ public final class AgentPointerOverlay: AgentPointerPresenter {
         dimming = Task { [weak self] in
             try? await Task.sleep(for: AgentPointerMotion.dimsAfter)
             guard let self, !Task.isCancelled, turn == self.generation else { return }
-            await self.animate(.milliseconds(300), timing: .linear) {
+            await self.content.animate(.milliseconds(300), timing: .linear) {
                 self.content.pointerOpacity = Float(AgentPointerMotion.dimmedOpacity)
             }
         }
@@ -204,33 +204,6 @@ public final class AgentPointerOverlay: AgentPointerPresenter {
     private var isOnScreen: Bool {
         guard let parent else { return false }
         return parent.isVisible && !parent.isMiniaturized && parent.occlusionState.contains(.visible)
-    }
-
-    // Ends at once when its task is cancelled, with the pointer where the animation was going.
-    private func animate(_ duration: Duration, timing: CAMediaTimingFunctionName, _ change: @escaping () -> Void)
-        async
-    {
-        let seconds = Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
-        guard seconds > 0 else {
-            AgentPointerView.withoutAnimation(change)
-            return
-        }
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = seconds
-                    context.timingFunction = CAMediaTimingFunction(name: timing)
-                    context.allowsImplicitAnimation = true
-                    CATransaction.setAnimationDuration(seconds)
-                    CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: timing))
-                    change()
-                } completionHandler: {
-                    continuation.resume()
-                }
-            }
-        } onCancel: {
-            Task { @MainActor [weak self] in self?.content.stopAnimations() }
-        }
     }
 
     private static func makeWindow() -> NSWindow {
@@ -453,6 +426,31 @@ final class AgentPointerView: NSView {
         pointer.removeAllAnimations()
         target.removeAllAnimations()
         nameTag.layer?.removeAllAnimations()
+    }
+
+    // Ends at once when its task is cancelled, with the pointer where the animation was going.
+    func animate(_ duration: Duration, timing: CAMediaTimingFunctionName, _ change: @escaping () -> Void) async {
+        let seconds = Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
+        guard seconds > 0 else {
+            Self.withoutAnimation(change)
+            return
+        }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = seconds
+                    context.timingFunction = CAMediaTimingFunction(name: timing)
+                    context.allowsImplicitAnimation = true
+                    CATransaction.setAnimationDuration(seconds)
+                    CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: timing))
+                    change()
+                } completionHandler: {
+                    continuation.resume()
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.stopAnimations() }
+        }
     }
 
     static func withoutAnimation(_ change: () -> Void) {

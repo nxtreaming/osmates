@@ -246,6 +246,22 @@ import Testing
         accessory.view.subviews.compactMap { $0 as? NSButton }.filter { !$0.isHidden }
     }
 
+    @Test func theViewedAccessorySaysWhoViews() throws {
+        let window = window(width: 700)
+        defer { window.close() }
+        let accessory = ViewedAccessory()
+        accessory.show(["Studio", "iPhone"])
+        window.addTitlebarAccessoryViewController(accessory)
+        window.layoutIfNeeded()
+        let label = try #require(accessory.view.subviews.compactMap { $0 as? NSTextField }.first)
+        #expect(label.stringValue == "Viewed from “Studio” and “iPhone”")
+        #expect(accessory.view.accessibilityLabel() == label.stringValue)
+        #expect(accessory.view.subviews.contains { ($0 as? NSImageView)?.image != nil })
+        #expect(accessory.layoutAttribute == .bottom && accessory.view.frame.height >= label.fittingSize.height)
+        accessory.show(["iPhone"])
+        #expect(label.stringValue == "Viewed from “iPhone”" && accessory.viewers == ["iPhone"])
+    }
+
     // Wide, the paused lease offers its three buttons beside the sentence.
     @Test func thePausedLeaseOffersItsButtons() {
         let (window, accessory) = pausedLease(width: 900)

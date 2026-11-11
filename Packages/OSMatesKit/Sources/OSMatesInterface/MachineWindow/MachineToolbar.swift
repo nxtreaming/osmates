@@ -96,9 +96,9 @@ public final class MachineToolbar: NSObject, NSToolbarDelegate {
             return item
         case Self.keys:
             let item = NSMenuToolbarItem(itemIdentifier: itemIdentifier)
-            item.label = String(localized: "Keys", bundle: .module)
-            item.paletteLabel = String(localized: "Send Keys", bundle: .module)
-            item.toolTip = String(localized: "Send keys the Mac keeps for itself or lacks", bundle: .module)
+            item.label = SendKeysWords.toolbarLabel
+            item.paletteLabel = SendKeysWords.menu
+            item.toolTip = SendKeysWords.toolbarHelp
             item.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: item.paletteLabel)
             item.showsIndicator = true
             item.menu = keysMenu()

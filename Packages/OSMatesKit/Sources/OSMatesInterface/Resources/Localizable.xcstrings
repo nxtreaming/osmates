@@ -914,6 +914,12 @@
     "Allow…" : {
 
     },
+    "Alt+Print Screen" : {
+
+    },
+    "Alt+Tab" : {
+
+    },
     "Always" : {
 
     },
@@ -945,6 +951,9 @@
 
     },
     "Another OSMates Runs the Service" : {
+
+    },
+    "Another of your devices shows this machine’s screen and can use its keyboard and pointer." : {
 
     },
     "Another snapshot of “%@” has this name." : {
@@ -1089,6 +1098,9 @@
 
     },
     "Both Ways" : {
+
+    },
+    "Break (Ctrl+Pause)" : {
 
     },
     "Bring Its Other Disks" : {
@@ -1452,6 +1464,12 @@
     "Command Line" : {
 
     },
+    "Command-Space (Spotlight)" : {
+
+    },
+    "Command-Tab (App Switcher)" : {
+
+    },
     "Compact" : {
 
     },
@@ -1550,6 +1568,9 @@
 
     },
     "Copies on this Mac stay as they are." : {
+
+    },
+    "Copies on “%@” stay as they are." : {
 
     },
     "Copies with these folders last 24 hours from when you save." : {
@@ -1693,6 +1714,22 @@
 
     },
     "Credentials May Be Out of Date" : {
+
+    },
+    "Ctrl+Alt+Delete" : {
+
+    },
+    "Ctrl+Alt+F%lld (Console %lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Ctrl+Alt+F%1$lld (Console %2$lld)"
+          }
+        }
+      }
+    },
+    "Ctrl+Shift+Esc (Task Manager)" : {
 
     },
     "Custom Size" : {
@@ -2056,6 +2093,9 @@
     "For what you tick now. What it may do already keeps its own time." : {
 
     },
+    "Force Quit Applications" : {
+
+    },
     "Force Stop" : {
 
     },
@@ -2374,6 +2414,9 @@
 
     },
     "Input waited more than 10 seconds for “%@”, so the view ended rather than let it land late. Check the network between the two Macs, then open the view again." : {
+
+    },
+    "Insert" : {
 
     },
     "Insert Disc…" : {
@@ -2709,6 +2752,9 @@
     "Keys" : {
 
     },
+    "Keys a Mac Keyboard Lacks" : {
+
+    },
     "Kind" : {
 
     },
@@ -2903,6 +2949,9 @@
     "Location" : {
 
     },
+    "Lock Screen" : {
+
+    },
     "Logs from" : {
 
     },
@@ -3020,6 +3069,9 @@
     "Memory in Use" : {
 
     },
+    "Menu" : {
+
+    },
     "Menu Bar" : {
 
     },
@@ -3027,6 +3079,9 @@
 
     },
     "Microphone changed" : {
+
+    },
+    "Mission Control" : {
 
     },
     "Model APIs" : {
@@ -3398,6 +3453,9 @@
 
     },
     "Notifications on" : {
+
+    },
+    "Num Lock" : {
 
     },
     "OK" : {
@@ -3927,6 +3985,9 @@
 
     },
     "Previous" : {
+
+    },
+    "Print Screen" : {
 
     },
     "Privacy" : {
@@ -4506,6 +4567,9 @@
     "Save the machine’s memory on this Mac and turn it off" : {
 
     },
+    "Save the machine’s memory on “%@” and turn it off" : {
+
+    },
     "Save the recording as a folder others can read" : {
 
     },
@@ -4608,6 +4672,12 @@
 
     },
     "Screens, Output and Video" : {
+
+    },
+    "Screenshot" : {
+
+    },
+    "Scroll Lock" : {
 
     },
     "Scroll at %@, %@" : {
@@ -4947,7 +5017,7 @@
     "Start it first." : {
 
     },
-    "Start it on “%@”, then open the view again." : {
+    "Start it on “%@” from here, and the view opens again." : {
 
     },
     "Start it to reach it with ssh." : {
@@ -5218,6 +5288,9 @@
     "The Recording Can’t Be Read" : {
 
     },
+    "The Super key, alone." : {
+
+    },
     "The TPM cannot save its state." : {
 
     },
@@ -5245,7 +5318,13 @@
     "The agent was not resumed" : {
 
     },
+    "The agent’s session did not end" : {
+
+    },
     "The agent’s session ended." : {
+
+    },
+    "The agent’s session was not undone" : {
 
     },
     "The answer named an address on a private network" : {
@@ -5326,6 +5405,9 @@
 
     },
     "The guest agent did not write the machine’s cached data out first, so it holds only what was on the disk, as after a power cut." : {
+
+    },
+    "The guest decides what this does; a Linux console usually restarts." : {
 
     },
     "The gzip file cannot be read: %@." : {
@@ -6169,6 +6251,9 @@
     "View and use the machine in a window of this Mac" : {
 
     },
+    "Viewed from %@" : {
+
+    },
     "Virtualization.framework" : {
 
     },
@@ -6333,6 +6418,9 @@
     "Windows Drivers" : {
 
     },
+    "Windows Key" : {
+
+    },
     "Windows drivers installed" : {
 
     },
@@ -6379,6 +6467,27 @@
 
     },
     "Windows takes a new scale the next time someone signs in." : {
+
+    },
+    "Windows+D (Desktop)" : {
+
+    },
+    "Windows+E (File Explorer)" : {
+
+    },
+    "Windows+L (Lock)" : {
+
+    },
+    "Windows+R (Run)" : {
+
+    },
+    "Windows+Shift+S (Screenshot)" : {
+
+    },
+    "Windows+Tab (Task View)" : {
+
+    },
+    "Windows+V (Clipboard History)" : {
 
     },
     "Windows, Linux and macOS machines share the clipboard with this Mac." : {
@@ -6690,6 +6799,12 @@
     "“%@” closed the connection. Open the view again once it can be reached." : {
 
     },
+    "“%@” did not shut down" : {
+
+    },
+    "“%@” did not start" : {
+
+    },
     "“%@” gets its full speed back when it restarts." : {
 
     },
@@ -6712,6 +6827,9 @@
           }
         }
       }
+    },
+    "“%@” has no snapshot of an agent’s session to return to." : {
+
     },
     "“%@” is allowed already." : {
 
@@ -6798,6 +6916,9 @@
       }
     },
     "“%@” was not signed in" : {
+
+    },
+    "“%@” was not suspended" : {
 
     },
     "“%@”, its disk and its %lld snapshots are deleted. This cannot be undone." : {

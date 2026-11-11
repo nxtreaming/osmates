@@ -20,6 +20,7 @@ extension FocusedValues {
 struct LibraryCommands: Commands {
     @FocusedValue(\.library) private var library
     @FocusedValue(\.find) private var find
+    @FocusedValue(\.remoteMachine) private var remoteMachine
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -44,9 +45,14 @@ struct LibraryCommands: Commands {
                 .disabled(selected?.actions.allows(.showSnapshots) != true)
             Divider()
         }
+        // A paired Mac's machine window in front has the menu to itself (ADR-0174).
         CommandMenu("Machine") {
-            MachineActionItems(selected, in: .machineMenu)
-                .environment(\.libraryHandlers, library?.handlers ?? LibraryHandlers(isAvailable: false))
+            if let remoteMachine {
+                RemoteMachineMenuItems(model: remoteMachine)
+            } else {
+                MachineActionItems(selected, in: .machineMenu)
+                    .environment(\.libraryHandlers, library?.handlers ?? LibraryHandlers(isAvailable: false))
+            }
         }
     }
 

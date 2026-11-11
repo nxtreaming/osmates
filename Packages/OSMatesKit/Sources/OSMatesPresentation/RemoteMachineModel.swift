@@ -21,24 +21,38 @@ public final class RemoteMachineModel {
         case refused(Explanation)
     }
 
+    public typealias Confirm = @MainActor @Sendable (RemoteSessionUndo) async -> Bool
+    public typealias Undo = @Sendable (RemoteSessionUndo, _ confirming: @escaping Confirm) async throws -> Void
+
     // What the window reaches the other Mac through: each view's socket, the decoder of its layer, which every view
-    // of the window uses in turn, and Sign In and control on the Mac's events connection.
+    // of the window uses in turn, and Sign In, control, Undo Agent Session and power on the Mac's events connection.
     public struct Connection: Sendable {
         public var open: @Sendable () async throws -> any ViewChannel
         public var decoder: any FrameDecoding
         public var signIn: @Sendable (_ assumingLocked: Bool) async throws -> Verification.Status
         public var control: @Sendable (PersonControl) async throws -> Void
+        // What Undo Agent Session returns to, nil without a session snapshot.
+        public var sessionUndo: @Sendable () async throws -> RemoteSessionUndo?
+        // The revert to the snapshot the person confirmed; a newer one is confirmed again (ADR-0077 point 10).
+        public var undoAgentSession: Undo
+        public var power: @Sendable (RemoteMachinePower) async throws -> Void
 
         public init(
             open: @escaping @Sendable () async throws -> any ViewChannel,
             decoder: any FrameDecoding,
             signIn: @escaping @Sendable (_ assumingLocked: Bool) async throws -> Verification.Status,
-            control: @escaping @Sendable (PersonControl) async throws -> Void
+            control: @escaping @Sendable (PersonControl) async throws -> Void,
+            sessionUndo: @escaping @Sendable () async throws -> RemoteSessionUndo?,
+            undoAgentSession: @escaping Undo,
+            power: @escaping @Sendable (RemoteMachinePower) async throws -> Void
         ) {
             self.open = open
             self.decoder = decoder
             self.signIn = signIn
             self.control = control
+            self.sessionUndo = sessionUndo
+            self.undoAgentSession = undoAgentSession
+            self.power = power
         }
     }
 
@@ -72,13 +86,16 @@ public final class RemoteMachineModel {
     }
 
     public enum Action: Hashable, Sendable {
-        case signIn, takeControl, resumeAgent
+        case signIn, takeControl, resumeAgent, endAgentSession, undoAgentSession
+        case power(RemoteMachinePower)
     }
 
-    // A Sign In, Take Control or Resume Agent the other Mac didn't do.
+    // A command the other Mac didn't do.
     public enum ActionFailure: Hashable, Sendable {
         // The machine's system didn't take the password.
         case signInFailed
+        // The machine has no snapshot of an agent's session to return to.
+        case noSessionSnapshot
         // Why, as osmatesd on either Mac says it.
         case refused(Action, String)
     }
@@ -98,11 +115,16 @@ public final class RemoteMachineModel {
     // The agent's pointer the worker sent, on the frame of its epoch.
     public private(set) var agentPointer: ViewPoint?
     public private(set) var isSigningIn = false
+    public private(set) var isUndoing = false
+    // A Start, Shut Down or Suspend that waits for the other Mac's answer.
+    public private(set) var powering: RemoteMachinePower?
     public var actionFailure: ActionFailure?
     // The rect of the window's video area, in its own top-left points.
     public var bounds = ViewRect(x: 0, y: 0, width: 0, height: 0)
     // The window stops its capture as the release chord does: input that could no longer land ended the view.
     @ObservationIgnored public var onStall: (() -> Void)?
+    // The window asks the person, as the machine's window does, before each snapshot Undo Agent Session returns to.
+    @ObservationIgnored public var confirmUndo: Confirm = { _ in false }
 
     @ObservationIgnored private let connection: Connection
     @ObservationIgnored private let timing: Timing
@@ -164,6 +186,30 @@ public final class RemoteMachineModel {
 
     public var canTakeControl: Bool { isOpen && lease.map { !$0.isPaused } == true }
     public var canResumeAgent: Bool { isOpen && lease?.isPaused == true }
+    public var canEndAgentSession: Bool { isOpen && lease != nil }
+    // Only the other Mac knows whether a session snapshot exists; Undo asks it first.
+    public var canUndoAgentSession: Bool { isOpen && lease != nil && !isUndoing }
+
+    public var isMachineOff: Bool {
+        machine.state == .stopped || machine.state == .failed || machine.state == .suspended
+    }
+
+    // A suspended machine resumes from its saved memory as a start does (ADR-0064).
+    public var startAction: MachineAction { machine.state == .suspended ? .resume : .start }
+
+    public var canStart: Bool { powering == nil && isMachineOff }
+    public var canShutDown: Bool { powering == nil && (machine.state == .running || machine.state == .paused) }
+    public var canSuspend: Bool { canShutDown }
+
+    // Keys go as the view's input, the person's, as the machine window's Send Keys do (ADR-0048).
+    public var canSendKeys: Bool { takesInput && machine.state == .running }
+    public var sendKeys: [[SendKeys]] { SendKeys.groups(for: machine.system, engine: engine) }
+    public var lackingKeys: [SendKeys] { SendKeys.lacking(for: machine.system, engine: engine) }
+
+    // A spec file's machine doesn't say: Windows runs only on the engine, others are given the keys both engines take.
+    private var engine: VirtualMachineEngineKind {
+        machine.engine ?? (machine.system == .windows ? .hypervisor : .virtualization)
+    }
 
     // The other Mac's state of the machine, as Remote Macs lists it.
     public func update(_ machine: RemoteMachine) {
@@ -388,9 +434,11 @@ public final class RemoteMachineModel {
         make(.scroll(at: waiting.at, deltaX: deltaX, deltaY: deltaY))
     }
 
-    // Where the agent's pointer shows in `bounds`; none for another epoch than the frame shown.
+    // Where the agent's pointer shows in `bounds`: on the frame of its epoch, while the agent drives and the view shows.
     public var agentPointerPlace: (x: Double, y: Double)? {
-        guard let picture, let agentPointer, agentPointer.epoch == picture.epoch else { return nil }
+        guard phase == .showing, lease?.isPaused == false, let picture, let agentPointer,
+            agentPointer.epoch == picture.epoch
+        else { return nil }
         return ViewGeometry.videoPoint(
             of: agentPointer.displayPoint, video: ViewGeometry.video(mode: picture.mode, in: bounds),
             placement: ViewGeometry.placement(mode: picture.mode, display: picture.display))
@@ -435,11 +483,78 @@ public final class RemoteMachineModel {
         await control(.resume, .resumeAgent)
     }
 
+    public func endAgentSession() async {
+        guard canEndAgentSession else { return }
+        await control(.end, .endAgentSession)
+    }
+
     private func control(_ change: PersonControl, _ action: Action) async {
         do {
             try await connection.control(change)
         } catch {
             actionFailure = .refused(action, Explanation(error).description)
+        }
+    }
+
+    // Asks the other Mac what the undo returns to, then the person, and reverts only to the snapshot they confirmed.
+    public func undoAgentSession() async {
+        guard canUndoAgentSession else { return }
+        isUndoing = true
+        defer { isUndoing = false }
+        do {
+            guard let undo = try await connection.sessionUndo() else {
+                actionFailure = .noSessionSnapshot
+                return
+            }
+            try await connection.undoAgentSession(undo) { [weak self] undo in
+                await self?.confirmUndo(undo) ?? false
+            }
+        } catch {
+            actionFailure = .refused(.undoAgentSession, Explanation(error).description)
+        }
+    }
+
+    // Once the machine runs, the window views it again, unless it was closed or opened again meanwhile.
+    public func start() async {
+        guard canStart else { return }
+        let opening = openings
+        guard await power(.start), opening == openings, !isOpen else { return }
+        await open()
+    }
+
+    public func shutDown() async {
+        guard canShutDown else { return }
+        await power(.shutDown)
+    }
+
+    public func suspend() async {
+        guard canSuspend else { return }
+        await power(.suspend)
+    }
+
+    @discardableResult
+    private func power(_ action: RemoteMachinePower) async -> Bool {
+        powering = action
+        defer { powering = nil }
+        do {
+            try await connection.power(action)
+            return true
+        } catch {
+            actionFailure = .refused(.power(action), Explanation(error).description)
+            return false
+        }
+    }
+
+    public func send(_ keys: SendKeys) {
+        guard canSendKeys else { return }
+        sendScroll()
+        let keystroke = keys.keystroke
+        let modifiers = KeyModifier.allCases.filter(keystroke.modifiers.contains).map(\.key)
+        for key in modifiers + [keystroke.key] {
+            make(.keyDown(key))
+        }
+        for key in [keystroke.key] + modifiers.reversed() {
+            make(.keyUp(key))
         }
     }
 }

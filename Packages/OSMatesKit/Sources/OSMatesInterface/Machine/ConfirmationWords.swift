@@ -49,7 +49,8 @@ public struct ConfirmationWords: Hashable, Sendable {
     // The machine's disks go back to the session's snapshot, the person's changes since then too (ADR-0077 point 10),
     // after the machine is saved as its policy says (ADR-0079). `isRunning` nil: the asker does not know.
     public static func undoAgentSession(
-        agent: String, machine: String, returnsTo date: Date, isRunning: Bool?, savedFirst: SavedBeforeRevert?
+        agent: String, machine: String, returnsTo date: Date, isRunning: Bool?, savedFirst: SavedBeforeRevert?,
+        host: String? = nil
     ) -> ConfirmationWords {
         let time = Formats.time(date)
         let turnedOff: String? =
@@ -70,7 +71,10 @@ public struct ConfirmationWords: Hashable, Sendable {
             String(
                 localized: "The disks of “\(machine)” return to \(time). Changes since then are lost, yours included.",
                 bundle: .module),
-            turnedOff, String(localized: "Copies on this Mac stay as they are.", bundle: .module),
+            turnedOff,
+            // A paired Mac asks about the copies on the Mac that runs the machine (ADR-0174).
+            host.map { host in String(localized: "Copies on “\(host)” stay as they are.", bundle: .module) }
+                ?? String(localized: "Copies on this Mac stay as they are.", bundle: .module),
             savedFirst.map(Self.savedFirst),
         ]
         return ConfirmationWords(

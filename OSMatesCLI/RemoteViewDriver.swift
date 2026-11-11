@@ -20,7 +20,9 @@
         @Option var seconds: Int = 10
         // Each step after the first frame, in order: `type:<text>`, `key:<name>`, `click:<x>,<y>`, `move:<x>,<y>`,
         // `wait:<ms>`, `stop-acks:<ms>`, which holds acknowledgments while `alive` goes on and then sends them as
-        // dropped, or `sign-in:<locked>`, a Sign In over the Mac's events, `true` when the screen is taken as locked.
+        // dropped, `sign-in:<locked>`, a Sign In over the Mac's events, `true` when the screen is taken as locked, and
+        // on those events `control:<pause|resume|end>`, `undo:<latest|<snapshot id>>` and
+        // `power:<start|shutDown|suspend>`.
         @Option(name: .customLong("step")) var steps: [String] = []
 
         struct Report: Encodable {
@@ -41,6 +43,10 @@
             var bytes = 0
             // What came of each Sign In: the verification's status, or why it failed.
             var signIns: [String] = []
+            // `<x>,<y>` or `none`.
+            var agentPointers: [String] = []
+            // `done`, or the host's words.
+            var requests: [String] = []
         }
 
         func run() async throws {
@@ -122,9 +128,64 @@
                 state.releaseAcks(on: socket)
             case "sign-in":
                 state.signedIn(try await signIn(assumingLocked: value == "true"))
+            case "control":
+                guard let change = PersonControl(rawValue: value) else { throw ValidationError("No change \(value)") }
+                state.requested(
+                    try await ask(.control(machine: machine, change: change), within: .seconds(15)) {
+                        guard case .controlled(machine, change, let failure) = $0 else { return nil }
+                        return failure ?? "done"
+                    })
+            case "undo":
+                state.requested(try await undo(value))
+            case "power":
+                guard let action = RemoteMachinePower(rawValue: value) else {
+                    throw ValidationError("No power \(value)")
+                }
+                state.requested(
+                    try await ask(.power(machine: machine, action: action), within: .seconds(300)) {
+                        guard case .powered(machine, action, let failure) = $0 else { return nil }
+                        return failure ?? "done"
+                    })
             default:
                 throw ValidationError("No step \(parts[0])")
             }
+        }
+
+        // `latest` reads the snapshot the host names first, as the window's question does.
+        private func undo(_ value: String) async throws -> String {
+            var expected = UUID(uuidString: value)
+            if expected == nil {
+                let read = try await ask(.sessionUndo(machine: machine), within: .seconds(15)) { event -> String? in
+                    guard case .sessionUndo(machine, let undo, let failure) = event else { return nil }
+                    return undo?.snapshot.uuidString ?? failure ?? "none"
+                }
+                guard let snapshot = UUID(uuidString: read) else { return read }
+                expected = snapshot
+            }
+            guard let expected else { return "none" }
+            return try await ask(.undoAgentSession(machine: machine, expecting: expected), within: .seconds(600)) {
+                guard case .undone(machine, expected, let failure) = $0 else { return nil }
+                return failure.map { "\($0.code): \($0.message)" } ?? "done"
+            }
+        }
+
+        private func ask(
+            _ request: DeviceEventRequest, within wait: Duration, answer: (DeviceEvent) -> String?
+        ) async throws -> String {
+            let (_, handle) = try await makeService().connectRemoteMac(RemoteMacRequest(mac: mac, route: .events))
+            let events = LineSocket(handle, limit: DeviceProtocol.maximumFrame + 1)
+            defer { events.close() }
+            await events.send(DeviceFrames.encode(request))
+            let waiting = Task {
+                try? await Task.sleep(for: wait)
+                events.close()
+            }
+            defer { waiting.cancel() }
+            for await line in events.lines {
+                guard let event = try? DeviceFrames.event(line), let answered = answer(event) else { continue }
+                return answered
+            }
+            return "no answer"
         }
 
         // On the Mac's events, as the remote window will ask: the answer to this machine's Sign In within 3 minutes.
@@ -182,6 +243,10 @@
                 state.withLock { $0.report.signIns.append(outcome) }
             }
 
+            func requested(_ outcome: String) {
+                state.withLock { $0.report.requests.append(outcome) }
+            }
+
             func take(_ message: ViewMessage, bytes: Int, since started: ContinuousClock.Instant, on socket: ViewSocket)
             {
                 state.withLock { state in
@@ -220,6 +285,8 @@
                         state.report.leases.append(control.map { $0.isPaused ? "paused" : "driving" } ?? "none")
                     case .ended(let end):
                         state.report.ended = end.rawValue
+                    case .agentPointer(let point):
+                        state.report.agentPointers.append(point.map { "\($0.x),\($0.y)" } ?? "none")
                     default:
                         break
                     }

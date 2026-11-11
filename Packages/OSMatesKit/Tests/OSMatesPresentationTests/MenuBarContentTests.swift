@@ -64,6 +64,16 @@ import Testing
         try #require(content([machine]).running.first)
     }
 
+    @Test func aViewedMachinesRowNamesItsViewers() throws {
+        let entries = items([Machine(name: "dev", state: .running), Machine(name: "win", state: .running)])
+        let dev = try #require(entries.first { $0.name == "dev" })
+        let content = MenuBarContent(
+            items: entries, isLoaded: true, isUnreachable: false, isUpdating: false,
+            viewers: [dev.id: ["Studio", "iPhone"]])
+        #expect(content.running.first { $0.item.name == "dev" }?.viewers == ["Studio", "iPhone"])
+        #expect(content.running.first { $0.item.name == "win" }?.viewers == [])
+    }
+
     @Test func listsMachinesThatRunOrAreOnTheirWay() {
         let content = content(
             [
