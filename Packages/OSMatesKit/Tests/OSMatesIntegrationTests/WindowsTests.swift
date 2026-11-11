@@ -1306,6 +1306,7 @@ extension IntegrationTests {
                 "wheel": { try await turnsTheWheelByParts($0) },
                 "keyboard-wake": { try await wakesTheKeyboardAndTablet($0) },
                 "typing": { try await typesIntoNotepad($0) },
+                "idle-keys": { try await typesAfterAMinuteWithoutKeys($0) },
                 "throughput": { try streams($0) },
                 "disk": { try measuresTheDisk($0.name, in: $0.environment) },
                 "trim": { try await returnsFreedSpace($0) },
@@ -1544,7 +1545,8 @@ extension IntegrationTests {
         // The first start after Setup signs in by itself: Setup's one automatic logon was cut short by the shutdown that
         // ended it. The desktop, with the taskbar, is on the virtio GPU's display alone, at the size of the machine's
         // display: the answer file installed the GPU's driver and chose its display, 2880 x 1800 at scale 2 by
-        // default. Opening the machine's window asks for no size (ADR-0048).
+        // default. Opening the machine's window asks for no size (ADR-0048). The first logon left no failed step, and
+        // the account's password does not expire.
         func showsTheFirstDesktop(_ run: WindowsRun) async throws {
             let (environment, name) = (run.environment, run.name)
             #expect(
@@ -1564,6 +1566,17 @@ extension IntegrationTests {
             let shown = try #require(described.firstMatch(of: /Display (\d+) x (\d+) at scale 2/), "\(described)")
             let size = [UInt32(shown.output.1), UInt32(shown.output.2)].compactMap { $0 }
             #expect(Array(header[16..<24]) == size.flatMap { withUnsafeBytes(of: $0.bigEndian, Array.init) }, "\(size)")
+
+            // Every step of the first logon passed, so nothing held Setup's shutdown back, and the account's password
+            // never expires (ADR-0072).
+            let record = WindowsFirstLogon.record
+            #expect(
+                try environment.guestOutput(name, "cmd.exe", "/c", "if exist \(record) (type \(record)) else echo none")
+                    == "none")
+            #expect(
+                try environment.guestOutput(
+                    name, "powershell.exe", "-NoProfile", "-Command",
+                    "'[' + (Get-LocalUser -Name '\(WindowsBaseManifest.account)').PasswordExpires + ']'") == "[]")
 
             // The creation recorded the set the first logon installed: no snapshot and no pass at this first start,
             // once a command has waited for the agent (ADR-0114).

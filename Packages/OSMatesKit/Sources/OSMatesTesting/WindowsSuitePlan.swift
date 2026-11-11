@@ -136,6 +136,8 @@ public enum WindowsSuitePlan {
         Step("wheel", needs: [.desktop]),
         Step("keyboard-wake", needs: [.desktop]),
         Step("typing", needs: [.desktop]),
+        // Keys after a minute without one, on the desktop and at the sign-in screen's password box.
+        Step("idle-keys", needs: [.desktop]),
         Step("throughput", needs: [.agent]),
         Step("disk", needs: [.agent], setting: "OSMATES_FIO_MSI"),
         // 5 GiB written on C: and freed (ADR-0075).
