@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "osmates"
+version = "0.1.0"
+description = "Drive OSMates virtual machines from Python, and from Anthropic's and OpenAI's computer-use tools."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.9"
+dependencies = []
+classifiers = [
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Typing :: Typed",
+]
+
+[project.optional-dependencies]
+anthropic = ["anthropic==2.8.0"]
+openai = ["openai==3.49.0"]
+harbor = ["harbor==0.25.0"]
+
+[project.urls]
+Homepage = "https://osmates.com"
+Source = "https://github.com/osmates/osmates"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+osmates = ["py.typed"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py39"
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+
+[[tool.mypy.overrides]]
+module = ["desktop_env.*", "harbor.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["osmates.osworld", "osmates.harbor"]
+disallow_subclassing_any = false

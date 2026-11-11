@@ -1,0 +1,68 @@
+{
+  "name": "@osmates/sdk",
+  "version": "0.1.0",
+  "description": "Drive OSMates virtual machines from TypeScript, with computer-use drivers for the Anthropic and OpenAI SDKs.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/osmates/osmates.git",
+    "directory": "sdk/typescript"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./anthropic": {
+      "types": "./dist/anthropic.d.ts",
+      "default": "./dist/anthropic.js"
+    },
+    "./openai": {
+      "types": "./dist/openai.d.ts",
+      "default": "./dist/openai.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-timeout=30000 \"test/*.test.ts\"",
+    "format": "prettier --write .",
+    "lint": "prettier --check .",
+    "prepack": "npm run build"
+  },
+  "peerDependencies": {
+    "@anthropic-ai/sdk": "1.8.0",
+    "openai": "7.55.0"
+  },
+  "peerDependenciesMeta": {
+    "@anthropic-ai/sdk": {
+      "optional": true
+    },
+    "openai": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "1.8.0",
+    "@types/node": "26.6.6",
+    "openai": "7.55.0",
+    "prettier": "3.9.10",
+    "typescript": "7.0.2"
+  },
+  "prettier": {
+    "printWidth": 120,
+    "singleQuote": true
+  }
+}
