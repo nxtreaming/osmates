@@ -106,15 +106,15 @@ public struct WindowsInstaller: Hashable, Sendable {
 
 // The answer file Windows Setup takes from a disc: settings of Microsoft's Unattended Windows Setup Reference only,
 // none of which passes over a hardware requirement. It installs to the first disk and creates one administrator. At
-// that account's first logon it sets the boot manager up, turns hibernation off, installs the drivers of the virtio
-// GPU, network device and file system, WinFsp and the shares' service, and the guest agent from the disc it is on, has
-// Windows show the GPU's display alone at the machine's scale, gives the account the chosen keyboards alone and the
-// region's format, and shuts the machine down, which is how the host knows Setup is done. Setup runs without a
-// network, so Windows binds the network driver at the next start. It sets the time zone in specialize and oobeSystem,
-// from when on Windows reads the real-time clock in it (ADR-0065). The image, its language, the region, the keyboards
-// and the zone are the setup's; Microsoft's setup key installs the image unactivated unless the person's product key
-// does, and an edition the image is not of comes from the first logon's upgrade with its setup key, which activates
-// nothing either (ADR-0115).
+// that account's first logon it sets the boot manager up, turns hibernation off, sets the account's password never to
+// expire, installs the drivers of the virtio GPU, network device and file system, WinFsp and the shares' service, and
+// the guest agent from the disc it is on, has Windows show the GPU's display alone at the machine's scale, gives the
+// account the chosen keyboards alone and the region's format, and shuts the machine down once every step passed, which
+// is how the host knows Setup is done (ADR-0072). Setup runs without a network, so Windows binds the network driver at
+// the next start. It sets the time zone in specialize and oobeSystem, from when on Windows reads the real-time clock in
+// it (ADR-0065). The image, its language, the region, the keyboards and the zone are the setup's; Microsoft's setup key
+// installs the image unactivated unless the person's product key does, and an edition the image is not of comes from
+// the first logon's upgrade with its setup key, which activates nothing either (ADR-0115).
 public struct WindowsAnswerFile: Hashable, Sendable {
     public static let fileName = "autounattend.xml"
     public static let volumeName = "UNATTEND"
@@ -236,36 +236,39 @@ public struct WindowsAnswerFile: Hashable, Sendable {
             """
     }
 
-    // Setup gives the disc a drive letter of its own choosing, so a command looks for its file on every one.
-    static func onItsDisc(_ file: String, _ command: String) -> String {
-        "cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\\\(file) \(command)"
-    }
-
-    static let installAgent = onItsDisc(agentFileName, "%d:\\\(agentFileName) install")
-
     // The set's steps from this disc, in their order, by the names the first logon has always used (ADR-0114).
     static func installation(of step: WindowsDriverStep) -> [String] {
         switch step {
         case .driver(let driver):
             let path = "\(driver.folder)\\\(driver.setupFile)"
             // Adds it to the driver store, and installs it on its device if the machine has one.
-            return [onItsDisc(path, "pnputil.exe /add-driver %d:\\\(path) /install")]
+            return [
+                WindowsFirstLogon.command(
+                    onItsDisc: path, "pnputil.exe /add-driver %d:\\\(path) /install", of: .init(driver: driver))
+            ]
         case .installer(let installer):
             let path = "\(installer.folder)\\\(installer.installer)"
             // Quietly, without a restart: the first logon shuts the machine down itself.
-            return [onItsDisc(path, "start \"\" /wait msiexec.exe /i %d:\\\(path) /qn /norestart")]
+            return [
+                WindowsFirstLogon.command(
+                    onItsDisc: path, "start \"\" /wait msiexec.exe /i %d:\\\(path) /qn /norestart", of: .winFsp)
+            ]
         case .serviceProgram:
             let folder = ShareServiceSettings.programFolder
             let source = "\(WindowsDriver.fileSystem.folder)\\\(ShareServiceSettings.programName)"
             return [
-                "cmd.exe /c if not exist \"\(folder)\" mkdir \"\(folder)\"",
-                onItsDisc(source, "copy /y %d:\\\(source) \"\(ShareServiceSettings.program)\""),
+                WindowsFirstLogon.command("if not exist \"\(folder)\" mkdir \"\(folder)\"", of: .sharesProgram),
+                WindowsFirstLogon.command(
+                    onItsDisc: source, "copy /y %d:\\\(source) \"\(ShareServiceSettings.program)\"",
+                    of: .sharesProgram),
             ]
         case .serviceSettings(let service):
-            return service.registryArguments.map { (["reg.exe"] + $0).joined(separator: " ") } + [
-                commandLine(["sc.exe"] + service.serviceArguments(creating: true)),
-                commandLine(["sc.exe"] + service.failureArguments),
-            ]
+            let lines =
+                service.registryArguments.map { (["reg.exe"] + $0).joined(separator: " ") } + [
+                    commandLine(["sc.exe"] + service.serviceArguments(creating: true)),
+                    commandLine(["sc.exe"] + service.failureArguments),
+                ]
+            return lines.map { WindowsFirstLogon.command($0, of: .sharesService) }
         }
     }
 
@@ -281,10 +284,20 @@ public struct WindowsAnswerFile: Hashable, Sendable {
     static let secureBootServicing =
         "reg.exe add HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot /v AvailableUpdates /t REG_DWORD /d 0x5944 /f"
 
+    // Windows Setup's LocalAccount has no setting for it, and a local password otherwise expires after 42 days.
+    var passwordNeverExpires: String {
+        let name = user.replacing("'", with: "''")
+        return Self.powerShell(["Set-LocalUser -Name '\(name)' -PasswordNeverExpires $true"])
+    }
+
     // The GPU's display beside the firmware's framebuffer, which Windows would otherwise keep as a monitor too.
     var showDisplay: String {
-        Self.onItsDisc(Self.agentFileName, "%d:\\\(Self.agentFileName) display --scale \(scale)")
+        WindowsFirstLogon.command(
+            onItsDisc: Self.agentFileName, "%d:\\\(Self.agentFileName) display --scale \(scale)", of: .display)
     }
+
+    static let installAgent = WindowsFirstLogon.command(
+        onItsDisc: agentFileName, "%d:\\\(agentFileName) install", of: .agent)
 
     // Windows adds the region's default input profile at the first logon, so the list is set to the chosen keyboards.
     var setsTheLanguageList: String {
@@ -299,32 +312,40 @@ public struct WindowsAnswerFile: Hashable, Sendable {
         if let first = setup.keyboards.first, first != list.flatMap({ $0.keyboards }).first {
             script.append("Set-WinDefaultInputMethodOverride -InputTip '\(first)'")
         }
-        return "powershell.exe -NoProfile -NonInteractive -Command \"\(script.joined(separator: "; "))\""
+        return Self.powerShell(script)
     }
 
     // Set-WinUserLanguageList sets the account's format to the display language's, which UserLocale gave the region's,
     // so the region goes back after the list; then the sign-in screen and new accounts take the account's settings.
     var setsTheRegion: String {
         let region = setup.region
-        let script = [
+        return Self.powerShell([
             "Set-Culture '\(region)'",
             "Set-WinHomeLocation -GeoId ([Globalization.RegionInfo]::new('\(region)').GeoId)",
             "Copy-UserInternationalSettingsToSystem -WelcomeScreen $true -NewUser $true",
-        ]
-        return "powershell.exe -NoProfile -NonInteractive -Command \"\(script.joined(separator: "; "))\""
+        ])
+    }
+
+    // An error in any statement ends the script with exit code 1, which fails its step.
+    static func powerShell(_ statements: [String]) -> String {
+        let script = (["$ErrorActionPreference = 'Stop'"] + statements).joined(separator: "; ")
+        return "powershell.exe -NoProfile -NonInteractive -Command \"\(script)\""
     }
 
     // Microsoft's documented edition upgrade with the edition's setup key, last before the shutdown that ends Setup: it
     // returns in seconds without a network, a restart or a window, and an upgrade that needs a restart completes at the
     // next start (ADR-0115).
     var upgrade: [String] {
-        setup.upgradeKey.map { ["changepk.exe /ProductKey \($0)"] } ?? []
+        setup.upgradeKey.map { [WindowsFirstLogon.command("changepk.exe /ProductKey \($0)", of: .edition)] } ?? []
     }
 
-    static let bootAndPowerSettings = [
+    static let bootManagerSettings = [
         "bcdedit.exe /set {globalsettings} highestmode on",
         // A start that fails before the sign-in screen fails over to Windows RE, which Setup leaves on (ADR-0060).
         "bcdedit.exe /set {default} bootstatuspolicy DisplayBootFailures",
+    ]
+
+    static let powerSettings = [
         // The power button shuts Windows down instead of hibernating it for Fast Startup, which flushes the shares'
         // volume and would resume their service with a session the host no longer has (ADR-0043).
         "powercfg.exe /hibernate off",
@@ -333,15 +354,26 @@ public struct WindowsAnswerFile: Hashable, Sendable {
         "powercfg.exe /setdcvalueindex SCHEME_CURRENT SUB_BATTERY BATACTIONCRIT 0",
     ]
 
+    static let bootAndPowerSettings = bootManagerSettings + powerSettings
+
     // The first logon's settings of the machine itself, which the OSMATES disc's scripts apply too (ADR-0117).
     public static let machineSettings = bootAndPowerSettings + [secureBootServicing]
 
+    // Each command records its step when it fails, and the shutdown runs only while nothing is recorded (ADR-0072).
+    var firstLogonCommandLines: [String] {
+        Self.bootManagerSettings.map { WindowsFirstLogon.command($0, of: .bootManager) }
+            + Self.powerSettings.map { WindowsFirstLogon.command($0, of: .power) }
+            + [WindowsFirstLogon.command(passwordNeverExpires, of: .password)]
+            + WindowsDriverSet.current.steps.flatMap(Self.installation(of:))
+            + [
+                Self.installAgent, showDisplay, WindowsFirstLogon.command(setsTheLanguageList, of: .keyboards),
+                WindowsFirstLogon.command(setsTheRegion, of: .region),
+                WindowsFirstLogon.command(Self.secureBootServicing, of: .secureBoot),
+            ] + upgrade + [WindowsFirstLogon.shutdown]
+    }
+
     var firstLogonCommands: String {
-        let commands =
-            Self.bootAndPowerSettings + WindowsDriverSet.current.steps.flatMap(Self.installation(of:))
-            + [Self.installAgent, showDisplay, setsTheLanguageList, setsTheRegion, Self.secureBootServicing] + upgrade
-            + ["shutdown.exe /s /t 0"]
-        return commands.enumerated().map { index, command in
+        firstLogonCommandLines.enumerated().map { index, command in
             """
             <SynchronousCommand wcm:action="add">
             <Order>\(index + 1)</Order>

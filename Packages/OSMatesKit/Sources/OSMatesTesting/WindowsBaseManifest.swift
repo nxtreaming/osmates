@@ -25,8 +25,7 @@ public struct WindowsBaseManifest: Codable, Hashable, Sendable, IntegrationBaseM
 
     public static let kind = IntegrationBase.Kind.windows
     public static let account = "osmates"
-    // The account's password expires after 42 days by default, and Windows catches up on what a
-    // machine stopped for long missed.
+    // Windows catches up on what a machine stopped for long missed.
     public static let maximumAge: TimeInterval = 30 * 86_400
 
     public struct Media: Codable, Hashable, Sendable {

@@ -77,83 +77,87 @@
 <FirstLogonCommands>
 <SynchronousCommand wcm:action="add">
 <Order>1</Order>
-<CommandLine>bcdedit.exe /set {globalsettings} highestmode on</CommandLine>
+<CommandLine>cmd.exe /v:on /c (bcdedit.exe /set {globalsettings} highestmode on) &amp; if !errorlevel! neq 0 (echo boot-manager)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>2</Order>
-<CommandLine>bcdedit.exe /set {default} bootstatuspolicy DisplayBootFailures</CommandLine>
+<CommandLine>cmd.exe /v:on /c (bcdedit.exe /set {default} bootstatuspolicy DisplayBootFailures) &amp; if !errorlevel! neq 0 (echo boot-manager)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>3</Order>
-<CommandLine>powercfg.exe /hibernate off</CommandLine>
+<CommandLine>cmd.exe /v:on /c (powercfg.exe /hibernate off) &amp; if !errorlevel! neq 0 (echo power)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>4</Order>
-<CommandLine>powercfg.exe /setdcvalueindex SCHEME_CURRENT SUB_BATTERY BATACTIONCRIT 0</CommandLine>
+<CommandLine>cmd.exe /v:on /c (powercfg.exe /setdcvalueindex SCHEME_CURRENT SUB_BATTERY BATACTIONCRIT 0) &amp; if !errorlevel! neq 0 (echo power)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>5</Order>
-<CommandLine>cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\viogpudo\viogpudo.inf pnputil.exe /add-driver %d:\viogpudo\viogpudo.inf /install</CommandLine>
+<CommandLine>cmd.exe /v:on /c (powershell.exe -NoProfile -NonInteractive -Command &quot;$ErrorActionPreference = &apos;Stop&apos;; Set-LocalUser -Name &apos;dat&apos; -PasswordNeverExpires $true&quot;) &amp; if !errorlevel! neq 0 (echo password)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>6</Order>
-<CommandLine>cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\netkvm\netkvm.inf pnputil.exe /add-driver %d:\netkvm\netkvm.inf /install</CommandLine>
+<CommandLine>cmd.exe /v:on /c set rc=missing&amp; (for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\viogpudo\viogpudo.inf (pnputil.exe /add-driver %d:\viogpudo\viogpudo.inf /install &amp; set rc=!errorlevel!)) &amp; if !rc! neq 0 if !rc! neq 259 if !rc! neq 1641 if !rc! neq 3010 (echo viogpudo)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>7</Order>
-<CommandLine>cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\viofs\viofs.inf pnputil.exe /add-driver %d:\viofs\viofs.inf /install</CommandLine>
+<CommandLine>cmd.exe /v:on /c set rc=missing&amp; (for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\netkvm\netkvm.inf (pnputil.exe /add-driver %d:\netkvm\netkvm.inf /install &amp; set rc=!errorlevel!)) &amp; if !rc! neq 0 if !rc! neq 259 if !rc! neq 1641 if !rc! neq 3010 (echo netkvm)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>8</Order>
-<CommandLine>cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\winfsp\winfsp-2.1.25156.msi start &quot;&quot; /wait msiexec.exe /i %d:\winfsp\winfsp-2.1.25156.msi /qn /norestart</CommandLine>
+<CommandLine>cmd.exe /v:on /c set rc=missing&amp; (for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\viofs\viofs.inf (pnputil.exe /add-driver %d:\viofs\viofs.inf /install &amp; set rc=!errorlevel!)) &amp; if !rc! neq 0 if !rc! neq 259 if !rc! neq 1641 if !rc! neq 3010 (echo viofs)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>9</Order>
-<CommandLine>cmd.exe /c if not exist &quot;C:\Program Files\OSMates&quot; mkdir &quot;C:\Program Files\OSMates&quot;</CommandLine>
+<CommandLine>cmd.exe /v:on /c set rc=missing&amp; (for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\winfsp\winfsp-2.1.25156.msi (start &quot;&quot; /wait msiexec.exe /i %d:\winfsp\winfsp-2.1.25156.msi /qn /norestart &amp; set rc=!errorlevel!)) &amp; if !rc! neq 0 if !rc! neq 1638 if !rc! neq 1641 if !rc! neq 3010 (echo winfsp)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>10</Order>
-<CommandLine>cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\viofs\virtiofs.exe copy /y %d:\viofs\virtiofs.exe &quot;C:\Program Files\OSMates\virtiofs.exe&quot;</CommandLine>
+<CommandLine>cmd.exe /v:on /c (if not exist &quot;C:\Program Files\OSMates&quot; mkdir &quot;C:\Program Files\OSMates&quot;) &amp; if !errorlevel! neq 0 (echo virtiofs)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>11</Order>
-<CommandLine>reg.exe add HKLM\Software\VirtIO-FS /v CaseInsensitive /t REG_DWORD /d 1 /f</CommandLine>
+<CommandLine>cmd.exe /v:on /c set rc=missing&amp; (for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\viofs\virtiofs.exe (copy /y %d:\viofs\virtiofs.exe &quot;C:\Program Files\OSMates\virtiofs.exe&quot; &amp; set rc=!errorlevel!)) &amp; if !rc! neq 0 (echo virtiofs)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>12</Order>
-<CommandLine>reg.exe add HKLM\Software\VirtIO-FS /v FileSystemName /t REG_SZ /d NTFS /f</CommandLine>
+<CommandLine>cmd.exe /v:on /c (reg.exe add HKLM\Software\VirtIO-FS /v CaseInsensitive /t REG_DWORD /d 1 /f) &amp; if !errorlevel! neq 0 (echo shares-service)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>13</Order>
-<CommandLine>sc.exe create VirtioFsSvc binPath= &quot;\&quot;C:\Program Files\OSMates\virtiofs.exe\&quot;&quot; start= auto depend= VirtioFsDrv DisplayName= &quot;VirtIO-FS Service&quot;</CommandLine>
+<CommandLine>cmd.exe /v:on /c (reg.exe add HKLM\Software\VirtIO-FS /v FileSystemName /t REG_SZ /d NTFS /f) &amp; if !errorlevel! neq 0 (echo shares-service)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>14</Order>
-<CommandLine>sc.exe failure VirtioFsSvc reset= 86400 actions= restart/5000/restart/5000/restart/5000</CommandLine>
+<CommandLine>cmd.exe /v:on /c (sc.exe create VirtioFsSvc binPath= &quot;\&quot;C:\Program Files\OSMates\virtiofs.exe\&quot;&quot; start= auto depend= VirtioFsDrv DisplayName= &quot;VirtIO-FS Service&quot;) &amp; if !errorlevel! neq 0 (echo shares-service)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>15</Order>
-<CommandLine>cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\osmates-agent.exe %d:\osmates-agent.exe install</CommandLine>
+<CommandLine>cmd.exe /v:on /c (sc.exe failure VirtioFsSvc reset= 86400 actions= restart/5000/restart/5000/restart/5000) &amp; if !errorlevel! neq 0 (echo shares-service)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>16</Order>
-<CommandLine>cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\osmates-agent.exe %d:\osmates-agent.exe display --scale 2</CommandLine>
+<CommandLine>cmd.exe /v:on /c set rc=missing&amp; (for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\osmates-agent.exe (%d:\osmates-agent.exe install &amp; set rc=!errorlevel!)) &amp; if !rc! neq 0 (echo agent)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>17</Order>
-<CommandLine>powershell.exe -NoProfile -NonInteractive -Command &quot;$l = New-WinUserLanguageList &apos;en-US&apos;; foreach ($x in $l) { $x.InputMethodTips.Clear() }; $l[0].InputMethodTips.Add(&apos;0409:00000409&apos;); Set-WinUserLanguageList $l -Force&quot;</CommandLine>
+<CommandLine>cmd.exe /v:on /c set rc=missing&amp; (for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\osmates-agent.exe (%d:\osmates-agent.exe display --scale 2 &amp; set rc=!errorlevel!)) &amp; if !rc! neq 0 (echo display)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>18</Order>
-<CommandLine>powershell.exe -NoProfile -NonInteractive -Command &quot;Set-Culture &apos;en-US&apos;; Set-WinHomeLocation -GeoId ([Globalization.RegionInfo]::new(&apos;en-US&apos;).GeoId); Copy-UserInternationalSettingsToSystem -WelcomeScreen $true -NewUser $true&quot;</CommandLine>
+<CommandLine>cmd.exe /v:on /c (powershell.exe -NoProfile -NonInteractive -Command &quot;$ErrorActionPreference = &apos;Stop&apos;; $l = New-WinUserLanguageList &apos;en-US&apos;; foreach ($x in $l) { $x.InputMethodTips.Clear() }; $l[0].InputMethodTips.Add(&apos;0409:00000409&apos;); Set-WinUserLanguageList $l -Force&quot;) &amp; if !errorlevel! neq 0 (echo keyboards)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>19</Order>
-<CommandLine>reg.exe add HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot /v AvailableUpdates /t REG_DWORD /d 0x5944 /f</CommandLine>
+<CommandLine>cmd.exe /v:on /c (powershell.exe -NoProfile -NonInteractive -Command &quot;$ErrorActionPreference = &apos;Stop&apos;; Set-Culture &apos;en-US&apos;; Set-WinHomeLocation -GeoId ([Globalization.RegionInfo]::new(&apos;en-US&apos;).GeoId); Copy-UserInternationalSettingsToSystem -WelcomeScreen $true -NewUser $true&quot;) &amp; if !errorlevel! neq 0 (echo region)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>20</Order>
-<CommandLine>shutdown.exe /s /t 0</CommandLine>
+<CommandLine>cmd.exe /v:on /c (reg.exe add HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot /v AvailableUpdates /t REG_DWORD /d 0x5944 /f) &amp; if !errorlevel! neq 0 (echo secure-boot)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
+</SynchronousCommand>
+<SynchronousCommand wcm:action="add">
+<Order>21</Order>
+<CommandLine>cmd.exe /c if not exist &quot;C:\Windows\Setup\osmates-first-logon.txt&quot; shutdown.exe /s /t 0</CommandLine>
 </SynchronousCommand>
 </FirstLogonCommands>
 <TimeZone>UTC</TimeZone>

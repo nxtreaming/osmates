@@ -34,7 +34,7 @@ import Testing
         sshAddressWait: Duration = .milliseconds(300), launcher: FakeWorkerLauncher? = nil,
         suspensions: FakeSuspensionStore? = nil, agentHintDelay: Duration = .seconds(180),
         signInVerification: Duration = .seconds(1), signInFocus: Duration = .milliseconds(500),
-        startClock: any Clock<Duration> = SuspendingClock()
+        firstLogonRead: Duration = .milliseconds(50), startClock: any Clock<Duration> = SuspendingClock()
     ) -> VirtualMachineSupervisor {
         var timing = VirtualMachineSupervisor.Timing(
             setupBootTimeout: setupBootTimeout, signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1),
@@ -48,7 +48,7 @@ import Testing
             sshAddressWait: sshAddressWait,
             sshAccess: SSHAccess.Timing(hostKeyWait: .milliseconds(100), poll: .milliseconds(10)),
             recordRetention: recordRetention, signInFocus: signInFocus,
-            signInFocusRound: .milliseconds(20), agentHintDelay: agentHintDelay)
+            signInFocusRound: .milliseconds(20), agentHintDelay: agentHintDelay, firstLogonRead: firstLogonRead)
         timing.startClock = startClock
         return VirtualMachineSupervisor(
             networks: networks, launcher: launcher ?? self.launcher, library: library, hostNetwork: FakeHostNetwork(),

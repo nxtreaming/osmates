@@ -170,6 +170,8 @@ public actor VirtualMachineSupervisor {
         // How long a Linux machine whose agent never answered runs before it is told how to install the agent: a
         // start's timeout (ADR-0090).
         public var agentHintDelay: Duration
+        // How often a Windows creation reads its first logon's record once the agent answers (ADR-0072).
+        public var firstLogonRead: Duration
         // The time leases expire at, and the clock the lease watch sleeps on between sweeps, which tests replace.
         var leaseTime: @Sendable () -> Date = { .now }
         var leaseWatchClock: any Clock<Duration> = ContinuousClock()
@@ -196,9 +198,11 @@ public actor VirtualMachineSupervisor {
             signInUndrawnBefore: Duration = .seconds(1), signInUndrawnAfter: Duration = .seconds(3),
             signInFocus: Duration = .seconds(60), signInFocusRound: Duration = .seconds(3),
             endingWorkerWait: Duration = .seconds(5), workspaceAgentWait: Duration = .seconds(10),
-            workspaceDiffAtStop: Duration = .seconds(30 * 60), agentHintDelay: Duration = .seconds(180)
+            workspaceDiffAtStop: Duration = .seconds(30 * 60), agentHintDelay: Duration = .seconds(180),
+            firstLogonRead: Duration = .seconds(5)
         ) {
             self.agentHintDelay = agentHintDelay
+            self.firstLogonRead = firstLogonRead
             self.workspaceAgentWait = workspaceAgentWait
             self.workspaceDiffAtStop = workspaceDiffAtStop
             self.sshAddressWait = sshAddressWait
@@ -283,6 +287,10 @@ public actor VirtualMachineSupervisor {
     private var desktopReads: [VirtualMachineID: DesktopRead] = [:]
     // Installations whose installed system's agent runs the end of their first boot now (ADR-0173).
     private var endingFirstBoots: Set<VirtualMachineID> = []
+    // Windows creations whose agent answered, by their reads' run, and the first logon's failed step once their record
+    // names one (ADR-0072).
+    private var firstLogonReads: [VirtualMachineID: UUID] = [:]
+    private var failedFirstLogons: [VirtualMachineID: WindowsFirstLogonStep] = [:]
     // Creations a resume has claimed, with its job, until their task runs.
     private var claimedResumes: [VirtualMachineID: JobID?] = [:]
     private var thumbnails: [VirtualMachineID: Thumbnail] = [:]
@@ -3444,13 +3452,16 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             try await library.commitStaged(set)
             return set
         case .windows:
-            // Setup runs in the staged machine and shuts it down at the end, as the answer file has it do.
+            // Setup runs in the staged machine and shuts it down at the end, once every step of the first logon passed.
             let (staged, machine, install) = try await library.stageWindows(creation)
             setRecord(staged)
+            defer { endFirstLogonReads(of: install.id) }
             try await self.install(
                 "Windows", with: install, showing: .installingWindows, then: .finishing, progress: progress,
                 afterStart: { try await self.waitForSetup(of: install, creation: staged) },
-                failure: { self.setupFailure(of: install, creation: staged) })
+                failure: {
+                    self.setupFailure(of: install, creation: staged) ?? self.firstLogonFailure(of: install.id)
+                }, late: { self.firstLogonLate(of: install.id) })
             try await library.commitStaged(machine)
             return machine
         }
@@ -3462,7 +3473,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         _ system: String, with spec: VirtualMachineSpec, showing running: CreationStep, then next: CreationStep,
         opensWindow: Bool = true, within limit: Duration? = nil, progress: (CreationStep) -> Void,
         afterStart: () async throws -> Void = {}, failure: () -> ServiceError? = { nil },
-        installed: () throws -> Void = {}
+        late: () -> String? = { nil }, installed: () throws -> Void = {}
     ) async throws {
         try await takePlace(for: spec, progress: progress)
         defer { releasePlace(of: spec.id) }
@@ -3473,7 +3484,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 opensWindow: opensWindow)
             try await afterStart()
             try await waitUntilInstalled(
-                spec.id, system: system, within: limit, failure: failure, installed: installed)
+                spec.id, system: system, within: limit, failure: failure, late: late, installed: installed)
         }
         try await endWorker(of: spec.id, name: spec.name, showing: next, progress: progress)
     }
@@ -3678,10 +3689,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // A start failure osmatesd worded from the worker's report, as a refused restore image, fails it as is (ADR-0104).
     private func waitUntilInstalled(
         _ id: VirtualMachineID, system: String, within limit: Duration? = nil, failure: () -> ServiceError? = { nil },
-        installed: () throws -> Void = {}
+        late: () -> String? = { nil }, installed: () throws -> Void = {}
     ) async throws {
         try await waitUntilStopped(
-            id, within: limit ?? timing.installTimeout, late: "\(system) was not installed in time.", failure: failure
+            id, within: limit ?? timing.installTimeout, late: late() ?? "\(system) was not installed in time.",
+            failure: failure
         ) { status in
             guard status.state == .stopped else {
                 throw records[id]?.startError
@@ -3708,7 +3720,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // Throws once cancelled, once its machine stopped other than by itself, and once `failure` says why.
     private func waitUntilStopped(
-        _ id: VirtualMachineID, within limit: Duration, late: String, failure: () -> ServiceError? = { nil },
+        _ id: VirtualMachineID, within limit: Duration, late: @autoclosure () -> String,
+        failure: () -> ServiceError? = { nil },
         outcome: (VirtualMachineStatus) throws -> Void
     ) async throws {
         var running = Duration.zero
@@ -3733,7 +3746,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 running += now - checked
             }
             checked = now
-            guard running < limit else { throw ServiceError.installationFailed(HostText(host: late)) }
+            guard running < limit else { throw ServiceError.installationFailed(HostText(host: late())) }
             try await Task.sleep(for: .milliseconds(250))
         }
     }
@@ -3827,7 +3840,14 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     installed: { try self.desktopSetUpOutcome(of: spec) })
                 try await endWorker(of: id, name: creation.name, showing: .finishing, progress: progress)
             } else {
-                try await waitUntilInstalled(id, system: "Windows")
+                defer { endFirstLogonReads(of: id) }
+                // An agent that answered before the restart is not announced again.
+                if await records[id]?.control?.agentStatus().identity != nil {
+                    readsTheFirstLogon(of: id)
+                }
+                try await waitUntilInstalled(
+                    id, system: "Windows", failure: { self.firstLogonFailure(of: id) },
+                    late: { self.firstLogonLate(of: id) })
                 try await endWorker(of: id, name: creation.name, showing: .finishing, progress: progress)
             }
             let machine = try await library.commitCreation(creation.id)
@@ -3874,6 +3894,47 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return .installationMediaRefused(
             creation: creation.name, file: creation.installationFile?.name ?? "the installation file",
             .setupDidNotStart(status))
+    }
+
+    // Each step of the first logon that fails names itself in a record, which holds back Setup's shutdown; the agent
+    // the first logon installs reads it as long as the machine runs (ADR-0072).
+    private func readsTheFirstLogon(of id: VirtualMachineID) {
+        guard let record = records[id], record.installation != nil, record.spec.system == .windows,
+            firstLogonReads[id] == nil
+        else { return }
+        let (spec, interval, reads) = (record.spec, timing.firstLogonRead, UUID())
+        firstLogonReads[id] = reads
+        Task {
+            while firstLogonReads[id] == reads, failedFirstLogons[id] == nil,
+                records[id].map({ !$0.status.state.isFinal }) == true
+            {
+                if let result = try? await run(WindowsFirstLogon.readsTheRecord, in: id, machine: spec.name),
+                    let step = WindowsFirstLogon.failedStep(in: result.standardOutput)
+                {
+                    // Not for a creation that ended while the read was out.
+                    if firstLogonReads[id] == reads { failedFirstLogons[id] = step }
+                    return
+                }
+                try? await Task.sleep(for: interval)
+            }
+        }
+    }
+
+    private func firstLogonFailure(of id: VirtualMachineID) -> ServiceError? {
+        failedFirstLogons[id].map {
+            .installationFailed(HostText(host: "Windows' first logon could not \($0.task), so Setup did not finish."))
+        }
+    }
+
+    // A first logon whose agent did not install has no record to read, so its creation fails at the limit.
+    private func firstLogonLate(of id: VirtualMachineID) -> String? {
+        firstLogonReads[id] == nil
+            ? "Windows was not installed in time: the guest agent its first logon installs never answered." : nil
+    }
+
+    private func endFirstLogonReads(of id: VirtualMachineID) {
+        firstLogonReads[id] = nil
+        failedFirstLogons[id] = nil
     }
 
     static let pausedForUpdateReason = "osmatesd stopped it for OSMates' update; the next osmatesd goes on with it."
@@ -6126,6 +6187,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         if case .agentConnected = event {
             agentWaitsEnded.remove(id)
             installedSystemAnswered(id)
+            readsTheFirstLogon(of: id)
             await recordFirstAnswer(of: id)
             await recordAnswerInRun(of: id)
             await nameGuest(of: id)
