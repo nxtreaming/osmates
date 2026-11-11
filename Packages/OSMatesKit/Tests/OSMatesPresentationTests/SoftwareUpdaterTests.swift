@@ -12,8 +12,9 @@ import Testing
     let suite = "com.osmates.tests.updater.\(UUID().uuidString)"
     let sparkle = FakeSparkleUpdater()
 
+    // Before 1.0.0, so a check needs no word from osmatesd first.
     func make(channel: String? = "beta") -> SoftwareUpdater {
-        SoftwareUpdater(sparkle: sparkle, channel: channel, suite: suite)
+        SoftwareUpdater(sparkle: sparkle, channel: channel, version: "0.4.0", suite: suite)
     }
 
     func clean() {

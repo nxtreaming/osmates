@@ -4,7 +4,7 @@ import Testing
 
 // ADR-0164 on a library Linux machine and two clones: OSMates Free runs two machines at once, a third is refused with
 // Wait or waits, and starts once one stops. A Debug osmatesd takes a Free entitlement from TestEdition, since every
-// build before 1.0.0 is a beta.
+// build before 1.0.0 runs everything.
 extension IntegrationTests {
     @Suite(.serialized) struct Editions {
         let environment = IntegrationEnvironment.current

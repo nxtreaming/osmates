@@ -25,7 +25,7 @@ public enum AccountText {
         case .builtFromSource:
             "A build from source has no account. OSMates Pro and Team come with the app from osmates.com."
         case .beta:
-            "The beta needs no account, and nothing is sold during it."
+            "A build before 1.0 needs no account, and nothing is sold before 1.0."
         case .account:
             "OSMates Pro and Team come with an OSMates account, which the app from osmates.com signs in to."
         }

@@ -40,8 +40,8 @@ public final class SoftwareUpdater {
     @ObservationIgnored private var leftOut: UncoveredRelease?
     @ObservationIgnored private var reading: Task<Void, Never>?
 
-    // `channel` is the build's OSMatesReleaseChannel, `version` its CFBundleShortVersionString: a beta has no year of
-    // updates, as osmatesd decides (ADR-0164 point 5).
+    // `channel` is the build's OSMatesReleaseChannel, `version` its CFBundleShortVersionString: a build before 1.0.0
+    // has no year of updates, as osmatesd decides, whatever its channel (ADR-0164 point 5).
     public init(sparkle: (any SparkleUpdater)?, channel: String?, version: String? = nil, suite: String? = nil) {
         self.sparkle = sparkle
         self.channel = channel
@@ -49,8 +49,8 @@ public final class SoftwareUpdater {
         isAvailable = sparkle != nil
         isBeta = channel == UpdateChannels.beta
         includesBetaVersions = UserDefaults(suiteName: suite)?.bool(forKey: Self.includesBetaVersionsKey) ?? false
-        let beta = version.map { ReleaseStage(version: $0, channel: channel) == .beta } ?? isBeta
-        coverage = beta ? .every : .unread
+        let beforeOnePointZero = version.map(ReleaseStage.isBeforeOnePointZero) ?? false
+        coverage = beforeOnePointZero ? .every : .unread
     }
 
     // Not in init: a `--register-daemon` run schedules no check. The header goes on first, so the first check has it.

@@ -46,16 +46,16 @@ final class AccountSettingsUITests: UITestCase {
         return UITestSupport.text(of: element)
     }
 
-    // A Debug build before 1.0.0 is a beta: it runs everything, and says why.
+    // A Debug build before 1.0.0 runs everything, and says why.
     @MainActor
-    func testABetaRunsEverythingAndSaysWhy() throws {
+    func testABuildBeforeOnePointZeroRunsEverythingAndSaysWhy() throws {
         try launch(nil)
         SettingsUITestSupport.open("Account", in: app)
 
         XCTAssertEqual(text("settings.account.edition"), "OSMates Pro")
-        XCTAssertTrue(text("settings.account.standing").contains("Every beta runs everything"))
+        XCTAssertTrue(text("settings.account.standing").contains("Every build before OSMates 1.0 runs everything"))
         XCTAssertEqual(text("settings.account.machines"), "Any number")
-        XCTAssertFalse(element("settings.account.updatesThrough").exists, "a beta has no year of updates")
+        XCTAssertFalse(element("settings.account.updatesThrough").exists, "a build before 1.0.0 has no year of updates")
         XCTAssertTrue(text("settings.account.feature.keepMacAwake").contains("Included"))
     }
 
