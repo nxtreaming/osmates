@@ -17,8 +17,7 @@ ANGLE         := $(PACKAGE)/Frameworks/libEGL.xcframework $(PACKAGE)/Frameworks/
 VULKAN        := $(PACKAGE)/Frameworks/libvulkan.xcframework $(PACKAGE)/Frameworks/libvulkan_kosmickrisp.xcframework \
 	$(PACKAGE)/Frameworks/RenderServer
 VIRGL_INPUTS  := scripts/build/virgl-requirements.txt \
-	$(foreach id,angle libepoxy virglrenderer venus-protocol mesa vulkan-loader,ThirdParty/$(id)/component.json \
-	$(wildcard ThirdParty/$(id)/patches/*.patch))
+	$(foreach id,angle libepoxy virglrenderer venus-protocol mesa vulkan-loader,ThirdParty/$(id)/component.json)
 SWIFT_SOURCES := OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesRemoteHelper OSMatesSBOMTool OSMatesUITests \
 	$(PACKAGE)/Package.swift $(PACKAGE)/Sources $(PACKAGE)/Tests Packages/OSMatesEdition/Package.swift \
 	Packages/OSMatesEdition/Sources osmates-agent/macos/capture
