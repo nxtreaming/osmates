@@ -232,6 +232,8 @@ public actor VirtualMachineRunner {
     let processMemory: (any ProcessMemory)?
     let memoryAllowance: @Sendable () -> UInt64?
     var memoryWatch = RunnerMemory()
+    // What a macOS guest's agent says it can use of the machine's memory (ADR-0177).
+    var guestMemory = RunnerGuestMemory()
     // The Mac's copies of Apple's layouts, which a macOS guest's text and shortcuts are mapped on; nil types as U.S.
     // (ADR-0125).
     let hostLocale: (any HostLocaleSource)?
@@ -2283,6 +2285,7 @@ public actor VirtualMachineRunner {
             await resizing?.desktopReturned()
         }
         observation.session = session
+        await noteGuestMemory(session, connection: connections)
         await noteClipboard(session)
         agentChanged()
     }

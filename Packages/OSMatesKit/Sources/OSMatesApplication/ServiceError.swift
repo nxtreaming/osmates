@@ -283,6 +283,10 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case macOSUpdate(machine: String, MacOSUpdateProblem)
     // Why a firmware update changed nothing, or what it left after a step in Windows (ADR-0172).
     case firmwareUpdate(machine: String, FirmwareUpdateProblem)
+    // A clone that can't keep its source's machine identifier, and a macOS machine that can't start while `running`,
+    // which has the same identifier, runs (ADR-0176).
+    case identifierNotKept(String, reason: IdentifierRefusal)
+    case machineIdentifierInUse(machine: String, running: String)
 }
 
 public struct PermissionDenial: Codable, Hashable, Sendable {
@@ -924,6 +928,21 @@ extension ServiceError: CustomStringConvertible {
             Self.explain(problem, of: machine)
         case .firmwareUpdate(let machine, let problem):
             Self.explain(problem, of: machine)
+        case .identifierNotKept(let name, .notMacOS):
+            Explanation(
+                problem: "\(name) isn't a macOS machine: only a macOS clone keeps its source's machine identifier.",
+                suggestion: "Clone it with a new identifier.", kind: .wrongInput)
+        case .identifierNotKept(let name, .notMadeYet):
+            Explanation(
+                problem: "\(name) has no machine identifier yet: its first start makes one.",
+                suggestion: "Start \(name) once and shut it down, then clone it.",
+                actions: [.start(machine: name, withoutNetwork: false, queue: false)], kind: .wrongInput)
+        case .machineIdentifierInUse(let name, let running):
+            Explanation(
+                problem: "\(name) can't start while \(running) runs: they have the same machine identifier, and a "
+                    + "second copy running at once would get a new identity.",
+                suggestion: "Shut down \(running), then start \(name).", actions: [.shutDown(machine: running)],
+                kind: .temporary)
         case .noAgentTemplate:
             Explanation(
                 problem: "There is no template for agents yet, which a machine is cloned from when no source is named.",

@@ -24,7 +24,9 @@ import Testing
         #expect(template.defaults == MachineResources(cpuCount: 2, memorySize: 1 << 30, diskSize: 8 << 30))
         #expect(template.display == nil && template.desktop == nil && template.installer == nil)
         #expect(template.becomesTemplate && !template.takesUserData)
-        #expect(MachineTemplate.catalog().filter(\.becomesTemplate).map(\.id) == [AgentTemplate.image])
+        #expect(
+            MachineTemplate.catalog().filter(\.becomesTemplate).map(\.id)
+                == [AgentTemplate.image, MachineTemplate.macOSXcodeID])
         #expect(MachineTemplate.named(GuestImage.defaultID)?.becomesTemplate == false)
     }
 

@@ -92,7 +92,21 @@ public actor FakeMachineStore: MachineStore {
         configurations[configuration.id] = configuration
         seeds[configuration.id] = seed
         clones.append((configuration.id, source, files))
+        if configuration.origin?.keptIdentifier == true {
+            identifiers.withLock { $0[configuration.id] = $0[source] }
+        }
         return bundle(for: configuration.id)
+    }
+
+    // Each bundle's machine-identifier.bin, which a first start writes.
+    private nonisolated let identifiers = Mutex<[VirtualMachineID: Data]>([:])
+
+    public nonisolated func machineIdentifier(of id: VirtualMachineID) -> Data? {
+        identifiers.withLock { $0[id] }
+    }
+
+    public nonisolated func setMachineIdentifier(_ identifier: Data?, of id: VirtualMachineID) {
+        identifiers.withLock { $0[id] = identifier }
     }
 
     public nonisolated var library: URL { URL(filePath: "/fake/Machines", directoryHint: .isDirectory) }
@@ -1772,6 +1786,7 @@ extension MachineLibrary {
         settings: FakeLibrarySettings = FakeLibrarySettings(), hostLocale: FakeHostLocale = FakeHostLocale(),
         importer: FakeMachineImporter = FakeMachineImporter(),
         exporter: FakeDiskExporter = FakeDiskExporter(),
+        hostXcode: FakeHostXcode = FakeHostXcode(),
         log: @escaping @Sendable (String) -> Void = { _ in },
         egressFolder: URL? = nil, discClones: URL = URL(filePath: "/fake/Discs", directoryHint: .isDirectory),
         imageCache: ImageCacheLocation? = nil
@@ -1779,7 +1794,7 @@ extension MachineLibrary {
         MachineLibrary(
             store: store, images: images, restoreImages: restoreImages, secrets: secrets, hostNetwork: hostNetwork,
             bundleLock: bundleLock, settings: settings, hostLocale: hostLocale, importer: importer,
-            exporter: exporter, host: host,
+            exporter: exporter, hostXcode: hostXcode, host: host,
             defaultUser: defaultUser,
             sshCommand: FakeSSHKeys.command,
             personSSH: personSSH, macName: macName, hostBuild: hostBuild, appBuild: appBuild, gate: gate,

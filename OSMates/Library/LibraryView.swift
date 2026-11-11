@@ -19,6 +19,7 @@ struct LibraryView: View {
     @Environment(ActivityModel.self) private var activity
     @Environment(RecordingsModel.self) private var recordings
     @Environment(CredentialsModel.self) private var credentials
+    @Environment(AccountModel.self) private var account: AccountModel?
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openURL) private var openURL
     @Environment(\.openSettings) private var openSettings
@@ -215,7 +216,7 @@ struct LibraryView: View {
         let performer = LibraryPerformer(
             model: model, navigation: navigation, requests: requests, openWindow: openWindow)
         return LibraryHandlers(
-            actions: { model.actions(of: $0) },
+            actions: { model.actions(of: $0, leaving: account?.leftOut ?? []) },
             offers: { LibraryPerformer.offers($0, $1, in: model) },
             perform: { performer.perform($0, on: $1) },
             primary: { entry in

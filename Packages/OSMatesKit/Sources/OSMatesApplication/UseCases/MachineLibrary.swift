@@ -19,6 +19,7 @@ public actor MachineLibrary {
     // (ADR-0147).
     private let importer: any MachineImporter
     private let exporter: any DiskExporter
+    private let hostXcode: any HostXcode
     // A switch waits for the switch before it and for staging bundles under way, and a staging bundle for a switch.
     private var backupSwitch: Task<Void, Never>?
     private var bundlesStaging: [UUID: Task<Void, Never>] = [:]
@@ -75,6 +76,7 @@ public actor MachineLibrary {
         hostLocale: any HostLocaleSource,
         importer: any MachineImporter,
         exporter: any DiskExporter,
+        hostXcode: any HostXcode,
         catalog: [GuestImage] = GuestImage.catalog,
         host: HostCapacity,
         defaultUser: String,
@@ -115,6 +117,7 @@ public actor MachineLibrary {
         self.hostLocale = hostLocale
         self.importer = importer
         self.exporter = exporter
+        self.hostXcode = hostXcode
         self.catalog = catalog
         templates = MachineTemplate.catalog(images: catalog)
         self.host = host
@@ -390,6 +393,10 @@ public actor MachineLibrary {
             windowsSetup = try await resolveWindows(request, media: try await windowsMedia(of: file, name: file.name))
         }
         let macOSLocale = template.system == .macOS ? try await resolveMacOSLocale(request) : nil
+        // Refused before anything is recorded; the Xcode boot reads the app again (ADR-0179).
+        if template.setsUpXcode {
+            _ = try await xcodeApp(of: request)
+        }
         let linuxLocale =
             template.system == .linux && template.takesLocale
             ? try await resolveLinuxLocale(request, languages: template.localeLanguages) : nil
@@ -817,7 +824,7 @@ public actor MachineLibrary {
         }
         var machine = try newMachine(for: creation, template: template)
         machine.source = ImageSource(
-            image: RestoreImage.catalogID, build: image.build, version: image.version, installedOn: hostBuild,
+            image: template.id, build: image.build, version: image.version, installedOn: hostBuild,
             macOSLocale: creation.macOSLocale)
         machine.requirements = MachineRequirements(image)
         creation.phase = .install
@@ -847,6 +854,48 @@ public actor MachineLibrary {
             fullName: machine.account.user, user: machine.account.user, password: password,
             enablesRemoteLogin: machine.account.enablesRemoteLogin, locale: creation.macOSLocale)
         return spec
+    }
+
+    // The Mac's Xcode as it is now, which the request named when the creation began (ADR-0179).
+    public func xcodeApp(of creation: MachineCreation) async throws -> XcodeApp {
+        try await xcodeApp(of: creation.request)
+    }
+
+    private func xcodeApp(of request: MachineRequest) async throws -> XcodeApp {
+        let path = (request.xcode ?? XcodeRequest()).path
+        do {
+            return try await hostXcode.xcode(at: path)
+        } catch let reason as MachineRequestProblem.Reason {
+            throw ServiceError.machineRequestRefused(MachineRequestProblem(.xcode, reason))
+        }
+    }
+
+    // The staged machine as the set-up left it, with Xcode's folder shared read-only for this boot alone and no
+    // provisioning, which macOS read at its first boot (ADR-0179).
+    public func xcodeSetUpSpec(for creation: MachineCreation, machine: MachineConfiguration, xcode: XcodeApp)
+        -> VirtualMachineSpec
+    {
+        var spec = machine.spec(in: store.stagingBundle(for: creation.id))
+        spec.suspension = nil
+        spec.discDrives = nil
+        spec.provisioning = nil
+        spec.shares = (spec.shares ?? []) + [XcodeSetUp.share(of: xcode)]
+        return spec
+    }
+
+    // Resume then runs the Xcode boot again, never the installation or the set-up.
+    public func beginXcodeSetUp(_ creation: MachineCreation) async throws -> MachineCreation {
+        var creation = creation
+        creation.phase = .xcode
+        try await update(creation)
+        return creation
+    }
+
+    // The Xcode that was copied, which the template and every machine made from it name.
+    public func recordXcode(_ xcode: XcodeApp, of id: VirtualMachineID) async throws {
+        var machine = try await storing { try await store.stagedConfiguration(of: id) }
+        machine.source?.xcode = xcode
+        try await storing { [machine] in try await store.updateStaged(machine) }
     }
 
     // What the guest did not set, of the values its set-up was given, which the staged machine keeps (ADR-0125).
@@ -1952,9 +2001,9 @@ public actor MachineLibrary {
 
     // A clone of `source`, from `files` when they hold a snapshot of it. It keeps the source's system, account,
     // password, shares and processor (ADR-0096), and gets a new identity: identifier, name, MAC address and machine
-    // identifier. A clone of `snapshot` has the snapshot's disk size and the growth its guest had yet to make then
-    // (ADR-0088). It keeps the disc, a memory snapshot's own, unless `keepsDisc` is false or an agent makes it
-    // (ADR-0152).
+    // identifier, which a macOS clone keeps with `keepsIdentifier` (ADR-0176). A clone of `snapshot` has the snapshot's
+    // disk size and the growth its guest had yet to make then (ADR-0088). It keeps the disc, a memory snapshot's own,
+    // unless `keepsDisc` is false or an agent makes it (ADR-0152).
     // `staging` writes `files` from a running source, which it holds, so it runs once the clone is checked and its name
     // held (ADR-0053).
     public func clone(
@@ -1963,8 +2012,12 @@ public actor MachineLibrary {
         owner: MachineOwner?, ownedByRun: Bool = false, clipboard: ClipboardSharing? = nil,
         shares: [SharedFolder]? = nil, creator: String? = nil,
         preset: MachinePreset? = nil, recording: RecordingSetting? = nil, muted: Bool? = nil,
-        egress: EgressPolicy? = nil, keepsDisc: Bool = true, staging: (@Sendable () async throws -> Void)? = nil
+        egress: EgressPolicy? = nil, keepsDisc: Bool = true, keepsIdentifier: Bool = false,
+        staging: (@Sendable () async throws -> Void)? = nil
     ) async throws -> MachineConfiguration {
+        if keepsIdentifier {
+            try checkIdentifier(of: source)
+        }
         // A Linux clone's seed carries the bundle's guest agent.
         if source.operatingSystem == .linux {
             try await gate.allowLaunch()
@@ -2019,7 +2072,8 @@ public actor MachineLibrary {
         // A template's clone is a machine, which records the template as it is now (ADR-0161).
         clone.templateSince = nil
         clone.origin = MachineOrigin(
-            machine: source.id, name: source.name, snapshot: snapshot?.name, templateSince: source.templateSince)
+            machine: source.id, name: source.name, snapshot: snapshot?.name, templateSince: source.templateSince,
+            keptIdentifier: keepsIdentifier ? true : nil)
         if let snapshot {
             clone.diskSize = snapshot.hardware.diskSize
             clone.partitionGrowth = snapshot.partitionGrowth
@@ -2072,6 +2126,22 @@ public actor MachineLibrary {
         }
         await joinedLibrary(clone)
         return clone
+    }
+
+    // Only a macOS machine's identifier is Xcode's provisioning UDID, and one that never started has none to keep
+    // (ADR-0176).
+    private func checkIdentifier(of source: MachineConfiguration) throws {
+        guard source.operatingSystem == .macOS else {
+            throw ServiceError.identifierNotKept(source.name, reason: .notMacOS)
+        }
+        guard store.machineIdentifier(of: source.id) != nil else {
+            throw ServiceError.identifierNotKept(source.name, reason: .notMadeYet)
+        }
+    }
+
+    // A bundle's machine identifier, read without waiting, for the turn that takes a macOS place (ADR-0176).
+    public nonisolated func machineIdentifier(of id: VirtualMachineID) -> Data? {
+        store.machineIdentifier(of: id)
     }
 
     // MARK: - Templates (ADR-0161)

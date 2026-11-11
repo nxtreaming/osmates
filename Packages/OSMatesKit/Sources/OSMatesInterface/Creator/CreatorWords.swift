@@ -271,6 +271,10 @@ public enum CreatorWords {
             String(localized: "These settings are for machines OSMates sets up from an image.", bundle: .module)
         case .localeNeedsSetUp:
             String(localized: "An IPSW older than macOS 27 asks for these in Setup Assistant.", bundle: .module)
+        // The creator leaves the template for Xcode work out (ADR-0179).
+        case .xcodeNotForTemplate, .xcodeLicenseNotAgreed, .xcodeNotAnApp, .xcodeMissing, .xcodeNotApple,
+            .xcodeNeedsSetUp:
+            String(localized: "Make the template for Xcode work in Terminal.", bundle: .module)
         case .memoryLeavesTheMacLittle(let left):
             String(
                 localized: "This leaves the Mac \(Formats.size(left)) while the machine runs; it may become slow.",

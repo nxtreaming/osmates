@@ -46,6 +46,8 @@ public struct MachineRequest: Codable, Hashable, Sendable {
     public var secureBoot: Bool?
     // The volume whose library the machine goes in, by its UUID or name; nil is the startup volume's (ADR-0159).
     public var volume: String?
+    // The template for Xcode work's Xcode and the agreement to its license (ADR-0179).
+    public var xcode: XcodeRequest?
 
     public init(
         name: String,
@@ -72,7 +74,8 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         egress: EgressPolicy? = nil,
         acceleratedGraphics: Bool? = nil,
         secureBoot: Bool? = nil,
-        volume: String? = nil
+        volume: String? = nil,
+        xcode: XcodeRequest? = nil
     ) {
         self.name = name
         self.image = image
@@ -99,6 +102,7 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         self.acceleratedGraphics = acceleratedGraphics
         self.secureBoot = secureBoot
         self.volume = volume
+        self.xcode = xcode
     }
 }
 
@@ -170,13 +174,15 @@ public struct CloneRequest: Codable, Hashable, Sendable {
     // Nil keeps the source's disc, or a memory snapshot's; a throwaway run's clone has none, and neither has an agent's
     // (ADR-0152).
     public var keepsDisc: Bool?
+    // A macOS clone with its source's machine identifier, so that Xcode's provisioning UDID stays (ADR-0176).
+    public var keepsIdentifier: Bool
 
     public init(
         source: String?, snapshot: String? = nil, name: String, isEphemeral: Bool = false, ownerProcess: Int32? = nil,
         boundToSession: Bool = false, clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil,
         creator: String? = nil,
         preset: MachinePreset? = nil, recording: RecordingSetting? = nil, muted: Bool? = nil,
-        egress: EgressPolicy? = nil, keepsDisc: Bool? = nil
+        egress: EgressPolicy? = nil, keepsDisc: Bool? = nil, keepsIdentifier: Bool = false
     ) {
         self.source = source
         self.snapshot = snapshot
@@ -192,6 +198,7 @@ public struct CloneRequest: Codable, Hashable, Sendable {
         self.muted = muted
         self.egress = egress
         self.keepsDisc = keepsDisc
+        self.keepsIdentifier = keepsIdentifier
     }
 
     // The request as its preset leaves it.

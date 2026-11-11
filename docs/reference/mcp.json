@@ -1807,6 +1807,9 @@
               },
               "windows": {
                 "$ref": "#/$defs/WindowsSetup"
+              },
+              "xcode": {
+                "$ref": "#/$defs/XcodeApp"
               }
             },
             "required": [
@@ -2323,6 +2326,9 @@
           },
           "MachineOrigin": {
             "properties": {
+              "keptIdentifier": {
+                "type": "boolean"
+              },
               "machine": {
                 "$ref": "#/$defs/VirtualMachineID"
               },
@@ -3524,6 +3530,25 @@
             "required": [
               "path",
               "reason"
+            ],
+            "type": "object"
+          },
+          "XcodeApp": {
+            "properties": {
+              "build": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "build",
+              "path",
+              "version"
             ],
             "type": "object"
           }
@@ -6520,7 +6545,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Makes a new machine from another, as it is now or as one of its snapshots was, without copying its disk. A running source keeps running; it is held while its disk is copied, longer when vm_info says its disk image is in many pieces. The clone has a new name, identity and MAC address, keeps its source's shared folders of the Mac, which it can change, does not share the clipboard, has none of its source's forwards of this Mac's ports, and is muted on the Mac. ephemeral deletes it once it stops; bind_to_session stops it when this MCP session ends. A template's clone is a machine like any other, and the template stays as it is. preset agent-sandbox makes it ephemeral with no shares and the clipboard off, for an agent to work in on a copy of a folder that vm_workspace_push puts in once it runs. Its network is never open: the source's allowlist without rules that reach this Mac or a local network, or package registries, GitHub and model APIs for an open source. Its guest keeps its screen on and unlocked.",
+      "description": "Makes a new machine from another, as it is now or as one of its snapshots was, without copying its disk. A running source keeps running; it is held while its disk is copied, longer when vm_info says its disk image is in many pieces. The clone has a new name and MAC address, a new identity unless keep_identifier, keeps its source's shared folders of the Mac, which it can change, does not share the clipboard, has none of its source's forwards of this Mac's ports, and is muted on the Mac. A template's clone is a machine like any other, and the template stays as it is. preset agent-sandbox makes it ephemeral with no shares and the clipboard off, for an agent to work in on a copy of a folder that vm_workspace_push puts in once it runs. Its network is never open: the source's allowlist without rules that reach this Mac or a local network, or package registries, GitHub and model APIs for an open source. Its guest keeps its screen on and unlocked.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -6538,6 +6563,10 @@
           },
           "ephemeral": {
             "description": "Delete the clone once it stops; default false.",
+            "type": "boolean"
+          },
+          "keep_identifier": {
+            "description": "Keep a macOS source's machine identifier, so Xcode's provisioning UDID stays; only one machine with it runs at a time. Default false.",
             "type": "boolean"
           },
           "name": {
@@ -6894,6 +6923,9 @@
               },
               "windows": {
                 "$ref": "#/$defs/WindowsSetup"
+              },
+              "xcode": {
+                "$ref": "#/$defs/XcodeApp"
               }
             },
             "required": [
@@ -7212,6 +7244,9 @@
           },
           "MachineOrigin": {
             "properties": {
+              "keptIdentifier": {
+                "type": "boolean"
+              },
               "machine": {
                 "$ref": "#/$defs/VirtualMachineID"
               },
@@ -7719,6 +7754,25 @@
             "required": [
               "path",
               "reason"
+            ],
+            "type": "object"
+          },
+          "XcodeApp": {
+            "properties": {
+              "build": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "build",
+              "path",
+              "version"
             ],
             "type": "object"
           }
@@ -8492,6 +8546,9 @@
               },
               "windows": {
                 "$ref": "#/$defs/WindowsSetup"
+              },
+              "xcode": {
+                "$ref": "#/$defs/XcodeApp"
               }
             },
             "required": [
@@ -8810,6 +8867,9 @@
           },
           "MachineOrigin": {
             "properties": {
+              "keptIdentifier": {
+                "type": "boolean"
+              },
               "machine": {
                 "$ref": "#/$defs/VirtualMachineID"
               },
@@ -9317,6 +9377,25 @@
             "required": [
               "path",
               "reason"
+            ],
+            "type": "object"
+          },
+          "XcodeApp": {
+            "properties": {
+              "build": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "build",
+              "path",
+              "version"
             ],
             "type": "object"
           }
@@ -10496,6 +10575,23 @@
               "destructive",
               "needs",
               "purpose"
+            ],
+            "type": "object"
+          },
+          "MacOSMemoryShortfall": {
+            "properties": {
+              "configured": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "usable": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "configured",
+              "usable"
             ],
             "type": "object"
           },
@@ -12650,6 +12746,25 @@
                     },
                     {
                       "properties": {
+                        "macOSMemoryShort": {
+                          "properties": {
+                            "memory": {
+                              "$ref": "#/$defs/MacOSMemoryShortfall"
+                            }
+                          },
+                          "required": [
+                            "memory"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "macOSMemoryShort"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
                         "returnPathsChanged": {
                           "properties": {
                             "report": {
@@ -13673,6 +13788,9 @@
               },
               "windows": {
                 "$ref": "#/$defs/WindowsSetup"
+              },
+              "xcode": {
+                "$ref": "#/$defs/XcodeApp"
               }
             },
             "required": [
@@ -14167,6 +14285,9 @@
           },
           "MachineOrigin": {
             "properties": {
+              "keptIdentifier": {
+                "type": "boolean"
+              },
               "machine": {
                 "$ref": "#/$defs/VirtualMachineID"
               },
@@ -14725,6 +14846,25 @@
             "required": [
               "path",
               "reason"
+            ],
+            "type": "object"
+          },
+          "XcodeApp": {
+            "properties": {
+              "build": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "build",
+              "path",
+              "version"
             ],
             "type": "object"
           }
@@ -16215,6 +16355,9 @@
               },
               "windows": {
                 "$ref": "#/$defs/WindowsSetup"
+              },
+              "xcode": {
+                "$ref": "#/$defs/XcodeApp"
               }
             },
             "required": [
@@ -16837,6 +16980,9 @@
           },
           "MachineOrigin": {
             "properties": {
+              "keptIdentifier": {
+                "type": "boolean"
+              },
               "machine": {
                 "$ref": "#/$defs/VirtualMachineID"
               },
@@ -18065,6 +18211,25 @@
               "reason"
             ],
             "type": "object"
+          },
+          "XcodeApp": {
+            "properties": {
+              "build": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "build",
+              "path",
+              "version"
+            ],
+            "type": "object"
           }
         },
         "properties": {
@@ -18429,6 +18594,10 @@
                   },
                   "showsLoginScreen": {
                     "type": "boolean"
+                  },
+                  "usableMemory": {
+                    "minimum": 0,
+                    "type": "integer"
                   },
                   "user": {
                     "properties": {
@@ -19569,7 +19738,8 @@
               "download",
               "copy",
               "install",
-              "setUp"
+              "setUp",
+              "xcode"
             ],
             "type": "string"
           },
@@ -19792,6 +19962,24 @@
               {
                 "enum": [
                   "installingGuestAgent"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "copyingXcode"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "settingUpXcode"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "downloadingSimulator"
                 ],
                 "type": "string"
               },
@@ -20790,6 +20978,9 @@
               },
               "windows": {
                 "$ref": "#/$defs/WindowsChoices"
+              },
+              "xcode": {
+                "$ref": "#/$defs/XcodeRequest"
               }
             },
             "required": [
@@ -21318,6 +21509,22 @@
               "unmapped"
             ],
             "type": "string"
+          },
+          "XcodeRequest": {
+            "properties": {
+              "agreesToLicense": {
+                "type": "boolean"
+              },
+              "app": {
+                "format": "uri",
+                "type": "string"
+              }
+            },
+            "required": [
+              "agreesToLicense",
+              "app"
+            ],
+            "type": "object"
           }
         },
         "properties": {

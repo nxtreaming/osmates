@@ -378,6 +378,24 @@
         },
         {
           "enum": [
+            "copyingXcode"
+          ],
+          "type": "string"
+        },
+        {
+          "enum": [
+            "settingUpXcode"
+          ],
+          "type": "string"
+        },
+        {
+          "enum": [
+            "downloadingSimulator"
+          ],
+          "type": "string"
+        },
+        {
+          "enum": [
             "readingMachine"
           ],
           "type": "string"
@@ -1249,6 +1267,9 @@
         },
         "windows": {
           "$ref": "#/$defs/WindowsSetup"
+        },
+        "xcode": {
+          "$ref": "#/$defs/XcodeApp"
         }
       },
       "required": [
@@ -2399,6 +2420,9 @@
     },
     "MachineOrigin": {
       "properties": {
+        "keptIdentifier": {
+          "type": "boolean"
+        },
         "machine": {
           "$ref": "#/$defs/VirtualMachineID"
         },
@@ -3910,6 +3934,25 @@
         "change",
         "group",
         "path"
+      ],
+      "type": "object"
+    },
+    "XcodeApp": {
+      "properties": {
+        "build": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "build",
+        "path",
+        "version"
       ],
       "type": "object"
     }

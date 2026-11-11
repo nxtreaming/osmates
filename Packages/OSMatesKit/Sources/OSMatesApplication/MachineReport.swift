@@ -48,6 +48,8 @@ public struct MachineReport: Hashable, Sendable {
     public var isChangingDisc: Bool
     // A name once per open view (ADR-0174).
     public var viewers: [String]
+    // A macOS guest that can use less than half of the machine's memory, as its agent last said (ADR-0177).
+    public var memoryShortfall: MacOSMemoryShortfall?
 
     public init(
         state: VirtualMachineState, detail: String? = nil, pauseReason: PauseReason? = nil,
@@ -57,7 +59,8 @@ public struct MachineReport: Hashable, Sendable {
         startFailure: StartFailure? = nil, canSuspend: Bool = false, isSuspending: Bool = false,
         otherBuild: String? = nil, sound: SoundReport? = nil, displaySource: DisplaySource? = nil,
         isBasicDisplay: Bool = false, isInstallingDrivers: Bool = false, discDrives: [DiscDrive]? = nil,
-        takesDiscs: Bool = false, isChangingDisc: Bool = false, viewers: [String] = []
+        takesDiscs: Bool = false, isChangingDisc: Bool = false, viewers: [String] = [],
+        memoryShortfall: MacOSMemoryShortfall? = nil
     ) {
         self.state = state
         self.detail = detail
@@ -83,6 +86,7 @@ public struct MachineReport: Hashable, Sendable {
         self.takesDiscs = takesDiscs
         self.isChangingDisc = isChangingDisc
         self.viewers = viewers
+        self.memoryShortfall = memoryShortfall
     }
 
     // The window's subtitle says Basic Display while Windows draws on the firmware framebuffer (ADR-0114).

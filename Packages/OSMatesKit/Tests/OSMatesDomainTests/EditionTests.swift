@@ -67,7 +67,7 @@ import Testing
         #expect(
             Set(EditionFeature.allCases) == [
                 .moreMachines, .startAtLogin, .keepMacAwake, .unattendedUpdate, .watchdog, .recordingExport,
-                .proxyCredentials, .agentSandbox,
+                .proxyCredentials, .agentSandbox, .templates,
             ])
         #expect(!EditionBasis.allCases.map(\.rawValue).contains("trial"))
         #expect(Entitlement.free(.account).features.isEmpty)

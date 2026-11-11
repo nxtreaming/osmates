@@ -24,6 +24,10 @@ public enum CreationStep: Codable, Hashable, Sendable, CustomStringConvertible {
     // A macOS creation's set-up boot (ADR-0080).
     case startingMacOS
     case installingGuestAgent
+    // The template for Xcode work's boot after the set-up (ADR-0179).
+    case copyingXcode
+    case settingUpXcode
+    case downloadingSimulator
     // Another app's machine: its files read, then its disk written (ADR-0117).
     case readingMachine
     case convertingDisk(written: UInt64, total: UInt64)
@@ -71,6 +75,9 @@ public enum CreationStep: Codable, Hashable, Sendable, CustomStringConvertible {
         case .settingUpTemplate: "Setting up the template"
         case .startingMacOS: "Starting macOS for the first time"
         case .installingGuestAgent: "Installing the guest agent"
+        case .copyingXcode: "Copying Xcode"
+        case .settingUpXcode: "Setting up Xcode"
+        case .downloadingSimulator: "Downloading the iOS Simulator"
         case .readingMachine: "Reading the machine"
         case .convertingDisk(let written, let total):
             "Converting the disk, \(Self.gigabytes(written)) of \(Self.gigabytes(total)) GB"
@@ -97,10 +104,12 @@ public enum CreationPhase: String, Codable, Hashable, Sendable, CaseIterable {
     case install
     // The first boot of a macOS machine makes its account and installs its agent; Resume runs it again (ADR-0080).
     case setUp
+    // The template for Xcode work's next boot copies Xcode in and sets it up; Resume runs it again (ADR-0179).
+    case xcode
 
     // Goes on if the worker rejoins a restarted osmatesd (ADR-0063).
     public var hasWorker: Bool {
-        self == .install || self == .setUp
+        self == .install || self == .setUp || self == .xcode
     }
 }
 
@@ -320,6 +329,7 @@ extension CreationStep: EncodedCases {
         case installingMacOS
         case installingWindows, installingDesktop, installingLinux, settingUpTemplate, startingMacOS,
             installingGuestAgent
+        case copyingXcode, settingUpXcode, downloadingSimulator
         case readingMachine, convertingDisk, finishing, stopping
     }
 
@@ -339,6 +349,9 @@ extension CreationStep: EncodedCases {
         case .settingUpTemplate: .settingUpTemplate
         case .startingMacOS: .startingMacOS
         case .installingGuestAgent: .installingGuestAgent
+        case .copyingXcode: .copyingXcode
+        case .settingUpXcode: .settingUpXcode
+        case .downloadingSimulator: .downloadingSimulator
         case .readingMachine: .readingMachine
         case .convertingDisk: .convertingDisk
         case .finishing: .finishing
@@ -367,6 +380,9 @@ extension CreationStep {
         case .settingUpTemplate: self = .settingUpTemplate
         case .startingMacOS: self = .startingMacOS
         case .installingGuestAgent: self = .installingGuestAgent
+        case .copyingXcode: self = .copyingXcode
+        case .settingUpXcode: self = .settingUpXcode
+        case .downloadingSimulator: self = .downloadingSimulator
         case .readingMachine: self = .readingMachine
         case .convertingDisk:
             self = .convertingDisk(written: try coded.value("written"), total: try coded.value("total"))
@@ -378,7 +394,8 @@ extension CreationStep {
     public func encode(to encoder: any Encoder) throws {
         switch self {
         case .preparing, .verifying, .unpacking, .waitingForMacOS, .waitingForMachine, .installingWindows,
-            .settingUpTemplate, .startingMacOS, .installingGuestAgent, .readingMachine, .finishing, .stopping:
+            .settingUpTemplate, .startingMacOS, .installingGuestAgent, .copyingXcode, .settingUpXcode,
+            .downloadingSimulator, .readingMachine, .finishing, .stopping:
             try CaseEncoder.name(encodedCase, to: encoder)
         case .downloading(let received, let total):
             var values = CaseEncoder.values(encodedCase, to: encoder)

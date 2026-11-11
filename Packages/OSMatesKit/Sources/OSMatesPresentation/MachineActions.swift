@@ -48,6 +48,7 @@ public enum MachineActionRefusal: Hashable, Sendable {
     case noDiscDrive
     case noDisc
     case notMacOS
+    case edition(EditionFeature)
 }
 
 // The one rule for each action, from the machine's condition (ADR-0047, ADR-0048, ADR-0111).
@@ -224,7 +225,10 @@ public struct MachineActions: Hashable, Sendable {
         case .showActivity, .showRecordings:
             condition.phase.isCreation || condition.origin == .installation ? .origin(.installation) : nil
         case .showInLibrary: showInLibraryRefusal
-        case .makeTemplate: first(phase(in: [.stopped, .failed]), origin(in: [.library]), startable)
+        case .makeTemplate:
+            first(
+                condition.leftOut.contains(.templates) ? .edition(.templates) : nil, phase(in: [.stopped, .failed]),
+                origin(in: [.library]), startable)
         case .removeTemplate: first(origin(in: [.template]), startable)
         case .newFromTemplate: first(origin(in: [.template]), condition.isCompacting ? .compacting : nil)
         }

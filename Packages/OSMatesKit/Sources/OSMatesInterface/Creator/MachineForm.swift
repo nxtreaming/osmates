@@ -18,6 +18,9 @@ struct MachineForm: View {
             if let template = creator.chosenTemplate {
                 NameSection(creator: creator, isFocused: $focusesName)
                 TemplateSection(template: template)
+                if creator.offersTemplateIdentity {
+                    TemplateIdentitySection(creator: creator)
+                }
             } else if creator.isImport {
                 importSections
             } else {
@@ -155,6 +158,34 @@ private struct TemplateSection: View {
                 bundle: .module
             )
             .foregroundStyle(.primary)
+        }
+    }
+}
+
+// A macOS template's new machine keeps the template's machine identifier only when asked: only one machine with it
+// runs at a time (ADR-0176).
+private struct TemplateIdentitySection: View {
+    @Bindable var creator: MachineCreatorModel
+
+    var body: some View {
+        Section {
+            Picker(selection: $creator.templateIdentity) {
+                Text("New Identity", bundle: .module).tag(MachineCreatorModel.IdentityChoice.new)
+                Text("Keep Its Identifier", bundle: .module).tag(MachineCreatorModel.IdentityChoice.keep)
+            } label: {
+                Text("Identity", bundle: .module)
+            }
+            .pickerStyle(.radioGroup)
+            .labelsHidden()
+            .accessibilityIdentifier("creator.template.identity")
+        } header: {
+            Text("Identity", bundle: .module)
+        } footer: {
+            if let note = creator.templateIdentityNote {
+                Text(verbatim: note)
+                    .foregroundStyle(.primary)
+                    .accessibilityIdentifier("creator.template.identityNote")
+            }
         }
     }
 }

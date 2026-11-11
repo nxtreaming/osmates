@@ -226,7 +226,8 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         switch state {
         case .creating(.installingMacOS, _), .creating(.installingWindows, _), .creating(.installingDesktop, _),
             .creating(.installingLinux, _), .creating(.settingUpTemplate, _), .creating(.startingMacOS, _),
-            .creating(.installingGuestAgent, _):
+            .creating(.installingGuestAgent, _), .creating(.copyingXcode, _), .creating(.settingUpXcode, _),
+            .creating(.downloadingSimulator, _):
             true
         default: false
         }

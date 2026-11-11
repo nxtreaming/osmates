@@ -259,11 +259,11 @@ extension VirtualMachineToolbox {
             description: """
                 Makes a new machine from another, as it is now or as one of its snapshots was, without copying its \
                 disk. A running source keeps running; it is held while its disk is copied, longer when vm_info says \
-                its disk image is in many pieces. The clone has a new name, identity and MAC address, keeps its \
-                source's shared folders of the Mac, which it can change, does not share the clipboard, has none of its \
-                source's forwards of this Mac's ports, and is muted on the Mac. ephemeral deletes it once it stops; \
-                bind_to_session stops it when this MCP session ends. A template's clone is a machine like any other, \
-                and the template stays as it is. preset agent-sandbox makes it ephemeral with no \
+                its disk image is in many pieces. The clone has a new name and MAC address, a new identity unless \
+                keep_identifier, keeps its source's shared folders of the Mac, which it can change, does not share \
+                the clipboard, has none of its source's forwards of this Mac's ports, and is muted on the Mac. A \
+                template's clone is a machine like any other, and the template stays as it is. preset agent-sandbox \
+                makes it ephemeral with no \
                 shares and the clipboard off, for an agent to work in on a copy of a folder that vm_workspace_push \
                 puts in once it runs. Its network is never open: the source's allowlist without rules that reach this \
                 Mac or a local network, or package registries, GitHub and model APIs for an open source. Its guest \
@@ -276,6 +276,9 @@ extension VirtualMachineToolbox {
                     "name": string("The clone's name: lowercase letters, digits and hyphens."),
                     "ephemeral": boolean("Delete the clone once it stops; default false."),
                     "bind_to_session": boolean("Stop the clone when this MCP session ends; default false."),
+                    "keep_identifier": boolean(
+                        "Keep a macOS source's machine identifier, so Xcode's provisioning UDID stays; only one "
+                            + "machine with it runs at a time. Default false."),
                     "preset": string(
                         "Settings the clone takes together.", MachinePreset.allCases.map(\.rawValue)),
                     "egress_mode": string(

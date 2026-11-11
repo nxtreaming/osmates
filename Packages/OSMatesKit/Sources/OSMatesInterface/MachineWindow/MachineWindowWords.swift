@@ -126,6 +126,16 @@ public enum MachineWindowWords {
     public static let recorded = String(localized: "Recorded", bundle: .module)
     public static let recordedHelp = String(localized: "This session is recorded", bundle: .module)
 
+    // A macOS guest that an update inside it left less than half of the machine's memory (ADR-0177).
+    public static func memoryShort(_ shortfall: MacOSMemoryShortfall) -> String {
+        let usable = Formats.size(shortfall.usable)
+        let configured = Formats.size(shortfall.configured)
+        return String(
+            localized:
+                "macOS can use only \(usable) of this machine’s \(configured) of memory. This is Apple’s bug after a macOS update inside the machine. Revert to a snapshot from before the update, or make a new machine from a restore image.",
+            bundle: .module)
+    }
+
     // A clause without its period, then a sentence.
     private static func sentences(_ first: String, _ second: String?) -> String {
         guard let second else { return first }

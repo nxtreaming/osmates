@@ -13,4 +13,5 @@ import AppKit
     func resumeAgent(_ sender: Any?)
     func endAgentSession(_ sender: Any?)
     func undoAgentSession(_ sender: Any?)
+    func showSnapshots(_ sender: Any?)
 }

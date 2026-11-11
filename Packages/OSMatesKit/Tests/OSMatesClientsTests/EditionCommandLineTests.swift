@@ -85,7 +85,8 @@ import Testing
                 "This Mac runs OSMates Pro: before 1.0, a copy without account sign-in runs everything.",
                 "Machines at once: any number",
                 "Pro features: Agent sandboxes, Keep the Mac awake, More than two machines at once, Credentials, "
-                    + "Recording export, Start at Login, Updates finished without the app, Watchdog restarts",
+                    + "Recording export, Start at Login, Making templates, Updates finished without the app, "
+                    + "Watchdog restarts",
                 "This copy has no account sign-in, and needs none before 1.0.",
             ])
         let pro = Entitlement(

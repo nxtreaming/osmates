@@ -45,4 +45,39 @@ import Testing
             #expect(MacICloud.cloneNote(clone, forAgent: true) == nil, "\(clone)")
         }
     }
+
+    static func copy(version: String?, isEphemeral: Bool = false) -> MachineConfiguration {
+        var clone = macOS(version: version, isEphemeral: isEphemeral)
+        clone.origin = MachineOrigin(machine: VirtualMachineID(), name: "mac1", keptIdentifier: true)
+        return clone
+    }
+
+    // ADR-0176: a clone that keeps the identifier is a copy, ephemeral or of an older macOS too, and says so in place of
+    // the note that iCloud may ask.
+    @Test func aCloneThatKeptTheIdentifierSaysOnlyOneRuns() {
+        let person =
+            "mac2 keeps the machine identifier of mac1, so only one machine with it runs at a time. A second copy "
+            + "running at once would get a new identity, and iCloud in it would ask you to sign in again."
+        for clone in [Self.copy(version: "27.0.1"), Self.copy(version: "27.0.1", isEphemeral: true)] {
+            #expect(MacICloud.cloneNote(clone, forAgent: false) == person)
+            #expect(MacICloud.copyNote(clone, forAgent: false) == person)
+            #expect(
+                MacICloud.cloneNote(clone, forAgent: true)
+                    == person.replacingOccurrences(of: "ask you", with: "ask the person"))
+        }
+        #expect(
+            MacICloud.cloneNote(Self.copy(version: "14.6.1"), forAgent: false)
+                == "mac2 keeps the machine identifier of mac1, so only one machine with it runs at a time.")
+        #expect(MacICloud.copyNote(name: "mac2", source: "mac1") == person)
+    }
+
+    @Test func aCloneWithANewIdentifierIsNoCopy() {
+        var clone = Self.macOS(version: "27.0.1")
+        clone.origin = MachineOrigin(machine: VirtualMachineID(), name: "mac1")
+        #expect(MacICloud.copyNote(clone, forAgent: false) == nil)
+        #expect(MacICloud.cloneNote(clone, forAgent: false) == MacICloud.cloneNote(name: "mac2"))
+        var linux = Self.copy(version: nil)
+        linux.operatingSystem = .linux
+        #expect(MacICloud.copyNote(linux, forAgent: false) == nil)
+    }
 }

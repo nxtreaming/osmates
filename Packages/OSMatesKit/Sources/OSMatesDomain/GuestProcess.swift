@@ -199,10 +199,13 @@ public struct GuestSessionState: Codable, Hashable, Sendable {
     // Whether macOS lets OSMates Agent, the signed-in user's session helper, use accessibility features; nil without
     // a helper or outside macOS (ADR-0081).
     public var isAccessibilityAllowed: Bool?
+    // The bytes of memory macOS can use, as its agent reads hw.memsize_usable; nil outside macOS (ADR-0177).
+    public var usableMemory: UInt64?
 
     public init(
         isGraphical: Bool, user: String? = nil, showsLoginScreen: Bool = false, isLocked: Bool? = nil,
-        dialogs: [GuestDialog] = [], utcOffset: Int? = nil, isAccessibilityAllowed: Bool? = nil
+        dialogs: [GuestDialog] = [], utcOffset: Int? = nil, isAccessibilityAllowed: Bool? = nil,
+        usableMemory: UInt64? = nil
     ) {
         self.isGraphical = isGraphical
         self.user = user
@@ -211,6 +214,7 @@ public struct GuestSessionState: Codable, Hashable, Sendable {
         self.dialogs = dialogs
         self.utcOffset = utcOffset
         self.isAccessibilityAllowed = isAccessibilityAllowed
+        self.usableMemory = usableMemory
     }
 
     // Whether someone is signed in and can use the screen. Nil when someone is signed in and the guest cannot tell

@@ -13,6 +13,8 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case identity, otherDisks
         // A Linux machine's Secure Boot (ADR-0167).
         case secureBoot
+        // The template for Xcode work's Xcode and its license (ADR-0179).
+        case xcode
     }
 
     // Why a macOS machine cannot take a keyboard layout (ADR-0125).
@@ -115,6 +117,14 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case identityNotForSystem
         case otherDisksNotForTemplate
         case notForImport
+        // The template for Xcode work copies the Mac's Xcode, as Apple signed it, once the person agrees to its
+        // license (ADR-0179).
+        case xcodeNotForTemplate
+        case xcodeLicenseNotAgreed
+        case xcodeNotAnApp(String)
+        case xcodeMissing(String)
+        case xcodeNotApple(String)
+        case xcodeNeedsSetUp
         // Warnings.
         case memoryLeavesTheMacLittle(left: UInt64)
         case diskLargerThanFreeSpace(available: UInt64)
@@ -310,6 +320,21 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
             "A machine from another app keeps its own system, account and disks: it takes no keys, user-data, image, "
                 + "checksum, edition, product key, language, region, keyboard or time zone, and Windows no account "
                 + "name."
+        case .xcodeNotForTemplate:
+            "Only \(MachineTemplate.macOSXcodeID) copies Xcode into its machine."
+        case .xcodeLicenseNotAgreed:
+            "\(MachineTemplate.macOSXcodeID) runs Xcode's first launch in its machine, which agrees to Xcode's license, "
+                + "the Xcode and Apple SDKs Agreement: read it in Xcode on this Mac, then agree to it in the request."
+        case .xcodeNotAnApp(let path):
+            "\(path) is no app: give the path of Xcode's app on this Mac, such as /Applications/Xcode.app."
+        case .xcodeMissing(let path):
+            "There is no Xcode at \(path): install it from the App Store or developer.apple.com, or give the path of "
+                + "another."
+        case .xcodeNotApple(let path):
+            "\(path) is not Xcode as Apple signed it, and only Apple's Xcode is copied whole into a machine."
+        case .xcodeNeedsSetUp:
+            "\(MachineTemplate.macOSXcodeID) needs macOS 27 or later, whose first boot makes the account and installs "
+                + "the guest agent that sets Xcode up."
         case .memoryLeavesTheMacLittle(let left):
             "This leaves the Mac \(DiskGrowth.spoken(left)) of memory while the machine runs; it may become slow."
         case .diskLargerThanFreeSpace(let available):
@@ -411,6 +436,10 @@ extension MachineRequest {
         if userData != nil, !template.takesUserData {
             problems.append(MachineRequestProblem(.userData, .userDataNotForSystem))
         }
+        problems += xcodeProblems(template: template)
+        if template.setsUpXcode, restoreImage?.providesAccount == false {
+            problems.append(MachineRequestProblem(.installationFile, .xcodeNeedsSetUp))
+        }
         if let imageSize, imageSize > diskSize {
             problems.append(
                 MachineRequestProblem(
@@ -473,6 +502,19 @@ extension MachineRequest {
                 return error.problems
             }
         }
+    }
+
+    // The path is checked by its shape here; osmatesd reads the app itself (ADR-0179).
+    private func xcodeProblems(template: MachineTemplate) -> [MachineRequestProblem] {
+        guard template.setsUpXcode else {
+            return xcode == nil ? [] : [MachineRequestProblem(.xcode, .xcodeNotForTemplate)]
+        }
+        guard let xcode, xcode.agreesToLicense else { return [MachineRequestProblem(.xcode, .xcodeLicenseNotAgreed)] }
+        let path = xcode.path
+        guard xcode.app.isFileURL, SharedFolder.components(of: path)?.isEmpty == false, path.hasSuffix(".app") else {
+            return [MachineRequestProblem(.xcode, .xcodeNotAnApp(path))]
+        }
+        return []
     }
 
     // A machine from another app takes its identity and nothing it brings itself; a Linux or macOS one names its

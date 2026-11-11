@@ -311,8 +311,10 @@ public final class LibraryModel {
         return condition
     }
 
-    public func actions(of item: LibraryEntry) -> MachineActions {
-        MachineActions(condition(of: item))
+    public func actions(of item: LibraryEntry, leaving leftOut: Set<EditionFeature> = []) -> MachineActions {
+        var condition = condition(of: item)
+        condition.leftOut = leftOut
+        return MachineActions(condition)
     }
 
     public var selectedItem: LibraryEntry? {
@@ -903,6 +905,16 @@ public final class LibraryModel {
         return configurations.compactMap { TemplateMachine($0, among: configurations) }
     }
 
+    private var templateSources: [VirtualMachineID: ImageSource] {
+        let sources = items.compactMap { item -> (VirtualMachineID, ImageSource)? in
+            guard !item.isCreation, let template = item.configuration, template.isTemplate,
+                let source = template.source
+            else { return nil }
+            return (template.id, source)
+        }
+        return Dictionary(sources) { first, _ in first }
+    }
+
     // A download keeps what it fetched in the image cache; an installation is lost.
     public func cancel(_ item: LibraryEntry) async {
         guard case .creating(_, let job) = item.state else { return }
@@ -1361,7 +1373,7 @@ public final class LibraryModel {
         return MachineCreatorModel(
             service: service, jobs: jobs, templates: templates, host: host, takenNames: takenNames,
             defaultUser: defaultUser, availableKeys: availableKeys, hostLocaleSource: hostLocale,
-            templateMachines: templateMachines)
+            templateMachines: templateMachines, templateSources: templateSources)
     }
 
     // This Mac's names for Apple's layouts, which a macOS machine's detail shows its layouts by (ADR-0125).

@@ -300,6 +300,8 @@ public enum ServiceErrorSamples {
                         snapshot: firmwareSnapshot, updated: false, suspended: false,
                         reason: "the clone of firmware.fd failed")),
             ]
+        case .identifierNotKept: IdentifierRefusal.allCases.map { .identifierNotKept(machine, reason: $0) }
+        case .machineIdentifierInUse: [.machineIdentifierInUse(machine: machine, running: "mac3-copy")]
         case .noDiscDrive:
             [
                 .noDiscDrive(machine: machine, drive: 2, required: false),

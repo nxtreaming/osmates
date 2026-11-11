@@ -125,6 +125,9 @@
     "Converting the disk, %@" : {
 
     },
+    "Copying Xcode" : {
+
+    },
     "Copying the installation file, %@" : {
 
     },
@@ -135,6 +138,9 @@
 
     },
     "Downloading" : {
+
+    },
+    "Downloading the iOS Simulator" : {
 
     },
     "Downloading, %@" : {
@@ -237,6 +243,9 @@
 
     },
     "Remote Machine" : {
+
+    },
+    "Setting up Xcode" : {
 
     },
     "Setting up the template" : {

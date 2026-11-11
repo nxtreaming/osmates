@@ -34,7 +34,8 @@ import Testing
         sshAddressWait: Duration = .milliseconds(300), launcher: FakeWorkerLauncher? = nil,
         suspensions: FakeSuspensionStore? = nil, agentHintDelay: Duration = .seconds(180),
         signInVerification: Duration = .seconds(1), signInFocus: Duration = .milliseconds(500),
-        firstLogonRead: Duration = .milliseconds(50), startClock: any Clock<Duration> = SuspendingClock()
+        firstLogonRead: Duration = .milliseconds(50), startClock: any Clock<Duration> = SuspendingClock(),
+        xcodeBootWait: Duration = .seconds(10), library: MachineLibrary? = nil, editions: Editions = .everything
     ) -> VirtualMachineSupervisor {
         var timing = VirtualMachineSupervisor.Timing(
             setupBootTimeout: setupBootTimeout, signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1),
@@ -42,6 +43,7 @@ import Testing
             rejoinGrace: rejoinGrace, thumbnailReuse: thumbnailReuse, finalThumbnail: finalThumbnail,
             installTimeout: installTimeout, setUpTimeout: setUpTimeout,
             desktopSetUpTimeout: desktopSetUpTimeout, installerSetUpTimeout: installerSetUpTimeout,
+            xcodeBootWait: xcodeBootWait, xcodePoll: .milliseconds(10), xcodeStopWait: .seconds(10),
             workerExit: workerExit,
             powerOffTimeout: powerOffTimeout,
             forceQuitTimeout: forceQuitTimeout, stopTimeout: stopTimeout, turnOffWait: turnOffWait,
@@ -51,9 +53,9 @@ import Testing
             signInFocusRound: .milliseconds(20), agentHintDelay: agentHintDelay, firstLogonRead: firstLogonRead)
         timing.startClock = startClock
         return VirtualMachineSupervisor(
-            networks: networks, launcher: launcher ?? self.launcher, library: library, hostNetwork: FakeHostNetwork(),
-            processes: processes,
-            processIdentifier: 100, version: "1.0", timing: timing, suspensions: suspensions)
+            networks: networks, launcher: launcher ?? self.launcher, library: library ?? self.library,
+            hostNetwork: FakeHostNetwork(), processes: processes,
+            processIdentifier: 100, version: "1.0", timing: timing, suspensions: suspensions, editions: editions)
     }
 
     // The library's, the image cache's, the folder of OSMates' ssh_config (ADR-0056) and of spec files' machines' disc

@@ -83,6 +83,10 @@ public struct MachineInfoInspector: View {
                     } else {
                         ValueRow(OverviewWords.clonedFrom(origin)) { Text("Cloned From", bundle: .module) }
                     }
+                    if let copy = MacICloud.copyNote(configuration, forAgent: false) {
+                        Text(verbatim: copy)
+                            .accessibilityIdentifier("library.keptIdentifier")
+                    }
                 }
                 if let since = configuration.templateSince {
                     ValueRow(Formats.precise(since)) { Text("Template Since", bundle: .module) }

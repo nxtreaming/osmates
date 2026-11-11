@@ -134,6 +134,18 @@ struct MachineWindowScreenshots {
         }
     }
 
+    // ADR-0177: a macOS guest that an update left 1.75 GB of the machine's 8 GiB.
+    @Test func memoryAccessoryWhileTheGuestIsShortOfMemory() async throws {
+        let shortfall = try #require(MacOSMemoryShortfall(usable: 1_879_048_192, configured: 8 << 30))
+        for (size, small) in Self.macOS.sizes {
+            let height = MemoryAccessoryHost.height(shortfall, width: size.width)
+            try expectDrawn(
+                await screenshots.shoot(
+                    { MemoryAccessoryHost(shortfall, width: size.width) }, surface: "memory-accessory",
+                    state: "macos-short", size: CGSize(width: size.width, height: height), small: small))
+        }
+    }
+
     // At the Dock's largest size, 128 points; the third machine has no frame yet.
     @Test func dockTilesOfThreeMachines() async throws {
         let desktops = try DesktopFixture.desktops()
@@ -238,6 +250,45 @@ private final class AccessoryHost: NSView {
         defer { window.close() }
         let accessory = ControlAccessory(target: NSObject())
         accessory.show(control)
+        window.addTitlebarAccessoryViewController(accessory)
+        for _ in 0..<4 {
+            window.layoutIfNeeded()
+            accessory.view.layoutSubtreeIfNeeded()
+        }
+        return accessory.view.frame.height.rounded(.up)
+    }
+}
+
+// The memory accessory's view with its controller, at the height a window's title bar gives it.
+private final class MemoryAccessoryHost: NSView {
+    private let accessory: MemoryAccessory
+
+    init(_ shortfall: MacOSMemoryShortfall, width: CGFloat) {
+        accessory = MemoryAccessory(target: NSObject())
+        accessory.show(shortfall)
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height(shortfall, width: width)))
+        accessory.view.frame = bounds
+        accessory.view.autoresizingMask = [.width, .height]
+        addSubview(accessory.view)
+        for _ in 0..<4 {
+            layoutSubtreeIfNeeded()
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    // In a window that is never ordered on screen.
+    static func height(_ shortfall: MacOSMemoryShortfall, width: CGFloat) -> CGFloat {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: width, height: 400),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let accessory = MemoryAccessory(target: NSObject())
+        accessory.show(shortfall)
         window.addTitlebarAccessoryViewController(accessory)
         for _ in 0..<4 {
             window.layoutIfNeeded()

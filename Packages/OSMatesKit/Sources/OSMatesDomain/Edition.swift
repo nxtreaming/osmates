@@ -28,6 +28,8 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
     case recordingExport
     case proxyCredentials
     case agentSandbox
+    // `template make` and the template for Xcode work; machines from a template are in every edition (ADR-0179).
+    case templates
 
     // A protection keeps working once set, whatever the Mac runs later; turning it off never needs an edition
     // (ADR-0164 point 9).
@@ -35,7 +37,7 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
         switch self {
         case .proxyCredentials: true
         case .moreMachines, .startAtLogin, .keepMacAwake, .unattendedUpdate, .watchdog, .recordingExport,
-            .agentSandbox:
+            .agentSandbox, .templates:
             false
         }
     }
@@ -51,6 +53,7 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
         case .recordingExport: "Recording export"
         case .proxyCredentials: "Credentials"
         case .agentSandbox: "Agent sandboxes"
+        case .templates: "Making templates"
         }
     }
 
@@ -65,6 +68,7 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
         case .recordingExport: "Exporting a recording"
         case .proxyCredentials: "Giving a machine a credential"
         case .agentSandbox: "Making an agent sandbox"
+        case .templates: "Making a template"
         }
     }
 
