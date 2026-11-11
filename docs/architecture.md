@@ -443,7 +443,9 @@ guest. Both must agree on bootstrap and protocol contracts ([ADR-0016](adr/0016-
 credential authority's certificate as bytes, and its answer is only the guest's claim
 ([ADR-0160](adr/0160-proxy-credentials.md)). `GuestScreenCapture` opens a capture connection with
 `capture/open`, and `CaptureMessage` and `CaptureStream` read it and close it on anything outside their bounds
-([ADR-0174](adr/0174-remote-view-and-control.md)).
+([ADR-0174](adr/0174-remote-view-and-control.md)). `GuestInputConnection` opens the input connection with `input/open`
+behind the `GuestInputChannel` port, and `GuestInputLights` reads the keyboard's lights and closes it on anything else
+([ADR-0175](adr/0175-accelerated-linux-input-through-the-agent.md)).
 
 ### `OSMatesVision`
 
@@ -674,6 +676,10 @@ console's framebuffer itself ([ADR-0174](adr/0174-remote-view-and-control.md),
 [ADR-0045](adr/0045-clipboard.md), [ADR-0058](adr/0058-windows-accessibility-tree.md),
 [ADR-0081](adr/0081-macos-accessibility-tree.md),
 [ADR-0146](adr/0146-linux-accessibility-through-user-session-helper.md)).
+
+A Linux machine with 3D acceleration has no framework keyboard or pointer: the Linux service makes a keyboard and an
+absolute tablet with uinput, and the worker drives them over an input connection of its own
+([ADR-0175](adr/0175-accelerated-linux-input-through-the-agent.md)).
 
 The agent puts the credential authority in the guest's trust: the local machine's Root store in Windows, the
 distribution's anchors in Linux, and in macOS a file that an administrator approves only when the person asks, since a

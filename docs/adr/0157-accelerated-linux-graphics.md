@@ -192,3 +192,10 @@ date: 2026-11-09
   mode, filter, comparison, anisotropy, LOD bias, LOD range and border, and draw with each wrap mode and with views in
   other formats; before the patch only `CLAMP_TO_BORDER`, `MIRROR_CLAMP` and `MIRROR_CLAMP_TO_BORDER` ended their
   context.
+- Points 2 and 5 are amended by [ADR-0175](0175-accelerated-linux-input-through-the-agent.md) on 2026-11-11: the
+  framework's view hands nothing to the framework's keyboard and pointer without its display, so with the device the
+  guest got no input at all. A run with the device has neither, and no framework view: the guest agent makes a
+  keyboard and an absolute tablet with uinput, which the worker drives over a connection of its own. The window's view
+  under the scanout takes the person's pointer and the focus, and the window's capture the person's keys, both as the
+  window's input. A virtio-input device on `VZCustomVirtioDevice` cannot answer the driver's configuration queries,
+  as the framework does not tell a custom device of the driver's configuration writes.

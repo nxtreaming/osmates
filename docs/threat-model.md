@@ -235,6 +235,12 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   connection, not root, to a helper that runs as the signed-in user, on macOS only to the console user's session
   helper, whose code passed the agent's check, and serves a text console's framebuffer itself
   ([ADR-0174](adr/0174-remote-view-and-control.md)).
+  An input connection, the second connection to port 1023 that `input/open` switches for a Linux machine with 3D
+  acceleration, carries only 8-byte events. The worker takes from it only the keyboard's lights, each a light Linux
+  numbers on or off with a `SYN_REPORT` after the change, and closes it on anything else. It acts on no light, so a
+  guest that lies about them changes nothing. The agent writes to its uinput devices only the keys,
+  buttons, wheels and axes they have, within their ranges, and lets go of what the connection pressed when it ends
+  ([ADR-0175](adr/0175-accelerated-linux-input-through-the-agent.md)).
 - Left: what the replies say to people and models, which [Guest text to people and models](#guest-text-to-people-and-models)
   covers.
 
@@ -736,6 +742,7 @@ output, events, the trail or a log; a line of output that holds it is left out
 | Windows PowerShell's standard error under `-EncodedCommand`: the CLIXML line, its blocks through XMLParser, their strings and `_xHHHH_` escapes | `OSMatesDomain/PowerShellStandardError.swift`, through `SandboxScreen.failure`, `SSHAccess`, `WorkspaceSync` and the driver pass | the guest | `osmatesd`, worker | requests in flight, or the machine | `powershell-stderr` |
 | The agent's frames | `OSMatesGuestAgent/GuestAgentChannel.swift` | the guest's agent | worker | the machine | `agent-frames` |
 | A capture connection's formats, rects, frames' ends and held reasons | `OSMatesGuestAgent/CaptureMessage.swift` | a screen source in the guest | worker | the machine | `capture-frames` |
+| An input connection's lights: whole 8-byte events, each a light Linux numbers turned on or off, and `SYN_REPORT` after a change ([ADR-0175](adr/0175-accelerated-linux-input-through-the-agent.md)) | `OSMatesGuestAgent/GuestInputConnection.swift` (`GuestInputLights`) | the guest agent | worker | the machine | `input-lights` |
 | The agent's hello and replies: guest info, files, processes, clipboard text and BGRA images, accessibility trees, tunnels, shares, disks, network checks, USB controllers, sessions, drags, keyboard layouts, Rosetta's registration, a macOS guest's locale | `OSMatesGuestAgent/GuestAgentChannel.swift`, `GuestAgentClient.swift`, `ClipboardPixels.swift`; a checked tree's projections and comparison in `OSMatesDomain/AccessibilityRead.swift`, without recursion | the guest's agent | worker | the machine | `agent-replies` |
 | The workspace stream and the patch made of it | `OSMatesDomain/WorkspaceStream.swift`, `GitPatch.swift` | the guest's agent | `osmatesd` | requests in flight | `workspace-stream` |
 | A guest's SSH host keys | `OSMatesDomain/SSH.swift`, through `SSHAccess.readHostKeys` | the guest | `osmatesd` | requests in flight | `ssh-host-key` |
@@ -759,6 +766,7 @@ output, events, the trail or a log; a line of output that holds it is left out
 | A view's messages: frames, streams, marks, input and its answers, held reasons and ends; on the viewing Mac, the frames' H.264 the app's decoder takes | `OSMatesDomain/RemoteView.swift`, `ViewInput.swift`, `ViewOutput.swift`, through `OSMatesPlatform/ViewSocket.swift`, `OSMatesRemote/ViewRelay.swift`, `OSMatesApplication/UseCases/RemoteViewSession.swift`, `OSMatesApplication/UseCases/ViewReceiver.swift`, `OSMatesPresentation/RemoteMachineModel.swift` and `OSMatesVideo/RendererFrames.swift` | a paired Mac, a paired host, a signed-in browser, the machine's worker | `osmates-remoted`, the worker, the app | that view | `view-message` |
 | `osmates://` links: a question's, the update's and a machine window's | `OSMatesDomain/Approval.swift`, `OSMatesPresentation/UpdateModel.swift`, `OSMatesContracts/AppLink.swift`, through `LibraryView.open(_:)` | any local app | `OSMates.app` | its windows | `app-links` |
 | The host's frames to the agent | `osmates-agent/src/protocol.rs` (`read_message`, `read_message_within`) | the host, or whatever holds the channel | the agent | its requests in flight | `agent_frame` |
+| The worker's input events on the input connection: whole 8-byte events, each a key, a button, a wheel or an axis the agent's keyboard and tablet have, within their ranges, or `SYN_REPORT`; the connection's end lets go of what it pressed | `osmates-agent/src/input_wire.rs`, `input.rs` | the host, or whatever holds the channel | the agent | the machine's keyboard and pointer until the agent starts again | `agent_input` |
 | The session helper's wire: frames, calls and their bytes, answers | `osmates-agent/src/helper_wire.rs` | the session helper, and the agent's answers to it | the agent, the helper | that session's requests | `agent_helper_wire` |
 | The Windows login screen helper's request and answer ([ADR-0145](adr/0145-windows-login-waits-for-password-focus.md)) | `osmates-agent/src/logon_wire.rs` | the agent, and the helper's answer to it | the login screen's helper, the agent | that read | `agent_helper_wire` |
 | AT-SPI replies from the session's apps: references, roles, states, interface names, properties, texts, values, extents, action names ([ADR-0146](adr/0146-linux-accessibility-through-user-session-helper.md)) | `osmates-agent/src/tree/atspi/replies.rs`, then `tree/atspi.rs`, `tree/atspi/source.rs` and `tree/walk.rs` | the session's apps | the Linux session helper, as the signed-in user | the read in flight | `agent_atspi_replies` |
