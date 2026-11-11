@@ -167,6 +167,71 @@ does.
 
 ## Amendments
 
+- 2026-11-11: Points 2 and 12. NAT follows the Mac's VPN without root: a shared network's external interface is the
+  tunnel the Mac's internet route enters, and a network is made again when that route changes. The other way, TCP
+  and UDP ended at the worker's sockets as the divert seam of
+  [ADR-0086](0086-worker-enforces-network-egress-policy.md) ends some TCP, was not taken, for these reasons:
+  - vmnet documents `vmnet_network_configuration_set_external_interface` for this choice, and point 12's
+    `externalInterface` already names a tunnel from a spec file.
+  - An open Linux or macOS machine on Virtualization.framework gives the worker no frames, so diverting would cover
+    only filtered runs. Covering every flow would also put the guest's TCP on the Mac's stack and its UDP on sockets
+    of the worker, with no ICMP, where ADR-0086 decision 7 keeps no TCP stack of OSMates' own.
+  - Point 2's choice is made: every Virtualization.framework machine on NAT takes a shared-mode vmnet network of its
+    worker's own through `VZVmnetNetworkDeviceAttachment`, and `VirtualizationNAT` goes. The framework's NAT takes
+    no external interface, and a run never changes its attachment kind (ADR-0086 decision 4); a move between two
+    vmnet networks does (ADR-0010). Each such machine gets a /24 of its own, as ADR-0008 decision 1 wanted.
+  - That sets point 2's gate aside: its `--probe` rows have not run. What it gives up: while the network sharing
+    service hangs, a Linux or macOS start on NAT stops at the network's create after point 1's 8 seconds, with
+    `NetworkSetupError` naming the step, where the framework's NAT started the machine without an address. Point 6
+    already takes that for every other network, and an engine start stops the same way: the start ends with its
+    reason well within 30 seconds of the request, which is what a start whose network does not come must do, and
+    point 7 still starts it once without a network. The matrix's `stealth-off`, `sharing-killed` and `sharing-hung`
+    rows check it in the group run.
+  - A machine that carries the Mac's own tunnel, as a VPN server the Mac connects to, must not be on NAT: its network
+    would follow the tunnel it carries, take a new /24, which leaves the Mac's endpoint stale, and send its own
+    traffic into that tunnel. It goes on a shared network, which keeps its uplink while it runs; the WireGuard bed of
+    `scripts/test/network-matrix.sh` does, at a fixed address.
+
+  How it works:
+  - The uplink is the interface of point 5's route lookup when it is point-to-point, with its MTU, else the routing
+    table's default (`NetworkUplink`). The worker reads it as it makes a network of its own, NAT or a spec's shared
+    network that names no interface, and gives that network the tunnel as its external interface.
+  - The runner reads it again 1 s after each change Network.framework's path monitor reports, as a VPN adds routes
+    after its interface, and every 10 s besides. A new uplink is a join (`NetworkJoin.uplinkChanged`): on
+    Virtualization.framework a new network and attachment after point 4's 2-second detach, on the engine a new
+    network and interface behind the filter's port, whose link goes down and up (`JoinedNetwork` keys on the
+    uplink). The guest asks for a lease again and has the network back well within 30 s. A detached run joins
+    nothing; host-only networks and a spec's network that names an interface keep theirs.
+  - MTU: a direct Virtualization.framework run's network carries the tunnel's MTU, clamped to 1280 to 1500, through
+    `vmnet_network_configuration_set_mtu`, so the guest's link takes it at its start; later networks of the run keep
+    the first one's MTU, since a link takes its MTU only as it starts. An engine's device and a filtered run's file
+    handle stay at 1500, and the filter clamps TCP to the route's MTU (ADR-0086, 2026-11-09). `NetworkSpec.mtu` is
+    the worker's alone and never encoded: a spec file, a lease and a listing carry no MTU.
+  - DNS: the guest asks the network's DNS proxy, which answers through the Mac's resolver and so takes the VPN's
+    name servers and split DNS.
+  - osmatesd makes its shared networks with the uplink's tunnel too, while their spec names no interface; the spec it
+    compares leases with stays the one asked. One that runs as the uplink changes keeps its own until its machines
+    stop: moving it would move every worker on it, which is not built.
+  - Point 8's `tunnelUnchecked` now says the Mac has no name server behind the tunnel to check.
+  - Not measured yet, for the WireGuard bed of `scripts/test/network-matrix.sh` and the guest checks: that vmnet
+    translates into `utun` with the interface named, that a Virtualization.framework guest's link takes the
+    network's MTU, and that a macOS guest passes `IntegrationTests.MacOS` on the worker's network. If vmnet does not
+    translate into `utun`, filtered runs take the divert way and open runs keep the known issue.
+
+  Tests: `NetworkUplinkTests`, `JoinedNetworkTests.aNewUplinkTakesANewNetworkMadeForIt`, `RunnerUplinkTests`,
+  `RunNetworkSpecsTests`, `VmnetNetworkProviderTests.aSharedNetworkIsMadeForTheTunnelAndLeasedByItsSpec`.
+
+- 2026-11-11: IPv6 on NAT. A network of the worker's own keeps vmnet's defaults: NAT66 on, router advertisements of
+  the network's ULA prefix, M 0, O 1 and A 1 as [ADR-0153](0153-guest-isolation-from-host-loopback.md) measured, so
+  open guests on Virtualization.framework and on the engine take SLAAC addresses in that prefix. Names resolve
+  through the DNS proxy at the gateway's IPv4 address, AAAA records included. A filtered run, which every engine run
+  is, keeps ADR-0086 and ADR-0153's IPv6 checks in every mode: a source from the lease, the link-local address or the
+  network's prefix, the never set, the host boundary, the worker answering DNS at the gateway's IPv6 address, and
+  DHCPv6 dropped. A network made for a new uplink has a prefix of its own, and the filter takes no source from the
+  old one. IPv6 to the internet is checked only on a Mac with an IPv6 uplink.
+
+  Tests: `LinkGuardTests.ipv6LeavesOnlyFromTheNetworksPrefix`.
+
 - 2026-11-08: Point 8 gives the network check six seconds per concurrent probe and lookup. This includes the
   filtered DNS path's one-second upstream wait, at most 250 ms until its timer runs, and four-second resolver
   budget. The outer agent request also includes the heartbeat allowance. The guest uses one absolute deadline

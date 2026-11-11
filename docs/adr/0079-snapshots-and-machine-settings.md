@@ -271,6 +271,9 @@ What existed:
 
 ## Amendments
 
+- 2026-11-11, [ADR-0148](0148-named-host-only-and-shared-networks.md): points 6 and 9. The network change carries an
+  optional fixed address, which its network's record keeps, and `vm set` gains `--address` with `--network`. The
+  Network pane sets no address yet.
 - Amends [ADR-0013](0013-live-snapshots.md) points 4 and 6 (a revert saves the machine first and brings a memory snapshot's hardware
   back), [ADR-0014](0014-machine-bundles.md) point 2 (`config.json` has `snapshotPolicy` and, for macOS, `requirements`; a snapshot keeps
   `screen.png`), [ADR-0033](0033-clones-and-runs.md) points 5 and 7 (an ephemeral clone and a throwaway run take no automatic

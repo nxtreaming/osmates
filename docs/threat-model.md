@@ -251,6 +251,13 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   guest that lies about them changes nothing. The agent writes to its uinput devices only the keys,
   buttons, wheels and axes they have, within their ranges, and lets go of what the connection pressed when it ends
   ([ADR-0175](adr/0175-accelerated-linux-input-through-the-agent.md)).
+  A DNS connection, the connection to port 1023 that `dns/open` switches for a Linux machine on NAT or a shared
+  network, carries only the guest's queries, each under a tag of the agent's, at most 128 waiting and 4,096 bytes
+  each. The worker answers them as the filter answers DNS over TCP, by the run's policy, so a guest that asks through
+  its agent gets no name, address or binding a query through the network would not get; the names it resolves count
+  for their flows only as the filter's own answers do. What the worker sends back is the agent's to check: each answer
+  is the query's, and the Mac's search domains are host names, which the agent writes into systemd-resolved's
+  configuration ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md), amended).
 - Left: what the replies say to people and models, which [Guest text to people and models](#guest-text-to-people-and-models)
   covers.
 
@@ -343,7 +350,7 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   the service reached by the grant's name with the system's trust and the machine's address rules. Values live in
   `osmatesd` alone; the worker and the guest hold placeholders, routes and the authority's certificate. A crash of the
   proxy costs `osmatesd`, every machine's requests through it and its other work.
-- Left: an open Virtualization.framework run keeps the framework's NAT, which the worker does not see; macOS drops its
+- Left: an open Virtualization.framework run keeps its vmnet attachment, which the worker does not see; macOS drops its
   packets to `127.0.0.0/8`, but services on `::1` can receive its datagrams and services on other `lo0` addresses its
   connections, as `vm info` says (ADR-0153). Port forwards
   listen on loopback, where any local process can connect
@@ -615,7 +622,7 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   `helper/linux.rs`, a socket pair the agent makes for the helper it starts, where nothing listens; `gitignore.rs` and
   `workspace.rs`; `clipboard_formats.rs`; `archive.rs`; in the Linux helper `tree/atspi/replies.rs`, through
   `accessibility/linux.rs`. `protocol.rs`, `helper_wire.rs`, `logon_wire.rs`, `gitignore.rs`, `clipboard_formats.rs`,
-  `clipboard_limits.rs`, `host_request.rs` and `tree/` are the crate's library, which the fuzz crate in
+  `clipboard_limits.rs`, `host_request.rs`, `dns_wire.rs` and `tree/` are the crate's library, which the fuzz crate in
   `osmates-agent/fuzz` reads.
 - Process: the agent, root or LocalSystem; the helper as the signed-in user; in Windows the login screen's helper as
   LocalSystem on the Winlogon desktop, without a window, one at a time
@@ -677,6 +684,13 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   away is dropped, and a reply not read in 10 seconds is given up. The guest reaches no part of the trail: `osmatesd`
   records only the calls the person allowed, by `guest` with no session, and refusals while the switch is off as one
   count a minute.
+- DNS: in Linux the agent answers DNS on 127.79.83.53:53 over UDP and TCP while the host carries it, which any program
+  in the guest can reach and no other machine can, as Linux drops packets for the loopback network from other
+  interfaces. Guest memory: 64 queries waiting for the host, each given up after 5 seconds, 16 TCP clients, each closed
+  after 10 seconds without a query. A query past its bounds gets FORMERR or NOTIMP and never reaches the host; one that
+  waits past the limit gets SERVFAIL. The agent writes only its own drop-in under `/run/systemd/resolved.conf.d`, made
+  of the loopback address and the host's checked search domains, and runs `systemctl` from the system's folders
+  ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md), amended).
 - Left: a standard user on Windows can hold the 8 pipe instances without writing, each for 5 seconds, which refuses
   administrators' calls as a full queue while it lasts; an agent allowed `exec_admin` can have a program in the guest
   revert or restart the machine once it lets go of the lease, which the save before a guest's revert undoes.
@@ -762,6 +776,7 @@ output, events, the trail or a log; a line of output that holds it is left out
 | Windows PowerShell's standard error under `-EncodedCommand`: the CLIXML line, its blocks through XMLParser, their strings and `_xHHHH_` escapes | `OSMatesDomain/PowerShellStandardError.swift`, through `SandboxScreen.failure`, `SSHAccess`, `WorkspaceSync` and the driver pass | the guest | `osmatesd`, worker | requests in flight, or the machine | `powershell-stderr` |
 | The agent's frames | `OSMatesGuestAgent/GuestAgentChannel.swift` | the guest's agent | worker | the machine | `agent-frames` |
 | A capture connection's formats, rects, frames' ends and held reasons | `OSMatesGuestAgent/CaptureMessage.swift` | a screen source in the guest | worker | the machine | `capture-frames` |
+| A DNS connection's frames: queries over UDP or TCP of 12 to 4,096 bytes under tags no waiting query has, at most 128 waiting; the queries themselves then go through `DNSMessage` as the filter's DNS over TCP does ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md), amended) | `OSMatesGuestAgent/GuestDNSConnection.swift` (`GuestDNSFrames`) | the guest agent | worker | the machine | `dns-queries` |
 | An input connection's lights: whole 8-byte events, each a light Linux numbers turned on or off, and `SYN_REPORT` after a change ([ADR-0175](adr/0175-accelerated-linux-input-through-the-agent.md)) | `OSMatesGuestAgent/GuestInputConnection.swift` (`GuestInputLights`) | the guest agent | worker | the machine | `input-lights` |
 | The agent's hello and replies: guest info, files, processes, clipboard text and BGRA images, accessibility trees, tunnels, shares, disks, network checks, USB controllers, sessions, drags, keyboard layouts, Rosetta's registration, a macOS guest's locale | `OSMatesGuestAgent/GuestAgentChannel.swift`, `GuestAgentClient.swift`, `ClipboardPixels.swift`; a checked tree's projections and comparison in `OSMatesDomain/AccessibilityRead.swift`, without recursion | the guest's agent | worker | the machine | `agent-replies` |
 | The workspace stream and the patch made of it | `OSMatesDomain/WorkspaceStream.swift`, `GitPatch.swift` | the guest's agent | `osmatesd` | requests in flight | `workspace-stream` |
@@ -786,6 +801,7 @@ output, events, the trail or a log; a line of output that holds it is left out
 | A view's messages: frames, streams, marks, input and its answers, held reasons and ends; on the viewing Mac, the frames' H.264 the app's decoder takes | `OSMatesDomain/RemoteView.swift`, `ViewInput.swift`, `ViewOutput.swift`, through `OSMatesPlatform/ViewSocket.swift`, `OSMatesRemote/ViewRelay.swift`, `OSMatesApplication/UseCases/RemoteViewSession.swift`, `OSMatesApplication/UseCases/ViewReceiver.swift`, `OSMatesPresentation/RemoteMachineModel.swift` and `OSMatesVideo/RendererFrames.swift` | a paired Mac, a paired host, a signed-in browser, the machine's worker | `osmates-remoted`, the worker, the app | that view | `view-message` |
 | `osmates://` links: a question's, the update's and a machine window's | `OSMatesDomain/Approval.swift`, `OSMatesPresentation/UpdateModel.swift`, `OSMatesContracts/AppLink.swift`, through `LibraryView.open(_:)` | any local app | `OSMates.app` | its windows | `app-links` |
 | The host's frames to the agent | `osmates-agent/src/protocol.rs` (`read_message`, `read_message_within`) | the host, or whatever holds the channel | the agent | its requests in flight | `agent_frame` |
+| A program's DNS query on 127.79.83.53:53, over UDP or TCP: one question of the Internet class without compression, at most an OPT whose options fit it, within 4,096 bytes; the worker's frames on the DNS connection, each answer checked against the query it answers, its names pointing only back, within the size the query's transport takes, and the Mac's search domains as host names ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md), amended) | `osmates-agent/src/dns_wire.rs`, `dns.rs` | any program in the guest; the host, or whatever holds the channel | the agent | the guest's names until the agent starts again | `agent_dns` |
 | The worker's input events on the input connection: whole 8-byte events, each a key, a button, a wheel or an axis the agent's keyboard and tablet have, within their ranges, or `SYN_REPORT`; the connection's end lets go of what it pressed | `osmates-agent/src/input_wire.rs`, `input.rs` | the host, or whatever holds the channel | the agent | the machine's keyboard and pointer until the agent starts again | `agent_input` |
 | The session helper's wire: frames, calls and their bytes, answers | `osmates-agent/src/helper_wire.rs` | the session helper, and the agent's answers to it | the agent, the helper | that session's requests | `agent_helper_wire` |
 | The Windows login screen helper's request and answer ([ADR-0145](adr/0145-windows-login-waits-for-password-focus.md)) | `osmates-agent/src/logon_wire.rs` | the agent, and the helper's answer to it | the login screen's helper, the agent | that read | `agent_helper_wire` |
@@ -849,7 +865,6 @@ These input surfaces have no fuzz target. The list includes features not yet imp
 - **USB descriptors**: real devices' descriptors, the request policy and the asynchronous xHCI path.
 - **Installer ISOs**: autoinstall, kickstart and preseed data.
 - **Linux clipboard data**: X11 and Wayland clipboard data in the agent.
-- **DNS forwarder**: DNS messages handled by the guest agent's forwarder.
 
 ## Residual risks
 

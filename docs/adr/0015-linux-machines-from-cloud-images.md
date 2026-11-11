@@ -119,5 +119,36 @@ Checks and the integration test established:
 - Point 3 is amended by [ADR-0068](0068-restore-image-lookup-process.md) on 2026-11-10: the image cache is in the
   folder the person chooses, `~/Library/Caches/OSMates/Images` by default, and downloads go to the default folder
   while the chosen one can't be reached.
+- Point 9 and its consequence are amended on 2026-11-11: a Linux machine on NAT or a shared network resolves through
+  its guest agent once the agent runs. The seed's servers and the DHCP's stay the guest's DNS before that.
+  - The worker opens a connection to the agent's port, says `hello` on protocol 2 and sends `dns/open`. From the
+    answer the connection carries frames of a kind, a tag and a length in 7 bytes: queries over UDP or TCP from the
+    agent, answers under their query's tag and the Mac's search domains from the worker. The worker opens a new one 1
+    second after one ends, and 10 seconds after the agent refused it, which it logs once.
+  - The agent answers DNS on 127.79.83.53:53 over UDP and TCP and writes
+    `/run/systemd/resolved.conf.d/osmates-agent.conf`: `DNS=127.79.83.53` and `Domains=~.` with the Mac's search
+    domains, then has systemd reload or restart systemd-resolved. `~.` makes that server preferred for every name over
+    the links' servers (resolved.conf(5)), so cloud-init's network configuration and the person's stay as they are. A
+    guest whose `systemd-resolved.service` is not active refuses `dns/open` and keeps its servers.
+  - The worker answers each query through the run's filter as the filter answers DNS over TCP (ADR-0086 decision 12):
+    by the policy, then through `DNSServiceQueryRecord`, so the Mac's VPN, its split DNS and its resolver's routes
+    apply. Answers are `reduced`: NXDOMAIN reads as NODATA, and no DNSSEC records come. A direct run's filter has the
+    open policy and no port, and answers the same way. A filtered run binds the names it answers to their addresses
+    as the network's proxy's answers do.
+  - The Mac's search domains are `State:/Network/Global/DNS`'s, read at the open, a second after each change of the
+    Mac's paths and every 10 seconds, and sent when they change; only host names go, at most 16 in 1,024 bytes.
+    Search domains a split VPN adds only for its own names stay on the Mac.
+  - Both sides read the other strictly. The agent takes one question of the Internet class, uncompressed, at most an
+    OPT, within 4,096 bytes, and answers anything else itself with FORMERR or NOTIMP; it checks each answer is the
+    query's, within 512 bytes without EDNS, the offer up to 1232 bytes with it and 65,535 over TCP, its names
+    pointing only back; 64 wait at most, each given up with SERVFAIL after 5 seconds. The worker takes queries of 12
+    to 4,096 bytes under tags no waiting query has, 128 at most. Anything else closes the connection. Fuzz targets:
+    `agent_dns` and `dns-queries` (ADR-0103).
+  - When the connection ends, the agent answers what waits with SERVFAIL and removes its drop-in after 5 seconds
+    unless another connection came, as one does after a restore or an update. An agent that starts removes a drop-in
+    an earlier one left after the same 5 seconds.
+  - A host-only network has nothing the Mac's resolver would name, so its machines keep the DHCP's DNS.
 
-Tests: `IntegrationTests.CloudImages`, `OSMatesImagesTests`, `VendorImageTests`, `OpenPGPTests`, `OSMatesStorageTests`.
+Tests: `IntegrationTests.CloudImages`, `OSMatesImagesTests`, `VendorImageTests`, `OpenPGPTests`, `OSMatesStorageTests`,
+`RunnerGuestDNSTests`, `GuestDNSConnectionTests`, `GuestDNSFramesTests`, `GuestDNSAnswerTests`,
+`GuestAgentFuzzTests.dns-queries`, `osmates-agent dns_wire tests`, `agent_dns`.

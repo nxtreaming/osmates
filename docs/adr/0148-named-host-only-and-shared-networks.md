@@ -200,6 +200,41 @@ no destination can answer. Two Virtualization.framework guests on one network re
 
 ## Amendments
 
+- 2026-11-11: Points 3, 8 and 10. Library machines get fixed addresses through vmnet's DHCP reservations, which point
+  8's subnet measurements showed lease in both modes.
+  - **Record.** A network with fixed addresses has a record of its own, `NetworkRecord` in `networks.json` in
+    OSMates' Application Support folder: its name, kind, subnet and each address by machine and MAC address.
+    `config.json` still names only the network and its kind, so no machine's file holds another's address.
+  - **Surfaces.** `vm set --network host-only:<name> --address <ip>`, or `shared:<name>`, is one change
+    (`MachineSettingChange.network(_:address:)`) while the machine is shut down. `--network` without `--address` takes
+    the address away. The first address gives the record the address's /24. A later one must lie inside it, past the
+    Mac's `.1` and before the broadcast. Only RFC 1918 addresses are taken, as a network on another range would hide
+    that part of the internet from the Mac. A /24 another record has is refused, and so is one the Mac reaches through a
+    route of its own, a /8 or narrower, from `NET_RT_DUMP`: its local network's, a VPN's or a running network's
+    (`subnetRouted`, naming the interface). Wider routes, the default and a full tunnel's 0/1 and 128/1, do not count.
+    `vm info` and `vm_info` carry `fixedAddress`, and `vm list` carries the record's subnet and reservations. MCP gets
+    no tool to set one, as an agent's session changes no setting
+    ([ADR-0077](0077-agent-permissions-approvals-and-leases.md) point 11).
+  - **Made again.** vmnet takes reservations only as it makes a network, so osmatesd makes a library network from its
+    record, and the record changes only while the network does not run. A new or changed address on a network that runs
+    is refused with `fixedAddressRefused`, naming the machines on it with a shut-down action for each. Two machines
+    never hold one address. A network still being made for a machine's start runs already: osmatesd's record of that
+    start names it before vmnet lists it. A network change writes the record and then `config.json` in one turn, which
+    other network changes and the starts that read the record wait for, so neither reads the other's half. An address
+    that goes while its network runs stays in the record. When osmatesd next makes the network, it drops the addresses
+    of machines that deleted, moved or changed their MAC address. While a network runs, every lease of it takes the spec
+    it was made with.
+  - **Clones** keep their source's network with a MAC address of their own, so they take an address from the
+    network's pool.
+
+  Tests: `NetworkRecordTests`, `KnownNetworkTests.aNetworkWithFixedAddressesIsListedWithItsRecord`,
+  `VirtualMachineSupervisorTests.aFixedAddressIsTheNetworksRecordsAndItsStartMakesTheNetworkWithIt`,
+  `anAddressAnotherMachineHoldsIsRefused`, `aNewAddressWaitsUntilNoOtherMachineRunsOnTheNetwork`,
+  `anAddressThatGoesWhileItsNetworkRunsGoesWhenTheNetworkIsMadeAgain`,
+  `aNetworkChangeWithoutAnAddressTakesTheAddressAway`, `natTakesNoFixedAddress`,
+  `aRecordThatCannotBeWrittenChangesNothing`, `aNewAddressWaitsWhileItsNetworkIsBeingMade`,
+  `twoChangesAtOnceAgreeOnWhoHoldsTheAddress`, `aSubnetTheMacReachesIsRefused`,
+  `SystemHostNetworkTests.findsTheRoutesOfItsOwnIntoASubnet`, `AuditDetailTests`, `ServiceErrorCodesTests`.
 - This decision changes decisions 2 and 3 of [ADR-0008](0008-vmnet-network-ownership.md): library machines also join host-only networks,
   and decision 3 is rechecked on macOS 27.0.1 (point 8);
 - This decision changes point 4 of [ADR-0010](0010-workers-rejoin-a-restarted-daemon.md): its note on a restart of osmatesd covers
