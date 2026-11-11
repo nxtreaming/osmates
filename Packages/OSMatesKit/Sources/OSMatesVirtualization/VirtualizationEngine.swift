@@ -40,7 +40,11 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         @MainActor (NetworkAttachment, NetworkLease?, GuestOperatingSystem?, EgressPath) async throws -> NetworkBinding
 
     // Supplied by the composition root, because windows belong to the app; with the person's way to the guest.
-    public typealias DisplayPresenter = @MainActor (NSView, VirtualMachineSpec, PersonInput) -> Void
+    public typealias DisplayPresenter = @MainActor (NSView, VirtualMachineSpec, VirtualizationDisplayInput) -> Void
+
+    // Supplied by the composition root, because the agent's protocol belongs to another adapter: `input/open` on a
+    // connection to the agent's port, for an accelerated run's keyboard and tablet (ADR-0175).
+    public typealias GuestInputOpener = @Sendable (FileHandle) async throws -> any GuestInputChannel
 
     // Supplied by the composition root, because the agent's protocol belongs to another adapter (ADR-0016).
     // `frozenTime` is how long the machine has been paused, which the agent's reply deadlines leave out (ADR-0053).
@@ -113,6 +117,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     private let sound: FrameworkSoundHost?
     private let discImages: (any DiscImages)?
     private let makeGPURenderer: GPURendererMaker?
+    private let openGuestInput: GuestInputOpener?
     // A macOS machine's display takes them.
     private let fileDrags: (drop: FileDropHandler, dragOut: FileDragOut)?
 
@@ -126,6 +131,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     // - makeViewSource: without it, no paired Mac views a machine.
     // - sound: without it, no run records the Mac's input and the microphone's answer stays unknown.
     // - makeGPURenderer: without it, every Linux display is the framework's.
+    // - openGuestInput: without it, a Linux display on the accelerated GPU takes no input.
     // - fileDrags: without them, no display takes files dropped on it or dragged off it (ADR-0043).
     public init(
         bindNetwork: @escaping NetworkBinder,
@@ -143,8 +149,10 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         sound: FrameworkSoundHost? = nil,
         discImages: (any DiscImages)? = nil,
         makeGPURenderer: GPURendererMaker? = nil,
+        openGuestInput: GuestInputOpener? = nil,
         fileDrags: (drop: FileDropHandler, dragOut: FileDragOut)? = nil
     ) {
+        self.openGuestInput = openGuestInput
         self.fileDrags = fileDrags
         self.discImages = discImages
         self.makeGPURenderer = makeGPURenderer
@@ -250,13 +258,14 @@ public final class VirtualizationEngine: VirtualMachineEngine {
                     { reserve(id) }
                 ), makeVideo: makeVideo, makeViewSource: makeViewSource,
                 sound: runSound.map { (state: $0, access: sound?.microphoneAccess) },
-                drives: drives, accelerated: accelerated, fileDrags: spec.system == .macOS ? fileDrags : nil)
+                drives: drives, accelerated: accelerated, openGuestInput: openGuestInput,
+                fileDrags: spec.system == .macOS ? fileDrags : nil)
         } catch {
             accelerated?.stop()
             drives.removeAll()
             throw error
         }
-        if let view = machine.displayView, let input = machine.personInput {
+        if let view = machine.displayView, let input = machine.displayInput {
             presentDisplay(view, spec, input)
         }
         return machine
@@ -353,4 +362,14 @@ public final class VirtualizationEngine: VirtualMachineEngine {
             throw VirtualizationError.installationFailed(error.localizedDescription)
         }
     }
+}
+
+// The person's way from the machine's window to the guest.
+@MainActor
+public enum VirtualizationDisplayInput {
+    // The framework's view, which hands keys and the pointer to the framework's devices.
+    case framework(PersonInput)
+    // The accelerated GPU's display: the view sends the person's pointer, and `keys` the person's keys, as the
+    // window's input, which the guest agent's keyboard and tablet take (ADR-0175).
+    case accelerated(AcceleratedInputView, keys: @Sendable (KeyTransition) -> Void)
 }

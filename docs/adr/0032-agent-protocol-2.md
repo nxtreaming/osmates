@@ -117,5 +117,9 @@ copy into the guest ran at 4 MB/s, and often stopped.
 - [ADR-0174](0174-remote-view-and-control.md) adds `capture/open`, which the Linux agent answers inline on a vsock
   connection with nothing else in flight; from its answer the connection carries capture messages for the rest of its
   life. The macOS and Windows agents answer -32601.
+- [ADR-0175](0175-accelerated-linux-input-through-the-agent.md) adds `input/open`, which the Linux agent answers
+  inline on a vsock connection with nothing else in flight, one connection at a time; from its answer the connection
+  carries 8-byte Linux input events to the agent's keyboard and tablet and the keyboard's lights back for the rest of
+  its life. The macOS and Windows agents answer -32601.
 
 Tests: `GuestAgentClientTests`, `XHCITests`, `USBSerialPortTests`, `HostFilesFromGuestTests.archivesAFileWithHolesWhole`, `IntegrationTests.AgentCore`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`, `osmates-agent tests`.

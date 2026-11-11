@@ -10,18 +10,22 @@ use crate::clipboard_limits::{MAX_PIXELS, MAX_STAGE};
 use crate::gitignore::{self, Matcher, Rules};
 use crate::helper_wire::{Answer, Calls, Inbox, Reply};
 use crate::host_request::{self, Action, MAX_REQUEST};
+use crate::input_wire::{
+    self, BUTTONS, Device, EV_ABS, EV_KEY, EV_REL, EVENT, Event, Held, KEYS, Route,
+};
 use crate::logon_wire;
 use crate::protocol::{self, MAX_MESSAGE};
 
 pub type Target = fn(&[u8]);
 
-pub const TARGETS: [(&str, Target); 6] = [
+pub const TARGETS: [(&str, Target); 7] = [
     ("agent_frame", frame),
     ("agent_helper_wire", helper_wire),
     ("agent_gitignore", gitignore),
     ("agent_dib", dib),
     ("agent_host_request", host_request),
     ("agent_atspi_replies", atspi::replies),
+    ("agent_input", input),
 ];
 
 // The host's frames as the agent reads them, whole and within a caller's limits.
@@ -350,6 +354,58 @@ pub fn gdi_reads(dib: &[u8], pixels: usize) -> (u64, Range<u64>) {
     (size + masks + colors * 4, start..start + stride * height)
 }
 
+// The host's input events as the agent reads them, in pieces the first byte sizes: each event it routes is one its
+// device has, at most part of an event waits, and the connection's end lets go of all it pressed (ADR-0175).
+pub fn input(data: &[u8]) {
+    let Some((&size, rest)) = data.split_first() else {
+        return;
+    };
+    let mut inbox = input_wire::Inbox::default();
+    let mut held = Held::default();
+    'pieces: for piece in rest.chunks(usize::from(size).max(1)) {
+        for event in inbox.push(piece) {
+            match input_wire::route(event) {
+                Ok(Route::To(device)) => {
+                    let fits = match (device, event.kind) {
+                        (Device::Keyboard, EV_KEY) => KEYS.contains(&event.code),
+                        (Device::Tablet, EV_KEY) => BUTTONS.contains(&event.code),
+                        (Device::Tablet, EV_REL | EV_ABS) => true,
+                        _ => false,
+                    };
+                    assert!(fits, "a routed event is one its device has: {event:?}");
+                    held.note(event);
+                }
+                Ok(Route::Report) => assert_eq!(event, Event::report(), "a report is SYN_REPORT"),
+                Err(_) => break 'pieces,
+            }
+        }
+        assert!(inbox.waiting() < EVENT, "at most part of an event waits");
+    }
+    for (device, events) in held.releases() {
+        let (last, releases) = events.split_last().expect("a release ends with a report");
+        assert_eq!(*last, Event::report(), "a release ends with a report");
+        for event in releases {
+            let codes = if device == Device::Keyboard {
+                KEYS
+            } else {
+                BUTTONS
+            };
+            assert!(
+                event.kind == EV_KEY && event.value == 0 && codes.contains(&event.code),
+                "a release lets a key or button of its device up: {event:?}"
+            );
+        }
+    }
+    assert!(held.is_empty(), "the end lets go of everything");
+}
+
+fn events(events: &[(u16, u16, i32)]) -> Vec<u8> {
+    events
+        .iter()
+        .flat_map(|&(kind, code, value)| Event::new(kind, code, value).to_bytes())
+        .collect()
+}
+
 // A local caller's frame to `osmates-agent host`, as the listener reads it.
 pub fn host_request(data: &[u8]) {
     let _ = request(data);
@@ -611,6 +667,70 @@ pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
     ];
     seeds.extend(requests);
     seeds.extend(atspi::seeds());
+
+    let typed = events(&[
+        (EV_KEY, 42, 1),
+        (0, 0, 0),
+        (EV_KEY, 30, 1),
+        (0, 0, 0),
+        (EV_KEY, 30, 0),
+        (0, 0, 0),
+        (EV_KEY, 42, 0),
+        (0, 0, 0),
+    ]);
+    let clicked = events(&[
+        (EV_ABS, 0, 16384),
+        (EV_ABS, 1, 0),
+        (EV_KEY, 0x110, 1),
+        (0, 0, 0),
+        (EV_ABS, 0, 32767),
+        (EV_ABS, 1, 32767),
+        (EV_KEY, 0x110, 0),
+        (0, 0, 0),
+    ]);
+    let scrolled = events(&[
+        (EV_REL, 0x08, -3),
+        (EV_REL, 0x0b, -360),
+        (EV_REL, 0x0c, 60),
+        (0, 0, 0),
+    ]);
+    let held = events(&[(EV_KEY, 29, 1), (EV_KEY, 0x111, 1), (0, 0, 0)]);
+    let refused = events(&[(EV_KEY, 30, 1), (0, 0, 0), (0x11, 1, 1), (EV_KEY, 31, 1)]);
+    seeds.push((
+        "agent_input",
+        "typed".to_string(),
+        [vec![8], typed.clone()].concat(),
+    ));
+    seeds.push((
+        "agent_input",
+        "typed-in-parts".to_string(),
+        [vec![3], typed].concat(),
+    ));
+    seeds.push((
+        "agent_input",
+        "clicked".to_string(),
+        [vec![64], clicked].concat(),
+    ));
+    seeds.push((
+        "agent_input",
+        "scrolled".to_string(),
+        [vec![255], scrolled].concat(),
+    ));
+    seeds.push((
+        "agent_input",
+        "held-at-the-end".to_string(),
+        [vec![8], held.clone()].concat(),
+    ));
+    seeds.push((
+        "agent_input",
+        "cut".to_string(),
+        [vec![8], held[..13].to_vec()].concat(),
+    ));
+    seeds.push((
+        "agent_input",
+        "refused".to_string(),
+        [vec![16], refused].concat(),
+    ));
     seeds
 }
 

@@ -20,16 +20,18 @@ public struct MachineTraits: Hashable, Sendable {
     public var isAgentSandbox: Bool
     // Its spec has a sound device, which a Linux machine on Virtualization.framework has only with settings (ADR-0144).
     public var takesSound: Bool
+    public var keyboard: SendKeys.Keyboard
 
     public init(
         engine: VirtualMachineEngineKind, system: GuestOperatingSystem?, origin: Origin? = nil,
-        isAgentSandbox: Bool = false, takesSound: Bool? = nil
+        isAgentSandbox: Bool = false, takesSound: Bool? = nil, acceleratedGraphics: Bool = false
     ) {
         self.engine = engine
         self.system = system
         self.origin = origin
         self.isAgentSandbox = isAgentSandbox
         self.takesSound = takesSound ?? engine.takesSound(system)
+        keyboard = SendKeys.Keyboard(engine: engine, acceleratedGraphics: acceleratedGraphics)
     }
 
     // Once it stopped, Start runs it again: osmatesd deletes a throwaway clone, and an unknown origin leaves open
@@ -80,12 +82,12 @@ public struct MachineTraits: Hashable, Sendable {
     }
 
     public var sendKeys: [[SendKeys]] {
-        SendKeys.groups(for: system, engine: engine)
+        SendKeys.groups(for: system, keyboard: keyboard)
     }
 
     // Keys of a PC keyboard that a Mac's lacks, in a submenu of their own.
     public var lackingKeys: [SendKeys] {
-        SendKeys.lacking(for: system, engine: engine)
+        SendKeys.lacking(for: system, keyboard: keyboard)
     }
 }
 

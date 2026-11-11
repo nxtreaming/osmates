@@ -60,11 +60,11 @@ import Testing
     // The machine window and this one show the same entries (ADR-0048).
     @Test(arguments: [GuestOperatingSystem.windows, .linux, .macOS])
     func everySendKeysEntryHasItsOwnTitle(system: GuestOperatingSystem) {
-        for engine in VirtualMachineEngineKind.allCases {
-            let groups = SendKeys.groups(for: system, engine: engine).joined()
-            let entries = groups + SendKeys.lacking(for: system, engine: engine)
+        for keyboard in [SendKeys.Keyboard.everyKey, .framework] {
+            let groups = SendKeys.groups(for: system, keyboard: keyboard).joined()
+            let entries = groups + SendKeys.lacking(for: system, keyboard: keyboard)
             let titles = entries.map(SendKeysWords.title)
-            #expect(Set(titles).count == titles.count && titles.allSatisfy { !$0.isEmpty }, "\(system) \(engine)")
+            #expect(Set(titles).count == titles.count && titles.allSatisfy { !$0.isEmpty }, "\(system) \(keyboard)")
         }
         #expect(SendKeysWords.help(.controlAltDelete, system: .linux) != nil)
         #expect(SendKeysWords.help(.controlAltDelete, system: .windows) == nil)

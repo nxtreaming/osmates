@@ -9,7 +9,7 @@ import Testing
 // request fails (ADR-0115).
 extension USBInputTests {
     static func report(_ modifiers: UInt8, _ key: Key? = nil) -> Data {
-        USBInput.keyboardReport(modifiers: modifiers, keys: key.map { [USBInput.usage($0)] } ?? [])
+        USBInput.keyboardReport(modifiers: modifiers, keys: key.map { [KeyboardUsage.of($0)] } ?? [])
     }
 
     @Test(.timeLimit(.minutes(1))) func holdsAltGrAsLeftControlThenRightOption() async throws {

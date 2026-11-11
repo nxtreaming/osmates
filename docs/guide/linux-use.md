@@ -83,6 +83,8 @@ sudo pacman -Syu vulkan-virtio vulkan-tools
 
 ### What it can't do
 
+- The keyboard and pointer work once the guest agent runs. The boot menu takes no keys. Turn 3D acceleration off to use it.
+- A machine without the guest agent gets no keyboard or pointer. See [Install the guest agent by hand](linux.md#install-the-guest-agent-by-hand).
 - A machine with it on can't be suspended or save memory in a snapshot. Automatic snapshots save disks only.
 - Vulkan needs Linux 7.2 and Mesa 26.2.4 or later. Debian 13 has neither.
 - Desktop OpenGL stops at 2.1. For a program that needs newer, set `LIBGL_ALWAYS_SOFTWARE=1`.

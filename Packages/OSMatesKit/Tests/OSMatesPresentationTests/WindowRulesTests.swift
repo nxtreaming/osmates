@@ -362,6 +362,8 @@ import Testing
     @Test func sendKeysGroupsAndTheKeysAMacKeyboardLacks() {
         #expect(windows.sendKeys.first == [.controlAltDelete, .taskManager])
         #expect(windows.lackingKeys.contains(.printScreen) && mac.lackingKeys.isEmpty && specFile.lackingKeys.isEmpty)
+        let accelerated = MachineTraits(engine: .virtualization, system: .linux, acceleratedGraphics: true)
+        #expect(accelerated.lackingKeys.contains(.printScreen), "the guest agent's keyboard (ADR-0175)")
     }
 }
 

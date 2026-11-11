@@ -95,7 +95,9 @@ struct VirtualMachineConfigurationBuilder {
             configuration.keyboards = [VZMacKeyboardConfiguration()]
             configuration.pointingDevices = [VZMacTrackpadConfiguration()]
         } else if let display = spec.display {
-            // The accelerated GPU is the guest's only one, so its compositor has one GPU to choose.
+            // The accelerated GPU is the guest's only one, so its compositor has one GPU to choose. The framework's
+            // view hands no input to the framework's keyboard and pointer without its display, so the guest agent
+            // makes the machine's (ADR-0175).
             if let gpu {
                 configuration.graphicsDevices = []
                 configuration.customVirtioDevices = [gpu]
@@ -105,9 +107,9 @@ struct VirtualMachineConfigurationBuilder {
                     VZVirtioGraphicsScanoutConfiguration(widthInPixels: display.width, heightInPixels: display.height)
                 ]
                 configuration.graphicsDevices = [graphics]
+                configuration.keyboards = [VZUSBKeyboardConfiguration()]
+                configuration.pointingDevices = [VZUSBScreenCoordinatePointingDeviceConfiguration()]
             }
-            configuration.keyboards = [VZUSBKeyboardConfiguration()]
-            configuration.pointingDevices = [VZUSBScreenCoordinatePointingDeviceConfiguration()]
         }
 
         configuration.directorySharingDevices = try directorySharingDevices(for: spec)

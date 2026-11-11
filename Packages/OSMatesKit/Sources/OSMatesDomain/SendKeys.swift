@@ -65,9 +65,21 @@ public enum SendKeys: Hashable, Sendable {
         }
     }
 
+    // The keyboard a run's keys reach.
+    public enum Keyboard: Hashable, Sendable {
+        // The engine's USB keyboard, or the guest agent's of a Linux machine with 3D acceleration (ADR-0175).
+        case everyKey
+        // Virtualization.framework's, which has only what Apple's keyboards have.
+        case framework
+
+        public init(engine: VirtualMachineEngineKind, acceleratedGraphics: Bool) {
+            self = engine == .hypervisor || acceleratedGraphics ? .everyKey : .framework
+        }
+    }
+
     // What a system's guest gets, in groups the menus separate; a Linux machine's console changes on Ctrl+Alt+F1 to
     // F6 and its Ctrl+Alt+Delete is the guest's to answer.
-    public static func groups(for system: GuestOperatingSystem?, engine: VirtualMachineEngineKind) -> [[SendKeys]] {
+    public static func groups(for system: GuestOperatingSystem?, keyboard: Keyboard) -> [[SendKeys]] {
         let groups: [[SendKeys]] =
             switch system {
             case .windows:
@@ -81,18 +93,17 @@ public enum SendKeys: Hashable, Sendable {
             case .macOS: [[.commandTab, .spotlight, .missionControl, .forceQuit, .screenshot, .lockScreen]]
             case .linux, nil: [[.controlAltDelete] + (1...6).map(SendKeys.console), [.windowsKey, .altTab]]
             }
-        return groups.map { $0.filter { $0.reaches(system, engine) } }.filter { !$0.isEmpty }
+        return groups.map { $0.filter { $0.reaches(system, keyboard) } }.filter { !$0.isEmpty }
     }
 
-    // Keys of a PC keyboard that a Mac's lacks, for the engine's keyboard, which has them all. Virtualization.framework's
-    // keyboards have only what Apple's have.
-    public static func lacking(for system: GuestOperatingSystem?, engine: VirtualMachineEngineKind) -> [SendKeys] {
-        guard system != .macOS, engine == .hypervisor else { return [] }
+    // Keys of a PC keyboard that a Mac's lacks.
+    public static func lacking(for system: GuestOperatingSystem?, keyboard: Keyboard) -> [SendKeys] {
+        guard system != .macOS, keyboard == .everyKey else { return [] }
         return [.printScreen, .altPrintScreen, .insert, .pause, .break, .scrollLock, .numLock, .menu]
     }
 
-    private func reaches(_ system: GuestOperatingSystem?, _ engine: VirtualMachineEngineKind) -> Bool {
-        guard engine == .virtualization else { return true }
+    private func reaches(_ system: GuestOperatingSystem?, _ keyboard: Keyboard) -> Bool {
+        guard keyboard == .framework else { return true }
         let key = keystroke.key
         guard MacKeyCodes.code(of: key) != nil else { return false }
         return system == .macOS || !MacKeyCodes.droppedByTheFrameworksUSBKeyboard.contains(key)
