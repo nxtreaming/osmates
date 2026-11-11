@@ -1,0 +1,5 @@
+{
+  "provider": "osmates",
+  "architecture": "arm64",
+  "template": "debian-dev"
+}

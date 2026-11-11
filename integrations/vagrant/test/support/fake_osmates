@@ -1,0 +1,273 @@
+#!/usr/bin/env ruby
+# A stand-in for osmates: the commands the provider runs, shaped as docs/reference/schemas/0 describes their output,
+# over a library kept in the JSON file FAKE_OSMATES_STATE. Each call is logged to FAKE_OSMATES_LOG.
+
+require "base64"
+require "json"
+require "securerandom"
+
+STATE_PATH = ENV.fetch("FAKE_OSMATES_STATE")
+LOG_PATH = ENV.fetch("FAKE_OSMATES_LOG")
+ARGS = ARGV.dup
+File.open(LOG_PATH, "a") { |log| log.puts(JSON.generate("argv" => ARGS)) }
+
+$state = JSON.parse(File.read(STATE_PATH))
+$state["machines"] ||= {}
+JSON_OUTPUT = ARGS.take_while { |arg| arg != "--" }.include?("--json")
+
+def save
+  File.write(STATE_PATH, JSON.pretty_generate($state))
+end
+
+def fail_with(message, code: nil, kind: "failed", status: 1, actions: [])
+  if JSON_OUTPUT
+    error = { "kind" => kind, "message" => message, "actions" => actions }
+    error["code"] = code if code
+    $stderr.puts("osmates: #{message}")
+    $stderr.puts(JSON.generate("error" => error))
+  else
+    $stderr.puts("Error: #{message}")
+  end
+  exit(status)
+end
+
+def out(value)
+  puts(JSON.generate(value))
+  exit(0)
+end
+
+def label
+  words = ARGS.take_while { |arg| !arg.start_with?("-") }
+  (%w[vm snapshot template].include?(words.first) ? words.first(2) : words.first(1)).join(" ")
+end
+
+def option(name)
+  index = ARGS.index(name)
+  index && ARGS[index + 1]
+end
+
+def options(name)
+  ARGS.each_index.select { |index| ARGS[index] == name }.map { |index| ARGS[index + 1] }
+end
+
+def flag?(name)
+  ARGS.take_while { |arg| arg != "--" }.include?(name)
+end
+
+def positional(index)
+  words = []
+  skip = false
+  ARGS.take_while { |arg| arg != "--" }.each do |arg|
+    if skip
+      skip = false
+    elsif arg.start_with?("--")
+      skip = !%w[--json --force --discard --read-only --no-events --no-window --queue --new-identity].include?(arg)
+    else
+      words << arg
+    end
+  end
+  words[index]
+end
+
+def find(reference)
+  $state["machines"].values.find { |machine| machine["name"] == reference || machine["id"] == reference }
+end
+
+def found(reference)
+  find(reference) || fail_with("No machine is named #{reference}.", code: "noSuchMachine",
+                               actions: [{ "purpose" => "List the machines", "command" => "osmates vm list",
+                                           "destructive" => false }])
+end
+
+def details(machine)
+  {
+    "id" => machine["id"], "name" => machine["name"], "cpuCount" => machine.fetch("cpus", 2),
+    "memorySize" => machine.fetch("memory", 2 << 30), "operatingSystem" => machine.fetch("os", "linux"),
+    "account" => { "user" => machine.fetch("user", "dat"), "authorizedKeys" => [], "enablesRemoteLogin" => false },
+    "forwards" => machine.fetch("forwards", []), "shares" => machine.fetch("shares", []), "isEphemeral" => false,
+    "clipboard" => "both", "createdAt" => "2026-11-11T00:00:00Z", "diskSize" => 34_359_738_368,
+    "snapshotPolicy" => {}
+  }.tap { |value| value["templateSince"] = "2026-11-11T00:00:00Z" if machine["template"] }
+end
+
+def status(machine)
+  { "id" => machine["id"], "name" => machine["name"], "state" => machine["state"], "canSuspend" => true,
+    "updatedAt" => "2026-11-11T00:00:00Z" }
+end
+
+def info(machine)
+  running = machine["state"] == "running"
+  root = machine.fetch("os", "linux") == "macOS" ? "/Volumes/osmates" : "/mnt/osmates"
+  forwards = machine.fetch("forwards", []).map do |forward|
+    { "forward" => forward, "state" => running ? $state.fetch("forward_state", "listening") : "stopped",
+      "connections" => 0, "dropped" => 0 }
+  end
+  shares = machine.fetch("shares", []).map do |share|
+    entry = { "share" => share }
+    entry["guestPath"] = "#{root}/#{share["name"]}" if running && !$state["shares_unmounted"]
+    entry["unmounted"] = $state["shares_unmounted"] if running && $state["shares_unmounted"]
+    entry
+  end
+  {
+    "status" => status(machine), "configuration" => details(machine), "forwards" => forwards, "shares" => shares,
+    "snapshots" => [], "agentNeverAnswered" => false,
+    "repositoryShares" => machine.fetch("shares", []).map { |share| share["name"] } & $state.fetch("repositories", [])
+  }
+end
+
+def add_machine(name, attributes)
+  fail_with("A machine named #{name} exists.", code: "machineExists", kind: "wrongInput", status: 65) if find(name)
+  machine = { "id" => SecureRandom.uuid.upcase, "name" => name, "state" => "stopped" }.merge(attributes)
+  $state["machines"][name] = machine
+  save
+  machine
+end
+
+failure = $state.fetch("failures", {})[label]
+if failure
+  fail_with(failure.fetch("message", "#{label} failed."), code: failure["code"], kind: failure.fetch("kind", "failed"),
+            status: failure.fetch("status", 1))
+end
+
+case label
+when "vm info"
+  machine = found(positional(2))
+  if machine["state"] == "stopping" && $state.key?("stopping_infos")
+    $state["stopping_infos"] -= 1
+    machine["state"] = "stopped" if $state["stopping_infos"] <= 0
+    save
+  end
+  out(info(machine))
+when "vm list"
+  listed = $state["machines"].values.map do |machine|
+    { "status" => status(machine), "configuration" => details(machine) }
+  end
+  out("machines" => listed,
+      "creations" => [], "networks" => [], "volumes" => [])
+when "template list"
+  out($state["machines"].values.select { |machine| machine["template"] }.map do |machine|
+    { "id" => machine["id"], "name" => machine["name"], "diskSize" => 1, "engine" => "virtualization",
+      "machines" => [], "operatingSystem" => machine.fetch("os", "linux"), "since" => "2026-11-11T00:00:00Z" }
+  end)
+when "vm clone"
+  source = found(positional(2))
+  wanted = option("--snapshot")
+  if wanted && source.fetch("snapshots", []).none? { |record| [record["name"], record["id"]].include?(wanted) }
+    fail_with("#{source["name"]} has no snapshot #{wanted}.", code: "noSuchSnapshot", kind: "wrongInput", status: 65)
+  end
+  copied = source.slice("os", "user", "cpus", "memory")
+                 .merge("shares" => source.fetch("shares", []), "origin" => source["name"])
+  out(details(add_machine(positional(3), copied)))
+when "vm import"
+  path = positional(2)
+  fail_with("#{path} doesn't exist.", kind: "wrongInput", status: 65) unless File.exist?(path)
+  out(details(add_machine(option("--name"), "os" => "linux", "user" => option("--user") || "dat", "imported" => path)))
+when "template make"
+  machine = found(positional(2))
+  fail_with("#{machine["name"]} is running.", kind: "wrongInput", status: 65) unless machine["state"] == "stopped"
+  machine["template"] = true
+  save
+  out(details(machine))
+when "vm set"
+  machine = found(positional(2))
+  machine["cpus"] = Integer(option("--cpus")) if option("--cpus")
+  if option("--memory")
+    number, unit = option("--memory").match(/\A(\d+)([MG])\z/).captures
+    machine["memory"] = Integer(number) * (unit == "G" ? 1 << 30 : 1 << 20)
+  end
+  forwards = machine.fetch("forwards", [])
+  options("--unforward").each do |key|
+    port, transport = key.split("/")
+    forwards.reject! { |forward| forward["hostPort"] == Integer(port) && forward["transport"] == (transport || "tcp") }
+  end
+  options("--forward").each do |spec|
+    text, transport = spec.split("/")
+    parts = text.match(/\A(\d+):(?:(\[[^\]]+\]|[^:]+):)?(\d+)\z/).captures
+    host = Integer(parts[0])
+    fail_with("Mac port #{host} is below 1024.", code: "invalidForward", kind: "wrongInput", status: 65) if host < 1024
+    forwards.reject! { |forward| forward["hostPort"] == host && forward["transport"] == (transport || "tcp") }
+    forwards << { "transport" => transport || "tcp", "hostPort" => host,
+                  "guest" => parts[1] ? parts[1].delete("[]") : "localhost", "guestPort" => Integer(parts[2]) }
+  end
+  machine["forwards"] = forwards
+  shares = machine.fetch("shares", [])
+  options("--unshare").each { |name| shares.reject! { |share| share["name"].casecmp?(name) } }
+  options("--share").each do |text|
+    name, folder = text.split("=", 2)
+    shares.reject! { |share| share["name"].casecmp?(name) }
+    shares << { "name" => name, "folder" => "file://#{folder}/", "readOnly" => flag?("--read-only"),
+                "events" => !flag?("--no-events") }
+  end
+  machine["shares"] = shares
+  save
+  out(info(machine))
+when "vm start"
+  machine = found(positional(2))
+  fail_with("#{machine["name"]} is a template.", kind: "wrongInput", status: 65) if machine["template"]
+  machine["state"] = "running"
+  machine["window"] = !flag?("--no-window")
+  save
+  puts("#{machine["name"]} is running.")
+when "vm stop"
+  machine = found(positional(2))
+  if machine["state"] == "suspended" && !flag?("--discard")
+    fail_with("#{machine["name"]} is suspended; add --discard to throw its memory away.")
+  end
+  machine["state"] = $state.fetch("stopping_infos", 0) > 0 && !flag?("--force") ? "stopping" : "stopped"
+  machine["forced"] = flag?("--force")
+  save
+when "vm suspend"
+  machine = found(positional(2))
+  machine["state"] = "suspended"
+  save
+  out(status(machine))
+when "vm resume"
+  machine = found(positional(2))
+  machine["state"] = "running"
+  save
+when "vm delete"
+  machine = found(positional(2))
+  unless %w[stopped stopping failed].include?(machine["state"])
+    fail_with("#{machine["name"]} is #{machine["state"]}; stop it first.")
+  end
+  $state["machines"].delete(machine["name"])
+  save
+when "snapshot list"
+  out(found(positional(2)).fetch("snapshots", []).map { |record| { "record" => record, "hasScreen" => false } })
+when "snapshot create"
+  machine = found(positional(2))
+  record = { "id" => SecureRandom.uuid, "name" => option("--name"), "createdAt" => Time.now.utc.strftime("%FT%T.%NZ"),
+             "includesMemory" => flag?("--memory"), "isCrashConsistent" => machine["state"] == "running",
+             "isKept" => false, "origin" => "person", "withoutNetwork" => false, "hardware" => {} }
+  (machine["snapshots"] ||= []) << record
+  save
+  out(record)
+when "snapshot revert", "snapshot delete"
+  machine = found(positional(2))
+  record = machine.fetch("snapshots", []).find { |item| item["id"] == positional(3) || item["name"] == positional(3) }
+  fail_with("#{machine["name"]} has no snapshot #{positional(3)}.") unless record
+  if label == "snapshot revert"
+    machine["reverted_to"] = record["id"]
+  else
+    machine["snapshots"].delete(record)
+  end
+  save
+when "vm exec"
+  machine = found(positional(2))
+  fail_with("#{machine["name"]} is not running.", code: "machineNotRunning") unless machine["state"] == "running"
+  result = $state.fetch("exec", {})
+  out("exitCode" => result.fetch("exitCode", 0), "standardOutput" => Base64.strict_encode64(result.fetch("stdout", "")),
+      "standardError" => Base64.strict_encode64(result.fetch("stderr", "")), "standardErrorTruncated" => false,
+      "standardOutputTruncated" => false, "timedOut" => false)
+when "vm export"
+  machine = found(positional(2))
+  File.write(positional(3), "disk of #{machine["name"]}")
+  out("machine" => machine["name"], "disk" => 1, "format" => option("--format") || "raw", "virtualSize" => 16,
+      "written" => 16)
+when "ssh"
+  found(positional(1))
+  exit($state.fetch("ssh_status", 0))
+else
+  $stderr.puts("Error: fake osmates has no command #{label}.")
+  exit(64)
+end
