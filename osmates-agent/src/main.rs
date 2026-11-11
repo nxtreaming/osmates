@@ -19,6 +19,8 @@ mod helper;
 mod host;
 mod identity;
 mod info;
+#[cfg(target_os = "linux")]
+mod input;
 #[cfg(any(windows, test))]
 mod install;
 mod keyboard;
