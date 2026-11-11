@@ -114,15 +114,9 @@ No workaround yet.
 
 ## Windows loses typed letters at the sign-in screen
 
-After about 35 seconds without a keypress, Windows can drop every letter typed into the password box. This includes `osmates vm type`.
+After about 35 seconds without input, the Windows sign-in screen goes back to its lock screen. The letters typed next only dismiss the lock screen and don't reach the password box. This includes `osmates vm type`.
 
 Workaround: run `osmates vm sign-in <machine>`. It sends a non-typing key first. If you type another way, send a key first, for example `osmates vm key <machine> control`.
-
-## Windows is missing a driver after setup
-
-The first sign-in can finish Setup even though a driver, WinFsp or the guest agent failed to install. The machine appears in the library without it.
-
-Workaround: delete the machine and create it again.
 
 ## Shared folder doesn't report deleted files
 

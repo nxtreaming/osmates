@@ -90,5 +90,9 @@ would use; EDK2 boots the one that asks.
   [ADR-0115](0115-windows-installation-media-and-regional-settings.md):
   the ISO is read before its copy, and Windows installs the edition, language, region, keyboards and time zone
   chosen, from the ISO and the Mac.
+- Point 3 is amended on 2026-11-11: after the boot manager and power settings the first logon runs
+  `Set-LocalUser -Name <account> -PasswordNeverExpires $true`, since Setup's `LocalAccount` has no setting for
+  the password's age and Windows' default maximum is 42 days; `first-desktop` reads `PasswordExpires` empty. The
+  shutdown at the end runs only once every step passed ([ADR-0072](0072-guest-side-faults.md)).
 
 Tests: `IntegrationTests.Windows`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `FileMachineStoreTests`, `WindowsAnswerFileTests`.

@@ -226,6 +226,9 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   else the connection closes, and a refusal's reason is the guest's words. osmatesd alone sends them, through the
   worker, and the host sends only the integer 1; a guest that lies gets its own recovery prompt
   ([ADR-0172](adr/0172-firmware-updates-between-bitlocker-suspend-and-resume.md)).
+  A Windows creation's first logon record, which `osmatesd` reads through the agent's process output, 4 KiB at most,
+  counts only as a line that is one of the first logon's step names; the creation fails with the host's words for
+  that step, and other lines are left out ([ADR-0072](adr/0072-guest-side-faults.md)).
   A capture connection, the second connection to port 1023 that `capture/open` switches for a view, carries only
   capture messages: formats, rects of pixels, frames' ends and held reasons, which `CaptureMessage` and
   `CaptureStream` bound before anything is kept: 4 MiB and 13 bytes a message, each side 64 to 8192 and at most
@@ -738,6 +741,7 @@ output, events, the trail or a log; a line of output that holds it is left out
 | Console lines and the kernel faults they tell of | `OSMatesApplication/ConsoleFaults.swift`, `OSMatesDomain/GuestKernelFault.swift` | the guest | worker, vCPU or the console's reader | the machine | `console-faults` |
 | The console lines of a desktop creation's set-up: progress, installed, the failure's words | `OSMatesDomain/DesktopSetUpReport.swift` | the guest | `osmatesd` | the creation | `desktop-setup-console` |
 | The console lines of the template for agents' set-up: sealed, the failure's words | `OSMatesDomain/AgentTemplate.swift` (`TemplateSealReport`) | the guest | `osmatesd` | the creation | `template-seal-console` |
+| A Windows creation's first logon record: the first line that names a step ([ADR-0072](adr/0072-guest-side-faults.md)) | `OSMatesDomain/WindowsFirstLogon.swift` (`failedStep`) | the guest, through the agent's process output | `osmatesd` | the creation | none: each trimmed line is compared with a fixed set of step names, and the step's words are the host's; `WindowsAnswerFileTests.readsTheFirstFailedStepFromTheRecord` covers it |
 | A macOS guest's `softwareupdate --list`: labels, titles, versions, sizes, whether an item restarts ([ADR-0133](adr/0133-macos-snapshots-before-os-updates.md)) | `OSMatesDomain/MacOSUpdate.swift` | the guest | `osmatesd` | the watch's listing or one Update macOS… | `softwareupdate-listing` |
 | Windows PowerShell's standard error under `-EncodedCommand`: the CLIXML line, its blocks through XMLParser, their strings and `_xHHHH_` escapes | `OSMatesDomain/PowerShellStandardError.swift`, through `SandboxScreen.failure`, `SSHAccess`, `WorkspaceSync` and the driver pass | the guest | `osmatesd`, worker | requests in flight, or the machine | `powershell-stderr` |
 | The agent's frames | `OSMatesGuestAgent/GuestAgentChannel.swift` | the guest's agent | worker | the machine | `agent-frames` |
