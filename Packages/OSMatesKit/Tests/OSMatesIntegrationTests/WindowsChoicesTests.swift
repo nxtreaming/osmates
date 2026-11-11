@@ -203,15 +203,21 @@ extension IntegrationTests.Windows {
         _ = try environment.guestOutput(name, options: ["--desktop"], "shutdown.exe", "/l")
         try await Task.sleep(for: .seconds(10))
         let signedIn = try environment.run(environment.cli, "vm", "sign-in", name)
-        #expect(signedIn.contains("verified"), "the sign-in screen: \(signedIn)")
+        #expect(signedIn.hasPrefix("Verified:"), "the sign-in screen: \(signedIn)")
         try environment.run(environment.cli, "vm", "key", name, "cmd+l")
         try await Task.sleep(for: .seconds(5))
         let unlocked = try environment.run(environment.cli, "vm", "sign-in", name)
-        #expect(unlocked.contains("verified"), "the lock screen: \(unlocked)")
+        #expect(unlocked.hasPrefix("Verified:"), "the lock screen: \(unlocked)")
         let culture = try environment.guestOutput(
             name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command", "(Get-Culture).Name")
         print("Windows setup install-choices: the culture after signing in again: \(culture)")
         #expect(culture == setup.region, "the culture of a session after the first: \(culture)")
+        // The first logon copies the account's settings to the sign-in screen, whose account is .DEFAULT.
+        let welcome = try environment.guestOutput(
+            name, "powershell.exe", "-NoProfile", "-Command",
+            "(Get-ItemProperty 'Registry::HKEY_USERS\\.DEFAULT\\Control Panel\\International').LocaleName")
+        print("Windows setup install-choices: the sign-in screen's format: \(welcome)")
+        #expect(welcome == setup.region, "the sign-in screen's format: \(welcome)")
 
         // Notepad: text on French keys, and an agent's Ctrl+A selects all on AZERTY.
         _ = try environment.exec(

@@ -123,8 +123,9 @@ import Testing
         // nothing at the critical battery level on battery, where the Mac's own sleep holds the machine (ADR-0050);
         // the drivers of the virtio GPU, network device and file system, WinFsp and the shares' service as upstream
         // sets it up, with no trigger and restarted when it fails, and the agent, from the disc the answer file is on;
-        // the GPU's display alone at the machine's scale; the account's language list with the chosen keyboards alone
-        // (ADR-0115); Secure Boot's servicing (ADR-0051); then the shutdown.
+        // the GPU's display alone at the machine's scale; the account's language list with the chosen keyboards alone,
+        // then the region's format and home location, which the sign-in screen and new accounts take too (ADR-0115);
+        // Secure Boot's servicing (ADR-0051); then the shutdown.
         #expect(
             try values("//*[local-name()='SynchronousCommand']/*[local-name()='CommandLine']") == [
                 "bcdedit.exe /set {globalsettings} highestmode on",
@@ -152,6 +153,7 @@ import Testing
                 Self.languageList(
                     "$l = New-WinUserLanguageList 'en-US'", "foreach ($x in $l) { $x.InputMethodTips.Clear() }",
                     "$l[0].InputMethodTips.Add('0409:00000409')", "Set-WinUserLanguageList $l -Force"),
+                Self.region("en-US"),
                 "reg.exe add HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot /v AvailableUpdates /t REG_DWORD "
                     + "/d 0x5944 /f",
                 "shutdown.exe /s /t 0",
@@ -223,6 +225,12 @@ import Testing
         "powershell.exe -NoProfile -NonInteractive -Command \"\(statements.joined(separator: "; "))\""
     }
 
+    static func region(_ tag: String) -> String {
+        "powershell.exe -NoProfile -NonInteractive -Command \"Set-Culture '\(tag)'; Set-WinHomeLocation -GeoId "
+            + "([Globalization.RegionInfo]::new('\(tag)').GeoId); Copy-UserInternationalSettingsToSystem "
+            + "-WelcomeScreen $true -NewUser $true\""
+    }
+
     func firstLogonCommands(_ setup: WindowsSetup) throws -> [String] {
         try values("//*[local-name()='SynchronousCommand']/*[local-name()='CommandLine']", in: text(setup))
     }
@@ -238,6 +246,20 @@ import Testing
                     "$l = New-WinUserLanguageList 'en-US'", "foreach ($x in $l) { $x.InputMethodTips.Clear() }",
                     "$l[0].InputMethodTips.Add('0409:0000040C')", "Set-WinUserLanguageList $l -Force")))
         #expect(setup.languageList.map { $0.tag } == ["en-US"])
+    }
+
+    // Set-WinUserLanguageList resets the account's format to the display language's, so the region's format and home
+    // location follow the list, by the region's tag, for en-DE's LCID-less locale as for any.
+    @Test func setsTheRegionsFormatAfterTheLanguageList() throws {
+        for (region, keyboards) in [("en-DE", ["0409:0000040C"]), ("ca-ES-valencia", ["0403:0000040A"])] {
+            var setup = Self.pro
+            setup.region = region
+            setup.keyboards = keyboards
+            let commands = try firstLogonCommands(setup)
+            let list = try #require(commands.firstIndex { $0.contains("Set-WinUserLanguageList") })
+            #expect(commands[list + 1] == Self.region(region))
+            #expect(commands.count { $0.contains("Set-Culture") } == 1)
+        }
     }
 
     // Other input languages follow the display language with their keyboards; InputLocale's first stays the default.
@@ -259,13 +281,14 @@ import Testing
                     "Set-WinDefaultInputMethodOverride -InputTip '0407:00000407'")))
     }
 
-    // Before Secure Boot's servicing, and within a command line's 1024 characters with eight languages.
+    // Before the region and Secure Boot's servicing, and within a command line's 1024 characters with eight languages.
     @Test func setsTheLanguageListWithinACommandLine() throws {
         var setup = Self.pro
         setup.keyboards = ["085F", "0850", "281A", "201A", "085D", "0443", "042C", "0409"].map { "\($0):00000409" }
         let commands = try firstLogonCommands(setup)
         let index = try #require(commands.firstIndex { $0.hasPrefix("powershell.exe -NoProfile") })
-        #expect(commands[index + 1].hasPrefix("reg.exe add HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot"))
+        #expect(commands[index + 1] == Self.region("en-US"))
+        #expect(commands[index + 2].hasPrefix("reg.exe add HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot"))
         #expect(setup.languageList.count == 8)
         #expect(commands[index].count <= 1024, "\(commands[index].count)")
     }
