@@ -341,6 +341,29 @@ import Testing
         await stop(machine, run)
     }
 
+    // The service's wait writes its reason as it is; Windows PowerShell's progress records in CLIXML stay out.
+    @Test func aServiceThatDoesNotStartSaysWhyWithoutPowerShellsRecords() async throws {
+        let start = WindowsGuestTool.startService("VirtioFsSvc").arguments
+        let progress =
+            "#< CLIXML\r\n" + #"<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04">"#
+            + #"<Obj S="progress" RefId="0"><MS><S N="Activity">Preparing modules</S></MS></Obj></Objs>"#
+        let (_, machine, coordinator, run) = try await running { guest in
+            let exits = Self.exits()
+            guest.responder = { command in
+                guard command.arguments == start else { return exits(command) }
+                return GuestCommandResult(
+                    exitCode: 1, standardOutput: Data("Cannot start service VirtioFsSvc.".utf8),
+                    standardError: Data(progress.utf8))
+            }
+        }
+        try await ended(coordinator)
+
+        let report = try #require(Self.installed(coordinator.events))
+        let service = try #require(report.results.first { $0.item == .service })
+        #expect(service.outcome == .failed && service.output == "Cannot start service VirtioFsSvc.")
+        await stop(machine, run)
+    }
+
     @Test func stagesADriverForADeviceTheRunLacks() async throws {
         var spec = spec
         spec.network = nil

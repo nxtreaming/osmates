@@ -44,7 +44,8 @@ public enum SandboxScreen {
         }
     }
 
-    // A failed command in words: the program, how it ended and the start of what it said, which is the guest's.
+    // A failed command in words: the program, how it ended and the start of what it said, which is the guest's, without
+    // Windows PowerShell's CLIXML.
     public static func failure(of command: GuestCommand, _ result: GuestCommandResult) -> String {
         let ended =
             if result.timedOut {
@@ -54,7 +55,8 @@ public enum SandboxScreen {
             } else {
                 "ended by signal \(result.signal ?? 0)"
             }
-        let said = String(decoding: result.standardError.prefix(512), as: UTF8.self)
+        let text = PowerShellStandardError.text(of: result.standardError)
+        let said = String(decoding: text.utf8.prefix(512), as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let program = GuestFile.lastComponent(of: command.arguments.first ?? "")
         return "\(program) \(ended)" + (said.isEmpty ? "" : ": \(said)")

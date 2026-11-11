@@ -283,10 +283,11 @@ extension VirtualMachineRunner {
         return result
     }
 
+    // The service's waits are Windows PowerShell scripts; the other tools write no CLIXML.
     private static func output(of result: GuestCommandResult) -> String? {
         let text =
             (String(decoding: result.standardOutput, as: UTF8.self) + " "
-            + String(decoding: result.standardError, as: UTF8.self)).trimmingCharacters(in: .whitespacesAndNewlines)
+            + PowerShellStandardError.text(of: result.standardError)).trimmingCharacters(in: .whitespacesAndNewlines)
         return text.isEmpty ? nil : GuestText.printable(text)
     }
 

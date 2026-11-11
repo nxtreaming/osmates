@@ -212,8 +212,11 @@ public struct SSHAccess: Sendable {
     }
 
     private func failure(_ what: String, _ result: GuestCommandResult) -> ServiceError {
-        let said = GuestText.printable(String(decoding: result.standardError, as: UTF8.self))
-            .trimmingCharacters(in: .whitespaces)
+        let text =
+            system == .windows
+            ? PowerShellStandardError.text(of: result.standardError)
+            : String(decoding: result.standardError, as: UTF8.self)
+        let said = GuestText.printable(text).trimmingCharacters(in: .whitespaces)
         let status = result.timedOut ? "timed out" : "exited with \(result.exitCode.map(String.init) ?? "a signal")"
         return .sshUnavailable(
             "The guest agent \(what) in \(machine): the command \(status)\(said.isEmpty ? "." : ": \(said)")")

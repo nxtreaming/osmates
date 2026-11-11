@@ -40,7 +40,7 @@ public enum FuzzCorpus {
             "workspace-stream", "ssh-host-key", "gpt", "cast-text", "udf", "wim-image-list", "crash-summary",
             "efi-boot-check", "image-checksums", "user-data", "cast-writer", "diagnostics-text",
             "desktop-setup-console", "pairing-message", "device-message", "template-seal-console",
-            "softwareupdate-listing", "variable-store-layout", "view-message", "webauthn",
+            "softwareupdate-listing", "variable-store-layout", "view-message", "webauthn", "powershell-stderr",
         ],
         "MCPFuzzTests": ["guest-data", "mcp-messages", "mcp-http"],
         "RemoteFuzzTests": ["tailnet-http"],
