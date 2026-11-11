@@ -285,6 +285,35 @@ import Testing
         #expect(host[file: baseline(of: machine) + "/sub/b.txt"] == Data("b".utf8))
     }
 
+    // The path check's own reason, without Windows PowerShell's CLIXML records around it.
+    @Test func aWindowsPathCheckThatFailsSaysWhyWithoutPowerShellsRecords() async throws {
+        let objs = #"<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04">"#
+        let stderr =
+            "#< CLIXML\r\n" + objs + #"<Obj S="progress" RefId="0"><MS><S N="Activity">Preparing</S></MS></Obj>"#
+            + #"<S S="Error">Get-Item : Access is denied._x000D__x000A_</S></Objs>"#
+        let failing = FakeMachineControl(
+            guest: FakeGuestAgent { command in
+                guard command.arguments.first == "powershell.exe" else { return GuestCommandResult(exitCode: 0) }
+                return GuestCommandResult(exitCode: 3, standardError: Data(stderr.utf8))
+            })
+        var machine = try await supervisor.createMachine(
+            MachineRequest(name: "locked", image: "debian-13", cpuCount: 2, memorySize: 4 << 30, diskSize: 8 << 30))
+        machine.operatingSystem = .windows
+        machine.processor = ProcessorModel.standard(for: machine.engine)
+        machine.display = DisplaySpec(width: 1024, height: 768)
+        try await store.update(machine)
+        _ = try await supervisor.startMachine(named: "locked")
+        _ = try await supervisor.checkIn(machine.id, worker: 9, control: failing)
+        try await supervisor.report(.running, detail: nil, for: machine.id)
+        host[file: "/Users/dat/notes/a.txt"] = Data("a".utf8)
+        await #expect(
+            throws: ServiceError.guestRequestFailed(
+                "Could not look at C:\\srv\\notes in locked: Get-Item : Access is denied.")
+        ) {
+            _ = try await push("/Users/dat/notes", to: "locked", guestPath: "C:\\srv\\notes")
+        }
+    }
+
     @Test func windowsUnpacksWithTheAgentLinksAsFilesOwnedByTheAccount() async throws {
         _ = try await runningMachine("win", system: .windows)
         host[file: "/Users/dat/notes/a.txt"] = Data("a".utf8)

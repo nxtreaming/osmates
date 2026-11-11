@@ -163,4 +163,19 @@ import Testing
         #expect(
             SandboxScreen.failure(of: mac, GuestCommandResult(exitCode: nil, signal: 9)) == "pmset ended by signal 9")
     }
+
+    // Windows PowerShell under -EncodedCommand writes its progress records around the reason as CLIXML; the scripts
+    // make none, and what is left of them stays out of the event.
+    @Test func aWindowsFailureLeavesPowerShellsRecordsOut() throws {
+        let windows = try #require(SandboxScreen.machineCommands(for: .windows).first)
+        let limit = "the machine inactivity limit locks Windows after 300 s until it next starts"
+        let written = "#< CLIXML\r\n\(limit)" + PowerShellStandardErrorTests.progress
+        #expect(
+            SandboxScreen.failure(of: windows, GuestCommandResult(exitCode: 3010, standardError: Data(written.utf8)))
+                == "powershell.exe exited with 3010: \(limit)")
+        let account = try #require(try SandboxScreen.accountCommands(for: .windows, user: "dat").first)
+        for command in [windows, account] {
+            #expect(try Self.script(of: command).hasPrefix("$ProgressPreference = 'SilentlyContinue'\n"))
+        }
+    }
 }

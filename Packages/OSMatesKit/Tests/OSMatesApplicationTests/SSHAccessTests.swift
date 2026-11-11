@@ -19,8 +19,11 @@ import Testing
         let reads = Mutex<[String]>([])
         let interceptRun = Mutex<(@Sendable (GuestCommand, FakeGuestAgent) throws -> Void)?>(nil)
 
-        init(stdout: String = "/home/dat", exitCode: Int32 = 0) {
-            agent = FakeGuestAgent { _ in GuestCommandResult(exitCode: exitCode, standardOutput: Data(stdout.utf8)) }
+        init(stdout: String = "/home/dat", stderr: String = "", exitCode: Int32 = 0) {
+            agent = FakeGuestAgent { _ in
+                GuestCommandResult(
+                    exitCode: exitCode, standardOutput: Data(stdout.utf8), standardError: Data(stderr.utf8))
+            }
             control = FakeMachineControl(guest: agent)
         }
 
@@ -232,6 +235,22 @@ import Testing
                 return reason.contains("in an administrator PowerShell in dev, run: ") && reason.contains(command)
                     && reason.hasSuffix("; Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -Profile Any.")
             }
+        }
+    }
+
+    // Windows PowerShell writes its error as CLIXML: the reason has the error's words and none of the records.
+    @Test func aFailedWindowsScriptSaysWhatWithoutPowerShellsRecords() async throws {
+        let objs = #"<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04">"#
+        let stderr =
+            "#< CLIXML\r\n" + objs + #"<Obj S="progress" RefId="0"><MS><S N="Activity">Preparing</S></MS></Obj>"#
+            + #"<S S="Error">Add-Content : Access is denied._x000D__x000A_</S></Objs>"#
+        let guest = Guest(stdout: "", stderr: stderr, exitCode: 1)
+        await #expect(
+            throws: ServiceError.sshUnavailable(
+                "The guest agent could not add OSMates' key to administrators_authorized_keys in dev: the command "
+                    + "exited with 1: Add-Content : Access is denied.")
+        ) {
+            _ = try await guest.access(.windows).authorize(Self.line, as: "dat")
         }
     }
 

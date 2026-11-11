@@ -40,8 +40,10 @@ public struct GuestCommand: Codable, Hashable, Sendable {
     }
 
     // A script as PowerShell's -EncodedCommand takes it, base64 of UTF-16LE, which no quoting in the guest can change.
+    // Under -EncodedCommand Windows PowerShell writes progress records to standard error as CLIXML, so none is made.
     public static func powerShell(_ script: String, program: String = "powershell.exe") -> [String] {
-        let encoded = Data(script.utf16.flatMap { [UInt8($0 & 0xFF), UInt8($0 >> 8)] }).base64EncodedString()
+        let quiet = "$ProgressPreference = 'SilentlyContinue'\n" + script
+        let encoded = Data(quiet.utf16.flatMap { [UInt8($0 & 0xFF), UInt8($0 >> 8)] }).base64EncodedString()
         return [program, "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded]
     }
 

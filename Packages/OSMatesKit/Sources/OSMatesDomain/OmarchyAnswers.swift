@@ -227,7 +227,9 @@ public struct OmarchyAnswers: Hashable, Sendable {
             fi
         done
         [ -n "$session" ] || fail session 1
-        { mkdir -p "${autologin%/*}" && printf '[Autologin]\nUser=%s\nSession=%s\n' "$user" "$session" > "$autologin"; } \
+        # Relogin, or a sign-out would leave the account, which has no password, at a login screen it cannot pass.
+        { mkdir -p "${autologin%/*}" \
+            && printf '[Autologin]\nUser=%s\nSession=%s\nRelogin=true\n' "$user" "$session" > "$autologin"; } \
             || fail autologin $?
         say "progress 80"
         home=$(getent passwd "$user" | cut -d: -f6)

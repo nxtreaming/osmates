@@ -275,9 +275,13 @@ public struct WorkspaceSync: Sendable {
             throw ServiceError.workspaceRefused(
                 "\(path) is in \(machine.name) and not a folder; push it to another path.")
         default:
+            let said =
+                machine.operatingSystem == .windows
+                ? PowerShellStandardError.text(of: result.standardError)
+                : String(decoding: result.standardError, as: UTF8.self)
             throw ServiceError.guestRequestFailed(
                 "Could not look at \(path) in \(machine.name): "
-                    + GuestText.printable(String(decoding: result.standardError, as: UTF8.self)))
+                    + GuestText.printable(said).trimmingCharacters(in: .whitespaces))
         }
     }
 

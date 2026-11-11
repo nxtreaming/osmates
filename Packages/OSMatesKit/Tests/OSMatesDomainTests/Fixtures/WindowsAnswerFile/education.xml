@@ -145,14 +145,18 @@
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>18</Order>
-<CommandLine>reg.exe add HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot /v AvailableUpdates /t REG_DWORD /d 0x5944 /f</CommandLine>
+<CommandLine>powershell.exe -NoProfile -NonInteractive -Command &quot;Set-Culture &apos;en-US&apos;; Set-WinHomeLocation -GeoId ([Globalization.RegionInfo]::new(&apos;en-US&apos;).GeoId); Copy-UserInternationalSettingsToSystem -WelcomeScreen $true -NewUser $true&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>19</Order>
-<CommandLine>changepk.exe /ProductKey NW6C2-QMPVW-D7KKK-3GKT6-VCFB2</CommandLine>
+<CommandLine>reg.exe add HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot /v AvailableUpdates /t REG_DWORD /d 0x5944 /f</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>20</Order>
+<CommandLine>changepk.exe /ProductKey NW6C2-QMPVW-D7KKK-3GKT6-VCFB2</CommandLine>
+</SynchronousCommand>
+<SynchronousCommand wcm:action="add">
+<Order>21</Order>
 <CommandLine>shutdown.exe /s /t 0</CommandLine>
 </SynchronousCommand>
 </FirstLogonCommands>
