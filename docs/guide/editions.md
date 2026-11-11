@@ -54,9 +54,11 @@ Pro comes with a year of updates. Every release dated within that year keeps Pro
 
 OSMates doesn't install a later release by itself. **Settings > Updates** says one exists. Click **Install Anyway…** to install it. It runs as Free until you renew the updates.
 
-## During the beta
+## Before 1.0
 
-Every beta build runs everything, with no account. Nothing is sold during the beta.
+Every build before OSMates 1.0 runs everything, with no account. Nothing is sold before 1.0.
+
+From 1.0, beta versions follow your edition, as releases do.
 
 ## Build from source
 

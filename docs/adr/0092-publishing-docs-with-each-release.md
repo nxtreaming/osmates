@@ -211,5 +211,8 @@ API refuse `GITHUB_TOKEN` a move of a ref across a change to `.github/workflows`
   in the bucket, through R2's S3 API, since osmates.com's gated routes answer 401 to the automation.
 - Point 8 is amended by [ADR-0164](0164-free-pro-and-team-editions.md) on 2026-11-10: `ReleaseStage` lives in `OSMatesDomain`, and a beta gives everyone the
   beta's entitlement, every feature with no account.
+- Point 8 is amended by [ADR-0164](0164-free-pro-and-team-editions.md) on 2026-11-11: only a build before 1.0.0 gives
+  everyone the beta's entitlement. A build of the beta channel from 1.0.0 on is still a beta in About and on Sparkle's
+  beta channel, and follows the editions as a release does.
 
 Tests: `GuideTests`, `RequirementsDocumentTests`, `ReleaseNotesTests`, `ClientListingTests`, `scripts/test/test-appcast.sh`, `GuideTests.siteLinkProblemsAreTheSitesPages`, `ReleaseStageTests`, `ReleaseChannelTests`, `IntegrationTests.ReleaseInstall.updatesThroughSparkle`, `AcknowledgmentsUITests`, `LibraryUITests.testSidebarSaysBetaAndLinksKnownIssues`, `EngineWindowUITests.testAboutPanelSaysBeta`.

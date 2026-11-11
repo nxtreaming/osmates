@@ -29,7 +29,7 @@ import Testing
             Entitlement.free(.builtFromSource).standing == "This Mac runs OSMates Free: this copy is built from source."
         )
         #expect(Entitlement.free(.account).standing == "This Mac runs OSMates Free.")
-        #expect(Entitlement.beta.standing == "This Mac runs OSMates Pro, as every beta does.")
+        #expect(Entitlement.beta.standing == "This Mac runs OSMates Pro, as every build before 1.0 does.")
         #expect(
             Entitlement.free(.account, lapse: .ended(on: ended)).standing
                 == "This Mac runs OSMates Free: its license ended on 2026-12-01.")
@@ -154,12 +154,15 @@ import Testing
             ])
     }
 
-    // A beta is what ADR-0092 calls one: before 1.0.0, or on the beta channel.
-    @Test func aBuildIsABetaBeforeOnePointZeroOrOnTheBetaChannel() {
-        #expect(EditionBuild(version: "0.1.0", channel: nil, released: nil).stage == .beta)
-        #expect(EditionBuild(version: "0.9.0", channel: "", released: nil).stage == .beta)
-        #expect(EditionBuild(version: "1.2.0", channel: "beta", released: nil).stage == .beta)
-        #expect(EditionBuild(version: "1.0.0", channel: "", released: nil).stage == .release)
+    // The beta's entitlement goes by the version alone: a beta of Sparkle's channel from 1.0.0 on is not before it.
+    @Test func onlyTheVersionSaysABuildIsBeforeOnePointZero() {
+        #expect(EditionBuild(version: "0.1.0", channel: nil, released: nil).isBeforeOnePointZero)
+        #expect(EditionBuild(version: "0.9.0", channel: "", released: nil).isBeforeOnePointZero)
+        #expect(EditionBuild(version: "0.9.0", channel: "beta", released: nil).isBeforeOnePointZero)
+        #expect(!EditionBuild(version: "1.2.0", channel: "beta", released: nil).isBeforeOnePointZero)
+        #expect(!EditionBuild(version: "1.0.0", channel: "beta", released: nil).isBeforeOnePointZero)
+        #expect(!EditionBuild(version: "1.0.0", channel: "", released: nil).isBeforeOnePointZero)
+        #expect(!EditionBuild(version: "2.3.4", channel: nil, released: nil).isBeforeOnePointZero)
     }
 
     @Test func readsTheReleaseDateTheReleaseWrites() {

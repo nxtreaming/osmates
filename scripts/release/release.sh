@@ -138,12 +138,17 @@ preflight() {
     "$ROOT/scripts/build/sbom.sh" prepare
 }
 
-# A release of the default channel is the official app, with the private package at the commit this one records; a
-# beta gives everyone the beta's entitlement and needs none (ADR-0164).
+# Every release is the official app but a beta before 1.0.0, which gives everyone the beta's entitlement: a beta from
+# 1.0.0 on follows the editions, as a release does (ADR-0164 point 5).
+official_app() {
+    [[ -z "${CHANNEL:-}" ]] || ((10#${VERSION%%.*} >= 1))
+}
+
+# The official app carries the private package at the commit this one records (ADR-0164).
 check_edition() {
-    [[ -z "${CHANNEL:-}" ]] || return 0
+    official_app || return 0
     [[ -f "$PRIVATE_EDITION/Package.swift" ]] ||
-        die "a release of the default channel is the official app, which needs the private package in" \
+        die "OSMates $VERSION${CHANNEL:+ $CHANNEL} is the official app, which needs the private package in" \
             "Packages/OSMatesEdition/Pro: see docs/development/building.md#editions"
     local mode kind recorded checked
     read -r mode kind recorded _ < <(git -C "$ROOT" ls-tree HEAD Packages/OSMatesEdition/Pro) || true
@@ -156,10 +161,11 @@ check_edition() {
     [[ -z "$(git -C "$PRIVATE_EDITION" status --porcelain)" ]] || die "Packages/OSMatesEdition/Pro has changes"
 }
 
-# The official app hands on WinFsp under plain GPLv3, so viofs' virtiofs.exe, which runs on WinFsp's DLL, goes with its
-# source too, beside each release as WinFsp's does (ADR-0164 point 17); a beta has no proprietary part yet.
+# A release with the private package, the official app's or a beta's before 1.0.0, hands on WinFsp under plain GPLv3,
+# so viofs' virtiofs.exe, which runs on WinFsp's DLL, goes with its source too, beside each release as WinFsp's does
+# (ADR-0164 point 17).
 check_aggregate_sources() {
-    [[ -z "${CHANNEL:-}" ]] || return 0
+    official_app || [[ -f "$PRIVATE_EDITION/Package.swift" ]] || return 0
     jq -e '.sourceArchive.commit | strings | length == 40' "$ROOT/ThirdParty/virtio-win/component.json" >/dev/null ||
         die "ThirdParty/virtio-win/component.json names no sourceArchive for viofs, which the official app hands on" \
             "with WinFsp under GPLv3: see ThirdParty/virtio-win/README.md"
@@ -251,15 +257,14 @@ check_channel() {
     plist_is "$1/Contents/Helpers/OSMatesWorker.app/Contents/Info.plist" OSMatesReleaseChannel "$CHANNEL"
 }
 
-# Only osmatesd decides the edition, and a release of the default channel's carries the private package. Xcode reads a
-# package manifest it read before from its cache, by the manifest's text alone, so one read without the private
-# package builds the app from source until the cache goes. `10OSMatesPro` starts the private module's mangled names.
-# The app's SPDX document declares the license agreement exactly when osmatesd carries it. Debug builds alone read
-# TestEdition (ADR-0164).
+# Only osmatesd decides the edition, and the official app's carries the private package. Xcode reads a package manifest
+# it read before from its cache, by the manifest's text alone, so one read without the private package builds the app
+# from source until the cache goes. `10OSMatesPro` starts the private module's mangled names. The app's SPDX document
+# declares the license agreement exactly when osmatesd carries it. Debug builds alone read TestEdition (ADR-0164).
 check_edition_reach() {
     local app="$1" daemon="$1/Contents/Helpers/osmatesd" file carries=no declares=no
     local document="$1/Contents/Resources/Acknowledgments/OSMates.spdx.json"
-    if [[ -z "${CHANNEL:-}" ]] && ! grep -q 10OSMatesPro "$daemon"; then
+    if official_app && ! grep -q 10OSMatesPro "$daemon"; then
         die "osmatesd does not carry OSMatesPro: Xcode built from a manifest it had read without the private package." \
             "Run swift package purge-cache, then release again"
     fi

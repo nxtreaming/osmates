@@ -25,6 +25,14 @@ import Testing
     @Test(arguments: ["", "x", "x.1.0", ".1.0", "-1.0.0"])
     func isABetaForAVersionWithoutAMajorOfOneOrMore(version: String) {
         #expect(ReleaseStage(version: version, channel: nil) == .beta)
+        #expect(ReleaseStage.isBeforeOnePointZero(version))
+    }
+
+    // The label follows the channel too; the edition reads the version alone (ADR-0164 point 5).
+    @Test func theChannelMakesABetaThatIsNotBeforeOnePointZero() {
+        #expect(ReleaseStage(version: "1.1.0", channel: "beta") == .beta)
+        #expect(!ReleaseStage.isBeforeOnePointZero("1.1.0"))
+        #expect(ReleaseStage.isBeforeOnePointZero("0.2.0"))
     }
 
     @Test func readsTheBundlesVersionAndChannel() throws {

@@ -115,44 +115,66 @@ dated() {
 }
 takes "" "" "" dated
 
-# check_edition in a checkout at $EDITION: the official app needs the private package at the commit HEAD records.
+# check_edition <version> in a checkout at $EDITION: the official app, every release but a beta before 1.0.0, needs
+# the private package at the commit HEAD records.
 edition_in() {
+    VERSION="$1"
     ROOT="$EDITION"
     PRIVATE_EDITION="$EDITION/Packages/OSMatesEdition/Pro"
     check_edition
 }
-takes "$GATED_FEED" "$GATED_FILES" beta edition_in
-refuses "needs the private package in Packages/OSMatesEdition/Pro" "" "" "" edition_in
+takes "$GATED_FEED" "$GATED_FILES" beta edition_in 0.4.0
+refuses "needs the private package in Packages/OSMatesEdition/Pro" "" "" "" edition_in 1.0.0
+refuses "needs the private package in Packages/OSMatesEdition/Pro" "" "" "" edition_in 0.4.0
+refuses "OSMates 1.2.0 beta is the official app, which needs the private package" "$GATED_FEED" "$GATED_FILES" beta \
+    edition_in 1.2.0
 echo '// swift-tools-version: 6.2' >"$PRIVATE/Package.swift"
 repo "$PRIVATE" add Package.swift
 repo "$PRIVATE" commit -q -m private
 recorded="$(repo "$PRIVATE" rev-parse HEAD)"
 git clone -q "$PRIVATE" "$EDITION/Packages/OSMatesEdition/Pro"
-refuses "is not a submodule HEAD records" "" "" "" edition_in
-takes "$GATED_FEED" "$GATED_FILES" beta edition_in
+refuses "is not a submodule HEAD records" "" "" "" edition_in 1.0.0
+refuses "is not a submodule HEAD records" "$GATED_FEED" "$GATED_FILES" beta edition_in 1.2.0
+takes "$GATED_FEED" "$GATED_FILES" beta edition_in 0.4.0
 repo "$EDITION" update-index --add --cacheinfo "160000,$recorded,Packages/OSMatesEdition/Pro"
 repo "$EDITION" commit -q -m "record the private package"
-takes "" "" "" edition_in
+takes "" "" "" edition_in 1.0.0
+takes "$GATED_FEED" "$GATED_FILES" beta edition_in 1.2.0
 echo "// changed" >>"$EDITION/Packages/OSMatesEdition/Pro/Package.swift"
-refuses "Packages/OSMatesEdition/Pro has changes" "" "" "" edition_in
+refuses "Packages/OSMatesEdition/Pro has changes" "" "" "" edition_in 1.0.0
+refuses "Packages/OSMatesEdition/Pro has changes" "$GATED_FEED" "$GATED_FILES" beta edition_in 1.2.0
 repo "$EDITION/Packages/OSMatesEdition/Pro" commit -q -am other
-refuses "which HEAD records" "" "" "" edition_in
+refuses "which HEAD records" "" "" "" edition_in 1.0.0
 
-# check_aggregate_sources: the official app hands on viofs' source with WinFsp under GPLv3; a beta needs none.
+# check_aggregate_sources <version> <private package>: the official app, and a beta before 1.0.0 with the private
+# package, hand on viofs' source with WinFsp under GPLv3; a beta before 1.0.0 from source needs none.
 sources_in() {
+    VERSION="$1"
     ROOT="$EDITION"
+    PRIVATE_EDITION="$2"
     check_aggregate_sources
 }
+official="$EDITION/Packages/OSMatesEdition/Pro"
+from_source="$WORK/no-private-package"
 mkdir -p "$EDITION/ThirdParty/virtio-win"
 echo '{"name": "virtio-win"}' >"$EDITION/ThirdParty/virtio-win/component.json"
-refuses "names no sourceArchive for viofs" "" "" "" sources_in
-takes "$GATED_FEED" "$GATED_FILES" beta sources_in
+refuses "names no sourceArchive for viofs" "" "" "" sources_in 1.0.0 "$official"
+refuses "names no sourceArchive for viofs" "" "" "" sources_in 1.0.0 "$from_source"
+refuses "names no sourceArchive for viofs" "$GATED_FEED" "$GATED_FILES" beta sources_in 1.2.0 "$from_source"
+refuses "names no sourceArchive for viofs" "$GATED_FEED" "$GATED_FILES" beta sources_in 0.4.0 "$official"
+takes "$GATED_FEED" "$GATED_FILES" beta sources_in 0.4.0 "$from_source"
 echo '{"sourceArchive": {"commit": "0123456789abcdef0123456789abcdef01234567"}}' \
     >"$EDITION/ThirdParty/virtio-win/component.json"
-takes "" "" "" sources_in
+takes "" "" "" sources_in 1.0.0 "$official"
+takes "$GATED_FEED" "$GATED_FILES" beta sources_in 1.2.0 "$official"
+takes "$GATED_FEED" "$GATED_FILES" beta sources_in 0.4.0 "$official"
 
-# check_edition_reach: osmatesd alone carries the private module, an official release's must, the app's SPDX document
-# declares the license agreement exactly then, and no Release build reads TestEdition.
+# check_edition_reach <version>: osmatesd alone carries the private module, the official app's must, the app's SPDX
+# document declares the license agreement exactly then, and no Release build reads TestEdition.
+reach_of() {
+    VERSION="$1"
+    check_edition_reach "$reach"
+}
 reach="$WORK/Reach.app"
 spdx="$reach/Contents/Resources/Acknowledgments/OSMates.spdx.json"
 mkdir -p "$reach/Contents/MacOS" "$reach/Contents/Helpers/OSMatesWorker.app/Contents/MacOS" "$(dirname "$spdx")"
@@ -161,21 +183,23 @@ for file in MacOS/OSMates Helpers/osmates Helpers/osmates-remoted Helpers/OSMate
 done
 echo osmatesd >"$reach/Contents/Helpers/osmatesd"
 echo '{"licenseDeclared": "MIT"}' >"$spdx"
-refuses "osmatesd does not carry OSMatesPro" "" "" "" check_edition_reach "$reach"
-takes "$GATED_FEED" "$GATED_FILES" beta check_edition_reach "$reach"
+refuses "osmatesd does not carry OSMatesPro" "" "" "" reach_of 1.0.0
+refuses "osmatesd does not carry OSMatesPro" "$GATED_FEED" "$GATED_FILES" beta reach_of 1.2.0
+takes "$GATED_FEED" "$GATED_FILES" beta reach_of 0.4.0
 echo '{"licenseDeclared": "MIT AND LicenseRef-OSMates-License-Agreement"}' >"$spdx"
 refuses "declares the license agreement, but osmatesd does not carry" "$GATED_FEED" "$GATED_FILES" beta \
-    check_edition_reach "$reach"
+    reach_of 0.4.0
 echo '$s10OSMatesPro0B7EditionV' >"$reach/Contents/Helpers/osmatesd"
-takes "" "" "" check_edition_reach "$reach"
+takes "" "" "" reach_of 1.0.0
+takes "$GATED_FEED" "$GATED_FILES" beta reach_of 1.2.0
 echo '{"licenseDeclared": "MIT"}' >"$spdx"
-refuses "does not declare the license agreement" "" "" "" check_edition_reach "$reach"
+refuses "does not declare the license agreement" "" "" "" reach_of 1.0.0
 echo '{"licenseDeclared": "MIT AND LicenseRef-OSMates-License-Agreement"}' >"$spdx"
 echo '$s10OSMatesPro0B7EditionV' >"$reach/Contents/Helpers/osmates"
-refuses "osmates carries OSMatesPro" "" "" "" check_edition_reach "$reach"
+refuses "osmates carries OSMatesPro" "" "" "" reach_of 1.0.0
 echo program >"$reach/Contents/Helpers/osmates"
 echo TestEdition >>"$reach/Contents/Helpers/osmatesd"
-refuses "reads the TestEdition default" "" "" "" check_edition_reach "$reach"
+refuses "reads the TestEdition default" "" "" "" reach_of 1.0.0
 
 # The notes link the SBOM, the source archive and the release before under OSMATES_DOWNLOADS.
 notes_in() {
