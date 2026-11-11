@@ -19,6 +19,8 @@ Find the app targets, shared modules, tests and supporting files here. Use [Wher
 | `Packages/OSMatesKit/` | `Sources/<Module>` and `Tests/<Module>Tests`; `Fuzz/<target>` holds seeds and fixed findings; screenshot suites are in `Tests/OSMatesInterfaceTests/Screenshots` |
 | `osmates-agent/` | the guest agent, in Rust; `macos/` has its app metadata, launchd jobs and installer scripts, and `macos/capture/` the Swift package of `osmates-capture`; `src/lib.rs` exposes parsers and `src/tree/` the accessibility code; `fuzz/` is the cargo-fuzz crate |
 | `plugins/osmates/` | the agent plugin: a skill for `osmates agent`; `.claude-plugin/` is its marketplace |
+| `sdk/` | the SDKs for programs that drive machines: `python/`, the `osmates` package, and `typescript/`, `@osmates/sdk`, each with its computer-use drivers, examples and tests ([ADR-0182](../adr/0182-outside-programs-drive-the-command-line.md)) |
+| `integrations/` | other tools' plugins: `vagrant/`, the `vagrant-osmates` provider gem, and `hermes/`, Hermes Agent's terminal backend on the Python SDK |
 | `ThirdParty/` | one folder per component from another project: its license and notices, and `component.json` with its facts |
 | `Configs/` | build settings shared by every target, and a release's export options |
 | `scripts/` | `build/` for build inputs, `check/` for checks, `test/` for test tools, `release/` for publishing and `probes/` for platform diagnostics |

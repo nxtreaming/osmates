@@ -21,6 +21,8 @@ A machine is a virtual computer. The system inside it is the guest. The guest ag
 - Compare Free, Pro and Team: [Choose an edition](editions.md).
 - Run tasks from Terminal: [Use the command line](cli.md).
 - Write scripts: [Write scripts](api.md).
+- Drive machines from a program: [Drive machines from Python or TypeScript](sdk.md).
+- Run Vagrant projects: [Run Vagrant machines](vagrant.md).
 
 ## Get help
 

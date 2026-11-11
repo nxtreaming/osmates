@@ -21,6 +21,6 @@
   },
   {
     "title": "Automation and help",
-    "pages": ["cli", "api", "shortcuts", "remote", "known-issues", "diagnostics", "not-yet", "faq"]
+    "pages": ["cli", "api", "sdk", "vagrant", "shortcuts", "remote", "known-issues", "diagnostics", "not-yet", "faq"]
   }
 ]
