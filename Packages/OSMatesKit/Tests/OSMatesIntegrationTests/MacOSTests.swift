@@ -650,7 +650,7 @@ extension IntegrationTests {
             )
             #expect(connected, "\(events)")
             #expect(!events.contains { $0.contains(/the guest's network: no (internet|name service)/) }, "\(events)")
-            if VirtualizationNAT.path(for: .macOS) == .workerNetwork, let old = before.first {
+            if let old = before.first {
                 let new = try #require(try addresses(of: name, in: environment).first)
                 #expect(new.split(separator: ".").prefix(3) != old.split(separator: ".").prefix(3), "\(old), \(new)")
             }

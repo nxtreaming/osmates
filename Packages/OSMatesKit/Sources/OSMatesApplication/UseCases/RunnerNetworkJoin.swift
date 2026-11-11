@@ -8,6 +8,14 @@ enum NetworkJoin: Equatable, Sendable {
     case wake(GuestNetwork)
     // Virtualization.framework dropped the attachment after the start window.
     case attachmentDropped
+    // The Mac's internet route went into a tunnel, out of one or to another (ADR-0078 point 12, amended).
+    case uplinkChanged(NetworkUplink)
+}
+
+extension NetworkJoin {
+    var uplink: NetworkUplink? {
+        if case .uplinkChanged(let uplink) = self { uplink } else { nil }
+    }
 }
 
 // One join at a time; one asked while another waits for its turn is served by it, and fails with it.
@@ -54,6 +62,51 @@ extension VirtualMachineRunner {
         }
     }
 
+    // A network the run makes for itself follows the Mac's uplink; osmatesd's and one a spec names the interface of
+    // keep theirs.
+    static func followsUplink(_ attachment: NetworkAttachment?) -> Bool {
+        switch attachment {
+        case .nat?: true
+        case .vmnet(let spec, .worker, _)?: spec.followsUplink
+        case .vmnet(_, .daemon, _)?, nil: false
+        }
+    }
+
+    // The route is read a moment after the Mac's paths change, as a VPN adds its routes after its interface, and every
+    // `uplinkPoll` besides; each new uplink joins a network made for it.
+    func watchUplink(from start: NetworkUplink) async {
+        var last = start
+        let (reads, reader) = AsyncStream.makeStream(of: Duration.self, bufferingPolicy: .bufferingNewest(1))
+        let changes = hostNetwork.pathChanges()
+        let (settle, poll) = (timing.uplinkSettle, timing.uplinkPoll)
+        let forwarding = Task {
+            for await _ in changes { reader.yield(settle) }
+        }
+        let ticking = Task {
+            reader.yield(.zero)
+            while !Task.isCancelled {
+                try? await Task.sleep(for: poll)
+                reader.yield(.zero)
+            }
+        }
+        defer {
+            forwarding.cancel()
+            ticking.cancel()
+            reader.finish()
+        }
+        for await wait in reads {
+            if wait > .zero {
+                try? await Task.sleep(for: wait)
+            }
+            guard !Task.isCancelled else { return }
+            let uplink = hostNetwork.uplink()
+            guard uplink != last else { continue }
+            last = uplink
+            log("The Mac's internet route goes through \(uplink) now; joining a network made for it.")
+            joinNetwork(because: .uplinkChanged(uplink))
+        }
+    }
+
     private func waitForLossJoin() async {
         while isGuestHeld, !hasLetGo {
             try? await Task.sleep(for: .milliseconds(100))
@@ -80,8 +133,13 @@ extension VirtualMachineRunner {
             throw error
         }
         let detail =
-            reasons.contains(.daemonRestarted)
-            ? "Joined a new shared network after osmatesd restarted." : "Joined the network again."
+            if reasons.contains(.daemonRestarted) {
+                "Joined a new shared network after osmatesd restarted."
+            } else if let uplink = reasons.lazy.compactMap(\.uplink).last {
+                "Joined a network that goes out through \(uplink)."
+            } else {
+                "Joined the network again."
+            }
         log(detail)
         if reasons.contains(.daemonRestarted) {
             await report(state, detail: detail)

@@ -7,6 +7,7 @@ public enum VmnetError: Error, Sendable, Equatable {
         case createConfiguration = "create the network configuration"
         case setSubnet = "set the subnet"
         case setExternalInterface = "set the external interface"
+        case setMTU = "set the MTU"
         case addDHCPReservation = "add a DHCP reservation"
         case createNetwork = "create the network"
         case serialize = "serialise the network"

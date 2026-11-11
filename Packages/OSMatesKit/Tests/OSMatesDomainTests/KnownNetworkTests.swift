@@ -34,6 +34,26 @@ import Testing
             ])
     }
 
+    @Test func aNetworkWithFixedAddressesIsListedWithItsRecord() throws {
+        let dev = Self.machine("dev", .hostOnly(name: "lab"))
+        let web = Self.machine("web", .hostOnly(name: "lab"))
+        let records = try NetworkRecords().assigning(
+            try #require(IPv4Address("192.168.70.10")), to: dev.id, macAddress: try #require(dev.network?.macAddress),
+            on: Self.hostOnlyLab, library: [dev, web])
+        let made = records.spec(for: Self.hostOnlyLab)
+
+        let networks = KnownNetwork.list(library: [dev, web], running: [made], records: records)
+
+        #expect(networks == [KnownNetwork(spec: made, machines: ["dev", "web"], running: true)])
+        #expect(networks.map(\.description) == ["lab (host-only on 192.168.70.0/24: dev, web; running)"])
+        #expect(
+            KnownNetwork.taking(Self.hostOnlyLab, from: web.id, library: [dev, web], running: [made], records: records)
+                == nil)
+        #expect(
+            KnownNetwork.taking(Self.sharedLab, from: web.id, library: [dev, web], running: [made], records: records)?
+                .machines == ["dev"])
+    }
+
     @Test func aNameTheOtherKindHoldsIsTaken() {
         let dev = Self.machine("dev", .nat)
         let library = [dev, Self.machine("web", .hostOnly(name: "lab"))]

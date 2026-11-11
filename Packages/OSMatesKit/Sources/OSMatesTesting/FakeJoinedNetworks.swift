@@ -8,10 +8,12 @@ public final class FakeJoinedNetworks: Sendable {
     public final class Network: Sendable {
         public let number: Int
         public let lease: NetworkLease?
+        public let uplink: NetworkUplink
 
-        init(number: Int, lease: NetworkLease?) {
+        init(number: Int, lease: NetworkLease?, uplink: NetworkUplink) {
             self.number = number
             self.lease = lease
+            self.uplink = uplink
         }
     }
 
@@ -60,17 +62,17 @@ public final class FakeJoinedNetworks: Sendable {
 
     public func joined() -> JoinedNetwork<Network> {
         JoinedNetwork(
-            make: { try self.make($0) },
+            make: { try self.make($0, uplink: $1) },
             refused: { [self] error in
                 guard let refused = error as? Refused else { return }
                 state.withLock { $0.heardRefusals.append(refused.network) }
             })
     }
 
-    public func make(_ lease: NetworkLease?) throws -> Network {
+    public func make(_ lease: NetworkLease?, uplink: NetworkUplink = .default) throws -> Network {
         try state.withLock { state in
             guard !state.failsToMake else { throw MakeFailed() }
-            let network = Network(number: state.made.count + 1, lease: lease)
+            let network = Network(number: state.made.count + 1, lease: lease, uplink: uplink)
             state.made.append(network)
             return network
         }

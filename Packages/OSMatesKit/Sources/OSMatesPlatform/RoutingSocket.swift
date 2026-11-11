@@ -69,6 +69,77 @@ enum RoutingSocket {
         }
     }
 
+    struct IPv4Route: Hashable, Sendable {
+        var destination: IPv4Subnet
+        var interface: String
+    }
+
+    // The routing table's IPv4 routes that are up, as `netstat -rn -f inet` lists them (sysctl NET_RT_DUMP): each by
+    // its destination and mask, a host route as a /32. Empty when the table cannot be read.
+    static func ipv4Routes() -> [IPv4Route] {
+        var names: [Int32] = [CTL_NET, PF_ROUTE, 0, AF_INET, NET_RT_DUMP, 0]
+        var table = [UInt8]()
+        // The table can grow between the size and the read.
+        for _ in 0..<3 {
+            var size = 0
+            guard sysctl(&names, UInt32(names.count), nil, &size, nil, 0) == 0 else { return [] }
+            size += size / 8 + 1024
+            table = [UInt8](repeating: 0, count: size)
+            let read = table.withUnsafeMutableBytes { bytes in
+                sysctl(&names, UInt32(names.count), bytes.baseAddress, &size, nil, 0)
+            }
+            if read == 0 {
+                table.removeSubrange(size...)
+                break
+            }
+            guard errno == ENOMEM else { return [] }
+            table = []
+        }
+        var routes: [IPv4Route] = []
+        let headerSize = MemoryLayout<rt_msghdr>.size
+        var offset = 0
+        while offset + headerSize <= table.count {
+            let header = table.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: rt_msghdr.self) }
+            let length = Int(header.rtm_msglen)
+            guard length >= headerSize, offset + length <= table.count else { break }
+            defer { offset += length }
+            guard header.rtm_flags & RTF_UP != 0, let interface = indexName(header.rtm_index),
+                let destination = destination(
+                    in: table[(offset + headerSize)..<(offset + length)], addresses: header.rtm_addrs,
+                    isHost: header.rtm_flags & RTF_HOST != 0)
+            else { continue }
+            routes.append(IPv4Route(destination: destination, interface: interface))
+        }
+        return routes
+    }
+
+    // A destination's sockaddr_in holds its address at bytes 4 to 8; a netmask's sockaddr is cut after its last byte
+    // that is not zero, to none for a default route's.
+    private static func destination(in bytes: ArraySlice<UInt8>, addresses: Int32, isHost: Bool) -> IPv4Subnet? {
+        var address: UInt32?
+        var mask: UInt32?
+        var offset = bytes.startIndex
+        for bit in 0..<RTAX_MAX where addresses & (1 << bit) != 0 {
+            guard offset < bytes.endIndex else { break }
+            let length = Int(bytes[offset])
+            let end = min(offset + length, bytes.endIndex)
+            let value = (0..<4).reduce(UInt32(0)) { value, index in
+                let at = offset + 4 + index
+                return value << 8 | UInt32(at < end ? bytes[at] : 0)
+            }
+            if 1 << bit == RTA_DST {
+                guard end - offset >= 8, bytes[offset + 1] == UInt8(AF_INET) else { return nil }
+                address = value
+            } else if 1 << bit == RTA_NETMASK {
+                mask = value
+            }
+            offset += length == 0 ? 4 : (length + 3) & ~3
+        }
+        guard let address else { return nil }
+        let prefixLength = isHost ? 32 : (~(mask ?? UInt32.max)).leadingZeroBitCount
+        return IPv4Subnet(containing: IPv4Address(address), prefixLength: prefixLength)
+    }
+
     // Addresses follow in bit order, each padded to 4 bytes; a sockaddr_dl's name length is at byte 5, its name at 8.
     private static func linkName(in bytes: ArraySlice<UInt8>, addresses: Int32) -> String? {
         var offset = bytes.startIndex

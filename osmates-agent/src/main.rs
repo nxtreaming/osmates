@@ -12,6 +12,8 @@ mod clock;
 mod desktop;
 mod disks;
 mod display;
+#[cfg(target_os = "linux")]
+mod dns;
 mod dragdrop;
 mod files;
 mod grow;
@@ -192,6 +194,8 @@ const USAGE: &str = "osmates-agent [rosetta | session <x11 | wayland | capture <
 #[cfg(unix)]
 fn serve() -> ExitCode {
     local_sockets();
+    #[cfg(target_os = "linux")]
+    dns::init();
     let updates = update::this_agent();
     let listener = match vsock::Listener::bind(protocol::PORT) {
         Ok(listener) => listener,

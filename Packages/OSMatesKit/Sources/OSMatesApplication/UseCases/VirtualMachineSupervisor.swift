@@ -249,6 +249,8 @@ public actor VirtualMachineSupervisor {
     }
 
     private let networks: any NetworkProvider
+    // The library's networks with fixed addresses; nil leaves machines without them (ADR-0148 point 8, amended).
+    private let networkRecords: (any NetworkRecordStore)?
     private let launcher: any WorkerLauncher
     let library: MachineLibrary
     // The person's credentials, which grants name; nil leaves machines without them (ADR-0160).
@@ -434,8 +436,10 @@ public actor VirtualMachineSupervisor {
         systems: (any HostSystemHistory)? = nil,
         rosettaAvailability: @escaping @Sendable () -> RosettaAvailability = { .installed },
         credentials: CredentialLibrary? = nil,
-        editions: Editions = .everything
+        editions: Editions = .everything,
+        networkRecords: (any NetworkRecordStore)? = nil
     ) {
+        self.networkRecords = networkRecords
         self.editions = editions
         self.credentials = credentials
         self.systems = systems
@@ -1533,6 +1537,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         info.egress = await egressStatus(of: configuration, record)
         if let configuration {
             info.credentials = await grantedCredentials(of: configuration)
+            if configuration.daemonNetwork != nil, let records = try? loadNetworkRecords(),
+                let machines = try? await library.machines()
+            {
+                info.fixedAddress = records.address(
+                    of: configuration, library: machines, running: await networks.networks())
+            }
         }
         // The running machine's drives as its worker has them, else the configuration's (ADR-0152).
         if let record, !record.status.state.isFinal {
@@ -2016,10 +2026,14 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     struct Turn: Hashable {
-        enum Kind { case settings, manifests }
+        enum Kind { case settings, manifests, networkRecords }
 
-        var machine: VirtualMachineID
+        var machine: VirtualMachineID?
         var kind: Kind
+
+        // One for the library: a network change writes the record and then the configuration, and a start reads both
+        // (ADR-0148 point 8, amended).
+        static let networkRecords = Turn(machine: nil, kind: .networkRecords)
     }
 
     func waitForTurn(_ turn: Turn) async {
@@ -2085,6 +2099,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.invalidEgressRule(rule: change.description, reason: error.description)
         } catch let error as CredentialError {
             throw ServiceError.invalidCredential(error.description)
+        } catch let refusal as FixedAddressRefusal {
+            throw ServiceError.fixedAddressRefused(refusal)
         } catch DiscDriveError.noSuchDrive(let drive) {
             throw ServiceError.noDiscDrive(machine: current.name, drive: drive, required: false)
         } catch DiscDriveError.required(let drive) {
@@ -2135,6 +2151,15 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     "A machine from a spec file changes only its clipboard, shares, shortcuts, forwards, its network "
                         + "access, an engine machine's mute and microphone, and whether it keeps the Mac awake.")
             }
+            // A network change writes the network's record, then the configuration, in one turn, which other network
+            // changes and the starts that read the record wait for (ADR-0148 point 8, amended).
+            let changesNetwork = if case .network = change { true } else { false }
+            if changesNetwork {
+                await waitForTurn(.networkRecords)
+            }
+            defer {
+                if changesNetwork { endTurn(.networkRecords) }
+            }
             if change.timing == .whileStopped {
                 if isActive(configuration.id) {
                     throw ServiceError.settingNeedsStoppedMachine(configuration.name)
@@ -2149,13 +2174,20 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 }
             }
             // One name, one kind: the machine's next start would be refused by a network of that name with another
-            // spec (ADR-0148).
-            if case .network(let choice) = change, let wanted = choice.network,
-                let taken = KnownNetwork.taking(
-                    wanted, from: configuration.id, library: try await library.machines(),
-                    running: await networks.networks())
-            {
-                throw ServiceError.networkNameTaken(taken.spec, machines: taken.machines)
+            // spec (ADR-0148). A fixed address is the network's record's, written before the configuration: a record
+            // whose machine does not name its network keeps nothing.
+            if case .network(let choice, let address) = change {
+                let machines = try await library.machines()
+                let running = await networks.networks()
+                if let wanted = choice.network,
+                    let taken = KnownNetwork.taking(
+                        wanted, from: configuration.id, library: machines, running: running,
+                        records: try loadNetworkRecords())
+                {
+                    throw ServiceError.networkNameTaken(taken.spec, machines: taken.machines)
+                }
+                try recordFixedAddress(
+                    address, of: configuration, on: choice, library: machines, running: running)
             }
             let recorded: MachineConfiguration
             do {
@@ -3183,7 +3215,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         return LibraryListing(
             machines: machines, creations: creations,
-            networks: KnownNetwork.list(library: configurations, running: await networks.networks()),
+            networks: KnownNetwork.list(
+                library: configurations, running: await networks.networks(),
+                records: (try? loadNetworkRecords()) ?? NetworkRecords()),
             volumes: await library.volumes())
     }
 
@@ -6061,10 +6095,10 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
     // Throws NetworkSetupError when the network does not start (ADR-0078). A lease gives back the one it replaces, and
     // goes back itself once its run ended or another run took the record meanwhile, which it leaves alone (ADR-0148).
     private func leaseNetwork(of spec: VirtualMachineSpec, in run: UUID) async throws -> MachineAssignment {
-        guard case .vmnet(let network, .daemon, _) = spec.network else { return try assignment(of: spec.id) }
+        guard case .vmnet(let named, .daemon, _) = spec.network else { return try assignment(of: spec.id) }
         let lease: NetworkLease
         do {
-            lease = try await networks.acquire(network)
+            lease = try await networks.acquire(try await recordedSpec(of: named))
         } catch let error as NetworkSetupError {
             throw error
         } catch let error as ServiceError {
@@ -6090,6 +6124,99 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             await networks.release(givenBack)
         }
         return assignment
+    }
+
+    // MARK: - Fixed addresses (ADR-0148 point 8, amended)
+
+    private func loadNetworkRecords() throws -> NetworkRecords {
+        guard let networkRecords else { return NetworkRecords() }
+        do {
+            return try networkRecords.load()
+        } catch {
+            throw ServiceError.storageFailed(String(describing: error))
+        }
+    }
+
+    private func saveNetworkRecords(_ records: NetworkRecords) throws {
+        do {
+            try networkRecords?.save(records)
+        } catch {
+            throw ServiceError.storageFailed(String(describing: error))
+        }
+    }
+
+    // A network that runs keeps the reservations vmnet made it with, so its record changes only once it is made again:
+    // a new or changed address on it is refused, and one that goes waits.
+    private func recordFixedAddress(
+        _ address: IPv4Address?, of configuration: MachineConfiguration, on choice: NetworkChoice,
+        library machines: [MachineConfiguration], running: [NetworkSpec]
+    ) throws {
+        guard networkRecords != nil else {
+            if address != nil {
+                throw ServiceError.invalidInput("This osmatesd keeps no records of networks, so it fixes no address.")
+            }
+            return
+        }
+        guard let macAddress = configuration.network?.macAddress else {
+            if address != nil { throw ServiceError.invalidInput("\(configuration.name) has no network device.") }
+            return
+        }
+        let stored = try loadNetworkRecords()
+        var next: NetworkRecords
+        do {
+            next = try stored.assigning(
+                address, to: configuration.id, macAddress: macAddress, on: choice.network, library: machines)
+        } catch {
+            throw ServiceError.fixedAddressRefused(error)
+        }
+        let runs = next.changed(from: stored).intersection(activeNetworks(made: running))
+        if address != nil, let target = choice.network?.name, runs.contains(target) {
+            let holders = records.values
+                .filter { !$0.status.state.isFinal && Self.daemonNetworkName($0.spec) == target }
+                .map(\.status.name).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            throw ServiceError.fixedAddressRefused(.networkRuns(network: target, machines: holders))
+        }
+        // A subnet the Mac reaches already would hide that part from it once the network is made.
+        if address != nil, let target = choice.network?.name, let subnet = next.record(named: target)?.subnet,
+            let interface = hostNetwork.interface(routing: subnet)
+        {
+            throw ServiceError.fixedAddressRefused(.subnetRouted(subnet, interface: interface))
+        }
+        next = next.keeping(runs, from: stored)
+        if next != stored {
+            try saveNetworkRecords(next)
+        }
+    }
+
+    // The networks that run or are being made: a start's record names its network before vmnet lists it.
+    private func activeNetworks(made: [NetworkSpec]) -> Set<String> {
+        Set(made.map(\.name)).union(
+            records.values.filter { !$0.status.state.isFinal }.compactMap { Self.daemonNetworkName($0.spec) })
+    }
+
+    private static func daemonNetworkName(_ spec: VirtualMachineSpec) -> String? {
+        if case .vmnet(let network, .daemon, _)? = spec.network { network.name } else { nil }
+    }
+
+    // The spec osmatesd makes a library machine's network from: its record's while it runs, else the record without
+    // the addresses of machines that left it, which the record then drops. Other networks that run or are being made
+    // keep their records as they are.
+    private func recordedSpec(of network: NetworkSpec) async throws -> NetworkSpec {
+        guard network.isPlain, networkRecords != nil else { return network }
+        await waitForTurn(.networkRecords)
+        defer { endTurn(.networkRecords) }
+        let stored = try loadNetworkRecords()
+        guard stored.record(named: network.name) != nil else { return network }
+        let made = await networks.networks()
+        if made.contains(where: { $0.name == network.name }) {
+            return stored.spec(for: network)
+        }
+        let others = activeNetworks(made: made).subtracting([network.name])
+        let kept = stored.kept(by: try await library.machines()).keeping(others, from: stored)
+        if kept != stored {
+            try saveNetworkRecords(kept)
+        }
+        return kept.spec(for: network)
     }
 
     private func leaseNetworkKeepingTheMachine(of spec: VirtualMachineSpec, in run: UUID) async throws

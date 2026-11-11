@@ -454,6 +454,9 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var firmwareOffered: String?
     // The credentials granted to it, each with its grant here alone; never a value (ADR-0160).
     public var credentials: [CredentialSummary]?
+    // A library machine's address on its shared or host-only network, which the network's record fixes (ADR-0148
+    // point 8, amended).
+    public var fixedAddress: IPv4Address?
 
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,

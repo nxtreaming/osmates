@@ -777,17 +777,50 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
     // A DNS message over TCP from the divert's listener: answered here, or through the Mac's resolver in allowlist
     // and open, since the proxy closes TCP.
     func answerStream(_ message: [UInt8], answer: @escaping @Sendable ([UInt8]) -> Void) {
+        answerMessage(message, overTCP: true) { bytes in
+            if let bytes { answer(bytes) }
+        }
+    }
+
+    // A query the guest's agent sent on from a program in the guest (ADR-0015, amended): answered as a query over
+    // TCP is, by the policy, here or through the Mac's resolver, within the size its transport takes. A stopped
+    // filter answers SERVFAIL.
+    public func answerGuestDNS(_ message: [UInt8], overTCP: Bool) async -> [UInt8] {
+        await withCheckedContinuation { continuation in
+            answerMessage(message, overTCP: overTCP) { bytes in
+                continuation.resume(returning: bytes ?? Self.serverFailure(to: message, overTCP: overTCP))
+            }
+        }
+    }
+
+    static func serverFailure(to message: [UInt8], overTCP: Bool) -> [UInt8] {
+        guard let query = try? DNSMessage.parse(message), !query.isResponse else {
+            return DNSMessage.failure(id: DNSMessage.id(of: message) ?? 0, code: DNSMessage.ResponseCode.serverFailure)
+        }
+        return DNSMessage.answer(to: query, code: DNSMessage.ResponseCode.serverFailure)
+            .encoded(limit: answerLimit(of: query, overTCP: overTCP))
+    }
+
+    static func answerLimit(of query: DNSMessage, overTCP: Bool) -> Int {
+        overTCP ? 65535 : DNSForwarder.size(offeredBy: query)
+    }
+
+    // `answer` gets the bytes once, or nil once the filter has stopped.
+    private func answerMessage(
+        _ message: [UInt8], overTCP: Bool, answer: @escaping @Sendable ([UInt8]?) -> Void
+    ) {
         let now = clock()
         let local = state.withLock { state -> (DNSMessage?, [UInt8]?) in
             guard !state.stopped else { return (nil, nil) }
             guard let query = try? DNSMessage.parse(message), !query.isResponse else {
                 return (nil, DNSMessage.failure(id: DNSMessage.id(of: message) ?? 0, code: 1))
             }
+            let limit = Self.answerLimit(of: query, overTCP: overTCP)
             guard query.opcode == 0, let asked = DNSForwarder.asked(in: query) else {
-                return (nil, DNSMessage.answer(to: query, code: query.opcode == 0 ? 1 : 4).encoded())
+                return (nil, DNSMessage.answer(to: query, code: query.opcode == 0 ? 1 : 4).encoded(limit: limit))
             }
             if case .name(let name) = asked, let local = DNSForwarder.local(query, name: name, policy: state.policy) {
-                return (nil, local.answer.encoded())
+                return (nil, local.answer.encoded(limit: limit))
             }
             switch asked.answer(under: state.policy) {
             case .refused:
@@ -795,15 +828,15 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
                     .dns(
                         asked.text, type: DNSForwarder.typeName(query.questions[0].type), decision: .refused,
                         reason: state.policy.mode == .blocked ? .blockedMode : .noRule, machine: machine))
-                return (nil, DNSMessage.answer(to: query, code: 3, extendedError: 15).encoded())
+                return (nil, DNSMessage.answer(to: query, code: 3, extendedError: 15).encoded(limit: limit))
             case .noData:
-                return (nil, DNSMessage.answer(to: query, code: 0).encoded())
+                return (nil, DNSMessage.answer(to: query, code: 0).encoded(limit: limit))
             case .allowed:
                 let type = query.questions[0].type
                 if DNSForwarder.withholdsBinding(
                     type, of: asked, policy: state.policy, routed: state.credentials?.hosts ?? [])
                 {
-                    return (nil, DNSMessage.answer(to: query, code: 0).encoded())
+                    return (nil, DNSMessage.answer(to: query, code: 0).encoded(limit: limit))
                 }
                 // The same budget as queries over UDP: past it, SERVFAIL.
                 guard state.network?.mode != .hostOnly, state.forwarder.startResolving(at: now) else {
@@ -811,23 +844,27 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
                         .dns(
                             asked.text, type: DNSForwarder.typeName(type), decision: .refused, reason: .limit,
                             machine: machine))
-                    return (nil, DNSMessage.answer(to: query, code: DNSMessage.ResponseCode.serverFailure).encoded())
+                    return (
+                        nil,
+                        DNSMessage.answer(to: query, code: DNSMessage.ResponseCode.serverFailure).encoded(limit: limit)
+                    )
                 }
                 return (query, nil)
             }
         }
         if let bytes = local.1 { return answer(bytes) }
-        guard let query = local.0, let asked = DNSForwarder.asked(in: query) else { return }
+        guard let query = local.0, let asked = DNSForwarder.asked(in: query) else { return answer(nil) }
+        let limit = Self.answerLimit(of: query, overTCP: overTCP)
         resolver.resolve(asked, type: query.questions[0].type) { [weak self] resolution in
-            guard let self else { return }
+            guard let self else { return answer(nil) }
             let bytes = self.state.withLock { state -> [UInt8]? in
                 guard !state.stopped else { return nil }
                 state.forwarder.endResolving()
                 return DNSForwarder.answer(
                     query, from: resolution, policy: state.policy, hosts: state.hosts, names: &state.names, now: now,
-                    records: &state.pending, machine: self.machine, limit: 65535)
+                    records: &state.pending, machine: self.machine, limit: limit)
             }
-            if let bytes { answer(bytes) }
+            answer(bytes)
         }
     }
 

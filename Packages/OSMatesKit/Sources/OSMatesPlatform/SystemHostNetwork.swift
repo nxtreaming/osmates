@@ -4,8 +4,8 @@ import OSMatesApplication
 import OSMatesDomain
 import SystemConfiguration
 
-// The Mac's name servers from the system configuration store (`State:/Network/Global/DNS`, as `scutil --dns` shows
-// them), its routes from the routing socket (route(4)), and the firewall's state from socketfilterfw(8) (ADR-0078).
+// The Mac's name servers and search domains from the system configuration store (`State:/Network/Global/DNS`, as
+// `scutil --dns` shows them), its routes from the routing socket (route(4)), and the firewall's state from socketfilterfw(8) (ADR-0078).
 public struct SystemHostNetwork: HostNetwork {
     public static let firewall = URL(filePath: "/usr/libexec/ApplicationFirewall/socketfilterfw")
 
@@ -24,11 +24,17 @@ public struct SystemHostNetwork: HostNetwork {
     }
 
     public func nameservers() -> [IPv4Address] {
-        guard let store = SCDynamicStoreCreate(nil, "com.osmates.OSMates" as CFString, nil, nil),
-            let value = SCDynamicStoreCopyValue(store, "State:/Network/Global/DNS" as CFString) as? [String: Any],
-            let servers = value[kSCPropNetDNSServerAddresses as String] as? [String]
-        else { return [] }
+        guard let servers = Self.globalDNS()?[kSCPropNetDNSServerAddresses as String] as? [String] else { return [] }
         return Self.reachableFromGuests(servers.compactMap(IPv4Address.init))
+    }
+
+    public func searchDomains() -> [String] {
+        Self.globalDNS()?[kSCPropNetDNSSearchDomains as String] as? [String] ?? []
+    }
+
+    private static func globalDNS() -> [String: Any]? {
+        guard let store = SCDynamicStoreCreate(nil, "com.osmates.OSMates" as CFString, nil, nil) else { return nil }
+        return SCDynamicStoreCopyValue(store, "State:/Network/Global/DNS" as CFString) as? [String: Any]
     }
 
     // The host's own loopback and link-local addresses, which a guest cannot reach through NAT, are left out.
@@ -45,6 +51,13 @@ public struct SystemHostNetwork: HostNetwork {
         return HostRoute(interface: interface, isTunnel: Self.isPointToPoint(interface))
     }
 
+    // The private ranges' widest is a /8; a wider route carries the internet, as a full tunnel's 0/1 and 128/1 do.
+    public func interface(routing subnet: IPv4Subnet) -> String? {
+        RoutingSocket.ipv4Routes()
+            .filter { $0.destination.prefixLength >= 8 && $0.destination.overlaps(subnet) }
+            .min { $0.destination.prefixLength < $1.destination.prefixLength }?.interface
+    }
+
     public func firewallState() async -> [String] {
         let (tool, arguments, limit) = (firewallTool, firewallArguments, firewallLimit)
         return await withCheckedContinuation { continuation in
@@ -52,6 +65,14 @@ public struct SystemHostNetwork: HostNetwork {
                 continuation.resume(returning: Self.run(tool, arguments, within: limit))
             }
         }
+    }
+
+    public func mtu(of interface: String) -> Int? {
+        RoutingSocket.interfaceMTU(interface)
+    }
+
+    public func pathChanges() -> AsyncStream<Void> {
+        HostPaths.changes()
     }
 
     // A tunnel is told by its flags, not its name.

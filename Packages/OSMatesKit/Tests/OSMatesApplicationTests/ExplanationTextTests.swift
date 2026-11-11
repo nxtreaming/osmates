@@ -165,6 +165,13 @@ import Testing
                 #expect(error.explanation.kind == kind, "\(reason)")
                 continue
             }
+            // ADR-0148 point 8, amended: a network that runs takes the address once it stops; any other refusal is the
+            // wrong address or network.
+            if case .fixedAddressRefused(let refusal) = error {
+                let kind: ProblemKind = if case .networkRuns = refusal { .temporary } else { .wrongInput }
+                #expect(error.explanation.kind == kind, "\(refusal)")
+                continue
+            }
             if case .importRefused(let problem) = error {
                 let kind: ProblemKind =
                     switch problem {

@@ -35,7 +35,8 @@ import Testing
         suspensions: FakeSuspensionStore? = nil, agentHintDelay: Duration = .seconds(180),
         signInVerification: Duration = .seconds(1), signInFocus: Duration = .milliseconds(500),
         firstLogonRead: Duration = .milliseconds(50), startClock: any Clock<Duration> = SuspendingClock(),
-        xcodeBootWait: Duration = .seconds(10), library: MachineLibrary? = nil, editions: Editions = .everything
+        xcodeBootWait: Duration = .seconds(10), library: MachineLibrary? = nil, editions: Editions = .everything,
+        networkRecords: FakeNetworkRecordStore? = nil, hostNetwork: FakeHostNetwork = FakeHostNetwork()
     ) -> VirtualMachineSupervisor {
         var timing = VirtualMachineSupervisor.Timing(
             setupBootTimeout: setupBootTimeout, signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1),
@@ -54,8 +55,9 @@ import Testing
         timing.startClock = startClock
         return VirtualMachineSupervisor(
             networks: networks, launcher: launcher ?? self.launcher, library: library ?? self.library,
-            hostNetwork: FakeHostNetwork(), processes: processes,
-            processIdentifier: 100, version: "1.0", timing: timing, suspensions: suspensions, editions: editions)
+            hostNetwork: hostNetwork, processes: processes,
+            processIdentifier: 100, version: "1.0", timing: timing, suspensions: suspensions, editions: editions,
+            networkRecords: networkRecords)
     }
 
     // The library's, the image cache's, the folder of OSMates' ssh_config (ADR-0056) and of spec files' machines' disc

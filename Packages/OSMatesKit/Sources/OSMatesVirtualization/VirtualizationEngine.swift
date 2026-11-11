@@ -17,25 +17,21 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         // where `cyclesOnRestore`, after a restore (ADR-0078, ADR-0086).
         public var reattach: @MainActor () async -> (VZNetworkDeviceAttachment, AnyObject?)?
         public var cyclesOnRestore: Bool
-        // For the framework's NAT: why the network sharing service did not start the machine, if it says (ADR-0078).
-        public var diagnose: (@Sendable () async -> HostNetworkProblem?)?
 
         public init(
             attachment: VZNetworkDeviceAttachment, retainedObject: AnyObject? = nil,
-            reattach: @escaping @MainActor () async -> (VZNetworkDeviceAttachment, AnyObject?)?, cyclesOnRestore: Bool,
-            diagnose: (@Sendable () async -> HostNetworkProblem?)? = nil
+            reattach: @escaping @MainActor () async -> (VZNetworkDeviceAttachment, AnyObject?)?, cyclesOnRestore: Bool
         ) {
             self.attachment = attachment
             self.retainedObject = retainedObject
             self.reattach = reattach
             self.cyclesOnRestore = cyclesOnRestore
-            self.diagnose = diagnose
         }
     }
 
-    // Supplied by the composition root: the network can come from vmnet or from the daemon, and a machine on NAT
-    // takes the framework's or its own by its guest (ADR-0078); a filtered run's attachment is a file handle through
-    // the worker's filter (ADR-0086). A network that does not start throws NetworkSetupError.
+    // Supplied by the composition root: the network can come from vmnet or from the daemon, and a machine on NAT takes
+    // a network of its worker's own, which follows the Mac's uplink (ADR-0078); a filtered run's attachment is a file
+    // handle through the worker's filter (ADR-0086). A network that does not start throws NetworkSetupError.
     public typealias NetworkBinder =
         @MainActor (NetworkAttachment, NetworkLease?, GuestOperatingSystem?, EgressPath) async throws -> NetworkBinding
 
@@ -45,6 +41,10 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     // Supplied by the composition root, because the agent's protocol belongs to another adapter: `input/open` on a
     // connection to the agent's port, for an accelerated run's keyboard and tablet (ADR-0175).
     public typealias GuestInputOpener = @Sendable (FileHandle) async throws -> any GuestInputChannel
+
+    // Supplied by the composition root for the same reason: `dns/open` on a connection to the agent's port, for a Linux
+    // guest's DNS (ADR-0015, amended).
+    public typealias GuestDNSOpener = @Sendable (FileHandle) async throws -> any GuestDNSChannel
 
     // Supplied by the composition root, because the agent's protocol belongs to another adapter (ADR-0016).
     // `frozenTime` is how long the machine has been paused, which the agent's reply deadlines leave out (ADR-0053).
@@ -118,6 +118,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     private let discImages: (any DiscImages)?
     private let makeGPURenderer: GPURendererMaker?
     private let openGuestInput: GuestInputOpener?
+    private let openGuestDNS: GuestDNSOpener?
     // A macOS machine's display takes them.
     private let fileDrags: (drop: FileDropHandler, dragOut: FileDragOut)?
 
@@ -132,6 +133,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     // - sound: without it, no run records the Mac's input and the microphone's answer stays unknown.
     // - makeGPURenderer: without it, every Linux display is the framework's.
     // - openGuestInput: without it, a Linux display on the accelerated GPU takes no input.
+    // - openGuestDNS: without it, a Linux guest's DNS keeps the servers its network gives.
     // - fileDrags: without them, no display takes files dropped on it or dragged off it (ADR-0043).
     public init(
         bindNetwork: @escaping NetworkBinder,
@@ -150,9 +152,11 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         discImages: (any DiscImages)? = nil,
         makeGPURenderer: GPURendererMaker? = nil,
         openGuestInput: GuestInputOpener? = nil,
+        openGuestDNS: GuestDNSOpener? = nil,
         fileDrags: (drop: FileDropHandler, dragOut: FileDragOut)? = nil
     ) {
         self.openGuestInput = openGuestInput
+        self.openGuestDNS = openGuestDNS
         self.fileDrags = fileDrags
         self.discImages = discImages
         self.makeGPURenderer = makeGPURenderer
@@ -259,6 +263,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
                 ), makeVideo: makeVideo, makeViewSource: makeViewSource,
                 sound: runSound.map { (state: $0, access: sound?.microphoneAccess) },
                 drives: drives, accelerated: accelerated, openGuestInput: openGuestInput,
+                openGuestDNS: spec.system == .linux ? openGuestDNS : nil,
                 fileDrags: spec.system == .macOS ? fileDrags : nil)
         } catch {
             accelerated?.stop()

@@ -8,10 +8,10 @@
 #
 # Rows: stealth-on, stealth-off (the firewall's stealth mode), sharing-hung (InternetSharing stopped with SIGSTOP),
 # sharing-killed (killed as a start begins; launchd starts it again), tunnel-split, tunnel-split-dns, tunnel-full (a
-# WireGuard bed: a server machine in the library and the Mac's wg-quick with Table = off), vpn (a full-tunnel VPN the
-# person already uses). stealth-off-after-restart is run alone, right after a restart with stealth mode off. In
-# sharing-hung the script asks the person to press Start Without Network in the library, and resumes the service when
-# the suite asks.
+# WireGuard bed: a server machine in the library on a shared network of its own and the Mac's wg-quick with
+# Table = off), vpn (a full-tunnel VPN the person already uses). stealth-off-after-restart is run alone, right after a
+# restart with stealth mode off. In sharing-hung the script asks the person to press Start Without Network in the
+# library, and resumes the service when the suite asks.
 #
 # Root, through sudo, which asks once and is kept alive, is used for socketfilterfw, kill and killall, and wg-quick
 # only; make runs as the person.
@@ -33,6 +33,7 @@ cli="$repo/.build/xcode/Build/Products/Debug/OSMates.app/Contents/Helpers/osmate
 guest="$repo/.cache/guest-images/test-guest"
 probe="$repo/.build/nw03-probe"
 bed=nw-bed
+bed_address=10.97.0.10
 wg_conf="$out/wg/utun-nw.conf"
 tunnel=""
 stuck=""
@@ -231,7 +232,9 @@ probe_row() {
 }
 
 # The bed's server: a library Ubuntu machine with WireGuard on 10.99.0.1, dnsmasq answering bed.test and a TCP
-# listener on 10.99.0.1:5300. The Mac's end has Table = off, so that the row's routes are its own.
+# listener on 10.99.0.1:5300. The Mac's end has Table = off, so that the row's routes are its own. On NAT the bed's
+# network would follow the tunnel it carries, take a new /24 and send its own traffic into it (ADR-0078, amended
+# 2026-11-11), so it is on a shared network of its own, which keeps its uplink while it runs, at a fixed address.
 start_bed() {
     local variant=$1
     if ! command -v wg-quick > /dev/null || ! command -v wireguard-go > /dev/null; then
@@ -239,6 +242,19 @@ start_bed() {
         return 1
     fi
     "$cli" vm info "$bed" > /dev/null 2>&1 || "$cli" vm create "$bed" --image ubuntu-26.04 --memory 2G --disk 8G
+    if ! "$cli" vm info "$bed" --json | grep -q "\"fixedAddress\" *: *\"$bed_address\""; then
+        # vm stop returns at once; the change waits for the shutdown.
+        "$cli" vm stop "$bed" > /dev/null 2>&1 || true
+        local tries=0
+        until "$cli" vm set "$bed" --network "shared:$bed" --address "$bed_address" > /dev/null 2>&1; do
+            tries=$((tries + 1))
+            if [ "$tries" -ge 45 ]; then
+                say "The bed is not on shared:$bed at $bed_address: $cli vm set $bed --network shared:$bed --address $bed_address"
+                return 1
+            fi
+            sleep 2
+        done
+    fi
     "$cli" vm start "$bed" --wait agent > /dev/null 2>&1 || true
     mkdir -p "$out/wg"
     [ -f "$out/wg/mac.key" ] || wg genkey > "$out/wg/mac.key"
@@ -261,7 +277,9 @@ start_bed() {
         dnsmasq --interface=wg0 --bind-interfaces --address=/bed.test/10.99.0.1
         pkill -f 'socat TCP-LISTEN:5300' || true
         nohup socat TCP-LISTEN:5300,bind=10.99.0.1,fork,reuseaddr SYSTEM:'echo bed' > /dev/null 2>&1 &" > /dev/null
-    server=$("$cli" vm info "$bed" --json | sed -n 's/.*"address" *: *"\(192\.168\.[0-9.]*\)".*/\1/p' | head -1)
+    server=$bed_address
+    "$cli" vm info "$bed" --json | grep -q "\"address\" *: *\"$server\"" ||
+        say "The bed does not report $server as its address yet; the tunnel may not come up."
     local dns="" up="route -q -n add -inet 10.99.0.0/24 -interface %i"
     case "$variant" in
     tunnel-split-dns) dns="DNS = 10.99.0.1" ;;

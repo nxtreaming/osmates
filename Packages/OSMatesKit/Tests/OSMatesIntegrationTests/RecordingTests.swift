@@ -273,8 +273,8 @@ extension IntegrationTests {
             #expect(stepNames.contains("during-\(marker).example.org"), "\(ranges): \(stepNames)")
         }
 
-        // An open Virtualization.framework machine runs on the framework's NAT: its export says OSMates saw none of
-        // its network instead of giving an empty file (ADR-0086 decision 1, ADR-0101 point 17).
+        // An open Virtualization.framework machine on NAT runs outside the filter: its export says OSMates saw none
+        // of its network instead of giving an empty file (ADR-0086 decision 1, ADR-0101 point 17).
         @Test(.timeLimit(.minutes(15))) func saysAMachineOnTheFrameworksNATKeepsNoEgressLog() async throws {
             let environment = try #require(environment)
             let name = try machine("rec-nat", in: environment)

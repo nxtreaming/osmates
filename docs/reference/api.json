@@ -693,6 +693,7 @@
     "egressAllowlistNeedsSpec",
     "exportRefused",
     "firmwareUpdate",
+    "fixedAddressRefused",
     "forwardUnavailable",
     "frameOutdated",
     "gitUnavailable",

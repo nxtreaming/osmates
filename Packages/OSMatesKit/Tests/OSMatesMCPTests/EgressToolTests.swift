@@ -65,11 +65,11 @@ import Testing
         try await startMachine()
         let result = try await harness.callTool("vm_info", ["vm": "alpine"])
         #expect(
-            text(result).contains("Network access: Open, outside OSMates' filter, on Virtualization.framework's NAT."))
+            text(result).contains("Network access: Open, outside OSMates' filter, on its own NAT network."))
         #expect(text(result).contains("::1"))
     }
 
-    // A direct run on a shared network takes the network's attachment, not the framework's NAT, and reaches the
+    // A direct run on a shared network takes the network's attachment, not a NAT network of its own, and reaches the
     // network's other machines without OSMates.
     @Test func aDirectRunOnASharedNetworkNamesIt() async throws {
         try await startMachine()

@@ -1596,9 +1596,13 @@ public actor FakeImageProvider: ImageProvider {
 public final class FakeHostNetwork: HostNetwork {
     private struct State {
         var servers: [IPv4Address]
+        var searchDomains: [String] = []
         var internet: HostRoute?
         var routes: [IPv4Address: HostRoute?] = [:]
+        var subnetRoutes: [(subnet: IPv4Subnet, interface: String)] = []
         var firewall: [String]
+        var mtus: [String: Int] = [:]
+        var watchers: [UUID: AsyncStream<Void>.Continuation] = [:]
     }
 
     private let state: Mutex<State>
@@ -1620,6 +1624,26 @@ public final class FakeHostNetwork: HostNetwork {
         set { state.withLock { $0.internet = newValue } }
     }
 
+    // As a VPN that adds its domain changes them, with the path change it makes.
+    public func setSearchDomains(_ domains: [String]) {
+        let watchers = state.withLock { state in
+            state.searchDomains = domains
+            return Array(state.watchers.values)
+        }
+        for watcher in watchers {
+            watcher.yield()
+        }
+    }
+
+    // Without a path change, as the Mac may change them.
+    public func setSearchDomainsQuietly(_ domains: [String]) {
+        state.withLock { $0.searchDomains = domains }
+    }
+
+    public func searchDomains() -> [String] {
+        state.withLock { $0.searchDomains }
+    }
+
     public var firewall: [String] {
         get { state.withLock { $0.firewall } }
         set { state.withLock { $0.firewall = newValue } }
@@ -1627,6 +1651,48 @@ public final class FakeHostNetwork: HostNetwork {
 
     public func setRoute(_ route: HostRoute?, toward address: IPv4Address) {
         state.withLock { $0.routes[address] = .some(route) }
+    }
+
+    // A route of the Mac's own into a range, as its local network's or a VPN's.
+    public func route(_ subnet: IPv4Subnet, through interface: String) {
+        state.withLock { $0.subnetRoutes.append((subnet, interface)) }
+    }
+
+    public func interface(routing subnet: IPv4Subnet) -> String? {
+        state.withLock { state in
+            state.subnetRoutes.filter { $0.subnet.overlaps(subnet) }
+                .min { $0.subnet.prefixLength < $1.subnet.prefixLength }?.interface
+        }
+    }
+
+    // The internet's route through a new interface, as a VPN turned on or off moves it, and the path change it makes.
+    public func moveInternet(to route: HostRoute?, mtu: Int? = nil) {
+        let watchers = state.withLock { state in
+            state.internet = route
+            if let route, let mtu { state.mtus[route.interface] = mtu }
+            return Array(state.watchers.values)
+        }
+        for watcher in watchers {
+            watcher.yield()
+        }
+    }
+
+    public var pathWatchers: Int {
+        state.withLock { $0.watchers.count }
+    }
+
+    public func mtu(of interface: String) -> Int? {
+        state.withLock { $0.mtus[interface] }
+    }
+
+    public func pathChanges() -> AsyncStream<Void> {
+        let (stream, continuation) = AsyncStream.makeStream(of: Void.self)
+        let id = UUID()
+        state.withLock { $0.watchers[id] = continuation }
+        continuation.onTermination = { [weak self] _ in
+            self?.state.withLock { _ = $0.watchers.removeValue(forKey: id) }
+        }
+        return stream
     }
 
     public func nameservers() -> [IPv4Address] {

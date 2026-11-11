@@ -4066,6 +4066,9 @@
     "firmwareUpdate": {
       "$ref": "#/$defs/JobID"
     },
+    "fixedAddress": {
+      "$ref": "#/$defs/IPv4Address"
+    },
     "forwards": {
       "items": {
         "$ref": "#/$defs/ForwardStatus"

@@ -18,7 +18,7 @@ final class NetworkLink<Attachment: AnyObject> {
         // could not give one, as when vmnet refuses a new interface.
         var make: @MainActor () async -> (Attachment, AnyObject?)?
         // A vmnet network or the worker's filter cycle the link after a restore: the guest renews on the run's new
-        // network. The framework's NAT does not (ADR-0078 point 4).
+        // network (ADR-0078 point 4).
         var cyclesOnRestore: Bool
     }
 

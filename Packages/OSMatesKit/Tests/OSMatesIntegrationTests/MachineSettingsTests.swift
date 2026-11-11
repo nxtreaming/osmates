@@ -119,5 +119,50 @@ extension IntegrationTests {
                 })
             #expect(try environment.run(environment.cli, "vm", "list").contains("\(network) (host-only: \(name))"))
         }
+
+        // ADR-0148 point 8, amended: the guest takes its fixed address at each start; another machine is refused that
+        // address, and any new one while the network runs.
+        @Test(.timeLimit(.minutes(20)))
+        func aFixedAddressIsTheGuestsAtEveryStart() async throws {
+            let environment = try #require(environment)
+            let id = UUID().uuidString.prefix(8).lowercased()
+            let (name, other, network) = ("it-fixed-\(id)", "it-fixed-b-\(id)", "it-fixed-\(id)")
+            let third = Int.random(in: 100...199)
+            let address = "10.77.\(third).10"
+            print("Machine: \(name)")
+            print("Machine: \(other)")
+            try environment.run(environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G")
+            defer { environment.remove(name) }
+            try environment.run(environment.cli, "vm", "create", other, "--memory", "2G", "--disk", "8G")
+            defer { environment.remove(other) }
+
+            let changed = try environment.run(
+                environment.cli, "vm", "set", name, "--network", "host-only:\(network)", "--address", address)
+            #expect(changed.contains("network host-only:\(network) at \(address)"), "\(changed)")
+            let taken = environment.failure(
+                ["vm", "set", other, "--network", "host-only:\(network)", "--address", address])
+            #expect(taken?.contains("\(address) is \(name)'s fixed address on \(network)") == true, "\(taken ?? "")")
+
+            for start in 1...2 {
+                try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+                let held = try environment.guestOutput(name, "hostname", "-I")
+                #expect(held.split(separator: " ").contains { $0 == address }, "start \(start): \(held)")
+                #expect(try environment.run(environment.cli, "vm", "info", name).contains("is fixed: \(address)"))
+                try environment.run(URL(filePath: "/usr/bin/nc"), "-z", "-G", "3", address, "22")
+                if start == 1 {
+                    let running = environment.failure(
+                        ["vm", "set", other, "--network", "host-only:\(network)", "--address", "10.77.\(third).11"])
+                    #expect(running?.contains("\(network) runs for \(name)") == true, "\(running ?? "")")
+                }
+                try environment.run(environment.cli, "vm", "stop", name)
+                #expect(
+                    try await environment.eventually(timeout: .seconds(60)) {
+                        !(try environment.run(environment.cli, "status").contains(network))
+                    })
+            }
+            #expect(
+                try environment.run(environment.cli, "vm", "list").contains(
+                    "\(network) (host-only on 10.77.\(third).0/24: \(name))"))
+        }
     }
 }

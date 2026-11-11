@@ -22,7 +22,9 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     case shortcuts(ShortcutProfile)
     case cpuCount(Int)
     case memorySize(UInt64)
-    case network(NetworkChoice)
+    // A fixed address on a shared or host-only network, which its record keeps (ADR-0148 point 8, amended); nil leaves
+    // the address to the network's DHCP.
+    case network(NetworkChoice, address: IPv4Address? = nil)
     case processorName(String)
     // Only the fields the edit gives (ADR-0079).
     case snapshotPolicy(SnapshotPolicyEdit)
@@ -93,8 +95,9 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             try limits?.check(cpuCount: count)
         case .memorySize(let size):
             try limits?.check(memorySize: size)
-        case .network(let choice):
+        case .network(let choice, let address):
             try choice.validate()
+            if address != nil, choice.network == nil { throw FixedAddressRefusal.needsNamedNetwork }
         case .processorName(let name):
             guard case .firmware(let boot) = spec.boot else { throw ProcessorModelError.notOnThisEngine }
             guard var processor = boot.processor else { throw VirtualMachineSpecError.noProcessor }
@@ -141,7 +144,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .shortcuts(let profile): configuration.shortcuts = profile
         case .cpuCount(let count): configuration.cpuCount = count
         case .memorySize(let size): configuration.memorySize = size
-        case .network(let choice): configuration.network = choice.attachment(keeping: configuration.network)
+        case .network(let choice, _): configuration.network = choice.attachment(keeping: configuration.network)
         case .processorName(let name): configuration.processor?.name = name
         case .snapshotPolicy(let edit): configuration.snapshotPolicy = edit.applied(to: configuration.snapshotPolicy)
         case .forward, .unforward: configuration.forwards = Self.recorded(applied(to: configuration.forwards ?? []))
@@ -288,7 +291,7 @@ extension MachineSettingChange: CustomStringConvertible {
         case .shortcuts(let profile): "shortcuts \(profile.rawValue)"
         case .cpuCount(let count): "\(count) processors"
         case .memorySize(let size): "\(ResourceLimitsError.size(size)) of memory"
-        case .network(let choice): "network \(choice)"
+        case .network(let choice, let address): "network \(choice)" + (address.map { " at \($0)" } ?? "")
         case .processorName(let name): "processor name \(name)"
         case .snapshotPolicy(let edit): "snapshot policy \(edit)"
         case .forward(let forward):

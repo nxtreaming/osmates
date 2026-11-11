@@ -14,7 +14,7 @@ extension VirtualMachineCommand {
                 --mode open lets everything out; allowlist only what a rule allows; blocked nothing. A rule is \
                 [tcp |udp ]destination[:ports]: a name, *.name for the names under it, an address range, host for \
                 this Mac, or preset:packages, preset:github or preset:models. Without ports a name allows TCP 80 and \
-                443, and a range every port. A running Linux or macOS machine on the framework's NAT or a shared \
+                443, and a range every port. A running Linux or macOS machine on NAT or a shared \
                 network takes blocked and open at once; an allowlist turns its network off now and applies when OSMates restarts it, with \
                 `osmates vm restart`. Inside a run that started limited, every change applies at once. A stopped \
                 machine takes the change at its next start. A clone made with --preset agent-sandbox is never open.

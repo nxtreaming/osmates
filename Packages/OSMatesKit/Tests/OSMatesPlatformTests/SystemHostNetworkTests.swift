@@ -18,6 +18,17 @@ import Testing
         #expect(route == HostRoute(interface: "lo0", isTunnel: false))
     }
 
+    // Every Mac routes 127.0.0.0/8 through lo0; only the default route, or a full tunnel's halves, cover RFC 5737's
+    // documentation range (ADR-0148 point 8, amended).
+    @Test func findsTheRoutesOfItsOwnIntoASubnet() throws {
+        let network = SystemHostNetwork()
+        #expect(network.interface(routing: try #require(IPv4Subnet("127.0.5.0/24"))) == "lo0")
+        #expect(network.interface(routing: try #require(IPv4Subnet("198.51.100.0/24"))) == nil)
+        let routes = RoutingSocket.ipv4Routes()
+        #expect(routes.contains { $0.destination == IPv4Subnet("127.0.0.0/8") && $0.interface == "lo0" }, "\(routes)")
+        #expect(routes.allSatisfy { !$0.interface.isEmpty && $0.destination.prefixLength <= 32 })
+    }
+
     // Wherever this Mac reaches the internet, if it does; nothing is sent.
     @Test func looksUpTheInternetRoute() {
         if let route = SystemHostNetwork().route(toward: IPv4Address(0xC633_6401)) {

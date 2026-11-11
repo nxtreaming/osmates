@@ -28,19 +28,30 @@ public struct NetworkSpec: Codable, Hashable, Sendable {
     // The Mac's interface a shared network's NAT sends through, such as a VPN's `utun`; the routing table's default
     // interface when `nil` (ADR-0078).
     public var externalInterface: String?
+    // vmnet's 1500 when `nil`. Only a worker sets it, for a direct run's network that follows a tunnel (`following`),
+    // so it is never encoded: a spec file, a lease and a listing name none (ADR-0078 point 12, amended).
+    public var mtu: Int?
+
+    public static let mtus = 1280...1500
+
+    private enum CodingKeys: String, CodingKey {
+        case name, mode, subnet, dhcpReservations, externalInterface
+    }
 
     public init(
         name: String,
         mode: Mode = .shared,
         subnet: IPv4Subnet? = nil,
         dhcpReservations: [DHCPReservation] = [],
-        externalInterface: String? = nil
+        externalInterface: String? = nil,
+        mtu: Int? = nil
     ) {
         self.name = name
         self.mode = mode
         self.subnet = subnet
         self.dhcpReservations = dhcpReservations
         self.externalInterface = externalInterface
+        self.mtu = mtu
     }
 
     // "lab (host-only)", as `osmates status` and Settings list a running network.
@@ -50,7 +61,7 @@ public struct NetworkSpec: Codable, Hashable, Sendable {
 
     // Only a name and a kind, as a library machine's network has (ADR-0148).
     public var isPlain: Bool {
-        subnet == nil && dhcpReservations.isEmpty && externalInterface == nil
+        subnet == nil && dhcpReservations.isEmpty && externalInterface == nil && mtu == nil
     }
 
     public func validate() throws {
@@ -62,6 +73,7 @@ public struct NetworkSpec: Codable, Hashable, Sendable {
                 externalInterface.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) })
             else { throw NetworkSpecError.invalidExternalInterface(externalInterface) }
         }
+        if let mtu, !Self.mtus.contains(mtu) { throw NetworkSpecError.invalidMTU(mtu) }
         guard let subnet else {
             if !dhcpReservations.isEmpty { throw NetworkSpecError.subnetRequired }
             return
@@ -121,6 +133,31 @@ public struct IPv4Subnet: Hashable, Sendable {
     public func contains(_ candidate: IPv4Address) -> Bool {
         candidate.value & mask.value == address.value
     }
+
+    // The subnet of that prefix length that holds `member`.
+    public init(containing member: IPv4Address, prefixLength: Int) {
+        self.init(
+            address: IPv4Address(member.value & IPv4Address.mask(prefixLength: prefixLength).value),
+            prefixLength: prefixLength)
+    }
+
+    public func overlaps(_ other: IPv4Subnet) -> Bool {
+        let shorter = IPv4Address.mask(prefixLength: min(prefixLength, other.prefixLength)).value
+        return address.value & shorter == other.address.value & shorter
+    }
+
+    // The addresses vmnet's DHCP can give a machine: past the Mac's, before the broadcast.
+    public var assignable: ClosedRange<IPv4Address> {
+        IPv4Address(hostAddress.value + 1)...IPv4Address((address.value | ~mask.value) - 1)
+    }
+
+    // RFC 1918's three blocks, the only ones a network of the library's takes: another subnet would hide its part of
+    // the internet from the Mac.
+    public static let privateBlocks = [
+        IPv4Subnet(address: IPv4Address(0x0A00_0000), prefixLength: 8),
+        IPv4Subnet(address: IPv4Address(0xAC10_0000), prefixLength: 12),
+        IPv4Subnet(address: IPv4Address(0xC0A8_0000), prefixLength: 16),
+    ]
 
     func validate() throws(NetworkSpecError) {
         guard Self.prefixLengths.contains(prefixLength) else { throw .invalidPrefixLength(prefixLength) }
@@ -183,6 +220,7 @@ public enum NetworkSpecError: Error, Equatable, Sendable {
     case duplicateReservedAddress(IPv4Address)
     case externalInterfaceNeedsSharedMode
     case invalidExternalInterface(String)
+    case invalidMTU(Int)
 }
 
 extension NetworkSpecError: CustomStringConvertible {
@@ -210,6 +248,8 @@ extension NetworkSpecError: CustomStringConvertible {
             "Only a shared network has an external interface."
         case .invalidExternalInterface(let name):
             "\"\(name)\" is not an interface name: use 1 to 15 letters and digits, such as utun4."
+        case .invalidMTU(let mtu):
+            "An MTU of \(mtu) is not supported; use \(NetworkSpec.mtus.lowerBound) to \(NetworkSpec.mtus.upperBound)."
         }
     }
 }

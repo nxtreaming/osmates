@@ -68,7 +68,7 @@ import Testing
         let (runner, machine, run, _) = try await running(Self.spec())
         #expect(machine.networkPath == .direct)
         #expect(await runner.egressStatus().run == .direct)
-        #expect(await runner.egressStatus().sharedNetwork == nil, "on the framework's NAT")
+        #expect(await runner.egressStatus().sharedNetwork == nil, "on its own NAT network")
         machine.finish(with: .stopped)
         await run.value
     }
@@ -175,7 +175,7 @@ import Testing
         await run.value
     }
 
-    // vm info says what a direct run is on: the framework's NAT, or a shared network's attachment.
+    // vm info says what a direct run is on: its own NAT network, or a shared network's attachment.
     @Test func namesTheSharedNetworkARunIsOn() async throws {
         var spec = Fixtures.sharedNetworkSpec()
         spec.egressLog = Self.logFile

@@ -67,3 +67,10 @@ path = "fuzz_targets/agent_input.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "agent_dns"
+path = "fuzz_targets/agent_dns.rs"
+test = false
+doc = false
+bench = false

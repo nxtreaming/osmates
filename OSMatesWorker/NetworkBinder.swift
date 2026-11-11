@@ -13,7 +13,8 @@ import os
 // (ADR-0004). Every vmnet call goes through VmnetCalls, and one that fails or does not answer is a NetworkSetupError
 // naming its step (ADR-0078). The worker's one filter sits between every engine link and its vmnet interface, and
 // between a filtered Virtualization.framework run's file handle and its interface (ADR-0086); a link through it is
-// made only after a read of the Mac's addresses, which the filter then follows for the run (ADR-0153).
+// made only after a read of the Mac's addresses, which the filter then follows for the run (ADR-0153). A network of
+// the worker's own is made for the Mac's uplink at that moment, and again for a new one (ADR-0078 point 12, amended).
 struct NetworkBinder {
     enum Failure: Error, CustomStringConvertible {
         case missingSharedNetwork(String)
@@ -29,42 +30,46 @@ struct NetworkBinder {
     let coordinator: XPCWorkerCoordinator
     let filter: EgressFilter
     let hostAddresses: HostAddressMonitor
+    let hostNetwork: any HostNetwork
+    private let runNetworks = RunNetworkSpecs()
     nonisolated private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "worker")
 
-    // A direct run takes the framework's NAT or the attachment of the shared or host-only network osmatesd keeps; a
-    // filtered one a file handle through the filter to an interface without offloads, on a shared-mode network of its
-    // own for NAT, or on that named network (ADR-0148).
+    init(
+        coordinator: XPCWorkerCoordinator, filter: EgressFilter, hostAddresses: HostAddressMonitor,
+        hostNetwork: any HostNetwork
+    ) {
+        self.coordinator = coordinator
+        self.filter = filter
+        self.hostAddresses = hostAddresses
+        self.hostNetwork = hostNetwork
+    }
+
+    // A direct run takes the attachment of a shared-mode network of its own for NAT, or of the shared or host-only
+    // network osmatesd keeps; a filtered one a file handle through the filter to an interface without offloads, on
+    // that network (ADR-0148). The framework's NAT takes no external interface, so it can follow no VPN.
     @MainActor
     func bind(
         _ attachment: NetworkAttachment, lease: NetworkLease?, system: GuestOperatingSystem?, path: EgressPath
     ) async throws -> VirtualizationEngine.NetworkBinding {
+        let uplink = hostNetwork.uplink()
         if path == .filtered {
-            return try await relay(on: try await network(for: attachment, lease: lease), for: attachment)
+            return try await relay(
+                on: try await network(for: attachment, lease: lease, uplink: uplink, carriesMTU: false),
+                for: attachment)
         }
-        switch attachment {
-        case .nat:
-            switch VirtualizationNAT.path(for: system) {
-            case .framework:
-                return VirtualizationEngine.NetworkBinding(
-                    attachment: VZNATNetworkDeviceAttachment(), reattach: { (VZNATNetworkDeviceAttachment(), nil) },
-                    cyclesOnRestore: false, diagnose: Self.askTheSharingService)
-            case .workerNetwork:
-                return binding(for: try await Self.network(NetworkSpec(name: "nat")))
-            }
-        case .vmnet(let spec, .worker, _):
-            return binding(for: try await Self.network(spec))
-        case .vmnet(let spec, .daemon, _):
-            return binding(for: try await sharedNetwork(spec, lease: lease))
-        }
+        return binding(for: try await network(for: attachment, lease: lease, uplink: uplink, carriesMTU: true))
     }
 
     // For the Hypervisor.framework engine, whose virtio-net device exchanges frames with the filter's port in front of
     // an interface on the network (ADR-0042, ADR-0086). Its NAT network is a shared-mode vmnet network of the
     // machine's own. A join starts a new interface and port on the run's network, so the filter keeps the guest's
-    // lease, and takes another network only for a new lease of osmatesd's or when that one starts no interface.
+    // lease, and takes another network only for a new lease of osmatesd's, a new uplink of the Mac's, or when that one
+    // starts no interface.
     func link(_ attachment: NetworkAttachment, lease: NetworkLease?) async throws -> HypervisorEngine.NetworkBinding {
         let networks = JoinedNetwork<VmnetNetwork>(
-            make: { [self] lease in try await network(for: attachment, lease: lease) },
+            make: { [self] lease, uplink in
+                try await network(for: attachment, lease: lease, uplink: uplink, carriesMTU: false)
+            },
             refused: { error in
                 Self.logger.notice(
                     "The run's network started no new interface (\(String(describing: error), privacy: .public)); joining a new one"
@@ -81,7 +86,8 @@ struct NetworkBinder {
     {
         // A network of the worker's own has no lease to change.
         let lease: NetworkLease? = if case .vmnet(_, .daemon, _) = attachment { lease } else { nil }
-        let (network, interface) = try await networks.join(lease: lease) { network in
+        let uplink = NetworkBinder.followsUplink(attachment) ? hostNetwork.uplink() : .default
+        let (network, interface) = try await networks.join(lease: lease, uplink: uplink) { network in
             try await Self.interface(on: network, offloads: .checksumAndSegmentation)
         }
         let addresses: HostAddressRead
@@ -101,11 +107,25 @@ struct NetworkBinder {
             stop: port.stop)
     }
 
-    private func network(for attachment: NetworkAttachment, lease: NetworkLease?) async throws -> VmnetNetwork {
+    // A link whose MTU the network sets is a direct Virtualization.framework run's; an engine's device and a filtered
+    // run's file handle stay at 1500, and the filter clamps TCP to the route's MTU (ADR-0086).
+    private func network(
+        for attachment: NetworkAttachment, lease: NetworkLease?, uplink: NetworkUplink, carriesMTU: Bool
+    ) async throws -> VmnetNetwork {
+        let own: NetworkSpec
         switch attachment {
-        case .nat: try await Self.network(NetworkSpec(name: "nat"))
-        case .vmnet(let spec, .worker, _): try await Self.network(spec)
-        case .vmnet(let spec, .daemon, _): try await sharedNetwork(spec, lease: lease)
+        case .nat: own = NetworkSpec(name: "nat")
+        case .vmnet(let spec, .worker, _): own = spec
+        case .vmnet(let spec, .daemon, _): return try await sharedNetwork(spec, lease: lease)
+        }
+        return try await Self.network(runNetworks.spec(own, for: uplink, carriesMTU: carriesMTU))
+    }
+
+    private static func followsUplink(_ attachment: NetworkAttachment) -> Bool {
+        switch attachment {
+        case .nat: true
+        case .vmnet(let spec, .worker, _): spec.followsUplink
+        case .vmnet(_, .daemon, _): false
         }
     }
 
@@ -228,17 +248,6 @@ struct NetworkBinder {
             return try await VmnetCalls.process.network(serialization: object.object)
         } catch {
             throw NetworkSetupError(error.problem(at: .rebuildNetwork))
-        }
-    }
-
-    // The framework's NAT says nothing when it does not start; a network of vmnet's, made and let go at once, says
-    // whether the network sharing service answers.
-    private static let askTheSharingService: @Sendable () async -> HostNetworkProblem? = {
-        do throws(VmnetError) {
-            _ = try await VmnetCalls.process.network(NetworkSpec(name: "check"))
-            return nil
-        } catch {
-            return error.problem(at: .createNetwork)
         }
     }
 
