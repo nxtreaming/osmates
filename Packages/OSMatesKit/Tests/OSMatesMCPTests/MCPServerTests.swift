@@ -141,7 +141,7 @@ struct Harness {
     }
 }
 
-@Suite struct MCPProtocolTests {
+@Suite(.timeLimit(.minutes(1))) struct MCPProtocolTests {
     let harness = Harness()
 
     @Test func discoverListsBothErasAndTheTasksExtension() async throws {
@@ -162,8 +162,30 @@ struct Harness {
         let call = try await harness.modern(2, "tools/call", ["name": "vm_list", "arguments": [:]])
 
         #expect(tools["result"]?["resultType"] == "complete")
-        #expect(tools["result"]?["cacheScope"] == "public")
         #expect(call["result"]?["resultType"] == "complete")
+    }
+
+    // MCP 2026-07-28 caching, Choosing a Cache Scope: per-user reads and filtered lists are private.
+    @Test func cachesForEveryoneOnlyWhatIsTheSameForEveryone() async throws {
+        _ = try await harness.supervisor.createMachine(
+            MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+        let scopes: [(String, [String: JSONValue], JSONValue)] = [
+            ("server/discover", [:], "public"), ("resources/templates/list", [:], "public"),
+            ("resources/read", ["uri": "osmates://guide"], "public"), ("tools/list", [:], "private"),
+            ("resources/list", [:], "private"), ("resources/read", ["uri": "osmates://dev/info"], "private"),
+            ("resources/read", ["uri": "osmates://dev/events"], "private"),
+        ]
+        for (index, (method, params, scope)) in scopes.enumerated() {
+            let result = try #require(try await harness.modern(index + 1, method, params)["result"], "\(method)")
+            #expect(result["cacheScope"] == scope && result["ttlMs"] == 0, "\(method) \(params)")
+        }
+        for profile in AgentProfile.allCases {
+            let listed = try await Harness(profile: profile).modern(1, "tools/list")
+            #expect(listed["result"]?["cacheScope"] == "private", "\(profile.rawValue)")
+        }
+        let call = try await harness.modern(20, "tools/call", ["name": "vm_list", "arguments": [:]])
+        let result = try #require(call["result"])
+        #expect(result["cacheScope"] == nil && result["ttlMs"] == nil)
     }
 
     @Test func rejectsAModernRequestWithoutClientCapabilities() async throws {
@@ -376,6 +398,44 @@ struct Harness {
         #expect(undeclared["error"]?["code"] == -32021)
     }
 
+    // No task of OSMates asks for input, so no key is outstanding and every response is ignored.
+    @Test func acknowledgesATaskUpdateAndIgnoresResponsesToNothingAsked() async throws {
+        try await slowMachine()
+        let created = try #require(
+            try await harness.modern(
+                1, "tools/call", ["name": "vm_start", "arguments": ["name": "slow"]], meta: Harness.tasksMeta)["result"]
+        )
+        let id = try #require(created["taskId"]?.stringValue)
+
+        let responses: JSONValue = ["approval": ["action": "accept"], "never-asked": ["action": "decline"]]
+        let updated = try await harness.modern(
+            2, "tasks/update", ["taskId": .string(id), "inputResponses": responses], meta: Harness.tasksMeta)
+        let acknowledged = try #require(updated["result"], "\(updated)")
+        #expect(acknowledged.objectValue.map { Set($0.keys) } == ["resultType", "_meta"])
+        #expect(acknowledged["resultType"] == "complete")
+        let working = try await harness.modern(3, "tasks/get", ["taskId": .string(id)], meta: Harness.tasksMeta)
+        #expect(working["result"]?["status"] == "working")
+
+        let unknown = try await harness.modern(
+            4, "tasks/update", ["taskId": "job-000000000000", "inputResponses": [:]], meta: Harness.tasksMeta)
+        #expect(unknown["error"]?["code"] == -32602)
+        let unanswered = try await harness.modern(5, "tasks/update", ["taskId": .string(id)], meta: Harness.tasksMeta)
+        #expect(unanswered["error"]?["code"] == -32602)
+        let undeclared = try await harness.modern(6, "tasks/update", ["taskId": .string(id), "inputResponses": [:]])
+        #expect(undeclared["error"]?["code"] == -32021)
+        // 2025-11-25's methods are not the extension's, whether or not the client declares it.
+        let task: [String: JSONValue] = ["taskId": .string(id)]
+        let legacy: [(String, [String: JSONValue], JSONValue)] = [
+            ("tasks/list", [:], Harness.tasksMeta), ("tasks/list", [:], Harness.modernMeta),
+            ("tasks/result", task, Harness.tasksMeta), ("tasks/result", task, Harness.modernMeta),
+        ]
+        for (index, (method, params, meta)) in legacy.enumerated() {
+            let answered = try await harness.modern(7 + index, method, params, meta: meta)
+            #expect(answered["error"]?["code"] == -32601, "\(method) \(meta)")
+        }
+        _ = try await harness.modern(11, "tasks/cancel", task, meta: Harness.tasksMeta)
+    }
+
     @Test func servesTheTasksOf2025_11_25() async throws {
         try await harness.initializeLegacy()
         try await slowMachine()
@@ -399,6 +459,8 @@ struct Harness {
         let forbidden = try await harness.request(
             7, "tools/call", ["name": "vm_list", "arguments": [:], "task": ["ttl": 1]])
         #expect(forbidden["error"]?["code"] == -32601)
+        let update = try await harness.request(8, "tasks/update", ["taskId": .string(id), "inputResponses": [:]])
+        #expect(update["error"]?["code"] == -32601, "tasks/update is the extension's")
     }
 }
 
@@ -473,6 +535,8 @@ final class HeldToolbox: MCPToolbox {
     func changes(of uris: [String]) -> AsyncStream<String> {
         AsyncStream { $0.finish() }
     }
+
+    func cacheScope(of result: MCPCacheable) -> MCPCacheScope { .public }
 }
 
 // MCP 2025-11-25: an id is never reused in a session, so a request under a running one's id is refused (ADR-0012).

@@ -71,7 +71,8 @@ import Testing
         if message["params"]?["_meta"]?["io.modelcontextprotocol/protocolVersion"] != nil {
             all["MCP-Protocol-Version"] = "2026-07-28"
             all["Mcp-Method"] = message["method"]?.stringValue
-            if let name = message["params"]?["name"]?.stringValue {
+            let params = message["params"]
+            if let name = (params?["name"] ?? params?["uri"] ?? params?["taskId"])?.stringValue {
                 all["Mcp-Name"] = name
             }
         }
@@ -203,6 +204,68 @@ import Testing
             #expect(messages.last?["id"] == 1 && messages.last?["result"] != nil, "\(token)")
         }
         #expect(daemon.opened.count == 1)
+    }
+
+    // The tasks extension over Streamable HTTP: each poll, update and cancel names its task in Mcp-Name.
+    @Test func aTaskIsFollowedWithItsIDAsMcpName() async throws {
+        try await daemon.machine()
+        let endpoint = endpoint()
+        let tasks: JSONValue = [
+            "io.modelcontextprotocol/clientCapabilities": ["extensions": ["io.modelcontextprotocol/tasks": [:]]]
+        ]
+        let (created, _) = try await response(
+            try await post(
+                endpoint,
+                Self.modern(1, "tools/call", ["name": "vm_start", "arguments": ["name": "dev"], "_meta": tasks])))
+        let id = try #require(created["result"]?["taskId"]?.stringValue, "\(created)")
+        let task: [String: JSONValue] = ["taskId": .string(id), "_meta": tasks]
+
+        let (working, _) = try await response(try await post(endpoint, Self.modern(2, "tasks/get", task)))
+        #expect(working["result"]?["status"] == "working", "\(working)")
+        let update = task.merging(["inputResponses": ["approval": ["action": "accept"]]]) { $1 }
+        let (updated, _) = try await response(try await post(endpoint, Self.modern(3, "tasks/update", update)))
+        #expect(updated["result"]?["resultType"] == "complete" && updated["error"] == nil, "\(updated)")
+        for method in ["tasks/get", "tasks/update", "tasks/cancel"] {
+            let other = try await post(
+                endpoint, Self.modern(4, method, update), fields: ["Mcp-Name": "job-000000000000"])
+            let refused = try #require(answer(other), "\(method)")
+            let code = (try? JSONDecoder().decode(JSONValue.self, from: refused.body))?["error"]?["code"]
+            #expect(refused.status == 400 && code == -32020, "\(method)")
+        }
+        let (cancelled, _) = try await response(try await post(endpoint, Self.modern(5, "tasks/cancel", task)))
+        #expect(cancelled["result"]?["resultType"] == "complete" && cancelled["error"] == nil, "\(cancelled)")
+    }
+
+    @Test func the2025_11_25TaskListIsNotFoundIn2026_07_28() async throws {
+        let endpoint = endpoint()
+        let tasks: JSONValue = [
+            "io.modelcontextprotocol/clientCapabilities": ["extensions": ["io.modelcontextprotocol/tasks": [:]]]
+        ]
+        for (index, meta) in [tasks, [:]].enumerated() {
+            let listing = try await post(endpoint, Self.modern(index + 1, "tasks/list", ["_meta": meta]))
+            var answered: HTTPAnswer?
+            for await part in try ReplyReading.stream(listing).parts {
+                if case .answer(let answer) = part { answered = answer }
+                break
+            }
+            let code = answered.flatMap { try? JSONDecoder().decode(JSONValue.self, from: $0.body) }?["error"]?["code"]
+            #expect(answered?.status == 404 && code == -32601, "\(meta)")
+        }
+    }
+
+    // A token's profile picks its tools and its grants what it reads, so only OSMates' own text is shared.
+    @Test func whatATokensSessionSeesIsCachedForThatTokenAlone() async throws {
+        try await daemon.machine()
+        let endpoint = endpoint()
+        let scopes: [(String, [String: JSONValue], JSONValue)] = [
+            ("server/discover", [:], "public"), ("resources/templates/list", [:], "public"),
+            ("resources/read", ["uri": "osmates://guide"], "public"), ("tools/list", [:], "private"),
+            ("resources/list", [:], "private"), ("resources/read", ["uri": "osmates://dev/info"], "private"),
+        ]
+        for (index, (method, params, scope)) in scopes.enumerated() {
+            let (answered, _) = try await response(try await post(endpoint, Self.modern(index + 1, method, params)))
+            #expect(answered["result"]?["cacheScope"] == scope, "\(method) \(params): \(answered)")
+        }
     }
 
     @Test func eachLegacySessionHasItsOwnServerAndAgentSession() async throws {

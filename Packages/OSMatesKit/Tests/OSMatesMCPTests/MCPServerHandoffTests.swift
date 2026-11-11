@@ -65,6 +65,8 @@ final class HandoffToolbox: MCPToolbox {
         state.withLock { $0.subscribers.append(continuation) }
         return stream
     }
+
+    func cacheScope(of result: MCPCacheable) -> MCPCacheScope { .public }
 }
 
 // ADR-0093 point 15: `osmates mcp` of the earlier build hands its session to the next build's server, which replays

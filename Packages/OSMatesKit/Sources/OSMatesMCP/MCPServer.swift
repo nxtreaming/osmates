@@ -282,6 +282,19 @@ public struct MCPResourceNotFound: Error, Sendable {
     }
 }
 
+// MCP 2026-07-28 caching: a private result stays in the cache of the authorization context that asked.
+public enum MCPCacheScope: String, Sendable {
+    case `public`
+    case `private`
+}
+
+public enum MCPCacheable: Sendable, Equatable {
+    case tools
+    case resources
+    case resourceTemplates
+    case resource(uri: String)
+}
+
 // HTTP answers a request's messages on its response and the session's on an older client's GET (ADR-0150 point 5).
 public enum MCPRoute: Hashable, Sendable {
     case request(JSONValue)
@@ -305,6 +318,9 @@ public protocol MCPToolbox: Sendable {
     func readResource(_ uri: String) async throws -> [MCPResourceContents]
     // Yields each of `uris` whose resource changes, until the stream's consumer stops.
     func changes(of uris: [String]) -> AsyncStream<String>
+
+    // `.public` only for a result that is the same for every caller and holds none of the person's data.
+    func cacheScope(of result: MCPCacheable) -> MCPCacheScope
 }
 
 // An MCP server that supports both protocol eras (ADR-0012):
@@ -747,6 +763,7 @@ public actor MCPServer {
         let modernTasks = isModern && request.capabilities?["extensions"]?[Self.tasksExtension] != nil
 
         var result: JSONValue
+        var scope = MCPCacheScope.public
         switch method {
         case "server/discover":
             result = [
@@ -760,6 +777,7 @@ public actor MCPServer {
             result = [:]
         case "tools/list":
             result = ["tools": .array(toolbox.tools.map { $0.json(listingTasks: legacyTasks) })]
+            scope = toolbox.cacheScope(of: .tools)
         case "tools/call":
             return try await callTool(
                 params, id: id, request: request, legacyTasks: legacyTasks, modernTasks: modernTasks)
@@ -767,14 +785,17 @@ public actor MCPServer {
             return try await task(method, params: params, isModern: isModern, enabled: modernTasks || legacyTasks)
         case "resources/list":
             result = ["resources": .array(await toolbox.resources().map(\.json))]
+            scope = toolbox.cacheScope(of: .resources)
         case "resources/templates/list":
             result = ["resourceTemplates": .array(toolbox.resourceTemplates.map(\.json))]
+            scope = toolbox.cacheScope(of: .resourceTemplates)
         case "resources/read":
             guard let uri = params?["uri"]?.stringValue else {
                 throw JSONRPCError(code: JSONRPCError.invalidParams, message: "resources/read needs a uri.")
             }
             do {
                 result = ["contents": .array(try await toolbox.readResource(uri).map(\.json))]
+                scope = toolbox.cacheScope(of: .resource(uri: uri))
             } catch let error as MCPResourceNotFound {
                 throw JSONRPCError(
                     code: JSONRPCError.invalidParams, message: "There is no resource \(error.uri).",
@@ -793,15 +814,15 @@ public actor MCPServer {
         default:
             throw JSONRPCError(code: JSONRPCError.methodNotFound, message: "\(method) is not supported.")
         }
-        return complete(result, isModern: isModern)
+        return complete(result, isModern: isModern, cached: scope)
     }
 
-    // Modern results say what kind of result they are; lists and reads also say how long they may be cached.
-    private func complete(_ result: JSONValue, isModern: Bool, cached ttl: Int? = 0) -> JSONValue {
+    // Modern results say what kind of result they are; lists and reads also say who may cache them and how long.
+    private func complete(_ result: JSONValue, isModern: Bool, cached scope: MCPCacheScope? = nil) -> JSONValue {
         guard isModern else { return result }
         var members: JSONValue = ["resultType": "complete", "_meta": [Self.serverInfoKey: serverInfo]]
-        if let ttl {
-            members = members.merging(["ttlMs": .number(Double(ttl)), "cacheScope": "public"])
+        if let scope {
+            members = members.merging(["ttlMs": 0, "cacheScope": .string(scope.rawValue)])
         }
         return result.merging(members)
     }
@@ -844,9 +865,9 @@ public actor MCPServer {
                     code: ServiceError.EncodedCase.otherBuild.rawValue,
                     problem: "OSMates was updated while this session ran.",
                     suggestion: "Restart the client's OSMates server.", kind: .temporary))
-            return complete(result.json, isModern: request.isModern, cached: nil)
+            return complete(result.json, isModern: request.isModern)
         case .result(let result):
-            return complete(result.json, isModern: request.isModern, cached: nil)
+            return complete(result.json, isModern: request.isModern)
         case .task(let task) where request.isModern:
             return task.json(isModern: true).merging(["resultType": "task"])
         case .task(let task):
@@ -885,13 +906,19 @@ public actor MCPServer {
         return request.version == legacyTasksVersion ? .urlError : .unsupported
     }
 
+    private static let modernTaskMethods: Set = ["tasks/get", "tasks/update", "tasks/cancel"]
+    private static let legacyTaskMethods: Set = ["tasks/get", "tasks/cancel", "tasks/result", "tasks/list"]
+
     private func task(_ method: String, params: JSONValue?, isModern: Bool, enabled: Bool) async throws -> JSONValue {
+        guard (isModern ? Self.modernTaskMethods : Self.legacyTaskMethods).contains(method) else {
+            throw JSONRPCError(code: JSONRPCError.methodNotFound, message: "\(method) is not supported.")
+        }
         guard enabled else {
             throw JSONRPCError(
                 code: JSONRPCError.missingCapability, message: "Missing required client capability",
                 data: ["requiredCapabilities": ["extensions": .object([Self.tasksExtension: [:]])]])
         }
-        if method == "tasks/list", !isModern {
+        if method == "tasks/list" {
             return ["tasks": .array(await toolbox.tasks().map { $0.json(isModern: false) })]
         }
         guard let id = params?["taskId"]?.stringValue else {
@@ -901,11 +928,18 @@ public actor MCPServer {
         switch method {
         case "tasks/get":
             guard let task = await toolbox.task(id) else { throw unknown }
-            return isModern ? complete(task.detailedJSON, isModern: true, cached: nil) : task.json(isModern: false)
+            return isModern ? complete(task.detailedJSON, isModern: true) : task.json(isModern: false)
         case "tasks/cancel":
             guard let task = await toolbox.cancelTask(id) else { throw unknown }
-            return isModern ? complete([:], isModern: true, cached: nil) : task.json(isModern: false)
-        case "tasks/result" where !isModern:
+            return isModern ? complete([:], isModern: true) : task.json(isModern: false)
+        case "tasks/update":
+            guard params?["inputResponses"]?.objectValue != nil else {
+                throw JSONRPCError(code: JSONRPCError.invalidParams, message: "tasks/update needs inputResponses.")
+            }
+            guard await toolbox.task(id) != nil else { throw unknown }
+            // No task of OSMates asks for input, so no key is outstanding and every response is ignored.
+            return complete([:], isModern: true)
+        case "tasks/result":
             while true {
                 guard let task = await toolbox.task(id) else { throw unknown }
                 if task.state != .running {
@@ -919,9 +953,6 @@ public actor MCPServer {
                 }
                 try await Task.sleep(for: .milliseconds(Self.pollInterval / 4))
             }
-        case "tasks/update" where isModern:
-            guard await toolbox.task(id) != nil else { throw unknown }
-            throw JSONRPCError(code: JSONRPCError.invalidParams, message: "The task asks for no input.")
         default:
             throw JSONRPCError(code: JSONRPCError.methodNotFound, message: "\(method) is not supported.")
         }

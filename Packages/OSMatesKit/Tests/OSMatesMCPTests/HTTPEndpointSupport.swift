@@ -158,4 +158,6 @@ struct ScriptedToolbox: MCPToolbox {
     func changes(of uris: [String]) -> AsyncStream<String> {
         changes?.stream() ?? base.changes(of: uris)
     }
+
+    func cacheScope(of result: MCPCacheable) -> MCPCacheScope { base.cacheScope(of: result) }
 }

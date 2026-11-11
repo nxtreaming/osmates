@@ -47,6 +47,7 @@ enum MCPMessagesFuzz {
         }
 
         func changes(of uris: [String]) -> AsyncStream<String> { inner.changes(of: uris) }
+        func cacheScope(of result: MCPCacheable) -> MCPCacheScope { inner.cacheScope(of: result) }
     }
 
     struct NoMacPaths: Error {}
