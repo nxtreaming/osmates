@@ -3366,17 +3366,31 @@ extension IntegrationTests {
             try WindowsServicing.stage(packages, on: name, in: environment)
             try await WindowsServicing.waitForTheStaging(on: name, in: environment)
             let mark = try environment.lastEvent(of: name)
+            // What the screen showed through the stop, kept when no update screen was read.
+            var frames = try StopFrames(of: name, in: environment)
+            defer { frames.remove() }
             try environment.run(environment.cli, "vm", "stop", name)
-            try await Task.sleep(for: .seconds(35))
-            try #require(
-                try environment.status(of: spec)?.state == .stopping,
-                "the update did not hold the shutdown past the grace, so nothing was proved")
-            let stopped = try await environment.eventually(timeout: .seconds(3600)) {
-                try environment.status(of: spec)?.state.isFinal == true
+            let grace = ContinuousClock.now + .seconds(35)
+            while ContinuousClock.now < grace {
+                frames.read()
+                try await Task.sleep(for: .milliseconds(250))
+            }
+            let held = try environment.status(of: spec)?.state == .stopping
+            if !held {
+                frames.keep()
+            }
+            try #require(held, "the update did not hold the shutdown past the grace, so nothing was proved")
+            let stopped = try await environment.eventually(timeout: .seconds(3600), every: .milliseconds(500)) {
+                frames.read()
+                return try environment.status(of: spec)?.state.isFinal == true
             }
             #expect(stopped, "Windows did not power off within an hour")
             let events = try environment.events(of: name, after: mark)
-            #expect(events.contains { $0.contains("stopping: Windows is installing updates") }, "\(events)")
+            let read = events.contains { $0.contains("stopping: Windows is installing updates") }
+            #expect(read, "\(events)")
+            if !stopped || !read {
+                frames.keep()
+            }
             #expect(!events.contains { $0.contains("power cut") }, "\(events)")
             #expect(try environment.status(of: spec)?.state == .stopped)
             try await run.startsAlone(name)
@@ -3422,14 +3436,20 @@ extension IntegrationTests {
             let environment = run.environment
             let repairedBefore = try startupRepair(of: clone, in: environment).written
             let mark = try environment.lastEvent(of: clone)
+            var frames = try StopFrames(of: clone, in: environment)
+            defer { frames.remove() }
             try environment.run(environment.cli, "vm", "stop", clone)
             var percent = 0
-            _ = try await environment.eventually(timeout: .seconds(1800)) {
+            _ = try await environment.eventually(timeout: .seconds(1800), every: .milliseconds(500)) {
+                frames.read()
                 let status = try status(of: clone, in: environment)
                 percent = status?.shutdownWait?.percent ?? 0
                 return percent >= 15 || status?.state.isFinal == true
             }
             let events = (try? environment.events(of: clone, after: mark)) ?? []
+            if percent < 15 {
+                frames.keep()
+            }
             try #require(percent >= 15, "Windows showed no 15% before it stopped, so nothing was repeated: \(events)")
             try await forcesTheStop(of: clone, in: environment)
             let restarted = try environment.lastEvent(of: clone)

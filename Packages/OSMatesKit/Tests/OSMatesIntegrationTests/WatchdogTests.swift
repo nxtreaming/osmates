@@ -126,7 +126,8 @@ extension IntegrationTests {
 
         @Test(.timeLimit(.minutes(15))) func aMachineWithoutTheWatchdogOnlyGetsTheHungEvent() async throws {
             let environment = try #require(environment)
-            let name = try machine("no-watchdog")
+            // vm events prints the name on every line, so it must not hold the word the check looks for.
+            let name = try machine("unwatched")
             defer { environment.remove(name) }
             try environment.run(environment.cli, "vm", "start", name, "--no-window", "--wait", "agent")
             try environment.stillsTheConsole(of: name)
