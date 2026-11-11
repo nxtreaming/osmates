@@ -55,7 +55,10 @@ enum DeviceMessageFuzz {
             #"{"opened":{"session":"#, #"{"refused":{"_0":"#, #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
             #""viewReason":"#, #"{"signIn":{"machine":"#, #""assumingLocked":true"#, #"{"signedIn":{"machine":"#,
             #""status":"verified""#, #"{"control":{"machine":"#, #""change":"pause""#, #"{"controlled":{"machine":"#,
-            "\n", "\r",
+            #""change":"end""#, #"{"sessionUndo":{"machine":"#, #""undo":{"snapshot":"#, #""createdAt":"#,
+            #""agent":"#, #""savedFirst":{"nothing":{"_0":{"volumeFull":{"path":"#, #"{"undoAgentSession":{"#,
+            #""expecting":"#, #"{"undone":{"machine":"#, #""snapshot":"#, #"{"power":{"machine":"#,
+            #""action":"shutDown""#, #"{"powered":{"machine":"#, "\n", "\r",
         ].map { Array($0.utf8) },
         seeds: [
             FuzzSeed("opened", Array(#"{"opened":{"host":"Studio"}}"#.utf8)),
@@ -84,6 +87,24 @@ enum DeviceMessageFuzz {
             FuzzSeed("signed-in", Array(#"{"signedIn":{"failure":null,"machine":"win","status":"verified"}}"#.utf8)),
             FuzzSeed("control", Array(#"{"control":{"change":"pause","machine":"win"}}"#.utf8)),
             FuzzSeed("controlled", Array(#"{"controlled":{"change":"resume","failure":null,"machine":"win"}}"#.utf8)),
+            FuzzSeed("end", Array(#"{"control":{"change":"end","machine":"win"}}"#.utf8)),
+            FuzzSeed("session-undo", Array(#"{"sessionUndo":{"machine":"win"}}"#.utf8)),
+            FuzzSeed(
+                "session-undo-answer",
+                Array(
+                    #"{"sessionUndo":{"failure":null,"machine":"win","undo":{"agent":"claude-code","createdAt":"2033-05-18T03:33:20Z","savedFirst":{"nothing":{"_0":{"volumeLow":{"path":"/Volumes/VMs","resumesAt":1073741824}}}},"snapshot":"0E6A1C2B-3D4E-4F50-8A6B-7C8D9E0F1A2B"}}}"#
+                        .utf8)),
+            FuzzSeed(
+                "undo",
+                Array(
+                    #"{"undoAgentSession":{"expecting":"0E6A1C2B-3D4E-4F50-8A6B-7C8D9E0F1A2B","machine":"win"}}"#.utf8)),
+            FuzzSeed(
+                "undone",
+                Array(
+                    #"{"undone":{"failure":{"code":"sessionSnapshotChanged","message":"m"},"machine":"win","snapshot":"0E6A1C2B-3D4E-4F50-8A6B-7C8D9E0F1A2B"}}"#
+                        .utf8)),
+            FuzzSeed("power", Array(#"{"power":{"action":"shutDown","machine":"win"}}"#.utf8)),
+            FuzzSeed("powered", Array(#"{"powered":{"action":"start","failure":null,"machine":"win"}}"#.utf8)),
         ]
     ) { bytes in
         let data = Data(bytes)

@@ -832,8 +832,10 @@ struct Router: Sendable {
                 try await coordinator.remoteViewEnded(view, end, worker: worker, for: id)
                 return (.done, nil)
             // Only through `asDevice`, which serves it as the device it names.
-            case .openRemoteView:
+            case .openRemoteView, .sessionUndo:
                 throw Self.refusal(of: request, by: caller)
+            case .remoteViewers(let sequence, let wait):
+                return (.remoteViewers(try await viewHosting().viewers(after: sequence, waiting: wait)), nil)
             case .openAgentSession, .openRemoteAgentSession:
                 return (.done, nil)
             case .remoteHello(let hello):
@@ -1069,21 +1071,17 @@ extension Router {
         return helper
     }
 
-    // A paired Mac's request, carried by the helper: served as the person within decision 16's set, recorded by the
-    // Mac, never by the helper (ADR-0151 point 7).
-    private func serveAsDevice(_ device: RemoteDeviceID, _ inner: DaemonRequest, from peer: Peer) async
+    // Recorded by the device, never by the helper (ADR-0151 points 1 and 7, ADR-0174).
+    private func serveAsDevice(_ device: RemoteDeviceID, _ asked: DaemonRequest, from peer: Peer) async
         -> (DaemonReply, xpc_object_t?)
     {
         do {
-            guard peer.caller == .remote else { throw Self.refusal(of: .asDevice(device, inner), by: peer.caller) }
+            guard peer.caller == .remote else { throw Self.refusal(of: .asDevice(device, asked), by: peer.caller) }
             let reference = try await remoted().pairedReference(device)
-            guard inner.allowedCallers.contains(.device) else {
-                throw ServiceError.deviceNotAllowed("a paired Mac may not ask for \(inner.caseName)")
+            guard asked.allowedCallers.contains(.device) else {
+                throw ServiceError.deviceNotAllowed("a paired Mac may not ask for \(asked.caseName)")
             }
-            // Take Control and Resume Agent alone; ending an agent's session is this Mac's person's (ADR-0174).
-            if case .personControl(.end, _) = inner {
-                throw ServiceError.deviceNotAllowed("a paired Mac may not end an agent session")
-            }
+            let inner = try Self.deviceRequest(asked, of: device)
             let actor = AuditActor(device: reference)
             var ticket: AuditTicket?
             if let call = inner.auditCall(by: .device), let audit {
@@ -1114,6 +1112,45 @@ extension Router {
                 } catch let error as ServiceError {
                     reply = .failure(error)
                 }
+            case .sessionUndo(let machine):
+                do {
+                    let info = try await person.service.info(of: machine, includingSpace: false)
+                    reply = .sessionUndo(
+                        info.sessionSnapshot.map {
+                            RemoteSessionUndo(
+                                $0,
+                                savedFirst: info.configuration?.savedBeforeRevert(
+                                    state: info.status.state, pauseReason: info.status.pauseReason))
+                        })
+                } catch let error as ServiceError {
+                    reply = .failure(error)
+                }
+            case .undoAgentSession(let machine, let snapshot):
+                do {
+                    reply = .reverted(try await person.service.undoAgentSession(of: machine, expecting: snapshot))
+                } catch let error as ServiceError {
+                    reply = .failure(error)
+                }
+            case .startMachine(let machine, let options):
+                do {
+                    reply = .virtualMachine(try await person.service.startMachine(named: machine, options: options))
+                } catch let error as ServiceError {
+                    reply = .failure(error)
+                }
+            case .stop(let id, _, let workspace, _):
+                do {
+                    reply = .stopped(
+                        workspaceDiff: try await person.service.stop(
+                            id, force: false, workspace: workspace, discardingMemory: false))
+                } catch let error as ServiceError {
+                    reply = .failure(error)
+                }
+            case .suspendMachine(let machine):
+                do {
+                    reply = .virtualMachine(try await person.service.suspendMachine(named: machine))
+                } catch let error as ServiceError {
+                    reply = .failure(error)
+                }
             case .library(let includingSpace):
                 reply = .library(try await person.service.library(includingSpace: includingSpace))
             case .approvals(let sequence, let wait):
@@ -1138,6 +1175,25 @@ extension Router {
         } catch {
             return (.rejected(String(describing: error)), nil)
         }
+    }
+
+    // What osmatesd serves of a device's request, and records; a view never needs a window on this Mac (ADR-0174).
+    static func deviceRequest(_ asked: DaemonRequest, of device: RemoteDeviceID) throws -> DaemonRequest {
+        switch asked {
+        case .personControl, .sessionUndo, .undoAgentSession, .startMachine, .stop, .suspendMachine:
+            guard !device.isPasskey else {
+                throw ServiceError.deviceNotAllowed("a browser may not ask for \(asked.caseName)")
+            }
+        default:
+            return asked
+        }
+        if case .stop(_, let force, let workspace, let discarding) = asked, force || discarding || workspace != .take {
+            throw ServiceError.deviceNotAllowed("a paired Mac only shuts a machine down")
+        }
+        if case .startMachine(let machine, _) = asked {
+            return .startMachine(named: machine, options: StartOptions(opensWindow: false))
+        }
+        return asked
     }
 
     // The caller is shared with every XPC session that takes the session back (ADR-0150 point 9).

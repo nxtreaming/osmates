@@ -203,6 +203,8 @@ import X509
         #expect(unknown.status == 401)
         let script = String(decoding: try await browser.send("GET", "/app.js").0.body, as: UTF8.self)
         #expect(!script.contains("innerHTML") && !script.contains("eval(") && !script.contains("http://"))
+        // The agent's pointer moves through the CSSOM, since the policy refuses a style attribute.
+        #expect(!script.contains("\"style\"") && !script.contains("style:") && !script.contains("cssText"))
     }
 
     // A browser that answers WebAuthn as a platform authenticator does.

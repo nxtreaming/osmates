@@ -97,11 +97,23 @@ enum WebPages {
           box-sizing: border-box; background: Field; color: FieldText; }
         .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
         .error { color: #c62828; }
-        .stage { position: relative; width: 100%; height: calc(100dvh - 120px); background: #000; touch-action: none; }
-        .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+        .stage { position: relative; width: 100%; height: calc(100dvh - 120px); background: #000; touch-action: none;
+          overflow: hidden; }
+        body:has(> main.viewer) { display: flex; flex-direction: column; height: 100dvh; }
+        body:has(> main.viewer) main { flex: 1; min-height: 0; margin: 0; display: flex; flex-direction: column; }
+        body:has(> main.viewer) .stage { flex: 1; height: auto; min-height: 0; }
+        .stage > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
         .stage .note { position: absolute; left: 0; right: 0; bottom: 16px; text-align: center; color: #fff; }
+        .agent { position: absolute; left: 0; top: 0; pointer-events: none; }
+        .agent.rest { opacity: 0.6; }
+        .agent .arrow { position: absolute; left: -4px; top: -4px; width: 26px; height: 38px; color: #af52de; color: AccentColor; }
+        .agent .tag { position: absolute; left: 15px; top: 30px; max-width: 12em; padding: 2px 8px; border-radius: 999px;
+          overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.75rem; font-weight: 500;
+          background: color-mix(in srgb, Canvas 85%, transparent); color: CanvasText; -webkit-backdrop-filter: blur(8px);
+          backdrop-filter: blur(8px); }
         .toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 16px; }
         .toolbar input { width: auto; flex: 1; min-width: 120px; }
+        .toolbar .lease { flex-basis: 100%; margin: 0; font-size: 0.875rem; }
 
         """
 

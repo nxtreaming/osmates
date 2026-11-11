@@ -75,6 +75,9 @@ public final class FakeRemoteDeviceHelper: RemoteDeviceHelperService, RemoteDevi
         var keysDone: [(DeviceKeyRequest, DeviceKeyOutcome)] = []
         var signIns: [(String, Bool, RemoteDeviceID)] = []
         var controls: [(PersonControl, String, RemoteDeviceID)] = []
+        var undoTargets: [String: RemoteSessionUndo] = [:]
+        var undos: [(String, UUID, RemoteDeviceID)] = []
+        var powers: [(RemoteMachinePower, String, RemoteDeviceID)] = []
         // Sign Ins that wait for `releaseSignIns()`, nil while each answers at once.
         var heldSignIns: [CheckedContinuation<Void, Never>]?
     }
@@ -98,8 +101,14 @@ public final class FakeRemoteDeviceHelper: RemoteDeviceHelperService, RemoteDevi
     public var answers: [(ApprovalID, ApprovalAnswer, RemoteDeviceID)] { state.withLock { $0.answers } }
     // Each Sign In a device asked for: the machine, whether it assumed a lock, and the device.
     public var signIns: [(String, Bool, RemoteDeviceID)] { state.withLock { $0.signIns } }
-    // Each Take Control or Resume Agent a device asked for.
     public var controls: [(PersonControl, String, RemoteDeviceID)] { state.withLock { $0.controls } }
+    public var undos: [(String, UUID, RemoteDeviceID)] { state.withLock { $0.undos } }
+    public var powers: [(RemoteMachinePower, String, RemoteDeviceID)] { state.withLock { $0.powers } }
+
+    // An undo that expects another snapshot is refused as osmatesd refuses it.
+    public func setSessionUndo(_ undo: RemoteSessionUndo?, of machine: String) {
+        state.withLock { $0.undoTargets[machine] = undo }
+    }
     // The sequence each read of the questions came after.
     public var cursors: [UInt64?] { state.withLock { $0.cursors } }
 
@@ -225,6 +234,29 @@ public final class FakeRemoteDeviceHelper: RemoteDeviceHelperService, RemoteDevi
 
     public func control(_ change: PersonControl, of machine: String, as device: RemoteDeviceID) async throws {
         state.withLock { $0.controls.append((change, machine, device)) }
+    }
+
+    public func sessionUndo(of machine: String, as device: RemoteDeviceID) async throws -> RemoteSessionUndo? {
+        state.withLock { $0.undoTargets[machine] }
+    }
+
+    public func undoAgentSession(of machine: String, expecting snapshot: UUID, as device: RemoteDeviceID)
+        async throws
+    {
+        let latest = state.withLock { state in
+            state.undos.append((machine, snapshot, device))
+            return state.undoTargets[machine]
+        }
+        guard let latest else {
+            throw ServiceError.invalidInput("\(machine) has no snapshot of an agent's session to go back to.")
+        }
+        guard latest.snapshot == snapshot else {
+            throw ServiceError.sessionSnapshotChanged(machine: machine, latest: "newer")
+        }
+    }
+
+    public func power(_ action: RemoteMachinePower, of machine: String, as device: RemoteDeviceID) async throws {
+        state.withLock { $0.powers.append((action, machine, device)) }
     }
 }
 

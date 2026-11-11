@@ -140,6 +140,114 @@ import Testing
                 == #"{"x":0,"y":0,"width":1920,"height":1080}"#)
     }
 
+    // Read from the worker's bytes: shown on frames of its epoch while the lease drives, where ViewGeometry puts it,
+    // with the machine window's motion; a pause, another epoch or none hides it until the next point.
+    @Test func theAgentsPointerIsWhereViewGeometryPutsItWhileTheAgentDrives() throws {
+        struct Place {
+            let point: DisplayPoint
+            let mode: ViewPixels
+            let display: ViewPixels
+            let bounds: ViewRect
+            let kind: String
+        }
+        enum Step {
+            case read(ViewMessage)
+            case place(ViewRect, reduceMotion: Bool, Place?)
+        }
+        let wide = (mode: ViewPixels(width: 1280, height: 800), display: ViewPixels(width: 1920, height: 1080))
+        let whole = (mode: ViewPixels(width: 1280, height: 800), display: ViewPixels(width: 1280, height: 800))
+        func frame(_ epoch: UInt32, _ size: (mode: ViewPixels, display: ViewPixels)) -> ViewMessage {
+            .frame(
+                ViewFrame(
+                    sequence: UInt64(epoch), epoch: DisplayEpoch(rawValue: epoch), display: size.display,
+                    mode: size.mode, isKeyFrame: true, data: Data([0, 0, 0, 1, 9])))
+        }
+        func pointer(_ x: Int, _ y: Int, epoch: UInt32 = 3) -> ViewMessage {
+            .agentPointer(ViewPoint(epoch: DisplayEpoch(rawValue: epoch), x: x, y: y))
+        }
+        func lease(paused: Bool) -> ViewMessage {
+            .lease(ControlSummary(holder: "“claude” by Anthropic", name: "claude", isPaused: paused))
+        }
+        let big = ViewRect(x: 0, y: 0, width: 800, height: 600)
+        let small = ViewRect(x: 0, y: 0, width: 400, height: 300)
+        func at(_ x: Int, _ y: Int, _ size: (mode: ViewPixels, display: ViewPixels), _ bounds: ViewRect, _ kind: String)
+            -> Place
+        {
+            Place(point: DisplayPoint(x: x, y: y), mode: size.mode, display: size.display, bounds: bounds, kind: kind)
+        }
+        let steps: [Step] = [
+            .read(lease(paused: false)), .read(pointer(640, 400)), .place(big, reduceMotion: false, nil),
+            .read(frame(3, wide)), .place(big, reduceMotion: false, at(640, 400, wide, big, "fade")),
+            // Pixels in the bars, at the video's edge.
+            .read(pointer(10, 100)), .place(big, reduceMotion: false, at(10, 100, wide, big, "glide")),
+            .place(small, reduceMotion: false, at(10, 100, wide, small, "follow")),
+            .read(pointer(11, 100)), .place(small, reduceMotion: false, at(11, 100, wide, small, "jump")),
+            .read(pointer(1700, 1000)), .place(big, reduceMotion: true, at(1700, 1000, wide, big, "fade")),
+            .read(pointer(5, 5, epoch: 4)), .place(big, reduceMotion: false, nil),
+            .read(frame(4, whole)), .place(big, reduceMotion: false, at(5, 5, whole, big, "fade")),
+            .read(lease(paused: true)), .place(big, reduceMotion: false, nil),
+            .read(lease(paused: false)), .place(big, reduceMotion: false, nil),
+            .read(pointer(5, 5, epoch: 4)), .place(big, reduceMotion: false, at(5, 5, whole, big, "fade")),
+            .read(.agentPointer(nil)), .place(big, reduceMotion: false, nil),
+            .read(pointer(9, 9, epoch: 4)), .read(.lease(nil)), .place(big, reduceMotion: false, nil),
+        ]
+        var script = "(() => { const p = OSM.agentPointer(), r = []; "
+        var expected: [Place?] = []
+        for step in steps {
+            switch step {
+            case .read(let message):
+                script += "p.read(OSM.decode(OSM.decode64('\(Base64URL.encode(message.encoded))').buffer)); "
+            case .place(let bounds, let reduceMotion, let place):
+                let box = "{ x: 0, y: 0, width: \(bounds.width), height: \(bounds.height) }"
+                script += "r.push(p.place(\(box), \(reduceMotion))); "
+                expected.append(place)
+            }
+        }
+        script += "return JSON.stringify(r); })()"
+        let got = try #require(
+            try JSONSerialization.jsonObject(with: Data((run(script).toString() ?? "").utf8)) as? [Any])
+        try #require(got.count == expected.count)
+        var last: (x: Double, y: Double)?
+        for (index, (value, place)) in zip(got, expected).enumerated() {
+            guard let place else {
+                #expect(value is NSNull, "step \(index)")
+                last = nil
+                continue
+            }
+            let shown = try #require(value as? [String: Any], "step \(index)")
+            let motion = try #require(shown["motion"] as? [String: Any])
+            let spot = ViewGeometry.videoPoint(
+                of: place.point, video: ViewGeometry.video(mode: place.mode, in: place.bounds),
+                placement: ViewGeometry.placement(mode: place.mode, display: place.display))
+            let x = try #require(shown["x"] as? Double)
+            let y = try #require(shown["y"] as? Double)
+            #expect(abs(x - spot.x) < 1e-9 && abs(y - spot.y) < 1e-9, "step \(index)")
+            #expect(shown["name"] as? String == "claude" && motion["kind"] as? String == place.kind, "step \(index)")
+            let milliseconds = try #require(motion["milliseconds"] as? Double)
+            switch place.kind {
+            case "fade": #expect(milliseconds == 100)
+            case "glide":
+                // ADR-0085's glide: 0.12 seconds and 1 second for 2000 points, at most 0.4.
+                let from = try #require(last)
+                let distance = hypot(spot.x - from.x, spot.y - from.y)
+                #expect(abs(milliseconds - min(0.4, 0.12 + distance / 2000) * 1000) < 1e-6)
+            default: #expect(milliseconds == 0)
+            }
+            last = (spot.x, spot.y)
+        }
+    }
+
+    @Test func theLeaseLineSaysWhoDrivesAndThatThePersonPausedIt() {
+        let holder = "“claude” by Anthropic"
+        #expect(
+            decoded(.lease(ControlSummary(holder: holder, name: "claude", isPaused: false)), "OSM.leaseWords(m.lease)")
+                == #""“claude” by Anthropic is using this machine. Click, tap or type in the view to take control.""#)
+        #expect(
+            decoded(.lease(ControlSummary(holder: holder, name: "claude", isPaused: true)), "OSM.leaseWords(m.lease)")
+                == #""You have control. “claude” is paused.""#)
+        #expect(decoded(.lease(nil), "OSM.leaseWords(m.lease)") == #""""#)
+    }
+
     static func literal(_ text: String) -> String {
         String(decoding: (try? JSONEncoder().encode(text)) ?? Data(#""""#.utf8), as: UTF8.self)
     }

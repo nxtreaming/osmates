@@ -50,26 +50,68 @@ public struct RemoteMachine: Codable, Hashable, Sendable, Identifiable {
     public var state: VirtualMachineState
     public var system: GuestOperatingSystem?
     public var control: ControlSummary?
+    // Which keys Send Keys offers (ADR-0048); nil for a machine started from a spec file.
+    public var engine: VirtualMachineEngineKind?
 
     public init(
         id: VirtualMachineID, name: String, state: VirtualMachineState, system: GuestOperatingSystem? = nil,
-        control: ControlSummary? = nil
+        control: ControlSummary? = nil, engine: VirtualMachineEngineKind? = nil
     ) {
         self.id = id
         self.name = name
         self.state = state
         self.system = system
         self.control = control
+        self.engine = engine
     }
 
     public init(_ listed: ListedMachine) {
         self.init(
             id: listed.id, name: listed.status.name, state: listed.status.state,
-            system: listed.configuration?.operatingSystem, control: listed.status.control)
+            system: listed.configuration?.operatingSystem, control: listed.status.control,
+            engine: listed.configuration?.engine)
     }
 
     var isWithinBounds: Bool {
         name.utf8.count <= 1024 && (control.map { $0.holder.utf8.count <= 1024 && $0.name.utf8.count <= 1024 } ?? true)
+    }
+}
+
+// From a paired Mac's window (ADR-0151 point 1).
+public enum RemoteMachinePower: String, Codable, Hashable, Sendable, CaseIterable {
+    case start
+    case shutDown
+    case suspend
+}
+
+// For the question the paired Mac asks as the machine's window does (ADR-0079).
+public struct RemoteSessionUndo: Codable, Hashable, Sendable {
+    public var snapshot: UUID
+    public var createdAt: Date
+    public var agent: String?
+    public var savedFirst: SavedBeforeRevert?
+
+    public init(snapshot: UUID, createdAt: Date, agent: String?, savedFirst: SavedBeforeRevert?) {
+        self.snapshot = snapshot
+        self.createdAt = createdAt
+        self.agent = agent
+        self.savedFirst = savedFirst
+    }
+
+    public init(_ record: SnapshotRecord, savedFirst: SavedBeforeRevert?) {
+        self.init(
+            snapshot: record.id, createdAt: record.createdAt, agent: record.session?.clientName,
+            savedFirst: savedFirst)
+    }
+
+    var isWithinBounds: Bool {
+        guard (agent?.utf8.count ?? 0) <= 1024 else { return false }
+        guard case .nothing(let reason) = savedFirst else { return true }
+        switch reason {
+        case .person, .hostAsleep: return true
+        case .volumeFull(let path), .volumeLow(let path, _): return path.utf8.count <= 4096
+        case .tpmStateUnsaved(let path, let why): return path.utf8.count <= 4096 && why.utf8.count <= 2048
+        }
     }
 }
 
@@ -83,18 +125,25 @@ public enum DeviceEvent: Codable, Hashable, Sendable {
     case answered(ApprovalID, failure: String?)
     // What came of a Sign In the device asked for (ADR-0174).
     case signedIn(machine: String, status: Verification.Status?, failure: String?)
-    // What came of Take Control or Resume Agent the device asked for (ADR-0174).
+    // What came of Take Control, Resume Agent or End Agent Session the device asked for (ADR-0174).
     case controlled(machine: String, change: PersonControl, failure: String?)
+    case sessionUndo(machine: String, undo: RemoteSessionUndo?, failure: String?)
+    // A refusal keeps its code, so a newer snapshot asks the person again.
+    case undone(machine: String, snapshot: UUID, failure: DeviceRefusal?)
+    case powered(machine: String, action: RemoteMachinePower, failure: String?)
     case refused(DeviceRefusal)
 
     public var isWithinBounds: Bool {
         switch self {
         case .opened(let host): DeviceName.checked(host) != nil
-        case .signedIn(let machine, _, let failure):
+        case .signedIn(let machine, _, let failure), .controlled(let machine, _, let failure),
+            .powered(let machine, _, let failure):
             machine.utf8.count <= DeviceProtocol.maximumMachineName && (failure?.utf8.count ?? 0) <= 2048
-        case .controlled(let machine, let change, let failure):
-            change != .end && machine.utf8.count <= DeviceProtocol.maximumMachineName
-                && (failure?.utf8.count ?? 0) <= 2048
+        case .sessionUndo(let machine, let undo, let failure):
+            machine.utf8.count <= DeviceProtocol.maximumMachineName && (failure?.utf8.count ?? 0) <= 2048
+                && (undo?.isWithinBounds ?? true) && !(undo != nil && failure != nil)
+        case .undone(let machine, _, let failure):
+            machine.utf8.count <= DeviceProtocol.maximumMachineName && (failure?.isWithinBounds ?? true)
         case .machines(let machines):
             machines.count <= DeviceProtocol.maximumMachines && machines.allSatisfy(\.isWithinBounds)
         case .questions(let questions): questions.count <= DeviceProtocol.maximumQuestions
@@ -110,16 +159,18 @@ public enum DeviceEventRequest: Codable, Hashable, Sendable {
     case answer(ApprovalID, ApprovalAnswer)
     // Sign In a macOS or Windows machine from the password the host keeps, typed by osmatesd (ADR-0034, ADR-0174).
     case signIn(machine: String, assumingLocked: Bool)
-    // Take Control or Resume Agent, as the machine's window does them; ending the agent's session stays the host's
-    // (ADR-0085, ADR-0174).
+    // Take Control, Resume Agent or End Agent Session, as the machine's window does them (ADR-0085, ADR-0174).
     case control(machine: String, change: PersonControl)
+    // What Undo Agent Session returns to, then the revert to that snapshot alone (ADR-0079).
+    case sessionUndo(machine: String)
+    case undoAgentSession(machine: String, expecting: UUID)
+    case power(machine: String, action: RemoteMachinePower)
 
     public var isWithinBounds: Bool {
         switch self {
-        case .signIn(let machine, _):
+        case .signIn(let machine, _), .control(let machine, _), .sessionUndo(let machine),
+            .undoAgentSession(let machine, _), .power(let machine, _):
             (1...DeviceProtocol.maximumMachineName).contains(machine.utf8.count)
-        case .control(let machine, let change):
-            change != .end && (1...DeviceProtocol.maximumMachineName).contains(machine.utf8.count)
         case .answer(_, .deny): true
         case .answer(_, .allow(_, let scopes, let folder, _)):
             scopes.count <= AgentScope.allCases.count && (folder?.utf8.count ?? 0) <= 4096

@@ -146,6 +146,43 @@ extension VirtualMachineSupervisorTests {
         #expect(viewSessions(audit).isEmpty)
     }
 
+    // Only views the worker opened count, in their order (ADR-0174).
+    @Test func whoViewsAMachineIsReadUntilItChanges() async throws {
+        let supervisor = viewingSupervisor(FakeAuditRecorder())
+        let machine = try await viewedMachine(supervisor)
+        try await run(machine, in: supervisor)
+        let none = try await supervisor.viewers(after: nil, waiting: .zero)
+        #expect(none.machines.isEmpty)
+
+        let (first, _) = try await supervisor.openRemoteView(of: "dev", for: Self.studio)
+        _ = try await supervisor.openRemoteView(of: "dev", for: Self.phone)
+        let both = try await supervisor.viewers(after: none.sequence, waiting: .seconds(5))
+        #expect(both.devices(of: machine.id) == [Self.studio, Self.phone])
+        #expect(both.sequence > none.sequence)
+
+        let unchanged = try await supervisor.viewers(after: both.sequence, waiting: .milliseconds(200))
+        #expect(unchanged == both)
+
+        let waiting = Task { try await supervisor.viewers(after: both.sequence, waiting: .seconds(20)) }
+        try await supervisor.remoteViewEnded(first.view, .closed, worker: 7, for: machine.id)
+        let after = try await waiting.value
+        #expect(after.devices(of: machine.id) == [Self.phone])
+
+        control.holdViews()
+        let opening = Task { try await supervisor.openRemoteView(of: "dev", for: Self.studio) }
+        try await eventually { await supervisor.remoteViewCount(of: machine.id) == 2 }
+        #expect(try await supervisor.viewers(after: nil, waiting: .zero) == after)
+        control.releaseViews()
+        _ = try await opening.value
+        #expect(try await supervisor.viewers(after: nil, waiting: .zero).devices(of: machine.id).count == 2)
+
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+        try await eventually { try await supervisor.viewers(after: nil, waiting: .zero).machines.isEmpty }
+        await #expect(throws: ServiceError.self) {
+            _ = try await supervisor.viewers(after: nil, waiting: .seconds(31))
+        }
+    }
+
     @Test func aRefusedOpenGivesItsSlotBackAndAStopEndsEveryView() async throws {
         let audit = FakeAuditRecorder()
         let supervisor = viewingSupervisor(audit)

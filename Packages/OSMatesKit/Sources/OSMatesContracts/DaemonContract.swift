@@ -221,10 +221,14 @@ public indirect enum DaemonRequest: Codable, Sendable {
     // What came of the person's ask of the device key, which the helper's state carried.
     case deviceKeyDone(DeviceKeyRequest, DeviceKeyOutcome)
     // A paired Mac's or a passkey's request as the person within limits: the library, the questions and their answers,
-    // a machine's view and Sign In.
+    // a machine's view and Sign In; a paired Mac's control of an agent's session and of its machine's power too.
     case asDevice(RemoteDeviceID, DaemonRequest)
     // A device's view of a running machine: the worker's end of its socket rides as the reply's attachment (ADR-0174).
     case openRemoteView(machine: String)
+    // For the question a paired Mac's Undo Agent Session asks first.
+    case sessionUndo(machine: String)
+    // For the app's marks alone (ADR-0174).
+    case remoteViewers(after: UInt64?, wait: Duration)
     // The Tailnet listener's: what it serves, a passkey it checked, a sign-in's counter and the browsers that get Web
     // Push (ADR-0174).
     case reportTailnet(TailnetState)
@@ -277,7 +281,8 @@ public indirect enum DaemonRequest: Codable, Sendable {
             .snapshotScreen, .resourceLimits, .log, .events, .job, .jobOutput, .listJobs, .machineAccess, .approvals,
             .waitForApproval, .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings,
             .recordingIndex, .daemonLog, .notices, .handleNotice, .remoteHello, .remoteHelperState, .checkRemoteToken,
-            .remoteStatus, .remoteTokens, .remoteConnections, .remoteDevices, .pairingStatus, .credentials, .edition:
+            .remoteStatus, .remoteTokens, .remoteConnections, .remoteDevices, .pairingStatus, .credentials, .edition,
+            .sessionUndo, .remoteViewers:
             true
         default:
             false
@@ -291,9 +296,10 @@ public indirect enum DaemonRequest: Codable, Sendable {
             .credentialRoutes, .admitCredentialFlow, .remoteViewEnded:
             [.worker]
         // Only through the helper, as the device it names (ADR-0174).
-        case .openRemoteView:
+        case .openRemoteView, .sessionUndo:
             [.device]
-        case .notices, .handleNotice:
+        // Agents don't learn who views a machine.
+        case .notices, .handleNotice, .remoteViewers:
             [.app]
         // A paired Mac answers the person's questions too, through the helper (ADR-0151 point 7).
         case .approvals, .answerApproval:
@@ -322,10 +328,10 @@ public indirect enum DaemonRequest: Codable, Sendable {
             [.person]
         case .openAgentSession:
             [.person]
-        case .start, .pause, .resume, .remountShares, .setPassword, .undoAgentSession, .restartMachine:
+        case .start, .pause, .resume, .remountShares, .setPassword, .restartMachine:
             [.app, .person, .worker]
-        // A paired device takes control and resumes or ends the agent from its view's window (ADR-0174).
-        case .personControl:
+        // A paired Mac's window's; osmatesd serves a passkey none of them (ADR-0151 point 1, ADR-0174).
+        case .personControl, .undoAgentSession:
             [.app, .person, .worker, .device]
         // An agent narrows a machine's network access; its gate refuses every other setting (ADR-0086 decision 13).
         case .changeSetting:
@@ -341,10 +347,13 @@ public indirect enum DaemonRequest: Codable, Sendable {
         // A paired device signs a machine in from the password this Mac keeps (ADR-0034, ADR-0174).
         case .signIn:
             [.app, .person, .worker, .agent, .device]
-        case .status, .stop, .suspendMachine, .listVirtualMachines, .info, .screenshot, .displayState, .waitForDisplay,
+        // And a paired Mac's, within what osmatesd serves a device (ADR-0151 point 1).
+        case .stop, .suspendMachine, .startMachine:
+            [.app, .person, .worker, .agent, .device]
+        case .status, .listVirtualMachines, .info, .screenshot, .displayState, .waitForDisplay,
             .perform, .resizeDisplay, .guest, .waitForGuestAgent, .listTemplates, .latestRestoreImage,
             .thumbnail, .inspectInstallationFile, .inspectDiskImage, .offeredChecksum, .storageEstimate,
-            .cloneMachine, .startMachine,
+            .cloneMachine,
             .deleteMachine, .createSnapshot, .listSnapshots, .revertSnapshot, .deleteSnapshot, .snapshotScreen,
             .resourceLimits, .log, .events, .changeForwards, .startJob, .job, .jobOutput, .cancelJob, .listJobs,
             .surveyImport:
@@ -433,6 +442,8 @@ public enum DaemonReply: Codable, Sendable {
     case passkeyInvite(PasskeyInvite)
     // The view's socket travels as the reply's attachment.
     case remoteView(RemoteViewOpened)
+    case sessionUndo(RemoteSessionUndo?)
+    case remoteViewers(RemoteViewers)
     case credentials([CredentialSummary])
     case credential(CredentialSummary)
     case credentialTrust(GuestTrustState)

@@ -301,6 +301,7 @@ public actor VirtualMachineSupervisor {
     var updatingFirmware: [VirtualMachineID: JobID] = [:]
     // Each running machine's views, counted from the open's start (ADR-0174 point 1).
     private var remoteViews: [VirtualMachineID: [UUID: RemoteViewSlot]] = [:]
+    private var viewersSequence: UInt64 = 0
     // The job that moves the image cache, and the creations named before their task runs, which refuse each other
     // (ADR-0068).
     private var imageCacheMove: JobID?
@@ -1811,6 +1812,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     private struct RemoteViewSlot {
         var device: DeviceReference
         var started = false
+        var openedAt = ContinuousClock.now
     }
 
     // A running machine with a display and fewer than 2 views; the slot is taken before the worker is asked, so two
@@ -1842,6 +1844,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             }
             // Before the write, so that an end while it is written comes after it.
             remoteViews[id]?[view]?.started = true
+            viewersSequence += 1
             await audit?.session(
                 AuditActor(device: device), opened: true, detail: Self.viewDetail(view, of: id, name: shown))
             return (RemoteViewOpened(view: view), socket)
@@ -1855,12 +1858,29 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         remoteViews[id]?.count ?? 0
     }
 
+    public func viewers(after sequence: UInt64?, waiting wait: Duration) async throws -> RemoteViewers {
+        guard wait >= .zero, wait <= Self.maximumEventWait else {
+            throw ServiceError.invalidInput("A wait for views lasts at most \(Self.maximumEventWait).")
+        }
+        let deadline = ContinuousClock.now + wait
+        while let after = sequence, after == viewersSequence, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let machines = remoteViews.compactMap { id, slots -> RemoteViewers.Viewed? in
+            let open = slots.values.filter(\.started).sorted { $0.openedAt < $1.openedAt }
+            return open.isEmpty ? nil : RemoteViewers.Viewed(machine: id, devices: open.map(\.device))
+        }
+        return RemoteViewers(
+            machines: machines.sorted { $0.machine.description < $1.machine.description }, sequence: viewersSequence)
+    }
+
     private func recordViewEnd(_ view: UUID, of id: VirtualMachineID, name: String, _ end: RemoteViewEnd) async {
         guard let slot = remoteViews[id]?.removeValue(forKey: view) else { return }
         if remoteViews[id]?.isEmpty == true {
             remoteViews[id] = nil
         }
         guard slot.started else { return }
+        viewersSequence += 1
         var detail = Self.viewDetail(view, of: id, name: name)
         detail["end"] = AuditValue(end.rawValue)
         await audit?.session(AuditActor(device: slot.device), opened: false, detail: detail)

@@ -231,6 +231,64 @@ import Testing
         await run.value
     }
 
+    // MARK: - The agent's pointer
+
+    func agentPointers(_ channel: FakeViewChannel) -> [ViewPoint?] {
+        channel.written.compactMap { if case .agentPointer(let point) = $0 { point } else { nil } }
+    }
+
+    // No window shows here: the views take the window's cues all the same (ADR-0085, ADR-0174).
+    @Test func eachViewShowsTheAgentsPointerWhileTheAgentDrives() async throws {
+        let (runner, machine, run, _) = try await running()
+        _ = try await runner.beginControl(ControlState(VirtualMachineRunnerTests.lease))
+        _ = try await runner.openView(UUID(), viewer: "Studio")
+        let first = try #require(channels.made.withLock { $0.first })
+        let epoch = try await epoch(of: machine)
+        #expect(agentPointers(first).isEmpty, "no pointer before the agent's first action")
+
+        let click = InputAction.click(at: DisplayPoint(x: 100, y: 200), button: .left, count: 1, modifiers: [])
+        try await runner.perform([click, click], by: .agent, origin: .agent, frame: nil)
+        try await eventually { agentPointers(first) == [ViewPoint(epoch: epoch, x: 100, y: 200)] }
+
+        let drag = InputAction.drag(
+            path: [DisplayPoint(x: 10, y: 10), DisplayPoint(x: 300, y: 400)], button: .left, modifiers: [])
+        try await runner.perform([drag], by: .agent, origin: .agent, frame: nil)
+        let end = ViewPoint(epoch: epoch, x: 300, y: 400)
+        try await eventually { agentPointers(first).last == .some(end) }
+
+        _ = try await runner.openView(UUID(), viewer: "Air")
+        let second = try #require(channels.made.withLock { $0.dropFirst().first })
+        try await eventually { agentPointers(second) == [end] }
+
+        await runner.personTookControl()
+        try await eventually { agentPointers(first).last == .some(nil) && agentPointers(second).last == .some(nil) }
+        try await runner.perform([.press(Keystroke(.a))], by: .window, origin: .person, frame: nil)
+        #expect(agentPointers(first).last == .some(nil))
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func theWindowsReportNamesEachOpenViewsDevice() async throws {
+        let (runner, machine, run, _) = try await running()
+        var reports = await runner.reports().makeAsyncIterator()
+        #expect(await reports.next()?.viewers == [])
+        let studio = UUID()
+        _ = try await runner.openView(studio, viewer: "Studio")
+        _ = try await runner.openView(UUID(), viewer: "iPhone")
+        var shown: [String] = []
+        while shown != ["Studio", "iPhone"], let report = await reports.next() {
+            shown = report.viewers
+        }
+        let channel = try #require(channels.made.withLock { $0.first })
+        channel.viewerCloses()
+        while shown != ["iPhone"], let report = await reports.next() {
+            shown = report.viewers
+        }
+        #expect(shown == ["iPhone"])
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
     @Test func aMachineThatStopsEndsItsViews() async throws {
         let (runner, machine, run, coordinator) = try await running()
         let view = UUID()

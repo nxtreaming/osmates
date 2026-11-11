@@ -114,6 +114,7 @@ import Testing
         .passkeySignedIn(.passkey(), signCount: 1), .addPushSubscription(.passkey(), subscription),
         .removePushSubscription(.passkey(), endpoint: "https://web.push.apple.com/a"),
         .openRemoteView(machine: "dev"), .remoteViewEnded(UUID(), .closed, worker: 7, machine: id),
+        .sessionUndo(machine: "dev"), .remoteViewers(after: nil, wait: .zero),
     ]
 
     static let site = TailnetName("studio.tail1234.ts.net")!
@@ -179,7 +180,7 @@ import Testing
             .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus, .remoteTokens,
             .remoteConnections, .remoteDevices, .pairingStatus, .reportRemoteNetwork, .askPairing, .pairingAskEnded,
             .remoteDialed, .deviceConnection, .deviceKeyDone, .asDevice, .credentials, .edition, .reportTailnet,
-            .passkeySignedIn, .remoteViewEnded:
+            .passkeySignedIn, .remoteViewEnded, .sessionUndo, .remoteViewers:
             .none
         }
     }
@@ -190,7 +191,7 @@ import Testing
 
     @Test func coversEveryRequest() {
         let names = Set(Self.samples.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
-        #expect(names.count == Self.samples.count && Self.samples.count == 132, "every request but guest, once")
+        #expect(names.count == Self.samples.count && Self.samples.count == 134, "every request but guest, once")
         #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 19)
     }
 

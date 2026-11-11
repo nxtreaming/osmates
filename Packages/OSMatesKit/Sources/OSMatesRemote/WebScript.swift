@@ -229,6 +229,63 @@ enum WebScript {
             return x >= shown.x && x < shown.x + shown.width && y >= shown.y && y < shown.y + shown.height;
           }
 
+          // ViewGeometry.videoPoint, for the agent's pointer.
+          function videoPoint(point, shown, placed) {
+            const cx = Math.min(Math.max(point.x + 0.5, placed.x), placed.x + placed.width);
+            const cy = Math.min(Math.max(point.y + 0.5, placed.y), placed.y + placed.height);
+            const fx = placed.width > 0 ? (cx - placed.x) / placed.width : 0;
+            const fy = placed.height > 0 ? (cy - placed.y) / placed.height : 0;
+            return { x: shown.x + fx * shown.width, y: shown.y + fy * shown.height };
+          }
+
+          // The machine window's arrow, its tip at 0,0, in points before its 1.5 scale.
+          const ARROW = [[0, 0], [0, 17], [4, 13], [7, 20], [9.5, 19], [6.5, 12], [12, 12]];
+
+          // AgentPointerMotion's timings, so the view's pointer moves as the machine window's does.
+          function motion(distance, reduceMotion) {
+            if (distance === null || reduceMotion) return { kind: "fade", milliseconds: 100 };
+            if (distance < 2) return { kind: "jump", milliseconds: 0 };
+            return { kind: "glide", milliseconds: Math.min(400, 120 + distance / 2) };
+          }
+
+          // The agent's pointer in a view: shown while the lease says the agent drives, on frames of the pointer's
+          // epoch, where RemoteMachineModel puts it. Only a new point moves it; a new size or frame places it at once.
+          function agentPointer() {
+            let point = null, lease = null, frame = null, shown = null, moved = false;
+            return {
+              read(message) {
+                switch (message.type) {
+                  case "agentPointer": point = message.point; moved = true; break;
+                  case "lease": lease = message.lease; if (!lease || lease.paused) point = null; break;
+                  case "frame": frame = { epoch: message.epoch, display: message.display, mode: message.mode }; break;
+                  default: break;
+                }
+              },
+              // Where to draw it in `bounds`, the box the video is fitted in, and how to get there; null hides it.
+              place(bounds, reduceMotion) {
+                if (!point || !lease || lease.paused || !frame || point.epoch !== frame.epoch) {
+                  shown = null;
+                  moved = false;
+                  return null;
+                }
+                const at = videoPoint(point, video(frame.mode, bounds), placement(frame.mode, frame.display));
+                const how = !shown ? motion(null, reduceMotion)
+                  : moved ? motion(Math.hypot(at.x - shown.x, at.y - shown.y), reduceMotion)
+                  : { kind: "follow", milliseconds: 0 };
+                shown = at;
+                moved = false;
+                return { x: at.x, y: at.y, name: lease.name, motion: how };
+              },
+            };
+          }
+
+          // Who drives the machine, in the remote window's words.
+          function leaseWords(lease) {
+            if (!lease) return "";
+            return lease.paused ? "You have control. “" + lease.name + "” is paused."
+              : lease.holder + " is using this machine. Click, tap or type in the view to take control.";
+          }
+
           // A US layout's keys for each character: 0 without Shift, 1 with it; the rest count as another layout's.
           const US = (() => {
             const map = new Map();
@@ -380,7 +437,8 @@ enum WebScript {
           }
 
           return { encode64, decode64, utf8, text, KEYS, BUTTONS, ENDS, encodeInput, encodeAck, alive, keyFrame, decode,
-            codec, placement, video, displayPoint, inside, keyChanges, pieces, allowance, viewerInput, frameAcks, opening };
+            codec, placement, video, displayPoint, inside, videoPoint, ARROW, motion, agentPointer, leaseWords, keyChanges,
+            pieces, allowance, viewerInput, frameAcks, opening };
         })();
         globalThis.OSM = OSM;
 
@@ -565,11 +623,79 @@ enum WebScript {
             main.className = "viewer";
             const canvas = el("canvas");
             const note = el("div", { class: "note", text: "Opening the view..." });
-            const stage = el("div", { class: "stage", tabindex: "0" }, canvas, note);
+            const arrow = el("canvas", { class: "arrow" });
+            const tag = el("span", { class: "tag" });
+            const agent = el("div", { class: "agent", "aria-hidden": "true", hidden: "" }, arrow, tag);
+            const stage = el("div", { class: "stage", tabindex: "0" }, canvas, agent, note);
             const typed = el("input", { type: "text", maxlength: "256", placeholder: "Type here, then press Return to send", "aria-label": "Text to send" });
-            const toolbar = el("div", { class: "toolbar" }, el("a", { href: "/", text: "Done" }), typed);
+            const driver = el("p", { class: "lease", hidden: "" });
+            const toolbar = el("div", { class: "toolbar" }, el("a", { href: "/", text: "Done" }), typed, driver);
             main.replaceChildren(toolbar, stage);
             const context = canvas.getContext("2d");
+            const pointer = OSM.agentPointer();
+            const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+            let drawn = null, resting = null;
+            // The arrow in the accent color with a white outline, 4 points clear of its canvas's edges.
+            function paintArrow() {
+              const scale = devicePixelRatio || 1;
+              arrow.width = Math.ceil(26 * scale);
+              arrow.height = Math.ceil(38 * scale);
+              const pen = arrow.getContext("2d");
+              pen.setTransform(scale, 0, 0, scale, 0, 0);
+              pen.beginPath();
+              for (const [x, y] of OSM.ARROW) pen.lineTo(4 + x * 1.5, 4 + y * 1.5);
+              pen.closePath();
+              pen.shadowColor = "rgba(0, 0, 0, 0.35)";
+              pen.shadowBlur = 3;
+              pen.shadowOffsetY = 1;
+              pen.fillStyle = getComputedStyle(arrow).color;
+              pen.fill();
+              pen.shadowColor = "transparent";
+              pen.lineWidth = 1.5;
+              pen.lineJoin = "round";
+              pen.strokeStyle = "#fff";
+              pen.stroke();
+            }
+            // Placed through the CSSOM, which the page's policy allows where it refuses a style attribute.
+            function drawPointer() {
+              const place = pointer.place({ x: 0, y: 0, width: canvas.clientWidth, height: canvas.clientHeight }, reduceMotion.matches);
+              if (!place) return hidePointer();
+              if (drawn && drawn.x === place.x && drawn.y === place.y && drawn.name === place.name) return;
+              const { kind, milliseconds } = place.motion;
+              tag.textContent = place.name;
+              agent.style.transition = kind === "glide" ? "transform " + milliseconds + "ms ease-out" : "none";
+              agent.style.transform = "translate(" + place.x + "px, " + place.y + "px)";
+              if (kind === "fade") agent.style.opacity = "0";
+              agent.hidden = false;
+              drawn = place;
+              if (kind === "fade") {
+                // Reading the layout commits the opacity of 0 first, so the change back to 1 fades.
+                void agent.offsetWidth;
+                agent.style.transition = "opacity " + milliseconds + "ms linear";
+                agent.style.opacity = "";
+              }
+              if (kind === "follow") return;
+              // Dimmed after a second at rest, so the machine's own pointer shows through.
+              agent.classList.remove("rest");
+              clearTimeout(resting);
+              resting = setTimeout(() => {
+                agent.style.transition = "opacity 300ms linear";
+                agent.classList.add("rest");
+              }, milliseconds + 1000);
+            }
+            function hidePointer() {
+              agent.hidden = true;
+              drawn = null;
+              clearTimeout(resting);
+            }
+            function readLease(message) {
+              pointer.read(message);
+              driver.textContent = OSM.leaseWords(message.lease);
+              driver.hidden = !message.lease;
+              drawPointer();
+            }
+            paintArrow();
+            addEventListener("resize", () => { paintArrow(); drawPointer(); });
             const socket = new WebSocket("wss://" + location.host + "/v1/web/view?machine=" + encodeURIComponent(machine));
             socket.binaryType = "arraybuffer";
             const started = performance.now();
@@ -584,6 +710,8 @@ enum WebScript {
               if (ended) return;
               ended = true;
               note.textContent = reason;
+              hidePointer();
+              driver.hidden = true;
               input.drop();
               typing.length = 0;
               if (decoder && decoder.state !== "closed") decoder.close();
@@ -645,6 +773,8 @@ enum WebScript {
                   break;
                 case "frame": {
                   last = message;
+                  pointer.read(message);
+                  drawPointer();
                   const configured = decoder !== null && decoder.state === "configured";
                   if (!acks.arrive(message.sequence, configured && (message.key || !needsKey))) {
                     if (configured && needsKey && !askedKey) { askedKey = true; send(OSM.keyFrame()); }
@@ -671,7 +801,8 @@ enum WebScript {
                   break;
                 case "held": note.textContent = message.reason; break;
                 case "resumed": note.textContent = ""; break;
-                case "lease": note.textContent = message.lease && !message.lease.paused ? message.lease.name + " drives this machine. Click to take control." : ""; break;
+                case "agentPointer": pointer.read(message); drawPointer(); break;
+                case "lease": readLease(message); break;
                 case "ended": end(message.reason); break;
                 default: break;
               }
@@ -686,6 +817,8 @@ enum WebScript {
               clearInterval(timer);
               if (ended) return;
               ended = true;
+              hidePointer();
+              driver.hidden = true;
               if (opened) { note.textContent = OSM.ENDS[1]; return; }
               // No opening came: the upgrade was refused, and a session that ended asks to sign in again.
               api("/v1/web/me").then((answer) => {
