@@ -293,19 +293,27 @@ private struct Writer {
         let fileIDs = try notices.map { try addFile($0.path, from: $0.source) }
         let license = policy.canonical(manifest.license)
         try addTexts(for: license, name: manifest.name, notices: notices.map(\.source))
+        let upstream = manifest.fork.map { addUpstream(of: manifest, $0, license: license) }
         for version in versions {
             let identifier = Self.componentID(manifest.id, version: versions.count > 1 ? version : nil)
             packages.append(
                 .init(
                     spdxID: identifier, name: manifest.name, versionInfo: version,
                     packageFileName: manifest.source?.sha256 == nil ? nil : manifest.source?.url.lastPathComponent,
-                    supplier: manifest.supplier,
+                    supplier: manifest.supplier, originator: manifest.fork?.upstream.supplier,
                     downloadLocation: (manifest.source?.url ?? manifest.homepage).absoluteString,
                     checksums: manifest.source?.sha256.map { [.sha256($0)] },
                     homepage: manifest.homepage.absoluteString,
                     licenseDeclared: license.description, licenseComments: manifest.licenseComments,
                     copyrightText: manifest.copyright,
+                    comment: manifest.fork.map {
+                        "OSMates' fork: branch \($0.branch) of \($0.repository.absoluteString), on \($0.upstream.branch) "
+                            + "at \($0.upstream.commit) with OSMates' commits."
+                    },
                     externalRefs: [.purl(Self.purl(manifest.purl, version: version))]))
+            if let upstream {
+                relationships.append(.init(identifier, .descendantOf, upstream))
+            }
             for fileID in fileIDs {
                 relationships.append(.init(fileID, .documentationOf, identifier))
             }
@@ -324,6 +332,23 @@ private struct Writer {
                 }
             }
         }
+    }
+
+    // The upstream commit a fork is on, which OSMates does not carry, so the window does not list it (ADR-0183).
+    private mutating func addUpstream(
+        of manifest: ComponentManifest, _ fork: ComponentManifest.Fork, license: LicenseExpression
+    ) -> String {
+        let identifier = SPDXDocument.identifier("Upstream", manifest.id)
+        let upstream = fork.upstream
+        packages.append(
+            .init(
+                spdxID: identifier, name: manifest.name, versionInfo: upstream.commit, supplier: upstream.supplier,
+                downloadLocation: "git+\(upstream.repository.absoluteString)@\(upstream.commit)",
+                homepage: manifest.homepage.absoluteString, licenseDeclared: license.description,
+                copyrightText: manifest.copyright,
+                externalRefs: [.purl(Self.purl(upstream.purl, version: upstream.commit))],
+                primaryPackagePurpose: "SOURCE"))
+        return identifier
     }
 
     mutating func add(_ crate: Crate, linkedInto system: GuestOperatingSystem) throws {
