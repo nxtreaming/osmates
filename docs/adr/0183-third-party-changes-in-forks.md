@@ -1,0 +1,89 @@
+---
+status: proposed
+date: 2026-11-12
+---
+
+# ADR-0183: A change to another project's code is a commit on OSMates' fork of it, and the build takes that commit
+
+## Context
+
+- OSMates carried its changes to virglrenderer as eight patch files in `ThirdParty/virglrenderer/patches`, each with
+  a DEP-3 header, which `scripts/build/build-virgl.sh` applied in name order to upstream's archive with `patch -F 0`
+  ([ADR-0157](0157-accelerated-linux-graphics.md), [ADR-0166](0166-vulkan-through-venus-on-kosmickrisp.md)). The
+  script offered the same folder to ANGLE, libepoxy, Mesa, venus-protocol and the Vulkan loader, which had none.
+- Seven of the patches were also merge requests upstream, !1713 to !1719, and the eighth was osy's !1685. Each change
+  lived twice, as a patch and as a request's branch, and a fix to one had to be copied to the other by hand: the
+  second version of !1716, which stopped typing integer fragment outputs on OpenGL ES hosts, was not yet in the patch
+  OSMates built. A patch's context ties it to one upstream commit, so each update regenerated them.
+- !1685 landed upstream as ec7b7cd9, so its patch was upstream's own code, carried again.
+- [ADR-0087](0087-open-source-notices-and-sbom.md) point 2 makes `component.json` the one place for a component's
+  facts, which the build scripts and the SBOM read. It had a source and its SHA-256, and no place for where the code
+  comes from when that is not its supplier.
+- SPDX 2.3 has a package's `originator`, for when the package came from someone other than its supplier, and the
+  relationship `DESCENDANT_OF`, "same lineage but postdates". The package URL type `github` names a repository and a
+  commit.
+- GitHub serves `https://github.com/<owner>/<repository>/archive/<commit>.tar.gz` for any commit of a public
+  repository, and its tar header names the commit.
+- As decided on 2026-11-11, every change to another project's code lives in a fork in the `osmates` GitHub
+  organization instead of patch files.
+
+## Decision
+
+1. **The fork.** A change to another project's code is a commit on its fork in the `osmates` GitHub organization,
+   named as upstream names the project. The fork's `main` mirrors upstream's default branch. Its `osmates` branch is
+   upstream at one commit plus OSMates' commits: one for each merge request sent upstream, signed, with its test in
+   upstream's suite, in the order they apply. A change taken from someone else's open request keeps its author.
+2. **The pin.** The component's `version` is the commit at the head of `osmates`, `source.url` GitHub's archive of
+   that commit and `source.sha256` the archive's digest. The build downloads it, checks the digest and builds it as
+   it is.
+3. **The manifest.** `component.json` has `fork`: the fork's `repository` and `branch`, and its `upstream`: the
+   `supplier`, `repository`, `branch`, the `commit` the branch is on, and the package URL without a version. A
+   forked component's `supplier` is OSMates' own, `Person: Ngo Quoc Dat` as for the app, its `purl` the fork's
+   `pkg:github/osmates/<repository>` and its `homepage` upstream's. Loading a manifest fails when it has a fork
+   without a commit as its version or without the archive's SHA-256.
+4. **The SBOM.** A forked component's package has upstream's supplier as its `originator` and a comment that names
+   the branch and the upstream commit. A package `SPDXRef-Upstream-<id>` is upstream's commit, with upstream's
+   supplier, `git+<repository>@<commit>` as its download location and its package URL, and the component is
+   `DESCENDANT_OF` it. Nothing of OSMates relates to that package, so Help > Acknowledgments lists the fork alone, and
+   the license policy judges what OSMates carries, the fork.
+5. **No patch files.** No component carries a `patches` folder and no script applies one; `make` and CI no longer
+   hash one into their virgl inputs. The mechanism goes rather than stay unused: a folder of patches the build
+   ignored would be worse than none. `ComponentManifestTests` fails when a folder has one.
+6. **An update.** To take a newer upstream, an agent moves the fork's `main` to upstream's head and rebases `osmates`
+   onto it. It drops each commit upstream took, which `git rebase` drops by itself when upstream has the same change
+   and the agent drops when the request landed in another form, and fixes each commit that no longer applies. Before
+   it pushes the rewritten branch, it tags the head that branch replaces `pinned/<commit>`, so GitHub keeps serving the
+   archive that releases built. Then it updates `version`, `source`, `fork.upstream.commit` and the component's README,
+   builds the component (`make virgl` for virglrenderer) and runs the host tests. A new change is a new commit on top,
+   sent upstream as its own request.
+
+## Consequences
+
+- An update is a rebase. Git drops what upstream took and stops where a change needs work, where `patch -F 0` refused
+  any hunk whose context moved.
+- A change and its merge request are one commit on two branches of the same history: the fork's `osmates` and the
+  request's. A fix to a request reaches OSMates by moving the branch and the pin.
+- The SBOM says OSMates supplies virglrenderer and that it comes from freedesktop.org, at an upstream commit it names;
+  a scanner that matches by package URL finds both the fork and upstream.
+- The fork stays public, as the build and anyone rebuilding a release download its archive. A rebase rewrites
+  `osmates`, so every commit a release built keeps a tag.
+- The build needs github.com for virglrenderer, where it needed gitlab.freedesktop.org.
+- Only virglrenderer has a fork. ANGLE, libepoxy, Mesa, venus-protocol and the Vulkan loader build as upstream ships
+  them; a change to one starts its fork the same way.
+
+## Alternatives
+
+- **Patch files with DEP-3 headers.** What OSMates had: every change twice, regenerated at each update, with no
+  history to rebase.
+- **The merge requests' own branches as pins.** Each holds one change and is rewritten as review asks; the build
+  needs one tree with all of them.
+- **A submodule or subtree of the fork in this repository.** Every other component is an archive pinned by digest; a
+  submodule brings the project's history into every clone, and a subtree copies upstream's code into this
+  repository.
+- **Applying the requests' diffs from GitLab at build time.** A diff changes as its request is updated, so a build
+  would not be repeatable, and it would depend on GitLab's API.
+- **Keeping `patches` for the components without a fork.** Nothing uses it.
+
+Tests: `ComponentManifestTests.aForkIsBuiltFromTheArchiveOfItsCommit`,
+`ComponentManifestTests.noComponentCarriesPatches`, `ComponentManifestTests.refusesAForkWithoutItsCommitAndDigest`,
+`SBOMBuilderTests.aForkDescendsFromItsUpstreamCommit`.

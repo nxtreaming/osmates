@@ -11,9 +11,8 @@ layer from the Mac.
 - License: `LICENSE.txt`, the release's own, unchanged: Apache-2.0. The loader builds in cJSON, under MIT;
   `LICENSE-cJSON` is lines 1 to 21 of `loader/cJSON.c`, unchanged. The files under other terms are Windows' and
   Fuchsia's, which a macOS build leaves out.
-- Patches: none. A patch goes in `patches/`, applied in name order, with a DEP-3 header that says what it fixes, where
-  it came from and the upstream pull request it was sent as.
+- Changes: none; the build takes upstream's code as it is. A change goes into a fork of it in the `osmates`
+  organization ([Forks](../README.md#forks)).
 
 To take a newer release, change `version`, `source.url` and `source.sha256`, set `VULKAN_HEADERS_SHA256` in the script
-to the digest of the Vulkan-Headers archive of the same tag, compare the license files and their digests, and check
-that each patch still applies or has landed upstream.
+to the digest of the Vulkan-Headers archive of the same tag, and compare the license files and their digests.

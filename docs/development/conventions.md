@@ -185,6 +185,8 @@ arguments and structured content, and the error codes are one API, versioned by 
   Editors use `.editorconfig`.
 - **Dependency pins.** A script that fetches a third-party component reads its pin from that component's
   `ThirdParty/<id>/component.json`.
+- **Changes to another project's code.** A commit on the component's fork in the `osmates` organization, sent
+  upstream as its own merge request, never a patch file ([ADR-0183](../adr/0183-third-party-changes-in-forks.md)).
 - **Concurrency.** Swift 6 language mode with complete checking. App, worker and CLI targets default to
   `MainActor` isolation; package modules are nonisolated by default. `@unchecked Sendable` needs a comment that says
   how the value is kept safe.

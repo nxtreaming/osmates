@@ -9,9 +9,8 @@ it as a subproject and downloads nothing; the protocol's generator runs with Mak
 - License: the generator and its templates are MIT, as their SPDX lines say; the Khronos registry files it generates
   from, `xmls/vk.xml` and the protocol's own XML, are Apache-2.0 OR MIT, taken under MIT. Upstream ships no license
   file: `LICENSE` is the MIT License as SPDX publishes it, with the copyright lines of the templates and of `vk.xml`.
-- Patches: none. A patch goes in `patches/`, applied in name order, with a DEP-3 header that says what it fixes, where
-  it came from and the upstream merge request it was sent as.
+- Changes: none; the build takes upstream's code as it is. A change goes into a fork of it in the `osmates`
+  organization ([Forks](../README.md#forks)).
 
 To take a newer tag, change `version`, `source.url` and `source.sha256` to the version virglrenderer's `meson.build`
-asks for, check the SPDX lines of the templates and the registry files, and check that each patch still applies or has
-landed upstream.
+asks for, and check the SPDX lines of the templates and the registry files.

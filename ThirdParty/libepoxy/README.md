@@ -12,8 +12,8 @@ as a static library, EGL on and GLX, X11, tests and docs off, into `CVirgl.xcfra
   quotes their earlier terms. `LICENSE-registry` is the Apache License 2.0 as the Apache Software Foundation publishes
   it at <https://www.apache.org/licenses/LICENSE-2.0.txt>, since upstream ships no copy. The registry has no NOTICE
   file.
-- Patches: none. A patch goes in `patches/`, applied in name order, with a header that says what it fixes, where it
-  came from and the upstream issue or merge request it was sent as.
+- Changes: none; the build takes upstream's code as it is. A change goes into a fork of it in the `osmates`
+  organization ([Forks](../README.md#forks)).
 
 To take a release or a newer commit, change `version`, `source.url` and `source.sha256`, compare `COPYING` and its
-digest, check the registry files' license lines, and check that each patch still applies or has landed upstream.
+digest, and check the registry files' license lines.

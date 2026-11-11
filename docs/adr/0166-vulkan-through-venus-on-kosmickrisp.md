@@ -108,3 +108,9 @@ date: 2026-11-10
 - **Zero-copy presentation now.** !1696 is a draft, vrend has no import of shared memory and KosmicKrisp no modifier.
 - **A Vulkan setting of its own.** The 3D setting covers both renderers, and only a guest that asks for Venus gets a
   process.
+
+## Amendments
+
+- Point 3 and the consequence on patch 0007 are amended by [ADR-0183](0183-third-party-changes-in-forks.md) on
+  2026-11-12: !1685 landed upstream as ec7b7cd9 with the same change, so OSMates' fork of virglrenderer has no commit
+  for it, and Venus imports its shared memory as host memory as upstream does.

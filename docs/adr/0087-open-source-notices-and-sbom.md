@@ -213,5 +213,10 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
   allows `GPL-3.0-only` only for a component carried unlinked, and viofs' source goes beside each release of the
   default channel too. The official app's package is `MIT AND LicenseRef-OSMates-License-Agreement`, with the
   agreement's text, and the policy no longer judges the app's own license, which only its disk image contains.
+- Points 2 and 6 are amended by [ADR-0183](0183-third-party-changes-in-forks.md) on 2026-11-12: a component whose
+  code OSMates changes is built from the commit of its fork in the `osmates` organization, and its manifest's `fork`
+  names the fork's repository and branch and the upstream commit the branch is on. Its package in the document has
+  upstream's supplier as its originator and descends from a package of that upstream commit, which the window does not
+  list. No component carries patches, and no script applies any.
 
 Tests: `SPDXDocumentTests`, `AcknowledgmentsTests`, `LicenseExpressionTests`, `LicensePolicyTests`, `CargoMetadataTests`, `ComponentManifestTests`, `SBOMBuilderTests`, `AcknowledgmentsModelTests`, `WindowsDriverTests.matchesTheComponentManifest`, `SecureBootCertificateTests`, `FirmwarePackageTests.matchesTheComponentManifest`, `IntegrationTests.Acknowledgments`, `theBundleCarriesAValidDocument`, `everyFileInWindowsDriversBelongsToAComponent`, `theAgentsCratesMatchCargoTree`, `theAgentPackagesMatchGuestAgentsJSON`, `everyFrameworkInTheBundleIsAComponent`, `theCLIPrintsTheAppsVersion`, `AcknowledgmentsUITests`, `AcknowledgmentsModelTests.searchesWordByWord`, `MenuBarScreenshots.acknowledgments`, `testFindSearchesWordByWord`, `testTheDetailIsAFormAboveTheNotice`.

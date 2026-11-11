@@ -20,9 +20,9 @@ the script signs each ad hoc into its own xcframework, `libEGL.xcframework` and 
   zlib, under Zlib in `LICENSE-zlib`, the `LICENSE` of the zlib commit `DEPS` pins. Its compression helpers are under
   Chromium's license, `LICENSE-chromium`, from Chromium's tag `157.0.8103.39`. The Khronos API headers ANGLE compiles
   against carry no code into the libraries.
-- Patches: none. A patch goes in `patches/`, applied in name order, with a header that says what it fixes, where it
-  came from and the upstream issue or merge request it was sent as.
+- Changes: none; the build takes upstream's code as it is. A change goes into a fork of it in the `osmates`
+  organization ([Forks](../README.md#forks)).
 
 To take a newer revision, use the one a stable Chrome ships on the Mac, change `version` and `source.url`, set
-`DEPOT_TOOLS_REVISION` in the script to the depot_tools commit its `DEPS` pins, compare the four license files and their
-digests, and check that each patch still applies or has landed upstream.
+`DEPOT_TOOLS_REVISION` in the script to the depot_tools commit its `DEPS` pins, and compare the four license files and
+their digests.
