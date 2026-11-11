@@ -38,6 +38,10 @@ path it would fork and exec when the worker handed it none names nothing.
     contexts, objects and shader text a context's streams make vrend hold, for each context and for all together,
     and on the text and tokens one shader declares; a command past one fails its context.
     `OSMatesVirgl/VirglRenderer.swift` sets them when the renderer starts.
+  - `0008-vrend-take-the-closest-wrap-mode-an-OpenGL-ES-host-has.patch`: an OpenGL ES host without texture border
+    clamp, such as ANGLE on Metal, refused a sampler state with `CLAMP_TO_BORDER`, which ended the guest's context,
+    Xorg's and Chromium's as they started. There it now samples as `CLAMP_TO_EDGE`, and the mirror clamp modes as
+    `GL_EXT_texture_mirror_clamp_to_edge` or mirrored repeat, as GLES warnings.
 - Patches taken from open merge requests, unchanged, with their authors in the DEP-3 header, until they land:
   - `0007-vkr-import-shared-memory-as-host-memory-instead-of-an-MTLBuffer.patch`, osy's merge request !1685: Venus'
     host-visible memory is shared memory imported with `VK_EXT_external_memory_host`, where it was wrapped in an

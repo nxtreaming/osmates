@@ -17,7 +17,8 @@
     "patches/0004-vrend-refuse-multisample-textures-with-more-samples-than-the-format-has.patch": "53506a07b79258b6b668494885077b75262235864274fc3662a15d6aca828252",
     "patches/0005-vrend-use-GL_ANGLE_texture_multisample-on-ES-3.0-hosts.patch": "b2fdf261526f66fb58a90aa2b6557fba41d9ab6b1a47a3c66c6974c35c653565",
     "patches/0006-vrend-limit-what-contexts-can-make-vrend-hold.patch": "9b264258ba08a5229754a55c0ed37b5fad06872f6483f47bcb05572fe75bf2ad",
-    "patches/0007-vkr-import-shared-memory-as-host-memory-instead-of-an-MTLBuffer.patch": "330dc58c77ef27baf5317c28b1bcb55107e7938e99727005dc375fee34ef1e59"
+    "patches/0007-vkr-import-shared-memory-as-host-memory-instead-of-an-MTLBuffer.patch": "330dc58c77ef27baf5317c28b1bcb55107e7938e99727005dc375fee34ef1e59",
+    "patches/0008-vrend-take-the-closest-wrap-mode-an-OpenGL-ES-host-has.patch": "11e08d6772a35335726654b87404dd53e6cc7baccb775dd4a4f98fc2bdb79a74"
   },
   "purl": "pkg:generic/virglrenderer",
   "license": "MIT AND BSD-3-Clause AND BSD-2-Clause AND BSL-1.0",
