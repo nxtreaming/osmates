@@ -159,5 +159,8 @@ What the code did:
   [ADR-0136](0136-debian-desktop-creation-with-xfce.md): a desktop creation has an
   install worker without a window, and a restarted daemon takes it back with its own step, console check,
   limit and outcome.
+- Point 7 is amended by [ADR-0179](0179-macos-template-for-xcode-work.md) on 2026-11-11: a macos-xcode creation's
+  Xcode boot, phase `xcode`, is osmatesd's. A restarted osmatesd ends its worker and runs the boot again from its
+  start, and Resume does the same.
 
 Tests: `VirtualMachineSupervisorTests`, `VirtualMachineSupervisorInstallWorkerTests.swift`, `cancellingAnInstallKillsAWorkerThatOutlastsItsForceQuit`, `VirtualMachineRunnerTests`, `VirtualMachineRunnerInstallationTests.swift`, `JobQueueCreationTests`, `FileBundleLockTests`, `FileMachineStoreTests.commitRemovesTheStagedIPSWAndTheRecord`, `WorkspaceWorkerLauncherTests`, `StopPolicyTests`, `MachineWindowModelTests`, `CreationProgressTests`, `LibraryModelTests`, `MessageEnvelopeTests`, `powerOffStopsTheMachineWithoutAskingTheGuest`, `powerOffEndsAWait`, `aWorkerThatDoesNotAnswerIsForceQuit`, `aForceQuitWorkerThatOutlastsItsBoundIsKilled`, `deletingAnInstallingCreationPowersItOffAtOnce`, `IntegrationTests.Library`, `anInstallWorkerRejoinsARestartedDaemonAndEndsBeforeTheDeleteReturns`, `cancellingAnInstallEndsItsWorker`, `anInstallWorkerEndsWhenNoDaemonTakesItBack`, `aRestartedDaemonForceQuitsAnInstallWorkerThatDoesNotRejoin`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`.

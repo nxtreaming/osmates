@@ -4,7 +4,7 @@ Find your symptom and follow the workaround. If the problem continues, [collect 
 
 ## macOS machine breaks after an update
 
-Updating macOS inside a machine to 14.8.9, 15.8, 15.8.1 or 26.7.x can leave a black screen or cap memory at about 1.75 GB. This is an Apple bug. It still occurs on a host running macOS 27.2 RC.
+Updating macOS inside a machine to 14.8.9, 15.8, 15.8.1 or 26.7.x can leave a black screen or cap memory at about 1.75 GB. This is an Apple bug. It still occurs on a host running macOS 27.2 RC. When memory is capped, the machine window and `osmates vm info` say so.
 
 Workaround: revert to a snapshot taken before the update.
 

@@ -219,6 +219,13 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   with stacks and hash maps keyed by the bounded strings, without recursion; every count and change it adds is the
   host's own, and an agent's session compares only with reads it got
   ([ADR-0142](adr/0142-bounded-accessibility-reads-and-incremental-updates.md)).
+  A macOS guest's `usableMemory` in `session/state` is a count of bytes above zero that fits 64 bits, else the
+  connection closes; below half of the machine's memory it only names an amount in an event, `vm info` and the
+  machine's window, and decides nothing ([ADR-0177](adr/0177-macos-guests-short-of-memory-after-an-update.md)).
+  The Xcode boot of macos-xcode shares the Mac's Xcode read-only, without events, for that boot alone, and runs fixed
+  commands whose account and paths are arguments, never script text; a step's status decides only whether the
+  creation goes on, and its words are the guest's, cut to 512 bytes
+  ([ADR-0179](adr/0179-macos-template-for-xcode-work.md)).
   A `trust/set` answer is one of the states its request can have, else the connection closes; it is the guest's claim
   of its trust in the credential authority, which `vm info`, `vm_info` and Machine Settings > Agents report as such,
   and a refusal's reason is the guest's words, escaped in the app ([ADR-0160](adr/0160-proxy-credentials.md)).

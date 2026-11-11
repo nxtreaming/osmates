@@ -18,6 +18,8 @@ The machine moves to **Templates** in the sidebar. A template doesn't start, and
 
 Only a shut-down machine can become a template, not a suspended or temporary one. **Start at Login** is turned off.
 
+Making a template needs OSMates Pro. Making machines from one works in every edition.
+
 ## Make a machine from a template
 
 1. Select the template and choose **New Machine from Template…**.
@@ -34,7 +36,7 @@ The new machine is a clone. It takes no space until it writes, and its writes ne
 
 The first start takes a moment longer. A Windows disk can take about 20 seconds.
 
-A Windows machine needs its own license: [Activate Windows](windows.md#activate-windows). A macOS machine may ask you to sign in to your Apple Account again.
+A Windows machine needs its own license: [Activate Windows](windows.md#activate-windows). A macOS machine may ask you to sign in to your Apple Account again. For Xcode, it can [keep the template's identifier](clone.md#keep-a-macos-machines-identifier).
 
 Agents see your templates in `vm_list` and clone them with `vm_clone`. Only you can make a template.
 
@@ -90,6 +92,41 @@ To change it:
    osmates vm exec agent-linux -- truncate -s 0 /etc/machine-id
    ```
 
-4. Shut it down and make it a template again.
+4. Shut it down and make it a template again. This step needs OSMates Pro.
 
 While `agent-linux` is a machine, commands that name no machine make another template. A template you make from another machine doesn't replace it.
+
+## Make a template for Xcode work
+
+`macos-xcode` is macOS with your Mac's Xcode and the iOS Simulator. Its account signs in by itself, so tests run with nobody at the machine.
+
+Before you start:
+
+- Install Xcode in `/Applications` and open it once.
+- You need OSMates Pro, as for any template.
+- Leave about 90 GB free. The creation downloads macOS and about 8 GB for the Simulator.
+
+Run:
+
+```sh
+osmates vm create xcode --image macos-xcode --password-stdin --agree-to-xcode-license
+```
+
+Type the account's password and press Return. `--agree-to-xcode-license` says you agree to Xcode's license, which Xcode shows on your Mac.
+
+Xcode's license lets you use this template only on Macs you own or control. Don't share it or a disk you export from it.
+
+The creation installs macOS, copies Xcode in, downloads the Simulator and makes `xcode` a template. Nothing signs in to an Apple Account. Add `--xcode /Applications/Xcode-beta.app` to copy another Xcode.
+
+## Run Xcode tests in a throwaway machine
+
+Each run clones the template, copies your project in, runs the tests on the account's desktop and deletes the clone.
+
+```sh
+osmates run xcode --desktop -- xcrun simctl list devices available
+osmates run xcode --desktop --copy-in ./MyApp:/Users/<you>/MyApp --copy-out /Users/<you>/MyApp.xcresult:./MyApp.xcresult -- xcodebuild test -project /Users/<you>/MyApp/MyApp.xcodeproj -scheme MyApp -destination 'platform=iOS Simulator,name=<simulator>' -resultBundlePath /Users/<you>/MyApp.xcresult
+```
+
+The first command lists the simulators. `osmates run` exits with the status of `xcodebuild`, and the result bundle comes back to `./MyApp.xcresult`, also when a test fails.
+
+To use a newer Xcode, delete the template and make it again.

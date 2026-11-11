@@ -94,6 +94,8 @@ You'll sign in again when the machine gets a new identity:
 - You [move it to a drive you can unplug](volumes.md#move-a-machine) and start it on another Mac.
 - Two copies run together. The second one gets the new identity.
 
+A clone that [keeps the machine identifier](clone.md#keep-a-macos-machines-identifier) is a copy. OSMates doesn't start it while another copy runs.
+
 A machine starts only on a Mac that supports its original hardware model. Otherwise OSMates stops before launch and names both macOS versions. Update this Mac, return to the original Mac or create a new machine.
 
 See Apple's [Using iCloud with macOS virtual machines](https://developer.apple.com/documentation/virtualization/using-icloud-with-macos-virtual-machines).
@@ -121,6 +123,8 @@ osmates vm update-macos <machine>
 ```
 
 Add `--list` to see what Software Update offers without installing.
+
+If an update leaves macOS less than half of the machine's memory, the machine window and `osmates vm info` say how much it can use. `osmates vm info` also names the snapshot to revert to.
 
 To go back, revert to the `Before macOS <version>` snapshot. See [Save and restore a machine](snapshots.md#take-and-revert-snapshots). Keep doesn't delete it until macOS changes again. Software Update can offer the same update again, so turn off automatic updates to stay.
 
