@@ -17,8 +17,9 @@ Drivers for the virtio devices of OSMates' engine in Windows 11 on Arm, from the
 - Source beside each release: `virtiofs.exe` runs on WinFsp's DLL, which the official app hands on under plain GPLv3
   ([WinFsp](../winfsp/README.md)), so its exact source goes with it. `sourceArchive` in `component.json` names the
   commit of `kvm-guest-drivers-windows` that built this release's viofs, with GitHub's archive of it; a release of the
-  default channel stops until it does. Find the commit from the release's build record, then check that the archive's
-  `viofs/svc` builds the `virtiofs.exe` this folder carries, or carries the same sources.
+  official app (the default channel, or a beta from 1.0.0), or any other release with the private package, stops until
+  it does. Find the commit from the release's build record, then check that the archive's `viofs/svc` builds the
+  `virtiofs.exe` this folder carries, or carries the same sources.
 - Commit: tag `mm322` of `kvm-guest-drivers-windows`. The release's inputs on fedorapeople.org
   (`virtio-win-pkg-scripts-input/virtio-win-0.1.302-1/`) hold `virtio-win-prewhql-0.1.zip`, whose
   `Win11/ARM64/virtiofs.exe` has the SHA-256 in `component.json`, and `virtio-win-prewhql-0.1-302-sources.zip`, whose
