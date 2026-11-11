@@ -161,7 +161,10 @@ import Testing
         let script = answers.setUpScript
         #expect(script.contains("user='dat'\n") && script.contains("autologin=/etc/sddm.conf.d/autologin.conf\n"))
         #expect(script.contains("/usr/local/share/wayland-sessions/omarchy.desktop"))
-        #expect(script.contains(#"printf '[Autologin]\nUser=%s\nSession=%s\n' "$user" "$session" > "$autologin""#))
+        // SDDM signs the account in again after a sign-out, as the account has no password to sign in with.
+        #expect(
+            script.contains(
+                #"printf '[Autologin]\nUser=%s\nSession=%s\nRelogin=true\n' "$user" "$session" > "$autologin""#))
         #expect(script.contains("stay=\"$home/.local/state/omarchy/indicators/stay-awake\""))
         #expect(script.contains(#"as_user touch "$stay""#) && script.contains(#"runuser -u "$user" -- "$@""#))
         #expect(script.contains("sudoers=/etc/sudoers.d/90-osmates\n") && script.contains(#"chmod 0440 "$sudoers""#))

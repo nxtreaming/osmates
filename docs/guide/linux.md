@@ -98,7 +98,7 @@ A new machine gets 4 CPUs, 8 GB of memory, a 64 GB disk and a 2880 × 1800 displ
 
 ### Sign in to Omarchy
 
-Your account signs in to Hyprland at every start. It has no password and uses sudo without one. SSH keys still work.
+Your account signs in to Hyprland at every start and after you log out. It has no password and uses sudo without one. SSH keys still work.
 
 The desktop never locks or sleeps. The lock screen, idle lock, screensaver, Suspend and Hibernate are off.
 
