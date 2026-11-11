@@ -41,7 +41,8 @@ follow [Troubleshooting](troubleshooting.md).
 
 OSMates comes as Free, Pro and Team, and `osmatesd` decides each Mac's edition
 ([ADR-0164](../adr/0164-free-pro-and-team-editions.md)). A build from this repository is complete and Free: it has no
-account and sends nothing. Every build before 1.0.0, Debug builds included, is a beta, which runs everything.
+account and sends nothing. Every build before 1.0.0 runs everything, Debug builds and both channels included. From
+1.0.0, a build of Sparkle's beta channel follows the editions, as a release does.
 
 The official app adds a private package, which only the official build's checkout has, at
 `Packages/OSMatesEdition/Pro`, a submodule of a private repository. It is a SwiftPM package with the product and

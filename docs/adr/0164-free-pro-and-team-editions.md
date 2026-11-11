@@ -216,6 +216,18 @@ Some facts shape the seam:
 - A trial: decided against on 2026-11-09.
 - Pro for beta testers only, by code: the beta is free for everyone.
 
+## Amendments
+
+- On 2026-11-11, points 5, 6, 7, 10, 17 and 19 and the consequence on a beta after 1.0.0 are amended: only a build
+  before 1.0.0 gives everyone the beta's entitlement, on either channel. `EditionSources.choose` reads
+  `EditionBuild.isBeforeOnePointZero`, the version alone; `ReleaseStage` keeps the channel for About's "Version x beta",
+  and Sparkle's channels still follow `OSMatesReleaseChannel`. From 1.0.0, a build of Sparkle's beta channel follows the
+  editions as a release does: the official app's account decides, with its year of updates, and one built from source is
+  Free, so point 6's "Free outside a beta" reads "Free from 1.0.0". `make release` takes such a beta for the official
+  app, so it needs the private package and viofs' source; a beta before 1.0.0 built with the private package needs
+  viofs' source too. `SoftwareUpdater` lets Sparkle check before osmatesd answers only in a build before 1.0.0.
+  `eula.md` and `trademarks.md` name legal@osmates.com as the contact, and the agreement has no governing-law clause.
+
 Tests: `EditionTests`, `EditionsTests`, `InstalledEditionBuildTests`, `ReleaseStageTests`,
 `PeerRoleTests.theAppThePersonAndAgentsReadTheEdition`, `DaemonRequestAuditTests`, `scripts/test/test-release.sh`,
 `VirtualMachineSupervisorEditionTests`, `StartLineTests`, `MacOSSlotsTests.anyMachineHoldsAPlaceTheEditionCounts`,

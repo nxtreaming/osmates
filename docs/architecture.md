@@ -270,12 +270,12 @@ the worker before it records a change. The supervisor puts active grants' placeh
 environment of programs it starts, and the runner has the agent trust the authority while the machine has routes
 ([ADR-0160](adr/0160-proxy-credentials.md)). `EditionSource` says what the Mac may run: `Editions` reads osmatesd's
 source at each check and gives Free once the account's word ran out or the build is past its year of updates;
-`FreeEdition` is a build from source's, `BetaEdition` a beta's, and `EditionSources` chooses between them and the
-official app's account. Every start goes through the supervisor's `StartLine`, which counts the framework's two macOS
-places and the places the edition counts, and each Pro feature's gate asks `Entitlement.allows` where the feature runs
-([ADR-0164](adr/0164-free-pro-and-team-editions.md)). In the app, `AccountModel` reads the same port for Settings >
-Account and the controls the edition leaves out, and gives `SoftwareUpdater` the year of updates, whose
-`UpdateCoverage` decides which releases Sparkle's delegate offers.
+`FreeEdition` is a build from source's, `BetaEdition` that of every build before 1.0.0, and `EditionSources` chooses
+between them and the official app's account. Every start goes through the supervisor's `StartLine`, which counts the
+framework's two macOS places and the places the edition counts, and each Pro feature's gate asks `Entitlement.allows`
+where the feature runs ([ADR-0164](adr/0164-free-pro-and-team-editions.md)). In the app, `AccountModel` reads the same
+port for Settings > Account and the controls the edition leaves out, and gives `SoftwareUpdater` the year of updates,
+whose `UpdateCoverage` decides which releases Sparkle's delegate offers.
 
 ### `OSMatesEdition`
 
