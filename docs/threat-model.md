@@ -126,16 +126,16 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   DMA: virtqueues, xHCI rings, contexts and TRBs, USB control, bulk and isochronous data, NVMe queues and PRP lists,
   fw_cfg's DMA descriptors, ramfb's configuration, TPM command buffers, the console's bytes.
 - Entry points, on the Hypervisor.framework engine: `VirtualCPU.swift` (data aborts, PSCI, system registers), then
-  `MMIO.swift`, `PCI.swift`, `VirtioPCI.swift`, `Virtqueue.swift`, `VirtioNet.swift`, `VirtioGPU.swift`,
-  `VirtioFileSystem.swift` with `OSMatesFUSE/FUSEServer.swift`, `XHCI.swift` with `IsochronousSchedule.swift`,
-  `USBHID.swift`, `USBSerialPort.swift`, `USBMassStorage.swift` with `OpticalDrive.swift`, `USBAudio.swift` with
-  `MachineSound.swift`, `NVMe.swift` with `NVMeQueues.swift`, `FirmwareConfiguration.swift` with `Ramfb.swift` and
-  `GenerationCounter.swift`, `PL011.swift`, `PL031.swift`, `Flash.swift`, `GenericEventDevice.swift`,
-  `PowerSupply.swift`, `PhysicalPresence.swift`, `TPMInterface.swift` and `TPMCommandResponseBuffer.swift` with
-  `TPMInterrupt.swift` and `OSMatesTPM/TPM.swift`. A Virtualization.framework machine's devices are Apple's, in its XPC service, but for the
-  accelerated GPU of a Linux machine, which the worker serves ([ADR-0157](adr/0157-accelerated-linux-graphics.md)) and
-  whose Venus contexts' commands go on to the render server unread
-  ([ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)).
+  `MMIO.swift`, `PCI.swift` with `PCIExpress.swift`, `VirtioPCI.swift`, `Virtqueue.swift`, `VirtioNet.swift`,
+  `VirtioGPU.swift`, `VirtioFileSystem.swift` with `OSMatesFUSE/FUSEServer.swift`, `XHCI.swift` with
+  `IsochronousSchedule.swift`, `USBHID.swift`, `USBSerialPort.swift`, `USBMassStorage.swift` with
+  `OpticalDrive.swift`, `USBAudio.swift` with `MachineSound.swift`, `NVMe.swift` with `NVMeQueues.swift`,
+  `FirmwareConfiguration.swift` with `Ramfb.swift` and `GenerationCounter.swift`, `PL011.swift`, `PL031.swift`,
+  `Flash.swift`, `GenericEventDevice.swift`, `PowerSupply.swift`, `PhysicalPresence.swift`, `TPMInterface.swift` and
+  `TPMCommandResponseBuffer.swift` with `TPMInterrupt.swift` and `OSMatesTPM/TPM.swift`. A Virtualization.framework
+  machine's devices are Apple's, in its XPC service, but for the accelerated GPU of a Linux machine, which the worker
+  serves ([ADR-0157](adr/0157-accelerated-linux-graphics.md)) and whose Venus contexts' commands go on to the render
+  server unread ([ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)).
 - Process and thread: the worker. Registers run on the vCPU thread that trapped. xHCI serves transfers and the USB
   devices on the vCPU that rang the doorbell, with the controller's lock held; the DVD drive reads its disc on a thread
   of its own; isochronous data moves on the controller's `xHCI isochronous` thread, with the lock held, and the
@@ -734,7 +734,7 @@ output, events, the trail or a log; a line of output that holds it is left out
 | Venus' command streams and the shaders in them, decoded by virglrenderer's Venus renderer and compiled by KosmicKrisp for Metal ([ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)) | virglrenderer's `src/venus` and Mesa's KosmicKrisp in `virgl_render_server` | the guest | a process of the render server's, one for each Venus context | that context, the guest's Vulkan program | none: upstream C and C++, in a process without the worker's entitlements, that OSMates neither changes nor builds for fuzzing; virglrenderer's own fuzzers cover vrend, not Venus |
 | The render server's answers: a context's creation, a blob's descriptor and kind, a map's cache mode, fence numbers in shared memory | virglrenderer's `src/proxy` in the worker, `OSMatesVirgl/VirglRenderer.swift` | the render server, which the guest's commands may have taken over | worker, the GPU's renderer thread | the machine | none: the proxy is upstream C; the worker's own checks of a map, the descriptor's kind and length, run on every map, and `virtio-gpu-virgl` fuzzes the cache mode |
 | FUSE requests of virtio-fs | `OSMatesFUSE/FUSEServer.swift`, `FUSEProtocol.swift` | the guest | worker, virtio-fs's queue | the machine | `virtio-fs` |
-| PL011, PL031, flash, the generic event device, the battery's registers, the TPM's physical presence region, the PCI host's ECAM and memory window | `OSMatesHypervisor/PL011.swift`, `PL031.swift`, `Flash.swift`, `GenericEventDevice.swift`, `PowerSupply.swift`, `PhysicalPresence.swift`, `PCI.swift` | the guest | worker, vCPU | the machine | `mmio` |
+| PL011, PL031, flash, the generic event device, the battery's registers, the TPM's physical presence region, the PCI host's ECAM and memory window, a root port's configuration space | `OSMatesHypervisor/PL011.swift`, `PL031.swift`, `Flash.swift`, `GenericEventDevice.swift`, `PowerSupply.swift`, `PhysicalPresence.swift`, `PCI.swift`, `PCIExpress.swift` | the guest | worker, vCPU | the machine | `mmio` |
 | fw_cfg's registers and DMA, ramfb's mode, the generation counter's address | `OSMatesHypervisor/FirmwareConfiguration.swift`, `Ramfb.swift`, `GenerationCounter.swift` | the guest | worker, vCPU | the machine | `fw-cfg` |
 | The TPM's FIFO interface | `OSMatesHypervisor/TPMInterface.swift`, `TPMInterrupt.swift` | the guest | worker, vCPU and the TPM's queue | the machine | `tpm-fifo` |
 | TPM commands, into libtpms as OSMates links it | `OSMatesTPM/TPM.swift` | the guest | worker, the TPM's queue | the machine | `tpm-commands` |

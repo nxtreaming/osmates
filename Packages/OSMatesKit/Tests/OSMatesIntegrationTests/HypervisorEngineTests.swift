@@ -612,8 +612,8 @@ extension IntegrationTests {
             let functions = report.filter { $0.hasPrefix("pci ") }.map { $0.dropFirst(4).split(separator: " ") }
             #expect(
                 functions.map { "\($0[0]):\($0[1])" }.sorted() == [
-                    "0x1af4:0x1041", "0x1af4:0x1050", "0x1af4:0x105a", "0x1b36:0x0008", "0x1b36:0x000d",
-                    "0x1b36:0x0010", "0x1b36:0x0010",
+                    "0x1af4:0x1041", "0x1af4:0x1050", "0x1af4:0x105a", "0x1b36:0x0008", "0x1b36:0x000c",
+                    "0x1b36:0x000d", "0x1b36:0x0010", "0x1b36:0x0010",
                 ], "\(report)")
             #expect(functions.allSatisfy { $0.count == 4 && $0[2] == "0x1af4" && $0[3] == "0x1101" }, "\(report)")
             let qualifiedName = /subsysnqn nqn\.2014-08\.org\.nvmexpress:uuid:[0-9a-f-]{36}/
@@ -1553,6 +1553,96 @@ extension IntegrationTests {
                 #expect(lines.contains { $0.contains("xHCI port \(port) suspended, remote wakeup on") }, "port \(port)")
                 #expect(lines.contains { $0.contains("xHCI port \(port) resumed by its device") }, "port \(port)")
             }
+        }
+
+        // ADR-0178: a key wakes Ubuntu from suspend to idle within 2 seconds, and a click once the tablet may wake.
+        @Test(.timeLimit(.minutes(15)))
+        func wakesFromSuspendToIdleByKey() async throws {
+            let environment = try #require(environment)
+            let probe = """
+                systemctl is-system-running --wait > /dev/null 2>&1
+                python3 - <<'PYTHON'
+                import glob, os, subprocess, time
+                def say(*words):
+                    with open('/dev/ttyAMA0', 'w') as console:
+                        print('SLEEPPROBE', *words, file=console, flush=True)
+                def read(path):
+                    try:
+                        return open(path).read().strip()
+                    except OSError:
+                        return 'missing'
+                def count(name):
+                    value = read('/sys/power/suspend_stats/' + name)
+                    return int(value) if value.isdigit() else 0
+                controllers = [path for path in glob.glob('/sys/bus/pci/devices/*') if read(path + '/class') == '0x0c0330']
+                say('CONTROLLER', *[os.path.basename(path) + '=' + read(path + '/power/wakeup') for path in controllers])
+                say('SLEEP', read('/sys/power/mem_sleep'))
+                say('PME', len(glob.glob('/sys/bus/pci_express/drivers/pcie_pme/*:pcie*')))
+                tablets = [path for path in glob.glob('/sys/bus/usb/devices/*')
+                           if read(path + '/idVendor') == '1209' and read(path + '/idProduct') == '0002']
+                for cycle in range(1, 7):
+                    if cycle == 6:
+                        for path in tablets:
+                            open(path + '/power/wakeup', 'w').write('enabled')
+                    success, failed = count('success'), count('fail')
+                    say('SUSPENDING', cycle)
+                    result = subprocess.run(['systemctl', 'suspend'], capture_output=True, text=True)
+                    if result.returncode != 0:
+                        say('REFUSED', cycle, result.stderr.strip())
+                        break
+                    while count('success') == success and count('fail') == failed:
+                        time.sleep(0.02)
+                    say('RESUMED' if count('success') > success else 'FAILED', cycle)
+                    time.sleep(5)
+                say('DONE')
+                PYTHON
+                """
+            let (spec, files) = try await environment.startEngineLinux(
+                named: "uefi-sleep", display: DisplaySpec(width: 1280, height: 800), running: probe, network: nil)
+            defer { remove(files) }
+            defer { environment.stop(spec) }
+            defer { Attachment.record(Self.text(of: environment.console(of: spec)), named: "\(spec.name)-console.txt") }
+            func probed() -> [String] {
+                Self.text(of: environment.console(of: spec)).split(separator: "\n").compactMap { line in
+                    line.range(of: "SLEEPPROBE ").map { line[$0.upperBound...].trimmingCharacters(in: .whitespaces) }
+                }
+            }
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) {
+                    probed().contains { $0.hasPrefix("SUSPENDING 1") }
+                },
+                "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
+            let started = Date.now
+            #expect(probed().contains("CONTROLLER 0000:01:00.0=enabled"), "\(probed())")
+            #expect(probed().contains { $0.hasPrefix("SLEEP") && $0.contains("[s2idle]") }, "\(probed())")
+            #expect(
+                probed().contains { $0.hasPrefix("PME ") && $0 != "PME 0" },
+                "no PME service on the root port: \(probed())")
+
+            for cycle in 1...6 {
+                let suspending = try await environment.eventually(timeout: .seconds(120)) {
+                    probed().contains("SUSPENDING \(cycle)") || probed().contains { $0.hasPrefix("REFUSED") }
+                }
+                try #require(suspending && !probed().contains { $0.hasPrefix("REFUSED") }, "\(probed().suffix(10))")
+                // Linux freezes its tasks and suspends its devices in a second or two; it must not wake by itself.
+                try await Task.sleep(for: .seconds(10))
+                try #require(!probed().contains("RESUMED \(cycle)"), "cycle \(cycle) woke before the input")
+                let input = cycle == 6 ? ["vm", "click", spec.name, "640", "400"] : ["vm", "key", spec.name, "a"]
+                let cli = environment.cli
+                let sent = ContinuousClock.now
+                let sending = Task.detached { try IntegrationEnvironment.finished(cli, input) }
+                let woke = try await environment.eventually(timeout: .seconds(30)) {
+                    probed().contains("RESUMED \(cycle)") || probed().contains("FAILED \(cycle)")
+                }
+                let took = ContinuousClock.now - sent
+                _ = try? await sending.value
+                print("Cycle \(cycle): resumed \(took) after the input.")
+                #expect(woke && probed().contains("RESUMED \(cycle)"), "cycle \(cycle): \(probed().suffix(6))")
+                #expect(took < .seconds(2), "cycle \(cycle) took \(took)")
+            }
+            let lines = try environment.workerLog(of: spec.name, since: started)
+            Attachment.record(lines.joined(separator: "\n"), named: "\(spec.name)-worker.txt")
+            #expect(lines.contains { $0.contains("xHCI port 1 woke the guest with a PME") }, "\(lines.suffix(40))")
         }
 
         // The vCPU threads run at user-initiated QoS, which a worker launched as osmatesd launches it has at priority 37,

@@ -16,6 +16,7 @@ import Testing
     let clock = TestClock()
     let checks = Checks()
     let notices = Notices()
+    let powerEvents = PowerEvents()
     // The ports with a device, from 1.
     let connected: [UInt64]
     static let base: UInt64 = 0x4000_0000
@@ -47,6 +48,11 @@ import Testing
 
     final class Notices: Sendable {
         let lines = Mutex<[String]>([])
+    }
+
+    // The PM_PME messages the controller sent.
+    final class PowerEvents: Sendable {
+        let count = Mutex(0)
     }
 
     // The checks the controller asked for, which the test fires when it chooses.
@@ -143,7 +149,7 @@ import Testing
     // isochronous data itself, through `serviceIsochronous`.
     init(
         onItsOwnQueue: Bool, keyInterval: Duration = .zero, memorySize: Int = 1 << 20, fourth: (any USBDevice)? = nil,
-        isochronousThread: Bool = false
+        isochronousThread: Bool = false, expressEndpoint: Bool = false
     ) {
         input = USBInput(keyInterval: keyInterval)
         let pointer = UnsafeMutableRawPointer.allocate(byteCount: memorySize, alignment: 4096)
@@ -167,8 +173,11 @@ import Testing
             memory: memory, devices: devices,
             interruptLine: { level in line.level.withLock { $0 = level } }, sendMessage: { _, _ in },
             guestClock: guestClock, after: onItsOwnQueue ? nil : after,
-            notice: { line in notices.lines.withLock { $0.append(line) } }, isochronousThread: isochronousThread)
+            notice: { line in notices.lines.withLock { $0.append(line) } }, isochronousThread: isochronousThread,
+            expressEndpoint: expressEndpoint)
         controller.writeConfiguration(0b110, at: 0x04, width: 2)
+        let powerEvents = powerEvents
+        controller.sendPowerEvents { powerEvents.count.withLock { $0 += 1 } }
     }
 
     // MARK: - Driver
@@ -980,6 +989,115 @@ import Testing
         }
         #expect(fixture.linkState(1) == 15)
         #expect(fixture.nextEvent()?.kind == .portStatusChange)
+    }
+
+    // MARK: - Suspend to idle (ADR-0178)
+
+    // As Linux's xhci_suspend and pci_prepare_to_sleep leave it; returns the Power Management capability's offset.
+    func suspendTheSystem(port: Int, pme: Bool = true) throws -> Int {
+        for number in connected {
+            set(portRegister(Int(number)), 0x7F << 17 | 1 << 9)
+        }
+        link(port: port, 3)
+        set(0x40, 0b100)
+        #expect(register(0x44) & 1 == 1, "halted")
+        let capability = try #require(controller.powerManagement)
+        controller.writeConfiguration(1 << 15 | (pme ? 1 << 8 : 0) | 0b11, at: capability + 4, width: 2)
+        #expect(controller.powerState == .d3hot)
+        return capability
+    }
+
+    // A halted controller cannot interrupt, so the PM_PME message wakes the guest and the event follows its start.
+    @Test(.timeLimit(.minutes(1)), arguments: [1, 2])
+    func wakesASuspendedGuestWithAPME(port: Int) async throws {
+        let fixture = XHCITests(onItsOwnQueue: false, expressEndpoint: true)
+        _ = try fixture.configuredHID(port: port, armed: true)
+        let capability = try fixture.suspendTheSystem(port: port)
+        #expect(fixture.controller.decodedBARs.isEmpty, "a function in D3hot decodes no memory")
+
+        try await fixture.twoReports(on: port)
+        #expect(fixture.powerEvents.count.withLock { $0 } == 0, "the device waits 5 ms of idle bus first")
+        fixture.advance(XHCIController.wakeDelay)
+        fixture.checks.fire()
+        #expect(fixture.powerEvents.count.withLock { $0 } == 1)
+        #expect(fixture.linkState(port) == 15 && fixture.linkChanged(port))
+        #expect(fixture.register(0x44) & 1 << 4 != 0, "port change detect")
+        #expect(fixture.controller.readConfiguration(at: capability + 4, width: 2) == 1 << 15 | 1 << 8 | 1 << 3 | 0b11)
+
+        try await fixture.twoReports(on: port)
+        #expect(fixture.powerEvents.count.withLock { $0 } == 1, "one message for one wake")
+
+        // The PCI core's resume: D0, PME off and its status cleared; then xhci_resume starts the controller.
+        fixture.controller.writeConfiguration(1 << 15, at: capability + 4, width: 2)
+        #expect(fixture.controller.powerState == .d0)
+        #expect(fixture.controller.readConfiguration(at: capability + 4, width: 2) == 1 << 3)
+        fixture.set(0x40, 0b101)
+        let woken = try #require(fixture.nextEvent())
+        #expect(woken.kind == .portStatusChange && woken.parameter >> 24 == UInt64(port))
+        #expect(fixture.nextEvent() == nil)
+        fixture.clearLinkChange(port: port)
+        fixture.link(port: port, 0)
+        #expect(fixture.nextEvent()?.kind == .portStatusChange)
+        #expect(
+            fixture.notices.lines.withLock { $0 }.contains("xHCI port \(port) woke the guest with a PME"),
+            "\(fixture.notices.lines.withLock { $0 })")
+    }
+
+    // While the controller runs in D0 the wake is an event and an interrupt, as before, and no PME.
+    @Test(.timeLimit(.minutes(1)))
+    func sendsNoPMEWhileTheControllerRuns() async throws {
+        let fixture = XHCITests(onItsOwnQueue: false, expressEndpoint: true)
+        _ = try fixture.configuredHID(port: 1, armed: true)
+        fixture.link(port: 1, 3)
+        try await fixture.input.perform([.press(Keystroke(.a))], width: 800, height: 600)
+        fixture.advance(XHCIController.wakeDelay)
+        fixture.checks.fire()
+        #expect(fixture.nextEvent()?.kind == .portStatusChange)
+        #expect(fixture.powerEvents.count.withLock { $0 } == 0)
+        let capability = try #require(fixture.controller.powerManagement)
+        #expect(fixture.controller.readConfiguration(at: capability + 4, width: 2) & 1 << 15 == 0)
+    }
+
+    // PCI Bus Power Management Interface 1.2, 3.2.4: PME_Status is set whatever PME_En says.
+    @Test(.timeLimit(.minutes(1)))
+    func signalsAWakeThatCameWhilePMEWasOffOnceItIsOn() async throws {
+        let fixture = XHCITests(onItsOwnQueue: false, expressEndpoint: true)
+        _ = try fixture.configuredHID(port: 1, armed: true)
+        let capability = try fixture.suspendTheSystem(port: 1, pme: false)
+        try await fixture.input.perform([.press(Keystroke(.a))], width: 800, height: 600)
+        fixture.advance(XHCIController.wakeDelay)
+        fixture.checks.fire()
+        #expect(fixture.powerEvents.count.withLock { $0 } == 0)
+        #expect(fixture.controller.readConfiguration(at: capability + 4, width: 2) & 1 << 15 != 0)
+        #expect(
+            fixture.notices.lines.withLock { $0 }.contains(
+                "xHCI port 1 resumed with the controller halted and PME off"))
+        fixture.controller.writeConfiguration(1 << 8 | 0b11, at: capability + 4, width: 2)
+        #expect(fixture.powerEvents.count.withLock { $0 } == 1)
+
+        let unarmed = XHCITests(onItsOwnQueue: false, expressEndpoint: true)
+        _ = try unarmed.configuredHID(port: 1, armed: false)
+        _ = try unarmed.suspendTheSystem(port: 1)
+        try await unarmed.input.perform([.press(Keystroke(.a))], width: 800, height: 600)
+        unarmed.advance(XHCIController.wakeDelay)
+        unarmed.checks.fire()
+        #expect(unarmed.powerEvents.count.withLock { $0 } == 0)
+        #expect(unarmed.linkState(1) == 3)
+    }
+
+    // Windows' controller on bus 0.
+    @Test(.timeLimit(.minutes(1)))
+    func hasNoPMEOnBusZero() async throws {
+        #expect(controller.powerManagement == nil)
+        #expect(controller.readConfiguration(at: 0x41, width: 1) == 0, "MSI-X is the last capability")
+        _ = try configuredHID(port: 1, armed: true)
+        link(port: 1, 3)
+        set(0x40, 0b100)
+        try await input.perform([.press(Keystroke(.a))], width: 800, height: 600)
+        advance(XHCIController.wakeDelay)
+        checks.fire()
+        #expect(linkState(1) == 15)
+        #expect(powerEvents.count.withLock { $0 } == 0)
     }
 
     // MARK: - Input at the endpoint's interval

@@ -273,7 +273,7 @@ extension MachineStateTests {
             let usb = XHCIController(
                 memory: memory,
                 devices: [input.keyboard, input.tablet, USBSerialPort(serial: "0123456789AB"), storage],
-                interruptLine: { _ in }, sendMessage: { _, _ in }, guestClock: { .zero })
+                interruptLine: { _ in }, sendMessage: { _, _ in }, guestClock: { .zero }, expressEndpoint: true)
             nvme = NVMeController(
                 memory: memory, storage: ScriptedBlockStorage(), serial: "TEST", namespaceUUID: UUID(),
                 subsystemUUID: UUID(), interruptLine: { _ in }, sendMessage: { _, _ in })
@@ -287,7 +287,9 @@ extension MachineStateTests {
             fileSystem = VirtioFileSystem(
                 memory: memory, server: VirtioFileSystemTests.FakeServer().server, interruptLine: { _ in },
                 sendMessage: { _, _ in })
-            host = PCIHost(devices: [1: usb, 2: nvme, 3: gpu, 4: network, 5: fileSystem])
+            host = PCIHost(devices: [
+                1: PCIRootPort(below: usb, interruptLine: { _ in }), 2: nvme, 3: gpu, 4: network, 5: fileSystem,
+            ])
             ramfb = Ramfb(memory: memory)
             devices = [
                 Flash(base: 0x0400_0000, memory: bank, size: 0x40000, writable: true),
@@ -331,7 +333,7 @@ extension MachineStateTests {
         wrapper += Data([0x28, 0, 0, 0, 0, 0, 0, 0, 2, 0]) + Data(count: 6)
         #expect(saving.storage.transferOut(endpoint: 2, data: wrapper) == .completed(Data()))
         _ = saving.storage.transferInWhenReady(endpoint: 1, length: 2048)
-        guard case .xhci(let usb) = try saving.host.functions[1]?.capture(),
+        guard case .rootPort(let port) = try saving.host.functions[1]?.capture(), case .xhci(let usb) = port.below,
             case .massStorage(let storage) = usb.devices[3], case .dataIn(let phase) = storage.phase
         else {
             Issue.record("the DVD drive is in no data phase")

@@ -23,6 +23,7 @@ indirect enum DeviceState: Codable, Equatable, Sendable {
     case physicalPresence(PhysicalPresence.SavedState)
     case pciHost(PCIHost.SavedState)
     case hostBridge(PCIFunction.SavedState)
+    case rootPort(PCIRootPort.SavedState)
     case xhci(XHCIController.SavedState)
     case nvme(NVMeController.SavedState)
     case gpu(VirtioGPU.SavedState)
@@ -47,6 +48,7 @@ indirect enum DeviceState: Codable, Equatable, Sendable {
         case .physicalPresence: "the TPM's physical presence interface"
         case .pciHost: "the PCI host"
         case .hostBridge: "the PCI host bridge"
+        case .rootPort: "the PCI Express root port"
         case .xhci: "the USB controller"
         case .nvme: "an NVMe controller"
         case .gpu: "the virtio GPU"

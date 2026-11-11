@@ -87,7 +87,7 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
             vendor: 0x1AF4, device: 0x1040 + deviceType, classCode: classCode, revision: 1,
             bars: [0: BAR(size: max(barSize, Self.structuresSize), is64Bit: true)],
             messageTable: MessageTable(bar: 0, table: Region.table, pending: Region.pending, vectors: vectors),
-            capabilities: capabilities, interruptLine: interruptLine, sendMessage: sendMessage)
+            capabilities: capabilities.map { Capability($0) }, interruptLine: interruptLine, sendMessage: sendMessage)
     }
 
     // MARK: - Subclass hooks

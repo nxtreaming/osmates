@@ -173,5 +173,8 @@ USB 2.0 and xHCI 1.2 say what each side does:
   a Linux guest's suspend to idle on the engine needs separate support.
 - [ADR-0064](0064-hypervisor-memory-and-suspend.md) holds the devices' wakes while a machine is saved, serves
   every port once a restored one runs, and logs each port restored in U3.
+- Point 10 is amended by [ADR-0178](0178-linux-wakes-through-root-port-pme.md): a Linux machine's controller
+  sits below a PCI Express root port with D3hot and PME, and a remote wakeup while it is halted sends a PM_PME
+  message, whose interrupt wakes Linux from suspend to idle.
 
 Tests: `XHCITests`, `wakesASuspendedPortForInput`, `waitsFiveMillisecondsOfGuestTimeBeforeWaking`, `holdsInputOfAPortSuspendedWithoutRemoteWakeup`, `servesAWaitingTDWhenItsPortReturnsToU0`, `clearsRemoteWakeupOnAPortReset`, `deliversEachReportOnceAcrossTwoSuspends`, `setsResumeWithoutAnEventWhileHalted`, `resetsAPortSuspendedInTheSameWrite`, `neverWakesADisabledPort`, `writesNothingAfterItStops`, `boundsChecksAndLinesUnderALinkLoop`, `wakesThePortFromItsOwnQueue`, `MachineHoldsTests.standsTheGuestsCounterStillDuringAHold`, `USBHIDDeviceTests`, `USBInputTests`, `aShiftClickKeepsItsOrderWhileTheKeyboardWakes`, `stopsWaitingForADeviceThatDoesNotWake`, `WindowsSuitePlanTests.listsTheSuitesSteps`, `IntegrationTests.HypervisorEngine.wakesTheSuspendedKeyboardAndTablet`, `IntegrationTests.Windows`, `XHCITests.typesALongTextOneReportPerInterval`.

@@ -119,6 +119,17 @@ import Testing
             #expect(host.read(at: device << 15, width: 4) == ids, "device \(device)")
             #expect(host.read(at: device << 15 | 0x2C, width: 4) == 0x1101_1AF4, "device \(device)")
         }
+
+        // A Linux machine's root port carries the subsystem in its capability (ADR-0178).
+        let port = PCIRootPort(
+            below: XHCIController(
+                memory: memory, devices: [], interruptLine: { _ in }, sendMessage: { _, _ in }, guestClock: { .zero },
+                expressEndpoint: true),
+            interruptLine: { _ in })
+        #expect(port.readConfiguration(at: 0, width: 4) == 0x000C_1B36)
+        let subsystem = try #require(port.capabilityOffsets.first)
+        #expect(port.readConfiguration(at: subsystem, width: 1) == 0x0D)
+        #expect(port.readConfiguration(at: subsystem + 4, width: 4) == 0x1101_1AF4)
     }
 
     // SPC-3 4.4.1: up to 8 graphic ASCII characters, which INQUIRY pads with spaces.
