@@ -24,5 +24,4 @@ official one from osmates.com.
 
 ## Ask
 
-To use the name or icon in a way this page doesn't cover, write to the author through the contact on osmates.com before
-you use it.
+To use the name or icon in a way this page doesn't cover, write to legal@osmates.com before you use it.

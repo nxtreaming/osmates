@@ -19,7 +19,8 @@ It doesn't cover OSMates' source code.
 - Work use needs OSMates Pro or OSMates Team.
 - Pro is for one person, on up to 3 Macs.
 - Team gives Pro to each named seat of an organization. A seat is one person.
-- During the beta, every build runs everything for everyone, with no account. Nothing is sold during the beta.
+- Every build before OSMates 1.0 runs everything for everyone, with no account. Nothing is sold before 1.0.
+- From 1.0, beta versions follow the same editions as releases.
 
 Prices, payment and refunds are in the terms of sale at osmates.com. You can get a refund within 14 days of a purchase.
 
@@ -63,3 +64,7 @@ yours, and the MIT License of the source is unaffected.
 ## Changes
 
 A new release may come with a new version of this agreement. The version that came with a release covers that release.
+
+## Contact
+
+Write to legal@osmates.com about this agreement.
