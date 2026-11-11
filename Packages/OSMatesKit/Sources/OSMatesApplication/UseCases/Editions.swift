@@ -1,7 +1,7 @@
 import Foundation
 import OSMatesDomain
 
-// A build from source: Free, with no account and nothing sent (ADR-0164 point 4).
+// A build without the official app's account client, from 1.0.0: Free, no account, nothing sent (ADR-0164 point 4).
 public struct FreeEdition: EditionSource {
     public init() {}
 
@@ -10,8 +10,7 @@ public struct FreeEdition: EditionSource {
     }
 }
 
-// The beta is free for everyone and nothing is sold during it: every build before 1.0.0, on either channel, gives
-// everyone everything, without an account (ADR-0164 point 5).
+// A build without the official app's account client, before 1.0.0: everything, without an account (ADR-0164 point 5).
 public struct BetaEdition: EditionSource {
     public init() {}
 
@@ -20,13 +19,14 @@ public struct BetaEdition: EditionSource {
     }
 }
 
-// What osmatesd decides with: the beta's rule first, then the official app's account, then Free.
+// What osmatesd decides with: the official app's account wherever the build carries its client, on any version and
+// channel; a build without it runs everything before 1.0.0 and Free from it (ADR-0164 points 5 and 6).
 public enum EditionSources {
     public static func choose(for build: EditionBuild, official: (any EditionSource)?) -> any EditionSource {
-        if build.isBeforeOnePointZero {
-            return BetaEdition()
+        if let official {
+            return official
         }
-        return official ?? FreeEdition()
+        return build.isBeforeOnePointZero ? BetaEdition() : FreeEdition()
     }
 }
 
@@ -45,7 +45,7 @@ public struct Editions: EditionSource {
     private let now: @Sendable () -> Date
     private let log: @Sendable (String) -> Void
 
-    // What a part made without one runs, as a build before 1.0.0 does: every feature, no limit.
+    // What a part made without one runs: every feature, no limit.
     public static let everything = Editions(
         source: BetaEdition(), build: EditionBuild(version: "0.0.0", channel: nil, released: nil))
 

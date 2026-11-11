@@ -9,14 +9,13 @@ extension SoftwareUpdater {
         let key = bundle.object(forInfoDictionaryKey: "SUPublicEDKey") as? String ?? ""
         let feed = bundle.object(forInfoDictionaryKey: "SUFeedURL") as? String ?? ""
         let channel = bundle.object(forInfoDictionaryKey: "OSMatesReleaseChannel") as? String
-        let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         guard !key.isEmpty, !feed.isEmpty else {
-            return SoftwareUpdater(sparkle: nil, channel: channel, version: version)
+            return SoftwareUpdater(sparkle: nil, channel: channel)
         }
         let delegate = UpdaterDelegate(
             running: bundle.object(forInfoDictionaryKey: kCFBundleVersionKey as String) as? String ?? "")
         let updater = SoftwareUpdater(
-            sparkle: StandardSparkleUpdater(bundle: bundle, delegate: delegate), channel: channel, version: version)
+            sparkle: StandardSparkleUpdater(bundle: bundle, delegate: delegate), channel: channel)
         delegate.updater = updater
         return updater
     }

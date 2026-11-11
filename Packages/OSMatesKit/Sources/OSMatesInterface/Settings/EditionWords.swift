@@ -52,7 +52,7 @@ enum EditionWords {
                     "This copy is built from source, so it runs Free with no account. OSMates Pro comes with the app from osmates.com.",
                 bundle: .module)
         case (nil, .beta):
-            String(localized: "Every build before OSMates 1.0 runs everything, with no account.", bundle: .module)
+            String(localized: "Before OSMates 1.0, a copy without account sign-in runs everything.", bundle: .module)
         case (nil, .account):
             entitlement.edition == .free
                 ? String(localized: "OSMates Free needs no account and sends nothing.", bundle: .module)

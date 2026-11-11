@@ -22,8 +22,9 @@ public final class SoftwareUpdater {
     public private(set) var automaticallyChecksForUpdates = false
     public private(set) var automaticallyDownloadsUpdates = false
     public private(set) var includesBetaVersions: Bool
-    // What osmatesd last said of this Mac's year of updates (ADR-0164 point 10).
-    public private(set) var coverage: UpdateCoverage
+    // What osmatesd last said of this Mac's year of updates (ADR-0164 point 10). No version or channel tells it: only
+    // osmatesd knows whether it carries the account client, which decides on any version (ADR-0164 point 5).
+    public private(set) var coverage = UpdateCoverage.unread
     // The newest release the last check left out for the year.
     public private(set) var uncovered: UncoveredRelease?
     // Reads the edition again, which comes back through `cover(_:)`; the account model sets it.
@@ -40,17 +41,14 @@ public final class SoftwareUpdater {
     @ObservationIgnored private var leftOut: UncoveredRelease?
     @ObservationIgnored private var reading: Task<Void, Never>?
 
-    // `channel` is the build's OSMatesReleaseChannel, `version` its CFBundleShortVersionString: a build before 1.0.0
-    // has no year of updates, as osmatesd decides, whatever its channel (ADR-0164 point 5).
-    public init(sparkle: (any SparkleUpdater)?, channel: String?, version: String? = nil, suite: String? = nil) {
+    // `channel` is the build's OSMatesReleaseChannel.
+    public init(sparkle: (any SparkleUpdater)?, channel: String?, suite: String? = nil) {
         self.sparkle = sparkle
         self.channel = channel
         self.suite = suite
         isAvailable = sparkle != nil
         isBeta = channel == UpdateChannels.beta
         includesBetaVersions = UserDefaults(suiteName: suite)?.bool(forKey: Self.includesBetaVersionsKey) ?? false
-        let beforeOnePointZero = version.map(ReleaseStage.isBeforeOnePointZero) ?? false
-        coverage = beforeOnePointZero ? .every : .unread
     }
 
     // Not in init: a `--register-daemon` run schedules no check. The header goes on first, so the first check has it.

@@ -1,7 +1,7 @@
 import Foundation
 
-// Sparkle's beta channel, or before 1.0.0, as About says (ADR-0092). The edition reads the version alone
-// (ADR-0164 point 5).
+// Sparkle's beta channel, or before 1.0.0, as About says (ADR-0092). The edition reads no channel: a build without the
+// private package goes by the version alone (ADR-0164 point 5).
 public enum ReleaseStage: Sendable, Equatable {
     case beta
     case release

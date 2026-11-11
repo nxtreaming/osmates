@@ -6,8 +6,8 @@ import OSMatesDomain
 public enum UpdateCoverage: Equatable, Sendable {
     // osmatesd has not said yet, or could not say since the app started.
     case unread
-    // A build from source, one before 1.0.0, Team, Free, or a release past the year already, which has nothing left
-    // to lose.
+    // A build without the private package, Team, Free, or a release past the year already, which has nothing left to
+    // lose.
     case every
     case through(Date)
 

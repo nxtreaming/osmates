@@ -4,8 +4,8 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-// osmatesd decides with the beta's rule, then the official app's account, then Free, and reads its source at each
-// check as it holds for this build (ADR-0164).
+// osmatesd decides with the official app's account wherever the build carries its client, else everything before
+// 1.0.0 and Free from it, and reads its source at each check as it holds for this build (ADR-0164).
 @Suite(.timeLimit(.minutes(1))) struct EditionsTests {
     static let release = EditionBuild(
         version: "1.0.0", channel: "", released: Date(timeIntervalSince1970: 1_790_000_000))
@@ -13,6 +13,15 @@ import Testing
         edition: .pro, basis: .account, features: Set(EditionFeature.allCases),
         updatesThrough: Date(timeIntervalSince1970: 1_800_000_000),
         validThrough: Date(timeIntervalSince1970: 1_795_000_000))
+
+    // Each version on each channel: nil and "" are the default channel, as a Debug build and a release write it.
+    static func builds(_ versions: [String]) -> [EditionBuild] {
+        versions.flatMap { version in
+            [nil, "", "beta"].map { EditionBuild(version: version, channel: $0, released: nil) }
+        }
+    }
+    static let beforeOnePointZero = builds(["0.4.0", "0.9.9"])
+    static let fromOnePointZero = builds(["1.0.0", "1.3.0"])
 
     @Test func aBuildFromSourceIsFreeWithNoAccount() async throws {
         let source = EditionSources.choose(for: Self.release, official: nil)
@@ -22,65 +31,41 @@ import Testing
         #expect(entitlement.machineLimit == 2)
     }
 
-    @Test func theOfficialAppDecidesWithItsAccountOutsideTheBeta() async throws {
-        let official = FakeEditionSource(Self.pro)
-        let source = EditionSources.choose(for: Self.release, official: official)
-        #expect(try await source.entitlement() == Self.pro)
-        #expect(official.reads == 1)
-    }
-
-    // The beta is free for everyone and nothing is sold during it, so a build before 1.0.0 asks no account on either
-    // channel, the official app's included (ADR-0164 point 5).
-    @Test(arguments: [
-        EditionBuild(version: "0.4.0", channel: nil, released: nil),
-        EditionBuild(version: "0.4.0", channel: "", released: nil),
-        EditionBuild(version: "0.4.0", channel: "beta", released: nil),
-    ])
-    func aBuildBeforeOnePointZeroGivesEveryoneTheBetasEntitlement(build: EditionBuild) async throws {
+    // Selling starts with the account service, during the beta too: a build with the account client follows the
+    // account before 1.0.0 and on the beta channel, as a release does.
+    @Test(arguments: beforeOnePointZero + fromOnePointZero)
+    func theOfficialAppDecidesWithItsAccountOnEveryVersionAndChannel(build: EditionBuild) async throws {
         let official = FakeEditionSource(.free(.account))
-        for source in [
-            EditionSources.choose(for: build, official: official), EditionSources.choose(for: build, official: nil),
-        ] {
-            #expect(source is BetaEdition)
-            #expect(try await source.entitlement() == .beta)
-        }
-        #expect(official.reads == 0)
-    }
-
-    // From 1.0.0 a beta of Sparkle's channel follows the editions as a release does: the official app's account, or
-    // Free in a build from source (ADR-0164 point 5).
-    @Test(arguments: [
-        EditionBuild(version: "1.3.0", channel: "beta", released: Date(timeIntervalSince1970: 1_790_000_000)),
-        EditionBuild(version: "1.0.0", channel: "beta", released: nil),
-    ])
-    func aBetaFromOnePointZeroFollowsTheAccountOrFree(build: EditionBuild) async throws {
-        let official = FakeEditionSource(Self.pro)
-        let account = EditionSources.choose(for: build, official: official)
-        #expect(!(account is BetaEdition))
-        #expect(try await account.entitlement() == Self.pro)
+        let source = EditionSources.choose(for: build, official: official)
+        #expect(!(source is BetaEdition) && !(source is FreeEdition))
+        #expect(try await source.entitlement() == .free(.account))
         #expect(official.reads == 1)
-
-        let fromSource = EditionSources.choose(for: build, official: nil)
-        #expect(fromSource is FreeEdition)
-        #expect(try await fromSource.entitlement() == .free(.builtFromSource))
     }
 
-    @Test func aReleaseFromOnePointZeroFollowsTheAccountOrFree() async throws {
-        for build in [Self.release, EditionBuild(version: "2.1.0", channel: nil, released: nil)] {
-            let official = FakeEditionSource(Self.pro)
-            #expect(try await EditionSources.choose(for: build, official: official).entitlement() == Self.pro)
-            #expect(official.reads == 1)
-            #expect(EditionSources.choose(for: build, official: nil) is FreeEdition)
-        }
+    // Without the account client, a build before 1.0.0 runs everything on every channel, with no account.
+    @Test(arguments: beforeOnePointZero)
+    func aBuildWithoutTheAccountClientRunsEverythingBeforeOnePointZero(build: EditionBuild) async throws {
+        let source = EditionSources.choose(for: build, official: nil)
+        #expect(source is BetaEdition)
+        #expect(try await source.entitlement() == .beta)
+    }
+
+    // From 1.0.0, a build without the account client runs Free on every channel, a beta's included.
+    @Test(arguments: fromOnePointZero)
+    func aBuildWithoutTheAccountClientRunsFreeFromOnePointZero(build: EditionBuild) async throws {
+        let source = EditionSources.choose(for: build, official: nil)
+        #expect(source is FreeEdition)
+        #expect(try await source.entitlement() == .free(.builtFromSource))
     }
 
     // A Pro year that ended before this beta came out leaves it Free, as it would a release (ADR-0164 point 10).
-    @Test func aBetaFromOnePointZeroPastTheYearRunsFree() async {
+    @Test(arguments: ["0.4.0", "1.3.0"])
+    func aBetaPastTheYearRunsFree(version: String) async {
         let through = Date(timeIntervalSince1970: 1_789_000_000)
         var pro = Self.pro
         pro.updatesThrough = through
         let build = EditionBuild(
-            version: "1.3.0", channel: "beta", released: Date(timeIntervalSince1970: 1_790_000_000))
+            version: version, channel: "beta", released: Date(timeIntervalSince1970: 1_790_000_000))
         let editions = Editions(
             source: EditionSources.choose(for: build, official: FakeEditionSource(pro)), build: build,
             now: { Date(timeIntervalSince1970: 1_794_000_000) })

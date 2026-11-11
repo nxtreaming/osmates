@@ -89,7 +89,7 @@ import Testing
     @Test func aFailedFirstReadIsReadAgainAtSparklesNextCheck() async throws {
         let sparkle = FakeSparkleUpdater()
         let updater = SoftwareUpdater(
-            sparkle: sparkle, channel: nil, version: "1.2.0", suite: "com.osmates.tests.account.\(UUID().uuidString)")
+            sparkle: sparkle, channel: nil, suite: "com.osmates.tests.account.\(UUID().uuidString)")
         updater.start(betaToken: nil)
         source.fail(with: ServiceError.launchFailed("osmatesd"))
         let model = AccountModel(source: source, updater: updater)
@@ -105,8 +105,7 @@ import Testing
 
     @Test func aReadGivesSparkleTheYearOfUpdates() async {
         let updater = SoftwareUpdater(
-            sparkle: FakeSparkleUpdater(), channel: nil, version: "1.2.0",
-            suite: "com.osmates.tests.account.\(UUID().uuidString)")
+            sparkle: FakeSparkleUpdater(), channel: nil, suite: "com.osmates.tests.account.\(UUID().uuidString)")
         source.set(.pro(updatesThrough: Self.day))
         let model = AccountModel(source: source, updater: updater)
         #expect(updater.coverage == .unread)

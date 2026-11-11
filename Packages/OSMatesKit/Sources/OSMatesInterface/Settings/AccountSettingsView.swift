@@ -91,7 +91,8 @@ public struct AccountSettingsView: View {
                             Text(verbatim: RecoveryAction.openPage(.plans).title())
                         }
                         .accessibilityIdentifier("settings.account.plans")
-                        if entitlement.basis != .builtFromSource {
+                        // The agreement covers only a build with the private package, which decides by its account.
+                        if entitlement.basis == .account {
                             Link(destination: licenseAgreement) {
                                 Text("License Agreement", bundle: .module)
                             }

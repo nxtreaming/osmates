@@ -237,8 +237,8 @@ let authorityFolder: URL
         path: "OSMates/Credentials", directoryHint: .isDirectory)
 #endif
 let credentialLibrary = CredentialLibrary(store: credentialStore)
-// What this Mac may run: everything before 1.0.0, then the official app's account, or Free in a build from source.
-// osmatesd decides at each check, and its clients ask it (ADR-0164).
+// What this Mac may run: the official app's account in a build with its client, on any version and channel; without it,
+// everything before 1.0.0 and Free from it. osmatesd decides at each check, and its clients ask it (ADR-0164).
 let editionBuild = EditionBuild.installed(at: application, version: version)
 let editionSource: any EditionSource
 #if DEBUG

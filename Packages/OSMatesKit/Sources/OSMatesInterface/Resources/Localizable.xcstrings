@@ -1070,6 +1070,9 @@
         }
       }
     },
+    "Before OSMates 1.0, a copy without account sign-in runs everything." : {
+
+    },
     "Before Revert" : {
 
     },
@@ -1977,9 +1980,6 @@
 
     },
     "Every Hour" : {
-
-    },
-    "Every build before OSMates 1.0 runs everything, with no account." : {
 
     },
     "Every packet of “%@” goes through OSMates, which is slower." : {

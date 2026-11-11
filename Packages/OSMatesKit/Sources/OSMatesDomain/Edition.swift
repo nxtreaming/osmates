@@ -99,11 +99,11 @@ public enum FeatureUse: Sendable, Hashable, CaseIterable {
 
 // Where a Mac's entitlement comes from.
 public enum EditionBasis: String, Codable, Hashable, Sendable, CaseIterable {
-    // A build without the official app's private package, which never has an account.
+    // A build without the official app's private package, from 1.0.0, which never has an account.
     case builtFromSource
-    // A build before 1.0.0, which gives everyone the beta's entitlement without an account (ADR-0164 point 5).
+    // A build without the private package, before 1.0.0, which runs everything without an account (ADR-0164 point 5).
     case beta
-    // The official app's account: signed in or not, Free needs none.
+    // The official app's account, on any version and channel: signed in or not, Free needs none.
     case account
 }
 
@@ -176,7 +176,7 @@ public struct Entitlement: Codable, Hashable, Sendable, CustomStringConvertible 
         Entitlement(edition: .free, basis: basis, features: [], lapse: lapse)
     }
 
-    // Everything, for everyone, with no account and no end while the build is before 1.0.0.
+    // Everything, with no account and no end, in a build without the private package before 1.0.0.
     public static let beta = Entitlement(edition: .pro, basis: .beta, features: Set(EditionFeature.allCases))
 
     // Nil: any number.
@@ -231,14 +231,14 @@ public struct Entitlement: Codable, Hashable, Sendable, CustomStringConvertible 
             return "\(runs): this release came out after its Pro updates ended on \(day(date))."
         case (.unreadable?, _): return "\(runs): its account couldn't be read."
         case (nil, .builtFromSource): return "\(runs): this copy is built from source."
-        case (nil, .beta): return "\(runs), as every build before 1.0 does."
+        case (nil, .beta): return "\(runs): before 1.0, a copy without account sign-in runs everything."
         case (nil, .account): return "\(runs)."
         }
     }
 }
 
-// What the running build says of itself for its edition: a version before 1.0.0 gives everyone the beta's
-// entitlement on either channel (ADR-0164 point 5), and its release date is what Pro's year of updates covers.
+// What the running build says of itself for its edition: without the private package, a version before 1.0.0 runs
+// everything on either channel (ADR-0164 point 5), and its release date is what Pro's year of updates covers.
 public struct EditionBuild: Codable, Hashable, Sendable {
     public var version: String
     public var channel: String?
@@ -256,7 +256,7 @@ public struct EditionBuild: Codable, Hashable, Sendable {
             version: version, channel: channel, released: releaseDate.flatMap { try? Date($0, strategy: .iso8601) })
     }
 
-    // A beta of Sparkle's channel from 1.0.0 on follows the editions, as a release does.
+    // The version alone: a beta of Sparkle's channel from 1.0.0 on is not before it.
     public var isBeforeOnePointZero: Bool {
         ReleaseStage.isBeforeOnePointZero(version)
     }
