@@ -456,10 +456,11 @@ struct Router: Sendable {
             "\(name, privacy: .public) \(peer.caller.rawValue, privacy: .public)")
         let build = build
         let (tool, process) = (MessageEnvelope.tool(of: pending.message), MessageEnvelope.process(of: pending.message))
+        let origin = MessageEnvelope.origin(of: pending.message)
         Task {
             defer { inputPathSignposter.endInterval("request", interval) }
             let (reply, attachment) = await respond(
-                to: request, from: peer, isFirst: isFirst, tool: tool, process: process)
+                to: request, from: peer, isFirst: isFirst, tool: tool, process: process, origin: origin)
             do {
                 pending.message.reply(try MessageEnvelope.encode(reply, attachment: attachment, build: build))
             } catch {
@@ -496,7 +497,7 @@ struct Router: Sendable {
     // written is refused before anything acts on it (ADR-0098 points 6 and 7).
     func respond(
         to request: Result<(DaemonRequest, HandedSource?), any Error>,
-        from peer: Peer, isFirst: Bool, tool: AuditToolCall? = nil, process: Int32? = nil
+        from peer: Peer, isFirst: Bool, tool: AuditToolCall? = nil, process: Int32? = nil, origin: AuditOrigin? = nil
     ) async -> (DaemonReply, xpc_object_t?) {
         if case .success((.asDevice(let device, let inner), _)) = request {
             return await serveAsDevice(device, inner, from: peer)
@@ -508,7 +509,7 @@ struct Router: Sendable {
         let tool = caller == .agent ? tool : nil
         guard body.allowedCallers.contains(caller) else {
             let ticket = try? await audit.begin(
-                body.auditSummary, by: await actor(of: peer, caller, process: process), tool: tool)
+                body.auditSummary, by: await actor(of: peer, caller, process: process, origin: origin), tool: tool)
             let reply = await serve(request, from: peer, isFirst: isFirst, process: process)
             await audit.end(ticket, reply.0.auditOutcome(keepingText: body.keepsErrorText).0, detail: [:])
             return reply
@@ -521,7 +522,8 @@ struct Router: Sendable {
         let interval = inputPathSignposter.beginInterval("audit", id: inputPathSignposter.makeSignpostID())
         do {
             defer { inputPathSignposter.endInterval("audit", interval) }
-            ticket = try await audit.begin(call, by: await actor(of: peer, caller, process: process), tool: tool)
+            let actor = await actor(of: peer, caller, process: process, origin: origin)
+            ticket = try await audit.begin(call, by: actor, tool: tool)
         } catch let error as ServiceError {
             return (.failure(error), nil)
         } catch {
@@ -565,9 +567,11 @@ struct Router: Sendable {
     }
 
     // Who asks: a command's process names the client above it, found once a connection and recorded as its session.
-    private func actor(of peer: Peer, _ caller: DaemonCaller, process: Int32?) async -> AuditActor {
+    private func actor(of peer: Peer, _ caller: DaemonCaller, process: Int32?, origin: AuditOrigin?) async -> AuditActor
+    {
         switch caller {
-        case .app: return AuditActor(kind: .app)
+        // Only the app's origin counts, as only the login job's service gives the session `login` (ADR-0180).
+        case .app: return AuditActor(kind: .app, session: origin?.rawValue)
         case .worker: return AuditActor(kind: .window)
         case .login: return AuditActor(kind: .osmatesd, session: "login")
         case .remote: return AuditActor(kind: .remote)

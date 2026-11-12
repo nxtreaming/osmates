@@ -36,7 +36,11 @@ struct AuditCommand: AsyncParsableCommand {
         @Argument(help: "A machine's name or identifier, also once it is deleted.")
         var machine: String?
 
-        @Option(help: "Only the records of this session, as `<pid>@<start>` from a record's `by`.")
+        @Option(
+            help: """
+                Only the records of this session: `<pid>@<start>` from a record's `by`, `shortcuts` for the app's \
+                Shortcuts actions, or `login` for Start at Login.
+                """)
         var session: String?
 
         @Option(

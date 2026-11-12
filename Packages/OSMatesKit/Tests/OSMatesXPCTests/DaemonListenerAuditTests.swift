@@ -65,10 +65,11 @@ import Testing
 
     func send(
         _ request: DaemonRequest, from peer: Peer, tool: AuditToolCall? = nil, process: Int32? = nil,
-        router: Router? = nil
+        origin: AuditOrigin? = nil, router: Router? = nil
     ) async -> DaemonReply {
         await (router ?? self.router()).respond(
-            to: .success((request, nil)), from: peer, isFirst: peer.receive(), tool: tool, process: process
+            to: .success((request, nil)), from: peer, isFirst: peer.receive(), tool: tool, process: process,
+            origin: origin
         ).0
     }
 
@@ -177,6 +178,19 @@ import Testing
             if case .result(_, let outcome, _) = entry { outcome.error } else { nil }
         }
         #expect(outcomes.contains("sessionSnapshotChanged"))
+    }
+
+    // The app's App Intents are the app's, in the session `shortcuts`; the same mark from anyone else counts for
+    // nothing (ADR-0180).
+    @Test func recordsTheShortcutsOriginOnlyFromTheApp() async throws {
+        try await machine()
+        _ = await send(.deleteMachine(named: "nothing"), from: peer(.app), origin: .shortcuts)
+        _ = await send(.deleteMachine(named: "nothing"), from: peer(.commandLine), origin: .shortcuts)
+        let actors = recorder.entries.compactMap { entry in
+            if case .call(_, let by, _, _) = entry { by } else { nil }
+        }
+        #expect(actors.first == AuditActor(kind: .app, session: "shortcuts"))
+        #expect(actors.count == 2 && actors.last?.kind == .cli && actors.last?.session != "shortcuts")
     }
 
     // The login job's request is osmatesd's own, in the session `login`, and names no machine (ADR-0123 point 6).

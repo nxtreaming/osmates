@@ -466,6 +466,9 @@ Note of 2026-11-08 (accessibility and keyboard):
   and Machine picker, by [ADR-0107](0107-agent-window-and-machine-access-settings.md) point 17 on 2026-11-10.
   Machine Settings > Agents lists the machine's grants and has Show Credentials, which selects it filtered to the
   machine.
+- [ADR-0180](0180-app-intents-for-library-machines.md) (2026-11-11): the App Intents ask the engine too, and word its
+  refusals as a sentence that names the machine; a machine's Start, Shut Down, Force Stop, Suspend and Take Snapshot
+  follow its rules.
 - Point 11's Machine picker of every machine the trail knows, read in the background, and point 17's "Other
   Machine… is not cut" are amended on 2026-11-12 by [ADR-0107](0107-agent-window-and-machine-access-settings.md)
   point 7's amendment of that day: the picker lists the library's machines and those of the loaded rows, and Other

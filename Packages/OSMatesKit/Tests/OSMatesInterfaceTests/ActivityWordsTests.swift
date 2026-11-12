@@ -52,6 +52,7 @@ import Testing
         #expect(ActivityWords.from(command) == "codex (unverified), on the command line")
         #expect(ActivityWords.from(AuditActor(kind: .cli)) == "You, on the command line")
         #expect(ActivityWords.from(AuditActor(kind: .app)) == "You, in OSMates")
+        #expect(ActivityWords.from(AuditActor(kind: .app, session: "shortcuts")) == "You, through Shortcuts")
         let guest = AuditActor(kind: .guest, client: "setup.sh")
         #expect(ActivityWords.from(guest) == "A program in the machine, as “setup.sh”", "the guest's word stays quoted")
         #expect(!ActivityWords.from(agent).contains("“"))

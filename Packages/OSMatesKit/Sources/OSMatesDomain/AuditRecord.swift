@@ -119,6 +119,12 @@ public struct AuditActor: Codable, Hashable, Sendable {
     public static let osmatesd = AuditActor(kind: .osmatesd)
 }
 
+// The app's session in the trail, which osmatesd takes from the app alone (ADR-0180).
+public enum AuditOrigin: String, Codable, Hashable, Sendable, CaseIterable {
+    // Shortcuts, Spotlight or Siri ran one of the app's App Intents.
+    case shortcuts
+}
+
 // What a request named: an identifier, a name, or both once osmatesd knows them.
 public struct AuditMachine: Codable, Hashable, Sendable {
     public var id: VirtualMachineID?
@@ -335,7 +341,8 @@ extension AuditRecord: CustomStringConvertible {
 extension AuditActor {
     var shown: String {
         switch kind {
-        case .app, .window, .osmatesd, .remote: kind.rawValue
+        case .window, .osmatesd, .remote: kind.rawValue
+        case .app: [kind.rawValue, session.map { "(\($0))" }].compactMap(\.self).joined(separator: " ")
         case .cli, .agent:
             [kind.rawValue, client.map { "“\($0)”" }, session.map { "(\($0))" }].compactMap(\.self).joined(
                 separator: " ")

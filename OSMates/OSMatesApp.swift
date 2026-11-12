@@ -1,3 +1,4 @@
+import AppIntents
 import Foundation
 import OSMatesApplication
 import OSMatesClients
@@ -76,6 +77,11 @@ struct OSMatesApp: App {
         daemon = DaemonServices(
             service: service, jobs: service, recordings: service, access: service, audit: service, credentials: service)
         remoteConnector = service
+        // On every launch, a command's too: an intent whose dependency is missing fails at run time (ADR-0180).
+        let shortcuts = MachineShortcuts(
+            service: Self.libraryService(service), jobs: service, agent: Self.launchAgent,
+            isOnReadOnlyVolume: Self.launchAgent.isOnReadOnlyVolume, isCommandLaunch: Self.runsCommand)
+        AppDependencyManager.shared.add(dependency: shortcuts)
         diagnostics = Self.diagnostics(service: service)
         let notifications = AppNotifications()
         self.notifications = notifications

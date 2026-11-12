@@ -1,0 +1,61 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Shut down ${machine} in ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Shut down ${machine} in ${applicationName}",
+              "Stop ${machine} in ${applicationName}"
+            ]
+          }
+        }
+      }
+    },
+    "Start ${machine} in ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Start ${machine} in ${applicationName}",
+              "Start a machine in ${applicationName}"
+            ]
+          }
+        }
+      }
+    },
+    "Suspend ${machine} in ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Suspend ${machine} in ${applicationName}"
+            ]
+          }
+        }
+      }
+    },
+    "Take a snapshot of ${machine} in ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Take a snapshot of ${machine} in ${applicationName}",
+              "Snapshot ${machine} in ${applicationName}"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

@@ -130,4 +130,13 @@ public enum BackgroundServiceProblem: Hashable, Sendable {
             Explanation(problem: "macOS didn't register OSMates' background service: \(reason)")
         }
     }
+
+    // An App Intent's words, as `init?` stays nil for a service only the person registers (ADR-0180).
+    public static let notRegistered = Explanation(
+        problem: "OSMates' background service isn't on.", suggestion: "Open OSMates to turn it on.")
+
+    // An App Intent in a launch that registers, unregisters or finishes an update, which quits once it is done.
+    public static let changing = Explanation(
+        problem: "OSMates is changing its background service.", suggestion: "Run the shortcut again in a moment.",
+        kind: .temporary)
 }

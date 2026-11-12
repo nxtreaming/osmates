@@ -1,6 +1,9 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@" : {
+      "comment" : "Words OSMates already wrote"
+    },
     "%@ asks for permission" : {
 
     },
@@ -86,6 +89,9 @@
         }
       }
     },
+    "%lld machines" : {
+
+    },
     "About OSMates" : {
 
     },
@@ -93,6 +99,9 @@
 
     },
     "Agent Question" : {
+
+    },
+    "Asks a machine to shut down, as OSMates does. A machine still running 30 seconds later is turned off, unless Windows is installing updates." : {
 
     },
     "Cancel" : {
@@ -152,7 +161,13 @@
     "Export Disk" : {
 
     },
+    "Failed" : {
+
+    },
     "Find" : {
+
+    },
+    "Finds machines of your OSMates library by name, system or state." : {
 
     },
     "Finish Update…" : {
@@ -162,6 +177,15 @@
 
     },
     "Finishing" : {
+
+    },
+    "Force ${machine} to stop" : {
+
+    },
+    "Force Stop Machine" : {
+
+    },
+    "Include Memory" : {
 
     },
     "Insert" : {
@@ -185,7 +209,16 @@
     "Installing the guest agent" : {
 
     },
+    "It Runs" : {
+
+    },
+    "Its Guest Agent Answers" : {
+
+    },
     "Known Issues" : {
+
+    },
+    "Leave it empty to name the snapshot by the date and time." : {
 
     },
     "Library" : {
@@ -209,6 +242,9 @@
     "Machines or jobs still run in the earlier OSMates. Choose what happens to them." : {
 
     },
+    "Name" : {
+
+    },
     "OK" : {
 
     },
@@ -227,10 +263,22 @@
     "OSMates stopped while it read %@. Resume, and choose the file again." : {
 
     },
+    "Offline" : {
+
+    },
     "Open" : {
 
     },
+    "Open Window" : {
+
+    },
+    "Paused" : {
+
+    },
     "Preparing" : {
+
+    },
+    "Readiness" : {
 
     },
     "Reading the machine" : {
@@ -245,6 +293,12 @@
     "Remote Machine" : {
 
     },
+    "Running" : {
+
+    },
+    "Saves a running machine’s memory and turns it off. Start Machine continues it where it was." : {
+
+    },
     "Setting up Xcode" : {
 
     },
@@ -254,10 +308,58 @@
     "Show in Finder" : {
 
     },
+    "Shut Down Machine" : {
+
+    },
+    "Shut down ${machine}" : {
+
+    },
+    "Shutting Down" : {
+
+    },
+    "Start ${machine}" : {
+
+    },
+    "Start Machine" : {
+
+    },
+    "Starting" : {
+
+    },
     "Starting macOS for the first time" : {
 
     },
+    "Starts a machine of your OSMates library, or continues one where it was suspended." : {
+
+    },
+    "State" : {
+
+    },
+    "Stopped" : {
+
+    },
     "Stopping the installation" : {
+
+    },
+    "Suspend ${machine}" : {
+
+    },
+    "Suspend Machine" : {
+
+    },
+    "Suspended" : {
+
+    },
+    "System" : {
+
+    },
+    "Take Snapshot" : {
+
+    },
+    "Take a snapshot of ${machine}" : {
+
+    },
+    "Takes a snapshot of a machine, with its memory while it has some, as the Snapshots view does." : {
 
     },
     "The agent on %@ could not be changed" : {
@@ -308,6 +410,9 @@
     "Try Again" : {
 
     },
+    "Turns a machine off at once, as a computer that loses power. It always asks first." : {
+
+    },
     "Unknown system" : {
 
     },
@@ -317,10 +422,16 @@
     "Verifying the image" : {
 
     },
+    "Wait Until" : {
+
+    },
     "Waiting for a macOS machine to stop" : {
 
     },
     "Waiting for a machine to stop" : {
+
+    },
+    "Waiting to Start" : {
 
     },
     "Welcome to OSMates" : {

@@ -91,6 +91,94 @@ takes "$GATED_FEED" "$GATED_FILES" beta check_sparkle "$app"
 refuses "SUFeedURL is '$GATED_FEED', not 'https://downloads.osmates.com/appcast.xml'" \
     https://downloads.osmates.com/appcast.xml https://downloads.osmates.com/ "" check_sparkle "$app"
 
+# check_app_intents reads the metadata Xcode writes into the app (ADR-0180).
+intents="$WORK/Intents.app/Contents/Resources/Metadata.appintents/extract.actionsdata"
+mkdir -p "$(dirname "$intents")"
+cat > "$intents" << 'JSON'
+{"actions": {"StartMachineIntent": {}, "ShutDownMachineIntent": {}, "ForceStopMachineIntent": {},
+ "SuspendMachineIntent": {}, "TakeSnapshotIntent": {}}, "entities": {"MachineEntity": {}},
+ "autoShortcuts": [{"actionIdentifier": "StartMachineIntent"}, {"actionIdentifier": "ShutDownMachineIntent"},
+ {"actionIdentifier": "SuspendMachineIntent"}, {"actionIdentifier": "TakeSnapshotIntent"}]}
+JSON
+takes "" "" "" check_app_intents "$WORK/Intents.app"
+jq '.autoShortcuts[2].actionIdentifier = "ShutDownMachineIntent"' "$intents" > "$WORK/repeated.json"
+cp "$intents" "$WORK/whole.json"
+mv "$WORK/repeated.json" "$intents"
+refuses "not four on four intent types" "" "" "" check_app_intents "$WORK/Intents.app"
+jq 'del(.actions.SuspendMachineIntent)' "$WORK/whole.json" > "$intents"
+refuses "lacks SuspendMachineIntent" "" "" "" check_app_intents "$WORK/Intents.app"
+rm "$intents"
+refuses "has no App Intents metadata" "" "" "" check_app_intents "$WORK/Intents.app"
+
+# Xcode signs each program with its target's entitlements file, which carries Enhanced Security's as the release checks
+# them (ADR-0181).
+committed_of() {
+    entitlements_of() { plutil -convert json -o - "$1"; }
+    architectures_of() { echo arm64; }
+    check_hardened_process "$ROOT/$1"
+}
+for file in OSMates/OSMates.entitlements OSMatesDaemon/OSMatesDaemon.entitlements OSMatesCLI/OSMatesCLI.entitlements \
+    OSMatesRemoteHelper/OSMatesRemoteHelper.entitlements OSMatesWorker/OSMatesWorker.entitlements; do
+    takes "" "" "" committed_of "$file"
+    [[ "$(grep -c "CODE_SIGN_ENTITLEMENTS = $file;" "$ROOT/OSMates.xcodeproj/project.pbxproj")" == 2 ]] ||
+        fail "the project does not sign its Debug and Release builds with $file"
+done
+
+# check_enhanced_security reads each program's slices and their entitlements, here from $WORK/secure: <role>.archs and
+# <role>.json, which a program without entitlements lacks. The roles keep apart names that differ in case alone.
+security_value() {
+    printf '%s' "$ENHANCED_SECURITY"
+}
+security_of() {
+    role() {
+        case "$1" in
+        */MacOS/OSMates) echo app ;;
+        */osmatesd) echo daemon ;;
+        */osmates) echo cli ;;
+        */osmates-remoted) echo remote ;;
+        */OSMatesWorker) echo worker ;;
+        esac
+    }
+    entitlements_of() { cat "$WORK/secure/$(role "$1").json" 2>/dev/null; }
+    architectures_of() { cat "$WORK/secure/$(role "$1").archs"; }
+    check_enhanced_security "$WORK/Secure.app"
+}
+secured() {
+    local extra="${2:-}"
+    [[ -n "$extra" ]] || extra='{}'
+    jq --argjson want "$(step "" "" "" security_value)" '$want + .' <<<"$extra" >"$WORK/secure/$1.json"
+}
+mkdir -p "$WORK/secure"
+for role in app daemon cli remote worker; do
+    secured "$role"
+    echo "arm64 arm64e" >"$WORK/secure/$role.archs"
+done
+secured worker '{"com.apple.security.hypervisor": true}'
+echo arm64 >"$WORK/secure/app.archs"
+echo arm64 >"$WORK/secure/worker.archs"
+takes "" "" "" security_of
+echo arm64 >"$WORK/secure/cli.archs"
+refuses "osmates has no arm64e slice" "" "" "" security_of
+echo "arm64 arm64e" >"$WORK/secure/cli.archs"
+secured daemon
+jq 'del(.["com.apple.security.hardened-process.checked-allocations.soft-mode"])' "$WORK/secure/daemon.json" \
+    >"$WORK/secure/daemon.edited"
+mv "$WORK/secure/daemon.edited" "$WORK/secure/daemon.json"
+refuses "does not have Enhanced Security's com.apple.security.hardened-process.checked-allocations.soft-mode" \
+    "" "" "" security_of
+secured daemon
+secured worker '{"com.apple.security.hardened-process.no-guard-objects": true}'
+refuses "does not have Enhanced Security's com.apple.security.hardened-process.no-guard-objects" "" "" "" security_of
+secured worker
+secured remote '{"com.apple.security.hardened-process.enhanced-security-version-string": 2}'
+refuses "enhanced-security-version-string" "" "" "" security_of
+secured remote
+rm "$WORK/secure/app.json"
+refuses "MacOS/OSMates's arm64 slice has no entitlements" "" "" "" security_of
+secured app
+rm "$WORK/secure/remote.archs"
+refuses "osmates-remoted is not a program lipo reads" "" "" "" security_of
+
 # The release's date is the release commit's in UTC, which the build carries; no other build has one (ADR-0164).
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :OSMatesReleaseDate' "$ROOT/OSMates/Info.plist")" == '$(OSMATES_RELEASE_DATE)' ]] ||
     fail "Info.plist's OSMatesReleaseDate is not \$(OSMATES_RELEASE_DATE)"

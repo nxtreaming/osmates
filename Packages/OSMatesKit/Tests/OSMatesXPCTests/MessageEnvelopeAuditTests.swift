@@ -41,4 +41,20 @@ extension MessageEnvelopeTests {
         let outside = try MessageEnvelope.request(DaemonRequest.status, build: MessageEnvelope.testBuild)
         #expect(MessageEnvelope.tool(of: outside) == nil && MessageEnvelope.process(of: outside) == getpid())
     }
+
+    // The app's App Intents mark their requests, and a value this build does not know is dropped (ADR-0180).
+    @Test func carriesTheOrigin() throws {
+        let inside = try AuditContext.$origin.withValue(.shortcuts) {
+            try MessageEnvelope.request(DaemonRequest.status, build: MessageEnvelope.testBuild)
+        }
+        #expect(MessageEnvelope.origin(of: inside) == .shortcuts)
+        let outside = try MessageEnvelope.request(DaemonRequest.status, build: MessageEnvelope.testBuild)
+        #expect(MessageEnvelope.origin(of: outside) == nil)
+
+        var forged = try MessageEnvelope.encode(DaemonRequest.status)
+        forged[MessageEnvelope.originKey] = "login"
+        #expect(MessageEnvelope.origin(of: forged) == nil)
+        forged[MessageEnvelope.originKey] = Int64(1)
+        #expect(MessageEnvelope.origin(of: forged) == nil)
+    }
 }

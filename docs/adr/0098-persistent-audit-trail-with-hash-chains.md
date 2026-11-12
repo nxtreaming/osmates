@@ -334,6 +334,9 @@ date: 2026-10-28
   the view's id; the view's start and end are the Mac's `session` records with the route `/v1/view`, the view's id and
   the machine, the end with why it ended, `machineStopped` for each view a stop ends. A Sign In from the Mac is its
   `signIn` call, without its error's text.
+- [ADR-0180](0180-app-intents-for-library-machines.md) (2026-11-11): the app's requests from its App Intents carry the
+  origin `shortcuts`, which osmatesd takes from the app alone and records as the session of `by: app`; `audit show`
+  prints `app (shortcuts)`.
 - Points 6 and 10 are amended on 2026-11-12 by [ADR-0107](0107-agent-window-and-machine-access-settings.md) point 7's
   amendment of that day: `auditMachines` answers from an index of the trail's machines, file by file, instead of
   reading every line of every file, which took 5 to 12 seconds of a core on a trail of 200,434 records in 905 files.

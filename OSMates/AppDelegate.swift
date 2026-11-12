@@ -2,6 +2,7 @@ import AppKit
 import OSMatesApplication
 import OSMatesPlatform
 import OSMatesPresentation
+import os
 
 // `--register-daemon`, `--unregister-daemon` and `--finish-update` exit before any window opens, without the updater
 // (ADR-0093 point 16). The first two take the login job and Remote's helper with osmatesd's LaunchAgent and exit with
@@ -69,6 +70,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // Here and not in the library window, so that OSMates follows osmatesd while no window shows (ADR-0111).
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // What the check of a launch for an App Intent reads (ADR-0180).
+        let isDefault = notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool
+        Logger(subsystem: "com.osmates.OSMates", category: "launch").debug(
+            "launch: default \(String(describing: isDefault), privacy: .public) active \(NSApp.isActive, privacy: .public)"
+        )
         if !OSMatesApp.runsCommand {
             OSMatesApp.updater.start(betaToken: OSMatesApp.beta?.token)
             AppLifetime.current?.start()

@@ -236,7 +236,7 @@
       }
     },
     "%@, %@" : {
-      "comment" : "A host and where in a request to it the credential goes",
+      "comment" : "A host and where in a request to it the credential goes\nA machine in Shortcuts: its system and its state, as Windows, Running",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -489,6 +489,9 @@
     "%lld waiting" : {
       "comment" : "Questions of agents that wait for an answer"
     },
+    "(what the guest said is left out)" : {
+
+    },
     "1 Hour" : {
 
     },
@@ -555,6 +558,9 @@
           }
         }
       }
+    },
+    "A disk of “%@” is being exported. Try again once it’s done." : {
+
     },
     "A file changed meanwhile, so nothing was written to it. This is the change now." : {
 
@@ -5387,6 +5393,9 @@
     "The disk of “%@” is being changed. Wait for it, or cancel it." : {
 
     },
+    "The disk of “%@” is being compacted. Try again once it’s done." : {
+
+    },
     "The disks of “%@” return to %@. Changes since then are lost, yours included." : {
       "localizations" : {
         "en" : {
@@ -5516,6 +5525,9 @@
 
     },
     "The machine is paused and can’t write what it holds, so its disks are saved as after a power cut." : {
+
+    },
+    "The machine isn’t in your OSMates library anymore." : {
 
     },
     "The machine lacked %@, so its set-up left them." : {
@@ -5946,6 +5958,26 @@
     },
     "Took the machine" : {
 
+    },
+    "Took “%@” of “%@”, with its disks only." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Took “%1$@” of “%2$@”, with its disks only."
+          }
+        }
+      }
+    },
+    "Took “%@” of “%@”, with its memory." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Took “%1$@” of “%2$@”, with its memory."
+          }
+        }
+      }
     },
     "Tool" : {
 
@@ -6595,6 +6627,9 @@
     "You, on the command line" : {
 
     },
+    "You, through Shortcuts" : {
+
+    },
     "Your account, Mac and machine names, folders and public addresses are replaced; secrets always are." : {
 
     },
@@ -6823,7 +6858,16 @@
         }
       }
     },
+    "“%@” can’t be suspended now. Shut it down instead." : {
+
+    },
+    "“%@” can’t do that now." : {
+
+    },
     "“%@” closed the connection. Open the view again once it can be reached." : {
+
+    },
+    "“%@” continued where it was suspended." : {
 
     },
     "“%@” did not shut down" : {
@@ -6858,13 +6902,28 @@
     "“%@” has no snapshot of an agent’s session to return to." : {
 
     },
+    "“%@” is a template, which never starts or changes. Turn it back into a machine first." : {
+
+    },
     "“%@” is allowed already." : {
+
+    },
+    "“%@” is already running." : {
+
+    },
+    "“%@” is already suspended." : {
 
     },
     "“%@” is being changed. Wait for it, or cancel it." : {
 
     },
+    "“%@” is being created." : {
+
+    },
     "“%@” is gone. Images download to your startup disk until you choose a folder again." : {
+
+    },
+    "“%@” is moving to another volume." : {
 
     },
     "“%@” is on “%@” already." : {
@@ -6876,6 +6935,56 @@
           }
         }
       }
+    },
+    "“%@” is paused because %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” is paused because %2$@."
+          }
+        }
+      }
+    },
+    "“%@” is paused." : {
+
+    },
+    "“%@” is running, and its guest agent answers." : {
+
+    },
+    "“%@” is running." : {
+
+    },
+    "“%@” is shut down." : {
+
+    },
+    "“%@” is shutting down." : {
+
+    },
+    "“%@” is still shutting down." : {
+
+    },
+    "“%@” is still shutting down. Windows is installing updates, %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” is still shutting down. Windows is installing updates, %2$@."
+          }
+        }
+      }
+    },
+    "“%@” is still shutting down. Windows is installing updates." : {
+
+    },
+    "“%@” is still starting. Run the shortcut again once it runs." : {
+
+    },
+    "“%@” is suspended, with its memory saved." : {
+
+    },
+    "“%@” is suspended. Its memory stays saved." : {
+
     },
     "“%@” is suspended. Resume it to change its display." : {
 
@@ -6895,6 +7004,18 @@
     "“%@” is suspended. Resume it, then shut it down, to update its firmware." : {
 
     },
+    "“%@” is taking a snapshot. Try again once it’s done." : {
+
+    },
+    "“%@” is temporary, so it can’t be suspended." : {
+
+    },
+    "“%@” is temporary, so it keeps no snapshots." : {
+
+    },
+    "“%@” is temporary." : {
+
+    },
     "“%@” is using “%@”. Click, scroll or type in it to take control." : {
       "localizations" : {
         "en" : {
@@ -6905,10 +7026,22 @@
         }
       }
     },
+    "“%@” isn’t a machine of your library." : {
+
+    },
     "“%@” isn’t attached. Attach it to use the machine." : {
 
     },
     "“%@” isn’t attached. Images download to your startup disk until you attach it." : {
+
+    },
+    "“%@” isn’t ready yet. Try again in a moment." : {
+
+    },
+    "“%@” isn’t running." : {
+
+    },
+    "“%@” no longer waits to start." : {
 
     },
     "“%@” opens in the creator once OSMates answers." : {
@@ -6946,6 +7079,9 @@
 
     },
     "“%@” was not suspended" : {
+
+    },
+    "“%@” was turned off." : {
 
     },
     "“%@”, its disk and its %lld snapshots are deleted. This cannot be undone." : {
