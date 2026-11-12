@@ -22,7 +22,7 @@ pub fn focus(params: Params) -> Result<Answer, RpcError> {
 #[cfg(windows)]
 pub fn focus(params: Params) -> Result<Answer, RpcError> {
     let params = params.check()?;
-    let _reading = Reading::take()?;
+    let _reading = Turn::read()?;
     let Some(session) = crate::session::console_session() else {
         return Ok(Answer {
             focus: Focus::Nothing,
@@ -35,37 +35,45 @@ pub fn focus(params: Params) -> Result<Answer, RpcError> {
 // The login screen's layout, read where LogonUI's layouts are loaded: the service's session 0 has its own (ADR-0115).
 #[cfg(windows)]
 pub fn keyboard() -> Result<crate::keyboard::Layout, RpcError> {
-    let _reading = Reading::take()?;
+    let _reading = Turn::read()?;
     let session = crate::session::console_session().ok_or_else(|| RpcError::not_signed_in(None))?;
     crate::helper::read_login_keyboard(session)
 }
 
-// Each read starts a LocalSystem process on the secure desktop, so one runs at a time.
+// Each read and each display change starts a LocalSystem process on the secure desktop, so one of each runs at a
+// time; a display change does not hold up a sign-in's reads (ADR-0190).
 #[cfg(any(windows, test))]
 static READING: AtomicBool = AtomicBool::new(false);
+#[cfg(any(windows, test))]
+static CHANGING: AtomicBool = AtomicBool::new(false);
 
 #[cfg(any(windows, test))]
-struct Reading;
+pub struct Turn(&'static AtomicBool);
 
 #[cfg(any(windows, test))]
-impl Reading {
-    fn take() -> Result<Reading, RpcError> {
-        READING
-            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
-            .map(|_| Reading)
-            .map_err(|_| {
-                RpcError::new(
-                    RpcError::BUSY,
-                    "another read of the login screen is running",
-                )
-            })
+impl Turn {
+    fn read() -> Result<Turn, RpcError> {
+        Turn::take(&READING, "another read of the login screen is running")
+    }
+
+    pub fn change() -> Result<Turn, RpcError> {
+        Turn::take(
+            &CHANGING,
+            "another display change on the Winlogon desktop is running",
+        )
+    }
+
+    fn take(held: &'static AtomicBool, busy: &str) -> Result<Turn, RpcError> {
+        held.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .map(|_| Turn(held))
+            .map_err(|_| RpcError::new(RpcError::BUSY, busy))
     }
 }
 
 #[cfg(any(windows, test))]
-impl Drop for Reading {
+impl Drop for Turn {
     fn drop(&mut self) {
-        READING.store(false, Ordering::Release);
+        self.0.store(false, Ordering::Release);
     }
 }
 
@@ -165,15 +173,37 @@ fn logon_ui_in(session: u32) -> Result<Vec<u32>, RpcError> {
 
 // None when the input desktop cannot be opened, as while it changes.
 #[cfg(windows)]
-fn input_desktop() -> Option<String> {
+pub fn input_desktop() -> Option<String> {
     use windows_sys::Win32::System::StationsAndDesktops::{
-        CloseDesktop, DESKTOP_READOBJECTS, GetUserObjectInformationW, OpenInputDesktop, UOI_NAME,
+        CloseDesktop, DESKTOP_READOBJECTS, OpenInputDesktop,
     };
     // SAFETY: no memory requirements; the handle is closed below.
     let desktop = unsafe { OpenInputDesktop(0, 0, DESKTOP_READOBJECTS) };
     if desktop.is_null() {
         return None;
     }
+    let name = desktop_name(desktop);
+    // SAFETY: the desktop is open and owned here.
+    unsafe { CloseDesktop(desktop) };
+    name
+}
+
+// The desktop the calling thread is on, which the helper's launch named.
+#[cfg(windows)]
+pub fn own_desktop() -> Option<String> {
+    use windows_sys::Win32::System::StationsAndDesktops::GetThreadDesktop;
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+    // SAFETY: no memory requirements; the handle needs no closing.
+    let desktop = unsafe { GetThreadDesktop(GetCurrentThreadId()) };
+    if desktop.is_null() {
+        return None;
+    }
+    desktop_name(desktop)
+}
+
+#[cfg(windows)]
+fn desktop_name(desktop: windows_sys::Win32::System::StationsAndDesktops::HDESK) -> Option<String> {
+    use windows_sys::Win32::System::StationsAndDesktops::{GetUserObjectInformationW, UOI_NAME};
     let mut name = [0u16; 64];
     let mut needed = 0;
     // SAFETY: the desktop is open and `name` holds its size in bytes.
@@ -186,8 +216,6 @@ fn input_desktop() -> Option<String> {
             &mut needed,
         )
     } != 0;
-    // SAFETY: the desktop is open and owned here.
-    unsafe { CloseDesktop(desktop) };
     read.then(|| {
         let length = name
             .iter()
@@ -267,12 +295,23 @@ mod tests {
     }
 
     #[test]
-    fn one_login_focus_at_a_time() {
-        let first = Reading::take().unwrap();
-        assert_eq!(Reading::take().err().unwrap().code, RpcError::BUSY);
+    fn one_read_and_one_display_change_at_a_time() {
+        let first = Turn::read().unwrap();
+        assert_eq!(Turn::read().err().unwrap().code, RpcError::BUSY);
+        let change = Turn::change().expect("a change beside a sign-in's read");
+        let busy = Turn::change().err().unwrap();
+        assert_eq!(
+            (busy.code, busy.message.as_str()),
+            (
+                RpcError::BUSY,
+                "another display change on the Winlogon desktop is running"
+            )
+        );
         drop(first);
-        let again = Reading::take();
-        assert!(again.is_ok());
+        assert!(Turn::read().is_ok());
+        assert_eq!(Turn::change().err().unwrap().code, RpcError::BUSY);
+        drop(change);
+        assert!(Turn::change().is_ok());
     }
 
     // As LocalSystem outside the agent's job, with the login screen's password box shown (CONTRIBUTING).

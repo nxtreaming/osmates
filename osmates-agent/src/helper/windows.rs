@@ -175,6 +175,7 @@ fn idles(
 #[cfg(windows)]
 pub use pipe::{
     Helper, Resident, read_login_focus, read_login_keyboard, serve, serve_logon, serve_resident,
+    set_login_display,
 };
 
 #[cfg(windows)]
@@ -538,7 +539,8 @@ mod pipe {
         Ok((pipe, process))
     }
 
-    // A helper for one request: a start, the display, a drop or a drag, or the login screen's focus.
+    // A helper for one request: a start, the display, a drop or a drag, or on Winlogon the focus, the layout or the
+    // mode.
     pub struct Helper {
         process: OwnedHandle,
         pipe: OwnedHandle,
@@ -603,6 +605,14 @@ mod pipe {
                     "the login screen's helper answered something else",
                 )
             })
+        }
+
+        // The helper tries for 2 seconds and reads the mode back.
+        fn login_display(mut self, mode: logon_wire::Mode) -> Result<logon_wire::Shown, RpcError> {
+            self.send(&logon_wire::Request::Display(mode))?;
+            self.deadline = Instant::now() + LOGON_ANSWER;
+            let json = self.receive()?;
+            logon_wire::display_reply(&json, &mode)
         }
 
         #[expect(clippy::too_many_arguments)]
@@ -948,6 +958,18 @@ mod pipe {
         Helper::start_in(&token, Mode::Logon)?.login_keyboard()
     }
 
+    // The display's mode while the console session's Winlogon desktop has the input, from a helper on that desktop,
+    // which ends with its answer.
+    pub fn set_login_display(
+        session: u32,
+        mode: logon_wire::Mode,
+    ) -> Result<logon_wire::Shown, RpcError> {
+        let token = console_system_token(session).map_err(|error| {
+            RpcError::system("cannot make a token for the login screen", &error)
+        })?;
+        Helper::start_in(&token, Mode::Logon)?.login_display(mode)
+    }
+
     // No user token exists at the login screen, so the service's own token moves to the console session.
     fn console_system_token(session: u32) -> io::Result<OwnedHandle> {
         let mut own: HANDLE = ptr::null_mut();
@@ -1241,6 +1263,8 @@ mod pipe {
             }),
             logon_wire::Request::Keyboard(_) => crate::keyboard::windows::login_screen()
                 .map(|layout| serde_json::to_value(layout).expect("a reply always serialises")),
+            logon_wire::Request::Display(mode) => display::winlogon::apply(mode)
+                .map(|shown| serde_json::to_value(shown).expect("a reply always serialises")),
         });
         channel.answer(&outcome)
     }
@@ -2039,13 +2063,21 @@ mod tests {
             serde_json::from_value::<Request>(serde_json::to_value(keyboard).unwrap()).is_err(),
             "a user's helper answers keyboard/layout as a call of its own"
         );
+        let mode = logon_wire::Request::Display(logon_wire::Mode {
+            width: 1920,
+            height: 1200,
+        });
+        assert!(
+            serde_json::from_value::<Request>(serde_json::to_value(mode).unwrap()).is_err(),
+            "a user's helper sets the scale with the mode"
+        );
         for other in [display, Request::Done] {
             assert_eq!(
                 logon_wire::request(&serde_json::to_vec(&other).unwrap())
                     .unwrap_err()
                     .code,
                 RpcError::INVALID_PARAMS,
-                "the login screen's helper only reads the focus and the layout: {other:?}"
+                "the login screen's helper takes the focus, the layout and a mode without a scale: {other:?}"
             );
         }
         assert_eq!(

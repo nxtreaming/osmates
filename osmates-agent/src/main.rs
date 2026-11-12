@@ -253,9 +253,10 @@ fn local_sockets() {
 // makes the virtio GPU's display the only one, at the scale `--scale` gives, 1 or 2; the service runs `session <pipe>`
 // in the user's session for a desktop program and the display, `session <pipe> resident` for the clipboard and
 // the accessibility tree, and `session <pipe> logon` as LocalSystem on the Winlogon desktop for what has the login
-// screen's keyboard (ADR-0145); the host runs `archive` on the desktop for the clipboard's files and for a workspace's
-// copy, and `workspace` for its changes; programs run `host` to ask OSMates for the machine's snapshots, reverts and
-// restarts (ADR-0131). Without an argument it serves from the console.
+// screen's keyboard and for the display's mode while that desktop has the input (ADR-0145, ADR-0190); the host runs
+// `archive` on the desktop for the clipboard's files and for a workspace's copy, and `workspace` for its changes;
+// programs run `host` to ask OSMates for the machine's snapshots, reverts and restarts (ADR-0131). Without an argument
+// it serves from the console.
 #[cfg(windows)]
 fn main() -> ExitCode {
     #[cfg(feature = "build-variant")]

@@ -1,7 +1,7 @@
 // The session helper, in the user's session: in Windows, since no handle can be inherited across sessions (ADR-0041,
-// ADR-0045), and as LocalSystem on the Winlogon desktop for the login screen's focus and layout (ADR-0145); in
-// macOS, the LaunchAgent that AX allows (ADR-0081); in Linux, a process of the user at the screen, whose session bus
-// admits only that user (ADR-0146).
+// ADR-0045), and as LocalSystem on the Winlogon desktop for the login screen's focus and layout and for the display's
+// mode there (ADR-0145, ADR-0190); in macOS, the LaunchAgent that AX allows (ADR-0081); in Linux, a process of the user
+// at the screen, whose session bus admits only that user (ADR-0146).
 
 pub use osmates_agent::helper_wire as wire;
 
@@ -21,7 +21,7 @@ mod windows;
 #[cfg(windows)]
 pub use windows::{
     Helper, Resident, StartRequest, read_login_focus, read_login_keyboard, serve, serve_logon,
-    serve_resident,
+    serve_resident, set_login_display,
 };
 
 #[cfg(unix)]

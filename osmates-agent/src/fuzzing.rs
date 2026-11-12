@@ -56,7 +56,8 @@ pub fn frame(data: &[u8]) {
     }
 }
 
-// The first byte sizes the pieces the rest arrives in; each frame is also read through logon_wire (ADR-0145).
+// The first byte sizes the pieces the rest arrives in; each frame is also read through logon_wire (ADR-0145,
+// ADR-0190).
 pub fn helper_wire(data: &[u8]) {
     let _ = helper_frames(data);
 }
@@ -64,13 +65,19 @@ pub fn helper_wire(data: &[u8]) {
 type LogonRead = (
     Result<logon_wire::Request, protocol::RpcError>,
     Result<logon_wire::Focus, protocol::RpcError>,
+    Result<logon_wire::Shown, protocol::RpcError>,
 );
 
-// Each frame's request and answer as the login screen's wire reads them.
+// Each frame's request and answers as the login screen's wire reads them; a display answer is checked against the
+// last display request accepted before it.
 fn helper_frames(data: &[u8]) -> Vec<LogonRead> {
     let mut reads = Vec::new();
     let Some((&size, rest)) = data.split_first() else {
         return reads;
+    };
+    let mut asked = logon_wire::Mode {
+        width: 2880,
+        height: 1800,
     };
     let mut inbox = Inbox::default();
     // A resident helper's connection ends at a frame that is no call, as the login screen's request is.
@@ -98,8 +105,24 @@ fn helper_frames(data: &[u8]) -> Vec<LogonRead> {
                     "an accepted request waits at most MAX_WAIT_MS"
                 );
             }
+            if let Ok(logon_wire::Request::Display(mode)) = &request {
+                assert!(
+                    logon_wire::WIDTHS.contains(&mode.width)
+                        && logon_wire::HEIGHTS.contains(&mode.height),
+                    "an accepted mode is a size of the rule"
+                );
+                asked = *mode;
+            }
             let _ = logon_wire::keyboard_reply(&json);
-            reads.push((request, logon_wire::reply(&json)));
+            let shown = logon_wire::display_reply(&json, &asked);
+            if let Ok(shown) = &shown {
+                assert!(
+                    (shown.width, shown.height) == (asked.width, asked.height)
+                        && logon_wire::DPIS.contains(&shown.dpi),
+                    "an accepted answer is the mode asked for"
+                );
+            }
+            reads.push((request, logon_wire::reply(&json), shown));
             let Some(resident) = calls.as_mut() else {
                 continue;
             };
@@ -638,6 +661,17 @@ pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
         "login-keyboard",
         [&[5u8][..], &keyboard[..], &layout[..]].concat(),
     );
+    // And the display's mode on the Winlogon desktop (ADR-0190).
+    let display = framed(
+        br#"{"method":"display","params":{"width":2560,"height":1600}}"#,
+        b"",
+    );
+    let shown = framed(br#"{"result":{"width":2560,"height":1600,"dpi":96}}"#, b"");
+    seed(
+        "agent_helper_wire",
+        "login-display",
+        [&[9u8][..], &display[..], &shown[..]].concat(),
+    );
 
     let rules = |fold: u8, rules: &str, paths: &str| {
         [&[fold][..], rules.as_bytes(), &[0u8][..], paths.as_bytes()].concat()
@@ -987,7 +1021,7 @@ mod tests {
     #[test]
     fn the_login_seed_reaches_the_helpers_request_and_the_agents_answer() {
         let bytes = std::fs::read(corpus().join("agent_helper_wire/seed-login-focus")).unwrap();
-        let [(request, _), (_, answer)] = helper_frames(&bytes).try_into().unwrap();
+        let [(request, _, _), (_, answer, _)] = helper_frames(&bytes).try_into().unwrap();
         assert_eq!(
             request,
             Ok(logon_wire::Request::Focus(logon_wire::Params {
@@ -995,6 +1029,28 @@ mod tests {
             }))
         );
         assert_eq!(answer, Ok(logon_wire::Focus::PasswordBox));
+    }
+
+    // And the display's seed to the mode and the answer that it is.
+    #[test]
+    fn the_display_seed_reaches_the_helpers_request_and_the_agents_answer() {
+        let bytes = std::fs::read(corpus().join("agent_helper_wire/seed-login-display")).unwrap();
+        let [(request, _, _), (_, _, answer)] = helper_frames(&bytes).try_into().unwrap();
+        assert_eq!(
+            request,
+            Ok(logon_wire::Request::Display(logon_wire::Mode {
+                width: 2560,
+                height: 1600
+            }))
+        );
+        assert_eq!(
+            answer,
+            Ok(logon_wire::Shown {
+                width: 2560,
+                height: 1600,
+                dpi: 96
+            })
+        );
     }
 
     // OSMATES_FUZZ_WRITE_SEEDS=1 cargo test writes_seeds: the seed-* files again, once an encoding changed; crash-*
