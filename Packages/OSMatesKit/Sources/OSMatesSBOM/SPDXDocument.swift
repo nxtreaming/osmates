@@ -128,6 +128,8 @@ extension SPDXDocument {
         public var versionInfo: String?
         public var packageFileName: String?
         public var supplier: String?
+        // Where the code came from, when that is not its supplier, as for a fork.
+        public var originator: String?
         public var downloadLocation: String
         public var filesAnalyzed: Bool
         public var checksums: [Checksum]?
@@ -142,16 +144,17 @@ extension SPDXDocument {
 
         public init(
             spdxID: String, name: String, versionInfo: String? = nil, packageFileName: String? = nil,
-            supplier: String? = nil, downloadLocation: String = SPDXDocument.noAssertion, checksums: [Checksum]? = nil,
-            homepage: String? = nil, licenseDeclared: String? = nil, licenseComments: String? = nil,
-            copyrightText: String? = nil, comment: String? = nil, externalRefs: [ExternalReference]? = nil,
-            primaryPackagePurpose: String? = nil
+            supplier: String? = nil, originator: String? = nil, downloadLocation: String = SPDXDocument.noAssertion,
+            checksums: [Checksum]? = nil, homepage: String? = nil, licenseDeclared: String? = nil,
+            licenseComments: String? = nil, copyrightText: String? = nil, comment: String? = nil,
+            externalRefs: [ExternalReference]? = nil, primaryPackagePurpose: String? = nil
         ) {
             self.spdxID = spdxID
             self.name = name
             self.versionInfo = versionInfo
             self.packageFileName = packageFileName
             self.supplier = supplier
+            self.originator = originator
             self.downloadLocation = downloadLocation
             filesAnalyzed = false
             self.checksums = checksums
@@ -166,8 +169,8 @@ extension SPDXDocument {
         }
 
         enum CodingKeys: String, CodingKey {
-            case name, versionInfo, packageFileName, supplier, downloadLocation, filesAnalyzed, checksums, homepage
-            case licenseConcluded, licenseDeclared, licenseComments, copyrightText, comment, externalRefs
+            case name, versionInfo, packageFileName, supplier, originator, downloadLocation, filesAnalyzed, checksums
+            case homepage, licenseConcluded, licenseDeclared, licenseComments, copyrightText, comment, externalRefs
             case primaryPackagePurpose
             case spdxID = "SPDXID"
         }
@@ -245,6 +248,7 @@ extension SPDXDocument {
         public static let runtimeDependencyOf = Self(rawValue: "RUNTIME_DEPENDENCY_OF")
         public static let documentationOf = Self(rawValue: "DOCUMENTATION_OF")
         public static let distributionArtifact = Self(rawValue: "DISTRIBUTION_ARTIFACT")
+        public static let descendantOf = Self(rawValue: "DESCENDANT_OF")
     }
 
     public struct ExtractedLicense: Codable, Hashable, Sendable {

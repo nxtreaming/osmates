@@ -31,6 +31,24 @@ public struct ComponentManifest: Hashable, Sendable {
         public var commit: String
     }
 
+    // OSMates' fork that the component is built from: a branch of upstream plus OSMates' commits (ADR-0183).
+    public struct Fork: Codable, Hashable, Sendable {
+        public struct Upstream: Codable, Hashable, Sendable {
+            // Who the code comes from, which the SBOM names as the component's originator.
+            public var supplier: String
+            public var repository: URL
+            public var branch: String
+            // The upstream commit the fork's branch is on.
+            public var commit: String
+            // Without a version, which the build adds.
+            public var purl: String
+        }
+
+        public var repository: URL
+        public var branch: String
+        public var upstream: Upstream
+    }
+
     public enum Notice: Hashable, Sendable {
         case file(String)
         case toolchain(Toolchain)
@@ -53,6 +71,7 @@ public struct ComponentManifest: Hashable, Sendable {
     public var homepage: URL
     public var source: Source?
     public var sourceArchive: SourceArchive?
+    public var fork: Fork?
     public var files: [String: String]
     public var carried: [String: String]
     // Without a version, which the build adds, unless it names one of its own.
@@ -104,8 +123,8 @@ public struct ComponentManifest: Hashable, Sendable {
 
 extension ComponentManifest: Decodable {
     enum CodingKeys: String, CodingKey {
-        case name, supplier, version, homepage, source, sourceArchive, files, carried, purl, license, licenseComments
-        case copyright, notices, usage, binaryTargets, checkedWith
+        case name, supplier, version, homepage, source, sourceArchive, fork, files, carried, purl, license
+        case licenseComments, copyright, notices, usage, binaryTargets, checkedWith
     }
 
     // `decode(_:id:)` sets the folder's name.
@@ -118,6 +137,15 @@ extension ComponentManifest: Decodable {
         homepage = try container.decode(URL.self, forKey: .homepage)
         source = try container.decodeIfPresent(Source.self, forKey: .source)
         sourceArchive = try container.decodeIfPresent(SourceArchive.self, forKey: .sourceArchive)
+        fork = try container.decodeIfPresent(Fork.self, forKey: .fork)
+        if fork != nil {
+            guard case .fixed(let commit) = version, commit.wholeMatch(of: /[0-9a-f]{40}/) != nil,
+                source?.sha256 != nil
+            else {
+                throw ThirdPartyError.invalidManifest(
+                    "", "a fork needs its commit as the version and the SHA-256 of its archive")
+            }
+        }
         files = try container.decodeIfPresent([String: String].self, forKey: .files) ?? [:]
         carried = try container.decodeIfPresent([String: String].self, forKey: .carried) ?? [:]
         purl = try container.decode(String.self, forKey: .purl)

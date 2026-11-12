@@ -199,3 +199,14 @@ date: 2026-11-09
   under the scanout takes the person's pointer and the focus, and the window's capture the person's keys, both as the
   window's input. A virtio-input device on `VZCustomVirtioDevice` cannot answer the driver's configuration queries,
   as the framework does not tell a custom device of the driver's configuration writes.
+- Point 4 and the consequence on patches are amended by [ADR-0183](0183-third-party-changes-in-forks.md) on
+  2026-11-12: virglrenderer is built from OSMates' fork, the branch `osmates` of `github.com/osmates/virglrenderer`,
+  upstream's `main` at 01637fc7 with one commit for each change point 4 and the amendments name, each sent upstream as
+  a merge request, !1713 to !1719. No patch files remain. The commit for integer attributes is the one !1716 now
+  holds: an OpenGL ES host types its vertex shader's integer inputs from the vertex elements, and its fragment
+  shaders' integer color outputs stay as upstream declares them. The patch before also typed those outputs, so a
+  shader that wrote a float result to an integer color buffer through an instruction without a bit cast, a square root
+  for one, failed to compile and ended its context, and a dot product or reciprocal wrote a converted value. Upstream's
+  commits since 5e54bfe0 change no API or build option the worker uses: they fix cursor readback, which the worker
+  does not call, restore the read framebuffer after a readback, and skip formatting the levels the default logger
+  drops, while the worker's own callback still gets every level.

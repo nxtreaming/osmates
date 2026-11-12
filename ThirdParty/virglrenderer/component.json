@@ -1,28 +1,31 @@
 {
   "name": "virglrenderer",
-  "supplier": "Organization: freedesktop.org",
-  "version": "5e54bfe0bb1696cc2a62258d640259c8b8e9bbd1",
+  "supplier": "Person: Ngo Quoc Dat",
+  "version": "06d2a7d2c309c8e3f2e187b89b7403416ed22355",
   "homepage": "https://gitlab.freedesktop.org/virgl/virglrenderer",
   "source": {
-    "url": "https://gitlab.freedesktop.org/virgl/virglrenderer/-/archive/5e54bfe0bb1696cc2a62258d640259c8b8e9bbd1/virglrenderer-5e54bfe0bb1696cc2a62258d640259c8b8e9bbd1.tar.gz",
-    "sha256": "b16b1fc98407a5769095352000969ba1d54bfcc79cebe9ea5a5d79a5fc6961af"
+    "url": "https://github.com/osmates/virglrenderer/archive/06d2a7d2c309c8e3f2e187b89b7403416ed22355.tar.gz",
+    "sha256": "e1ab32196d5b1bfc2120ae10b75cc1fc791e4fe0dd77503358b18a54ce545266"
+  },
+  "fork": {
+    "repository": "https://github.com/osmates/virglrenderer",
+    "branch": "osmates",
+    "upstream": {
+      "supplier": "Organization: freedesktop.org",
+      "repository": "https://gitlab.freedesktop.org/virgl/virglrenderer",
+      "branch": "main",
+      "commit": "01637fc76f59a6a4ccb622de0a1d7530c7073917",
+      "purl": "pkg:generic/virglrenderer"
+    }
   },
   "files": {
     "COPYING": "3b32caf16e2402c2aff2b716858713f3e1feded85c25e71bf829816ee5009402",
     "LICENSE-virgl-iov": "b85c51bf0ee7a142c2fb8e00b2ab8e9b5a1ca6c70c321881efb3be6b169c6990",
-    "LICENSE-xxhash": "07ab483e553e0d2e5e03480127bce6d80db2d94a8411171785c875affc5cdfa9",
-    "patches/0001-vrend-blitter-build-GLSL-ES-3.00-shaders-on-ES-3.0-hosts.patch": "3b80a92a310441db069d9844f976e9108dc4adc11398971454900ea1cb9a3af1",
-    "patches/0002-vrend-type-integer-vertex-attributes-on-OpenGL-ES-hosts.patch": "4fb3f490028f7d8dbdfc58365d1ac03c5ed2c98f3c3f284cb4e970a9b2ca7162",
-    "patches/0003-vrend-read-zero-stride-integer-vertex-attributes-in-their-format.patch": "9e79fd6d6f65f21f6970c75203227c4a0c2504fef146eb352de7850ddf3a61f5",
-    "patches/0004-vrend-refuse-multisample-textures-with-more-samples-than-the-format-has.patch": "53506a07b79258b6b668494885077b75262235864274fc3662a15d6aca828252",
-    "patches/0005-vrend-use-GL_ANGLE_texture_multisample-on-ES-3.0-hosts.patch": "b2fdf261526f66fb58a90aa2b6557fba41d9ab6b1a47a3c66c6974c35c653565",
-    "patches/0006-vrend-limit-what-contexts-can-make-vrend-hold.patch": "9b264258ba08a5229754a55c0ed37b5fad06872f6483f47bcb05572fe75bf2ad",
-    "patches/0007-vkr-import-shared-memory-as-host-memory-instead-of-an-MTLBuffer.patch": "330dc58c77ef27baf5317c28b1bcb55107e7938e99727005dc375fee34ef1e59",
-    "patches/0008-vrend-take-the-closest-wrap-mode-an-OpenGL-ES-host-has.patch": "11e08d6772a35335726654b87404dd53e6cc7baccb775dd4a4f98fc2bdb79a74"
+    "LICENSE-xxhash": "07ab483e553e0d2e5e03480127bce6d80db2d94a8411171785c875affc5cdfa9"
   },
-  "purl": "pkg:generic/virglrenderer",
+  "purl": "pkg:github/osmates/virglrenderer",
   "license": "MIT AND BSD-3-Clause AND BSD-2-Clause AND BSL-1.0",
-  "licenseComments": "vrend, Venus' renderer, the proxy and the render server, and the Mesa code they take, are MIT, as COPYING says. src/virgl_iov.c is BSD-3-Clause and Mesa's copy of xxHash in src/mesa/util/xxhash.h BSD-2-Clause; LICENSE-virgl-iov and LICENSE-xxhash are their header comments, unchanged. Mesa's C11 threads emulation in src/mesa/compat/c11/threads_posix.h is BSL-1.0, which asks for no notice in object code. Built with the patches in patches/: the library into CVirgl, and the render server, virgl_render_server, which the worker's bundle carries.",
+  "licenseComments": "vrend, Venus' renderer, the proxy and the render server, and the Mesa code they take, are MIT, as COPYING says. src/virgl_iov.c is BSD-3-Clause and Mesa's copy of xxHash in src/mesa/util/xxhash.h BSD-2-Clause; LICENSE-virgl-iov and LICENSE-xxhash are their header comments, unchanged. Mesa's C11 threads emulation in src/mesa/compat/c11/threads_posix.h is BSL-1.0, which asks for no notice in object code. Built from OSMates' fork: the library into CVirgl, and the render server, virgl_render_server, which the worker's bundle carries.",
   "copyright": "Copyright (C) 2014 Red Hat Inc., and the other holders its sources name; Copyright (C) 2002 Michael Ringgaard; xxHash Copyright (C) 2012-2016, Yann Collet",
   "notices": ["COPYING", "LICENSE-virgl-iov", "LICENSE-xxhash"],
   "usage": ["linkedIntoOSMates", "inOSMates"],

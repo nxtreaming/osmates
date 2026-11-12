@@ -114,6 +114,65 @@ import Testing
         #expect(script.matches(of: /[0-9a-f]{64}/).count == 1, "the Vulkan headers' digest alone")
     }
 
+    // The build takes GitHub's archive of the fork's commit, which sits on an upstream commit (ADR-0183).
+    @Test func aForkIsBuiltFromTheArchiveOfItsCommit() throws {
+        let forks = try Self.manifests().filter { $0.fork != nil }
+
+        #expect(forks.map(\.id) == ["virglrenderer"])
+        for manifest in forks {
+            let fork = try #require(manifest.fork)
+            guard case .fixed(let commit) = manifest.version else {
+                Issue.record("\(manifest.id)'s manifest names no commit")
+                continue
+            }
+            #expect(commit.wholeMatch(of: /[0-9a-f]{40}/) != nil, "\(manifest.id)")
+            #expect(fork.upstream.commit.wholeMatch(of: /[0-9a-f]{40}/) != nil && fork.upstream.commit != commit)
+            #expect(
+                manifest.source?.url.absoluteString
+                    == fork.repository.appending(path: "archive/\(commit).tar.gz").absoluteString)
+            #expect(manifest.source?.sha256?.wholeMatch(of: /[0-9a-f]{64}/) != nil, "\(manifest.id)")
+            #expect(manifest.purl == "pkg:github" + fork.repository.path(percentEncoded: false).lowercased())
+            #expect(manifest.supplier != fork.upstream.supplier, "\(manifest.id)")
+        }
+        let virgl = try #require(try Self.manifest("virglrenderer").fork)
+        #expect(virgl.repository.absoluteString == "https://github.com/osmates/virglrenderer")
+        #expect(virgl.branch == "osmates")
+        #expect(
+            virgl.upstream.repository.absoluteString == "https://gitlab.freedesktop.org/virgl/virglrenderer"
+                && virgl.upstream.branch == "main")
+    }
+
+    // A change to another project's code is a commit in its fork, so no folder carries patches (ADR-0183).
+    @Test func noComponentCarriesPatches() throws {
+        for manifest in try Self.manifests() {
+            let patches = Self.thirdParty.appending(path: "\(manifest.id)/patches")
+            #expect(!FileManager.default.fileExists(atPath: patches.path), "\(manifest.id)")
+            #expect(!manifest.files.keys.contains { $0.hasSuffix(".patch") || $0.hasSuffix(".diff") }, "\(manifest.id)")
+        }
+        #expect(!(try Self.text("scripts/build/build-virgl.sh")).contains("patches"))
+    }
+
+    @Test(arguments: [("06d2a7d2c309c8e3f2e187b89b7403416ed22355", false), ("1.0", true)])
+    func refusesAForkWithoutItsCommitAndDigest(version: String, hasDigest: Bool) {
+        let digest = hasDigest ? #", "sha256": "\#(String(repeating: "0", count: 64))""# : ""
+        let json = """
+            {"name": "x", "supplier": "Person: x", "homepage": "https://x.org", "purl": "pkg:github/o/x",
+             "version": "\(version)",
+             "source": {"url": "https://github.com/o/x/archive/\(version).tar.gz"\(digest)},
+             "fork": {"repository": "https://github.com/o/x", "branch": "o",
+                      "upstream": {"supplier": "Organization: x", "repository": "https://x.org/x", "branch": "main",
+                                   "commit": "01637fc76f59a6a4ccb622de0a1d7530c7073917", "purl": "pkg:generic/x"}},
+             "license": "MIT", "copyright": "x", "notices": ["LICENSE"], "usage": ["inOSMates"]}
+            """
+
+        #expect(
+            throws: ThirdPartyError.invalidManifest(
+                "x", "a fork needs its commit as the version and the SHA-256 of its archive")
+        ) {
+            try ComponentManifest.decode(Data(json.utf8), id: "x")
+        }
+    }
+
     @Test func everyPackageResolvedPinIsAComponent() throws {
         let resolved = try PackageResolved.decoded(
             from: Data(contentsOf: Self.repository.appending(path: PackageResolved.path)))

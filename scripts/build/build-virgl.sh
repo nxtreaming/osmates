@@ -120,21 +120,12 @@ fetch() {
     fi
 }
 
-apply_patches() {
-    for patch in "$root/ThirdParty/$1/patches/"*.patch; do
-        [ -e "$patch" ] || continue
-        step "applying $1/patches/$(basename "$patch")"
-        patch -p1 -F 0 -s -d "$2" -i "$patch" || fail "$(basename "$patch") does not apply to $1 $3"
-    done
-}
-
-# Into $work/source/<id>, or the folder a fourth argument names.
+# Into $work/source/<id>, or the folder a third argument names.
 unpack() {
-    folder=${4:-$work/source/$1}
+    folder=${3:-$work/source/$1}
     rm -rf "$folder"
     mkdir -p "$folder"
     tar -xf "$work/downloads/$2" -C "$folder" --strip-components 1
-    apply_patches "$1" "$folder" "$3"
 }
 
 # The code generators' Python packages, as wheels checked by their SHA-256, in an environment first on the PATH.
@@ -200,7 +191,6 @@ fi
     [ "$(git rev-parse HEAD)" = "$ANGLE_REVISION" ] ||
         fail "gclient left ANGLE at another revision than $ANGLE_REVISION"
     logged gclient-runhooks depot gclient runhooks
-    apply_patches angle "$angle" "$ANGLE_REVISION"
     step "building ANGLE's libEGL and libGLESv2 for Metal; see .build/virgl/logs/angle-ninja.log"
     logged gn-gen buildtools/mac/gn gen out/osmates --args="
         target_os=\"mac\" target_cpu=\"arm64\" is_debug=false is_component_build=false symbol_level=0
@@ -234,13 +224,13 @@ rm -rf "$work/build" "$work/prefix"
 
 # The Khronos loader, which finds the driver through the manifest the render server's environment names.
 fetch "$VULKAN_HEADERS_URL" "Vulkan-Headers-$LOADER_REVISION.tar.gz" "$VULKAN_HEADERS_SHA256"
-unpack vulkan-headers "Vulkan-Headers-$LOADER_REVISION.tar.gz" "$LOADER_REVISION"
+unpack vulkan-headers "Vulkan-Headers-$LOADER_REVISION.tar.gz"
 step "installing the Vulkan headers of $LOADER_REVISION"
 logged vulkan-headers-setup cmake -S "$work/source/vulkan-headers" -B "$work/build/vulkan-headers" -G Ninja \
     -DCMAKE_INSTALL_PREFIX="$work/prefix" -DVULKAN_HEADERS_ENABLE_MODULE=OFF -DVULKAN_HEADERS_ENABLE_TESTS=OFF
 logged vulkan-headers-install cmake --install "$work/build/vulkan-headers"
 fetch "$LOADER_URL" "Vulkan-Loader-$LOADER_REVISION.tar.gz" "$LOADER_SHA256"
-unpack vulkan-loader "Vulkan-Loader-$LOADER_REVISION.tar.gz" "$LOADER_REVISION"
+unpack vulkan-loader "Vulkan-Loader-$LOADER_REVISION.tar.gz"
 step "building the Vulkan loader $LOADER_REVISION"
 logged vulkan-loader-setup cmake -S "$work/source/vulkan-loader" -B "$work/build/vulkan-loader" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$work/prefix" -DCMAKE_PREFIX_PATH="$work/prefix" \
@@ -251,7 +241,7 @@ logged vulkan-loader-install cmake --install "$work/build/vulkan-loader"
 
 # KosmicKrisp in two stages, as Mesa cross-builds: its shader compilers with LLVM, then the driver without LLVM.
 fetch "$MESA_URL" "mesa-$MESA_VERSION.tar.xz" "$MESA_SHA256"
-unpack mesa "mesa-$MESA_VERSION.tar.xz" "$MESA_VERSION"
+unpack mesa "mesa-$MESA_VERSION.tar.xz"
 mesa_options="--buildtype release -Db_ndebug=true -Dplatforms=macos -Dvulkan-drivers=kosmickrisp -Dgallium-drivers=
     -Dopengl=false -Dgles1=disabled -Dgles2=disabled -Dglx=disabled -Degl=disabled -Dgbm=disabled -Dzstd=disabled
     -Dxmlconfig=disabled -Dexpat=disabled -Dvalgrind=disabled -Dlibunwind=disabled -Dbuild-tests=false"
@@ -276,7 +266,7 @@ logged mesa-setup env PATH="$work/build/mesa-bin:$PATH" PKG_CONFIG_LIBDIR="$work
 logged mesa-compile meson compile -C "$work/build/mesa" vulkan_kosmickrisp kosmickrisp_mesa_icd
 
 fetch "$EPOXY_URL" "libepoxy-$EPOXY_REVISION.tar.gz" "$EPOXY_SHA256"
-unpack libepoxy "libepoxy-$EPOXY_REVISION.tar.gz" "$EPOXY_REVISION"
+unpack libepoxy "libepoxy-$EPOXY_REVISION.tar.gz"
 step "building libepoxy $EPOXY_REVISION"
 logged epoxy-setup env PKG_CONFIG_LIBDIR="$pkgconfig" meson setup "$work/build/libepoxy" "$work/source/libepoxy" \
     --prefix "$work/prefix" --libdir lib --buildtype release --default-library static \
@@ -284,13 +274,12 @@ logged epoxy-setup env PKG_CONFIG_LIBDIR="$pkgconfig" meson setup "$work/build/l
 logged epoxy-install meson install -C "$work/build/libepoxy"
 
 fetch "$VIRGL_URL" "virglrenderer-$VIRGL_REVISION.tar.gz" "$VIRGL_SHA256"
-unpack virglrenderer "virglrenderer-$VIRGL_REVISION.tar.gz" "$VIRGL_REVISION"
+unpack virglrenderer "virglrenderer-$VIRGL_REVISION.tar.gz"
 # Venus' protocol where virglrenderer's wrap file expects it; Meson downloads nothing.
 fetch "$VENUS_URL" "venus-protocol-$VENUS_REVISION.tar.gz" "$VENUS_SHA256"
 venus_folder=$(sed -n 's/^directory *= *//p' "$work/source/virglrenderer/subprojects/venus-protocol.wrap")
 [ -n "$venus_folder" ] || fail "virglrenderer's venus-protocol.wrap names no directory"
-unpack venus-protocol "venus-protocol-$VENUS_REVISION.tar.gz" "$VENUS_REVISION" \
-    "$work/source/virglrenderer/subprojects/$venus_folder"
+unpack venus-protocol "venus-protocol-$VENUS_REVISION.tar.gz" "$work/source/virglrenderer/subprojects/$venus_folder"
 step "building virglrenderer $VIRGL_REVISION with Venus and its render server"
 # The library forks and execs a render server from its prefix when the worker hands it none: /var/empty has none.
 logged virgl-setup env PKG_CONFIG_LIBDIR="$work/prefix/lib/pkgconfig:$pkgconfig" meson setup \

@@ -12,6 +12,23 @@ Each component has a folder here:
 - `component.json`: the one place for its facts, which the build reads into the app's SPDX document and
   Help > Acknowledgments.
 
+## Forks
+
+OSMates changes another project's code only in a fork in the `osmates` GitHub organization, never with patch files
+([ADR-0183](../docs/adr/0183-third-party-changes-in-forks.md)):
+
+- The fork's `main` mirrors upstream's default branch.
+- Its `osmates` branch is upstream at one commit plus OSMates' commits, one for each merge request sent upstream,
+  signed, each with its test in upstream's suite.
+- The build takes GitHub's archive of the head of `osmates`, by the commit and SHA-256 `component.json` names.
+- On an upstream update, `osmates` is rebased onto it and drops each commit upstream took. The head it replaces keeps
+  a tag, `pinned/<commit>`, so the archive releases built stays reachable.
+- The component's README lists each commit with its merge request and the steps to rebase.
+
+| Component | Fork | Branch | Upstream |
+| --- | --- | --- | --- |
+| [virglrenderer](virglrenderer/README.md) | <https://github.com/osmates/virglrenderer> | `osmates` | `main` of <https://gitlab.freedesktop.org/virgl/virglrenderer> |
+
 ## Licenses and notices
 
 OSMates source uses the [MIT License](../LICENSE). The official app from osmates.com adds a private part under its
@@ -45,11 +62,12 @@ Unicode CLDR's `windowsZones` maps your Mac's time zone to Windows' under Unicod
 | Field | What it holds |
 | --- | --- |
 | `name` | the name the window shows |
-| `supplier` | SPDX's `Organization: <name>` or `Person: <name>` |
+| `supplier` | SPDX's `Organization: <name>` or `Person: <name>`; for a fork, OSMates', `Person: Ngo Quoc Dat` |
 | `version` | a version or a commit, `{"packageResolved": "<identity>"}` for a Swift package, or `{"toolchain": "rust"}`, `"rust-llvm"` or `"llvm-mingw-llvm"` for what the build reads from the pinned toolchains; absent when nobody pins one |
 | `homepage` | the project's page |
 | `source` | `url` and, for a file OSMates downloads or carries, its `sha256` |
 | `sourceArchive` | `name`, `url`, `sha256` and `commit` of the source each release puts beside its disk image |
+| `fork` | for a component built from its fork: the fork's `repository` and `branch`, and `upstream`, with its `supplier`, `repository`, `branch`, the `commit` the branch is on and its `purl` without a version; the SBOM names upstream's supplier as the originator and adds a package for upstream's commit, which the fork descends from |
 | `files` | every file of the folder but `README.md` and `component.json`, with its SHA-256 |
 | `carried` | what OSMates carries of the component in its own code, such as certificates, with their SHA-256 |
 | `purl` | the package URL; the build adds the version unless it names one |
@@ -65,8 +83,10 @@ A script that downloads what the app links or carries reads the pin from the man
 reads OpenSSL's and libtpms'. `ComponentManifestTests` fails when a folder has no manifest, a notice or a listed file
 is missing or changed, a binary target, an xcframework or program the Xcode project embeds or a `Package.resolved` pin
 has no component, `build-libtpms.sh` or `build-virgl.sh` pins a version of its own, the Rust or llvm-mingw pin
-moves before `checkedWith` does, or the agent's `Cargo.lock` gains a crate that compiles C. `WindowsDriverTests` and `SecureBootCertificateTests` compare the code's digests with `virtio-win`'s,
-`winfsp`'s and `secureboot_objects`', and `FirmwarePackageTests` EDK2's Debian suite and package with `edk2`'s.
+moves before `checkedWith` does, the agent's `Cargo.lock` gains a crate that compiles C, a folder carries
+patches, or a fork's source is not GitHub's archive of its commit. `WindowsDriverTests` and
+`SecureBootCertificateTests` compare the code's digests with `virtio-win`'s, `winfsp`'s and `secureboot_objects`', and
+`FirmwarePackageTests` EDK2's Debian suite and package with `edk2`'s.
 
 ## License policy
 

@@ -148,6 +148,38 @@ import Testing
             document.relationships.contains(.init("SPDXRef-Component-edk2", .runtimeDependencyOf, OSMatesElement.app)))
     }
 
+    // OSMates supplies the fork it builds, which comes from upstream and descends from upstream's commit; the window
+    // lists the fork alone (ADR-0183).
+    @Test func aForkDescendsFromItsUpstreamCommit() throws {
+        let document = try Self.bundle().document
+        let manifest = try ComponentManifestTests.manifest("virglrenderer")
+        let fork = try #require(manifest.fork)
+        guard case .fixed(let commit) = manifest.version else {
+            Issue.record("virglrenderer's manifest names no commit")
+            return
+        }
+        let virgl = try #require(document.package("SPDXRef-Component-virglrenderer"))
+        let upstream = try #require(document.package("SPDXRef-Upstream-virglrenderer"))
+
+        #expect(virgl.versionInfo == commit && virgl.purl == "pkg:github/osmates/virglrenderer@\(commit)")
+        #expect(virgl.supplier == "Person: Ngo Quoc Dat" && virgl.originator == "Organization: freedesktop.org")
+        #expect(virgl.downloadLocation == "https://github.com/osmates/virglrenderer/archive/\(commit).tar.gz")
+        #expect(virgl.checksum("SHA256") == manifest.source?.sha256)
+        #expect(virgl.comment?.contains(fork.upstream.commit) == true)
+        #expect(Self.related(document, virgl.spdxID, .descendantOf) == [upstream.spdxID])
+        #expect(upstream.versionInfo == fork.upstream.commit && upstream.supplier == "Organization: freedesktop.org")
+        #expect(upstream.originator == nil && upstream.primaryPackagePurpose == "SOURCE")
+        #expect(
+            upstream.downloadLocation
+                == "git+https://gitlab.freedesktop.org/virgl/virglrenderer@\(fork.upstream.commit)")
+        #expect(upstream.purl == "pkg:generic/virglrenderer@\(fork.upstream.commit)")
+        #expect(upstream.licenseDeclared == virgl.licenseDeclared)
+        #expect(document.relationships.filter { $0.relatedSpdxElement == upstream.spdxID }.count == 1)
+        #expect(document.packages.filter { $0.originator != nil }.map(\.spdxID) == [virgl.spdxID])
+        let listed = Acknowledgments(document: document, folder: FileManager.default.temporaryDirectory).components
+        #expect(listed.contains { $0.id == virgl.spdxID } && !listed.contains { $0.id == upstream.spdxID })
+    }
+
     @Test func everyPackageHasFilesAnalyzedFalse() throws {
         let document = try Self.bundle().document
 

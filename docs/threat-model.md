@@ -853,11 +853,12 @@ These input surfaces have no fuzz target. The list includes features not yet imp
   and its new resources show nothing the Mac's GPU held before. vrend counts the GL contexts, objects and shader text
   each context's streams make it hold, and fails a context whose stream would pass its half of the guest's limits or
   the guest's total, or declare a shader longer than Mesa writes, 16 MiB of text or 2^24 tokens; those limits are a
-  patch OSMates carries until virglrenderer has them.
+  commit on OSMates' fork of virglrenderer until upstream takes them
+  ([ADR-0183](adr/0183-third-party-changes-in-forks.md)).
 - Venus' render server runs a guest's Vulkan commands through virglrenderer's decoder and KosmicKrisp's shader
   compiler, C and C++ that read what the guest sends, in processes of their own, without the worker's entitlements but
   without App Sandbox: a fault there reads and writes the person's files and reaches the network. App Sandbox needs a
-  patch that names virglrenderer's shared memory under an application group, and a program of the contexts' own with
+  change that names virglrenderer's shared memory under an application group, and a program of the contexts' own with
   the inherit entitlement. The Vulkan memory a guest's programs allocate is the Mac's, unbounded by OSMates: the
   device's limits count only what is mapped into the guest, and the worker's budget reads no other process
   ([ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)).

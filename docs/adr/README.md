@@ -181,3 +181,4 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0177 | [A macOS guest that can use less than half of its memory says so, with Apple's bug and the ways out](0177-macos-guests-short-of-memory-after-an-update.md) | proposed |
 | 0178 | [A Linux guest on the engine wakes from suspend to idle by its keyboard, through a root port's PME](0178-linux-wakes-through-root-port-pme.md) | proposed |
 | 0179 | [macos-xcode copies the Mac's Xcode into a macOS machine, sets it up for unattended tests and ends as a template](0179-macos-template-for-xcode-work.md) | proposed |
+| 0183 | [A change to another project's code is a commit on OSMates' fork of it, and the build takes that commit](0183-third-party-changes-in-forks.md) | proposed |

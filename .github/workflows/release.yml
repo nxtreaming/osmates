@@ -131,7 +131,7 @@ jobs:
             make libtpms
           fi
 
-      # The renderer of accelerated Linux guests changes only with its script, manifests and patches. Without the
+      # The renderer of accelerated Linux guests changes only with its script and manifests. Without the
       # cache the build fetches and builds ANGLE, up to 30 GB and the longest step; CVirgl goes last, as make wants it.
       - name: Cache the GPU renderer
         id: virgl
@@ -144,7 +144,7 @@ jobs:
             Packages/OSMatesKit/Frameworks/libvulkan.xcframework
             Packages/OSMatesKit/Frameworks/libvulkan_kosmickrisp.xcframework
             Packages/OSMatesKit/Frameworks/RenderServer
-          key: virgl-${{ hashFiles('scripts/build/build-virgl.sh', 'scripts/build/virgl-requirements.txt', 'ThirdParty/angle/component.json', 'ThirdParty/libepoxy/component.json', 'ThirdParty/virglrenderer/component.json', 'ThirdParty/venus-protocol/component.json', 'ThirdParty/mesa/component.json', 'ThirdParty/vulkan-loader/component.json', 'ThirdParty/*/patches/*.patch') }}
+          key: virgl-${{ hashFiles('scripts/build/build-virgl.sh', 'scripts/build/virgl-requirements.txt', 'ThirdParty/angle/component.json', 'ThirdParty/libepoxy/component.json', 'ThirdParty/virglrenderer/component.json', 'ThirdParty/venus-protocol/component.json', 'ThirdParty/mesa/component.json', 'ThirdParty/vulkan-loader/component.json') }}
 
       - name: Build the GPU renderer
         run: |
