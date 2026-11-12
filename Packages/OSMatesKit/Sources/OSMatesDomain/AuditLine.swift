@@ -12,14 +12,20 @@ public enum AuditLine {
 
     // The line ends with `\n`. A body past `maximum` keeps the record with its detail cut to its size.
     public static func encode(_ record: AuditRecord) throws -> (line: Data, hash: String) {
+        let encoded = try encoded(record)
+        return (encoded.line, encoded.hash)
+    }
+
+    // With the record as the line holds it, its detail cut when the body was past `maximum`.
+    public static func encoded(_ record: AuditRecord) throws -> (line: Data, hash: String, written: AuditRecord) {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         // Escaped before it is hashed, so a guest's string holds no line separator (ADR-0130).
+        var written = record
         var body = GuestText.escapedJSON(try encoder.encode(record))
         if body.count > maximum {
-            var cut = record
-            cut.detail = ["truncated": .integer(Int64(body.count))]
-            body = GuestText.escapedJSON(try encoder.encode(cut))
+            written.detail = ["truncated": .integer(Int64(body.count))]
+            body = GuestText.escapedJSON(try encoder.encode(written))
         }
         let hash = AuditDigest.sha256Hex(body)
         var line = body.dropLast()
@@ -27,7 +33,7 @@ public enum AuditLine {
         line.append(Data(hash.utf8))
         line.append(Data(#""}"#.utf8))
         line.append(0x0A)
-        return (Data(line), hash)
+        return (Data(line), hash, written)
     }
 
     // A line without its `\n`. The hash is of the bytes as they are, never of the record decoded and encoded again, so

@@ -40,6 +40,15 @@ public struct ActivityRow: Identifiable, Hashable, Sendable {
     // What search reads: the shown words and the records' own.
     public var words: String
 
+    // A machine made, and whether as a throwaway clone, or deleted, which the Machine picker says of a machine gone
+    // from the library.
+    public enum Lifecycle: Hashable, Sendable {
+        case created(isEphemeral: Bool)
+        case deleted
+    }
+
+    public var lifecycle: Lifecycle?
+
     public var isProblem: Bool {
         switch outcome {
         case .refused, .asked, .failed, .changed, .unreadable: true
@@ -110,6 +119,13 @@ public struct ActivityRow: Identifiable, Hashable, Sendable {
             case .prune: .prune
             }
         machine = record.machine
+        if record.type == .event {
+            switch record.op {
+            case "created": lifecycle = .created(isEphemeral: record.detail["ephemeral"]?.bool ?? false)
+            case "deleted": lifecycle = .deleted
+            default: break
+            }
+        }
         actor = record.by
         tool = record.tool
         op = record.op
@@ -287,29 +303,39 @@ public struct ActivityFilter: Hashable, Sendable {
     }
 }
 
-// Pages, parsing and joins stay off the main actor (ADR-0107 point 7).
+// Pages, parsing and joins stay off the main actor. Each batch hands out only what changed since the one before: the
+// rows a page or the tail read and the rows handed out before that a result joined (ADR-0107 point 7).
 actor ActivityLoader {
 
     struct Batch: Sendable {
-        var rows: [ActivityRow]
+        struct Joined: Sendable {
+            var place: ActivityRows.Place
+            var row: ActivityRow
+        }
+
+        // The start of the range's load the rows belong to: a later start's rows replace them.
+        var start: Int
+        // Higher in a later batch.
+        var revision: Int
+        // Every row of the start, which replaces the rows held, as after rows that came out of step.
+        var isWhole = false
+        // Read back in time, newest first, after `olderAfter` such rows; read by the tail, oldest first, after
+        // `newerAfter`.
+        var older: [ActivityRow]
+        var olderAfter: Int
+        var newer: [ActivityRow]
+        var newerAfter: Int
+        var joined: [Joined]
         // Read back in time; the tail's do not count.
         var records: Int
         var hasMore: Bool
         var isCapped: Bool
         // The tail holds as many rows as a range may load, so the range loads again.
         var isTailFull: Bool
-        // Higher in a later batch, which holds all that an earlier one of its range did.
-        var revision: Int
-        // The newest record read that may change the Machine picker's machines: a file's start, a machine made or
-        // deleted.
+        // The newest record the tail read that made or deleted a machine.
         var machineChange: UInt64
         // The newest record read.
         var newest: UInt64
-    }
-
-    private enum Position {
-        case history(Int)
-        case fresh(Int)
     }
 
     private typealias Waiting = (text: String, parsed: AuditParsedLine, file: String, line: Int)
@@ -323,9 +349,13 @@ actor ActivityLoader {
     // Newest first, as pages back in time read them; the tail's, oldest first.
     private var history: [ActivityRow] = []
     private var fresh: [ActivityRow] = []
-    private var calls: [UInt64: Position] = [:]
+    private var calls: [UInt64: ActivityRows.Place] = [:]
     // Results and job ends read before their call, by the call's seq.
     private var waiting: [UInt64: [Waiting]] = [:]
+    // How many of each the batches handed out, and those of them a result joined since.
+    private var handedHistory = 0
+    private var handedFresh = 0
+    private var joinedSince: Set<ActivityRows.Place> = []
     private var records = 0
     private var reachedStart = false
     // A page that comes back after a new start belongs to the old range, and is dropped.
@@ -348,6 +378,7 @@ actor ActivityLoader {
         end != nil
     }
 
+    // The rows of the range before are freed here, off the main actor.
     func start(since: Date?) async throws -> Batch {
         generation += 1
         self.since = since
@@ -357,14 +388,27 @@ actor ActivityLoader {
         fresh = []
         calls = [:]
         waiting = [:]
+        handedHistory = 0
+        handedFresh = 0
+        joinedSince = []
         records = 0
         reachedStart = false
         return try await page(first: true)
     }
 
     func more() async throws -> Batch {
-        guard hasMore else { return snapshot() }
+        guard hasMore else { return batch() }
         return try await page(first: false)
+    }
+
+    // Every row of the current start, for a holder whose rows came out of step.
+    func whole() -> Batch {
+        handedHistory = 0
+        handedFresh = 0
+        joinedSince = []
+        var batch = batch()
+        batch.isWhole = true
+        return batch
     }
 
     // At the range's start or the cap, the results whose call was not read become rows.
@@ -384,7 +428,7 @@ actor ActivityLoader {
         if !hasMore {
             settle()
         }
-        return snapshot()
+        return batch()
     }
 
     // A forward page after the trail's end, which waits for what comes; nil once the wait ended with nothing.
@@ -398,16 +442,28 @@ actor ActivityLoader {
         for entry in page.entries {
             take(entry, backward: false)
         }
-        return snapshot()
+        return batch()
     }
 
-    private func snapshot() -> Batch {
+    private func batch() -> Batch {
         revision += 1
-        return Batch(
-            rows: fresh.reversed() + history, records: records, hasMore: hasMore,
-            isCapped: !reachedStart && records >= paging.maximumRecords,
-            isTailFull: fresh.count >= paging.maximumRecords, revision: revision, machineChange: machineChange,
-            newest: newest)
+        let joined = joinedSince.map { place in Batch.Joined(place: place, row: row(at: place)) }
+        let batch = Batch(
+            start: generation, revision: revision, older: Array(history[handedHistory...]),
+            olderAfter: handedHistory, newer: Array(fresh[handedFresh...]), newerAfter: handedFresh, joined: joined,
+            records: records, hasMore: hasMore, isCapped: !reachedStart && records >= paging.maximumRecords,
+            isTailFull: fresh.count >= paging.maximumRecords, machineChange: machineChange, newest: newest)
+        handedHistory = history.count
+        handedFresh = fresh.count
+        joinedSince = []
+        return batch
+    }
+
+    private func row(at place: ActivityRows.Place) -> ActivityRow {
+        switch place {
+        case .history(let index): history[index]
+        case .fresh(let index): fresh[index]
+        }
     }
 
     // Read back in time, a result comes before its call; read forward, after it.
@@ -421,15 +477,17 @@ actor ActivityLoader {
         }
         let record = parsed.record
         newest = max(newest, record.seq)
-        if record.type == .file || (record.type == .event && ["created", "deleted"].contains(record.op)) {
+        if !backward, record.type == .event, ["created", "deleted"].contains(record.op) {
             machineChange = max(machineChange, record.seq)
         }
         if let ref = record.ref, record.type == .result || record.type == .job {
             switch calls[ref] {
-            case .history(let index):
+            case .history(let index)?:
                 history[index].join(entry.text, parsed)
-            case .fresh(let index):
+                joined(.history(index))
+            case .fresh(let index)?:
                 fresh[index].join(entry.text, parsed)
+                joined(.fresh(index))
             case nil where backward:
                 waiting[ref, default: []].append((entry.text, parsed, entry.file, entry.line))
             case nil:
@@ -445,14 +503,23 @@ actor ActivityLoader {
                 row.join(found.text, found.parsed)
             }
         }
-        let position = add(row, backward: backward)
+        let place = add(row, backward: backward)
         if record.type == .call {
-            calls[record.seq] = position
+            calls[record.seq] = place
+        }
+    }
+
+    // A row not yet handed out goes with the next batch's new rows.
+    private func joined(_ place: ActivityRows.Place) {
+        switch place {
+        case .history(let index) where index < handedHistory: joinedSince.insert(place)
+        case .fresh(let index) where index < handedFresh: joinedSince.insert(place)
+        case .history, .fresh: break
         }
     }
 
     @discardableResult
-    private func add(_ row: ActivityRow, backward: Bool) -> Position {
+    private func add(_ row: ActivityRow, backward: Bool) -> ActivityRows.Place {
         if backward {
             history.append(row)
             return .history(history.count - 1)
@@ -470,7 +537,8 @@ actor ActivityLoader {
     }
 }
 
-// Filtering and sorting run off the main actor; only the newest listing shows (ADR-0107 point 7).
+// Filtering and sorting run off the main actor; only the newest listing shows. Pages join the rows held, and one read
+// further back while the filters and the sort stay is filtered alone (ADR-0107 point 7).
 @MainActor
 @Observable
 public final class ActivityModel {
@@ -478,6 +546,13 @@ public final class ActivityModel {
     public enum Verification: Sendable {
         case checking
         case done(AuditVerification)
+        case failed(any Error)
+    }
+
+    // Other Machine…: every machine the trail knows, newest made first.
+    public enum OtherMachines: Sendable {
+        case reading
+        case read([AuditedMachine])
         case failed(any Error)
     }
 
@@ -519,6 +594,9 @@ public final class ActivityModel {
     public var filter = ActivityFilter() {
         didSet {
             if filter != oldValue {
+                if filter.machine != oldValue.machine {
+                    updateChoice()
+                }
                 publish()
             }
         }
@@ -543,15 +621,32 @@ public final class ActivityModel {
     public private(set) var isCapped = false
     public private(set) var isLoaded = false
     public private(set) var problem: (any Error)?
-    // The library's machines, by identifier, and every machine the trail knows, for the Machine picker.
+    // The library's machines by identifier, and the Machine picker's: those and every machine of the loaded rows.
     public private(set) var library: [(id: VirtualMachineID, name: String)] = []
-    public private(set) var audited: [AuditedMachine] = []
-    // The last read of the trail's machines failed; the picker keeps those read before.
-    public private(set) var machinesProblem: (any Error)?
+    public private(set) var machines = MachineFilter(library: [], trail: [])
+    // The picker's choice, which only `filter.machine` and `machines` change: a search key leaves the picker as it is.
+    private var chosenMachine = MachineFilter.Choice.all
+    // Nil until Other Machine… asks.
+    public private(set) var otherMachines: OtherMachines?
     public private(set) var verification: Verification?
-    // Counts the checks asked, so that one whose sheet closed or that another replaced changes nothing.
+    // Counts the checks and the reads of Other Machine… asked, so that one whose sheet closed or that another replaced
+    // changes nothing.
     @ObservationIgnored private var verifications = 0
-    @ObservationIgnored private var all: [ActivityRow] = []
+    @ObservationIgnored private var otherReads = 0
+    @ObservationIgnored private var loaded = ActivityRows()
+    // The loader's start the rows are of; counts the rows replaced whole, by a start's or a whole batch; the newest
+    // whole batch taken, and the newest batch taken since.
+    @ObservationIgnored private var loadedStart = 0
+    @ObservationIgnored private var epoch = 0
+    @ObservationIgnored private var wholeRevision = 0
+    @ObservationIgnored private var takenRevision = 0
+    // The machines of the loaded rows the picker lists, and the listing shown before the current one.
+    @ObservationIgnored private var seen: [VirtualMachineID: ActivityListing.SeenMachine] = [:]
+    // Counts the library's changes, so a picker made off the main actor from an older library is made again.
+    @ObservationIgnored private var libraryRevision = 0
+    @ObservationIgnored private var retired: ActivityListing?
+    // The loaded rows the listings shown read: paging to the cap with a filter that keeps nothing reads each row once.
+    @ObservationIgnored private(set) var listingRowsRead = 0
     @ObservationIgnored private let loader: ActivityLoader
     @ObservationIgnored private let audit: any AuditService
     @ObservationIgnored private let machineService: any VirtualMachineService
@@ -566,22 +661,8 @@ public final class ActivityModel {
     // The listing last asked for, and the task that makes it.
     @ObservationIgnored private var asked = 0
     @ObservationIgnored private var making: Task<Void, Never>?
-    // Activity showed, so the picker wants the trail's machines.
-    @ObservationIgnored private var machinesWanted = false
-    @ObservationIgnored private var machinesHeld = MachinesHeld.nothing
-    @ObservationIgnored private var machinesRead: Task<Void, Never>?
-    // The newest record loaded that may change the picker's machines, the newest loaded, and the first page's newest.
+    // The newest record the tail read that made or deleted a machine.
     @ObservationIgnored private var machineChange: UInt64 = 0
-    @ObservationIgnored private var newestRecord: UInt64?
-    @ObservationIgnored private var firstPageNewest: UInt64?
-
-    // The trail the picker's machines were read from.
-    private enum MachinesHeld {
-        case nothing
-        // Read before any page: Activity starts both at once, so it holds what the first page reads.
-        case firstPage
-        case upTo(UInt64)
-    }
 
     // `words` are the views' words for a row's Action and From, which search and sort read too.
     public init(
@@ -608,12 +689,9 @@ public final class ActivityModel {
             await readLibrary()
             let batch = try await loader.start(since: filter.range.start(now: now()))
             guard current == generation else { return }
-            await take(batch)
+            await take([batch])
             problem = nil
             isLoaded = true
-            if machinesProblem != nil {
-                Task { await readMachines() }
-            }
             try await fill(current)
         } catch is CancellationError {
             return
@@ -626,9 +704,16 @@ public final class ActivityModel {
         }
     }
 
-    // A machine a link asked for before the library was read takes its name once it is.
+    // Assigned only when it differs, as each assignment makes the picker again. A machine a link asked for before the
+    // library was read takes its name once it is.
     private func readLibrary() async {
-        library = (try? await machineService.virtualMachines().map { ($0.id, $0.name) }) ?? library
+        if let read = try? await machineService.virtualMachines().map({ (id: $0.id, name: $0.name) }),
+            !read.elementsEqual(library, by: { $0.id == $1.id && $0.name == $1.name })
+        {
+            library = read
+            libraryRevision += 1
+            updateMachines()
+        }
         if var machine = filter.machine, let id = machine.id {
             machine.names.formUnion(library.filter { $0.id == id }.map(\.name))
             if machine != filter.machine {
@@ -655,7 +740,7 @@ public final class ActivityModel {
         let current = generation
         isLoading = true
         do {
-            await take(try await loader.more())
+            await take([try await loader.more()])
             try await fill(current)
         } catch is CancellationError {
         } catch {
@@ -668,7 +753,7 @@ public final class ActivityModel {
 
     private func fill(_ current: Int) async throws {
         while current == generation, hasMore, rows.count < paging.wanted, !Task.isCancelled {
-            await take(try await loader.more())
+            await take([try await loader.more()])
         }
     }
 
@@ -684,9 +769,12 @@ public final class ActivityModel {
                     }
                     continue
                 }
-                if let batch = try await loader.tail(wait: timing.tail), let shown = try await coalesced(batch) {
-                    await take(shown)
-                    if shown.isTailFull {
+                if let batch = try await loader.tail(wait: timing.tail), let taken = try await coalesced(batch) {
+                    if taken.changed {
+                        publish()
+                    }
+                    await waitForRows()
+                    if taken.isTailFull {
                         await load()
                     }
                 }
@@ -700,62 +788,178 @@ public final class ActivityModel {
         }
     }
 
-    // Pages that come within `coalesce` of the tail's last change join this one; a load meanwhile shows them itself.
-    private func coalesced(_ batch: ActivityLoader.Batch) async throws -> ActivityLoader.Batch? {
-        var batch = batch
+    // The tail's rows join those held at once, and those of pages that come within `coalesce` of the tail's last change
+    // join them; the table shows them together, unless a page or a filter shows them first.
+    private func coalesced(_ batch: ActivityLoader.Batch) async throws -> (changed: Bool, isTailFull: Bool)? {
+        var changed = await absorb([batch])
+        var isTailFull = batch.isTailFull
         if let tailShown {
             let wait = timing.coalesce - (ContinuousClock.now - tailShown)
             if wait > .zero {
                 let current = generation
                 try await Task.sleep(for: wait)
                 while !Task.isCancelled, let next = try await loader.tail(wait: .zero) {
-                    batch = next
+                    changed = await absorb([next]) || changed
+                    isTailFull = isTailFull || next.isTailFull
                 }
                 try Task.checkCancellation()
                 guard current == generation else { return nil }
             }
         }
         tailShown = .now
-        return batch
+        return (changed, isTailFull)
     }
 
-    // A batch that comes back after a later one, as the tail's after a page loaded while it waited, is dropped.
-    private func take(_ batch: ActivityLoader.Batch) async {
-        if firstPageNewest == nil {
-            firstPageNewest = batch.newest
-            if case .firstPage = machinesHeld {
-                machinesHeld = .upTo(batch.newest)
-            }
+    private func take(_ batches: [ActivityLoader.Batch]) async {
+        if await absorb(batches) {
+            publish()
         }
-        newestRecord = max(newestRecord ?? 0, batch.newest)
-        if batch.machineChange > machineChange {
-            machineChange = batch.machineChange
-            if machinesWanted, machinesStale {
-                Task { await readMachines() }
-            }
-        }
-        guard batch.revision > shownRevision else { return }
-        shownRevision = batch.revision
-        all = batch.rows
-        loadedRows = batch.rows.count
-        records = batch.records
-        hasMore = batch.hasMore
-        isCapped = batch.isCapped
-        publish()
         await waitForRows()
     }
 
-    // Each change asks for a listing; one asked for later stops the one before it, which never shows.
+    // The batches' rows join those held; false when no row changed. Batches whose rows came out of step, as one that
+    // waited behind a later one, bring every row of the range.
+    private func absorb(_ batches: [ActivityLoader.Batch]) async -> Bool {
+        var changed = false
+        var inStep = true
+        for batch in batches {
+            let taken = take(batch)
+            changed = changed || taken.changed
+            inStep = inStep && taken.inStep
+        }
+        for _ in 0..<3 where !inStep {
+            let taken = take(await loader.whole())
+            changed = changed || taken.changed
+            inStep = taken.inStep
+        }
+        loadedRows = loaded.count
+        return changed
+    }
+
+    private func take(_ batch: ActivityLoader.Batch) -> (inStep: Bool, changed: Bool) {
+        if batch.machineChange > machineChange {
+            machineChange = batch.machineChange
+            Task { await readLibrary() }
+            if otherMachines != nil {
+                Task { await readOtherMachines() }
+            }
+        }
+        if batch.revision > shownRevision {
+            shownRevision = batch.revision
+            records = batch.records
+            hasMore = batch.hasMore
+            isCapped = batch.isCapped
+        }
+        guard batch.start >= loadedStart else { return (true, false) }
+        if batch.start > loadedStart {
+            replace(with: ActivityRows(), start: batch.start, revision: 0)
+        }
+        if batch.isWhole {
+            // A batch taken already holds rows this one does not.
+            guard batch.revision >= takenRevision else { return (false, false) }
+            var whole = ActivityRows()
+            whole.appendOlder(batch.older)
+            whole.appendNewer(batch.newer)
+            replace(with: whole, start: batch.start, revision: batch.revision)
+            return (true, true)
+        }
+        guard batch.revision > wholeRevision else { return (true, false) }
+        takenRevision = max(takenRevision, batch.revision)
+        var inStep = true
+        let olderNew = batch.older.dropFirst(max(0, loaded.historyCount - batch.olderAfter))
+        if batch.olderAfter > loaded.historyCount {
+            inStep = false
+        } else {
+            loaded.appendOlder(Array(olderNew))
+        }
+        let newerNew = batch.newer.dropFirst(max(0, loaded.freshCount - batch.newerAfter))
+        if batch.newerAfter > loaded.freshCount {
+            inStep = false
+        } else {
+            loaded.appendNewer(Array(newerNew))
+        }
+        for joined in batch.joined where !loaded.replace(joined.place, with: joined.row) {
+            inStep = false
+        }
+        return (inStep, !olderNew.isEmpty || !newerNew.isEmpty || !batch.joined.isEmpty)
+    }
+
+    private func replace(with rows: ActivityRows, start: Int, revision: Int) {
+        Self.release(loaded)
+        loaded = rows
+        loadedStart = start
+        epoch += 1
+        wholeRevision = revision
+        takenRevision = revision
+    }
+
+    // Freeing a range's rows one by one would hold the main actor.
+    nonisolated private static func release(_ value: some Sendable) {
+        Task.detached(priority: .background) {
+            withExtendedLifetime(value) {}
+        }
+    }
+
+    // Each change asks for a listing; one asked for later stops the one before it, which never shows. While the
+    // listing shown is the newest asked, for the same filters, sort, day and rows but pages read further back, only
+    // those pages are filtered. The Machine picker's machines are made with it when its rows name others.
     private func publish() {
+        let shown = listing
+        let isNewest = shown.generation == asked
         asked += 1
         let generation = asked
-        let (all, filter, sort, shown, today) = (all, filter, sort, listing, now())
+        let today = now()
+        let picker = MachineSource(seen: seen, library: library, revision: libraryRevision)
         making?.cancel()
-        making = Task {
-            let made = await ActivityListing.make(
-                from: all, filter: filter, sort: sort, today: today, after: shown, generation: generation)
-            if let made, generation == asked {
-                listing = made
+        if isNewest, shown.filter == filter, shown.sort == sort, shown.epoch == epoch,
+            shown.freshCount == loaded.freshCount, shown.replaced == loaded.replaced,
+            shown.pages <= loaded.history.count, Calendar.current.isDate(today, inSameDayAs: shown.today)
+        {
+            let pages = Array(loaded.history[shown.pages...])
+            making = Task.detached(priority: .userInitiated) {
+                let made = await ActivityListing.appending(pages, to: shown, generation: generation)
+                await self.show(made, generation, picker: picker.machines(of: made))
+            }
+        } else {
+            let (loaded, epoch, filter, sort) = (loaded, epoch, filter, sort)
+            // Detached, so the rows it holds are let go off the main actor.
+            making = Task.detached(priority: .userInitiated) {
+                let made = await ActivityListing.make(
+                    from: loaded, epoch: epoch, filter: filter, sort: sort, today: today, after: shown,
+                    generation: generation)
+                await self.show(made, generation, picker: picker.machines(of: made))
+            }
+        }
+    }
+
+    // What the Machine picker's machines are made from: the loaded rows' machines it lists, and the library.
+    private struct MachineSource: Sendable {
+        var seen: [VirtualMachineID: ActivityListing.SeenMachine]
+        var library: [(id: VirtualMachineID, name: String)]
+        var revision: Int
+
+        // Nil when the listing's rows name the machines the picker lists.
+        func machines(of made: ActivityListing?) -> (machines: MachineFilter, revision: Int)? {
+            guard let made, made.machines != seen else { return nil }
+            return (MachineFilter(library: library, trail: ActivityModel.trail(of: made.machines)), revision)
+        }
+    }
+
+    // The listing the table showed before stays until this one replaced it there, then is freed off the main actor.
+    private func show(_ made: ActivityListing?, _ generation: Int, picker: (machines: MachineFilter, revision: Int)?) {
+        guard let made, generation == asked else { return }
+        if let retired {
+            Self.release(retired)
+        }
+        retired = listing
+        listing = made
+        listingRowsRead += made.rowsRead
+        if made.machines != seen {
+            seen = made.machines
+            if let picker, picker.revision == libraryRevision {
+                set(machines: picker.machines)
+            } else {
+                updateMachines()
             }
         }
     }
@@ -775,61 +979,63 @@ public final class ActivityModel {
 
     // MARK: - The Machine picker and From menu
 
-    // Every machine the trail knows, whatever the range and the pages loaded: read once Activity shows,
-    // and again once a page or the tail reads a file's start or a machine made or deleted newer than the trail the
-    // last read held. A failed read keeps the machines read before, and is tried again with the next such record, a
-    // load or Try Again.
-    public func readMachines() async {
-        machinesWanted = true
-        if machinesRead == nil, machinesStale {
-            machinesRead = Task {
-                await readStaleMachines()
-                machinesRead = nil
-            }
-        }
-        await machinesRead?.value
+    // The library's machines and every machine of the loaded rows; the trail's others are Other Machine…'s.
+    private func updateMachines() {
+        set(machines: MachineFilter(library: library, trail: Self.trail(of: seen)))
     }
 
-    private var machinesStale: Bool {
-        switch machinesHeld {
-        case .nothing: true
-        case .firstPage: false
-        case .upTo(let seq): machineChange > seq
+    private func set(machines updated: MachineFilter) {
+        if updated != machines {
+            machines = updated
+            updateChoice()
         }
     }
 
-    private func readStaleMachines() async {
-        while machinesStale {
-            let start = newestRecord
-            await readLibrary()
-            do {
-                audited = try await audit.auditMachines()
-            } catch {
-                machinesProblem = error
-                return
-            }
-            machinesProblem = nil
-            machinesHeld = (start ?? firstPageNewest).map(MachinesHeld.upTo) ?? .firstPage
+    nonisolated private static func trail(
+        of seen: [VirtualMachineID: ActivityListing.SeenMachine]
+    ) -> [MachineFilter.Machine] {
+        seen.map { id, machine in
+            let kind: MachineFilter.Kind =
+                switch machine.lifecycle {
+                case .deleted?: .deleted
+                case .created(isEphemeral: true)?: .temporary
+                case .created(isEphemeral: false)?, nil: .elsewhere
+                }
+            return MachineFilter.Machine(id: id, names: machine.names, kind: kind)
         }
     }
 
-    public var machines: MachineFilter {
-        MachineFilter(library: library, audited: audited)
+    // Other Machine…: read now, and again when the tail reads a machine made or deleted while it shows. A read that
+    // fails keeps the machines read before.
+    public func readOtherMachines() async {
+        otherReads += 1
+        let asked = otherReads
+        if otherMachines == nil {
+            otherMachines = .reading
+        }
+        let result: OtherMachines
+        do {
+            result = .read(try await audit.auditMachines().reversed())
+        } catch is CancellationError {
+            return
+        } catch {
+            result = .failed(error)
+        }
+        guard asked == otherReads else { return }
+        if case .failed = result, case .read = otherMachines {
+            return
+        }
+        otherMachines = result
     }
 
-    // A filter by a machine the picker no longer lists stays chosen until the person changes it; one by names alone,
-    // as a record without an identifier gives, shows the machine the picker knows by one of them, or else the name.
+    // The sheet closed: a read still running is forgotten.
+    public func endOtherMachines() {
+        otherReads += 1
+        otherMachines = nil
+    }
+
     public var machineChoice: MachineFilter.Choice {
-        get {
-            guard let machine = filter.machine else { return .all }
-            guard let id = machine.id ?? known(named: machine.names)?.id else {
-                return machine.names.sorted().first.map(MachineFilter.Choice.named) ?? .all
-            }
-            let choice = machines.choice(for: id)
-            guard case .machine(var shown) = choice, shown.names.isEmpty else { return choice }
-            shown.names = machine.names.sorted()
-            return .machine(shown)
-        }
+        get { chosenMachine }
         set {
             switch newValue {
             case .all: filter.machine = nil
@@ -837,6 +1043,28 @@ public final class ActivityModel {
             case .named(let name): show(machine: nil, names: [name])
             }
         }
+    }
+
+    // A filter by a machine the picker no longer lists stays chosen until the person changes it; one by names alone,
+    // as a record without an identifier gives, shows the machine the picker knows by one of them, or else the name.
+    private func updateChoice() {
+        let choice = Self.choice(for: filter.machine, in: machines)
+        if choice != chosenMachine {
+            chosenMachine = choice
+        }
+    }
+
+    private static func choice(
+        for machine: ActivityFilter.Machine?, in machines: MachineFilter
+    ) -> MachineFilter.Choice {
+        guard let machine else { return .all }
+        guard let id = machine.id ?? machines.machine(named: machine.names)?.id else {
+            return machine.names.sorted().first.map(MachineFilter.Choice.named) ?? .all
+        }
+        let choice = machines.choice(for: id)
+        guard case .machine(var shown) = choice, shown.names.isEmpty else { return choice }
+        shown.names = machine.names.sorted()
+        return .machine(shown)
     }
 
     // The agents' clients in loaded rows, by the first record of each.
@@ -849,19 +1077,12 @@ public final class ActivityModel {
     // A row's machine, with every name the trail and the library know for it.
     public func show(_ machine: AuditMachine) {
         let names = Set(machine.name.map { [$0] } ?? [])
-        let id = machine.id ?? known(named: names)?.id
+        let id = machine.id ?? machines.machine(named: names)?.id
         guard let id, case .machine(let known) = machines.choice(for: id) else {
             show(machine: id, names: names)
             return
         }
         show(machine: id, names: names.union(known.names))
-    }
-
-    private func known(named names: Set<String>) -> MachineFilter.Machine? {
-        for case .machine(let machine) in machines.choices where !names.isDisjoint(with: machine.names) {
-            return machine
-        }
-        return nil
     }
 
     // A menu, a link or another window asked for this machine's records, or every machine's.

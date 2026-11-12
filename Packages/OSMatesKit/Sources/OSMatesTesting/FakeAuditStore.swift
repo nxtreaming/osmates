@@ -148,13 +148,17 @@ public final class FakeAuditStore: AuditStore, Sendable {
         try state.withLock { state in
             if let failure = state.failure { throw AuditStoreError.failed(failure) }
             state.listings += 1
+            // Its first record and its last, as the store reads a file's head and tail, not every line.
             return state.files.filter { AuditFile.firstSeq(of: $0.key) != nil }.map { name, file in
-                let records = AuditLine.lines(of: file.data).lines.compactMap { line -> AuditParsedLine? in
+                let lines = AuditLine.lines(of: file.data).lines
+                let parsed = { (line: Data) -> AuditParsedLine? in
                     if case .success(let parsed) = AuditLine.parse(line) { parsed } else { nil }
                 }
+                let first = lines.lazy.compactMap(parsed).first
+                let last = lines.reversed().lazy.compactMap(parsed).first
                 return AuditFileSummary(
-                    name: name, size: UInt64(file.data.count), first: records.first?.record.seq,
-                    last: records.last?.record.seq, lastHash: records.last?.hash, lastTime: records.last?.record.date)
+                    name: name, size: UInt64(file.data.count), first: first?.record.seq, last: last?.record.seq,
+                    lastHash: last?.hash, lastTime: last?.record.date)
             }
         }
     }
@@ -214,9 +218,10 @@ public final class FakeAuditStore: AuditStore, Sendable {
     public func append(_ line: Data) throws {
         try state.withLock { state in
             guard let current = state.current else { throw AuditStoreError.failed("No file of the trail is open.") }
-            guard !state.moved, let file = state.files[current] else { throw AuditStoreError.moved }
-            guard file.data.count == state.offset else {
-                throw AuditStoreError.changed(by: Int64(file.data.count - state.offset))
+            // The size alone, so the append below changes the file's bytes in place rather than a copy of them.
+            guard !state.moved, let size = state.files[current]?.data.count else { throw AuditStoreError.moved }
+            guard size == state.offset else {
+                throw AuditStoreError.changed(by: Int64(size - state.offset))
             }
             if let failure = state.failure { throw AuditStoreError.failed(failure) }
             state.files[current]?.data.append(line)

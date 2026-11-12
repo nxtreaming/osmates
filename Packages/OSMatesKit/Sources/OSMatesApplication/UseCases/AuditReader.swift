@@ -11,15 +11,19 @@ public struct AuditReader: AuditService, Sendable {
     private let store: any AuditStore
     private let heads: any AuditHeads
     private let snapshot: @Sendable () async -> AuditSnapshot
+    private let machines: AuditMachineIndex
     private let now: @Sendable () -> Date
     private let poll: Duration
 
+    // `machines` is the writer's, `AuditTrail.machines`; without it, every file but the one being written is read once.
     public init(
         store: any AuditStore, heads: any AuditHeads, snapshot: @escaping @Sendable () async -> AuditSnapshot,
-        now: @escaping @Sendable () -> Date = { .now }, poll: Duration = .milliseconds(250)
+        machines: AuditMachineIndex? = nil, now: @escaping @Sendable () -> Date = { .now },
+        poll: Duration = .milliseconds(250)
     ) {
         self.store = store
         self.heads = heads
+        self.machines = machines ?? AuditMachineIndex(store: store)
         self.snapshot = snapshot
         self.now = now
         self.poll = poll
@@ -408,35 +412,7 @@ public struct AuditReader: AuditService, Sendable {
 
     public func auditMachines() async throws -> [AuditedMachine] {
         let snapshot = await snapshot()
-        var machines: [VirtualMachineID: AuditedMachine] = [:]
-        var ids: [String: VirtualMachineID] = [:]
-        for name in try files(upTo: snapshot) {
-            for line in AuditLine.lines(of: try read(name, snapshot)).lines {
-                guard case .success(let parsed) = AuditLine.parse(line) else { continue }
-                let record = parsed.record
-                let id = record.machine?.id ?? record.machine?.name.flatMap { ids[$0] }
-                guard let id else { continue }
-                var machine = machines[id] ?? AuditedMachine(id: id)
-                machine.records += 1
-                if let name = record.machine?.name {
-                    ids[name] = id
-                    if !machine.names.contains(name) {
-                        machine.names.append(name)
-                    }
-                }
-                if record.type == .event, record.op == "created" {
-                    machine.created = record.time
-                    machine.origin = record.detail["origin"]?.string
-                    machine.isEphemeral = record.detail["ephemeral"]?.bool ?? false
-                    machine.creator = record.detail["creator"]?.string
-                    machine.deleted = nil
-                } else if record.type == .event, record.op == "deleted" {
-                    machine.deleted = record.time
-                }
-                machines[id] = machine
-            }
-        }
-        return machines.values.sorted { ($0.created ?? "", $0.id.description) < ($1.created ?? "", $1.id.description) }
+        return try await machines.machines(in: try files(upTo: snapshot), upTo: snapshot)
     }
 
     // Off the request's task at utility priority: a long trail decodes millions of lines. The heads are those logged

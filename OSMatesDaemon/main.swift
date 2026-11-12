@@ -112,11 +112,14 @@ let host = HostCapacity(
 let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
 let auditStore = FileAuditStore()
 let auditHeads = SystemLogAuditHeads(imagePathSuffix: "/" + UpdateBootstrap.bundleProgram)
+// The machines of each closed file stay in the cache folder, so a start reads only the files without them.
 let trail = AuditTrail(
     store: auditStore, heads: auditHeads,
     identity: AuditTrail.Identity(
-        build: installed.own.signature, version: version, processIdentifier: getpid(), account: NSUserName()))
-let reader = AuditReader(store: auditStore, heads: auditHeads, snapshot: { await trail.snapshot() })
+        build: installed.own.signature, version: version, processIdentifier: getpid(), account: NSUserName()),
+    saved: FileAuditIndexStore())
+let reader = AuditReader(
+    store: auditStore, heads: auditHeads, snapshot: { await trail.snapshot() }, machines: trail.machines)
 // Agents' sessions on the machines the person chose, beside the trail, which anchors each recording (ADR-0101).
 let recordingStore = FileRecordingStore()
 let recordingReader = RecordingReader(store: recordingStore)
