@@ -12,6 +12,8 @@ In the details, **Show This Session** lists the related calls. **Show in Recordi
 
 Records are newest first: when, machine, who, action and result. To see one machine's records, choose **Show Agent Activity** from its **Overview** or **Machine** menu.
 
+In the toolbar, **Machine** lists your machines and the machines in the loaded records. To find a deleted machine, choose **Other Machine…** from **Machine**, select it and click **Show**.
+
 ## What the audit trail keeps
 
 The audit trail records agent calls, changes you make in the app or on the command line, and machine creation, starts, stops and deletion. Each record has the agent, tool, machine and result.
