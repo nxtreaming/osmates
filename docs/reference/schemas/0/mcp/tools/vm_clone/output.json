@@ -850,6 +850,26 @@
       ],
       "type": "object"
     },
+    "PulledImage": {
+      "properties": {
+        "digest": {
+          "type": "string"
+        },
+        "pulledAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "reference": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "digest",
+        "pulledAt",
+        "reference"
+      ],
+      "type": "object"
+    },
     "RecordingSetting": {
       "enum": [
         "off",
@@ -1333,6 +1353,9 @@
     },
     "processor": {
       "$ref": "#/$defs/ProcessorModel"
+    },
+    "pulledFrom": {
+      "$ref": "#/$defs/PulledImage"
     },
     "recording": {
       "$ref": "#/$defs/RecordingSetting"

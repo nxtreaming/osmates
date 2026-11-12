@@ -31,6 +31,8 @@ public actor JobQueue {
     private let recording: (any SessionRecording)?
     // Update macOS…, which saves the machine before it installs (ADR-0133).
     private let macOSUpdates: MacOSUpdates?
+    // Templates through OCI registries (ADR-0186).
+    private let images: MachineImages?
     private var entries: [JobID: Entry] = [:]
 
     public init(
@@ -38,9 +40,10 @@ public actor JobQueue {
         retention: Duration = .seconds(60 * 60), startTimeout: Duration = .seconds(180),
         progressInterval: Duration = .seconds(1), gate: UpdateGate = UpdateGate(),
         audit: (any AuditRecorder)? = nil, recording: (any SessionRecording)? = nil,
-        macOSUpdates: MacOSUpdates? = nil
+        macOSUpdates: MacOSUpdates? = nil, images: MachineImages? = nil
     ) {
         self.macOSUpdates = macOSUpdates
+        self.images = images
         self.gate = gate
         self.audit = audit
         self.recording = recording
@@ -90,10 +93,31 @@ public actor JobQueue {
         }
     }
 
+    // The step before ends as this one begins (ADR-0185).
+    private func begin(_ step: RunStep, of id: JobID) {
+        guard entries[id]?.status.state == .running else { return }
+        let now = Date.now
+        var steps = entries[id]?.status.steps ?? []
+        if let last = steps.indices.last, steps[last].ended == nil {
+            steps[last].ended = now
+        }
+        steps.append(JobStep(step, started: now))
+        entries[id]?.status.steps = steps
+        entries[id]?.status.updatedAt = now
+    }
+
+    private func noteProblem(_ problem: String, of id: JobID) {
+        guard entries[id]?.status.state == .running, let last = entries[id]?.status.steps?.indices.last else { return }
+        entries[id]?.status.steps?[last].problem = problem
+    }
+
     private func finish(_ id: JobID, _ state: JobState, result: JobResult? = nil, failure: ServiceFailure? = nil) {
         if let before = entries[id]?.beforeSilence {
             entries[id]?.status.progress = before
             entries[id]?.beforeSilence = nil
+        }
+        if let last = entries[id]?.status.steps?.indices.last, entries[id]?.status.steps?[last].ended == nil {
+            entries[id]?.status.steps?[last].ended = .now
         }
         entries[id]?.status.state = state
         entries[id]?.status.result = result
@@ -187,7 +211,10 @@ public actor JobQueue {
                 run.source = try await agentTemplate(making: id, progress: progress)
             }
             let disposable = DisposableRun(service: service, host: host, startTimeout: startTimeout)
-            return .run(try await disposable.perform(run, progress: progress, output: write))
+            let steps = DisposableRun.Steps(
+                begin: { [weak self] step in await self?.begin(step, of: id) },
+                problem: { [weak self] problem in await self?.noteProblem(problem, of: id) })
+            return .run(try await disposable.perform(run, progress: progress, output: write, steps: steps))
         case .transfer(let transfer):
             return .transfer(
                 try await FileTransfers(service: service, host: host)
@@ -227,6 +254,12 @@ public actor JobQueue {
                     progress: { await progress(JobProgress(message: $0)) }))
         case .moveImageCache(let request):
             return .imageCacheMoved(try await moveImageCache(request, job: id, progress: progress))
+        case .pushTemplate(let request):
+            guard let images else { throw ServiceError.invalidInput("This osmatesd pushes no templates.") }
+            return .pushed(try await images.push(request, job: id, progress: progress))
+        case .pullTemplate(let request):
+            guard let images else { throw ServiceError.invalidInput("This osmatesd pulls no templates.") }
+            return .pulled(try await images.pull(request, job: id, progress: progress))
         case .updateMacOS(let machine, let label, let install):
             guard let macOSUpdates else { throw ServiceError.invalidInput("This osmatesd does not update macOS.") }
             return .macOSUpdate(

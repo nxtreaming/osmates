@@ -1,0 +1,48 @@
+{
+  "$defs": {
+    "Milliseconds": {
+      "type": "integer"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/template/push.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "chunks": {
+      "type": "integer"
+    },
+    "digest": {
+      "type": "string"
+    },
+    "elapsed": {
+      "$ref": "#/$defs/Milliseconds"
+    },
+    "reference": {
+      "type": "string"
+    },
+    "size": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "template": {
+      "type": "string"
+    },
+    "uploadedBytes": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "uploadedChunks": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "chunks",
+    "digest",
+    "elapsed",
+    "reference",
+    "size",
+    "template",
+    "uploadedBytes",
+    "uploadedChunks"
+  ],
+  "type": "object"
+}

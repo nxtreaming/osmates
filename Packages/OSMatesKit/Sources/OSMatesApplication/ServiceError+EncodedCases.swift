@@ -41,6 +41,7 @@ extension ServiceError: EncodedCases {
         case credentialNeedsAllowlist, credentialHostNotAllowed, credentialsStillGranted, credentialTrustUnavailable
         case machineIsTemplate, templateRefused, notATemplate, noAgentTemplate, macOSUpdate, firmwareUpdate
         case identifierNotKept, machineIdentifierInUse
+        case imageTransfer
     }
 
     public var encodedCase: EncodedCase {
@@ -206,6 +207,7 @@ extension ServiceError: EncodedCases {
         case .firmwareUpdate: .firmwareUpdate
         case .identifierNotKept: .identifierNotKept
         case .machineIdentifierInUse: .machineIdentifierInUse
+        case .imageTransfer: .imageTransfer
         }
     }
 }

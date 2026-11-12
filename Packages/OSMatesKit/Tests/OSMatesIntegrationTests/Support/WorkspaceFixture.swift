@@ -85,7 +85,8 @@ struct WorkspaceFixture {
     // The Mac's own git, with neither the person's nor the system's configuration.
     @discardableResult
     func git(_ arguments: [String], in folder: URL) throws -> String {
-        let developer = try #require(SystemGit.activeDeveloperFolder())
+        let developer = try IntegrationEnvironment.run(URL(filePath: "/usr/bin/xcode-select"), ["-p"])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         return try IntegrationEnvironment.run(
             URL(filePath: "/usr/bin/env"),
             [

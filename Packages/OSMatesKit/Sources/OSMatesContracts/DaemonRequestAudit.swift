@@ -26,7 +26,7 @@ extension DaemonRequest {
             .typePairingCode, .closePairingWindow, .connectRemoteMac, .rememberRemoteMac, .forgetPairedMac,
             .allowDeviceKey, .renewDeviceKey, .addCredential, .changeCredential, .removeCredential, .grantCredential,
             .revokeCredential, .trustCredentialAuthority, .invitePasskey, .registerPasskey, .addPushSubscription,
-            .removePushSubscription, .openRemoteView:
+            .removePushSubscription, .openRemoteView, .addCIRunner, .removeCIRunner:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
             .read
@@ -50,7 +50,7 @@ extension DaemonRequest {
             .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus, .remoteTokens,
             .remoteConnections, .remoteDevices, .pairingStatus, .reportRemoteNetwork, .askPairing, .pairingAskEnded,
             .remoteDialed, .deviceConnection, .deviceKeyDone, .credentials, .edition, .reportTailnet,
-            .passkeySignedIn, .remoteViewEnded, .sessionUndo, .remoteViewers:
+            .passkeySignedIn, .remoteViewEnded, .sessionUndo, .remoteViewers, .ciRunners:
             .none
         // The router records a paired Mac's request as its own, by the Mac (ADR-0151 point 7).
         case .asDevice:
@@ -136,7 +136,8 @@ extension DaemonRequest {
             .typePairingCode, .closePairingWindow, .connectRemoteMac, .deviceKeyDone, .allowDeviceKey,
             .renewDeviceKey, .credentials, .addCredential, .changeCredential, .removeCredential,
             .revokeCredential(_, .all), .edition, .reportTailnet, .registerPasskey, .passkeySignedIn,
-            .addPushSubscription, .removePushSubscription, .invitePasskey, .remoteViewers:
+            .addPushSubscription, .removePushSubscription, .invitePasskey, .remoteViewers, .ciRunners, .addCIRunner,
+            .removeCIRunner:
             nil
         }
     }
@@ -237,6 +238,14 @@ extension DaemonRequest {
         case .revokeCredential(let name, let from):
             ["credential": AuditValue(name)].merging(from == .all ? ["all": AuditValue(true)] : [:]) { _, new in new }
         case .trustCredentialAuthority(_, let remove): remove ? ["remove": AuditValue(true)] : [:]
+        // The credential by its name, never its value (ADR-0184).
+        case .addCIRunner(let pool):
+            [
+                "runner": AuditValue(pool.name), "source": AuditValue(pool.source), "slots": AuditValue(pool.slots),
+                "github": AuditValue(pool.github.description), "api": AuditValue(pool.api.host() ?? ""),
+                "credential": AuditValue(pool.credential),
+            ]
+        case .removeCIRunner(let name): ["runner": AuditValue(name)]
         case .suspendMachine, .pause, .resume, .listVirtualMachines, .info, .remountShares, .screenshot,
             .displayState, .waitForDisplay, .showWindow, .waitForGuestAgent, .setPassword, .listTemplates,
             .latestRestoreImage, .library, .thumbnail, .inspectInstallationFile, .inspectDiskImage, .surveyImport,
@@ -254,7 +263,7 @@ extension DaemonRequest {
             .askPairing, .pairingAskEnded, .remoteDialed, .deviceConnection, .asDevice, .remoteDevices,
             .openPairingWindow, .pairingStatus, .typePairingCode, .closePairingWindow, .deviceKeyDone,
             .allowDeviceKey, .renewDeviceKey, .credentials, .edition, .reportTailnet, .passkeySignedIn, .invitePasskey,
-            .openRemoteView, .remoteViewEnded, .sessionUndo, .remoteViewers:
+            .openRemoteView, .remoteViewEnded, .sessionUndo, .remoteViewers, .ciRunners:
             [:]
         }
     }

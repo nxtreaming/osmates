@@ -289,6 +289,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     // which has the same identifier, runs (ADR-0176).
     case identifierNotKept(String, reason: IdentifierRefusal)
     case machineIdentifierInUse(machine: String, running: String)
+    // A push of a template to an OCI registry, or a pull of one, that the registry or the image refused (ADR-0186).
+    case imageTransfer(ImageTransferProblem)
 }
 
 public struct PermissionDenial: Codable, Hashable, Sendable {
@@ -929,6 +931,8 @@ extension ServiceError: CustomStringConvertible {
             Self.templateRefused(name, reason)
         case .notATemplate(let name):
             Explanation(problem: "\(name) is not a template.", kind: .wrongInput)
+        case .imageTransfer(let problem):
+            problem.explanation
         case .macOSUpdate(let machine, let problem):
             Self.explain(problem, of: machine)
         case .firmwareUpdate(let machine, let problem):

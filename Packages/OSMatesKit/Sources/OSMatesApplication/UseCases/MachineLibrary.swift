@@ -2175,6 +2175,33 @@ public actor MachineLibrary {
         try await updating(machine) { $0.templateSince = nil }
     }
 
+    // MARK: - Pulled templates (ADR-0186)
+
+    // The name stays the pull's until it is released, so that no machine takes it while the image comes.
+    public func reserveName(_ name: String) async throws {
+        try await reserve(name)
+    }
+
+    public func releaseName(_ name: String) {
+        reservedNames.remove(name)
+    }
+
+    // The startup volume's library takes `needed` more bytes, once deletes under way gave their space back.
+    public func checkRoomForPull(_ needed: UInt64) async throws {
+        var space = try await libraryVolume(on: nil)
+        if needed > space.available, await store.settleDeletes(within: Self.deleteWait) {
+            space = try await libraryVolume(on: nil)
+        }
+        guard needed <= space.available else {
+            throw ServiceError.insufficientSpace(
+                needed: needed, available: space.available, volume: space.name, purpose: .creation)
+        }
+    }
+
+    public func joinedPulledTemplate(_ template: MachineConfiguration) async {
+        await joinedLibrary(template)
+    }
+
     private func updating(_ machine: MachineConfiguration, _ change: (inout MachineConfiguration) -> Void)
         async throws -> MachineConfiguration
     {

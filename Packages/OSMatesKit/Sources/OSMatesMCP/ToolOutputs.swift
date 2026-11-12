@@ -403,6 +403,8 @@ public enum ToolOutputs {
                 case .macOSUpdate: try plain(MacOSUpdateResult.self)
                 case .firmwareUpdate: try plain(FirmwareUpdateResult.self)
                 case .imageCacheMoved: try plain(ImageCacheMoveResult.self)
+                case .pushed: try plain(ImagePushResult.self)
+                case .pulled: try plain(ImagePullResult.self)
                 }
             var object = try definition(of: result).adding("job", .string, required: alwaysAJob)
             object.title = kind.rawValue

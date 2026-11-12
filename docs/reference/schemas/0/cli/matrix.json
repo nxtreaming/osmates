@@ -1,0 +1,324 @@
+{
+  "$defs": {
+    "CommandLineError.Action": {
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "destructive": {
+          "type": "boolean"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "destructive",
+        "purpose"
+      ],
+      "type": "object"
+    },
+    "CommandLineError.Body": {
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/CommandLineError.Action"
+          },
+          "type": "array"
+        },
+        "code": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ProblemKind"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "actions",
+        "kind",
+        "message"
+      ],
+      "type": "object"
+    },
+    "Explanation": {
+      "$ref": "#/$defs/CommandLineError.Body"
+    },
+    "GuestOperatingSystem": {
+      "enum": [
+        "linux",
+        "macOS",
+        "windows"
+      ],
+      "type": "string"
+    },
+    "GuestOutputStream": {
+      "enum": [
+        "stdout",
+        "stderr"
+      ],
+      "type": "string"
+    },
+    "GuestProcessState": {
+      "properties": {
+        "exitCode": {
+          "type": "integer"
+        },
+        "isRunning": {
+          "type": "boolean"
+        },
+        "signal": {
+          "type": "integer"
+        },
+        "timedOut": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "isRunning",
+        "timedOut"
+      ],
+      "type": "object"
+    },
+    "JobID": {
+      "type": "string"
+    },
+    "MatrixMachineResult": {
+      "properties": {
+        "clone": {
+          "type": "string"
+        },
+        "copiedOut": {
+          "items": {
+            "$ref": "#/$defs/TransferResult"
+          },
+          "type": "array"
+        },
+        "elapsed": {
+          "$ref": "#/$defs/Milliseconds"
+        },
+        "exit": {
+          "$ref": "#/$defs/GuestProcessState"
+        },
+        "failure": {
+          "$ref": "#/$defs/ServiceFailure"
+        },
+        "job": {
+          "$ref": "#/$defs/JobID"
+        },
+        "machine": {
+          "type": "string"
+        },
+        "operatingSystem": {
+          "$ref": "#/$defs/GuestOperatingSystem"
+        },
+        "outcome": {
+          "$ref": "#/$defs/MatrixOutcome"
+        },
+        "output": {
+          "items": {
+            "$ref": "#/$defs/MatrixStreamOutput"
+          },
+          "type": "array"
+        },
+        "started": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/MatrixStepResult"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "copiedOut",
+        "elapsed",
+        "machine",
+        "operatingSystem",
+        "outcome",
+        "output",
+        "steps"
+      ],
+      "type": "object"
+    },
+    "MatrixOutcome": {
+      "enum": [
+        "passed",
+        "failed",
+        "error",
+        "cancelled"
+      ],
+      "type": "string"
+    },
+    "MatrixStepOutcome": {
+      "enum": [
+        "passed",
+        "failed",
+        "error",
+        "skipped"
+      ],
+      "type": "string"
+    },
+    "MatrixStepResult": {
+      "properties": {
+        "elapsed": {
+          "$ref": "#/$defs/Milliseconds"
+        },
+        "outcome": {
+          "$ref": "#/$defs/MatrixStepOutcome"
+        },
+        "problem": {
+          "type": "string"
+        },
+        "step": {
+          "$ref": "#/$defs/RunStep"
+        }
+      },
+      "required": [
+        "elapsed",
+        "outcome",
+        "step"
+      ],
+      "type": "object"
+    },
+    "MatrixStreamOutput": {
+      "properties": {
+        "bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "file": {
+          "type": "string"
+        },
+        "stream": {
+          "$ref": "#/$defs/GuestOutputStream"
+        }
+      },
+      "required": [
+        "bytes",
+        "stream"
+      ],
+      "type": "object"
+    },
+    "Milliseconds": {
+      "type": "integer"
+    },
+    "ProblemKind": {
+      "enum": [
+        "failed",
+        "temporary",
+        "wrongInput"
+      ],
+      "type": "string"
+    },
+    "RunStep": {
+      "enum": [
+        "clone",
+        "start",
+        "signIn",
+        "workspace",
+        "copyIn",
+        "program",
+        "copyOut",
+        "diff",
+        "delete"
+      ],
+      "type": "string"
+    },
+    "ServiceFailure": {
+      "$ref": "#/$defs/Explanation"
+    },
+    "TransferResult": {
+      "properties": {
+        "bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "destination": {
+          "type": "string"
+        },
+        "files": {
+          "type": "integer"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "verification": {
+          "$ref": "#/$defs/Verification"
+        }
+      },
+      "required": [
+        "bytes",
+        "destination",
+        "files",
+        "verification"
+      ],
+      "type": "object"
+    },
+    "Verification": {
+      "properties": {
+        "evidence": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Verification.Status"
+        }
+      },
+      "required": [
+        "evidence",
+        "status"
+      ],
+      "type": "object"
+    },
+    "Verification.Status": {
+      "enum": [
+        "verified",
+        "unverified",
+        "failed"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/matrix.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "elapsed": {
+      "$ref": "#/$defs/Milliseconds"
+    },
+    "folder": {
+      "type": "string"
+    },
+    "machines": {
+      "items": {
+        "$ref": "#/$defs/MatrixMachineResult"
+      },
+      "type": "array"
+    },
+    "outcome": {
+      "$ref": "#/$defs/MatrixOutcome"
+    },
+    "report": {
+      "type": "string"
+    },
+    "started": {
+      "format": "date-time",
+      "type": "string"
+    }
+  },
+  "required": [
+    "elapsed",
+    "folder",
+    "machines",
+    "outcome",
+    "report",
+    "started"
+  ],
+  "type": "object"
+}

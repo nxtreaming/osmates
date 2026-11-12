@@ -41,6 +41,7 @@ public enum FuzzCorpus {
             "efi-boot-check", "image-checksums", "user-data", "cast-writer", "diagnostics-text",
             "desktop-setup-console", "pairing-message", "device-message", "template-seal-console",
             "softwareupdate-listing", "variable-store-layout", "view-message", "webauthn", "powershell-stderr",
+            "machine-image",
         ],
         "MCPFuzzTests": ["guest-data", "mcp-messages", "mcp-http"],
         "RemoteFuzzTests": ["tailnet-http"],

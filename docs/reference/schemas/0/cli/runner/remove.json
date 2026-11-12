@@ -1,0 +1,159 @@
+{
+  "$defs": {
+    "CIRunnerFailure": {
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "text"
+      ],
+      "type": "object"
+    },
+    "CIRunnerPhase": {
+      "enum": [
+        "waiting",
+        "starting",
+        "registering",
+        "running",
+        "cleaning"
+      ],
+      "type": "string"
+    },
+    "CIRunnerPool": {
+      "properties": {
+        "api": {
+          "format": "uri",
+          "type": "string"
+        },
+        "credential": {
+          "type": "string"
+        },
+        "github": {
+          "$ref": "#/$defs/GitHubRunnerScope"
+        },
+        "labels": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "onDesktop": {
+          "type": "boolean"
+        },
+        "runnerFolder": {
+          "type": "string"
+        },
+        "runnerGroup": {
+          "type": "integer"
+        },
+        "slots": {
+          "type": "integer"
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "api",
+        "credential",
+        "github",
+        "labels",
+        "name",
+        "onDesktop",
+        "runnerGroup",
+        "slots",
+        "source"
+      ],
+      "type": "object"
+    },
+    "CIRunnerSlot": {
+      "properties": {
+        "clone": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "index": {
+          "type": "integer"
+        },
+        "phase": {
+          "$ref": "#/$defs/CIRunnerPhase"
+        },
+        "runner": {
+          "type": "integer"
+        },
+        "since": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "index",
+        "phase",
+        "since"
+      ],
+      "type": "object"
+    },
+    "GitHubRunnerScope": {
+      "properties": {
+        "owner": {
+          "type": "string"
+        },
+        "repository": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "owner"
+      ],
+      "type": "object"
+    },
+    "GuestOperatingSystem": {
+      "enum": [
+        "linux",
+        "macOS",
+        "windows"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/runner/remove.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "lastFailure": {
+      "$ref": "#/$defs/CIRunnerFailure"
+    },
+    "pool": {
+      "$ref": "#/$defs/CIRunnerPool"
+    },
+    "runsEnded": {
+      "type": "integer"
+    },
+    "slots": {
+      "items": {
+        "$ref": "#/$defs/CIRunnerSlot"
+      },
+      "type": "array"
+    },
+    "system": {
+      "$ref": "#/$defs/GuestOperatingSystem"
+    }
+  },
+  "required": [
+    "pool",
+    "runsEnded",
+    "slots"
+  ],
+  "type": "object"
+}

@@ -74,6 +74,7 @@ ERROR_CODES: frozenset[str] = frozenset(
         "imageCacheRefused",
         "imageChanged",
         "imageChecksumRequired",
+        "imageTransfer",
         "imageUnavailable",
         "importRefused",
         "inputNotSent",

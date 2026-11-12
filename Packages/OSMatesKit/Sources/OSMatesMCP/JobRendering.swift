@@ -225,6 +225,13 @@ extension VirtualMachineToolbox {
             return MCPToolResult(
                 content: [.text("The image cache is in \(move.status.folder).")],
                 structuredContent: (try? JSONValue(encoding: move)) ?? [:])
+        // The person's jobs alone, which no agent's session sees (ADR-0186).
+        case .pushed(let push):
+            return MCPToolResult(
+                content: [.text(push.line)], structuredContent: (try? JSONValue(encoding: push)) ?? [:])
+        case .pulled(let pull):
+            return MCPToolResult(
+                content: [.text(pull.line)], structuredContent: (try? JSONValue(encoding: pull)) ?? [:])
         }
     }
 

@@ -472,6 +472,23 @@ extension XPCVirtualMachineService: EditionSource {
     }
 }
 
+// The person's runner pools, which osmatesd keeps filled (ADR-0184).
+extension XPCVirtualMachineService: CIRunnerService {
+    public func ciRunners() async throws -> [CIRunnerPoolStatus] {
+        try await send(.ciRunners, "ciRunners") { if case .ciRunners(let pools) = $0 { pools } else { nil } }
+    }
+
+    public func addCIRunner(_ pool: CIRunnerPool) async throws -> CIRunnerPoolStatus {
+        try await send(.addCIRunner(pool), "addCIRunner") { if case .ciRunner(let status) = $0 { status } else { nil } }
+    }
+
+    public func removeCIRunner(named name: String) async throws -> CIRunnerPoolStatus {
+        try await send(.removeCIRunner(name: name), "removeCIRunner") {
+            if case .ciRunner(let status) = $0 { status } else { nil }
+        }
+    }
+}
+
 extension XPCVirtualMachineService: AuditService {
     public func auditRecords(_ query: AuditQuery) async throws -> AuditPage {
         try await send(.auditRecords(query), "auditRecords") { if case .auditPage(let page) = $0 { page } else { nil } }

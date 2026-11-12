@@ -54,6 +54,7 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
     public var credentials: [CredentialGrant]?
     public var templateSince: Date?
     public var macOS: MacOSRecord?
+    public var pulledFrom: PulledImage?
 
     public init(_ configuration: MachineConfiguration) {
         id = configuration.id
@@ -105,6 +106,7 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
         credentials = configuration.credentials
         templateSince = configuration.templateSince
         macOS = configuration.macOS
+        pulledFrom = configuration.pulledFrom
     }
 }
 

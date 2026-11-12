@@ -23,6 +23,9 @@ enum EditionWords {
         case .proxyCredentials: String(localized: "Credentials", bundle: .module)
         case .agentSandbox: String(localized: "Agent sandboxes", bundle: .module)
         case .templates: String(localized: "Making templates", bundle: .module)
+        case .templatePush: String(localized: "Pushing templates", bundle: .module)
+        case .testMatrix: String(localized: "Test matrix", bundle: .module)
+        case .ciRunners: String(localized: "CI runners", bundle: .module)
         }
     }
 

@@ -1,12 +1,9 @@
 import Foundation
-import Synchronization
 
 // The one runner of `log show --style ndjson`, for the audit trail's heads and for diagnostics (ADR-0098 point 9,
 // ADR-0100 point 4). OSLogStore.local() would need an entitlement Apple does not publish.
 public enum LogShow {
     public static let tool = URL(filePath: "/usr/bin/log")
-    // After SIGTERM at the bound, a run that goes on is killed.
-    public static let killAfter = Duration.seconds(2)
 
     public struct Run: Sendable {
         public var status: Int32
@@ -27,68 +24,12 @@ public enum LogShow {
         ]
     }
 
-    // Output and errors go to files in the user's temporary folder, which never fill as a pipe would. A run past its
-    // bound gets SIGTERM, and SIGKILL 2 seconds later; a cancel of the calling task ends it the same way.
     public static func run(_ arguments: [String], within limit: Duration, tool: URL = tool) async throws -> Run {
-        try Task.checkCancellation()
-        let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-log-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let outputFile = folder.appending(path: "output")
-        let errorFile = folder.appending(path: "errors")
-        FileManager.default.createFile(atPath: outputFile.path(percentEncoded: false), contents: nil)
-        FileManager.default.createFile(atPath: errorFile.path(percentEncoded: false), contents: nil)
-        let process = Process()
-        process.executableURL = tool
-        process.arguments = arguments
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = try FileHandle(forWritingTo: outputFile)
-        process.standardError = try FileHandle(forWritingTo: errorFile)
-        let timedOut = Mutex(false)
-        let bound = Mutex<Task<Void, Never>?>(nil)
-        let status = try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Int32, any Error>) in
-                process.terminationHandler = { ended in continuation.resume(returning: ended.terminationStatus) }
-                do {
-                    try process.run()
-                } catch {
-                    continuation.resume(throwing: error)
-                    return
-                }
-                let pid = process.processIdentifier
-                // A cancel before the run found no process to end.
-                if Task.isCancelled {
-                    Task { await end(process, pid: pid) }
-                }
-                bound.withLock {
-                    $0 = Task {
-                        try? await Task.sleep(for: limit)
-                        guard process.isRunning, process.processIdentifier == pid else { return }
-                        timedOut.withLock { $0 = true }
-                        await end(process, pid: pid)
-                    }
-                }
-            }
-        } onCancel: {
-            let pid = process.processIdentifier
-            Task { await end(process, pid: pid) }
-        }
-        bound.withLock { $0?.cancel() }
-        try Task.checkCancellation()
+        let ran = try await ChildProcess.run(tool, arguments, within: limit)
         return Run(
-            status: status, output: try Data(contentsOf: outputFile),
-            errors: String(decoding: try Data(contentsOf: errorFile), as: UTF8.self)
-                .trimmingCharacters(in: .whitespacesAndNewlines),
-            timedOut: timedOut.withLock { $0 })
-    }
-
-    private static func end(_ process: Process, pid: Int32) async {
-        guard pid > 0, process.isRunning else { return }
-        process.terminate()
-        try? await Task.sleep(for: killAfter)
-        if process.isRunning, process.processIdentifier == pid {
-            kill(pid, SIGKILL)
-        }
+            status: ran.status, output: ran.output,
+            errors: String(decoding: ran.errors, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines),
+            timedOut: ran.timedOut)
     }
 
     // What ends log(1)'s ndjson: {"count":0,"finished":1}.

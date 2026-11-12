@@ -109,15 +109,16 @@ import Testing
     }
 
     @Test(arguments: [GitObjectFormat.sha1, .sha256])
-    func gitAppliesEveryPatchOfTheCorpus(_ format: GitObjectFormat) throws {
+    func gitAppliesEveryPatchOfTheCorpus(_ format: GitObjectFormat) async throws {
         let root = try HostFilesTests.temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let repository = root.appending(path: "repo")
         try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: true)
         try Self.write(Self.before, into: repository)
-        try SystemGitTests.git(["init", "-q", "-b", "main", "--object-format=\(format.rawValue)"], in: repository)
-        try SystemGitTests.git(["add", "-A"], in: repository)
-        try SystemGitTests.git(["commit", "-q", "-m", "before"], in: repository)
+        try await SystemGitTests.git(
+            ["init", "-q", "-b", "main", "--object-format=\(format.rawValue)"], in: repository)
+        try await SystemGitTests.git(["add", "-A"], in: repository)
+        try await SystemGitTests.git(["commit", "-q", "-m", "before"], in: repository)
 
         let git = SystemGit()
         var patch: [UInt8] = []
@@ -134,21 +135,21 @@ import Testing
         let file = root.appending(path: "change.patch")
         try Data(patch).write(to: file)
 
-        try SystemGitTests.git(["apply", "--check", file.path(percentEncoded: false)], in: repository)
-        try SystemGitTests.git(["apply", file.path(percentEncoded: false)], in: repository)
+        try await SystemGitTests.git(["apply", "--check", file.path(percentEncoded: false)], in: repository)
+        try await SystemGitTests.git(["apply", file.path(percentEncoded: false)], in: repository)
         for path in paths {
             #expect(try Self.read(repository, path) == Self.after[path], "\(path)")
         }
-        try SystemGitTests.git(["apply", "--check", "-R", file.path(percentEncoded: false)], in: repository)
+        try await SystemGitTests.git(["apply", "--check", "-R", file.path(percentEncoded: false)], in: repository)
     }
 
     // The names the host leaves out of a diff are those the Mac's git apply refuses (ADR-0082 point 8).
-    @Test func refusesTheNamesGitApplyRefuses() throws {
+    @Test func refusesTheNamesGitApplyRefuses() async throws {
         let root = try HostFilesTests.temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let repository = root.appending(path: "repo")
         try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: true)
-        try SystemGitTests.git(["init", "-q", "-b", "main"], in: repository)
+        try await SystemGitTests.git(["init", "-q", "-b", "main"], in: repository)
         let names = [
             "ok.txt", ".gitignore", "src/.github/ci.yml", ".git.x", "git~2", "gitmodules", ".gitmodules",
             "GITMOD~1", ".gitmodules .", "gi7eba~1", "git~1", "a/.git.", ".GIT", ".git:x", "x/.g\u{200C}it/y",
@@ -162,9 +163,8 @@ import Testing
                 let file = root.appending(path: "\(UUID().uuidString).patch")
                 try Data(try GitPatch.section(GitPatchFile(path: name, old: nil, new: side), format: .sha1))
                     .write(to: file)
-                let applies =
-                    (try? SystemGitTests.git(["apply", "--check", file.path(percentEncoded: false)], in: repository))
-                    != nil
+                let check = ["apply", "--check", file.path(percentEncoded: false)]
+                let applies = (try? await SystemGitTests.git(check, in: repository)) != nil
                 let isLink = item.mode == .link
                 #expect(GitApplyPath.accepts(name, isLink: isLink) == applies, "\(name), a link: \(isLink)")
             }

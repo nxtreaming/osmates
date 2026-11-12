@@ -58,13 +58,13 @@ public struct SystemHostNetwork: HostNetwork {
             .min { $0.destination.prefixLength < $1.destination.prefixLength }?.interface
     }
 
+    // Its lines, trimmed, or none when it fails or does not end within the limit.
     public func firewallState() async -> [String] {
-        let (tool, arguments, limit) = (firewallTool, firewallArguments, firewallLimit)
-        return await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(returning: Self.run(tool, arguments, within: limit))
-            }
-        }
+        guard let ran = try? await ChildProcess.run(firewallTool, firewallArguments, within: firewallLimit),
+            ran.status == 0, !ran.timedOut
+        else { return [] }
+        return String(decoding: ran.output, as: UTF8.self).split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
     public func mtu(of interface: String) -> Int? {
@@ -88,35 +88,5 @@ public struct SystemHostNetwork: HostNetwork {
             current = entry.pointee.ifa_next
         }
         return false
-    }
-
-    // MARK: - The firewall's state
-
-    // Its lines, trimmed, or none when it fails or does not end within the limit.
-    private static func run(_ tool: URL, _ arguments: [String], within limit: Duration) -> [String] {
-        let process = Process()
-        process.executableURL = tool
-        process.arguments = arguments
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
-        let ended = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in ended.signal() }
-        do {
-            try process.run()
-        } catch {
-            return []
-        }
-        let (seconds, attoseconds) = limit.components
-        let deadline =
-            DispatchTime.now() + .nanoseconds(Int(seconds) * 1_000_000_000 + Int(attoseconds / 1_000_000_000))
-        guard ended.wait(timeout: deadline) == .success else {
-            process.terminate()
-            return []
-        }
-        guard process.terminationStatus == 0 else { return [] }
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        return String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 }

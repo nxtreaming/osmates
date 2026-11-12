@@ -274,6 +274,11 @@ public indirect enum DaemonRequest: Codable, Sendable {
     // What this Mac may run, as osmatesd decides it (ADR-0164 point 3).
     case edition
 
+    // The person's GitHub Actions runner pools, for the app and the command line only (ADR-0184).
+    case ciRunners
+    case addCIRunner(CIRunnerPool)
+    case removeCIRunner(name: String)
+
     // A client sends it again when its session was cut before the reply (ADR-0093 point 15).
     public var isReadOnly: Bool {
         switch self {
@@ -283,7 +288,7 @@ public indirect enum DaemonRequest: Codable, Sendable {
             .waitForApproval, .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings,
             .recordingIndex, .daemonLog, .notices, .handleNotice, .remoteHello, .remoteHelperState, .checkRemoteToken,
             .remoteStatus, .remoteTokens, .remoteConnections, .remoteDevices, .pairingStatus, .credentials, .edition,
-            .sessionUndo, .remoteViewers:
+            .sessionUndo, .remoteViewers, .ciRunners:
             true
         default:
             false
@@ -364,6 +369,9 @@ public indirect enum DaemonRequest: Codable, Sendable {
         // An agent's session reads it too, for what the MCP server tells agents (ADR-0164 point 3).
         case .edition:
             [.app, .person, .agent]
+        // A pool's credential goes to GitHub, so no agent's session, paired Mac or worker reaches them (ADR-0184).
+        case .ciRunners, .addCIRunner, .removeCIRunner:
+            [.app, .person]
         }
     }
 }
@@ -450,6 +458,8 @@ public enum DaemonReply: Codable, Sendable {
     case credentialTrust(GuestTrustState)
     case credentialRoutes(CredentialRoutes?)
     case edition(Entitlement)
+    case ciRunners([CIRunnerPoolStatus])
+    case ciRunner(CIRunnerPoolStatus)
     case done
     case failure(ServiceError)
     case rejected(String)

@@ -156,6 +156,19 @@ import Testing
                 #expect(error.explanation.kind == kind, "\(problem)")
                 continue
             }
+            // ADR-0186: a registry that is busy, away or failing now can answer later; a name, a credential or an image
+            // that is wrong stays wrong; bytes that were not what their digest names failed.
+            if case .imageTransfer(let problem) = error {
+                let kind: ProblemKind =
+                    switch problem {
+                    case .tooManyRequests, .unreachable: .temporary
+                    case .registryFailed(_, let status, _): status >= 500 ? .temporary : .failed
+                    case .unauthorized, .denied, .notFound, .insecure, .notAMachineImage, .tooLarge: .wrongInput
+                    case .blobMissing, .digestMismatch: .failed
+                    }
+                #expect(error.explanation.kind == kind, "\(problem)")
+                continue
+            }
             // ADR-0174: a view that resumes by itself, or once the person acts in the guest, is temporary; a machine
             // without a display, or with one too large, is the wrong one.
             if case .remoteViewUnavailable(_, let reason) = error {

@@ -58,7 +58,7 @@ public struct WorkspaceSync: Sendable {
             throw ServiceError.workspaceRefused("\(folder) is not a folder on this Mac.")
         }
         try await refuseReachable(folder, as: "The folder")
-        let tree = try workTree(at: folder)
+        let tree = try await workTree(at: folder)
         if let tree {
             try await refuseReachable(tree.gitDir, as: "Its git folder")
             try await refuseReachable(tree.commonDir, as: "Its common git folder")
@@ -88,8 +88,9 @@ public struct WorkspaceSync: Sendable {
         do {
             try host.makeFolder(Self.path(bundle.workspaceFolder))
             if let tree {
-                cloned = try host.cloneTree(try git.listFiles(tree), from: folder, into: baseline)
-                let (plan, leftOut) = try gitFolderPlan(for: tree, system: machine.operatingSystem)
+                let files = try await git.listFiles(tree)
+                cloned = try host.cloneTree(files, from: folder, into: baseline)
+                let (plan, leftOut) = try await gitFolderPlan(for: tree, system: machine.operatingSystem)
                 historyLeftOut = leftOut
                 try host.cloneGitFolder(plan, into: baseline)
             } else {
@@ -119,10 +120,10 @@ public struct WorkspaceSync: Sendable {
     }
 
     // Git is run on the folder only once it is known to be the person's, and refuses a tree without it.
-    private func workTree(at folder: String) throws -> GitWorkTree? {
+    private func workTree(at folder: String) async throws -> GitWorkTree? {
         let tree: GitWorkTree?
         do {
-            tree = try git.workTree(at: folder)
+            tree = try await git.workTree(at: folder)
         } catch ServiceError.gitUnavailable {
             guard host.status(of: folder + "/.git") == nil else { throw ServiceError.gitUnavailable }
             return nil
@@ -195,7 +196,7 @@ public struct WorkspaceSync: Sendable {
     }
 
     // Only what git needs, and a config of OSMates' own (ADR-0082 point 6); returns why history stays out, if it does.
-    func gitFolderPlan(for tree: GitWorkTree, system: GuestOperatingSystem) throws -> (GitFolderPlan, String?) {
+    func gitFolderPlan(for tree: GitWorkTree, system: GuestOperatingSystem) async throws -> (GitFolderPlan, String?) {
         var plan = GitFolderPlan()
         var historyLeftOut: String?
         if tree.hasAlternates {
@@ -212,7 +213,7 @@ public struct WorkspaceSync: Sendable {
         }
         plan.folders += Self.skeleton.map { ".git/" + $0 }
         plan.files[".git/config"] = Data(
-            GitConfigTemplate.forGuest(system, from: try git.localConfig(gitDir: tree.commonDir)).utf8)
+            GitConfigTemplate.forGuest(system, from: try await git.localConfig(gitDir: tree.commonDir)).utf8)
         let modules = URL(filePath: tree.commonDir).appending(path: "modules").standardizedFileURL
         for submodule in tree.submodules {
             let gitDir = URL(filePath: submodule.gitDir).standardizedFileURL
@@ -231,7 +232,7 @@ public struct WorkspaceSync: Sendable {
             let up = { (path: String) in String(repeating: "../", count: path.split(separator: "/").count) }
             plan.files[destination + "/config"] = Data(
                 GitConfigTemplate.forGuest(
-                    system, from: try git.localConfig(gitDir: submodule.gitDir),
+                    system, from: try await git.localConfig(gitDir: submodule.gitDir),
                     submoduleWorkTree: up(destination) + submodule.path
                 ).utf8)
             plan.files[submodule.path + "/.git"] = Data("gitdir: \(up(submodule.path))\(destination)\n".utf8)
@@ -453,7 +454,7 @@ public struct WorkspaceSync: Sendable {
         of record: WorkspaceRecord, manifest: [WorkspaceEntry], machine: MachineConfiguration,
         in id: VirtualMachineID, into returned: String
     ) async throws -> ListedChanges {
-        let excludes = record.isGitWorkTree ? (try? git.excludes(of: record.folder)) ?? "" : ""
+        let excludes = record.isGitWorkTree ? (try? await git.excludes(of: record.folder)) ?? "" : ""
         let input = try Self.input(manifest: manifest, excludes: excludes, ignores: record.isGitWorkTree)
         // The program and the agent both have `silence` to say something; a stop keeps the machine past it.
         let channel = try await service.startFollowing(

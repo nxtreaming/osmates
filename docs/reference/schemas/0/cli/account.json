@@ -26,7 +26,10 @@
         "recordingExport",
         "proxyCredentials",
         "agentSandbox",
-        "templates"
+        "templates",
+        "templatePush",
+        "testMatrix",
+        "ciRunners"
       ],
       "type": "string"
     },

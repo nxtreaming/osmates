@@ -107,5 +107,8 @@ keeps its source's addresses collides with it on the network.
 - Point 3 is amended by [ADR-0176](0176-macos-clones-that-keep-the-machine-identifier.md) on 2026-11-11: a macOS clone
   keeps its source's machine identifier when asked, so Xcode's provisioning UDID stays, and only one machine with that
   identifier runs at a time.
+- Point 7 is amended by [ADR-0184](0184-ci-jobs-in-throwaway-clones.md) on 2026-11-12: a CI runner pool's slot is a
+  throwaway run whose clone it names, and whose program gets GitHub's runner configuration once the clone's agent
+  answers; a GitLab job's clone is ephemeral, with GitLab Runner's process as its controlling process.
 
 Tests: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`, `IntegrationTests.AgentCore`, `clonesRunningMachines`, `runsInAThrowawayClone`.

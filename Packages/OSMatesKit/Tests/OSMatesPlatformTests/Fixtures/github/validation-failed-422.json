@@ -1,0 +1,4 @@
+{
+  "message": "Validation Failed",
+  "documentation_url": "https://docs.github.com/rest/actions/self-hosted-runners#create-configuration-for-a-just-in-time-runner-for-a-repository"
+}

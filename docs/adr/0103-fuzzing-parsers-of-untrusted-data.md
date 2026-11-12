@@ -339,6 +339,9 @@ Tools on this platform:
   reads the agent's frames on the DNS connection in the worker, and `agent_dns` a program's DNS query and the worker's
   frames in the agent. The library gains `dns_wire`, the DNS connection's frames, the checks of queries and answers,
   and resolved's drop-in.
+- Point 7 is amended by [ADR-0186](0186-templates-through-oci-registries.md) on 2026-11-12: `machine-image`, in
+  `DomainFuzzTests`, reads a registry's manifest and a template image's config through `MachineImageLayout`, and
+  checks that every chunk it keeps is a range of one of its files.
 - Point 7 is amended by [ADR-0187](0187-linux-on-the-engine.md): `virtio-vsock`, in `HypervisorFuzzTests`, fuzzes
   the engine's virtio socket device with the packets, receive and event buffers a driver gives it and the host's ends
   opening, giving, taking and closing, and checks that every packet it delivers is the host's and whole.

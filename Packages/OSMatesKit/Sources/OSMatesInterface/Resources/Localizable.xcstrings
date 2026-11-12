@@ -725,6 +725,9 @@
     "Add a rule that lets the selected destination through" : {
 
     },
+    "Add a runner pool" : {
+
+    },
     "Add a token or password for a service. A machine you grant it to holds only a placeholder." : {
 
     },
@@ -1144,6 +1147,9 @@
 
     },
     "Built into the guest agent for macOS" : {
+
+    },
+    "CI runners" : {
 
     },
     "CPU time this machine takes on the Mac, as Activity Monitor counts it: a whole core is 100 percent." : {
@@ -4089,6 +4095,15 @@
     "Public Keys" : {
 
     },
+    "Pull a template" : {
+
+    },
+    "Push a template" : {
+
+    },
+    "Pushing templates" : {
+
+    },
     "Put a disc image in the machine’s drive" : {
 
     },
@@ -4314,6 +4329,9 @@
 
     },
     "Remove a credential" : {
+
+    },
+    "Remove a runner pool" : {
 
     },
     "Remove the Authority" : {
@@ -5298,6 +5316,9 @@
 
     },
     "Terms of Service" : {
+
+    },
+    "Test matrix" : {
 
     },
     "Text" : {

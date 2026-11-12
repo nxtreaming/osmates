@@ -25,6 +25,9 @@ Free includes machines for Windows, Linux and macOS, snapshots, clones, shared f
 - [Credentials](credentials.md) that stay out of your machines.
 - [Agent sandboxes](agent-sandbox.md).
 - [Making templates](templates.md). Making machines from a template is in Free.
+- [CI runners](ci-runners.md) for GitHub Actions and GitLab CI.
+- [Pushing templates](registries.md) to a registry. Pulling one is in Free.
+- A [test matrix](matrix.md), one script in clones of several machines with a JUnit report.
 
 Team gives each named seat everything in Pro.
 

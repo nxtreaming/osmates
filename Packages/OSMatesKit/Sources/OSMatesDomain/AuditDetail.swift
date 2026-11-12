@@ -429,13 +429,19 @@ public enum AuditDetail {
             ["install": AuditValue(install)].merging(label.map { ["label": AuditValue($0)] } ?? [:]) { _, new in new }
         case .updateFirmware(_, let withoutAgent): ["withoutAgent": AuditValue(withoutAgent)]
         case .moveImageCache(let request): ["folder": AuditValue(request.folder ?? "default")]
+        // The credential's user alone, never its secret.
+        case .pushTemplate(let request):
+            image(request.reference.tagged, credential: request.credential)
+        case .pullTemplate(let request):
+            image(request.reference, credential: request.credential)
+                .merging(request.name.map { ["name": AuditValue($0)] } ?? [:]) { _, new in new }
         }
     }
 
     // A request that carries a secret keeps its error's case, not its text, which can quote what it carries.
     public static func keepsErrorText(of kind: JobKind) -> Bool {
         switch kind {
-        case .execute, .run, .createMachine, .resumeCreation, .clipboard: false
+        case .execute, .run, .createMachine, .resumeCreation, .clipboard, .pushTemplate, .pullTemplate: false
         case .cloneMachine, .deleteMachine, .startMachine, .suspend, .snapshot, .revert, .transfer, .compactDisk,
             .growDisk, .workspacePush, .workspaceDiff, .exportDisk, .moveMachine, .updateMacOS, .updateFirmware,
             .moveImageCache:
@@ -495,7 +501,26 @@ public enum AuditDetail {
                 "to": AuditValue(move.status.folder), "copied": AuditValue(move.copiedBytes),
                 "items": AuditValue(move.items),
             ]
+        case .pushed(let push):
+            [
+                "reference": AuditValue(push.reference), "digest": AuditValue(push.digest),
+                "uploaded": AuditValue(push.uploadedBytes),
+            ]
+        case .pulled(let pull):
+            [
+                "machineID": AuditValue(pull.template.id.description), "machineName": AuditValue(pull.template.name),
+                "reference": AuditValue(pull.reference), "digest": AuditValue(pull.digest),
+                "downloaded": AuditValue(pull.downloadedBytes),
+            ]
         }
+    }
+
+    private static func image(_ reference: RegistryReference, credential: RegistryCredential?) -> Detail {
+        var detail: Detail = ["reference": AuditValue(reference.description)]
+        if let credential {
+            detail["user"] = AuditValue(credential.isIdentityToken ? "identity token" : credential.username)
+        }
+        return detail
     }
 
     private static func firmwareUpdate(_ update: FirmwareUpdateResult) -> Detail {

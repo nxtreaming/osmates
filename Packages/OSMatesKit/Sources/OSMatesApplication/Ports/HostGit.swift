@@ -5,13 +5,13 @@ import OSMatesDomain
 // objects git names files by (ADR-0082 point 6).
 public protocol HostGit: Sendable {
     // Nil outside a work tree; `ServiceError.gitUnavailable` without Xcode or the Command Line Tools.
-    func workTree(at folder: String) throws -> GitWorkTree?
+    func workTree(at folder: String) async throws -> GitWorkTree?
     // Untracked files no rule ignores and submodules' tracked files too, below the top.
-    func listFiles(_ tree: GitWorkTree) throws -> [String]
+    func listFiles(_ tree: GitWorkTree) async throws -> [String]
     // Without what it includes.
-    func localConfig(gitDir: String) throws -> [GitConfigTemplate.Entry]
+    func localConfig(gitDir: String) async throws -> [GitConfigTemplate.Entry]
     // The excludes file git reads for the tree at `top`, from any scope of its configuration; empty without one.
-    func excludes(of top: String) throws -> String
+    func excludes(of top: String) async throws -> String
     func blobName(of content: [UInt8], format: GitObjectFormat) -> String
 }
 

@@ -84,8 +84,10 @@ import Testing
             AccountText.lines(.beta) == [
                 "This Mac runs OSMates Pro: before 1.0, a copy without account sign-in runs everything.",
                 "Machines at once: any number",
-                "Pro features: Agent sandboxes, Keep the Mac awake, More than two machines at once, Credentials, "
-                    + "Recording export, Start at Login, Making templates, Updates finished without the app, "
+                "Pro features: Agent sandboxes, CI runners, Keep the Mac awake, More than two machines at once, "
+                    + "Credentials, "
+                    + "Recording export, Start at Login, Pushing templates, Making templates, Test matrix, "
+                    + "Updates finished without the app, "
                     + "Watchdog restarts",
                 "This copy has no account sign-in, and needs none before 1.0.",
             ])
