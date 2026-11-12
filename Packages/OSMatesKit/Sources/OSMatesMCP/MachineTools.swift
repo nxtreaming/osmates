@@ -225,12 +225,21 @@ extension VirtualMachineToolbox {
                         host: "A template since \(since.formatted(.iso8601)): it never starts or changes, and new "
                             + "machines are clones of it."))
             }
+            if let xcode = machine.source?.xcode {
+                lines.append(
+                    HostText(
+                        host: "It has \(xcode.spoken), copied from the Mac's \(xcode.path), and the iOS Simulator, "
+                            + "and signs in by itself: xcodebuild test runs on its desktop in a throwaway run."))
+            }
             if let origin = machine.origin {
                 let made = origin.templateSince == nil ? "Cloned from" : "Made from template"
                 lines.append(
                     HostText(
                         host: "\(made) \(origin.name)" + (origin.snapshot.map { " at snapshot \($0)" } ?? "") + ".")
                 )
+                if let copy = MacICloud.copyNote(machine, forAgent: !namesMacDevices) {
+                    lines.append(HostText(host: copy))
+                }
             }
             if machine.operatingSystem == .windows {
                 lines.append(HostText(host: describeDrivers(of: machine)))
@@ -240,6 +249,13 @@ extension VirtualMachineToolbox {
             }
             if let macOS = machine.macOS {
                 lines.append(HostText(host: describe(macOS, snapshots: info.snapshots)))
+            }
+            if machine.operatingSystem == .macOS,
+                let shortfall = MacOSMemoryShortfall(
+                    usable: info.agent?.session?.usableMemory, configured: machine.memorySize)
+            {
+                let wayBack = MacOSMemoryShortfall.wayBack(machine.macOS, in: info.snapshots)
+                lines.append(HostText(host: shortfall.text(machine: machine.name, wayBack: wayBack)))
             }
             if let preset = machine.preset {
                 lines.append(HostText(host: describe(preset, of: machine)))
@@ -1258,7 +1274,8 @@ extension VirtualMachineToolbox {
         var request = CloneRequest(
             source: sourceName, snapshot: arguments["snapshot"]?.stringValue,
             name: try Self.string(arguments, "name"), isEphemeral: arguments["ephemeral"]?.boolValue ?? false,
-            boundToSession: arguments["bind_to_session"]?.boolValue ?? false, clipboard: .off, preset: preset)
+            boundToSession: arguments["bind_to_session"]?.boolValue ?? false, clipboard: .off, preset: preset,
+            keepsIdentifier: arguments["keep_identifier"]?.boolValue ?? false)
         try MachineName.validate(request.name)
         var source: MachineInfo?
         if let sourceName {
@@ -1296,13 +1313,14 @@ extension VirtualMachineToolbox {
         if clone.operatingSystem == .windows {
             notes.append(Self.windowsCloneLicense)
         }
+        let identity =
+            clone.origin?.keptIdentifier == true
+            ? "with a new MAC address and the machine identifier of \(from)" : "with a new identity and MAC address"
         return MCPToolResult(
             content: [
                 .text(
-                    ([
-                        "Cloned \(from) as \(clone.name), with a new identity and MAC address. Start it with "
-                            + "vm_start."
-                    ] + notes).joined(separator: " "))
+                    (["Cloned \(from) as \(clone.name), \(identity). Start it with vm_start."] + notes)
+                        .joined(separator: " "))
             ],
             structuredContent: try GuestData.json(clone, marking: GuestFields.configuration))
     }

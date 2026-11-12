@@ -104,5 +104,8 @@ keeps its source's addresses collides with it on the network.
   template, which never starts or changes; the clone is a machine whose origin records the template as it was then.
 - Point 7 is amended by [ADR-0162](0162-template-for-agents.md) on 2026-11-09: a run, and a clone, that names no
   machine takes the template for agents, which a run or clone job makes first when there is none.
+- Point 3 is amended by [ADR-0176](0176-macos-clones-that-keep-the-machine-identifier.md) on 2026-11-11: a macOS clone
+  keeps its source's machine identifier when asked, so Xcode's provisioning UDID stays, and only one machine with that
+  identifier runs at a time.
 
 Tests: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`, `IntegrationTests.AgentCore`, `clonesRunningMachines`, `runsInAThrowawayClone`.

@@ -159,6 +159,9 @@ public enum AuditDetail {
         if request.boundToSession {
             detail["boundToSession"] = true
         }
+        if request.keepsIdentifier {
+            detail["keepsIdentifier"] = true
+        }
         if let clipboard = request.clipboard {
             detail["clipboard"] = AuditValue(clipboard.rawValue)
         }

@@ -361,7 +361,8 @@ supplies mechanisms to the composition roots; the supervisor and access use case
 ([ADR-0005](adr/0005-process-model.md), [ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md),
 [ADR-0100](adr/0100-shared-diagnostics-archive-for-all-clients.md)). `KeychainCredentialStore` keeps each credential
 as one generic password in the login keychain, found by its attributes and read, changed or deleted by reference
-([ADR-0160](adr/0160-proxy-credentials.md)).
+([ADR-0160](adr/0160-proxy-credentials.md)). `SystemHostXcode` checks that the Mac's Xcode is Apple's before the
+template for Xcode work copies it into a machine ([ADR-0179](adr/0179-macos-template-for-xcode-work.md)).
 
 ### `OSMatesStorage`
 

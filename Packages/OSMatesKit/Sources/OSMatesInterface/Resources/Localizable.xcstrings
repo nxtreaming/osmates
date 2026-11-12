@@ -1644,6 +1644,9 @@
     "Copying" : {
 
     },
+    "Copying Xcode" : {
+
+    },
     "Copying to the Mac" : {
 
     },
@@ -1888,6 +1891,9 @@
 
     },
     "Downloading" : {
+
+    },
+    "Downloading the iOS Simulator" : {
 
     },
     "Downloads %@" : {
@@ -3045,10 +3051,16 @@
     "Make a template" : {
 
     },
+    "Make the template for Xcode work in Terminal." : {
+
+    },
     "Makes %@ with two lines. Turning this off removes the file." : {
 
     },
     "Makes %@." : {
+
+    },
+    "Making templates" : {
 
     },
     "Making the token" : {
@@ -4760,6 +4772,9 @@
 
     },
     "Set the password" : {
+
+    },
+    "Setting Up Xcode" : {
 
     },
     "Setting Up the Desktop" : {
@@ -6664,6 +6679,9 @@
 
     },
     "macOS asks once whether OSMates may use the local network." : {
+
+    },
+    "macOS can use only %@ of this machine’s %@ of memory. This is Apple’s bug after a macOS update inside the machine. Revert to a snapshot from before the update, or make a new machine from a restore image." : {
 
     },
     "macOS denied the microphone: allow OSMates in System Settings > Privacy & Security > Microphone" : {

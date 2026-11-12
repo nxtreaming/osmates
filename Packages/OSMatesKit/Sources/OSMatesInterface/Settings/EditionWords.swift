@@ -22,6 +22,7 @@ enum EditionWords {
         case .recordingExport: String(localized: "Recording export", bundle: .module)
         case .proxyCredentials: String(localized: "Credentials", bundle: .module)
         case .agentSandbox: String(localized: "Agent sandboxes", bundle: .module)
+        case .templates: String(localized: "Making templates", bundle: .module)
         }
     }
 

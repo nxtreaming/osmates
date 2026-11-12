@@ -26,13 +26,17 @@ public protocol MachineStore: Sendable {
     func writeSeed(_ seed: CloudInitSeed, for id: VirtualMachineID) async throws
     func delete(_ id: VirtualMachineID) async throws
     func bundle(for id: VirtualMachineID) -> MachineBundle
+    // The bytes of a bundle's machine identifier: a regular file of at most 4 KiB, read without following a link; nil
+    // when it has none, as before a first start. Read at once, so that osmatesd compares it in the turn it takes a
+    // place in (ADR-0176).
+    func machineIdentifier(of id: VirtualMachineID) -> Data?
     // The persistent UUID of the volume that holds the machine's bundle; nil when the volume has none (ADR-0064).
     func volumeIdentifier(of id: VirtualMachineID) async throws -> String?
     func update(_ configuration: MachineConfiguration) async throws
     // A new machine with the files of another, as they are in its bundle or in `files`, a snapshot of it. The clone
-    // gets no machine identifier, so the engine makes a new one on its first start. `outOfBackups` sets the backup
-    // exclusion on its staging bundle, which the bundle keeps in the library (ADR-0124). It goes in its source's
-    // library, where its files clone (ADR-0159).
+    // gets no machine identifier, so the engine makes a new one on its first start, unless its origin kept the
+    // source's (ADR-0176). `outOfBackups` sets the backup exclusion on its staging bundle, which the bundle keeps in the
+    // library (ADR-0124). It goes in its source's library, where its files clone (ADR-0159).
     func clone(
         _ configuration: MachineConfiguration, from source: VirtualMachineID, files: SnapshotFiles?,
         seed: CloudInitSeed?, outOfBackups: Bool

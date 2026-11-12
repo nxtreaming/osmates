@@ -41,6 +41,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     // While an agent drives the machine (ADR-0077 point 12), and its pointer over the display (ADR-0085).
     private var controlAccessory: ControlAccessory?
     private var viewedAccessory: ViewedAccessory?
+    // While a macOS guest can use less than half of the machine's memory (ADR-0177).
+    private var memoryAccessory: MemoryAccessory?
     var agentPointer: AgentPointerOverlay? {
         didSet { followAgentPointer() }
     }
@@ -231,6 +233,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         followPage()
         followControl(container == nil ? nil : report.control)
         followViewers(report.viewers)
+        followMemory(report.state.isFinal ? nil : report.memoryShortfall)
         machineWindow.toolbar?.validateVisibleItems()
     }
 
@@ -253,6 +256,28 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             let accessory = ViewedAccessory()
             accessory.show(viewers)
             viewedAccessory = accessory
+            keepingContentSize { machineWindow.addTitlebarAccessoryViewController(accessory) }
+        }
+    }
+
+    private func followMemory(_ shortfall: MacOSMemoryShortfall?) {
+        guard let shortfall else {
+            if let accessory = memoryAccessory,
+                let index = machineWindow.titlebarAccessoryViewControllers.firstIndex(of: accessory)
+            {
+                keepingContentSize { machineWindow.removeTitlebarAccessoryViewController(at: index) }
+            }
+            memoryAccessory = nil
+            return
+        }
+        if let accessory = memoryAccessory {
+            if accessory.shortfall != shortfall {
+                keepingContentSize { accessory.show(shortfall) }
+            }
+        } else {
+            let accessory = MemoryAccessory(target: self)
+            accessory.show(shortfall)
+            memoryAccessory = accessory
             keepingContentSize { machineWindow.addTitlebarAccessoryViewController(accessory) }
         }
     }
@@ -374,6 +399,11 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     @objc func resumeAgent(_ sender: Any?) {
         run(failure: String(localized: "The agent was not resumed")) { try await $0.resumeAgent() }
+    }
+
+    // The app's Snapshots view of the machine, where its revert is.
+    @objc func showSnapshots(_ sender: Any?) {
+        openLink(AppLink(machine: model.spec.id, destination: .snapshots))
     }
 
     @objc func endAgentSession(_ sender: Any?) {

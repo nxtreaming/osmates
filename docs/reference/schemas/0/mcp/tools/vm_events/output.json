@@ -547,6 +547,23 @@
       ],
       "type": "object"
     },
+    "MacOSMemoryShortfall": {
+      "properties": {
+        "configured": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "usable": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "configured",
+        "usable"
+      ],
+      "type": "object"
+    },
     "MacOSVersion": {
       "type": "string"
     },
@@ -2695,6 +2712,25 @@
                 },
                 "required": [
                   "macOSUpdateNotSaved"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "macOSMemoryShort": {
+                    "properties": {
+                      "memory": {
+                        "$ref": "#/$defs/MacOSMemoryShortfall"
+                      }
+                    },
+                    "required": [
+                      "memory"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "macOSMemoryShort"
                 ],
                 "type": "object"
               },

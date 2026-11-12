@@ -123,6 +123,8 @@ public final class MachineCreatorModel {
     // The library's templates, which the first step offers before the images; a clone of one is made at once, without
     // a job (ADR-0161).
     public let templateMachines: [TemplateMachine]
+    // What each template was installed from, which says whether iCloud in its machines may ask (ADR-0132).
+    private let templateSources: [VirtualMachineID: ImageSource]
     public private(set) var step = Step.chooseSystem
     public private(set) var choice: Choice?
     public private(set) var chosenTemplate: TemplateMachine?
@@ -213,6 +215,24 @@ public final class MachineCreatorModel {
 
     public var bringsOtherDisks = true { didSet { refresh() } }
 
+    // A macOS template's new machine gets a new machine identifier unless the person keeps the template's, which
+    // Xcode's provisioning UDID comes from (ADR-0176).
+    public var templateIdentity = IdentityChoice.new
+
+    public var offersTemplateIdentity: Bool {
+        chosenTemplate?.operatingSystem == .macOS
+    }
+
+    public var templateIdentityNote: String? {
+        guard let chosenTemplate, chosenTemplate.operatingSystem == .macOS else { return nil }
+        let hasICloud = MacICloud.hasICloud(templateSources[chosenTemplate.id])
+        guard templateIdentity == .keep else {
+            return hasICloud ? MacICloud.cloneNote(name: name.isEmpty ? "the new machine" : name) : nil
+        }
+        return MacICloud.copyNote(
+            name: name.isEmpty ? "The new machine" : name, source: chosenTemplate.name, hasICloud: hasICloud)
+    }
+
     public private(set) var importSource: HandedSource?
     public private(set) var importLocation: URL?
     public private(set) var importSurvey: ImportSurvey?
@@ -239,9 +259,11 @@ public final class MachineCreatorModel {
     public init(
         service: any VirtualMachineService, jobs: any JobService, templates: [MachineTemplate], host: HostCapacity,
         takenNames: Set<String>, defaultUser: String, availableKeys: [String] = [], timing: Timing = Timing(),
-        hostLocaleSource: (any HostLocaleSource)? = nil, templateMachines: [TemplateMachine] = []
+        hostLocaleSource: (any HostLocaleSource)? = nil, templateMachines: [TemplateMachine] = [],
+        templateSources: [VirtualMachineID: ImageSource] = [:]
     ) {
         self.templateMachines = templateMachines
+        self.templateSources = templateSources
         self.service = service
         self.jobs = jobs
         self.hostLocaleSource = hostLocaleSource
@@ -262,6 +284,9 @@ public final class MachineCreatorModel {
             // import takes (ADR-0147 point 1).
             case .otherApp:
                 template.id == MachineTemplate.imports.first?.id ? [Choice(template: template, takesFile: false)] : []
+            // The template for Xcode work is made with `osmates vm create` (ADR-0179).
+            case .restoreImage where template.setsUpXcode:
+                []
             case .restoreImage:
                 [Choice(template: template, takesFile: false), Choice(template: template, takesFile: true)]
             }
@@ -338,6 +363,7 @@ public final class MachineCreatorModel {
         guard !isCreating else { return }
         choice = nil
         chosenTemplate = template
+        templateIdentity = .new
         inspections += 1
         isInspecting = false
         openedFile = nil
@@ -356,7 +382,10 @@ public final class MachineCreatorModel {
         guard canCreate, let chosenTemplate else { return nil }
         isCreating = true
         do {
-            let machine = try await service.cloneMachine(CloneRequest(source: chosenTemplate.name, name: name))
+            let machine = try await service.cloneMachine(
+                CloneRequest(
+                    source: chosenTemplate.name, name: name,
+                    keepsIdentifier: offersTemplateIdentity && templateIdentity == .keep))
             return machine
         } catch {
             isCreating = false

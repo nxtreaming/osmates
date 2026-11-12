@@ -549,10 +549,14 @@ public final class GuestAgentClient: GuestAgent {
         case let other?:
             throw channel.violation("The agent reported accessibility \(GuestText.quoted(other)).")
         }
+        if session.usableMemory == 0 {
+            throw channel.violation("The agent reported no usable memory.")
+        }
         return GuestSessionState(
             isGraphical: session.graphical, user: session.user, showsLoginScreen: session.loginScreen,
             isLocked: session.locked, dialogs: session.dialogs.compactMap(GuestDialog.init(rawValue:)),
-            utcOffset: session.utcOffset, isAccessibilityAllowed: isAccessibilityAllowed)
+            utcOffset: session.utcOffset, isAccessibilityAllowed: isAccessibilityAllowed,
+            usableMemory: session.usableMemory)
     }
 
     // The agent's helper gets 10 s to start and the wait plus 5 s to answer (ADR-0145).
@@ -1251,6 +1255,7 @@ private struct Session: Decodable {
     let dialogs: [String]
     let utcOffset: Int?
     let accessibility: String?
+    let usableMemory: UInt64?
 }
 
 private struct LoginFocusParams: Encodable {

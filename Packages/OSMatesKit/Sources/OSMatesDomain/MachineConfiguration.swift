@@ -423,18 +423,24 @@ public struct MachineOwner: Codable, Hashable, Sendable {
 }
 
 // The machine, and the snapshot of it, that a clone was made from; for a template, since when it was one, which tells
-// the machines made from it as it is now from those made before it last changed (ADR-0161).
+// the machines made from it as it is now from those made before it last changed (ADR-0161). A macOS clone that kept
+// its source's machine identifier is a copy in Apple's words (ADR-0176).
 public struct MachineOrigin: Codable, Hashable, Sendable {
     public var machine: VirtualMachineID
     public var name: String
     public var snapshot: String?
     public var templateSince: Date?
+    public var keptIdentifier: Bool?
 
-    public init(machine: VirtualMachineID, name: String, snapshot: String? = nil, templateSince: Date? = nil) {
+    public init(
+        machine: VirtualMachineID, name: String, snapshot: String? = nil, templateSince: Date? = nil,
+        keptIdentifier: Bool? = nil
+    ) {
         self.machine = machine
         self.name = name
         self.snapshot = snapshot
         self.templateSince = templateSince
+        self.keptIdentifier = keptIdentifier
     }
 }
 
@@ -463,11 +469,14 @@ public struct ImageSource: Codable, Hashable, Sendable {
     public var macOSLocale: MacOSLocale?
     // What a Linux machine's cloud-init was given (ADR-0165).
     public var linuxLocale: LinuxLocale?
+    // The Mac's Xcode that the template for Xcode work copied in (ADR-0179).
+    public var xcode: XcodeApp?
 
     public init(
         image: String, digest: String? = nil, build: String? = nil, version: String? = nil, installedOn: String? = nil,
         location: String? = nil, format: DiskImageFormat? = nil, virtualSize: UInt64? = nil,
-        windows: WindowsSetup? = nil, macOSLocale: MacOSLocale? = nil, linuxLocale: LinuxLocale? = nil
+        windows: WindowsSetup? = nil, macOSLocale: MacOSLocale? = nil, linuxLocale: LinuxLocale? = nil,
+        xcode: XcodeApp? = nil
     ) {
         self.image = image
         self.digest = digest
@@ -480,6 +489,7 @@ public struct ImageSource: Codable, Hashable, Sendable {
         self.windows = windows
         self.macOSLocale = macOSLocale
         self.linuxLocale = linuxLocale
+        self.xcode = xcode
     }
 }
 

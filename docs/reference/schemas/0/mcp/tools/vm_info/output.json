@@ -1073,6 +1073,9 @@
         },
         "windows": {
           "$ref": "#/$defs/WindowsSetup"
+        },
+        "xcode": {
+          "$ref": "#/$defs/XcodeApp"
         }
       },
       "required": [
@@ -1695,6 +1698,9 @@
     },
     "MachineOrigin": {
       "properties": {
+        "keptIdentifier": {
+          "type": "boolean"
+        },
         "machine": {
           "$ref": "#/$defs/VirtualMachineID"
         },
@@ -2923,6 +2929,25 @@
         "reason"
       ],
       "type": "object"
+    },
+    "XcodeApp": {
+      "properties": {
+        "build": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "build",
+        "path",
+        "version"
+      ],
+      "type": "object"
     }
   },
   "$id": "https://osmates.com/schemas/0/mcp/tools/vm_info/output.json",
@@ -3289,6 +3314,10 @@
             },
             "showsLoginScreen": {
               "type": "boolean"
+            },
+            "usableMemory": {
+              "minimum": 0,
+              "type": "integer"
             },
             "user": {
               "properties": {

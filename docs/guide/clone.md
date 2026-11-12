@@ -27,6 +27,22 @@ A Windows clone needs its own license: [Activate Windows](windows.md#activate-wi
 
 A macOS clone may ask you to sign in to your Apple Account again: [Use iCloud](macos.md#use-icloud).
 
+## Keep a macOS machine's identifier
+
+Xcode knows a Mac by its provisioning UDID. A clone gets a new one, so an app signed with a provisioning profile for the source doesn't run in it. To keep it, keep the source's machine identifier.
+
+In Terminal:
+
+```sh
+osmates vm clone xcode xcode-2 --keep-identifier
+```
+
+To make a machine from a macOS template in the app, choose **Keep Its Identifier** under **Identity** before you click **Create**.
+
+Only one machine with an identifier runs at a time. Starting a second one is refused, with the name of the one that runs. Shut that one down first.
+
+The source needs to have started once. It makes its identifier at its first start.
+
 ## Run one command in a temporary clone
 
 ```sh

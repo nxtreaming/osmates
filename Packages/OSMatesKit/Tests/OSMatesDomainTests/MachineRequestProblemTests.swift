@@ -47,7 +47,8 @@ struct MachineRequestProblemTests {
             ])
         let omarchy = try #require(MachineTemplate.named("omarchy"))
         #expect(debian.takesLocale && !omarchy.takesLocale)
-        #expect(!MachineTemplate.catalog().contains { $0.becomesTemplate && $0.takesLocale })
+        // macos-xcode's set-up sets one, as any macOS machine's does (ADR-0179).
+        #expect(!MachineTemplate.catalog().contains { $0.system == .linux && $0.becomesTemplate && $0.takesLocale })
         var installer = MachineRequest(template: omarchy, name: "arch")
         installer.locale = LocaleChoices(timeZone: "Europe/Berlin")
         #expect(

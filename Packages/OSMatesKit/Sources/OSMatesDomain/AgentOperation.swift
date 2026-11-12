@@ -253,13 +253,13 @@ public struct AgentOperation: Hashable, Sendable {
         machine: (String) throws -> MachineFacts
     ) throws -> [AgentOperation] {
         // osmatesd names the template for agents in a request without a source once there is one (ADR-0162), and making
-        // a template is the person's (ADR-0161 point 7).
+        // a template, the catalog's agent-linux and macos-xcode included, is the person's (ADR-0161 point 7).
         func sourceFacts(_ name: String?) throws -> MachineFacts {
             guard let name else { throw AgentOperationError.personOnly("Making the template for agents") }
             return try machine(name)
         }
         switch job {
-        case .createMachine(let request) where request.image == AgentTemplate.image:
+        case .createMachine(let request) where MachineTemplate.named(request.image)?.becomesTemplate == true:
             throw AgentOperationError.personOnly("Making a template")
         case .createMachine(let request):
             let use =

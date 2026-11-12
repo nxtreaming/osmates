@@ -69,6 +69,11 @@ public final class AccountModel {
         return EditionRequirement(feature: feature, entitlement: entitlement)
     }
 
+    // The features no control may turn on now; none before the first read.
+    public var leftOut: Set<EditionFeature> {
+        Set(EditionFeature.allCases.filter { requirement(for: $0, isOn: false) != nil })
+    }
+
     // What Pro adds, more machines first, each with whether this Mac has it.
     public var features: [(feature: EditionFeature, isIncluded: Bool)] {
         EditionFeature.allCases.map { (feature: $0, isIncluded: entitlement?.features.contains($0) ?? false) }

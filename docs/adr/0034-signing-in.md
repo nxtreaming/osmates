@@ -59,5 +59,8 @@ whatever has the keyboard.
 - Amended by [ADR-0174](0174-remote-view-and-control.md) on 2026-11-11: a paired Mac asks for Sign In of a macOS or Windows machine on its `/v1/events`
   connection; `osmatesd` serves it as the person through `asDevice`, types the password this Mac keeps, records it by
   the Mac and answers with the verification's status or why it failed. The device never sends or sees a password.
+- Point 3 is amended by [ADR-0177](0177-macos-guests-short-of-memory-after-an-update.md) on 2026-11-11: macOS's
+  `session/state` also gives `usableMemory`, `hw.memsize_usable` in bytes, only as a whole 64-bit value above zero; the
+  host closes the connection on zero or anything else.
 
 Tests: `VirtualMachineSupervisorTests`, `MachineLibraryTests`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`.

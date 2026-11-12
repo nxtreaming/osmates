@@ -154,6 +154,8 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         // The watch could not save the machine while Software Update offered it `offered`, nil for an update without a
         // version, and tries again in 30 minutes (ADR-0133).
         case macOSUpdateNotSaved(offered: MacOSVersion?, reason: String)
+        // The guest's agent says macOS can use less than half of the machine's memory, once a connection (ADR-0177).
+        case macOSMemoryShort(MacOSMemoryShortfall)
         // Return paths of the machine's writable shares that programs in it added, changed or removed, found at its
         // stop or an agent session's end; a share osmatesd could not read for them (ADR-0168).
         case returnPathsChanged(ReturnPathReport)
@@ -367,6 +369,11 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
             "macOS went from \(from) to \(to); no snapshot was saved before it"
         case .macOSUpdateNotSaved(let offered, let reason):
             "the snapshot before \(offered.map { "macOS \($0)" } ?? "a macOS update") could not be taken: \(reason)"
+        case .macOSMemoryShort(let memory):
+            "macOS can use only \(MacOSMemoryShortfall.spoken(memory.usable)) of its "
+                + "\(MacOSMemoryShortfall.spoken(memory.configured)) of memory, Apple's bug after a macOS update inside "
+                + "the machine: revert to a snapshot from before the update, or make a new machine from a restore image "
+                + "(IPSW)"
         case .returnPathsUnwatched(let share, let reason):
             "the files of share \(share) that the Mac can run are not watched: \(reason)"
         }
@@ -664,7 +671,7 @@ extension VirtualMachineEvent.Kind {
             .shareReplayOff, .soundUnavailable, .displayFellBack, .displayRecovered, .windowsDriversNotInstalled,
             .rosettaUnavailable, .rosettaRegistered, .rosettaNotRegistered, .memoryOverBudget, .memoryWithinBudget,
             .discInserted, .discEjected, .discUnavailable, .screenKeptOn, .screenNotKeptOn, .watchdogRestarting,
-            .watchdogLeftStopped, .watchdogRefused, .macOSUpdateNotSaved, .returnPathsChanged:
+            .watchdogLeftStopped, .watchdogRefused, .macOSUpdateNotSaved, .macOSMemoryShort, .returnPathsChanged:
             nil
         }
     }
@@ -711,7 +718,7 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case moveStarted, moveEnded
         case firmwareUpdateStarted, firmwareUpdated, firmwareUpdateEnded
         case credential
-        case macOSChanged, macOSUpdateNotSaved
+        case macOSChanged, macOSUpdateNotSaved, macOSMemoryShort
         case returnPathsChanged, returnPathsUnwatched
     }
 
@@ -807,6 +814,7 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case .credential: .credential
         case .macOSChanged: .macOSChanged
         case .macOSUpdateNotSaved: .macOSUpdateNotSaved
+        case .macOSMemoryShort: .macOSMemoryShort
         case .returnPathsChanged: .returnPathsChanged
         case .returnPathsUnwatched: .returnPathsUnwatched
         }
@@ -932,6 +940,7 @@ extension VirtualMachineEvent.Kind {
                 from: try coded.value("from"), to: try coded.value("to"), wayBack: try coded.optional("wayBack"))
         case .macOSUpdateNotSaved:
             self = .macOSUpdateNotSaved(offered: try coded.optional("offered"), reason: try coded.value("reason"))
+        case .macOSMemoryShort: self = .macOSMemoryShort(try coded.value("memory"))
         case .returnPathsChanged: self = .returnPathsChanged(try coded.value("report"))
         case .returnPathsUnwatched:
             self = .returnPathsUnwatched(share: try coded.value("share"), reason: try coded.value("reason"))
@@ -1191,6 +1200,9 @@ extension VirtualMachineEvent.Kind {
             var values = CaseEncoder.values(encodedCase, to: encoder)
             try values.encodeIfPresent(offered, "offered")
             try values.encode(reason, "reason")
+        case .macOSMemoryShort(let memory):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(memory, "memory")
         case .returnPathsChanged(let report):
             var values = CaseEncoder.values(encodedCase, to: encoder)
             try values.encode(report, "report")

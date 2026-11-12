@@ -51,6 +51,9 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
     // The creation boots it once, empties what each machine made from it must have of its own, and makes it a
     // template (ADR-0162).
     public var becomesTemplate: Bool
+    // A macOS creation that copies the Mac's Xcode in and sets it up for tests before it becomes a template
+    // (ADR-0179).
+    public var setsUpXcode: Bool
     // Its machines have a sound device: every one on the engine or of macOS, and a Linux desktop's whose kernel loads
     // virtio_snd at boot and whose sound server takes the card (ADR-0144 point 10).
     public var sound: Bool
@@ -63,7 +66,8 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         source: MachineSource, defaults: MachineResources, minimums: MachineResources, display: DisplaySpec?,
         downloadSize: UInt64, unpackedSize: UInt64, installedSize: UInt64, image: String? = nil,
         desktop: LinuxDesktop? = nil, installer: LinuxInstaller? = nil, acceleratedGraphics: Bool = false,
-        becomesTemplate: Bool = false, sound: Bool? = nil, localeLanguages: [String]? = nil
+        becomesTemplate: Bool = false, setsUpXcode: Bool = false, sound: Bool? = nil,
+        localeLanguages: [String]? = nil
     ) {
         self.id = id
         self.image = image ?? id
@@ -71,6 +75,7 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         self.installer = installer
         self.acceleratedGraphics = acceleratedGraphics
         self.becomesTemplate = becomesTemplate
+        self.setsUpXcode = setsUpXcode
         self.sound = sound ?? engine.takesSound(system)
         self.localeLanguages = localeLanguages
         self.title = title
@@ -131,7 +136,7 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         let cloudImages = images.filter { !$0.isInstaller }.map(cloudImage)
         return cloudImages + desktopTemplates(images: images) + agentTemplates(images: images)
             + installerTemplates(images: images) + [
-                linuxImage, macOS, windows, windowsImport, linuxImport, macOSImport,
+                linuxImage, macOS, macOSXcode, windows, windowsImport, linuxImport, macOSImport,
             ]
     }
 
@@ -263,6 +268,18 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         minimums: MachineResources(cpuCount: 2, memorySize: 4 << 30, diskSize: 32 << 30),
         display: DisplaySpec(width: 2880, height: 1800, scale: 2), downloadSize: 25 << 30, unpackedSize: 0,
         installedSize: 33 << 30)
+
+    public static let macOSXcodeID = "macos-xcode"
+
+    // macOS with the Mac's Xcode, its first launch and the iOS Simulator, signed in by itself, which only the person
+    // makes and which ends as a template (ADR-0179). Its room is macOS's peak plus an estimated 20 GB for Xcode 27.1
+    // and the iOS 27.1 runtime unpacked, from their sizes on this Mac; the disk leaves room for builds.
+    public static let macOSXcode = MachineTemplate(
+        id: macOSXcodeID, title: "macOS for Xcode", system: .macOS, engine: .virtualization, source: .restoreImage,
+        defaults: MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 96 << 30),
+        minimums: MachineResources(cpuCount: 2, memorySize: 8 << 30, diskSize: 64 << 30),
+        display: macOS.display, downloadSize: macOS.downloadSize, unpackedSize: 0, installedSize: 53 << 30,
+        becomesTemplate: true, setsUpXcode: true)
 
     // A Retina window of 1440 x 900 points, one guest pixel to a screen pixel, at 200% (ADR-0044).
     public static let windows = MachineTemplate(

@@ -25,7 +25,8 @@
         "watchdog",
         "recordingExport",
         "proxyCredentials",
-        "agentSandbox"
+        "agentSandbox",
+        "templates"
       ],
       "type": "string"
     },

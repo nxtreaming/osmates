@@ -18,7 +18,11 @@ extension VirtualMachineCommand {
                 first boot creates your account with it, installs the guest agent, and sets this Mac's languages, \
                 region, time zone and keyboard layouts unless --language, --region, --time-zone and --keyboard say \
                 otherwise, and the machine stops; one an agent makes types on U.S. An older IPSW runs Setup \
-                Assistant in its window instead, which asks for those. A Windows machine installs from \
+                Assistant in its window instead, which asks for those. macos-xcode is macOS with this Mac's Xcode \
+                copied in, its first launch run, the iOS Simulator downloaded and an account that signs in by itself, \
+                for `xcodebuild test` through `osmates run --desktop`. It ends as a template and needs OSMates Pro \
+                and --agree-to-xcode-license; nothing in it signs in to an Apple Account. A Windows machine installs \
+                from \
                 Microsoft's Windows 11 multi-edition ISO for Arm64 that --iso names, which OSMates reads before \
                 anything is copied and refuses with the reason when it cannot install it; it takes about 20 minutes \
                 and needs --password-stdin for its account. The ISO decides the editions and the display language: \
@@ -148,6 +152,16 @@ extension VirtualMachineCommand {
         @Flag(help: "macOS: turn on Remote Login (SSH) for the account, for `osmates ssh`.")
         var remoteLogin = false
 
+        @Option(help: "macos-xcode: the Xcode of this Mac to copy in; /Applications/Xcode.app by default.")
+        var xcode: String?
+
+        @Flag(
+            help: """
+                macos-xcode: you agree to Xcode's license, the Xcode and Apple SDKs Agreement that Xcode shows, which \
+                the machine's first launch of Xcode agrees to.
+                """)
+        var agreeToXcodeLicense = false
+
         @Option(
             help: """
                 How the clipboard meets the Mac's: off, to-guest, to-mac or both; both by default.
@@ -195,6 +209,9 @@ extension VirtualMachineCommand {
             if secureBoot != nil, [RestoreImage.catalogID, WindowsInstallation.catalogID].contains(image) {
                 throw ValidationError("--secure-boot and --no-secure-boot are for Linux machines.")
             }
+            if xcode != nil || agreeToXcodeLicense, image != MachineTemplate.macOSXcodeID {
+                throw ValidationError("--xcode and --agree-to-xcode-license are for \(MachineTemplate.macOSXcodeID).")
+            }
         }
 
         func run() async throws {
@@ -223,9 +240,17 @@ extension VirtualMachineCommand {
                 return
             }
             let raised = machine.tookTheImageSize ? ", the size of its disk image" : ""
+            let next =
+                machine.isTemplate
+                ? "It is a template: run a program in a throwaway clone of it with `osmates run \(machine.name) -- "
+                    + "<program>`, or make a machine from it with `osmates vm clone \(machine.name) <name>`."
+                : "Start it with `osmates vm start \(machine.name)`."
             print(
                 "Created \(machine.name): \(machine.cpuCount) CPUs, \(ByteCount(machine.memorySize)) memory, "
-                    + "\(ByteCount(machine.diskSize)) disk\(raised). Start it with `osmates vm start \(machine.name)`.")
+                    + "\(ByteCount(machine.diskSize)) disk\(raised). \(next)")
+            if let xcode = machine.source?.xcode {
+                print("It has \(xcode.spoken), copied from \(xcode.path), and the iOS Simulator.")
+            }
             if machine.source?.windows?.timeZoneSource == .unmapped {
                 print("Windows has no time zone that matches this Mac's, so the machine takes UTC.")
             }
@@ -307,6 +332,14 @@ extension VirtualMachineCommand {
             request.windows = edition.map { WindowsChoices(edition: $0) }
             request.locale = LocaleChoices.parse(
                 language: language, region: region, keyboard: keyboard, timeZone: timeZone)
+            if template.setsUpXcode {
+                request.xcode = XcodeRequest(
+                    app: xcode.map {
+                        URL(filePath: VirtualMachineCommand.Copy.absolute($0), directoryHint: .isDirectory)
+                    }
+                        ?? XcodeRequest.defaultApp,
+                    agreesToLicense: agreeToXcodeLicense)
+            }
             return request
         }
     }
@@ -557,12 +590,13 @@ extension VirtualMachineCommand {
             abstract: "Make a new machine from another, or from one of its snapshots, without copying its disk.",
             usage: "osmates vm clone [<source>] <name> [<options>]",
             discussion: """
-                The clone gets a new name, identity and MAC address. A running machine is cloned as it is now and \
-                keeps running; it is held while its disk is copied, longer when `vm info` says its disk image is in \
-                many pieces. --ephemeral deletes the clone once it stops; --owner-pid stops it once that process \
-                exits, so `--ephemeral --owner-pid $$` makes a machine for the life of a shell. A clone of a template \
-                (`osmates template`) is a machine like any other, and the template stays as it is. The clone has none of \
-                the source's forwards of the Mac's ports: a port serves one machine at a time. --preset \
+                The clone gets a new name and MAC address, and a new identity unless --keep-identifier keeps a macOS \
+                source's machine identifier. A running machine is cloned as it is now and keeps running; it is held \
+                while its disk is copied, longer when `vm info` says its disk image is in many pieces. --ephemeral \
+                deletes the clone once it stops; --owner-pid stops it once that process exits, so `--ephemeral \
+                --owner-pid $$` makes a machine for the life of a shell. A clone of a template (`osmates template`) \
+                is a machine like any other, and the template stays as it is. The clone has none of the source's \
+                forwards of the Mac's ports: a port serves one machine at a time. --preset \
                 agent-sandbox makes an ephemeral clone with no shares and the clipboard off, for an agent to work in \
                 on a copy of a folder: start it, then `osmates workspace push`; its stop takes the workspace's diff. \
                 Its network is never open: an open source's clone reaches package registries, GitHub and AI model \
@@ -570,8 +604,10 @@ extension VirtualMachineCommand {
                 network, which `osmates vm egress --allow` adds back; --egress and --allow set another. Its \
                 clipboard, shares and network can't be opened later. Its Windows or macOS guest keeps its screen on \
                 and unlocked while idle. A macOS clone says when iCloud in it may ask for your Apple Account again. \
-                With the name alone the clone is of the template for agents, which `osmates run` without a machine \
-                uses too; the first clone that needs it makes it, a minute or two more.
+                --keep-identifier gives a macOS clone its source's machine identifier, so that Xcode's provisioning \
+                UDID stays the same; only one machine with that identifier runs at a time. With the name alone the \
+                clone is of the template for agents, which `osmates run` without a machine uses too; the first clone \
+                that needs it makes it, a minute or two more.
                 """)
 
         // With one argument it is the clone's name, and the source is the template for agents.
@@ -588,6 +624,10 @@ extension VirtualMachineCommand {
             guard sourceMachine != nil || snapshot == nil else {
                 throw ValidationError("--snapshot goes with a source.")
             }
+            // The template for agents is Linux.
+            guard sourceMachine != nil || !keepsIdentifier else {
+                throw ValidationError("--keep-identifier goes with a macOS source.")
+            }
         }
 
         @Option(help: "A snapshot of the source to clone instead of its current state.")
@@ -595,6 +635,11 @@ extension VirtualMachineCommand {
 
         @Flag(help: "Delete the clone once it stops.")
         var ephemeral = false
+
+        @Flag(
+            name: .customLong("keep-identifier"),
+            help: "Keep a macOS source's machine identifier, so Xcode's provisioning UDID stays the same.")
+        var keepsIdentifier = false
 
         @Option(name: .customLong("owner-pid"), help: "Stop the clone once this process exits.")
         var owner: Int32?
@@ -618,7 +663,7 @@ extension VirtualMachineCommand {
             let request = CloneRequest(
                 source: sourceMachine, snapshot: snapshot, name: cloneName, isEphemeral: ephemeral, ownerProcess: owner,
                 clipboard: clipboard?.sharing, preset: preset?.preset,
-                egress: try EgressRules.policy(mode: egress, allow: allow))
+                egress: try EgressRules.policy(mode: egress, allow: allow), keepsIdentifier: keepsIdentifier)
             let clone: MachineDetails
             if sourceMachine != nil {
                 clone = try await service.cloneMachine(request)
@@ -636,7 +681,8 @@ extension VirtualMachineCommand {
                 try output.printJSON(clone)
                 return
             }
-            print("Cloned \(sourceName) as \(clone.name). Start it with `osmates vm start \(clone.name)`.")
+            let kept = clone.origin?.keptIdentifier == true ? ", keeping its machine identifier" : ""
+            print("Cloned \(sourceName) as \(clone.name)\(kept). Start it with `osmates vm start \(clone.name)`.")
             if let note = MacICloud.cloneNote(clone, forAgent: false) {
                 print(note)
             }
@@ -751,6 +797,9 @@ extension VirtualMachineCommand {
                             ?? template.title
                     case .diskImage:
                         "Linux from an arm64 disk image that --image names: a file, or an https URL with --checksum"
+                    case .restoreImage where template.setsUpXcode:
+                        "\(template.title): the newest macOS with this Mac's Xcode and the iOS Simulator, signed in by "
+                            + "itself; it ends as a template and needs --agree-to-xcode-license"
                     case .restoreImage:
                         "The newest macOS this Mac runs" + (latest.map { ", \($0.version) (\($0.build))" } ?? "")
                             + ", or the IPSW that --ipsw names"

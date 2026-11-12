@@ -130,6 +130,11 @@ public actor VirtualMachineSupervisor {
         public var installerSetUpTimeout: Duration
         // A template's set-up boot, cloud-init's first boot with no downloads, counted as installTimeout (ADR-0162).
         public var templateSetUpTimeout: Duration
+        // The Xcode boot's wait for the agent, Xcode's share and the account's login, how often it looks, and its
+        // wait for macOS to shut down once its steps ended; each step has its own limit (ADR-0179).
+        public var xcodeBootWait: Duration
+        public var xcodePoll: Duration
+        public var xcodeStopWait: Duration
         // A deleted machine's or a creation's worker gets this from the stop to exit (ADR-0063).
         public var workerExit: Duration
         // How long a worker gets to turn its machine off, and a force-quit one to exit before it is killed (ADR-0060,
@@ -186,6 +191,8 @@ public actor VirtualMachineSupervisor {
             finalThumbnail: Duration = .seconds(2), installTimeout: Duration = .seconds(2 * 60 * 60),
             setUpTimeout: Duration = .seconds(30 * 60), desktopSetUpTimeout: Duration = .seconds(60 * 60),
             installerSetUpTimeout: Duration = .seconds(20 * 60), templateSetUpTimeout: Duration = .seconds(10 * 60),
+            xcodeBootWait: Duration = .seconds(10 * 60), xcodePoll: Duration = .seconds(2),
+            xcodeStopWait: Duration = .seconds(5 * 60),
             workerExit: Duration = .seconds(10),
             powerOffTimeout: Duration = .seconds(5),
             forceQuitTimeout: Duration = VirtualMachineRunner.longestTermination + .seconds(5),
@@ -230,6 +237,9 @@ public actor VirtualMachineSupervisor {
             self.desktopSetUpTimeout = desktopSetUpTimeout
             self.installerSetUpTimeout = installerSetUpTimeout
             self.templateSetUpTimeout = templateSetUpTimeout
+            self.xcodeBootWait = xcodeBootWait
+            self.xcodePoll = xcodePoll
+            self.xcodeStopWait = xcodeStopWait
             self.workerExit = workerExit
             self.powerOffTimeout = powerOffTimeout
             self.forceQuitTimeout = forceQuitTimeout
@@ -363,6 +373,9 @@ public actor VirtualMachineSupervisor {
     private var keepingScreens: Set<ScreenTurn> = []
     // Creations a delete ends, whose disk image download's partial file goes with them (ADR-0090).
     private var deletedCreations: Set<VirtualMachineID> = []
+    // Xcode boots of the template for Xcode work, and those whose steps ended and that osmatesd stops (ADR-0179).
+    private var xcodeBoots: Set<VirtualMachineID> = []
+    private var xcodeStops: Set<VirtualMachineID> = []
     // Machines in workers of another build, and creations a drain stops for the next osmatesd (ADR-0093).
     private var foreign: [VirtualMachineID: ForeignMachine] = [:]
     private var pausedForUpdate: Set<VirtualMachineID> = []
@@ -3085,7 +3098,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         } else {
             switch creation.phase {
             case .install: interruption = .installerStopped
-            case .setUp: interruption = .setUpStopped
+            case .setUp, .xcode: interruption = .setUpStopped
             case .download, .copy:
                 interruption = .failed(Explanation(problem: "osmatesd stopped while it worked on it."))
             }
@@ -3095,7 +3108,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     private func workerStep(of creation: MachineCreation) -> CreationStep {
         if creation.phase == .setUp { return .startingMacOS }
-        if creation.request.image == RestoreImage.catalogID { return .installingMacOS(fraction: 0) }
+        if creation.phase == .xcode { return .copyingXcode }
+        if installsMacOS(creation) { return .installingMacOS(fraction: 0) }
         if sealsTemplate(creation) { return .settingUpTemplate }
         guard let template = try? library.template(named: creation.request.image),
             template.isDesktop || template.installer != nil
@@ -3103,6 +3117,14 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             return .installingWindows
         }
         return Self.firstDesktopStep(of: template)
+    }
+
+    private func installsMacOS(_ creation: MachineCreation) -> Bool {
+        (try? library.template(named: creation.request.image))?.source == .restoreImage
+    }
+
+    private func setsUpXcode(_ creation: MachineCreation) -> Bool {
+        (try? library.template(named: creation.request.image))?.setsUpXcode == true
     }
 
     private func installsDesktop(_ creation: MachineCreation) -> Bool {
@@ -3175,6 +3197,15 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if imageCacheMove != nil {
             media?.closeAll()
             throw ServiceError.imageCacheRefused(.moving)
+        }
+        // Making a template needs the edition; agent-linux is OSMates' own, which every edition makes (ADR-0179).
+        if (try? library.template(named: request.image))?.setsUpXcode == true {
+            do {
+                try await editions.require(.templates, .add)
+            } catch {
+                media?.closeAll()
+                throw error
+            }
         }
         let starting = UUID()
         creationsStarting[starting] = request.name
@@ -3424,6 +3455,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             try await library.commitStaged(machine)
             return machine
         case .macOS:
+            if resuming, creation.phase == .xcode {
+                // macOS is installed and set up: only the Xcode boot runs again (ADR-0179).
+                await endInstallWorker(of: creation.id, name: creation.name)
+                return try await finishXcodeTemplate(creation, progress: progress)
+            }
             if resuming, creation.phase == .setUp {
                 // macOS is installed: only the set-up boot runs again (ADR-0080).
                 await endInstallWorker(of: creation.id, name: creation.name)
@@ -3432,6 +3468,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     throw ServiceError.installationFailed("\(host: creation.name)'s restore image provides no account.")
                 }
                 try await self.setUp(creation, with: setUp, progress: progress)
+                if template.setsUpXcode {
+                    return try await finishXcodeTemplate(creation, progress: progress)
+                }
                 let set = (try? await library.stagedMachine(of: creation)) ?? machine
                 try await library.commitStaged(set)
                 return set
@@ -3446,6 +3485,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             var set = machine
             if let setUp {
                 try await self.setUp(staged, with: setUp, progress: progress)
+                if template.setsUpXcode {
+                    return try await finishXcodeTemplate(staged, progress: progress)
+                }
                 // With what the guest did not set (ADR-0125).
                 set = (try? await library.stagedMachine(of: staged)) ?? machine
             }
@@ -3632,9 +3674,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         .installationFailed("The template's set-up said \(guest: words); the console log has what it printed.")
     }
 
-    // A catalog template whose creation ends as a template (ADR-0162).
+    // A Linux catalog template whose set-up boot seals it (ADR-0162).
     private func sealsTemplate(_ creation: MachineCreation) -> Bool {
-        (try? library.template(named: creation.request.image))?.becomesTemplate == true
+        let template = try? library.template(named: creation.request.image)
+        return template?.becomesTemplate == true && template?.system == .linux
     }
 
     static let desktopConsoleTail = 16 << 10
@@ -3655,6 +3698,107 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             try await waitUntilSetUp(spec.id)
         }
         try await endWorker(of: spec.id, name: spec.name, showing: .finishing, progress: progress)
+    }
+
+    // The boot after the set-up, without a window: Xcode, as the Mac has it now, copied in through a read-only share
+    // for this boot alone, its first launch, the iOS Simulator and the screen kept on, then osmatesd's stop through
+    // the agent. The machine joins the library as a template (ADR-0179).
+    private func finishXcodeTemplate(_ creation: MachineCreation, progress: (CreationStep) -> Void) async throws
+        -> MachineConfiguration
+    {
+        let creation = try await library.beginXcodeSetUp(creation)
+        setRecord(creation)
+        let machine = try await library.stagedMachine(of: creation)
+        let xcode = try await library.xcodeApp(of: creation)
+        let spec = await library.xcodeSetUpSpec(for: creation, machine: machine, xcode: xcode)
+        xcodeBoots.insert(spec.id)
+        defer {
+            xcodeBoots.remove(spec.id)
+            xcodeStops.remove(spec.id)
+        }
+        try await install(
+            "Xcode", with: spec, showing: .copyingXcode, then: .finishing, opensWindow: false,
+            within: timing.xcodeStopWait, progress: progress,
+            afterStart: { try await self.setUpXcode(in: spec, user: machine.account.user, progress: progress) },
+            installed: {
+                guard self.xcodeStops.contains(spec.id) else {
+                    throw ServiceError.installationFailed("macOS stopped before Xcode was set up.")
+                }
+            })
+        try await library.recordXcode(xcode, of: creation.id)
+        return try await library.commitStagedTemplate(creation.id)
+    }
+
+    private func setUpXcode(in spec: VirtualMachineSpec, user: String, progress: (CreationStep) -> Void)
+        async throws
+    {
+        let source = try await xcodeShareInGuest(of: spec)
+        try await waitForSignIn(of: user, in: spec)
+        for step in try XcodeSetUp.steps(user: user, source: source) {
+            progress(step.shown)
+            let result: GuestCommandResult
+            do {
+                result = try await run(step.command, in: spec.id, machine: spec.name)
+            } catch let cancelled as CancellationError {
+                throw cancelled
+            } catch {
+                throw xcodeBootEnded(spec)
+                    ?? ServiceError.installationFailed(
+                        "\(host: step.name) did not run: \(host: String(describing: error))")
+            }
+            guard result.exitCode == 0, !result.timedOut else {
+                throw ServiceError.installationFailed(
+                    "\(host: step.name) failed: \(guest: SandboxScreen.failure(of: step.command, result))")
+            }
+        }
+        xcodeStops.insert(spec.id)
+        guard let control = records[spec.id]?.control else {
+            throw xcodeBootEnded(spec) ?? ServiceError.installationFailed("macOS stopped before Xcode was set up.")
+        }
+        try await control.stop()
+    }
+
+    // The worker mounts the shares once the agent answers; the guest's path is the agent's.
+    private func xcodeShareInGuest(of spec: VirtualMachineSpec) async throws -> String {
+        try await pollXcodeBoot(spec, failing: "The guest did not mount Xcode's share") {
+            guard let shares = try? await self.records[spec.id]?.control?.shares() else { return nil }
+            return shares.first { $0.share.name == XcodeSetUp.shareName && $0.problem == nil }?.guestPath
+        }
+    }
+
+    // Provisioning's automatic login signs the account in at each boot (ADR-0080); the account's steps need it.
+    private func waitForSignIn(of user: String, in spec: VirtualMachineSpec) async throws {
+        _ = try await pollXcodeBoot(spec, failing: "macOS did not sign \(user) in by itself") { () -> Bool? in
+            guard case .session(let session)? = try? await self.guest(.sessionState, in: spec.id) else { return nil }
+            return session.user == user && !session.showsLoginScreen ? true : nil
+        }
+    }
+
+    private func pollXcodeBoot<Value>(
+        _ spec: VirtualMachineSpec, failing reason: String, _ look: () async -> Value?
+    ) async throws -> Value {
+        let deadline = SuspendingClock.now + timing.xcodeBootWait
+        while true {
+            try Task.checkCancellation()
+            if let ended = xcodeBootEnded(spec) { throw ended }
+            if let value = await look() { return value }
+            guard SuspendingClock.now < deadline else {
+                throw ServiceError.installationFailed("\(host: reason) within \(host: timing.xcodeBootWait.spoken).")
+            }
+            try await Task.sleep(for: timing.xcodePoll)
+        }
+    }
+
+    // Why the boot can't go on: a stop someone else asked, or a machine that stopped or failed by itself.
+    private func xcodeBootEnded(_ spec: VirtualMachineSpec) -> ServiceError? {
+        reapExitedWorkers()
+        if let stopped = stopOnRequest(of: spec.id) { return .installationFailed(HostText(host: stopped)) }
+        guard let record = records[spec.id] else {
+            return .installationFailed("macOS stopped before Xcode was set up.")
+        }
+        guard record.status.state.isFinal else { return nil }
+        return record.startError
+            ?? .installationFailed(HostText(host: record.status.detail ?? "macOS stopped before Xcode was set up."))
     }
 
     // A worker the framework refused while one of osmatesd's macOS machines held a place ends, and its run waits at
@@ -3754,6 +3898,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // Why an installation failed once someone stopped its machine, whatever the machine reported then.
     private func stopOnRequest(of id: VirtualMachineID) -> String? {
         guard let record = records[id], record.status.state.isFinal, record.stopRequested else { return nil }
+        if xcodeBoots.contains(id) {
+            return xcodeStops.contains(id) ? nil : "macOS was stopped before Xcode was set up."
+        }
         if record.installation?.setsUpMacOS == true {
             return "macOS was stopped before its set-up finished."
         }
@@ -3782,10 +3929,18 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let id = creation.id
         let progress: (CreationStep) -> Void = { self.setStep($0, of: id) }
         do {
-            if creation.phase == .setUp {
+            if creation.phase == .xcode {
+                // Its steps were osmatesd's, which ended with it: the boot runs again from its start (ADR-0179).
+                await endInstallWorker(of: id, name: creation.name)
+                records[id] = nil
+                return joinedLibrary(try await finishXcodeTemplate(creation, progress: progress))
+            } else if creation.phase == .setUp {
                 try await waitUntilSetUp(id)
                 try await endWorker(of: id, name: creation.name, showing: .finishing, progress: progress)
-            } else if creation.request.image == RestoreImage.catalogID {
+                if setsUpXcode(creation) {
+                    return joinedLibrary(try await finishXcodeTemplate(creation, progress: progress))
+                }
+            } else if installsMacOS(creation) {
                 let setUp = try await library.setUpSpec(
                     for: creation, machine: library.stagedMachine(of: creation))
                 try await waitUntilInstalled(id, system: "macOS")
@@ -3794,6 +3949,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     progress: progress)
                 if let setUp {
                     try await self.setUp(creation, with: setUp, progress: progress)
+                    if setsUpXcode(creation) {
+                        return joinedLibrary(try await finishXcodeTemplate(creation, progress: progress))
+                    }
                 }
             } else if sealsTemplate(creation) {
                 guard let spec = records[id]?.spec else {
@@ -3850,13 +4008,17 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     late: { self.firstLogonLate(of: id) })
                 try await endWorker(of: id, name: creation.name, showing: .finishing, progress: progress)
             }
-            let machine = try await library.commitCreation(creation.id)
-            activeCreations[creation.id] = nil
-            append(.created, for: creation.id, name: machine.name, configuration: machine)
-            return machine
+            return joinedLibrary(try await library.commitCreation(creation.id))
         } catch {
             try await end(creation, after: error)
         }
+    }
+
+    // An adopted creation's machine joins the library as one this osmatesd made does.
+    private func joinedLibrary(_ machine: MachineConfiguration) -> MachineConfiguration {
+        activeCreations[machine.id] = nil
+        append(.created, for: machine.id, name: machine.name, configuration: machine)
+        return machine
     }
 
     // The firmware boots Windows Setup from the answer disc once, and says on its console when it starts it or why it
@@ -4051,7 +4213,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     clipboard: request.clipboard,
                     shares: request.shares, creator: request.creator,
                     preset: request.preset, recording: request.recording, muted: request.muted,
-                    egress: request.egress, keepsDisc: request.keepsDisc != false)
+                    egress: request.egress, keepsDisc: request.keepsDisc != false,
+                    keepsIdentifier: request.keepsIdentifier)
             }
         } else if isActive(source.id) {
             // A running machine's disks are cloned as for a snapshot: once its agent, if it answers, has written the
@@ -4067,6 +4230,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                         creator: request.creator,
                         preset: request.preset, recording: request.recording, muted: request.muted,
                         egress: request.egress, keepsDisc: request.keepsDisc != false,
+                        keepsIdentifier: request.keepsIdentifier,
                         staging: { _ = try await control.snapshot(into: files.url, includingMemory: false) })
                 }
             } catch {
@@ -4081,7 +4245,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     owner: owner, ownedByRun: ownedByRun, clipboard: request.clipboard, shares: request.shares,
                     creator: request.creator,
                     preset: request.preset, recording: request.recording, muted: request.muted,
-                    egress: request.egress, keepsDisc: request.keepsDisc != false)
+                    egress: request.egress, keepsDisc: request.keepsDisc != false,
+                    keepsIdentifier: request.keepsIdentifier)
             }
         }
         if let owner, !ownedByRun {
@@ -4104,7 +4269,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // whole start again (ADR-0104, ADR-0164). An update's bring-back takes back the place the update took away.
     // A macOS machine whose hardware model this Mac does not run is refused after the already-running refusal, before
     // the hold of another build, the update gate, the room check, the snapshot of ADR-0094, a place and the line
-    // (ADR-0132).
+    // (ADR-0132). One with the machine identifier of a macOS machine that holds a place is refused as it would take
+    // its own, and never waits in line (ADR-0176).
     public func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus {
         try await startMachine(named: name, options: options, handedOn: false)
     }
@@ -4147,12 +4313,16 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         var plan = try await startPlan(machine, options: options, marked: marked)
         let isMacOS = machine.operatingSystem == .macOS
         if handedOn {
+            let foreignMacOS = isMacOS ? await foreignPlaces(.macOS, besides: machine.id) : [:]
+            if isMacOS, let running = identifierHolder(of: machine.id, foreign: foreignMacOS) {
+                throw ServiceError.machineIdentifierInUse(machine: machine.name, running: running)
+            }
             reservedPlaces[machine.id] = Place(name: machine.name, isMacOS: isMacOS)
         } else if let refusal = await takePlace(
             for: machine.id, name: machine.name, isMacOS: isMacOS, canWait: firmwareUpdate == nil,
             pastEdition: marked != nil)
         {
-            guard options.queue, firmwareUpdate == nil else { throw refusal }
+            guard options.queue, firmwareUpdate == nil, Self.waitsInLine(refusal) else { throw refusal }
             return enqueueStart(machine, options: options, waitingFor: refusal)
         }
         defer { releasePlace(of: machine.id) }
@@ -5370,6 +5540,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     private func madeTemplate(of name: String) async throws -> MachineConfiguration {
+        try await editions.require(.templates, .add)
         if let creation = try await library.creation(named: name) {
             throw ServiceError.creationExists(creation.name, interrupted: !isWorkedOn(creation.id))
         }
@@ -7122,6 +7293,9 @@ extension VirtualMachineSupervisor {
         let foreignMacOS = isMacOS ? await foreignPlaces(.macOS, besides: id) : [:]
         let foreignAll = await foreignPlaces(.edition, besides: id)
         if isMacOS {
+            if let running = identifierHolder(of: id, foreign: foreignMacOS) {
+                return .machineIdentifierInUse(machine: name, running: running)
+            }
             let taken = taken(.macOS, of: MacOSSlots.count, besides: id, foreign: foreignMacOS)
             if taken.count >= MacOSSlots.count {
                 return .macOSMachineLimit(machine: name, running: taken, othersHoldSlots: false, canWait: canWait)
@@ -7139,6 +7313,21 @@ extension VirtualMachineSupervisor {
 
     private static func limit(of refusal: ServiceError) -> StartLimit {
         if case .macOSMachineLimit = refusal { .macOS } else { .edition }
+    }
+
+    // A place that frees; a machine with the same identifier is the person's to stop.
+    private static func waitsInLine(_ refusal: ServiceError) -> Bool {
+        if case .machineIdentifierInUse = refusal { false } else { true }
+    }
+
+    // The machine holding a macOS place whose bundle has the same machine identifier: a second copy running at once
+    // gets a new identity from macOS (ADR-0132 point 7, ADR-0176). Both files are read in the turn that takes the
+    // place, so two starts can't both pass.
+    private func identifierHolder(of id: VirtualMachineID, foreign: [VirtualMachineID: String]) -> String? {
+        guard let identifier = library.machineIdentifier(of: id) else { return nil }
+        return foreign.merging(ownPlaces(.macOS, besides: id)) { _, own in own }
+            .filter { library.machineIdentifier(of: $0.key) == identifier }.values
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }.first
     }
 
     // A machine in line reads as starting, with its wait; one the line handed on reads as starting until its launch.

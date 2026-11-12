@@ -520,6 +520,20 @@ import Testing
         #expect(exporting?.refusal(of: .exportDisk) == .exporting)
     }
 
+    // Make Template is off while the edition leaves it out, and the context menu leaves it out (ADR-0179).
+    @Test func makeTemplateWaitsForTheEdition() throws {
+        var condition = try #require(M(state: .stopped).libraryCondition)
+        #expect(MachineActions(condition).refusal(of: .makeTemplate) == nil)
+        condition.leftOut = [.recordingExport]
+        #expect(MachineActions(condition).refusal(of: .makeTemplate) == nil)
+        condition.leftOut = [.templates]
+        let free = MachineActions(condition)
+        #expect(free.refusal(of: .makeTemplate) == .edition(.templates))
+        #expect(free.allows(.start))
+        #expect(free.items(in: .machineMenu).joined().first { $0.action == .makeTemplate }?.isEnabled == false)
+        #expect(!free.items(in: .libraryContextMenu).joined().contains { $0.action == .makeTemplate })
+    }
+
     // Compaction also holds a failure's recovery actions (ADR-0053, ADR-0104).
     @Test func compactionHoldsRecovery() throws {
         #expect(MachineActions(try #require(M(state: .failed).libraryCondition)).offersRecovery)

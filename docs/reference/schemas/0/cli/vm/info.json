@@ -1641,6 +1641,10 @@
         "showsLoginScreen": {
           "type": "boolean"
         },
+        "usableMemory": {
+          "minimum": 0,
+          "type": "integer"
+        },
         "user": {
           "type": "string"
         },
@@ -1741,6 +1745,9 @@
         },
         "windows": {
           "$ref": "#/$defs/WindowsSetup"
+        },
+        "xcode": {
+          "$ref": "#/$defs/XcodeApp"
         }
       },
       "required": [
@@ -2441,6 +2448,9 @@
     },
     "MachineOrigin": {
       "properties": {
+        "keptIdentifier": {
+          "type": "boolean"
+        },
         "machine": {
           "$ref": "#/$defs/VirtualMachineID"
         },
@@ -3927,6 +3937,25 @@
         "objectFormat",
         "pushedAt",
         "snapshotsBefore"
+      ],
+      "type": "object"
+    },
+    "XcodeApp": {
+      "properties": {
+        "build": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "build",
+        "path",
+        "version"
       ],
       "type": "object"
     }

@@ -87,7 +87,8 @@
         "download",
         "copy",
         "install",
-        "setUp"
+        "setUp",
+        "xcode"
       ],
       "type": "string"
     },
@@ -310,6 +311,24 @@
         {
           "enum": [
             "installingGuestAgent"
+          ],
+          "type": "string"
+        },
+        {
+          "enum": [
+            "copyingXcode"
+          ],
+          "type": "string"
+        },
+        {
+          "enum": [
+            "settingUpXcode"
+          ],
+          "type": "string"
+        },
+        {
+          "enum": [
+            "downloadingSimulator"
           ],
           "type": "string"
         },
@@ -1308,6 +1327,9 @@
         },
         "windows": {
           "$ref": "#/$defs/WindowsChoices"
+        },
+        "xcode": {
+          "$ref": "#/$defs/XcodeRequest"
         }
       },
       "required": [
@@ -1836,6 +1858,22 @@
         "unmapped"
       ],
       "type": "string"
+    },
+    "XcodeRequest": {
+      "properties": {
+        "agreesToLicense": {
+          "type": "boolean"
+        },
+        "app": {
+          "format": "uri",
+          "type": "string"
+        }
+      },
+      "required": [
+        "agreesToLicense",
+        "app"
+      ],
+      "type": "object"
     }
   },
   "$id": "https://osmates.com/schemas/0/mcp/tools/vm_list/output.json",

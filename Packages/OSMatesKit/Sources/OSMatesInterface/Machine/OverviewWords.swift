@@ -20,6 +20,7 @@ public enum OverviewWords {
         case .noDisc: String(localized: "Its drive is empty.", bundle: .module)
         case .origin(.template):
             String(localized: "A template never changes. Turn it back into a machine first.", bundle: .module)
+        case .edition: EditionWords.requiresPro
         default: nil
         }
     }

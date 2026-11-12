@@ -46,8 +46,10 @@ import Testing
     @Test func freeDisablesTurningAProFeatureOnAndNeverTurningItOff() async {
         let model = AccountModel(source: source)
         #expect(model.requirement(for: .keepMacAwake, isOn: false) == nil, "nothing is disabled before the read")
+        #expect(model.leftOut.isEmpty)
 
         await model.refresh()
+        #expect(model.leftOut == Set(EditionFeature.allCases))
         for feature in EditionFeature.allCases {
             let requirement = model.requirement(for: feature, isOn: false)
             #expect(requirement?.feature == feature)
@@ -74,6 +76,7 @@ import Testing
             for feature in EditionFeature.allCases {
                 #expect(model.requirement(for: feature, isOn: false) == nil, "\(entitlement) \(feature)")
             }
+            #expect(model.leftOut.isEmpty, "\(entitlement)")
         }
     }
 

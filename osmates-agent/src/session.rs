@@ -25,6 +25,10 @@ pub struct State {
     // Whether macOS lets the console user's session helper use accessibility features, asked of it now (ADR-0081).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub accessibility: Option<&'static str>,
+    // The bytes of memory macOS can use, hw.memsize_usable: some updates inside a guest leave it a fraction of the
+    // machine's (ADR-0177).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usable_memory: Option<u64>,
 }
 
 #[cfg(target_os = "macos")]
@@ -51,7 +55,32 @@ pub fn read() -> Result<State, RpcError> {
         },
         utc_offset: None,
         accessibility: permission(allowed),
+        usable_memory: usable_memory(),
     })
+}
+
+#[cfg(target_os = "macos")]
+fn usable_memory() -> Option<u64> {
+    let mut bytes = 0u64;
+    let mut length = size_of::<u64>();
+    // SAFETY: `bytes` holds `length` bytes, and the name is NUL-terminated.
+    let found = unsafe {
+        libc::sysctlbyname(
+            c"hw.memsize_usable".as_ptr(),
+            (&raw mut bytes).cast(),
+            &mut length,
+            ptr::null_mut(),
+            0,
+        )
+    } == 0;
+    usable(found.then_some((bytes, length)))
+}
+
+// A value that is not a whole u64, or zero, says nothing.
+#[cfg(any(target_os = "macos", test))]
+fn usable(read: Option<(u64, usize)>) -> Option<u64> {
+    read.filter(|&(bytes, length)| length == size_of::<u64>() && bytes > 0)
+        .map(|(bytes, _)| bytes)
 }
 
 // None without a helper to ask.
@@ -181,6 +210,7 @@ fn linux_state(properties: &str, display_manager: bool) -> State {
         dialogs: Vec::new(),
         utc_offset: None,
         accessibility: None,
+        usable_memory: None,
     }
 }
 
@@ -227,6 +257,7 @@ fn on_screen(user: Option<String>, locked: Option<bool>, logon_ui: bool, elevati
         },
         utc_offset: None,
         accessibility: None,
+        usable_memory: None,
     }
 }
 
@@ -720,6 +751,24 @@ mod tests {
         );
     }
 
+    #[test]
+    fn session_state_reports_the_usable_memory() {
+        assert_eq!(usable(Some((1_879_048_192, 8))), Some(1_879_048_192));
+        assert_eq!(usable(Some((0, 8))), None, "zero says nothing");
+        assert_eq!(usable(Some((1_879_048_192, 4))), None, "a short value");
+        assert_eq!(usable(None), None);
+        let mut state = on_screen(Some("dat".into()), Some(false), false, false);
+        assert_eq!(
+            serde_json::to_value(&state).unwrap().get("usableMemory"),
+            None
+        );
+        state.usable_memory = usable(Some((1_879_048_192, 8)));
+        assert_eq!(
+            serde_json::to_value(&state).unwrap()["usableMemory"],
+            1_879_048_192u64
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn graphical_while_a_display_manager_is_enabled() {
@@ -774,6 +823,8 @@ mod tests {
     fn describes_the_screen() {
         let state = read().unwrap();
         assert_eq!(state.login_screen, state.graphical && state.user.is_none());
+        #[cfg(target_os = "macos")]
+        assert!(state.usable_memory.is_some_and(|bytes| bytes > 0));
         assert!(
             state
                 .dialogs

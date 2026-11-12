@@ -258,6 +258,9 @@ Some facts shape the seam:
   Team + Remote plans are dropped. Every remote path is direct, through the person's own network, VPN or tailnet, and
   in every edition, so `EditionFeature` has no remote case. MCP from cloud clients through the person's own Tailscale
   Funnel, with OAuth on the Mac, comes after 1.0 in its own decision.
+- Point 2 is amended by [ADR-0179](0179-macos-template-for-xcode-work.md) on 2026-11-11: making templates lands as
+  `templates`, "Making templates", which `template make` and the catalog's macos-xcode need; using a template, and
+  OSMates' own agent-linux, stay in every edition.
 
 Tests: `EditionTests`, `EditionsTests`, `InstalledEditionBuildTests`, `ReleaseStageTests`,
 `PeerRoleTests.theAppThePersonAndAgentsReadTheEdition`, `DaemonRequestAuditTests`, `scripts/test/test-release.sh`,

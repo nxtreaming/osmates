@@ -177,4 +177,7 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0173 | [A Linux installer's official ISO installs from an answer disc made from the machine's seed: Ubuntu Server through autoinstall, Fedora Server through a kickstart](0173-linux-installers-from-an-answer-disc.md) | proposed |
 | 0174 | [A paired Mac views and drives this Mac's machines, with frames from the engine or from inside the guest](0174-remote-view-and-control.md) | proposed |
 | 0175 | [A Linux machine with 3D acceleration takes its keyboard and pointer from the guest agent's uinput devices](0175-accelerated-linux-input-through-the-agent.md) | proposed |
+| 0176 | [A macOS clone keeps its source's machine identifier only when asked, and osmatesd never runs two machines with one at once](0176-macos-clones-that-keep-the-machine-identifier.md) | proposed |
+| 0177 | [A macOS guest that can use less than half of its memory says so, with Apple's bug and the ways out](0177-macos-guests-short-of-memory-after-an-update.md) | proposed |
 | 0178 | [A Linux guest on the engine wakes from suspend to idle by its keyboard, through a root port's PME](0178-linux-wakes-through-root-port-pme.md) | proposed |
+| 0179 | [macos-xcode copies the Mac's Xcode into a macOS machine, sets it up for unattended tests and ends as a template](0179-macos-template-for-xcode-work.md) | proposed |

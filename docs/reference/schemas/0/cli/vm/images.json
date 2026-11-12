@@ -153,6 +153,9 @@
         "minimums": {
           "$ref": "#/$defs/MachineResources"
         },
+        "setsUpXcode": {
+          "type": "boolean"
+        },
         "sound": {
           "type": "boolean"
         },
@@ -180,6 +183,7 @@
         "image",
         "installedSize",
         "minimums",
+        "setsUpXcode",
         "sound",
         "source",
         "system",

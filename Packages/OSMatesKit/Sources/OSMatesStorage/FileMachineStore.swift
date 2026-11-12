@@ -242,8 +242,8 @@ public struct FileMachineStore: MachineStore {
         }
     }
 
-    // Every file but the machine identifier, which the engine makes anew, and the snapshots, logs, seed and user-data,
-    // which a new instance does not run again (ADR-0090).
+    // Every file but the machine identifier, which the engine makes anew unless the clone keeps it (ADR-0176), and the
+    // snapshots, logs, seed and user-data, which a new instance does not run again (ADR-0090).
     public func clone(
         _ configuration: MachineConfiguration, from source: VirtualMachineID, files: SnapshotFiles?,
         seed: CloudInitSeed?, outOfBackups: Bool
@@ -285,6 +285,12 @@ public struct FileMachineStore: MachineStore {
             if FileManager.default.fileExists(atPath: clock.path) {
                 try FileManager.default.copyItem(at: clock, to: staging.realTimeClock)
             }
+            if configuration.origin?.keptIdentifier == true {
+                guard let identifier = machineIdentifier(of: source) else {
+                    throw StorageError.readFailed(original.machineIdentifier.path, "there is no machine identifier")
+                }
+                try identifier.write(to: staging.machineIdentifier, options: .withoutOverwriting)
+            }
             if let seed {
                 try SeedImage.write(seed, guestAgent: guestAgent, to: staging.seed)
             }
@@ -296,6 +302,23 @@ public struct FileMachineStore: MachineStore {
             throw StorageError.writeFailed(bundle.url.path, error.localizedDescription)
         }
         return bundle
+    }
+
+    public static let largestIdentifier = 4 << 10
+
+    public func machineIdentifier(of id: VirtualMachineID) -> Data? {
+        let descriptor = open(
+            bundle(for: id).machineIdentifier.path(percentEncoded: false),
+            O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var status = stat()
+        guard fstat(descriptor, &status) == 0, status.st_mode & S_IFMT == S_IFREG,
+            (1...Self.largestIdentifier).contains(Int(status.st_size)),
+            let data = try? handle.read(upToCount: Self.largestIdentifier + 1),
+            (1...Self.largestIdentifier).contains(data.count)
+        else { return nil }
+        return data
     }
 
     // MARK: - Creations (ADR-0047)

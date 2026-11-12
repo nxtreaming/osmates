@@ -6,30 +6,31 @@ struct MachineTemplateTests {
     let catalog = MachineTemplate.catalog()
 
     // The desktops, the template for agents and the installers' ISOs follow the catalog's cloud images (ADR-0136,
-    // ADR-0156, ADR-0162, ADR-0173), Linux from a disk image follows them (ADR-0090), and the three imports come last,
-    // which a request names as `import` (ADR-0117, ADR-0147).
+    // ADR-0156, ADR-0162, ADR-0173), Linux from a disk image follows them (ADR-0090), macOS for Xcode follows macOS
+    // (ADR-0179), and the three imports come last, which a request names as `import` (ADR-0117, ADR-0147).
     @Test func listsTheCloudImagesADiskImageMacOSAndWindows() {
         #expect(
             catalog.map(\.id)
                 == GuestImage.catalog.filter { !$0.isInstaller }.map(\.id) + [
                     "debian-13-desktop", "agent-linux", "omarchy", "ubuntu-26.04-server-iso", "fedora-44-server-iso",
-                    "linux", "macos", "windows", "windows-import", "linux-import", "macos-import",
+                    "linux", "macos", "macos-xcode", "windows", "windows-import", "linux-import", "macos-import",
                 ])
         #expect(
             catalog.map(\.system)
                 == [
-                    .linux, .linux, .linux, .linux, .linux, .linux, .linux, .linux, .linux, .macOS, .windows, .windows,
-                    .linux, .macOS,
+                    .linux, .linux, .linux, .linux, .linux, .linux, .linux, .linux, .linux, .macOS, .macOS, .windows,
+                    .windows, .linux, .macOS,
                 ])
         #expect(
             catalog.map(\.source)
                 == [
                     .cloudImage, .cloudImage, .cloudImage, .cloudImage, .cloudImage, .cloudImage, .cloudImage,
-                    .cloudImage, .diskImage, .restoreImage, .installationMedia, .otherApp, .otherApp, .otherApp,
+                    .cloudImage, .diskImage, .restoreImage, .restoreImage, .installationMedia, .otherApp, .otherApp,
+                    .otherApp,
                 ])
         #expect(
             catalog.map(\.takesUserData)
-                == [true, true, true, true, false, false, false, false, true, false, false, false, false, false])
+                == [true, true, true, true, false, false, false, false, true, false, false, false, false, false, false])
         #expect(MachineTemplate.named(MachineTemplate.importID, in: catalog) == nil)
         #expect(MachineTemplate.isImport("import") && MachineTemplate.isImport("macos-import"))
         #expect(!MachineTemplate.isImport("linux"))

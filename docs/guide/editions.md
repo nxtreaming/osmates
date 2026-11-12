@@ -24,6 +24,7 @@ Free includes machines for Windows, Linux and macOS, snapshots, clones, shared f
 - Recording export.
 - [Credentials](credentials.md) that stay out of your machines.
 - [Agent sandboxes](agent-sandbox.md).
+- [Making templates](templates.md). Making machines from a template is in Free.
 
 Team gives each named seat everything in Pro.
 

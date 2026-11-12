@@ -100,6 +100,18 @@ struct CreatorScreenshots {
         try await shoot(model, "creator-template", "default")
     }
 
+    // A macOS template's form asks whether the machine keeps the template's identifier (ADR-0176).
+    @Test func fromAMacOSTemplate() async throws {
+        let template = TemplateMachine(
+            id: VirtualMachineID(), name: "xcode", operatingSystem: .macOS, engine: .virtualization,
+            since: Date(timeIntervalSince1970: 1_800_000_000), diskSize: 64 << 30)
+        let model = try await model(taken: ["xcode"], templateMachines: [template])
+        model.choose(template)
+        try await shoot(model, "creator-template", "macos-new-identity")
+        model.templateIdentity = .keep
+        try await shoot(model, "creator-template", "macos-keeps-identifier")
+    }
+
     @Test func linux() async throws {
         let model = try await model()
         try choose("debian-13", in: model)

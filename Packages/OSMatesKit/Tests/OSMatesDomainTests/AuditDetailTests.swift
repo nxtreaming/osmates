@@ -86,6 +86,13 @@ import Testing
         #expect(owned["ownerProcess"] == 501 && owned["boundToSession"] == nil)
     }
 
+    // ADR-0176: a copy of a macOS machine's identity is in the trail.
+    @Test func recordsACloneThatKeepsTheIdentifier() {
+        let kept = AuditDetail.clone(CloneRequest(source: "mac", name: "copy", keepsIdentifier: true))
+        #expect(kept["keepsIdentifier"] == true)
+        #expect(AuditDetail.clone(CloneRequest(source: "mac", name: "copy"))["keepsIdentifier"] == nil)
+    }
+
     @Test func recordsAProgramByPathAndArgumentCount() {
         let detail = AuditDetail.exec(
             GuestProcessRequest(
