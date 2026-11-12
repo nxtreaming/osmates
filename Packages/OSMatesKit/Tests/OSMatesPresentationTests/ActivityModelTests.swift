@@ -1,11 +1,12 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
-import OSMatesPresentation
 import OSMatesTesting
 import Observation
 import Synchronization
 import Testing
+
+@testable import OSMatesPresentation
 
 // Activity over the trail's reader and a trail in memory: rows joined, filtered and paged in the app, the tail after the
 // trail's end, the Machine picker from every machine the trail knows (ADR-0107 point 7).
@@ -46,7 +47,14 @@ import Testing
             return try await reader.auditRecords(query)
         }
 
+        // While true, a list of the machines waits until `releaseMachines()`.
+        let holdsMachines = Mutex(false)
+        let heldMachines = Mutex<CheckedContinuation<Void, Never>?>(nil)
+
         func auditMachines() async throws -> [AuditedMachine] {
+            if holdsMachines.withLock({ $0 }) {
+                await withCheckedContinuation { continuation in heldMachines.withLock { $0 = continuation } }
+            }
             machinesAsked.withLock { $0 += 1 }
             let fails = machineFailures.withLock { failures in
                 defer { failures = max(failures - 1, 0) }
@@ -56,6 +64,19 @@ import Testing
                 throw ServiceError.storageFailed("osmatesd is restarting.")
             }
             return try await reader.auditMachines()
+        }
+
+        var isMachinesHeld: Bool {
+            heldMachines.withLock { $0 != nil }
+        }
+
+        func releaseMachines() {
+            holdsMachines.withLock { $0 = false }
+            let held = heldMachines.withLock { held in
+                defer { held = nil }
+                return held
+            }
+            held?.resume()
         }
 
         // While true, a check waits until `releaseVerify()`; one that fails throws this.
@@ -280,9 +301,8 @@ import Testing
         MachineRequest(name: name, image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30)
     }
 
-    // A throwaway clone deleted before the range, whose records lie past the first page: the picker lists it, and its
-    // rows show once the range reaches them.
-    @Test func thePickerListsADeletedCloneWhateverTheRangeAndPages() async throws {
+    // A throwaway clone made and deleted yesterday, between `kept`'s records.
+    func deletedClone() async throws -> (kept: MachineConfiguration, clone: MachineConfiguration) {
         await trail.open()
         let recorded = recordedSupervisor()
         let kept = try await recorded.createMachine(request("kept"))
@@ -304,99 +324,183 @@ import Testing
         for index in 0..<30 {
             try await call("vm_info", "\(index)", op: "info", machine: AuditMachine(id: kept.id, name: "kept"))
         }
+        return (kept, clone)
+    }
+
+    // The picker lists the library's machines and those of the loaded rows; Other Machine… reads the trail's only once
+    // asked, and its choice stays chosen until the person changes it.
+    @Test func otherMachineListsADeletedCloneWhateverTheRangeAndPages() async throws {
+        let (_, clone) = try await deletedClone()
         let model = await model(paging: ActivityModel.Paging(pageSize: 10, wanted: 5), range: .today)
         #expect(!model.rows.contains { $0.machine?.id == clone.id })
-        await model.readMachines()
-        let deleted = try #require(
-            model.machines.choices.first { $0.id == clone.id }, "\(model.machines.choices)")
-        guard case .machine(let machine) = deleted else { return }
-        #expect(machine.kind == .deleted && machine.names == ["kept-clone"])
-        model.machineChoice = deleted
+        #expect(!model.machines.lists(clone.id), "\(model.machines.choices)")
+        #expect(spy.machinesAsked.withLock { $0 } == 0)
+        await model.readOtherMachines()
+        guard case .read(let machines)? = model.otherMachines else {
+            Issue.record("not read: \(String(describing: model.otherMachines))")
+            return
+        }
+        let other = try #require(machines.first { $0.id == clone.id })
+        #expect(other.deleted != nil && other.isEphemeral && other.names == ["kept-clone"])
+        model.show(machine: other.id, names: Set(other.names))
+        model.endOtherMachines()
         await model.waitForRows()
         #expect(model.rows.isEmpty && model.filter.machine?.id == clone.id)
-        #expect(model.machineChoice == deleted)
+        guard case .machine(let chosen) = model.machineChoice else {
+            Issue.record("\(model.machineChoice)")
+            return
+        }
+        #expect(chosen.id == clone.id && chosen.names == ["kept-clone"])
         model.filter.range = .all
         await model.load()
         await model.waitForRows()
         #expect(model.rows.contains { $0.tool?.call == "clone" })
+        // Its rows are loaded now: the picker lists it with the deleted machines.
+        let listed = model.machines.choice(for: clone.id)
+        #expect(listed == .machine(MachineFilter.Machine(id: clone.id, names: ["kept-clone"], kind: .deleted)))
+        #expect(model.machineChoice == listed)
     }
 
-    // Read when Activity first shows, apart from the range and the pages; again only once a page or the tail reads a
-    // machine made or deleted after the read.
-    @Test func readsTheTrailsMachinesOnceAndAfterAMachineIsMade() async throws {
+    // What the Machine picker reads changes with the filter's machine and the loaded rows' machines, never with a
+    // search key, another filter or a sort.
+    @Test func aSearchKeyLeavesTheMachinePickerAsItIs() async throws {
+        let (kept, clone) = try await deletedClone()
+        let model = await model(range: .today)
+        let changes = Counter()
+        func follow() {
+            withObservationTracking {
+                _ = model.machines
+                _ = model.machineChoice
+            } onChange: {
+                changes.add()
+            }
+        }
+        follow()
+        for text in ["i", "in", "inf", "info"] {
+            model.filter.search = text
+            await model.waitForRows()
+        }
+        model.filter.problemsOnly = true
+        model.filter.from = .agents
+        model.sort = ActivitySort(.machine, ascending: true)
+        await model.waitForRows()
+        #expect(changes.value == 0)
+        model.show(machine: kept.id, names: ["kept"])
+        #expect(changes.value == 1)
+        #expect(model.machineChoice.id == kept.id)
+        follow()
+        model.filter.search = ""
+        model.filter.problemsOnly = false
+        model.filter.machine = nil
+        model.filter.range = .all
+        await model.load()
+        #expect(changes.value == 2)
+        #expect(model.machineChoice == .all && model.machines.lists(clone.id))
+    }
+
+    // Newest made first, as the person last saw them.
+    @Test func otherMachinesComeNewestFirst() async throws {
+        await trail.open()
+        let recorded = recordedSupervisor()
+        let older = try await recorded.createMachine(request("older"))
+        clock.advance(minutes: 1)
+        let newer = try await recorded.createMachine(request("newer"))
+        try await written(3)
+        let model = await model()
+        await model.readOtherMachines()
+        guard case .read(let machines)? = model.otherMachines else {
+            Issue.record("not read: \(String(describing: model.otherMachines))")
+            return
+        }
+        #expect(machines.map(\.id) == [newer.id, older.id])
+    }
+
+    // Opening, reloading and the tail never read the trail's machines; Other Machine… reads them, and again while it
+    // shows when the tail reads a machine made, never for a file's start. The library is read again then too.
+    @Test func readsTheTrailsMachinesOnlyWhenAsked() async throws {
         await trail.open()
         let recorded = recordedSupervisor()
         _ = try await recorded.createMachine(request("first"))
         try await written(2)
-        let model = await model()
-        #expect(spy.machinesAsked.withLock { $0 } == 0)
-        await model.readMachines()
-        await model.readMachines()
+        let clock = clock
+        let model = ActivityModel(
+            audit: spy, machines: recorded, recordings: RecordingReader(store: recordingStore),
+            timing: ActivityModel.Timing(tail: .milliseconds(200), retry: .milliseconds(20)), now: { clock.now })
+        model.filter.range = .all
         await model.load()
         model.filter.range = .lastHour
         await model.load()
-        await model.readMachines()
-        #expect(spy.machinesAsked.withLock { $0 } == 1)
-        #expect(model.machines.choices.count == 2)
         model.filter.range = .all
         await model.load()
+        #expect(spy.machinesAsked.withLock { $0 } == 0)
+        #expect(model.machines.choices.count == 2)
         let tail = Task { await model.tail() }
         defer { tail.cancel() }
-        try await Task.sleep(for: .milliseconds(50))
+        try await waitUntil { spy.queries.withLock { $0.contains { $0.wait > .zero } } }
         _ = try await recorded.createMachine(request("second"))
         try await waitUntil { model.machines.choices.count == 3 }
-        #expect(spy.machinesAsked.withLock { $0 } == 2)
-    }
+        #expect(spy.machinesAsked.withLock { $0 } == 0)
 
-    // The first machine made after the read reads them again, though the range's pages held no such record.
-    @Test func aMachineMadeAfterARangeWithoutOneReadsThemAgain() async throws {
-        await trail.open()
-        let recorded = recordedSupervisor()
-        _ = try await recorded.createMachine(request("first"))
-        try await written(2)
-        clock.advance(minutes: 120)
-        try await call("vm_info", "1", op: "info")
-        let model = await model(range: .lastHour)
-        #expect(model.rows.compactMap(\.tool?.call) == ["1"])
-        #expect(!model.rows.contains { $0.kind == .file || $0.kind == .event })
-        await model.readMachines()
+        await model.readOtherMachines()
         #expect(spy.machinesAsked.withLock { $0 } == 1)
-        let tail = Task { await model.tail() }
-        defer { tail.cancel() }
-        try await Task.sleep(for: .milliseconds(50))
-        _ = try await recorded.createMachine(request("second"))
-        try await waitUntil { model.machines.choices.count == 3 }
+        // Bytes osmatesd did not write end the file; the next begins with a record the tail reads. The machines' events
+        // carry the Mac's time, which retention would take for long past without a record of the test's time after them.
+        try await call("vm_info", "last-in-file", op: "info")
+        store.appendElsewhere(Data("not a record\n".utf8))
+        try await call("vm_info", "next-file", op: "info")
+        try await waitUntil { model.rows.contains { $0.tool?.call == "next-file" } }
+        #expect(model.rows.filter { $0.kind == .file }.count == 2)
+        #expect(spy.machinesAsked.withLock { $0 } == 1, "a file's start is no machine change")
+        _ = try await recorded.createMachine(request("third"))
+        try await waitUntil {
+            if case .read(let machines)? = model.otherMachines { machines.count == 3 } else { false }
+        }
+        try await waitUntil { model.machines.choices.count == 4 }
+        #expect(spy.machinesAsked.withLock { $0 } == 2)
+
+        model.endOtherMachines()
+        _ = try await recorded.createMachine(request("fourth"))
+        try await waitUntil { model.machines.choices.count == 5 }
         #expect(spy.machinesAsked.withLock { $0 } == 2)
     }
 
-    // A failed read says so and keeps the machines read before; a load, a newer machine and Try Again read again.
-    @Test func aFailedReadKeepsTheMachinesAndIsTriedAgain() async throws {
+    // A failed read says why, Try Again reads again, and a later failed read keeps the machines read before.
+    @Test func aFailedReadOfOtherMachinesSaysWhyAndIsTriedAgain() async throws {
         await trail.open()
         let recorded = recordedSupervisor()
         _ = try await recorded.createMachine(request("first"))
         try await written(2)
         let model = await model()
         spy.machineFailures.withLock { $0 = 1 }
-        await model.readMachines()
-        #expect(model.machinesProblem != nil && model.machines.choices == [.all])
-        await model.load()
-        try await waitUntil { model.machinesProblem == nil && model.machines.choices.count == 2 }
-
-        let tail = Task { await model.tail() }
-        defer { tail.cancel() }
-        try await Task.sleep(for: .milliseconds(50))
+        await model.readOtherMachines()
+        guard case .failed? = model.otherMachines else {
+            Issue.record("no failure: \(String(describing: model.otherMachines))")
+            return
+        }
+        await model.readOtherMachines()
+        guard case .read(let machines)? = model.otherMachines, machines.count == 1 else {
+            Issue.record("not read: \(String(describing: model.otherMachines))")
+            return
+        }
         spy.machineFailures.withLock { $0 = 1 }
-        _ = try await recorded.createMachine(request("second"))
-        try await waitUntil { model.machinesProblem != nil }
-        #expect(model.machines.choices.count == 2, "the machines read before stay")
-        _ = try await recorded.createMachine(request("third"))
-        try await waitUntil { model.machinesProblem == nil && model.machines.choices.count == 4 }
+        await model.readOtherMachines()
+        guard case .read(let kept)? = model.otherMachines else {
+            Issue.record("the machines read before went: \(String(describing: model.otherMachines))")
+            return
+        }
+        #expect(kept.count == 1)
+    }
 
-        spy.machineFailures.withLock { $0 = 1 }
-        _ = try await recorded.createMachine(request("fourth"))
-        try await waitUntil { model.machinesProblem != nil }
-        await model.readMachines()
-        #expect(model.machinesProblem == nil && model.machines.choices.count == 5)
+    // A read that ends after its sheet closed changes nothing.
+    @Test func aReadWhoseSheetClosedIsForgotten() async throws {
+        let model = await model()
+        spy.holdsMachines.withLock { $0 = true }
+        let reading = Task { await model.readOtherMachines() }
+        try await waitUntil { spy.isMachinesHeld }
+        model.endOtherMachines()
+        spy.releaseMachines()
+        await reading.value
+        #expect(model.otherMachines == nil)
     }
 
     // A request for a machine osmatesd never knew names it alone: the picker shows that name, and All Machines clears it.
@@ -405,7 +509,6 @@ import Testing
         try await call("vm_start", "1", op: "start", machine: AuditMachine(name: "no-such-machine"))
         try await call("vm_info", "2", op: "info")
         let model = await model()
-        await model.readMachines()
         let row = try #require(model.rows.first { $0.tool?.call == "1" })
         model.show(try #require(row.machine))
         #expect(model.machineChoice == .named("no-such-machine"))
@@ -474,7 +577,7 @@ import Testing
         #expect(model.filter.machine == ActivityFilter.Machine(id: nil, names: ["dev"]))
     }
 
-    // A row's machine, by its identifier or, without one, by a name the trail gave it.
+    // A row's machine, by its identifier or, without one, by a name a loaded row gave it.
     @Test func showsARowsMachineWithEveryNameItHad() async throws {
         await trail.open()
         let recorded = recordedSupervisor()
@@ -482,7 +585,6 @@ import Testing
         try await written(2)
         try await call("vm_info", "1", op: "info", machine: AuditMachine(name: "dev"))
         let model = await model()
-        await model.readMachines()
         let row = try #require(model.rows.first { $0.tool?.call == "1" })
         model.show(try #require(row.machine))
         #expect(model.filter.machine == ActivityFilter.Machine(id: made.id, names: ["dev"]))
@@ -608,6 +710,40 @@ import Testing
         #expect(spy.queries.withLock { $0.first?.since } == clock.now.addingTimeInterval(-3600))
     }
 
+    // A filter that keeps nothing pages to the range's start, and each page's rows are filtered once, alone.
+    @Test func eachPageIsFilteredAlone() async throws {
+        try await calls(30)
+        let clock = clock
+        let model = ActivityModel(
+            audit: spy, machines: supervisor, recordings: RecordingReader(store: recordingStore),
+            paging: ActivityModel.Paging(pageSize: 10), now: { clock.now })
+        model.filter.range = .all
+        model.filter.search = "nothing-like-this"
+        await model.load()
+        #expect(!model.hasMore && model.records == store.records.count && model.rows.isEmpty)
+        #expect(spy.queries.withLock { $0.count } > 5)
+        #expect(model.listingRowsRead == model.loadedRows, "\(model.listingRowsRead) of \(model.loadedRows)")
+        model.filter.search = "vm_info"
+        await model.waitForRows()
+        #expect(model.rows.count == 30)
+    }
+
+    // A page further back while a column sorts joins the rows in their order, ties after those shown.
+    @Test func aPageJoinsTheSortedRowsInTheirOrder() async throws {
+        try await calls(30)
+        let model = await model(paging: ActivityModel.Paging(pageSize: 10, nearEnd: 2, wanted: 4))
+        model.sort = ActivitySort(.action, ascending: true)
+        await model.waitForRows()
+        let read = model.listingRowsRead
+        await model.loadMore()
+        #expect(model.listingRowsRead - read < model.loadedRows, "the page alone")
+        let shown = model.rows.map(\.id)
+        model.sort = .newestFirst
+        model.sort = ActivitySort(.action, ascending: true)
+        await model.waitForRows()
+        #expect(model.rows.map(\.id) == shown, "as a listing of every row sorts them")
+    }
+
     @Test func stopsAt100000RecordsWithItsNote() async throws {
         try await calls(30)
         let model = await model(paging: ActivityModel.Paging(pageSize: 10, maximumRecords: 20))
@@ -689,6 +825,16 @@ import Testing
         try await call("vm_info", "new", op: "info")
         try await waitUntil { model.rows.contains { $0.tool?.call == "new" } }
         tail.cancel()
+    }
+
+    final class Counter: Sendable {
+        private let count = Mutex(0)
+
+        var value: Int { count.withLock { $0 } }
+
+        func add() {
+            count.withLock { $0 += 1 }
+        }
     }
 
     // Each listing the model shows, as the table sees them; counted as it changes, read once it did.

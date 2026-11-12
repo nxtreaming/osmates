@@ -40,11 +40,16 @@ struct ActivityRecordingsScreenshots {
         try await shoot(fixtures, "session")
         try await toolbar(fixtures, "session")
         model.filter.session = nil
-        await model.readMachines()
-        model.machineChoice = try #require(
-            model.machines.choices.first {
-                if case .machine(let machine) = $0 { machine.kind == .deleted } else { false }
-            })
+        try await otherMachine(fixtures, "default")
+        // The sheet's closing forgets what it read.
+        await model.readOtherMachines()
+        guard case .read(let machines)? = model.otherMachines else {
+            Issue.record("Other Machine… read nothing")
+            return
+        }
+        let deleted = try #require(machines.first { $0.deleted != nil })
+        model.show(machine: deleted.id, names: Set(deleted.names))
+        model.endOtherMachines()
         try await toolbar(fixtures, "deleted-machine")
         model.machineChoice = .all
 
@@ -52,9 +57,17 @@ struct ActivityRecordingsScreenshots {
         try await shoot(empty, "empty")
 
         let unlisted = try await AgentsFixtures.activity(listsMachines: false)
-        await unlisted.model.readMachines()
-        try #require(unlisted.model.machinesProblem != nil)
-        try await shoot(unlisted, "machines-problem")
+        try await otherMachine(unlisted, "problem")
+    }
+
+    // The sheet once it read the trail's machines, or failed to.
+    private func otherMachine(_ fixtures: AgentsFixtures, _ state: String) async throws {
+        await fixtures.model.readOtherMachines()
+        let view = OtherMachineView(model: fixtures.model) {}
+            .environment(fixtures.model)
+        try await expect(
+            view, surface: "activity-other-machine", state: state,
+            sizes: [(OtherMachineView.idealSize, false), (OtherMachineView.minimumSize, true)])
     }
 
     @Test func recordings() async throws {
@@ -76,7 +89,7 @@ struct ActivityRecordingsScreenshots {
         // A toolbar hides a picker's label and shows a toggle as a button.
         let view = HStack {
             ActivityRangePicker()
-            ActivityMachinePicker()
+            ActivityMachinePicker(isChoosingOther: .constant(false))
             ActivityFromPicker()
             ActivityProblemsToggle()
                 .toggleStyle(.button)

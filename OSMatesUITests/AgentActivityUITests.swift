@@ -1,9 +1,9 @@
 import Foundation
 import XCTest
 
-// Activity: an agent's calls shown live with their outcomes and filters, a deleted machine still chosen, All Sessions,
-// navigation that keeps the range, Verify Trail…, and an idle open section that costs osmatesd nothing (ADR-0107
-// point 7).
+// Activity: an agent's calls shown live with their outcomes and filters, a deleted machine chosen from Other Machine…,
+// All Sessions, navigation that keeps the range, Verify Trail…, and an idle open section that costs osmatesd nothing
+// (ADR-0107 point 7).
 final class AgentActivityUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
@@ -105,8 +105,8 @@ final class AgentActivityUITests: UITestCase {
         return folder
     }
 
-    // A throwaway clone deleted two days ago, whose records lie under 1,500 of today's: the picker lists it though no
-    // loaded row names it, and its records show once the range reaches them.
+    // A throwaway clone deleted two days ago, whose records lie under 1,500 of today's: the picker lists only the
+    // machines of the loaded rows, Other Machine… lists it, and its records show once the range reaches them.
     @MainActor
     func testKeepsADeletedMachine() throws {
         app.terminate()
@@ -121,8 +121,20 @@ final class AgentActivityUITests: UITestCase {
         let machines = UITestSupport.activityMachine(in: window)
         XCTAssertTrue(machines.waitForExistence(timeout: 10))
         machines.click()
-        XCTAssertTrue(machines.menuItems["Deleted"].waitForExistence(timeout: 20), "the picker's Deleted header")
-        machines.menuItems["fixture-clone"].click()
+        XCTAssertTrue(machines.menuItems["Other Machine…"].waitForExistence(timeout: 10))
+        XCTAssertFalse(machines.menuItems["fixture-clone"].exists, "no loaded row names it")
+        machines.menuItems["Other Machine…"].click()
+        let sheet = app.descendants(matching: .any)["agents.activity.otherMachines"].firstMatch
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10))
+        let list = sheet.tables["agents.activity.otherMachines.table"]
+        let listed = list.cells.containing(UITestSupport.texts("==", "fixture-clone")).firstMatch
+        XCTAssertTrue(listed.waitForExistence(timeout: 20), "osmatesd lists the trail's machines")
+        // Too few machines for the search field: the list takes the focus.
+        XCTAssertTrue(
+            UITestSupport.hasFocus(list, in: app), "the focus is on \(UITestSupport.focusDescription(in: app))")
+        listed.click()
+        sheet.buttons["agents.activity.otherMachines.show"].click()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
         XCTAssertEqual(UITestSupport.chosen(in: machines), "fixture-clone")
         // Today's other rows are loaded, so the filter finds no result rather than an empty range.
         XCTAssertTrue(

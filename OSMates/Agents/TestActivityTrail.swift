@@ -61,7 +61,8 @@
                 identity: AuditTrail.Identity(
                     build: "test", version: "test", processIdentifier: getpid(), account: NSUserName()),
                 now: { past.date ?? .now })
-            reader = AuditReader(store: store, heads: heads, snapshot: { await trail.snapshot() })
+            reader = AuditReader(
+                store: store, heads: heads, snapshot: { await trail.snapshot() }, machines: trail.machines)
             let isEmpty = (try? store.fileNames().isEmpty) ?? true
             let ids = Self.machines.map { _ in VirtualMachineID() }
             ready = Task {
