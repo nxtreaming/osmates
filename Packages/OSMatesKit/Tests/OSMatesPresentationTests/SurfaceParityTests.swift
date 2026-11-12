@@ -2,6 +2,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesClients
 import OSMatesDomain
+import OSMatesInterface
 import OSMatesMCP
 import OSMatesPresentation
 import OSMatesTesting
@@ -39,5 +40,14 @@ import Testing
         #expect(app.recoverySuggestion?.contains(suggestion) == true)
         #expect(cli.prefix(2) == ["osmates: \(problem)", suggestion])
         #expect(text.hasPrefix("\(problem) \(suggestion)"))
+
+        // Shortcuts: the same words, a guest's left out for Siri, and only choices that discard nothing (ADR-0180).
+        let shortcut = ShortcutWords.failure(.explained(explanation, opensApp: false))
+        let host = explanation.problem.rendered { _ in "" }
+        #expect(shortcut.hasSuffix(suggestion))
+        #expect(explanation.problem.quotesGuest ? !shortcut.contains(problem) : shortcut.contains(problem))
+        #expect(host.split(separator: " ").allSatisfy { shortcut.contains($0) })
+        let choices = MachineShortcuts.choices(in: explanation, retrying: [.start, .snapshotWithoutMemory])
+        #expect(choices.allSatisfy(explanation.actions.contains))
     }
 }

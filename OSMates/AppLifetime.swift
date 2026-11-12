@@ -1,5 +1,7 @@
+import AppIntents
 import AppKit
 import OSMatesApplication
+import OSMatesDomain
 import OSMatesPresentation
 
 // What follows osmatesd for as long as the app runs, with or without a window: the library's and the questions' models,
@@ -44,6 +46,22 @@ final class AppLifetime {
         Task { await followOtherBuilds() }
         Task { await followTheUpdate() }
         Task { await repairTheCommandLine() }
+        Task { await followShortcutNames() }
+    }
+
+    // Siri and Spotlight learn the names the App Shortcuts offer, which leave temporary machines out (ADR-0180).
+    private func followShortcutNames() async {
+        var offered: [VirtualMachineID: String]?
+        for await names in Observations({ self.library.isLoaded ? Self.shortcutNames(self.library.items) : nil }) {
+            guard let names, names != offered else { continue }
+            offered = names
+            OSMatesShortcuts.updateAppShortcutParameters()
+        }
+    }
+
+    private static func shortcutNames(_ items: [LibraryEntry]) -> [VirtualMachineID: String] {
+        let machines = items.filter { !$0.isCreation && $0.isInLibrary && !$0.isTemporary && !$0.isTemplate }
+        return Dictionary(machines.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
     }
 
     // Coming back from System Settings shows here too. A window the person's click brings forward does not wait for the

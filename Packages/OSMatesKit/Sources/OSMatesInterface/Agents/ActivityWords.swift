@@ -87,6 +87,9 @@ public enum ActivityWords {
     public static func from(_ actor: AuditActor?) -> String {
         guard let actor else { return "" }
         switch actor.kind {
+        // The app's App Intents mark their requests (ADR-0180).
+        case .app where actor.session == AuditOrigin.shortcuts.rawValue:
+            return String(localized: "You, through Shortcuts", bundle: .module)
         case .app: return String(localized: "You, in OSMates", bundle: .module)
         case .window: return String(localized: "You, in the machine’s window", bundle: .module)
         case .osmatesd: return String(localized: "OSMates", bundle: .module)

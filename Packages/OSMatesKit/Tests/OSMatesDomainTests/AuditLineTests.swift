@@ -65,6 +65,15 @@ import Testing
         #expect(try AuditLine.parse(line.dropLast()).get().record.machine?.name == "a\\nb\\u{202e}c")
     }
 
+    // `audit show` prints the app's session, which only its App Intents give (ADR-0180).
+    @Test func showsTheAppsSession() {
+        var record = Self.record
+        record.by = AuditActor(kind: .app, session: AuditOrigin.shortcuts.rawValue)
+        #expect(record.description.contains(" app (shortcuts) "), "\(record)")
+        record.by = AuditActor(kind: .app)
+        #expect(record.description.contains(" app deleteMachine"), "\(record)")
+    }
+
     @Test func cutsADetailPast16KiBInsteadOfThrowing() throws {
         var record = Self.record
         record.detail = Dictionary(

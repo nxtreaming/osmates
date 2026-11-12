@@ -28,6 +28,17 @@ final class ForwardingService: VirtualMachineService {
         state.withLock { $0.calls[name] ?? 0 }
     }
 
+    var callCount: Int {
+        state.withLock { $0.calls.values.reduce(0, +) }
+    }
+
+    private let origins = Mutex<Set<AuditOrigin?>>([])
+
+    // The origins the requests carried, which the XPC client sends (ADR-0180).
+    var requestOrigins: Set<AuditOrigin?> {
+        origins.withLock { $0 }
+    }
+
     private let inspections = Mutex<(holds: Bool, waiting: [CheckedContinuation<Void, Never>])>((false, []))
     private let injected = Mutex<[VirtualMachineEvent]>([])
 
@@ -165,7 +176,8 @@ final class ForwardingService: VirtualMachineService {
     }
 
     private func current(_ name: String) throws -> any VirtualMachineService {
-        try state.withLock { state in
+        origins.withLock { _ = $0.insert(AuditContext.origin) }
+        return try state.withLock { state in
             state.calls[name, default: 0] += 1
             if let outage = state.outage { throw outage }
             return state.service

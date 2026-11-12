@@ -145,7 +145,10 @@ those reports. Machine windows belong to workers, so their lifetime is independe
 also shows a paired Mac's machine in a remote window, which plays its view through `OSMatesVideo`
 ([ADR-0047](adr/0047-library-window-and-machine-creator.md), [ADR-0111](adr/0111-running-machines-in-menu-bar.md),
 [ADR-0126](adr/0126-optional-crash-reports-and-usage-statistics.md),
-[ADR-0155](adr/0155-library-window-and-shared-engine.md), [ADR-0174](adr/0174-remote-view-and-control.md)).
+[ADR-0155](adr/0155-library-window-and-shared-engine.md), [ADR-0174](adr/0174-remote-view-and-control.md)). Its
+App Intents, which Shortcuts, Spotlight and Siri run in the app's process, start, stop, suspend and snapshot library
+machines through the same connection, as the person, and open no OSMates window
+([ADR-0180](adr/0180-app-intents-for-library-machines.md)).
 
 ### `osmatesd`
 
@@ -490,9 +493,10 @@ Presentation contains observable main-actor models such as `LibraryModel`, `Mach
 `MachineWindowModel`, and `RemoteMachineModel`, a paired Mac's machine in the remote window. It depends on
 Application, Domain and SBOM. Models follow service events, expose view state and
 coordinate user actions through ports. They do not construct concrete XPC or engine adapters. Shared action rules live
-here so library controls, machine windows and menus agree on what a machine can do
+here so library controls, machine windows, menus and the app's App Intents agree on what a machine can do;
+`MachineShortcuts` is what the intents do, by those rules
 ([ADR-0047](adr/0047-library-window-and-machine-creator.md), [ADR-0048](adr/0048-the-machine-window.md),
-[ADR-0155](adr/0155-library-window-and-shared-engine.md)).
+[ADR-0155](adr/0155-library-window-and-shared-engine.md), [ADR-0180](adr/0180-app-intents-for-library-machines.md)).
 
 ### `OSMatesInterface`
 

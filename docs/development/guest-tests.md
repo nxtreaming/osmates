@@ -502,6 +502,25 @@ run them from an administrator account. `ArchiveScan` unpacks every archive they
 with `file --mime-type` and looks for images with markers of its own, apart from the writer's
 ([ADR-0100](../adr/0100-shared-diagnostics-archive-for-all-clients.md)).
 
+### Shortcuts
+
+`IntegrationTests.Shortcuts` runs the app's App Intents through four shortcuts you make once in the Shortcuts app.
+Make them, then set `OSMATES_SHORTCUTS=1`; otherwise it is skipped with that reason. No public API makes a shortcut
+([ADR-0180](../adr/0180-app-intents-for-library-machines.md)).
+
+1. In the Shortcuts app, make the folder **OSMates Checks**.
+2. In it, make four shortcuts. Each starts with **Get Text from Input**, then **Find Machines** where **Name** is the
+   text, limit 1, then one action:
+   - **Check Start**: **Start Machine**, **Open Window** off, **Wait Until** **Its Guest Agent Answers**.
+   - **Check Snapshot**: **Take Snapshot**, no name, **Include Memory** on.
+   - **Check Suspend**: **Suspend Machine**.
+   - **Check Shut Down**: **Shut Down Machine**.
+3. Run each once by hand on a stopped machine, so macOS asks what it asks then.
+
+The test opens the build under test hidden, so the intents run in it, makes a library Debian 13 machine, runs each
+shortcut with `shortcuts run <name> --input-path <file>` and deletes the machine. Renaming an intent type or one of its
+parameters breaks the four shortcuts; make them again.
+
 ## Client contract tests
 
 `make contract` runs the clients that `CLIENTS` names (`claude,codex,gemini,cursor,hermes` by default), each through its

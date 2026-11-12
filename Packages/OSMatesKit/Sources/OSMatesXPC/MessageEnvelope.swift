@@ -12,6 +12,8 @@ enum MessageEnvelope {
     // records as reported (ADR-0098 point 13).
     static let processKey = "process"
     static let toolKey = "tool"
+    // Where in the app the request came from, which osmatesd takes from the app alone (ADR-0180).
+    static let originKey = "origin"
 
     enum Kind: Equatable {
         // Read whatever its build, as BootstrapMessages has it.
@@ -23,7 +25,7 @@ enum MessageEnvelope {
 
     static func encode(
         _ body: some Encodable, attachment: xpc_object_t? = nil, build: String, process: Int32? = nil,
-        tool: AuditToolCall? = nil
+        tool: AuditToolCall? = nil, origin: AuditOrigin? = nil
     ) throws -> XPCDictionary {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
@@ -41,14 +43,25 @@ enum MessageEnvelope {
         if let tool {
             dictionary[toolKey] = tool.name + "#" + tool.call
         }
+        if let origin {
+            dictionary[originKey] = origin.rawValue
+        }
         return dictionary
     }
 
-    // A request names its process and, inside an agent's MCP request, the tool call `osmates mcp` answers.
+    // A request names its process, an agent's MCP tool call and the app's App Intent origin.
     static func request(_ body: some Encodable, attachment: xpc_object_t? = nil, build: String) throws
         -> XPCDictionary
     {
-        try encode(body, attachment: attachment, build: build, process: getpid(), tool: AuditContext.tool)
+        try encode(
+            body, attachment: attachment, build: build, process: getpid(), tool: AuditContext.tool,
+            origin: AuditContext.origin)
+    }
+
+    // A value this build does not know is dropped.
+    static func origin(of dictionary: XPCDictionary) -> AuditOrigin? {
+        let text: String? = dictionary[originKey]
+        return text.flatMap(AuditOrigin.init(rawValue:))
     }
 
     // A name never holds `#`; a value out of bounds is dropped.
