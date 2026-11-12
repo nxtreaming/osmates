@@ -203,15 +203,8 @@ public final class RemoteMachineModel {
 
     // Keys go as the view's input, the person's, as the machine window's Send Keys do (ADR-0048).
     public var canSendKeys: Bool { takesInput && machine.state == .running }
-    public var sendKeys: [[SendKeys]] { SendKeys.groups(for: machine.system, keyboard: keyboard) }
-    public var lackingKeys: [SendKeys] { SendKeys.lacking(for: machine.system, keyboard: keyboard) }
-
-    // A spec file's machine doesn't say: Windows runs only on the engine, others are given the keys both engines take.
-    private var keyboard: SendKeys.Keyboard {
-        SendKeys.Keyboard(
-            engine: machine.engine ?? (machine.system == .windows ? .hypervisor : .virtualization),
-            acceleratedGraphics: machine.acceleratedGraphics == true)
-    }
+    public var sendKeys: [[SendKeys]] { SendKeys.groups(for: machine.system, keyboard: SendKeys.Keyboard(machine)) }
+    public var lackingKeys: [SendKeys] { SendKeys.lacking(for: machine.system, keyboard: SendKeys.Keyboard(machine)) }
 
     // The other Mac's state of the machine, as Remote Macs lists it.
     public func update(_ machine: RemoteMachine) {

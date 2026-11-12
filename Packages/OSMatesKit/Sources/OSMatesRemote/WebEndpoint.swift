@@ -3,13 +3,11 @@ import OSMatesApplication
 import OSMatesDomain
 import Synchronization
 
-// The browser's pages and `/v1/web/*` at one tailnet name, without sockets (ADR-0174). Host must be the name, every POST
-// carries this origin and JSON, every API request a session's cookie; a signed-in browser is its passkey, a device
-// within a paired Mac's limits.
+// The browser's pages and `/v1/web/*` at one tailnet name, without sockets; a passkey is a device (ADR-0174).
 public final class WebEndpoint: RemoteEndpoint, Sendable {
     public let site: TailnetName
     private let macName: String
-    private let requests: any RemoteDeviceRequests
+    let requests: any RemoteDeviceRequests
     private let service: any RemotePasskeyHelperService
     private let sessions: WebSessions
     private let signer: (any PushSigner)?
@@ -18,13 +16,17 @@ public final class WebEndpoint: RemoteEndpoint, Sendable {
     private let viewChannel: (@Sendable (FileHandle) -> any ViewChannel)?
     private let activity: @Sendable () -> Void
     private let unauthenticated: RateLimit
+    // Each passkey's control requests under way, one at a time for a machine and kind.
+    let underWay = Mutex<[RemoteDeviceID: EventRequestsUnderWay]>([:])
+    // A control request whose answer takes longer goes as a stream, so the browser's wait never times out.
+    let answerWait: Duration
 
     public init(
         site: TailnetName, macName: String, requests: any RemoteDeviceRequests,
         service: any RemotePasskeyHelperService, sessions: WebSessions, signer: (any PushSigner)?,
         views: (any RemoteViewOpener)? = nil, viewChannel: (@Sendable (FileHandle) -> any ViewChannel)? = nil,
         activity: @escaping @Sendable () -> Void = {},
-        clock: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
+        clock: @escaping @Sendable () -> ContinuousClock.Instant = { .now }, answerWait: Duration = .seconds(10)
     ) {
         self.site = site
         self.macName = macName
@@ -35,6 +37,7 @@ public final class WebEndpoint: RemoteEndpoint, Sendable {
         self.views = viewChannel == nil ? nil : views
         self.viewChannel = views == nil ? nil : viewChannel
         self.activity = activity
+        self.answerWait = answerWait
         unauthenticated = RateLimit(perSecond: TailnetListener.unauthenticatedPerSecond, clock: clock)
     }
 
@@ -64,7 +67,10 @@ public final class WebEndpoint: RemoteEndpoint, Sendable {
     // MARK: - Routes
 
     public func respond(to head: HTTPHead, body: Data, peer: String) async -> HTTPReply {
-        .answer(await answer(head, body: body))
+        guard head.method == "POST", Self.controlPaths.contains(head.path) else {
+            return .answer(await answer(head, body: body))
+        }
+        return streamed(head, body: body)
     }
 
     // A request without a live session counts against the limit, whatever cookie it sends.
@@ -97,6 +103,7 @@ public final class WebEndpoint: RemoteEndpoint, Sendable {
         case ("POST", "/v1/web/push"): return await subscribe(body, as: passkey)
         case ("POST", "/v1/web/push/remove"): return await unsubscribe(body, as: passkey)
         case ("GET", Self.viewPath): return viewRefusal(head)
+        case ("POST", _) where Self.controlPaths.contains(path): return await perform(path, body, as: passkey)
         case ("POST", _) where path.hasPrefix("/v1/web/questions/"):
             return await answerQuestion(String(path.dropFirst("/v1/web/questions/".count)), body, as: passkey)
         default:
@@ -289,24 +296,6 @@ public final class WebEndpoint: RemoteEndpoint, Sendable {
             return Self.json(listed.map(WebMachine.init))
         } catch {
             return Self.error(503, Self.message(error))
-        }
-    }
-
-    struct WebMachine: Encodable {
-        var id: String
-        var name: String
-        var state: String
-        var system: String?
-        var driver: String?
-        var paused: Bool
-
-        init(_ machine: RemoteMachine) {
-            id = machine.id.description
-            name = GuestText.printable(machine.name)
-            state = machine.state.rawValue
-            system = machine.system?.rawValue
-            driver = machine.control.map { GuestText.printable($0.name) }
-            paused = machine.control?.isPaused ?? false
         }
     }
 
@@ -547,6 +536,16 @@ public final class WebEndpoint: RemoteEndpoint, Sendable {
 
     static func error(_ status: Int, _ message: String) -> HTTPAnswer {
         json(["error": message], status: status)
+    }
+
+    struct Refusal: Encodable {
+        var error: String
+        // ServiceError's code, which the page reads for a snapshot that changed.
+        var code: String?
+    }
+
+    static func refused(_ error: any Error) -> HTTPAnswer {
+        json(Refusal(error: message(error), code: (error as? ServiceError)?.encodedCase.rawValue), status: 409)
     }
 
     static func message(_ error: any Error) -> String {

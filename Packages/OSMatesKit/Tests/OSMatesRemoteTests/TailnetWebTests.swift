@@ -124,8 +124,7 @@ import X509
             let head = head(method, path)
             if let refusal = endpoint.screen(head) { return (refusal, [:]) }
             let body = try json.map { try JSONSerialization.data(withJSONObject: $0) } ?? Data()
-            guard case .answer(let answer) = await endpoint.respond(to: head, body: body, peer: "100.64.0.9:5000")
-            else { throw CancellationError() }
+            let answer = try await Self.whole(await endpoint.respond(to: head, body: body, peer: "100.64.0.9:5000"))
             if let set = answer.fields.first(where: { $0.name == "Set-Cookie" })?.value,
                 let value = set.split(separator: ";").first?.split(separator: "=", maxSplits: 1).last
             {
@@ -133,6 +132,24 @@ import X509
             }
             let parsed = (try? JSONSerialization.jsonObject(with: answer.body)) as? [String: Any] ?? [:]
             return (answer, parsed)
+        }
+
+        // The answer as the browser reads it: whole, or a stream's 200 with its body.
+        static func whole(_ reply: HTTPReply) async throws -> HTTPAnswer {
+            switch reply {
+            case .answer(let answer): return answer
+            case .stream(let stream):
+                var begun: HTTPAnswer?
+                for await part in stream.parts {
+                    switch part {
+                    case .answer(let answer): return answer
+                    case .begin(let fields): begun = HTTPAnswer(status: 200, fields: fields)
+                    case .body(let data): begun?.body.append(data)
+                    }
+                }
+                guard let begun else { throw CancellationError() }
+                return begun
+            }
         }
     }
 

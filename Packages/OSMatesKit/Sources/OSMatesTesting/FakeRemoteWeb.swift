@@ -4,8 +4,7 @@ import OSMatesApplication
 import OSMatesDomain
 import Synchronization
 
-// osmatesd as the Tailnet listener reaches it, in memory: what the helper reported, the passkeys it registered, their
-// sign-ins and subscriptions, and the person's machines and questions as a passkey sees them.
+// osmatesd as the Tailnet listener reaches it, in memory.
 public final class FakePasskeyHelper: RemotePasskeyHelperService, RemoteDeviceRequests, Sendable {
     private struct State {
         var reports: [TailnetState] = []
@@ -19,6 +18,15 @@ public final class FakePasskeyHelper: RemotePasskeyHelperService, RemoteDeviceRe
         var reads: [RemoteDeviceID] = []
         var refusal: ServiceError?
         var registered: DeviceReference?
+        var machineSignIns: [(String, Bool, RemoteDeviceID)] = []
+        var controls: [(PersonControl, String, RemoteDeviceID)] = []
+        var undoReads: [(String, RemoteDeviceID)] = []
+        var undoTargets: [String: RemoteSessionUndo] = [:]
+        var undos: [(String, UUID, RemoteDeviceID)] = []
+        var powers: [(RemoteMachinePower, String, RemoteDeviceID)] = []
+        var machineRefusal: ServiceError?
+        // Requests of machines that wait for `release()`, nil while each answers at once.
+        var held: [CheckedContinuation<Void, Never>]?
     }
 
     private let state = Mutex(State())
@@ -38,6 +46,56 @@ public final class FakePasskeyHelper: RemotePasskeyHelperService, RemoteDeviceRe
     public var answers: [(ApprovalID, ApprovalAnswer, RemoteDeviceID)] { state.withLock { $0.answers } }
     // The device each read of the machines or the questions came as.
     public var reads: [RemoteDeviceID] { state.withLock { $0.reads } }
+    // The Bool is whether the Sign In assumed a lock.
+    public var machineSignIns: [(String, Bool, RemoteDeviceID)] { state.withLock { $0.machineSignIns } }
+    public var controls: [(PersonControl, String, RemoteDeviceID)] { state.withLock { $0.controls } }
+    public var undoReads: [(String, RemoteDeviceID)] { state.withLock { $0.undoReads } }
+    public var undos: [(String, UUID, RemoteDeviceID)] { state.withLock { $0.undos } }
+    public var powers: [(RemoteMachinePower, String, RemoteDeviceID)] { state.withLock { $0.powers } }
+    public var machineRequests: Int {
+        state.withLock { state in
+            state.machineSignIns.count + state.controls.count + state.undoReads.count + state.undos.count
+                + state.powers.count
+        }
+    }
+
+    // An undo that expects another snapshot is refused as osmatesd refuses it.
+    public func setSessionUndo(_ undo: RemoteSessionUndo?, of machine: String) {
+        state.withLock { $0.undoTargets[machine] = undo }
+    }
+
+    // What the next requests of a machine are refused with, as osmatesd would.
+    public func refuseMachines(_ error: ServiceError?) {
+        state.withLock { $0.machineRefusal = error }
+    }
+
+    // From now on a request of a machine answers only at `release()`, as a shutdown that takes its time.
+    public func hold() {
+        state.withLock { $0.held = $0.held ?? [] }
+    }
+
+    public func release() {
+        let waiting = state.withLock { state in
+            defer { state.held = nil }
+            return state.held ?? []
+        }
+        for continuation in waiting {
+            continuation.resume()
+        }
+    }
+
+    private func machineRequest(_ record: @escaping @Sendable (inout State) -> Void) async throws {
+        await withCheckedContinuation { continuation in
+            let waits = state.withLock { state -> Bool in
+                record(&state)
+                guard state.held != nil else { return false }
+                state.held?.append(continuation)
+                return true
+            }
+            if !waits { continuation.resume() }
+        }
+        if let refusal = state.withLock({ $0.machineRefusal }) { throw refusal }
+    }
 
     // What the next registration or sign-in is refused with, as osmatesd would.
     public func refuse(_ error: ServiceError?) {
@@ -107,25 +165,33 @@ public final class FakePasskeyHelper: RemotePasskeyHelperService, RemoteDeviceRe
     public func signIn(_ machine: String, assumingLocked: Bool, as device: RemoteDeviceID) async throws
         -> Verification
     {
-        throw ServiceError.deviceNotAllowed("the browser has no Sign In yet")
+        try await machineRequest { $0.machineSignIns.append((machine, assumingLocked, device)) }
+        return Verification(.verified, "the login screen went away")
     }
 
     public func control(_ change: PersonControl, of machine: String, as device: RemoteDeviceID) async throws {
-        throw ServiceError.deviceNotAllowed("the browser takes no control yet")
+        try await machineRequest { $0.controls.append((change, machine, device)) }
     }
 
     public func sessionUndo(of machine: String, as device: RemoteDeviceID) async throws -> RemoteSessionUndo? {
-        throw ServiceError.deviceNotAllowed("a browser may not undo an agent's session")
+        try await machineRequest { $0.undoReads.append((machine, device)) }
+        return state.withLock { $0.undoTargets[machine] }
     }
 
     public func undoAgentSession(of machine: String, expecting snapshot: UUID, as device: RemoteDeviceID)
         async throws
     {
-        throw ServiceError.deviceNotAllowed("a browser may not undo an agent's session")
+        try await machineRequest { $0.undos.append((machine, snapshot, device)) }
+        guard let latest = state.withLock({ $0.undoTargets[machine] }) else {
+            throw ServiceError.invalidInput("\(machine) has no snapshot of an agent's session to go back to.")
+        }
+        guard latest.snapshot == snapshot else {
+            throw ServiceError.sessionSnapshotChanged(machine: machine, latest: "newer")
+        }
     }
 
     public func power(_ action: RemoteMachinePower, of machine: String, as device: RemoteDeviceID) async throws {
-        throw ServiceError.deviceNotAllowed("a browser may not start, shut down or suspend a machine")
+        try await machineRequest { $0.powers.append((action, machine, device)) }
     }
 }
 

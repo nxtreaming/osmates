@@ -75,6 +75,20 @@ public enum SendKeys: Hashable, Sendable {
         public init(engine: VirtualMachineEngineKind, acceleratedGraphics: Bool) {
             self = engine == .hypervisor || acceleratedGraphics ? .everyKey : .framework
         }
+
+        // A spec file's machine names no engine: Windows runs only on ours, the others get keys both engines take.
+        public init(_ machine: RemoteMachine) {
+            self.init(
+                engine: machine.engine ?? (machine.system == .windows ? .hypervisor : .virtualization),
+                acceleratedGraphics: machine.acceleratedGraphics == true)
+        }
+
+        // The framework's has only Apple's keys, and its USB keyboard drops a few of those for other systems.
+        public func takes(_ key: Key, system: GuestOperatingSystem?) -> Bool {
+            guard self == .framework else { return true }
+            guard MacKeyCodes.code(of: key) != nil else { return false }
+            return system == .macOS || !MacKeyCodes.droppedByTheFrameworksUSBKeyboard.contains(key)
+        }
     }
 
     // What a system's guest gets, in groups the menus separate; a Linux machine's console changes on Ctrl+Alt+F1 to
@@ -103,9 +117,6 @@ public enum SendKeys: Hashable, Sendable {
     }
 
     private func reaches(_ system: GuestOperatingSystem?, _ keyboard: Keyboard) -> Bool {
-        guard keyboard == .framework else { return true }
-        let key = keystroke.key
-        guard MacKeyCodes.code(of: key) != nil else { return false }
-        return system == .macOS || !MacKeyCodes.droppedByTheFrameworksUSBKeyboard.contains(key)
+        keyboard.takes(keystroke.key, system: system)
     }
 }

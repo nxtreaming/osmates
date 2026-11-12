@@ -231,8 +231,9 @@ let package = Package(
         .testTarget(
             name: "OSMatesRemoteTests",
             dependencies: [
-                "OSMatesRemote", "OSMatesApplication", "OSMatesDomain", "OSMatesMCP", "OSMatesPlatform",
-                "OSMatesTesting",
+                // The page's keys, commands and words are checked against the app's own.
+                "OSMatesRemote", "OSMatesApplication", "OSMatesDomain", "OSMatesInterface", "OSMatesMCP",
+                "OSMatesPlatform", "OSMatesPresentation", "OSMatesTesting",
                 .product(name: "NIOEmbedded", package: "swift-nio"),
                 .product(name: "X509", package: "swift-certificates"),
                 .product(name: "SwiftASN1", package: "swift-asn1"),

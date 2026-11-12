@@ -255,36 +255,41 @@ import Testing
     }
 
     // ADR-0151 point 1, ADR-0174.
-    @Test func aPairedMacsSessionAndPowerAreRecordedByTheMacAndNoBrowsers() async throws {
+    @Test func aDevicesSessionAndPowerAreRecordedByTheDevice() async throws {
         let router = router()
         let helper = Peer(role: .remote, sessions: supervisor)
         let id = VirtualMachineID()
         let asked: [(DaemonRequest, String)] = [
+            (.personControl(.pause, machine: "dev"), "personControl"),
             (.personControl(.end, machine: "dev"), "personControl"),
             (.undoAgentSession(machine: "dev", expecting: UUID()), "undoAgentSession"),
             (.startMachine(named: "dev", options: StartOptions(opensWindow: true, queue: true)), "startMachine"),
             (.stop(id, force: false, workspace: .take, discardingMemory: false), "stop"),
             (.suspendMachine(named: "dev"), "suspendMachine"),
+            (.signIn(machine: "dev", assumingLocked: false), "signIn"),
         ]
-        for (request, op) in asked {
-            let reply = await send(.asDevice(Self.laptop.id, request), from: helper, router: router)
-            if case .failure(let error) = reply {
-                #expect(error.encodedCase != .deviceNotAllowed, "\(op): \(error)")
+        for device in [Self.laptop.reference, Self.phone.reference] {
+            for (request, op) in asked {
+                let reply = await send(.asDevice(device.id, request), from: helper, router: router)
+                if case .failure(let error) = reply {
+                    #expect(error.encodedCase != .deviceNotAllowed, "\(device.name) \(op): \(error)")
+                }
+                let call = try #require(recorder.calls.last)
+                #expect(call.call.op == op && call.by == AuditActor(device: device), "\(device.name) \(op)")
             }
-            let call = try #require(recorder.calls.last)
-            #expect(call.call.op == op && call.by == AuditActor(device: Self.laptop.reference), "\(op)")
-        }
-        let start = try #require(recorder.calls.first { $0.call.op == "startMachine" })
-        #expect(start.call.detail["window"] == AuditValue(false), "the Mac's Start opens no window here")
-        #expect(start.call.detail["network"] == AuditValue(true))
+            let start = try #require(
+                recorder.calls.last { $0.call.op == "startMachine" && $0.by == AuditActor(device: device) })
+            #expect(start.call.detail["window"] == AuditValue(false), "a device's Start opens no window here")
+            #expect(start.call.detail["network"] == AuditValue(true))
 
-        let recorded = recorder.calls.count
-        let read = await send(.asDevice(Self.laptop.id, .sessionUndo(machine: "dev")), from: helper, router: router)
-        guard case .failure(.noSuchMachine) = read else {
-            Issue.record("\(read)")
-            return
+            let recorded = recorder.calls.count
+            let read = await send(.asDevice(device.id, .sessionUndo(machine: "dev")), from: helper, router: router)
+            guard case .failure(.noSuchMachine) = read else {
+                Issue.record("\(device.name): \(read)")
+                return
+            }
+            #expect(recorder.calls.count == recorded, "a read of what Undo returns to is not recorded")
         }
-        #expect(recorder.calls.count == recorded)
         guard
             case .failure = await send(
                 .sessionUndo(machine: "dev"), from: Peer(role: .app, sessions: supervisor), router: router)
@@ -292,23 +297,32 @@ import Testing
             Issue.record("the app asked for a device's read")
             return
         }
+    }
 
-        let beforeBrowser = recorder.calls.count
-        for (request, op) in asked + [(.sessionUndo(machine: "dev"), "sessionUndo")] {
-            let reply = await send(.asDevice(Self.phone.id, request), from: helper, router: router)
-            guard case .failure(.deviceNotAllowed) = reply else {
-                Issue.record("a browser asked for \(op): \(reply)")
-                continue
+    // A forced or discarding stop, one leaving the workspace, a restart or a pause reaches no machine and no trail.
+    @Test func aDeviceOnlyShutsAMachineDown() async throws {
+        let router = router()
+        let helper = Peer(role: .remote, sessions: supervisor)
+        let id = VirtualMachineID()
+        let refused: [DaemonRequest] = [
+            .stop(id, force: true, workspace: .take, discardingMemory: false),
+            .stop(id, force: false, workspace: .take, discardingMemory: true),
+            .stop(id, force: false, workspace: .discard, discardingMemory: false),
+            .restartMachine(named: "dev"), .pause(VirtualMachineID()), .deleteMachine(named: "dev"),
+        ]
+        for device in [Self.laptop.id, Self.phone.id] {
+            for request in refused {
+                guard
+                    case .failure(.deviceNotAllowed(let reason)) = await send(
+                        .asDevice(device, request), from: helper, router: router)
+                else {
+                    Issue.record("\(device) asked for \(request.caseName)")
+                    continue
+                }
+                #expect(reason.hasPrefix(device.isPasskey ? "a browser " : "a paired Mac "), "\(reason)")
             }
         }
-        guard
-            case .failure(.deviceNotAllowed) = await send(
-                .asDevice(Self.phone.id, .personControl(.pause, machine: "dev")), from: helper, router: router)
-        else {
-            Issue.record("a browser took control")
-            return
-        }
-        #expect(recorder.calls.count == beforeBrowser, "a refused browser's request reaches no machine")
+        #expect(recorder.calls.isEmpty, "a refused device's request reaches no machine")
     }
 
     // A browser's view is the same request as the passkey's, recorded by it.

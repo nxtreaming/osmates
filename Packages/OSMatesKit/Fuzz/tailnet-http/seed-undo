@@ -1,0 +1,6 @@
+POST /v1/web/undo
+Host: studio.tail1234.ts.net:7332
+Origin: https://studio.tail1234.ts.net:7332
+Content-Type: application/json
+
+{"machine":"dev","snapshot":"0B5C6A2E-4D1F-4C83-9D2B-7A1E5F3C9B10"}

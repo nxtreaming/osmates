@@ -92,7 +92,15 @@ enum WebPages {
         button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
           background: ButtonFace; color: ButtonText; }
         button.primary { background: AccentColor; color: AccentColorText; border-color: AccentColor; }
-        button:disabled { opacity: 0.5; }
+        button:disabled, select:disabled { opacity: 0.5; }
+        select { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
+          background: ButtonFace; color: ButtonText; }
+        dialog { max-width: min(420px, calc(100vw - 32px)); box-sizing: border-box; padding: 20px; border: none; border-radius: 12px;
+          background: Canvas; color: CanvasText; }
+        dialog:focus { outline: none; }
+        dialog::backdrop { background: rgb(0 0 0 / 0.35); }
+        dialog h2 { margin-top: 0; }
+        dialog .actions { justify-content: flex-end; }
         input { font: inherit; padding: 8px; border-radius: 8px; border: 1px solid color-mix(in srgb, CanvasText 25%, transparent); width: 100%;
           box-sizing: border-box; background: Field; color: FieldText; }
         .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
@@ -103,7 +111,12 @@ enum WebPages {
         body:has(> main.viewer) main { flex: 1; min-height: 0; margin: 0; display: flex; flex-direction: column; }
         body:has(> main.viewer) .stage { flex: 1; height: auto; min-height: 0; }
         .stage > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-        .stage .note { position: absolute; left: 0; right: 0; bottom: 16px; text-align: center; color: #fff; }
+        .stage .note { position: absolute; left: 0; right: 0; bottom: 16px; padding: 0 16px; text-align: center; color: #fff; }
+        .stage .note .actions { justify-content: center; margin-top: 8px; }
+        .stage .note .actions:empty, .stage .note .detail:empty { display: none; }
+        .stage .note .detail { display: block; margin-top: 4px; font-size: 0.875rem; }
+        .stage.held > canvas { opacity: 0.3; }
+        .stage.held .note { top: 50%; bottom: auto; transform: translateY(-50%); }
         .agent { position: absolute; left: 0; top: 0; pointer-events: none; }
         .agent.rest { opacity: 0.6; }
         .agent .arrow { position: absolute; left: -4px; top: -4px; width: 26px; height: 38px; color: #af52de; color: AccentColor; }

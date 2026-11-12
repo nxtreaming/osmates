@@ -1,0 +1,6 @@
+POST /v1/web/power
+Host: studio.tail1234.ts.net:7332
+Origin: https://attacker.example
+Content-Type: application/json
+
+{"machine":"dev","action":"shutDown"}
