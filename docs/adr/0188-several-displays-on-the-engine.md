@@ -120,9 +120,16 @@ layout, and `display/set` of the guest agent makes one GPU path the only active 
 - An index from 1, as Windows' Settings numbers displays: the device, `SET_SCANOUT` and Windows' target ids count from
   0, and the window titles say the number a person reads.
 
+## Amendments
+
+- Amended by [ADR-0187](0187-linux-on-the-engine.md): a Linux machine whose creation chose OSMates' own engine is a
+  library machine on the engine whose guest draws every display, so Machine Settings > Display offers it Displays,
+  and `vm set --displays` and the `displayCount` change give it more without the one-display cost.
+
 Tests: `VirtioGPUScanoutTests`, `FurtherDisplayTests`, `DisplayWindowSetTests`, `DisplayCountTests`,
 `MachineSettingsModelTests.offersDisplaysOnlyWhereTheGuestDrawsEveryOne`,
-`setsDisplaysOnWindowsWithTheDriversCost`, `VirtualMachineToolboxDisplayTests`,
+`setsDisplaysOnWindowsWithTheDriversCost`, `setsDisplaysOnLinuxOnTheEngineWithoutTheDriversCost`,
+`refusesDisplaysOnLinuxOnVirtualization`, `VirtualMachineToolboxDisplayTests`,
 `VirtualMachineRunnerDisplayTests.readsEachDisplayByItsIndex`, `refusesADisplayTheMachineLacks`,
 `XPCWorkerCoordinatorTests.displayRequestsReachTheControlWithTheirDisplay`, `ScreenToolsTests.theScreenToolsReadTheDisplayTheyName`,
 `MachineStateTests.refusesAnotherMachine`.

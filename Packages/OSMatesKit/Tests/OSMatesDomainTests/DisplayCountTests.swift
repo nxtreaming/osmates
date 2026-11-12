@@ -111,7 +111,14 @@ import Testing
 
         var linux = windows
         linux.operatingSystem = .linux
-        #expect(!linux.offersDisplayCount && !linux.guestDrawsOneDisplay, "the library's Linux is not on the engine")
+        #expect(!linux.offersDisplayCount && !linux.guestDrawsOneDisplay, "Linux on Virtualization.framework")
+        #expect(throws: DisplayError.countUnavailable) {
+            try MachineSettingChange.displayCount(2).validate(for: linux.spec(in: bundle))
+        }
+        linux.chosenEngine = .hypervisor
+        #expect(linux.offersDisplayCount && !linux.guestDrawsOneDisplay)
+        try MachineSettingChange.displayCount(3).validate(for: linux.spec(in: bundle))
+        #expect(MachineInfo(status: status, configuration: linux).guestDrawsOneDisplay == nil)
         windows.display = nil
         #expect(!windows.offersDisplayCount && !windows.guestDrawsOneDisplay)
     }

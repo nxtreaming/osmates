@@ -58,6 +58,19 @@ On OSMates' own engine, the machine sees your Mac's battery, has back and forwar
 
 Desktops, Omarchy, Debian 13 for Agents, server ISOs, disk images and imported machines run on Virtualization.framework only.
 
+### Use more than one display
+
+1. Shut the machine down.
+2. Open **Machine Settings… > Display** and choose a number in **Displays**.
+
+In Terminal:
+
+```sh
+osmates vm set dev --displays 2
+```
+
+Each display opens in its own window once Linux draws on it. Type and point in the first window.
+
 ## Create a desktop machine
 
 Choose **Debian 13 Desktop** in New Machine, or run:

@@ -100,12 +100,15 @@ buffers posted.
 - The engine has two agent transports, by the guest's system; a Linux guest on the engine also has the serial port,
   which `cdc_acm` binds and nothing uses.
 - A Linux guest on the engine attaches at most 26 disks.
+- A Linux machine on the engine takes up to 4 displays, which Machine Settings offers since Linux draws every one
+  ([ADR-0188](0188-several-displays-on-the-engine.md)).
 - A connection opened while a restored guest has not yet handled its reset event may be reset by it once; the runner
   opens another.
 - `virtio-vsock` fuzzes the device as a driver reaches it, with the host's ends opening, giving, taking and closing
   ([ADR-0103](0103-fuzzing-parsers-of-untrusted-data.md)).
-- `vm_create`'s `engine` changes the `tools/list` sizes and digests: full's takes 62,219 of 64,000 bytes, operator's
-  47,665 and read-only's 15,759 ([ADR-0120](0120-mcp-tool-list-size-budget.md)).
+- `vm_create`'s `engine` and the screen tools' `display`, which names any machine on the engine, change the
+  `tools/list` sizes and digests: full's takes 62,741 of 64,000 bytes, operator's 48,187 and read-only's 16,281
+  ([ADR-0120](0120-mcp-tool-list-size-budget.md)).
 
 ## Alternatives
 

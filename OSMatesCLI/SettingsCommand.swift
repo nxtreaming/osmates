@@ -215,8 +215,9 @@ extension VirtualMachineCommand {
                 modules. --no-secure-boot turns it off and keeps the keys. A Linux machine has it from its creation \
                 when its image's loader is signed with one of those keys. Clones keep it.
 
-                --displays gives a Windows machine 1 to 4 displays from its next start. Windows' display driver draws \
-                only the first, and with more than one, that display loses its EDID modes, 120 Hz among them.
+                --displays gives a machine on OSMates' engine 1 to 4 displays from its next start. Linux draws each \
+                in a window of its own. Windows' display driver draws only the first, and with more than one, that \
+                display loses its EDID modes, 120 Hz among them.
 
                 --processor-name renames the processor a machine on OSMates' engine shows its guest, which Windows \
                 reads as the processor's name, from its next start. Its maker, speed and ID stay as they were when \
@@ -327,7 +328,8 @@ extension VirtualMachineCommand {
 
         @Option(
             help: ArgumentHelp(
-                "A Windows machine's displays, 1 to 4, from its next start; Windows draws only the first.",
+                "The displays of a machine on OSMates' engine, 1 to 4, from its next start; Windows draws only the "
+                    + "first.",
                 valueName: "count"))
         var displays: Int?
 
