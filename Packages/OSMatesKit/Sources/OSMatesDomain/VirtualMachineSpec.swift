@@ -17,6 +17,9 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var discController: Bool?
     public var network: NetworkAttachment?
     public var display: DisplaySpec?
+    // A machine's displays on the engine, each a scanout of its virtio GPU; a spec file may leave it out, which is one
+    // (ADR-0188).
+    public var displayCount: Int?
     public var serialConsoleLog: URL?
     // What the machine resumes from instead of booting (ADR-0013, ADR-0064).
     public var savedState: SavedStateSource?
@@ -92,6 +95,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         discDrives: [DiscDrive]? = nil,
         network: NetworkAttachment? = nil,
         display: DisplaySpec? = nil,
+        displayCount: Int? = nil,
         serialConsoleLog: URL? = nil,
         savedState: SavedStateSource? = nil,
         suspension: URL? = nil,
@@ -128,6 +132,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.discDrives = discDrives
         self.network = network
         self.display = display
+        self.displayCount = displayCount
         self.serialConsoleLog = serialConsoleLog
         self.savedState = savedState
         self.suspension = suspension
@@ -201,6 +206,12 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         }
         do {
             try display?.validate(engine: boot.engine, system: guestSystem)
+            if let displayCount {
+                guard takesDisplayCount else { throw DisplayError.countUnavailable }
+                guard DisplaySpec.counts.contains(displayCount) else {
+                    throw DisplayError.unsupportedCount(displayCount)
+                }
+            }
         } catch let error as DisplayError {
             throw VirtualMachineSpecError.invalidDisplay(error)
         }
@@ -297,6 +308,25 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     // A display that is not Windows' basic display (ADR-0114).
     public var hasVirtioGPU: Bool {
         display != nil && basicDisplay != true
+    }
+
+    // A display on the engine, whose virtio GPU can offer more scanouts: the library's Windows machines, and a spec
+    // file's Linux one, whose kernel drives them all (ADR-0188).
+    public var takesDisplayCount: Bool {
+        boot.engine == .hypervisor && display != nil
+    }
+
+    // The displays this run shows: a run on the basic display has the firmware's one (ADR-0114, ADR-0188).
+    public var displays: Int {
+        guard display != nil else { return 0 }
+        return hasVirtioGPU && takesDisplayCount ? displayCount ?? 1 : 1
+    }
+
+    // Displays are counted from 0.
+    public func checkDisplay(_ index: Int) throws {
+        guard (0..<max(displays, 1)).contains(index) else {
+            throw DisplayError.noSuchDisplay(index: index, count: max(displays, 1))
+        }
     }
 
     // A kernel booted directly is Linux whether the spec names it or not.

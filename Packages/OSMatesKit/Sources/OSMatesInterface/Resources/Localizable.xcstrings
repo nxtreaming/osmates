@@ -12,6 +12,9 @@
         }
       }
     },
+    "%@ (Display %lld)" : {
+
+    },
     "%@ (unverified)" : {
 
     },
@@ -1866,6 +1869,9 @@
     "Display" : {
 
     },
+    "Displays" : {
+
+    },
     "Done" : {
 
     },
@@ -1928,6 +1934,9 @@
 
     },
     "EDK2 %@" : {
+
+    },
+    "Each display opens in a window of its own once the guest shows something on it. Shut the machine down to change this." : {
 
     },
     "Edit What the Agent May Do" : {
@@ -5936,6 +5945,9 @@
 
     },
     "To pair, choose Pair a Mac… here. On the other Mac, choose Connect to a Mac… in Settings > Remote and pick this Mac, then type here the code it shows. Pair a Mac… needs This Network on." : {
+
+    },
+    "To type in “%@” or use its pointer, use the machine’s first window." : {
 
     },
     "To “%@”" : {

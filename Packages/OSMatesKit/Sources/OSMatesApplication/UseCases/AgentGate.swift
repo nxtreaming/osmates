@@ -141,21 +141,21 @@ extension AgentGate: VirtualMachineService {
         throw Self.personOnly("Mounting a machine's shares again")
     }
 
-    public func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
+    public func screenshot(of id: VirtualMachineID, display: Int) async throws -> Screenshot {
         try await observe(id)
-        return try await supervisor.screenshot(of: id)
+        return try await supervisor.screenshot(of: id, display: display)
     }
 
-    public func displayState(of id: VirtualMachineID) async throws -> DisplayState {
+    public func displayState(of id: VirtualMachineID, display: Int) async throws -> DisplayState {
         try await observe(id)
-        return try await supervisor.displayState(of: id)
+        return try await supervisor.displayState(of: id, display: display)
     }
 
-    public func waitForDisplay(of id: VirtualMachineID, until condition: DisplayCondition, timeout: Duration)
-        async throws -> DisplayWait
-    {
+    public func waitForDisplay(
+        of id: VirtualMachineID, display: Int, until condition: DisplayCondition, timeout: Duration
+    ) async throws -> DisplayWait {
         try await observe(id)
-        return try await supervisor.waitForDisplay(of: id, until: condition, timeout: timeout)
+        return try await supervisor.waitForDisplay(of: id, display: display, until: condition, timeout: timeout)
     }
 
     private func observe(_ id: VirtualMachineID) async throws {

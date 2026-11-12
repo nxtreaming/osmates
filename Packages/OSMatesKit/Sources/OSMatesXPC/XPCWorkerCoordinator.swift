@@ -155,12 +155,12 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
         -> WorkerReply
     {
         switch request {
-        case .screenshot(let maxPixelSize):
-            return .screenshot(try await control.screenshot(maxPixelSize: maxPixelSize))
-        case .displayState:
-            return .displayState(try await control.displayState())
-        case .waitForDisplay(let condition, let timeout):
-            return .displayWait(try await control.waitForDisplay(condition, timeout: timeout))
+        case .screenshot(let maxPixelSize, let display):
+            return .screenshot(try await control.screenshot(display: display, maxPixelSize: maxPixelSize))
+        case .displayState(let display):
+            return .displayState(try await control.displayState(display: display))
+        case .waitForDisplay(let condition, let timeout, let display):
+            return .displayWait(try await control.waitForDisplay(condition, timeout: timeout, display: display))
         case .perform(let actions, let caller, let origin, let frame):
             try await control.perform(actions, by: caller, origin: origin, frame: frame)
             return .done

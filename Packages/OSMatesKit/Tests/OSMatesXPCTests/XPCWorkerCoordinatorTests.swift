@@ -24,4 +24,21 @@ import Testing
         #expect(control.performedFrames == [frame])
         #expect(control.performers == [caller] && control.inputOrigins == [.agent])
     }
+
+    // Each display request names its display, counted from 0 (ADR-0188).
+    @Test func displayRequestsReachTheControlWithTheirDisplay() async throws {
+        let control = FakeMachineControl()
+
+        let reply = try await XPCWorkerCoordinator.reply(to: .screenshot(maxPixelSize: nil, display: 2), from: control)
+        _ = try await XPCWorkerCoordinator.reply(to: .displayState(display: 1), from: control)
+        _ = try await XPCWorkerCoordinator.reply(
+            to: .waitForDisplay(.stable(quiet: .milliseconds(10)), timeout: .seconds(1), display: 3), from: control)
+
+        guard case .screenshot(let shot) = reply else {
+            Issue.record("Replied \(reply)")
+            return
+        }
+        #expect(shot.display == 2)
+        #expect(control.askedDisplays == [2, 1, 3], "the wait reads its own display")
+    }
 }

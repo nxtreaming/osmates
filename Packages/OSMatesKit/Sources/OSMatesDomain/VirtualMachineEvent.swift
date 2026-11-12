@@ -457,6 +457,8 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     // A library machine's address on its shared or host-only network, which the network's record fixes (ADR-0148
     // point 8, amended).
     public var fixedAddress: IPv4Address?
+    // True while a library machine has more displays than its guest's display driver draws (ADR-0188).
+    public var guestDrawsOneDisplay: Bool?
 
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,
@@ -474,6 +476,7 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         self.dataDisks = dataDisks
         self.status = status
         self.configuration = configuration.map(MachineDetails.init)
+        guestDrawsOneDisplay = configuration?.guestDrawsOneDisplay == true ? true : nil
         self.display = display
         self.agent = agent
         self.snapshots = snapshots

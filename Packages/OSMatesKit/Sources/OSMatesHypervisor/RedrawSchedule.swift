@@ -4,14 +4,14 @@ import Foundation
 struct RedrawSchedule: Equatable {
     enum Link: Equatable {
         case paused
-        // In step with the screen.
+        // In step with the screen, at the rates of `FramePacing`.
         case everyFrame
         case steady(framesPerSecond: Int)
     }
 
     var isVisible = false
     var showsGPU = false
-    // A frame the view has not drawn yet.
+    // A frame the view has not drawn yet, or the guest's last within the pacing's hold.
     var isWoken = false
 
     static let ramfbRate = 30

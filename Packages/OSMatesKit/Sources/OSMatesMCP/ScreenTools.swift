@@ -12,11 +12,20 @@ extension VirtualMachineToolbox {
     }
 
     // The coordinates are of the size the display shows now, which a resize changes.
-    func coordinateSpace(_ kind: CoordinateSpace.Kind, of machine: VirtualMachineStatus) async throws
-        -> CoordinateSpace
+    func coordinateSpace(_ kind: CoordinateSpace.Kind, of machine: VirtualMachineStatus, display index: Int = 0)
+        async throws -> CoordinateSpace
     {
         _ = try display(of: machine)
-        return Self.coordinateSpace(kind, shown: try await service.displayState(of: machine.id))
+        return Self.coordinateSpace(kind, shown: try await service.displayState(of: machine.id, display: index))
+    }
+
+    // Displays count from 0; a Windows machine on OSMates' engine can have up to 4 (ADR-0188).
+    static func displayIndex(_ arguments: [String: JSONValue]) throws -> Int {
+        guard let value = arguments["display"] else { return 0 }
+        guard let index = value.intValue, DisplaySpec.counts.contains(index + 1) else {
+            throw ToolError("display must be a whole number from 0 to \(DisplaySpec.counts.upperBound - 1).")
+        }
+        return index
     }
 
     static func coordinateSpace(_ kind: CoordinateSpace.Kind, shown: DisplayState) -> CoordinateSpace {
@@ -27,10 +36,11 @@ extension VirtualMachineToolbox {
         let options = try ScreenshotOptions(arguments)
         let kind = try CoordinateSpace.Kind(arguments)
         let corners = try CoordinateSpace.corners(arguments)
+        let index = try Self.displayIndex(arguments)
         let machine = try await machine(named: arguments)
-        let space = try await coordinateSpace(kind, of: machine)
+        let space = try await coordinateSpace(kind, of: machine, display: index)
         let region = try corners.map(space.displayRegion)
-        let shot = try await service.screenshot(of: machine.id)
+        let shot = try await service.screenshot(of: machine.id, display: index)
         return try screenshotResult(shot, of: machine, options: options, region: region)
     }
 
@@ -41,8 +51,9 @@ extension VirtualMachineToolbox {
             shot, maxLongEdge: options.maxLongEdge, format: options.format, region: region)
         let scale = Double(region?.width ?? shot.width) / Double(encoded.width)
         let scaleText = String(format: "%.4g", scale)
+        let shown = shot.display.map { "display \($0) of \(machine.name)" } ?? machine.name
         var text =
-            "Screenshot of \(machine.name)\(shot.frame.map { ", frame_id \($0)" } ?? ""): \(encoded.width) x "
+            "Screenshot of \(shown)\(shot.frame.map { ", frame_id \($0)" } ?? ""): \(encoded.width) x "
             + "\(encoded.height) pixels; display \(shot.width) x \(shot.height); display pixels per screenshot pixel: "
             + "\(scaleText)."
         var fields: [String: JSONValue] = [
@@ -52,6 +63,9 @@ extension VirtualMachineToolbox {
         ]
         if let frame = shot.frame {
             fields["frameId"] = .string(frame.description)
+        }
+        if let display = shot.display {
+            fields["display"] = .number(Double(display))
         }
         if let region {
             text +=
@@ -75,6 +89,7 @@ extension VirtualMachineToolbox {
         }
         let options = try ScreenshotOptions(arguments)
         let sinceFrame = try Self.frameID(arguments, "since_frame", "a frame_id from an earlier result")
+        let index = try Self.displayIndex(arguments)
         let machine = try await machine(named: arguments)
         let condition: DisplayCondition
         switch arguments["until"]?.stringValue ?? "changed" {
@@ -82,7 +97,7 @@ extension VirtualMachineToolbox {
             if let sinceFrame {
                 condition = .changed(since: sinceFrame)
             } else {
-                condition = .changed(since: try await service.displayState(of: machine.id).frame)
+                condition = .changed(since: try await service.displayState(of: machine.id, display: index).frame)
             }
         case "stable":
             let quiet = arguments["quiet_ms"]?.intValue ?? 500
@@ -91,7 +106,8 @@ extension VirtualMachineToolbox {
         default:
             throw ToolError("until must be changed or stable.")
         }
-        let wait = try await service.waitForDisplay(of: machine.id, until: condition, timeout: .seconds(seconds))
+        let wait = try await service.waitForDisplay(
+            of: machine.id, display: index, until: condition, timeout: .seconds(seconds))
         let outcome =
             switch (condition, wait.isSatisfied, wait.state.undrawn) {
             case (.changed, true, _): "The screen changed: it is at frame_id \(wait.state.frame)."
@@ -110,7 +126,7 @@ extension VirtualMachineToolbox {
                 ])
         }
         let shot = try await screenshotResult(
-            service.screenshot(of: machine.id), of: machine, options: options, region: nil)
+            service.screenshot(of: machine.id, display: index), of: machine, options: options, region: nil)
         return MCPToolResult(
             content: [.text(outcome)] + shot.content,
             structuredContent: [
@@ -123,9 +139,10 @@ extension VirtualMachineToolbox {
         let kind = try CoordinateSpace.Kind(arguments)
         let corners = try CoordinateSpace.corners(arguments)
         let minimum = arguments["min_confidence"]?.numberValue ?? 0.3
+        let index = try Self.displayIndex(arguments)
         let machine = try await machine(named: arguments)
         _ = try display(of: machine)
-        let shot = try await service.screenshot(of: machine.id)
+        let shot = try await service.screenshot(of: machine.id, display: index)
         let space = CoordinateSpace(kind, width: shot.width, height: shot.height)
         let region = try corners.map(space.displayRegion)
         let lines = try await recognizer.recognizeText(in: shot.png).filter { line in
@@ -160,13 +177,17 @@ extension VirtualMachineToolbox {
         if let frame = shot.frame {
             fields["frameId"] = .string(frame.description)
         }
+        if let display = shot.display {
+            fields["display"] = .number(Double(display))
+        }
         if isCut {
             fields["truncated"] = "budget"
         }
+        let screen = shot.display.map { "display \($0)" } ?? "screen"
         return MCPToolResult(
             content: [
                 .text(
-                    "Text on \(machine.name)'s screen\(shot.frame.map { " at frame_id \($0)" } ?? ""), with boxes "
+                    "Text on \(machine.name)'s \(screen)\(shot.frame.map { " at frame_id \($0)" } ?? ""), with boxes "
                         + "[x0, y0, x1, y1] in \(space.name) coordinates:\n"
                         + (listing.isEmpty ? "(none found)" : block.block)
                         + (isCut

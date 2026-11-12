@@ -29,10 +29,11 @@ import Testing
         .status, .start(spec), .stop(id, force: false, workspace: .take, discardingMemory: false),
         .suspendMachine(named: "dev"), .pause(id), .resume(id), .listVirtualMachines,
         .info(machine: "dev", includingSpace: false),
-        .changeSetting(.clipboard(.off), machine: "dev"), .remountShares(machine: "dev"), .screenshot(id),
-        .displayState(id),
+        .changeSetting(.clipboard(.off), machine: "dev"), .remountShares(machine: "dev"), .screenshot(id, display: 0),
+        .displayState(id, display: 1),
         .waitForDisplay(
-            id, until: .changed(since: FrameID(epoch: DisplayEpoch(rawValue: 1), number: 1)), timeout: .seconds(1)),
+            id, display: 0, until: .changed(since: FrameID(epoch: DisplayEpoch(rawValue: 1), number: 1)),
+            timeout: .seconds(1)),
         .perform([.type("x")], machine: id, frame: nil), .showWindow(machine: id),
         .resizeDisplay(machine: "dev", width: 800, height: 600, scale: nil),
         .waitForGuestAgent(id, wait: .seconds(1)), .signIn(machine: "dev", assumingLocked: false),
@@ -280,7 +281,8 @@ import Testing
         #expect(call.op == "exec" && call.startsJob && !call.keepsErrorText)
         #expect(call.machine == AuditMachine(name: "dev"))
         #expect(call.detail["program"] == "/bin/echo" && call.detail["argc"] == 2)
-        #expect(DaemonRequest.screenshot(Self.id).auditCall(by: .agent)?.machine == AuditMachine(id: Self.id))
+        #expect(
+            DaemonRequest.screenshot(Self.id, display: 0).auditCall(by: .agent)?.machine == AuditMachine(id: Self.id))
         #expect(DaemonRequest.listVirtualMachines.auditSummary.op == "listVirtualMachines")
 
         // A throwaway run names its source, which `audit show <source>` finds it by.

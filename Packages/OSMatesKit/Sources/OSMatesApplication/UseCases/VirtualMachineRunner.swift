@@ -2410,21 +2410,41 @@ public actor VirtualMachineRunner {
 }
 
 extension VirtualMachineRunner: MachineControl {
-    public func screenshot(maxPixelSize: Int?) async throws -> Screenshot {
-        try await withRunningMachine { try await $0.screenshot(maxPixelSize: maxPixelSize) }
+    public func screenshot(display: Int, maxPixelSize: Int?) async throws -> Screenshot {
+        try checkDisplay(display)
+        return try await withRunningMachine { try await $0.screenshot(display: display, maxPixelSize: maxPixelSize) }
     }
 
-    // A pointer that goes back after a change is where the next input finds it, also while it moves there.
-    public func displayState() async throws -> DisplayState {
+    // A pointer that goes back after a change is where the next input finds it, also while it moves there; the pointer
+    // is the first display's (ADR-0188).
+    public func displayState(display: Int) async throws -> DisplayState {
+        try checkDisplay(display)
         let place = pointerPlace
-        var shown = try await withRunningMachine { try await $0.displayState() }
-        shown.pointer = pointerPlace ?? shown.pointer ?? place
+        var shown = try await withRunningMachine { try await $0.displayState(display: display) }
+        if display == 0 {
+            shown.pointer = pointerPlace ?? shown.pointer ?? place
+        }
         return shown
     }
 
-    public func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
+    public func waitForDisplay(_ condition: DisplayCondition, timeout: Duration, display: Int) async throws
+        -> DisplayWait
+    {
         try refuseWhilePaused()
-        return try await withRunningMachine { try await $0.waitForDisplay(condition, timeout: timeout) }
+        try checkDisplay(display)
+        return try await withRunningMachine {
+            try await $0.waitForDisplay(condition, timeout: timeout, display: display)
+        }
+    }
+
+    // Displays count from 0; the run's spec says how many there are (ADR-0188).
+    private func checkDisplay(_ display: Int) throws {
+        guard let spec = assignment?.spec else { return }
+        do {
+            try spec.checkDisplay(display)
+        } catch {
+            throw ServiceError.invalidInput(String(describing: error))
+        }
     }
 
     // For the Dock tile, which only the worker shows: nil also without a running machine (ADR-0009).
@@ -2806,7 +2826,8 @@ extension VirtualMachineRunner: MachineControl {
             try await applyDisc(change)
             return
         case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .watchdog,
-            .rosetta, .acceleratedGraphics, .secureBoot, .grantCredential, .revokeCredential, .endCredential:
+            .rosetta, .acceleratedGraphics, .displayCount, .secureBoot, .grantCredential, .revokeCredential,
+            .endCredential:
             throw ServiceError.invalidInput("A running machine does not take \(change); osmatesd records it.")
         }
         if var spec = assignment?.spec {

@@ -78,6 +78,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
     public var secureBoot: Bool?
     // 3D acceleration from its next start, for a Linux machine with a display; absent is off (ADR-0157).
     public var acceleratedGraphics: Bool?
+    // A Windows machine's displays from its next start, each a window of its own; absent is one (ADR-0188).
+    public var displayCount: Int?
     // The latest revert and the latest restart programs in the guest asked for, which the guest agent hears of;
     // absent is none (ADR-0131).
     public var guestNotice: GuestNotice?
@@ -145,6 +147,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         rosetta: Bool? = nil,
         secureBoot: Bool? = nil,
         acceleratedGraphics: Bool? = nil,
+        displayCount: Int? = nil,
         guestNotice: GuestNotice? = nil,
         imported: ImportRecord? = nil,
         dataDisks: [DataDisk]? = nil,
@@ -198,6 +201,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         self.rosetta = rosetta
         self.secureBoot = secureBoot
         self.acceleratedGraphics = acceleratedGraphics
+        self.displayCount = displayCount
         self.guestNotice = guestNotice
         self.imported = imported
         self.dataDisks = dataDisks
@@ -241,6 +245,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         spec.keepsMacAwake = keepsMacAwake
         spec.rosetta = rosetta
         spec.acceleratedGraphics = acceleratedGraphics
+        spec.displayCount = displayCount
         spec.egress = egress
         spec.guestKeyboards =
             source?.windows.map { [$0.firstKeyboard] } ?? source?.macOSLocale?.takenKeyboardLayouts

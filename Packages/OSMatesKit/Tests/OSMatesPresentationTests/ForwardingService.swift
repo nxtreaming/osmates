@@ -237,16 +237,16 @@ final class ForwardingService: VirtualMachineService {
     func remountShares(of machine: String) async throws -> ShareMount {
         try await current("remountShares").remountShares(of: machine)
     }
-    func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
-        try await current("screenshot").screenshot(of: id)
+    func screenshot(of id: VirtualMachineID, display: Int) async throws -> Screenshot {
+        try await current("screenshot").screenshot(of: id, display: display)
     }
-    func displayState(of id: VirtualMachineID) async throws -> DisplayState {
-        try await current("displayState").displayState(of: id)
+    func displayState(of id: VirtualMachineID, display: Int) async throws -> DisplayState {
+        try await current("displayState").displayState(of: id, display: display)
     }
-    func waitForDisplay(of id: VirtualMachineID, until condition: DisplayCondition, timeout: Duration) async throws
-        -> DisplayWait
+    func waitForDisplay(of id: VirtualMachineID, display: Int, until condition: DisplayCondition, timeout: Duration)
+        async throws -> DisplayWait
     {
-        try await current("waitForDisplay").waitForDisplay(of: id, until: condition, timeout: timeout)
+        try await current("waitForDisplay").waitForDisplay(of: id, display: display, until: condition, timeout: timeout)
     }
     func perform(_ actions: [InputAction], on id: VirtualMachineID, frame: FrameID?) async throws {
         try await current("perform").perform(actions, on: id, frame: frame)

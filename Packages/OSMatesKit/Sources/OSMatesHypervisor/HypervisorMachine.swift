@@ -51,9 +51,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // The drives on ports 4 to 8, by drive from 0, which alone hold their discs: an ejected disc closes once its reads
     // end (ADR-0152).
     let drives: [USBMassStorage]
-    // The display, when the spec has one: a ramfb for the firmware and a virtio GPU for the OS.
+    // The display, when the spec has one: a ramfb for the firmware and a virtio GPU for the OS. The GPU's other
+    // scanouts are displays of their own, without a ramfb (ADR-0188).
     let ramfb: Ramfb?
-    let display: MachineDisplay?
+    let displays: [MachineDisplay]
+    var display: MachineDisplay? { displays.first }
     private var gpu: VirtioGPU?
     let input: USBInput
     private var usb: XHCIController?
@@ -128,7 +130,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         self.ram = ram
         let ramfb = spec.display == nil ? nil : Ramfb(memory: ram)
         self.ramfb = ramfb
-        display = ramfb.map { MachineDisplay(ramfb: $0, scale: spec.display?.scale ?? 1) }
+        let scale = spec.display?.scale ?? 1
+        displays =
+            ramfb.map { ramfb in
+                [MachineDisplay(ramfb: ramfb, scale: scale)]
+                    + (1..<max(spec.displays, 1)).map { _ in MachineDisplay(ramfb: nil, scale: scale) }
+            } ?? []
         let queue = DispatchQueue(label: "com.osmates.hypervisor.machine", qos: .userInitiated)
         self.queue = queue
         meter = ActivityMeter(queue: queue)
@@ -284,13 +291,17 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         }
         if let display, let size = spec.display, let slot = slots.gpu(of: spec) {
             let gpu = VirtioGPU(
-                memory: ram, width: size.width, height: size.height,
-                presented: { [weak display] width, height, isDrawn in
-                    display?.gpuPresented(width: width, height: height, isDrawn: isDrawn)
+                memory: ram, width: size.width, height: size.height, scanouts: displays.count,
+                presented: { [weak self] scanout, width, height, isDrawn in
+                    self?.displays[scanout].gpuPresented(width: width, height: height, isDrawn: isDrawn)
                 },
-                changed: { [weak display] in display?.changed() },
+                changed: { [weak self] scanout in self?.displays[scanout].changed() },
                 interruptLine: interruptLine(forSlot: slot), sendMessage: sendMessage)
+            // Only the first display's size is the machine's (ADR-0044, ADR-0188).
             display.attach(gpu) { [weak self] width, height in self?.displayShows(width: width, height: height) }
+            for (index, other) in displays.enumerated().dropFirst() {
+                other.attach(gpu.display(index))
+            }
             self.gpu = gpu
             functions[slot] = gpu
         }
@@ -474,7 +485,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         for device in resettable {
             device.reset()
         }
-        display?.guestRestarted()
+        for display in displays {
+            display.guestRestarted()
+        }
         do {
             try tpm?.restartTPM()
         } catch {
@@ -655,7 +668,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             }
             resumeDevices()
             gate.releaseSnapshot()
-            display?.announceRestoredScanout()
+            for display in displays {
+                display.announceRestoredScanout()
+            }
             sound.announce()
             watchDisplaySource()
             if notifies { genericEvents?.raise(.generation) }
@@ -753,8 +768,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         for (device, state) in zip(bus.devices, saved.devices) {
             try device.restore(state)
         }
-        if let state = saved.display {
-            try display?.restore(state)
+        guard saved.displays.count == displays.count else {
+            throw HypervisorError.savedStateUnusable(
+                "it has \(saved.displays.count) displays, and the machine \(displays.count)")
+        }
+        for (display, state) in zip(displays, saved.displays) {
+            try display.restore(state)
         }
         let notifies = try saved.generation.map { try generationCounter?.restore($0) ?? false } ?? false
         input.releaseAfterRestore()
@@ -784,7 +803,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             cpuCount: spec.cpuCount, memorySize: spec.memorySize,
             disks: spec.disks.map { MachineState.Disk(isReadOnly: $0.readOnly) },
             discDrives: spec.discDrives?.count ?? 0,
-            hasDisplay: spec.display != nil, macAddress: spec.network?.macAddress.description,
+            displays: displays.count, macAddress: spec.network?.macAddress.description,
             hasTPM: boot.tpmState != nil, hasGenerationCounter: spec.generation != nil, firmware: try firmware())
     }
 
@@ -818,39 +837,50 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         previous?.stop()
     }
 
-    // A full screenshot is of the size the display settles at, with its frame; a thumbnail has none (ADR-0108).
-    public func screenshot(maxPixelSize: Int?) async throws -> Screenshot {
-        guard let display else { throw HypervisorError.unsupported("screenshots of a machine without a display") }
-        if let maxPixelSize {
-            guard let image = display.png(maxPixelSize: maxPixelSize) else {
-                throw HypervisorError.unsupported("screenshots before the firmware draws")
-            }
-            return Screenshot(png: image.data, width: image.width, height: image.height)
+    // Displays count from 0; one the machine lacks throws (ADR-0188).
+    private func display(_ index: Int, for what: String) throws -> MachineDisplay {
+        guard !displays.isEmpty else { throw HypervisorError.unsupported(what) }
+        guard displays.indices.contains(index) else {
+            throw DisplayError.noSuchDisplay(index: index, count: displays.count)
         }
-        guard let image = await display.capture() else {
-            throw HypervisorError.unsupported("screenshots before the firmware draws")
-        }
-        return Screenshot(png: image.png, width: image.width, height: image.height, frame: image.frame)
+        return displays[index]
     }
 
-    public func displayState() async throws -> DisplayState {
-        guard let display else { throw HypervisorError.unsupported("a machine without a display") }
-        return state(of: display.current(fallback: specSize))
+    // A full screenshot is of the size the display settles at, with its frame; a thumbnail has none (ADR-0108). A
+    // display after the first has nothing to show until the guest's driver sets its scanout up.
+    public func screenshot(display index: Int, maxPixelSize: Int?) async throws -> Screenshot {
+        let display = try display(index, for: "screenshots of a machine without a display")
+        let before =
+            index == 0 ? "screenshots before the firmware draws" : "screenshots of a display the guest has not set up"
+        if let maxPixelSize {
+            guard let image = display.png(maxPixelSize: maxPixelSize) else { throw HypervisorError.unsupported(before) }
+            return Screenshot(png: image.data, width: image.width, height: image.height, display: index)
+        }
+        guard let image = await display.capture() else { throw HypervisorError.unsupported(before) }
+        return Screenshot(png: image.png, width: image.width, height: image.height, frame: image.frame, display: index)
+    }
+
+    // The pointer is the first display's (ADR-0188).
+    public func displayState(display index: Int) async throws -> DisplayState {
+        let display = try display(index, for: "a machine without a display")
+        return state(of: display.current(fallback: specSize), display: index)
     }
 
     public var countedFrame: FrameID? {
         get async { display?.frame }
     }
 
-    public func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
-        guard let display else { throw HypervisorError.unsupported("a machine without a display") }
+    public func waitForDisplay(_ condition: DisplayCondition, timeout: Duration, display index: Int) async throws
+        -> DisplayWait
+    {
+        let display = try display(index, for: "a machine without a display")
         let (shown, isSatisfied) = try await display.wait(for: condition, timeout: timeout, fallback: specSize)
-        return DisplayWait(state: state(of: shown), isSatisfied: isSatisfied)
+        return DisplayWait(state: state(of: shown, display: index), isSatisfied: isSatisfied)
     }
 
-    private func state(of shown: MachineDisplay.Shown) -> DisplayState {
+    private func state(of shown: MachineDisplay.Shown, display index: Int = 0) -> DisplayState {
         DisplayState(
-            frame: shown.frame, width: shown.width, height: shown.height, pointer: input.pointer,
+            frame: shown.frame, width: shown.width, height: shown.height, pointer: index == 0 ? input.pointer : nil,
             isResizing: shown.isResizing, source: shown.isGPU ? .gpu : .firmware)
     }
 
@@ -1093,7 +1123,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         guard let processors else { throw HypervisorError.snapshotFailed("the machine has not started") }
         let saved = try processors.save(host: try ProcessorIdentity.host(midr: cpus[0].midr, features: [:]))
         let machine = MachineState.Machine(
-            shape: try shape(), devices: try bus.devices.map { try $0.capture() }, display: display?.saved,
+            shape: try shape(), devices: try bus.devices.map { try $0.capture() }, displays: displays.map(\.saved),
             generation: generationCounter?.saved)
         let state = MachineState(
             engineRevision: engineRevision, savedAt: .now, hostBuild: MachineState.currentHostBuild,
@@ -1151,9 +1181,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         sound.status()
     }
 
-    // From the framebuffer the window and screenshots show (ADR-0101 point 13).
-    public func recordVideo(into file: URL, limits: VideoLimits) async throws -> any VideoRecording {
-        guard let display, let displaySpec = spec.display else {
+    // From the framebuffer the window and screenshots show (ADR-0101 point 13), of one display (ADR-0188).
+    public func recordVideo(display index: Int, into file: URL, limits: VideoLimits) async throws
+        -> any VideoRecording
+    {
+        let display = try display(index, for: "a video of a machine without a display")
+        guard let displaySpec = spec.display else {
             throw HypervisorError.unsupported("a video of a machine without a display")
         }
         guard let makeVideo else { throw HypervisorError.unsupported("a video without the worker's writer") }

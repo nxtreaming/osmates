@@ -83,20 +83,22 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         }
     }
 
-    public func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
-        try await send(.screenshot(id), "screenshot") { if case .screenshot(let image) = $0 { image } else { nil } }
+    public func screenshot(of id: VirtualMachineID, display: Int) async throws -> Screenshot {
+        try await send(.screenshot(id, display: display), "screenshot") {
+            if case .screenshot(let image) = $0 { image } else { nil }
+        }
     }
 
-    public func displayState(of id: VirtualMachineID) async throws -> DisplayState {
-        try await send(.displayState(id), "displayState") {
+    public func displayState(of id: VirtualMachineID, display: Int) async throws -> DisplayState {
+        try await send(.displayState(id, display: display), "displayState") {
             if case .displayState(let state) = $0 { state } else { nil }
         }
     }
 
-    public func waitForDisplay(of id: VirtualMachineID, until condition: DisplayCondition, timeout: Duration)
-        async throws -> DisplayWait
-    {
-        try await send(.waitForDisplay(id, until: condition, timeout: timeout), "waitForDisplay") {
+    public func waitForDisplay(
+        of id: VirtualMachineID, display: Int, until condition: DisplayCondition, timeout: Duration
+    ) async throws -> DisplayWait {
+        try await send(.waitForDisplay(id, display: display, until: condition, timeout: timeout), "waitForDisplay") {
             if case .displayWait(let wait) = $0 { wait } else { nil }
         }
     }

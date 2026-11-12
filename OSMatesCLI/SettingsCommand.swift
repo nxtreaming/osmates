@@ -145,8 +145,8 @@ extension VirtualMachineCommand {
                 that starts later on the same port loses its localhost clients to the forward until --unforward \
                 removes it. Clones and `osmates run` get none.
 
-                --cpus, --memory, --processor-name, --network, --rosetta, --3d and --secure-boot change only while the \
-                machine is shut down. --cpus and --memory stay within what the machine may have on this Mac: the Mac's processors and memory, its \
+                --cpus, --memory, --processor-name, --network, --rosetta, --3d, --secure-boot and --displays change \
+                only while the machine is shut down. --cpus and --memory stay within what the machine may have on this Mac: the Mac's processors and memory, its \
                 engine's limits and its system's minimums. --network is nat, shared:<name> or host-only:<name>. \
                 Machines on a shared network reach each other, this Mac and the internet; on a host-only network, \
                 each other and this Mac only. A name is one kind: one another machine uses with the other kind is \
@@ -212,6 +212,9 @@ extension VirtualMachineCommand {
                 firmware then starts only a signed boot loader, and most distributions load only signed kernel \
                 modules. --no-secure-boot turns it off and keeps the keys. A Linux machine has it from its creation \
                 when its image's loader is signed with one of those keys. Clones keep it.
+
+                --displays gives a Windows machine 1 to 4 displays from its next start. Windows' display driver draws \
+                only the first, and with more than one, that display loses its EDID modes, 120 Hz among them.
 
                 --processor-name renames the processor a machine on OSMates' engine shows its guest, which Windows \
                 reads as the processor's name, from its next start. Its maker, speed and ID stay as they were when \
@@ -320,6 +323,12 @@ extension VirtualMachineCommand {
                 """)
         var secureBoot: Bool?
 
+        @Option(
+            help: ArgumentHelp(
+                "A Windows machine's displays, 1 to 4, from its next start; Windows draws only the first.",
+                valueName: "count"))
+        var displays: Int?
+
         @OptionGroup var output: OutputOptions<MachineInfo>
 
         func validate() throws {
@@ -328,7 +337,7 @@ extension VirtualMachineCommand {
                     || memory != nil || network != nil || processorName != nil || !forward.isEmpty
                     || !unforward.isEmpty || disk != nil || record != nil || mute != nil || microphone != nil
                     || keepAwake != nil || startAtLogin != nil || watchdog != nil || rosetta != nil
-                    || graphics3D != nil || secureBoot != nil
+                    || graphics3D != nil || secureBoot != nil || displays != nil
             else { throw ValidationError("Name a setting to change, such as --cpus, --clipboard or --forward.") }
             guard !readOnly || !share.isEmpty else { throw ValidationError("--read-only goes with --share.") }
             if address != nil, network?.choice.network == nil {
@@ -359,6 +368,7 @@ extension VirtualMachineCommand {
                     rosetta.map { MachineSettingChange.rosetta($0) },
                     graphics3D.map { MachineSettingChange.acceleratedGraphics($0) },
                     secureBoot.map { MachineSettingChange.secureBoot($0) },
+                    displays.map { MachineSettingChange.displayCount($0) },
                 ].compactMap(\.self)
             let service = makeService()
             if let disk {
@@ -455,6 +465,12 @@ extension VirtualMachineCommand {
             }
             if secureBoot != nil {
                 lines.append(VirtualMachineToolbox.describe(secureBoot: info.configuration?.secureBoot ?? secureBoot))
+            }
+            if displays != nil {
+                let count = info.configuration.map { $0.displayCount ?? 1 } ?? displays ?? 1
+                lines.append(
+                    VirtualMachineToolbox.describe(
+                        displayCount: count, guestDrawsOne: info.guestDrawsOneDisplay == true, fromNextStart: true))
             }
             print(lines.isEmpty ? "Changed \(machine)." : lines.joined(separator: "\n"))
         }

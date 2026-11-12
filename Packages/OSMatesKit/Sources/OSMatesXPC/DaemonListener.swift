@@ -688,12 +688,14 @@ struct Router: Sendable {
                 return (.info(try await service.change(change, of: machine)), nil)
             case .remountShares(let machine):
                 return (.shareMount(try await service.remountShares(of: machine)), nil)
-            case .screenshot(let id):
-                return (.screenshot(try await service.screenshot(of: id)), nil)
-            case .displayState(let id):
-                return (.displayState(try await service.displayState(of: id)), nil)
-            case .waitForDisplay(let id, let condition, let timeout):
-                return (.displayWait(try await service.waitForDisplay(of: id, until: condition, timeout: timeout)), nil)
+            case .screenshot(let id, let display):
+                return (.screenshot(try await service.screenshot(of: id, display: display)), nil)
+            case .displayState(let id, let display):
+                return (.displayState(try await service.displayState(of: id, display: display)), nil)
+            case .waitForDisplay(let id, let display, let condition, let timeout):
+                let wait = try await service.waitForDisplay(
+                    of: id, display: display, until: condition, timeout: timeout)
+                return (.displayWait(wait), nil)
             case .perform(let actions, let id, let frame):
                 try await services.sessions.perform(actions, on: id, by: peer.input.caller, frame: frame)
                 return (.done, nil)

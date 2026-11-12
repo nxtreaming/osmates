@@ -85,6 +85,12 @@ struct FrameOption: ParsableArguments {
     }
 }
 
+// Displays count from 0; a Windows machine on OSMates' engine may have up to 4 (ADR-0188).
+struct DisplayOption: ParsableArguments {
+    @Option(help: "The display, from 0: a Windows machine on OSMates' engine can have up to 4.")
+    var display = 0
+}
+
 // Performs `actions` on the machine named by `machine`, and says when the screen cannot be seen to check them
 // (ADR-0071). With a frame, pointer actions keep to its epoch (ADR-0108).
 func perform(_ actions: [InputAction], on machine: MachineArgument, frame: FrameID? = nil) async throws {
@@ -147,17 +153,20 @@ extension VirtualMachineCommand {
 
         @OptionGroup var target: MachineArgument
 
+        @OptionGroup var display: DisplayOption
+
         @Option(name: .shortAndLong, help: "The file to write; defaults to <machine name>.png.")
         var output: String?
 
         func run() async throws {
             let service = makeService()
             let machine = try await runningMachine(target.machine, in: service)
-            let screenshot = try await service.screenshot(of: machine.id)
+            let screenshot = try await service.screenshot(of: machine.id, display: display.display)
             let url = URL(filePath: output ?? "\(machine.name).png")
             try screenshot.png.write(to: url)
+            let shown = screenshot.display.map { "display \($0) of \(machine.name)" } ?? machine.name
             print(
-                "Saved \(screenshot.width) x \(screenshot.height) screenshot of \(machine.name)"
+                "Saved \(screenshot.width) x \(screenshot.height) screenshot of \(shown)"
                     + (screenshot.frame.map { ", frame \($0)," } ?? "") + " to \(url.path).")
         }
     }
@@ -168,12 +177,15 @@ extension VirtualMachineCommand {
 
         @OptionGroup var target: MachineArgument
 
+        @OptionGroup var display: DisplayOption
+
         @OptionGroup var output: OutputOptions<[ScreenText]>
 
         func run() async throws {
             let service = makeService()
             let machine = try await runningMachine(target.machine, in: service)
-            let lines = try await VisionTextRecognizer().recognizeText(in: service.screenshot(of: machine.id).png)
+            let shot = try await service.screenshot(of: machine.id, display: display.display)
+            let lines = try await VisionTextRecognizer().recognizeText(in: shot.png)
             if output.json {
                 try output.printJSON(lines)
                 return
@@ -197,6 +209,8 @@ extension VirtualMachineCommand {
 
         @OptionGroup var target: MachineArgument
 
+        @OptionGroup var display: DisplayOption
+
         @Option(help: "changed or stable.")
         var until = Until.changed
 
@@ -219,12 +233,14 @@ extension VirtualMachineCommand {
                 if let since {
                     condition = .changed(since: since.frame)
                 } else {
-                    condition = .changed(since: try await service.displayState(of: machine.id).frame)
+                    let shown = try await service.displayState(of: machine.id, display: display.display)
+                    condition = .changed(since: shown.frame)
                 }
             case .stable:
                 condition = .stable(quiet: .milliseconds(quiet))
             }
-            let wait = try await service.waitForDisplay(of: machine.id, until: condition, timeout: .seconds(timeout))
+            let wait = try await service.waitForDisplay(
+                of: machine.id, display: display.display, until: condition, timeout: .seconds(timeout))
             print("Frame \(wait.state.frame).")
             if let undrawn = wait.state.undrawn, !wait.isSatisfied {
                 printError("OSMates cannot see the screen: \(undrawn)")

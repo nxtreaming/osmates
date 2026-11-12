@@ -85,6 +85,12 @@ struct AgentHolding: ParsableArguments {
     var holding: String?
 }
 
+// Displays count from 0 (ADR-0188).
+struct AgentDisplay: ParsableArguments {
+    @Option(help: "The display, from 0 by default: a Windows machine on OSMates' engine can have up to 4.")
+    var display: Int?
+}
+
 struct AgentScreenshot: AgentToolCommand {
     static let configuration = CommandConfiguration(
         commandName: "screenshot",
@@ -96,6 +102,7 @@ struct AgentScreenshot: AgentToolCommand {
     @Option(parsing: .upToNextOption, help: "x0 y0 x1 y1: the region to zoom into, in the coordinate space.")
     var region: [Double] = []
 
+    @OptionGroup var display: AgentDisplay
     @OptionGroup var coordinates: AgentCoordinates
     @OptionGroup var image: AgentImage
     @OptionGroup var output: AgentOutput
@@ -104,7 +111,8 @@ struct AgentScreenshot: AgentToolCommand {
         (
             "screen_capture",
             try AgentCommandLine.screenshot(
-                target.machine, region: region, coordinates: coordinates.value, image: image.value)
+                target.machine, region: region, coordinates: coordinates.value, image: image.value,
+                display: display.display)
         )
     }
 }
@@ -131,6 +139,7 @@ struct AgentWait: AgentToolCommand {
     @Flag(help: "Take a screenshot once the wait ends.")
     var screenshot = false
 
+    @OptionGroup var display: AgentDisplay
     @OptionGroup var image: AgentImage
     @OptionGroup var output: AgentOutput
 
@@ -139,7 +148,7 @@ struct AgentWait: AgentToolCommand {
             "screen_wait",
             AgentCommandLine.wait(
                 target.machine, until: until, sinceFrame: sinceFrame, quietMS: quietMs,
-                timeoutSeconds: timeoutSeconds, screenshot: screenshot, image: image.value)
+                timeoutSeconds: timeoutSeconds, screenshot: screenshot, image: image.value, display: display.display)
         )
     }
 }
@@ -159,13 +168,15 @@ struct AgentReadText: AgentToolCommand {
     @Option(help: "From 0 to 1; 0.3 by default.")
     var minConfidence: Double?
 
+    @OptionGroup var display: AgentDisplay
     @OptionGroup var output: AgentOutput
 
     func toolCall() throws -> (tool: String, arguments: [String: JSONValue]) {
         (
             "screen_text",
             try AgentCommandLine.text(
-                target.machine, region: region, coordinates: coordinates.value, minConfidence: minConfidence)
+                target.machine, region: region, coordinates: coordinates.value, minConfidence: minConfidence,
+                display: display.display)
         )
     }
 }

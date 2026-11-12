@@ -247,7 +247,7 @@ extension MachineStateTests {
     static let shape = MachineState.Shape(
         cpuCount: 2, memorySize: 64 << 20,
         disks: [MachineState.Disk(isReadOnly: false), MachineState.Disk(isReadOnly: true)], discDrives: 1,
-        hasDisplay: true, macAddress: "02:00:00:00:00:01", hasTPM: true, hasGenerationCounter: true,
+        displays: 1, macAddress: "02:00:00:00:00:01", hasTPM: true, hasGenerationCounter: true,
         firmware: Data(repeating: 7, count: 32))
 
     final class Line: Sendable {
@@ -344,7 +344,7 @@ extension MachineStateTests {
         var state = SavedStates.state()
         state.machine = MachineState.Machine(
             shape: Self.shape, devices: try saving.devices.map { try $0.capture() },
-            display: MachineDisplay(ramfb: saving.ramfb, scale: 2).saved,
+            displays: [MachineDisplay(ramfb: saving.ramfb, scale: 2).saved],
             generation: GenerationCounter.SavedState(address: 0x4000_8028, value: UUID()))
         let decoded = try MachineState.decoded(from: state.encoded())
         #expect(decoded == state)
@@ -390,7 +390,7 @@ extension MachineStateTests {
         case "disks": machine.disks.removeLast()
         case "a disk read-only": machine.disks[0].isReadOnly = true
         case "DVD drives": machine.discDrives = 2
-        case "display": machine.hasDisplay = false
+        case "display": machine.displays = 0
         case "MAC address": machine.macAddress = "02:00:00:00:00:02"
         case "TPM": machine.hasTPM = false
         case "VM generation counter": machine.hasGenerationCounter = false

@@ -288,6 +288,10 @@ extension VirtualMachineToolbox {
             if machine.acceleratedGraphics == true {
                 lines.append(HostText(host: describe(acceleratedGraphics: true)))
             }
+            if let count = machine.displayCount, count > 1 {
+                lines.append(
+                    HostText(host: describe(displayCount: count, guestDrawsOne: info.guestDrawsOneDisplay == true)))
+            }
             if machine.takesSecureBoot {
                 lines.append(HostText(host: describe(secureBoot: machine.secureBoot)))
             }
@@ -482,6 +486,21 @@ extension VirtualMachineToolbox {
             ? "Secure Boot: on, with Apple's default keys; the firmware starts only a boot loader signed with a key it "
                 + "trusts, and most distributions then load only signed kernel modules."
             : "Secure Boot: off."
+    }
+
+    // `vm info` and `vm_info` say it only for more than one; `vm set` says any, which applies from the next start.
+    // Only Windows' driver draws one display on the engine (ADR-0188).
+    public static func describe(displayCount: Int, guestDrawsOne: Bool, fromNextStart: Bool = false) -> String {
+        let start = fromNextStart ? " from the machine's next start" : ""
+        if displayCount == 1 {
+            return "Displays: 1\(start)."
+        }
+        if guestDrawsOne {
+            return "Displays: \(displayCount)\(start). Windows' display driver draws only the first display, and with "
+                + "more than one, that display loses its EDID modes, 120 Hz among them."
+        }
+        return "Displays: \(displayCount)\(start), each in a window of its own; screenshots name them 0 to "
+            + "\(displayCount - 1)."
     }
 
     // `vm info` and `vm_info` say it only when it is on; `vm set` says either (ADR-0157).

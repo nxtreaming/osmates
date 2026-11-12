@@ -94,8 +94,8 @@ extension DaemonRequest {
     private var auditMachine: AuditMachine? {
         switch self {
         case .start(let spec): AuditMachine(id: spec.id, name: spec.name)
-        case .stop(let id, _, _, _), .pause(let id), .resume(let id), .screenshot(let id), .displayState(let id),
-            .waitForDisplay(let id, _, _), .perform(_, let id, _), .showWindow(let id), .guest(_, let id),
+        case .stop(let id, _, _, _), .pause(let id), .resume(let id), .screenshot(let id, _), .displayState(let id, _),
+            .waitForDisplay(let id, _, _, _), .perform(_, let id, _), .showWindow(let id), .guest(_, let id),
             .waitForGuestAgent(let id, _), .thumbnail(let id), .checkIn(let id, _), .report(_, let id),
             .reportProgress(_, let id), .reportStep(_, _, let id), .reportSetUp(_, _, let id), .record(_, let id),
             .guestAsks(_, _, let id), .credentialRoutes(_, _, let id), .admitCredentialFlow(_, _, _, let id),

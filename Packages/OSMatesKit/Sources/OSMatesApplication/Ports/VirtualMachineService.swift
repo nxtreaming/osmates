@@ -24,10 +24,11 @@ public protocol VirtualMachineService: Sendable {
     // The guest mounts its shares again, for content it keeps stale (ADR-0082).
     func remountShares(of machine: String) async throws -> ShareMount
 
-    func screenshot(of id: VirtualMachineID) async throws -> Screenshot
-    func displayState(of id: VirtualMachineID) async throws -> DisplayState
-    func waitForDisplay(of id: VirtualMachineID, until condition: DisplayCondition, timeout: Duration) async throws
-        -> DisplayWait
+    // Displays count from 0; a Windows machine on the engine may have up to 4 (ADR-0188).
+    func screenshot(of id: VirtualMachineID, display: Int) async throws -> Screenshot
+    func displayState(of id: VirtualMachineID, display: Int) async throws -> DisplayState
+    func waitForDisplay(of id: VirtualMachineID, display: Int, until condition: DisplayCondition, timeout: Duration)
+        async throws -> DisplayWait
     // A frame keeps pointer actions to its epoch (ADR-0108).
     func perform(_ actions: [InputAction], on id: VirtualMachineID, frame: FrameID?) async throws
     // The person asked for the machine's window; the worker answers once the window has their attention (ADR-0074).
@@ -145,6 +146,20 @@ public protocol JobService: Sendable {
 extension VirtualMachineService {
     public func info(of machine: String) async throws -> MachineInfo {
         try await info(of: machine, includingSpace: false)
+    }
+
+    public func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
+        try await screenshot(of: id, display: 0)
+    }
+
+    public func displayState(of id: VirtualMachineID) async throws -> DisplayState {
+        try await displayState(of: id, display: 0)
+    }
+
+    public func waitForDisplay(of id: VirtualMachineID, until condition: DisplayCondition, timeout: Duration)
+        async throws -> DisplayWait
+    {
+        try await waitForDisplay(of: id, display: 0, until: condition, timeout: timeout)
     }
 
     public func library() async throws -> LibraryListing {

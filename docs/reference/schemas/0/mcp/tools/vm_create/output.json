@@ -1249,6 +1249,9 @@
         "display": {
           "$ref": "#/$defs/DisplaySpec"
         },
+        "displayCount": {
+          "type": "integer"
+        },
         "egress": {
           "$ref": "#/$defs/EgressPolicy"
         },

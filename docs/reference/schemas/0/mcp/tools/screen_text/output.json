@@ -10,6 +10,10 @@
       ],
       "type": "string"
     },
+    "display": {
+      "minimum": 0,
+      "type": "integer"
+    },
     "frameId": {
       "type": "string"
     },

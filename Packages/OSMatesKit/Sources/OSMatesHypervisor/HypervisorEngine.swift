@@ -11,6 +11,8 @@ public struct HypervisorEngine: VirtualMachineEngine {
         @MainActor (
             any HypervisorDisplayView, VirtualMachineSpec, _ personKeys: @escaping @Sendable (KeyTransition) -> Void
         ) -> Void
+    // A Windows machine's displays after the first, each for a window of its own, right after the first's (ADR-0188).
+    public typealias FurtherDisplayPresenter = @MainActor ([FurtherDisplay]) -> Void
     // A machine's link to its network for the whole run, which carries the Ethernet frames of its virtio-net device
     // (ADR-0042). Frames are plain Ethernet, without a virtio header or a frame check sequence.
     public struct NetworkLink: Sendable {
@@ -200,6 +202,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
         @Sendable (FileHandle, _ frozenTime: @escaping @Sendable () -> Duration) async throws -> GuestAgentConnection
 
     private let presentDisplay: DisplayPresenter
+    private let presentFurtherDisplays: FurtherDisplayPresenter?
     private let bindNetwork: NetworkBinder
     private let connectGuestAgent: GuestAgentConnector
     private let makeFileServer: @Sendable () -> FileServer
@@ -224,8 +227,10 @@ public struct HypervisorEngine: VirtualMachineEngine {
         dropFiles: @escaping FileDropHandler, dragOut: FileDragOut, powerSource: PowerSource,
         diskImages: any DiskImageCopier, consoleLogs: any ConsoleLogs,
         serialPortID: @escaping @Sendable (VirtualMachineID) -> USBDeviceID? = { _ in nil }, sound: SoundHost? = nil,
-        makeVideo: VideoMaker? = nil, makeViewSource: ViewSourceMaker? = nil, engineRevision: String?
+        makeVideo: VideoMaker? = nil, makeViewSource: ViewSourceMaker? = nil, engineRevision: String?,
+        presentFurtherDisplays: FurtherDisplayPresenter? = nil
     ) {
+        self.presentFurtherDisplays = presentFurtherDisplays
         self.makeViewSource = makeViewSource
         self.engineRevision = engineRevision
         self.sound = sound
@@ -273,11 +278,42 @@ public struct HypervisorEngine: VirtualMachineEngine {
                 presentDisplay(view, spec) { [weak machine] in machine?.windowInput(.action($0.action)) }
             }
         }
+        if let presentFurtherDisplays, machine.displays.count > 1 {
+            let displays = Array(machine.displays.enumerated().dropFirst())
+            await MainActor.run {
+                presentFurtherDisplays(
+                    displays.map { index, display in FurtherDisplay(index: index, display: display) })
+            }
+        }
         return machine
     }
 
     public func installMacOS(for spec: VirtualMachineSpec, progress: @escaping @Sendable (Double) -> Void) async throws
     {
         throw HypervisorError.unsupported("macOS")
+    }
+}
+
+// A display after the first, which a window of its own shows once the guest sets it up. Its view shows the Mac's
+// pointer and passes nothing to the guest: the pointer's place on the guest's desktop is unknown to the host, so input
+// stays with the first display's window (ADR-0188).
+@MainActor
+public struct FurtherDisplay {
+    public let index: Int
+    public let view: any HypervisorDisplayView
+    // `shown` runs on the main actor with each size the guest draws the display at, the first when it sets the display
+    // up, and at once with the size it has.
+    public let follow: (_ shown: @escaping @MainActor (_ width: Int, _ height: Int) -> Void) -> Void
+
+    init(index: Int, display: MachineDisplay) {
+        self.index = index
+        let view = FramebufferView(display: display, input: { _ in })
+        view.showsMacPointer = true
+        self.view = view
+        follow = { shown in
+            display.watchSize { width, height in
+                DispatchQueue.main.async { MainActor.assumeIsolated { shown(width, height) } }
+            }
+        }
     }
 }

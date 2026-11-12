@@ -284,6 +284,8 @@ public struct RecordingIndexLine: Codable, Hashable, Sendable {
     // An agent's screenshot that stood for the after screen of this request.
     public var after: UInt64?
     public var frame: FrameID?
+    // Which display, absent for display 0 (ADR-0188).
+    public var display: Int?
     public var width: Int?
     public var height: Int?
     // screen, tree, castEnd, videoEnd, close; an egress line's is `egress.jsonl`'s size after its copy
@@ -364,6 +366,7 @@ public struct RecordingIndexLine: Codable, Hashable, Sendable {
         line.cause = cause
         line.after = after
         line.frame = screenshot.frame
+        line.display = screenshot.display
         line.width = screenshot.width
         line.height = screenshot.height
         line.bytes = UInt64(screenshot.png.count)

@@ -84,9 +84,10 @@ public indirect enum DaemonRequest: Codable, Sendable {
     case info(machine: String, includingSpace: Bool)
     case changeSetting(MachineSettingChange, machine: String)
     case remountShares(machine: String)
-    case screenshot(VirtualMachineID)
-    case displayState(VirtualMachineID)
-    case waitForDisplay(VirtualMachineID, until: DisplayCondition, timeout: Duration)
+    // Displays count from 0 (ADR-0188).
+    case screenshot(VirtualMachineID, display: Int)
+    case displayState(VirtualMachineID, display: Int)
+    case waitForDisplay(VirtualMachineID, display: Int, until: DisplayCondition, timeout: Duration)
     // A frame keeps pointer actions to its epoch (ADR-0108).
     case perform([InputAction], machine: VirtualMachineID, frame: FrameID?)
     case showWindow(machine: VirtualMachineID)
@@ -456,9 +457,9 @@ public enum DaemonReply: Codable, Sendable {
 
 // Sent on the session the worker opened.
 public enum WorkerRequest: Codable, Sendable {
-    case screenshot(maxPixelSize: Int?)
-    case displayState
-    case waitForDisplay(DisplayCondition, timeout: Duration)
+    case screenshot(maxPixelSize: Int?, display: Int)
+    case displayState(display: Int)
+    case waitForDisplay(DisplayCondition, timeout: Duration, display: Int)
     // osmatesd names the caller: the client's session, or itself (ADR-0074).
     case perform([InputAction], by: InputCaller, origin: InputOrigin, frame: FrameID?)
     case callerEnded(InputCaller)

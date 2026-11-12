@@ -213,6 +213,10 @@ public actor SessionRecorder: SessionRecording {
         defer { copyEgress(key, seq: seq) }
         recordings[key]?.toolCalls.insert(call.toolCall)
         switch reply {
+        // The after screen is the first display's, which another display's screenshot does not stand for (ADR-0188).
+        case .screenshot(let screenshot) where screenshot.display != nil:
+            keep(screenshot, key, seq: seq, cause: .agent)
+            restore(standIn)
         case .screenshot(let screenshot):
             keep(screenshot, key, seq: seq, cause: .agent, after: standIn?.seq)
         case .tree(let tree):

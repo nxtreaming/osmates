@@ -99,8 +99,16 @@ public final class FakeMachineControl: MachineControl {
         tools.withLock { $0 }
     }
 
-    // A sized screenshot keeps the display's proportions within the size.
-    public func screenshot(maxPixelSize: Int?) async throws -> Screenshot {
+    // The displays screenshots, states and waits asked for, in order (ADR-0188).
+    public var askedDisplays: [Int] {
+        asked.withLock { $0 }
+    }
+
+    private let asked = Mutex<[Int]>([])
+
+    // A sized screenshot keeps the display's proportions within the size; every display shows the same.
+    public func screenshot(display index: Int, maxPixelSize: Int?) async throws -> Screenshot {
+        asked.withLock { $0.append(index) }
         tools.withLock { $0.append(AuditContext.tool) }
         await pass("screenshot")
         await withCheckedContinuation { continuation in
@@ -121,20 +129,23 @@ public final class FakeMachineControl: MachineControl {
         let display = display.withLock { $0 }
         if var image {
             image.frame = maxPixelSize == nil ? frame : nil
+            image.display = index == 0 ? nil : index
             return image
         }
         let size: (width: Int, height: Int) =
             maxPixelSize.map { MachineThumbnail.fitted(width: display.width, height: display.height, maxPixelSize: $0) }
             ?? (display.width, display.height)
         return Screenshot(
-            png: Self.png, width: size.width, height: size.height, frame: maxPixelSize == nil ? frame : nil)
+            png: Self.png, width: size.width, height: size.height, frame: maxPixelSize == nil ? frame : nil,
+            display: index)
     }
 
     // The bytes of a PNG's signature, which is all a fake picture needs to be told from none.
     public static let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
 
     // What the display shows: the size of the last resize the display showed.
-    public func displayState() async throws -> DisplayState {
+    public func displayState(display index: Int) async throws -> DisplayState {
+        asked.withLock { $0.append(index) }
         await pass("displayState")
         pictures.withLock { $0.displayStates += 1 }
         return currentState()
@@ -311,9 +322,11 @@ public final class FakeMachineControl: MachineControl {
     }
 
     // Every input changes the screen. Nothing is seen of a display macOS does not draw.
-    public func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
+    public func waitForDisplay(_ condition: DisplayCondition, timeout: Duration, display index: Int) async throws
+        -> DisplayWait
+    {
         state.withLock { $0.waits.append(DisplayWaitRecord(condition: condition, afterActions: $0.performed.count)) }
-        let current = try await displayState()
+        let current = try await displayState(display: index)
         guard current.undrawn == nil else { return DisplayWait(state: current, isSatisfied: false) }
         switch condition {
         case .changed(let frame): return DisplayWait(state: current, isSatisfied: current.frame.changed(since: frame))

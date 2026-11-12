@@ -256,6 +256,7 @@ public enum AuditDetail {
         case .watchdog(let on): ["watchdog": AuditValue(on)]
         case .rosetta(let on): ["rosetta": AuditValue(on)]
         case .acceleratedGraphics(let on): ["acceleratedGraphics": AuditValue(on)]
+        case .displayCount(let count): ["displayCount": AuditValue(count)]
         case .secureBoot(let on): ["secureBoot": AuditValue(on)]
         case .egress(let edit): ["egress": AuditValue(edit.description)]
         // By the disc's name, not its path (ADR-0152).
@@ -377,6 +378,9 @@ public enum AuditDetail {
         ]
         if let frame = screenshot.frame {
             detail["frame"] = AuditValue(frame.description)
+        }
+        if let display = screenshot.display {
+            detail["display"] = AuditValue(display)
         }
         return detail
     }

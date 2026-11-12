@@ -705,9 +705,10 @@ enum VirtioFuzz {
         var input = FuzzInput(bytes)
         let driving = Driving(maximums: [256, 256], offered: VirtioGPU.edidFeature)
         let sender = driving.driver.interruptSender
+        // Four scanouts, so that every scanout id the guest names is read (ADR-0188).
         func makeDevice() -> VirtioGPU {
             VirtioGPU(
-                memory: driving.driver.memory, width: 1280, height: 800, interruptLine: sender.line,
+                memory: driving.driver.memory, width: 1280, height: 800, scanouts: 4, interruptLine: sender.line,
                 sendMessage: sender.message)
         }
         var device = makeDevice()
@@ -739,12 +740,12 @@ enum VirtioFuzz {
                 device.finishWork()
             case .preferred:
                 let size = preferredSizes[input.choice(preferredSizes.count)]
-                _ = device.setPreferredSize(width: size.0, height: size.1)
+                _ = device.setPreferredSize(width: size.0, height: size.1, scanout: input.choice(4))
             case .clear:
                 device.writeBAR(0, UInt64(input.byte()), at: 0x2004, width: 4)
             case .image:
                 device.finishWork()
-                _ = device.image()
+                _ = device.image(of: input.choice(4))
             case .restore:
                 device.quiesce()
                 let restored = makeDevice()

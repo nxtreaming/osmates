@@ -112,6 +112,21 @@ public enum GPUResponse {
     public static let invalidParameter: UInt32 = 0x1205
 }
 
+// A scanout's rectangle in GET_DISPLAY_INFO's reply: where the device places it beside the others, and its size.
+public struct GPUScanoutMode: Equatable, Sendable {
+    public var x: Int
+    public var y: Int
+    public var width: Int
+    public var height: Int
+
+    public init(x: Int, y: Int, width: Int, height: Int) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+}
+
 // The replies, each a virtio_gpu_ctrl_hdr and what its type carries.
 public enum GPUReply {
     // The driver matches a reply by its fence alone (5.7.6.7), so it carries no ring index, as QEMU's do not.
@@ -127,11 +142,20 @@ public enum GPUReply {
 
     // One enabled scanout of `width` by `height` at the origin.
     public static func displayInfo(for request: GPURequest.Header, width: Int, height: Int) -> Data {
+        displayInfo(for: request, scanouts: [GPUScanoutMode(x: 0, y: 0, width: width, height: height)])
+    }
+
+    // An enabled scanout for each mode, in order, and the other slots disabled (5.7.6.8).
+    public static func displayInfo(for request: GPURequest.Header, scanouts: [GPUScanoutMode]) -> Data {
         var reply = header(GPUResponse.displayInfo, for: request)
-        for value in [0, 0, UInt32(clamping: width), UInt32(clamping: height), 1, 0] as [UInt32] {
-            reply.append(littleEndian: value)
+        let shown = scanouts.prefix(GPUProtocol.scanoutSlots)
+        for mode in shown {
+            let values = [mode.x, mode.y, mode.width, mode.height].map { UInt32(clamping: $0) } + [1, 0]
+            for value in values {
+                reply.append(littleEndian: value)
+            }
         }
-        reply.append(Data(count: 24 * (GPUProtocol.scanoutSlots - 1)))
+        reply.append(Data(count: 24 * (GPUProtocol.scanoutSlots - shown.count)))
         return reply
     }
 

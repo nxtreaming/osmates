@@ -39,6 +39,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     case watchdog(Bool)
     case rosetta(Bool)
     case acceleratedGraphics(Bool)
+    // A Windows machine's displays on the engine, while it is stopped (ADR-0188).
+    case displayCount(Int)
     case secureBoot(Bool)
     case egress(EgressEdit)
     case disc(DiscChange)
@@ -61,7 +63,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .clipboard, .share, .unshare, .shareReadOnly, .shortcuts, .forward, .unforward, .mute, .microphone,
             .keepsMacAwake, .egress, .disc:
             .live
-        case .cpuCount, .memorySize, .network, .processorName, .rosetta, .acceleratedGraphics, .secureBoot:
+        case .cpuCount, .memorySize, .network, .processorName, .rosetta, .acceleratedGraphics, .displayCount,
+            .secureBoot:
             .whileStopped
         case .snapshotPolicy, .recording, .startsAtLogin, .watchdog, .grantCredential, .revokeCredential,
             .endCredential:
@@ -119,6 +122,9 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             guard spec.takesRosetta else { throw RosettaError.notOnThisMachine }
         case .acceleratedGraphics:
             guard spec.takesAcceleratedGraphics else { throw AcceleratedGraphicsError.notOnThisMachine }
+        case .displayCount(let count):
+            guard spec.takesDisplayCount else { throw DisplayError.countUnavailable }
+            guard DisplaySpec.counts.contains(count) else { throw DisplayError.unsupportedCount(count) }
         case .secureBoot:
             guard case .uefi = spec.boot else { throw SecureBootError.notOnThisMachine }
         case .egress(let edit):
@@ -155,6 +161,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .watchdog(let on): configuration.watchdog = on ? true : nil
         case .rosetta(let on): configuration.rosetta = on ? true : nil
         case .acceleratedGraphics(let on): configuration.acceleratedGraphics = on ? true : nil
+        case .displayCount(let count): configuration.displayCount = count == 1 ? nil : count
         case .secureBoot(let on): configuration.secureBoot = on
         case .egress(let edit): configuration.egress = Self.recorded(edit.applied(to: configuration.egress ?? .open))
         // A library machine's one drive is drive 1.
@@ -205,7 +212,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
                 spec.discDrives?[index].disc = change.disc
             }
         case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .watchdog,
-            .rosetta, .acceleratedGraphics, .secureBoot, .grantCredential, .revokeCredential, .endCredential:
+            .rosetta, .acceleratedGraphics, .displayCount, .secureBoot, .grantCredential, .revokeCredential,
+            .endCredential:
             break
         }
     }
@@ -305,6 +313,7 @@ extension MachineSettingChange: CustomStringConvertible {
         case .watchdog(let on): "watchdog \(on ? "on" : "off")"
         case .rosetta(let on): "Rosetta \(on ? "on" : "off")"
         case .acceleratedGraphics(let on): "3D acceleration \(on ? "on" : "off")"
+        case .displayCount(let count): count == 1 ? "1 display" : "\(count) displays"
         case .secureBoot(let on): "Secure Boot \(on ? "on" : "off")"
         case .egress(let edit): edit.description
         case .disc(let change): change.description
@@ -395,6 +404,7 @@ public protocol ConfigurableMachine: ConfiguredMachine {
     var rosetta: Bool? { get set }
     var secureBoot: Bool? { get set }
     var acceleratedGraphics: Bool? { get set }
+    var displayCount: Int? { get set }
     var egress: EgressPolicy? { get set }
     var disc: URL? { get set }
     var credentials: [CredentialGrant]? { get set }
@@ -402,3 +412,12 @@ public protocol ConfigurableMachine: ConfiguredMachine {
 
 extension MachineConfiguration: ConfigurableMachine {}
 extension MachineDetails: ConfigurableMachine {}
+
+extension ConfigurableMachine {
+    // More displays than the guest's display driver draws: it draws display 0 alone, which loses its EDID's modes
+    // (ADR-0188).
+    public var guestDrawsOneDisplay: Bool {
+        engine == .hypervisor && display != nil && (displayCount ?? 1) > 1
+            && !operatingSystem.displayDriverDrawsEveryScanout
+    }
+}

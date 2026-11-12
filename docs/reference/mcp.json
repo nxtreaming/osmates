@@ -854,6 +854,10 @@
           "screenshots": {
             "items": {
               "properties": {
+                "display": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
                 "displayHeight": {
                   "minimum": 0,
                   "type": "integer"
@@ -3620,6 +3624,9 @@
               "display": {
                 "$ref": "#/$defs/DisplaySpec"
               },
+              "displayCount": {
+                "type": "integer"
+              },
               "egress": {
                 "$ref": "#/$defs/EgressPolicy"
               },
@@ -5588,6 +5595,12 @@
             ],
             "type": "string"
           },
+          "display": {
+            "description": "Which display, from 0 (default). A Windows machine can have up to 4; input goes to display 0.",
+            "maximum": 3,
+            "minimum": 0,
+            "type": "integer"
+          },
           "format": {
             "description": "Default jpeg.",
             "enum": [
@@ -5630,6 +5643,10 @@
       "name": "screen_capture",
       "outputSchema": {
         "properties": {
+          "display": {
+            "minimum": 0,
+            "type": "integer"
+          },
           "displayHeight": {
             "minimum": 0,
             "type": "integer"
@@ -6214,6 +6231,12 @@
             ],
             "type": "string"
           },
+          "display": {
+            "description": "Which display, from 0 (default). A Windows machine can have up to 4; input goes to display 0.",
+            "maximum": 3,
+            "minimum": 0,
+            "type": "integer"
+          },
           "min_confidence": {
             "description": "From 0 to 1; default 0.3.",
             "type": "number"
@@ -6253,6 +6276,10 @@
               "normalized_1000"
             ],
             "type": "string"
+          },
+          "display": {
+            "minimum": 0,
+            "type": "integer"
           },
           "frameId": {
             "type": "string"
@@ -6323,6 +6350,12 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "display": {
+            "description": "Which display, from 0 (default). A Windows machine can have up to 4; input goes to display 0.",
+            "maximum": 3,
+            "minimum": 0,
+            "type": "integer"
+          },
           "format": {
             "description": "Default jpeg.",
             "enum": [
@@ -6386,6 +6419,10 @@
           },
           "screenshot": {
             "properties": {
+              "display": {
+                "minimum": 0,
+                "type": "integer"
+              },
               "displayHeight": {
                 "minimum": 0,
                 "type": "integer"
@@ -7822,6 +7859,9 @@
           },
           "display": {
             "$ref": "#/$defs/DisplaySpec"
+          },
+          "displayCount": {
+            "type": "integer"
           },
           "egress": {
             "$ref": "#/$defs/EgressPolicy"
@@ -9466,6 +9506,9 @@
               },
               "display": {
                 "$ref": "#/$defs/DisplaySpec"
+              },
+              "displayCount": {
+                "type": "integer"
               },
               "egress": {
                 "$ref": "#/$defs/EgressPolicy"
@@ -14936,6 +14979,9 @@
               "display": {
                 "$ref": "#/$defs/DisplaySpec"
               },
+              "displayCount": {
+                "type": "integer"
+              },
               "egress": {
                 "$ref": "#/$defs/EgressPolicy"
               },
@@ -19001,6 +19047,9 @@
               "display": {
                 "$ref": "#/$defs/DisplaySpec"
               },
+              "displayCount": {
+                "type": "integer"
+              },
               "egress": {
                 "$ref": "#/$defs/EgressPolicy"
               },
@@ -19354,6 +19403,9 @@
               "$ref": "#/$defs/ForwardStatus"
             },
             "type": "array"
+          },
+          "guestDrawsOneDisplay": {
+            "type": "boolean"
           },
           "guestRequests": {
             "type": "boolean"
