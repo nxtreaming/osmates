@@ -2429,6 +2429,196 @@
             ]
           },
           {
+            "abstract": "List, attach and detach the USB devices of this Mac a machine uses.",
+            "arguments": [],
+            "commandName": "usb",
+            "discussion": "A machine takes a device only once you give it to OSMates: while a machine runs, choose the device for OSMates in the Virtual Machine Accessories menu in the menu bar, once. Name a device by its vendor and product ID, as list shows it, and by --serial when two devices share it. An attached device is remembered, and goes in again whenever it is given while the machine runs; detach forgets it. A machine whose network access is limited, and an agent sandbox, refuse a device with a communications, CDC data, wireless controller or vendor-specific interface, as a USB network adapter has. While a device is attached the machine saves no memory: detach it to suspend.",
+            "shouldDisplay": true,
+            "subcommands": [
+              {
+                "abstract": "List the devices given to OSMates and those the machine remembers.",
+                "arguments": [
+                  {
+                    "abstract": "The machine's name or identifier.",
+                    "isOptional": false,
+                    "isRepeating": false,
+                    "kind": "positional",
+                    "parsingStrategy": "default",
+                    "shouldDisplay": true,
+                    "valueName": "machine"
+                  },
+                  {
+                    "abstract": "Print machine-readable JSON.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "flag",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "json"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "json"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "json"
+                  }
+                ],
+                "commandName": "list",
+                "shouldDisplay": true,
+                "superCommands": [
+                  "osmates",
+                  "vm",
+                  "usb"
+                ]
+              },
+              {
+                "abstract": "Attach a device to a running machine, as if plugged in, and remember it.",
+                "arguments": [
+                  {
+                    "abstract": "The machine's name or identifier.",
+                    "isOptional": false,
+                    "isRepeating": false,
+                    "kind": "positional",
+                    "parsingStrategy": "default",
+                    "shouldDisplay": true,
+                    "valueName": "machine"
+                  },
+                  {
+                    "abstract": "The device's vendor and product ID in hex.",
+                    "isOptional": false,
+                    "isRepeating": false,
+                    "kind": "positional",
+                    "parsingStrategy": "default",
+                    "shouldDisplay": true,
+                    "valueName": "vendor:product"
+                  },
+                  {
+                    "abstract": "The device's serial, when two given devices share its ID.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "option",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "serial"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "serial"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "serial"
+                  },
+                  {
+                    "abstract": "Print machine-readable JSON.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "flag",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "json"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "json"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "json"
+                  }
+                ],
+                "commandName": "attach",
+                "discussion": "A device with isochronous endpoints, as a camera or a sound device has, is warned of on standard error first: the machine may refuse it.",
+                "shouldDisplay": true,
+                "superCommands": [
+                  "osmates",
+                  "vm",
+                  "usb"
+                ]
+              },
+              {
+                "abstract": "Detach a device, as if unplugged, and forget it; a shut-down machine only forgets it.",
+                "arguments": [
+                  {
+                    "abstract": "The machine's name or identifier.",
+                    "isOptional": false,
+                    "isRepeating": false,
+                    "kind": "positional",
+                    "parsingStrategy": "default",
+                    "shouldDisplay": true,
+                    "valueName": "machine"
+                  },
+                  {
+                    "abstract": "The device's vendor and product ID in hex.",
+                    "isOptional": false,
+                    "isRepeating": false,
+                    "kind": "positional",
+                    "parsingStrategy": "default",
+                    "shouldDisplay": true,
+                    "valueName": "vendor:product"
+                  },
+                  {
+                    "abstract": "The device's serial, when the machine has two of its ID.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "option",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "serial"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "serial"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "serial"
+                  },
+                  {
+                    "abstract": "Print machine-readable JSON.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "flag",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "json"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "json"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "json"
+                  }
+                ],
+                "commandName": "detach",
+                "shouldDisplay": true,
+                "superCommands": [
+                  "osmates",
+                  "vm",
+                  "usb"
+                ]
+              }
+            ],
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
             "abstract": "Have a running Linux or macOS guest mount its shares again.",
             "arguments": [
               {
@@ -10016,7 +10206,7 @@
               }
             ],
             "commandName": "allow",
-            "discussion": "Name the program by the path of its executable, which allows the build there now, even before its first call, or by a key or a name that `osmates agents list` shows; a name several builds share is refused. Scopes: observe, input, exec_user, exec_admin, guest_files, host_transfer, snapshots, lifecycle, network. A program signed by a team may be allowed always; others for 24 hours at most. --replace takes the place of every grant the program has on the machine, its session's too, as the app's Save does. `guest` names the programs in the machine --vm names, which run `osmates-agent host` there: they may only be allowed snapshots, which covers their reverts and restarts, on that machine. A program called guest is named by its key or its path.",
+            "discussion": "Name the program by the path of its executable, which allows the build there now, even before its first call, or by a key or a name that `osmates agents list` shows; a name several builds share is refused. Scopes: observe, input, exec_user, exec_admin, guest_files, host_transfer, snapshots, lifecycle, network, usb. A program signed by a team may be allowed always; others for 24 hours at most. --replace takes the place of every grant the program has on the machine, its session's too, as the app's Save does. `guest` names the programs in the machine --vm names, which run `osmates-agent host` there: they may only be allowed snapshots, which covers their reverts and restarts, on that machine. A program called guest is named by its key or its path.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",

@@ -55,7 +55,7 @@ source dependencies explicit ([ADR-0004](adr/0004-layered-architecture.md)).
 | Ports and use cases | `OSMatesApplication` |
 | Process messages and transport | `OSMatesContracts`, `OSMatesXPC` |
 | Engines | `OSMatesVirtualization`, `OSMatesHypervisor` |
-| Device support | `OSMatesTPM`, `OSMatesFUSE` |
+| Device support | `OSMatesTPM`, `OSMatesFUSE`, `OSMatesAccessories` |
 | Networking | `OSMatesVmnet`, `OSMatesEgress`, `OSMatesCredentialProxy` |
 | Bundles and images | `OSMatesStorage`, `OSMatesImages` |
 | Host and guest services | `OSMatesPlatform`, `OSMatesGuestAgent`, `OSMatesSSH` |
@@ -370,9 +370,9 @@ on the main actor, while Apple's service executes their virtual devices
 Hypervisor implements `HypervisorEngine` and `HypervisorMachine`, including the Arm machine, virtual CPUs, device models
 and saved state. It depends on Application, Domain and TPM. A Linux guest's agent answers on `VirtioSocket`, a virtio
 socket device whose connections' host ends are socket pairs, and Windows' on `USBSerialPort`
-([ADR-0187](adr/0187-linux-on-the-engine.md)). The worker supplies networking, file service, host sound and
-display connections, keeping those adapters out of the engine's dependency graph. Device registers and guest memory are
-untrusted parser inputs, not ordinary application values ([ADR-0018](adr/0018-hypervisor-engine.md),
+([ADR-0187](adr/0187-linux-on-the-engine.md)). The worker supplies networking, file service, host sound, display
+connections and the Mac's USB devices, keeping those adapters out of the engine's dependency graph. Device registers and
+guest memory are untrusted parser inputs, not ordinary application values ([ADR-0018](adr/0018-hypervisor-engine.md),
 [ADR-0020](adr/0020-hypervisor-devices.md), [ADR-0064](adr/0064-hypervisor-memory-and-suspend.md)).
 
 ### `OSMatesPlatform`
@@ -419,6 +419,18 @@ Domain and uses descriptor-based host file access. A share exposes its selected 
 and request validation at the boundary. The worker passes this service into the engine through closures.
 Virtualization.framework shares use the module's folder checks too ([ADR-0043](adr/0043-shared-folders.md),
 [ADR-0082](adr/0082-workspaces-and-shares-on-virtualization.md)).
+
+### `OSMatesAccessories`
+
+Accessories implements `USBAccessories` with `AccessoryAccessDevices`, the USB devices the person gives OSMates in
+macOS's Virtual Machine Accessories menu. It depends on Application and Domain and uses AccessoryAccess, IOKit and
+IOUSBHost. Only the worker links it: a running machine's worker registers one listener, reads each device's descriptors
+and strings into a `HostUSBDevice`, and hands Virtualization.framework the framework's object by its registry ID through
+a closure the worker composes. For the engine, `open` gives the worker the device alone as a `USBHostConnection`, an
+IOUSBHost adapter whose requests, interfaces and pipes the engine's xHCI passes through to the guest
+([ADR-0192](adr/0192-usb-devices-of-the-mac-on-the-engine.md)). The runner decides what goes in: a remembered device,
+an attach osmatesd sent, a refusal by the machine's policy
+([ADR-0191](adr/0191-usb-devices-of-the-mac-in-virtualization-machines.md)).
 
 ### `OSMatesTPM`
 

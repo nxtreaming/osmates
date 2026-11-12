@@ -61,7 +61,8 @@
         "host_transfer",
         "snapshots",
         "lifecycle",
-        "network"
+        "network",
+        "usb"
       ],
       "type": "string"
     },

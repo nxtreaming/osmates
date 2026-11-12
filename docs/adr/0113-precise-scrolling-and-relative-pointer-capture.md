@@ -252,5 +252,7 @@ read-only 14,547; `input_actions` was largest at 5,632 bytes, 150 more than befo
   (2026-11-07): Capture Pointer and Release Pointer, with ⌃⌘P, are in the I/O menu beside Capture Keyboard;
   while the pointer is held the window's subtitle says "Keep the mouse still and press ⌃⌥ to release the
   pointer and keyboard".
+- Point 10 is amended by [ADR-0192](0192-usb-devices-of-the-mac-on-the-engine.md) on 2026-11-12: OSMates' own devices
+  keep ports 1 to 10 of 26; the Mac's devices take 11 to 26.
 
 Tests: `PointerUITests`, `EngineMenuUITests.testTheIOMenuOffersThePointer`, `MachineWindowSubtitleTests.saysHowToReleaseWhileTheKeyboardIsHeldOverAnyStatus`, `USBHIDDeviceTests`, `USBInputTests`, `XHCITests`, `XHCIIsochronousTests.swift`, `DeviceStateTests.swift`, `DeviceIdentifiersTests`, `VirtioGPUTests`, `ScrollAccumulatorTests`, `FramebufferPointerTests`, `TypingTests`, `VirtualMachineRunnerDisplayTests`, `VirtualMachineRunnerTests.aPauseDropsMotionAndKeepsReleases`, `KeyRouterTests`, `CaptureStateTests`, `MachineCommandsTests`, `MacButtonEventTests`, `MacKeyEventTests`, `WindowsSuitePlanTests`, `RecordedInputTests`, `HypervisorFuzzTests`, `HypervisorFuzzTests.xhci`, `MCPStaticSurfaceTests`, `IntegrationTests.HypervisorEngine.scrollsInPartsOfANotchOnUbuntu`, `toolsListFitsItsBudget`.

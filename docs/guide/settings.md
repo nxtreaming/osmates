@@ -17,6 +17,7 @@ Change a machine's hardware, display and sound, set how OSMates notifies you, an
 | Keep your Mac awake, start at login, restart when not responding | **Power** | See [Start, pause and stop machines](power.md) |
 | Change the connection, limit what the machine reaches | **Network** | See [Check and change a network](network.md) and [Limit what a machine reaches](egress.md) |
 | Share folders or the clipboard | **Sharing** | See [Copy files and share folders](files.md) |
+| Attach a USB device | **USB** | Machine must be running. See [Use USB devices](usb.md) |
 | Take snapshots on a schedule | **Snapshots** | See [Save and restore a machine](snapshots.md#schedule-automatic-snapshots) |
 | Record agent sessions, grant an agent access or a credential | **Agents** | See [Review what an agent did](agent-history.md) and [Keep tokens out of your machines](credentials.md) |
 

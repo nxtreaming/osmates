@@ -828,6 +828,14 @@
       ],
       "type": "object"
     },
+    "USBDetachReason": {
+      "enum": [
+        "asked",
+        "unplugged",
+        "policy"
+      ],
+      "type": "string"
+    },
     "VirtualMachineEngineKind": {
       "enum": [
         "virtualization",
@@ -2179,6 +2187,75 @@
           },
           "required": [
             "discUnavailable"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "usbAttached": {
+              "properties": {
+                "again": {
+                  "type": "boolean"
+                },
+                "device": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "again",
+                "device"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "usbAttached"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "usbDetached": {
+              "properties": {
+                "device": {
+                  "type": "string"
+                },
+                "reason": {
+                  "$ref": "#/$defs/USBDetachReason"
+                }
+              },
+              "required": [
+                "device",
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "usbDetached"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "usbNotAttached": {
+              "properties": {
+                "device": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "device",
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "usbNotAttached"
           ],
           "type": "object"
         },

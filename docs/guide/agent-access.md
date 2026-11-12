@@ -74,7 +74,7 @@ osmates agents revoke claude-code --vm dev
 
 ## Access to machines an agent made
 
-An agent can use a machine it created without asking again. Copies with your Mac and forwarded ports still ask.
+An agent can use a machine it created without asking again. Copies with your Mac, forwarded ports and USB devices still ask.
 
 A clone gets the same access as the original.
 

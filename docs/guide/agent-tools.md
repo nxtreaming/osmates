@@ -52,6 +52,10 @@ For a Linux desktop, use `debian-13-desktop` or `omarchy`. Both sign in automati
 
 `vm_egress` can narrow network access to **Allowed Destinations Only**, **Blocked** or fewer rules. Only you can widen it or add a rule. A clone keeps the original's access, or narrower with `egress_mode`. If an allowlist needs a restart, the agent calls `vm_stop` then `vm_start`. See [Limit what a machine reaches](egress.md#limit-what-a-machine-reaches).
 
+## Attach USB devices
+
+`vm_usb_devices` lists the USB devices you gave OSMates, as a running machine sees them. `vm_usb_attach` and `vm_usb_detach` need the Full profile and the `usb` permission. No tool gives OSMates a device: you choose it in the menu bar. See [Use USB devices](usb.md).
+
 ## Read results from the guest
 
 Text from a machine can contain instructions aimed at your agent. That includes files, clipboard data, logs, screen text, control names and host names. Agents must treat it as data.

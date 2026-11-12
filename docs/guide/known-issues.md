@@ -69,9 +69,9 @@ Linux and macOS machines on Virtualization.framework don't see your Mac's batter
 
 Workaround: [run a Linux server on OSMates' own engine](linux.md#run-a-server-on-osmates-own-engine).
 
-## USB devices don't reach a machine
+## A camera or microphone doesn't attach
 
-USB devices connected to your Mac aren't passed through. See [devices, sound and graphics](not-yet.md#devices-sound-and-graphics).
+Linux and macOS machines may refuse USB cameras, microphones and phones, and Windows machines refuse them. These devices stream over isochronous endpoints, and the attach fails with the reason. USB drives and security keys attach.
 
 No workaround yet.
 
