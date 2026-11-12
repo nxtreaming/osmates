@@ -21,7 +21,7 @@ extension VirtualMachineEngineKind {
     // Whether every machine of this system on this engine has sound. A Linux machine on Virtualization.framework has it
     // only with settings, which a desktop whose kernel loads virtio_snd gets at its creation (ADR-0144 point 10).
     public func takesSound(_ system: GuestOperatingSystem?) -> Bool {
-        self == .hypervisor || system == .macOS
+        has(.sound, for: system)
     }
 }
 
@@ -238,8 +238,8 @@ public enum SoundError: Error, Equatable, Sendable, CustomStringConvertible {
     public var description: String {
         switch self {
         case .notOnThisMachine:
-            "This Linux machine has no sound device: only Debian 13 Desktop and Omarchy machines, and their clones, "
-                + "have one."
+            "This Linux machine has no sound device: only machines on OSMates' own engine, and Debian 13 Desktop and "
+                + "Omarchy machines and their clones, have one."
         case .takenFromSpecFile:
             "A machine from a spec file takes its mute and microphone from the spec file when it starts."
         }

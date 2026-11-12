@@ -148,6 +148,9 @@ Checks and the integration test established:
     unless another connection came, as one does after a restore or an update. An agent that starts removes a drop-in
     an earlier one left after the same 5 seconds.
   - A host-only network has nothing the Mac's resolver would name, so its machines keep the DHCP's DNS.
+- Amended by [ADR-0187](0187-linux-on-the-engine.md): Debian, Ubuntu and Fedora from their cloud images also run on
+  OSMates' own engine when the creation chooses it; the seed's console script then points the kernel at `ttyAMA0`,
+  and the guest's DNS goes through its agent over the engine's socket device as well.
 
 Tests: `IntegrationTests.CloudImages`, `OSMatesImagesTests`, `VendorImageTests`, `OpenPGPTests`, `OSMatesStorageTests`,
 `RunnerGuestDNSTests`, `GuestDNSConnectionTests`, `GuestDNSFramesTests`, `GuestDNSAnswerTests`,

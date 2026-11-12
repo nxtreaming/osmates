@@ -459,6 +459,8 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var fixedAddress: IPv4Address?
     // True while a library machine has more displays than its guest's display driver draws (ADR-0188).
     public var guestDrawsOneDisplay: Bool?
+    // What the machine has on its engine and lacks against the other; a spec file's from its spec (ADR-0187).
+    public var engine: EngineFacts?
 
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,
@@ -497,6 +499,7 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         self.memory = memory
         self.egress = egress
         self.discDrives = discDrives
+        engine = configuration?.engineFacts
     }
 
     // The latest snapshot of an agent's session, which Undo Agent Session reverts to.

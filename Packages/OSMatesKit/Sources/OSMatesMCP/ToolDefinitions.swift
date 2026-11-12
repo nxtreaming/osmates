@@ -60,7 +60,7 @@ extension VirtualMachineToolbox {
             + "screenshot_width wide. normalized_1000: 0 to 999 across each side.", CoordinateSpace.Kind.names)
     private static let screenshotWidth = integer("The width of the screenshot the coordinates are in.", 1...8192)
     private static let display = integer(
-        "Which display, from 0 (default). A Windows machine can have up to 4; input goes to display 0.",
+        "Which display, from 0 (default). A machine on OSMates' engine can have up to 4; input goes to display 0.",
         0...(DisplaySpec.counts.upperBound - 1))
     private static let maxLongEdge = integer("Longest side of the image in pixels; default 1280.", 256...2576)
     private static let format = string("Default jpeg.", ["jpeg", "png"])
@@ -200,6 +200,9 @@ extension VirtualMachineToolbox {
                     "time_zone": string(
                         "An IANA time zone, such as Europe/Berlin, or for windows a Windows one; default the Mac's."),
                     "resume": boolean("Run the interrupted creation of this name again; default false."),
+                    "engine": string(
+                        "A Linux cloud image: hypervisor for OSMates' own engine, with battery and sound, without "
+                            + "Rosetta; default virtualization.", VirtualMachineEngineKind.allCases.map(\.rawValue)),
                     "remote_login": boolean("macos: turn on Remote Login (SSH)."),
                     "cpus": integer("The image's default: 4.", 1...32),
                     "memory_gib": integer("The image's default: 4, or 8 for macos and windows.", 1...256),

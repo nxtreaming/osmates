@@ -38,7 +38,10 @@ extension VirtualMachineCommand {
                 A machine with it can't be suspended or keep its memory in a snapshot. A Linux machine starts with \
                 Secure Boot on, with Apple's default keys, when its image's boot loader is signed with one of them, \
                 as Debian's, Ubuntu's and Fedora's are; --no-secure-boot leaves it off, and --secure-boot is refused \
-                for an image whose loader is not. ubuntu-26.04-server-iso and fedora-44-server-iso are Ubuntu Server \
+                for an image whose loader is not. A Linux machine from a cloud image runs on Virtualization.framework \
+                unless --engine hypervisor puts it on OSMates' own engine, which gives it the Mac's battery, back and \
+                forward mouse buttons and sound, and has no Rosetta, Secure Boot or 3D; `vm info` says which it has. \
+                ubuntu-26.04-server-iso and fedora-44-server-iso are Ubuntu Server \
                 and Fedora Server, installed from the official ISO by the distribution's own installer with no \
                 question; they take no --user-data, start without Secure Boot and refuse both flags. A Linux machine \
                 also comes from an arm64 disk image, qcow2, RAW, \
@@ -95,6 +98,13 @@ extension VirtualMachineCommand {
             name: .customLong("secure-boot"), inversion: .prefixedNo,
             help: "Linux: Secure Boot, on by default when the image's boot loader is signed with Apple's default keys.")
         var secureBoot: Bool?
+
+        @Option(
+            help: ArgumentHelp(
+                "A Linux cloud image's engine: virtualization, the default, or hypervisor, OSMates' own, with the Mac's "
+                    + "battery, back and forward buttons and sound, without Rosetta, Secure Boot or 3D.",
+                valueName: "engine"))
+        var engine: EngineArgument?
 
         @Option(help: "The guest account's name. Defaults to your user name.")
         var user: String?
@@ -317,6 +327,7 @@ extension VirtualMachineCommand {
             }
             request.acceleratedGraphics = graphics3D
             request.secureBoot = secureBoot
+            request.engine = engine?.kind
             request.volume = volume
             request.user = user
             request.authorizedKeys = try sshKeys.map { path in
@@ -856,4 +867,15 @@ struct DisplaySize: ExpressibleByArgument {
         guard parts.count == 2, let width = Int(parts[0]), let height = Int(parts[1]) else { return nil }
         spec = DisplaySpec(width: width, height: height)
     }
+}
+
+struct EngineArgument: ExpressibleByArgument {
+    let kind: VirtualMachineEngineKind
+
+    init?(argument: String) {
+        guard let kind = VirtualMachineEngineKind(rawValue: argument) else { return nil }
+        self.kind = kind
+    }
+
+    static var allValueStrings: [String] { VirtualMachineEngineKind.allCases.map(\.rawValue) }
 }

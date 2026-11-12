@@ -1,0 +1,301 @@
+import Foundation
+import OSMatesDomain
+import Testing
+
+// A Linux machine's engine, chosen at its creation, and the table every surface reads (ADR-0187).
+@Suite struct EngineChoiceTests {
+    let mac = MACAddress("02:05:a7:de:00:01")!
+
+    func linux(engine: VirtualMachineEngineKind?) -> MachineConfiguration {
+        MachineConfiguration(
+            id: VirtualMachineID(UUID(uuidString: "6F9619FF-8B86-D011-B42D-00C04FC964FF")!), name: "dev",
+            operatingSystem: .linux, cpuCount: 4, memorySize: 4 << 30, diskSize: 16 << 30,
+            network: .nat(macAddress: mac), source: ImageSource(image: "debian-13"), account: GuestAccount(user: "dat"),
+            createdAt: Date(timeIntervalSince1970: 1_791_400_000), engine: engine)
+    }
+
+    // MARK: - The table
+
+    @Test func eachEngineGivesLinuxItsCapabilities() {
+        let engine = VirtualMachineEngineKind.hypervisor.capabilities(for: .linux)
+        let framework = VirtualMachineEngineKind.virtualization.capabilities(for: .linux)
+        #expect(engine == [.battery, .fiveMouseButtons, .sound, .memorySnapshots])
+        #expect(framework == [.memorySnapshots, .rosetta, .secureBoot, .acceleratedGraphics])
+        #expect(engine.intersection(framework) == [.memorySnapshots], "memory snapshots on both")
+    }
+
+    @Test func windowsAndMacOSHaveOneEngine() {
+        #expect(VirtualMachineEngineKind.choices(for: .linux) == [.virtualization, .hypervisor])
+        #expect(VirtualMachineEngineKind.choices(for: .windows) == [.hypervisor])
+        #expect(VirtualMachineEngineKind.choices(for: .macOS) == [.virtualization])
+        for system in GuestOperatingSystem.allCases {
+            #expect(VirtualMachineEngineKind.choices(for: system).first == .standard(for: system), "\(system)")
+        }
+        #expect(VirtualMachineEngineKind.virtualization.capabilities(for: .windows).isEmpty)
+    }
+
+    // A spec file's machine without a system is taken for Linux.
+    @Test func soundFollowsTheTable() {
+        #expect(VirtualMachineEngineKind.hypervisor.takesSound(.linux))
+        #expect(VirtualMachineEngineKind.hypervisor.takesSound(nil))
+        #expect(VirtualMachineEngineKind.hypervisor.takesSound(.windows))
+        #expect(!VirtualMachineEngineKind.virtualization.takesSound(.linux))
+        #expect(!VirtualMachineEngineKind.virtualization.takesSound(nil))
+        #expect(VirtualMachineEngineKind.virtualization.takesSound(.macOS))
+    }
+
+    @Test func factsSayWhatTheOtherEngineWouldGive() {
+        let engine = EngineFacts(engine: .hypervisor, system: .linux)
+        #expect(engine.has == [.battery, .fiveMouseButtons, .sound, .memorySnapshots])
+        #expect(engine.lacks == [.rosetta, .secureBoot, .acceleratedGraphics])
+        #expect(
+            engine.summary
+                == "It runs on OSMates' own engine, with the Mac's battery, back and forward mouse buttons, sound and "
+                + "snapshots with memory and suspend; without Rosetta, Secure Boot and 3D acceleration.")
+        let offered = EngineFacts(engine: .virtualization, system: .linux)
+        #expect(offered.lacks == [.battery, .fiveMouseButtons, .sound])
+        // A desktop on Virtualization.framework has sound by its settings.
+        let machine = EngineFacts(engine: .virtualization, system: .linux, settingsOn: [.secureBoot], adding: [.sound])
+        #expect(machine.has == [.sound, .memorySnapshots, .secureBoot])
+        #expect(machine.lacks == [.battery, .fiveMouseButtons])
+        #expect(EngineFacts(engine: .hypervisor, system: .windows).lacks.isEmpty)
+        // A machine's facts leave its settings to their own lines.
+        var framework = linux(engine: nil)
+        framework.rosetta = true
+        #expect(framework.engineFacts.has == [.memorySnapshots])
+        #expect(framework.engineFacts.lacks == [.battery, .fiveMouseButtons, .sound])
+        #expect(linux(engine: .hypervisor).engineFacts.lacks == [.rosetta, .secureBoot, .acceleratedGraphics])
+        #expect(
+            EngineFacts(engine: .virtualization, system: .macOS).summary
+                == "It runs on Virtualization.framework, with sound and snapshots with memory and suspend.")
+    }
+
+    // 3D acceleration rules out memory snapshots and suspend, which its own line says.
+    @Test func aDesktopWithThreeDHasNoMemorySnapshots() {
+        var desktop = linux(engine: nil)
+        desktop.display = DisplaySpec(width: 1600, height: 900)
+        desktop.sound = .standard
+        desktop.acceleratedGraphics = true
+        #expect(desktop.engineFacts.has == [.sound])
+        #expect(desktop.engineFacts.lacks == [.battery, .fiveMouseButtons])
+        #expect(!desktop.engineFacts.summary.contains("snapshots"))
+        #expect(MachineDetails(desktop).engineFacts == desktop.engineFacts)
+        desktop.acceleratedGraphics = nil
+        #expect(desktop.engineFacts.has == [.sound, .memorySnapshots])
+    }
+
+    // `vm info` gives a spec file's machine no setting lines, so its facts name the settings it turns on.
+    @Test func aSpecFilesFactsNameTheSettingsItTurnsOn() {
+        let machine = linux(engine: .virtualization)
+        var spec = machine.spec(in: MachineBundle(library: URL(filePath: "/Machines"), id: machine.id))
+        spec.rosetta = nil
+        spec.acceleratedGraphics = nil
+        spec.sound = nil
+        spec.boot = .uefi(UEFIBoot(variableStore: URL(filePath: "/Machines/nvram.bin")))
+        #expect(spec.engineFacts.has == [.memorySnapshots])
+        #expect(spec.engineFacts.lacks == [.battery, .fiveMouseButtons, .sound])
+
+        spec.rosetta = true
+        spec.boot = .uefi(UEFIBoot(variableStore: URL(filePath: "/Machines/nvram.bin"), secureBoot: true))
+        spec.sound = .standard
+        #expect(spec.engineFacts.has == [.sound, .memorySnapshots, .rosetta, .secureBoot])
+
+        spec.display = DisplaySpec(width: 1600, height: 900)
+        spec.acceleratedGraphics = true
+        #expect(spec.engineFacts.has == [.sound, .rosetta, .secureBoot, .acceleratedGraphics])
+
+        let engine = linux(engine: .hypervisor)
+        let onEngine = engine.spec(in: MachineBundle(library: URL(filePath: "/Machines"), id: engine.id))
+        #expect(onEngine.engineFacts == EngineFacts(engine: .hypervisor, system: .linux))
+    }
+
+    // Memory snapshots are on both engines, so choosing one changes the rest; a system of one engine has no choice.
+    @Test func distinguishingFactsLeaveOutWhatBothEnginesHave() {
+        let engine = EngineFacts(engine: .hypervisor, system: .linux).distinguishing(for: .linux)
+        #expect(engine.has == [.battery, .fiveMouseButtons, .sound])
+        #expect(engine.lacks == [.rosetta, .secureBoot, .acceleratedGraphics])
+        let framework = EngineFacts(engine: .virtualization, system: .linux).distinguishing(for: .linux)
+        #expect(framework.has == [.rosetta, .secureBoot, .acceleratedGraphics])
+        #expect(framework.lacks == [.battery, .fiveMouseButtons, .sound])
+        #expect(linux(engine: nil).engineFacts.distinguishing(for: .linux).has.isEmpty)
+        let desktop = EngineFacts(engine: .virtualization, system: .linux, settingsOn: [], adding: [.sound])
+        #expect(desktop.distinguishing(for: .linux).has == [.sound])
+        for system in [GuestOperatingSystem.windows, .macOS] {
+            let only = EngineFacts(engine: .standard(for: system), system: system).distinguishing(for: system)
+            #expect(only.has.isEmpty && only.lacks.isEmpty, "\(system)")
+        }
+
+        #expect(linux(engine: .hypervisor).chosenEngineFacts?.has == [.battery, .fiveMouseButtons, .sound])
+        #expect(linux(engine: nil).chosenEngineFacts?.lacks == [.battery, .fiveMouseButtons, .sound])
+        var windows = linux(engine: nil)
+        windows.operatingSystem = .windows
+        #expect(windows.chosenEngineFacts == nil)
+    }
+
+    // MARK: - The configuration and its spec
+
+    @Test func aMachineWithoutAChoiceRunsOnItsSystemsEngine() {
+        #expect(linux(engine: nil).engine == .virtualization)
+        var windows = linux(engine: nil)
+        windows.operatingSystem = .windows
+        #expect(windows.engine == .hypervisor)
+        #expect(linux(engine: .hypervisor).engine == .hypervisor)
+    }
+
+    // config.json names the engine only when the creation chose another than the system's.
+    @Test(arguments: [VirtualMachineEngineKind.virtualization, .hypervisor])
+    func theChoiceRoundTripsThroughConfigJSON(engine: VirtualMachineEngineKind) throws {
+        let machine = linux(engine: engine)
+        let bytes = try machine.encoded()
+        let named = String(decoding: bytes, as: UTF8.self).contains("\"chosenEngine\" : \"\(engine.rawValue)\"")
+        #expect(named == (engine == .hypervisor))
+        let decoded = try MachineConfiguration.decode(bytes)
+        #expect(decoded == machine)
+        #expect(decoded.engine == engine)
+        #expect(MachineDetails(decoded).engine == engine)
+        let details = try JSONDecoder().decode(MachineDetails.self, from: JSONEncoder().encode(MachineDetails(decoded)))
+        #expect(details.engine == engine)
+    }
+
+    // No clock file: Linux keeps the clock in UTC, which counts from each start.
+    @Test func aLinuxMachineOnTheEngineBootsItsFirmware() throws {
+        let machine = linux(engine: .hypervisor)
+        let bundle = MachineBundle(library: URL(filePath: "/Machines"), id: machine.id)
+        let spec = machine.spec(in: bundle)
+        guard case .firmware(let boot) = spec.boot else {
+            Issue.record("boots \(spec.boot)")
+            return
+        }
+        #expect(boot.code == bundle.firmwareCode && boot.variables == bundle.variableStore)
+        #expect(boot.tpmState == nil && boot.realTimeClock == nil)
+        #expect(boot.processor == .standard && machine.processor == .standard)
+        #expect(spec.boot.engine == .hypervisor && spec.guestSystem == .linux)
+        #expect(spec.disks == [DiskSpec(image: bundle.rootDisk), DiskSpec(image: bundle.seed, readOnly: true)])
+        #expect(spec.machineIdentifierFile == nil)
+        #expect(spec.serialConsoleLog == bundle.serialLog)
+        #expect(spec.sound == .quiet, "a machine made before its settings is muted")
+        #expect(spec.takesSound)
+        #expect(!spec.takesRosetta && !spec.takesAcceleratedGraphics)
+        try spec.validate()
+        try machine.validate()
+
+        let decoded = try JSONDecoder().decode(VirtualMachineSpec.self, from: JSONEncoder().encode(spec))
+        #expect(decoded == spec)
+        #expect(decoded.boot.engine == .hypervisor)
+    }
+
+    @Test func aLinuxMachineOnTheFrameworkStillBootsUEFI() {
+        let machine = linux(engine: .virtualization)
+        let spec = machine.spec(in: MachineBundle(library: URL(filePath: "/Machines"), id: machine.id))
+        guard case .uefi = spec.boot else {
+            Issue.record("boots \(spec.boot)")
+            return
+        }
+        #expect(machine.processor == nil)
+        #expect(spec.takesRosetta)
+    }
+
+    @Test func settingsTheEngineLacksAreRefused() throws {
+        var machine = linux(engine: .hypervisor)
+        #expect(!machine.takesRosetta && !machine.takesSecureBoot && !machine.takesAcceleratedGraphics)
+        #expect(machine.takesSound)
+        machine.rosetta = true
+        #expect(throws: VirtualMachineSpecError.invalidRosetta(.notOnThisMachine)) { try machine.validate() }
+        machine.rosetta = nil
+        machine.display = DisplaySpec(width: 1280, height: 800)
+        machine.acceleratedGraphics = true
+        #expect(throws: VirtualMachineSpecError.invalidAcceleratedGraphics(.notOnThisMachine)) {
+            try machine.validate()
+        }
+        let framework = linux(engine: .virtualization)
+        #expect(framework.takesRosetta && framework.takesSecureBoot && !framework.takesSound)
+    }
+
+    @Test func anEngineASystemDoesNotRunOnIsRefused() {
+        var machine = linux(engine: .hypervisor)
+        machine.operatingSystem = .macOS
+        #expect(throws: MachineConfigurationError.engineNotForSystem(.hypervisor, .macOS)) { try machine.validate() }
+    }
+
+    // MARK: - Creation
+
+    @Test func onlyALinuxServerFromACloudImageTakesTheChoice() throws {
+        let catalog = MachineTemplate.catalog()
+        let choosing = Set(catalog.filter(\.takesEngineChoice).map(\.id))
+        #expect(choosing == ["debian-13", "ubuntu-26.04", "fedora-44"])
+        let debian = try #require(MachineTemplate.named("debian-13"))
+        #expect(debian.engines == [.virtualization, .hypervisor])
+        #expect(MachineTemplate.windows.engines == [.hypervisor])
+        #expect(try #require(MachineTemplate.named("debian-13-desktop")).engines == [.virtualization])
+        #expect(try #require(MachineTemplate.named(MachineTemplate.agentLinuxID)).engines == [.virtualization])
+        #expect(MachineTemplate.linuxImage.engines == [.virtualization])
+    }
+
+    @Test func aTemplateOnTheEngineHasItsSoundAndNoSecureBoot() throws {
+        let debian = try #require(MachineTemplate.named("debian-13"))
+        let engine = try #require(debian.on(.hypervisor))
+        #expect(engine.engine == .hypervisor && engine.sound && !engine.takesSecureBoot && !engine.acceleratedGraphics)
+        #expect(debian.on(.virtualization) == debian)
+        #expect(MachineTemplate.windows.on(.virtualization) == nil)
+    }
+
+    @Test func aRequestNamesAnEngineItsTemplateRunsOn() throws {
+        let debian = try #require(MachineTemplate.named("debian-13"))
+        let host = HostCapacity(
+            processorCount: 12, memorySize: 24 << 30,
+            virtualization: EngineLimits(cpuCounts: 1...12, memorySizes: (128 << 20)...(20 << 30)))
+        var request = MachineRequest(template: debian, name: "dev")
+        request.engine = .hypervisor
+        #expect(request.problems(template: debian, host: host).filter { $0.severity == .error }.isEmpty)
+        #expect(request.template(from: debian).engine == .hypervisor)
+
+        request.secureBoot = true
+        #expect(
+            request.problems(template: debian, host: host)
+                .contains(MachineRequestProblem(.secureBoot, .secureBootNotForSystem)))
+        request.secureBoot = nil
+        request.acceleratedGraphics = true
+        #expect(
+            request.problems(template: debian, host: host)
+                .contains(MachineRequestProblem(.engine, .engineLacks(.acceleratedGraphics))))
+
+        let desktop = try #require(MachineTemplate.named("debian-13-desktop"))
+        var onDesktop = MachineRequest(template: desktop, name: "desk")
+        onDesktop.engine = .hypervisor
+        #expect(
+            onDesktop.problems(template: desktop, host: host)
+                .contains(MachineRequestProblem(.engine, .engineNotForTemplate(.hypervisor))))
+        #expect(onDesktop.template(from: desktop).engine == .virtualization)
+
+        // A template on one engine takes its own and refuses the other, on every surface alike.
+        var onWindows = MachineRequest(template: .windows, name: "win")
+        onWindows.engine = .hypervisor
+        #expect(!onWindows.problems(template: .windows, host: host).contains { $0.field == .engine })
+        onWindows.engine = .virtualization
+        #expect(
+            onWindows.problems(template: .windows, host: host)
+                .contains(MachineRequestProblem(.engine, .engineNotForTemplate(.virtualization))))
+    }
+
+    @Test(arguments: [VirtualMachineEngineKind.virtualization, .hypervisor])
+    func aCreationPlanFollowsItsEngine(engine: VirtualMachineEngineKind) {
+        let plan = LinuxCreationPlan(engine: engine)
+        switch engine {
+        case .hypervisor:
+            #expect(plan.firmware == .edk2 && plan.console == .pl011 && !plan.setsSecureBoot)
+        case .virtualization:
+            #expect(plan.firmware == nil && plan.console == .virtio && plan.setsSecureBoot)
+        }
+    }
+
+    // The kernel's console is the engine's own, which serial.log keeps from the second boot.
+    @Test func theSeedPointsTheKernelAtTheEnginesConsole() throws {
+        let seed = CloudInitSeed(
+            instanceID: "i", hostname: "dev", user: "dat", macAddress: mac, console: .pl011)
+        let script = try #require(seed.files["user-data"])
+        #expect(script.contains("console=ttyAMA0 console=tty0"))
+        #expect(!script.contains("hvc0"))
+        let framework = CloudInitSeed(instanceID: "i", hostname: "dev", user: "dat", macAddress: mac)
+        #expect(try #require(framework.files["user-data"]).contains("console=hvc0 console=tty0"))
+    }
+}

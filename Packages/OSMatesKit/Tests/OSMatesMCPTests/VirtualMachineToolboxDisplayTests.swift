@@ -38,5 +38,10 @@ import Testing
         #expect(
             VirtualMachineToolbox.describe(displayCount: 2, guestDrawsOne: false)
                 == "Displays: 2, each in a window of its own; screenshots name them 0 to 1.")
+        var linux = windows(displays: 2)
+        linux.operatingSystem = .linux
+        linux.chosenEngine = .hypervisor
+        #expect(info(linux).contains("Displays: 2, each in a window of its own; screenshots name them 0 to 1."))
+        #expect(!info(linux).contains("Windows' display driver"))
     }
 }

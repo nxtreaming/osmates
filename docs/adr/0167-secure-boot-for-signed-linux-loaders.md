@@ -124,3 +124,8 @@ date: 2026-11-10
 - Leaving a refused creation interrupted: a resume could only be refused again, and the name would stay taken.
 - Reading the machine's ESP at `vm set --secure-boot`: it is the guest's and changes with it; the firmware decides, as
   on a PC.
+
+## Amendments
+
+- Amended by [ADR-0187](0187-linux-on-the-engine.md): a Linux machine on OSMates' own engine starts without Secure
+  Boot, and a request for it there is refused.

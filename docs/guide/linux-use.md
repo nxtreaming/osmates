@@ -90,6 +90,7 @@ sudo pacman -Syu vulkan-virtio vulkan-tools
 - Desktop OpenGL stops at 2.1. For a program that needs newer, set `LIBGL_ALWAYS_SOFTWARE=1`.
 - There is one display.
 - A memory snapshot taken while the machine was off resumes on the software display until the next restart.
+- A machine on [OSMates' own engine](linux.md#run-a-server-on-osmates-own-engine) has no 3D acceleration.
 
 ## Run x86_64 programs with Rosetta
 
@@ -106,6 +107,8 @@ osmates vm set dev --rosetta
 ```
 
 Rosetta is off on new machines. Statically linked Intel programs run directly. Other programs need x86_64 libraries in the guest, which OSMates doesn't install. A container brings its own: `podman run --platform linux/amd64` runs an x86_64 image.
+
+A machine on [OSMates' own engine](linux.md#run-a-server-on-osmates-own-engine) has no Rosetta.
 
 ### Start order
 
@@ -171,6 +174,7 @@ Limits:
 - A machine from an image whose boot loader isn't signed starts with Secure Boot off. Asking for Secure Boot with that image is refused with the reason.
 - If the window shows a firmware or shim message instead of Linux, the boot loader or kernel isn't signed with a trusted key. Turn Secure Boot off.
 - A machine without a display can't answer MokManager. Turn Secure Boot off instead.
+- A machine on [OSMates' own engine](linux.md#run-a-server-on-osmates-own-engine) has no Secure Boot.
 
 ## Read a kernel panic
 

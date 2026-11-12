@@ -215,7 +215,15 @@ public enum CreatorWords {
         case .windowsChoicesNotForSystem:
             String(localized: "These settings are for Windows machines.", bundle: .module)
         case .secureBootNotForSystem:
-            String(localized: "Secure Boot is set for Linux machines made from a disk image.", bundle: .module)
+            String(
+                localized: "Secure Boot is set for Linux machines made from a disk image on Virtualization.framework.",
+                bundle: .module)
+        case .engineNotForTemplate:
+            String(localized: "This image runs on Virtualization.framework only.", bundle: .module)
+        case .engineLacks(.acceleratedGraphics):
+            String(localized: "OSMates’ own engine has no 3D acceleration for Linux.", bundle: .module)
+        case .engineLacks:
+            String(localized: "OSMates’ own engine lacks this for Linux.", bundle: .module)
         case .secureBootNeedsSignedLoader:
             String(
                 localized:

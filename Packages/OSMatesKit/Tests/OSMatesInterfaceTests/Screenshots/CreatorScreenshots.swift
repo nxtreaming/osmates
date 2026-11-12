@@ -118,6 +118,11 @@ struct CreatorScreenshots {
         try await until { model.estimate != nil }
         try await shoot(model, "creator-linux", "default", full: 1000)
 
+        // OSMates' own engine: its footer, and no Secure Boot section (ADR-0187).
+        model.engine = .hypervisor
+        try await shoot(model, "creator-linux", "engine", full: 1400)
+        model.engine = nil
+
         try choose("debian-13-desktop", in: model)
         try await until { model.estimate != nil }
         try await shoot(model, "creator-linux-desktop", "default", full: 1000)

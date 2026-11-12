@@ -185,6 +185,7 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0181 | [The app's Mac programs run with Enhanced Security, memory tagging in soft mode, and pointer authentication where every library has an arm64e slice](0181-enhanced-security-for-mac-programs.md) | proposed |
 | 0182 | [Programs outside OSMates drive it through its command line: agents with `osmates agent call`, the person's tools with `--json` commands](0182-outside-programs-drive-the-command-line.md) | proposed |
 | 0183 | [A change to another project's code is a commit on OSMates' fork of it, and the build takes that commit](0183-third-party-changes-in-forks.md) | proposed |
+| 0187 | [A Linux machine runs on OSMates' own engine when its creation chooses it, and its agent answers there over virtio-vsock](0187-linux-on-the-engine.md) | proposed |
 | 0188 | [A Windows machine on the engine has up to 4 displays, each a virtio GPU scanout with a window of its own](0188-several-displays-on-the-engine.md) | proposed |
 | 0189 | [The engine's EDID offers the display's size at 120 Hz in a CTA-861 extension, and its window draws at the Mac screen's rate](0189-120-hz-on-the-engine.md) | proposed |
 | 0190 | [Windows takes a new display mode at the sign-in screen and UAC prompts from a LocalSystem helper on the Winlogon desktop](0190-display-modes-on-the-winlogon-desktop.md) | proposed |

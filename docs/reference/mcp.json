@@ -3257,6 +3257,13 @@
             ],
             "type": "string"
           },
+          "VirtualMachineEngineKind": {
+            "enum": [
+              "virtualization",
+              "hypervisor"
+            ],
+            "type": "string"
+          },
           "VirtualMachineID": {
             "format": "uuid",
             "type": "string"
@@ -3630,6 +3637,9 @@
               "egress": {
                 "$ref": "#/$defs/EgressPolicy"
               },
+              "engine": {
+                "$ref": "#/$defs/VirtualMachineEngineKind"
+              },
               "firmware": {
                 "$ref": "#/$defs/FirmwareRecord"
               },
@@ -3856,6 +3866,7 @@
               "cpuCount",
               "createdAt",
               "diskSize",
+              "engine",
               "id",
               "isEphemeral",
               "job",
@@ -5596,7 +5607,7 @@
             "type": "string"
           },
           "display": {
-            "description": "Which display, from 0 (default). A Windows machine can have up to 4; input goes to display 0.",
+            "description": "Which display, from 0 (default). A machine on OSMates' engine can have up to 4; input goes to display 0.",
             "maximum": 3,
             "minimum": 0,
             "type": "integer"
@@ -6232,7 +6243,7 @@
             "type": "string"
           },
           "display": {
-            "description": "Which display, from 0 (default). A Windows machine can have up to 4; input goes to display 0.",
+            "description": "Which display, from 0 (default). A machine on OSMates' engine can have up to 4; input goes to display 0.",
             "maximum": 3,
             "minimum": 0,
             "type": "integer"
@@ -6351,7 +6362,7 @@
         "additionalProperties": false,
         "properties": {
           "display": {
-            "description": "Which display, from 0 (default). A Windows machine can have up to 4; input goes to display 0.",
+            "description": "Which display, from 0 (default). A machine on OSMates' engine can have up to 4; input goes to display 0.",
             "maximum": 3,
             "minimum": 0,
             "type": "integer"
@@ -7585,6 +7596,13 @@
             ],
             "type": "object"
           },
+          "VirtualMachineEngineKind": {
+            "enum": [
+              "virtualization",
+              "hypervisor"
+            ],
+            "type": "string"
+          },
           "VirtualMachineID": {
             "format": "uuid",
             "type": "string"
@@ -7866,6 +7884,9 @@
           "egress": {
             "$ref": "#/$defs/EgressPolicy"
           },
+          "engine": {
+            "$ref": "#/$defs/VirtualMachineEngineKind"
+          },
           "firmware": {
             "$ref": "#/$defs/FirmwareRecord"
           },
@@ -8089,6 +8110,7 @@
           "cpuCount",
           "createdAt",
           "diskSize",
+          "engine",
           "id",
           "isEphemeral",
           "memorySize",
@@ -8189,6 +8211,14 @@
               "mode"
             ],
             "type": "object"
+          },
+          "engine": {
+            "description": "A Linux cloud image: hypervisor for OSMates' own engine, with battery and sound, without Rosetta; default virtualization.",
+            "enum": [
+              "virtualization",
+              "hypervisor"
+            ],
+            "type": "string"
           },
           "image": {
             "description": "A catalog image (default debian-13; debian-13-desktop or omarchy for desktop apps), the https URL of an arm64 Linux disk image (qcow2, RAW, xz or ASIF), or its absolute path on this Mac, which asks the person.",
@@ -9211,6 +9241,13 @@
             ],
             "type": "object"
           },
+          "VirtualMachineEngineKind": {
+            "enum": [
+              "virtualization",
+              "hypervisor"
+            ],
+            "type": "string"
+          },
           "VirtualMachineID": {
             "format": "uuid",
             "type": "string"
@@ -9513,6 +9550,9 @@
               "egress": {
                 "$ref": "#/$defs/EgressPolicy"
               },
+              "engine": {
+                "$ref": "#/$defs/VirtualMachineEngineKind"
+              },
               "firmware": {
                 "$ref": "#/$defs/FirmwareRecord"
               },
@@ -9739,6 +9779,7 @@
               "cpuCount",
               "createdAt",
               "diskSize",
+              "engine",
               "id",
               "isEphemeral",
               "job",
@@ -14639,6 +14680,13 @@
             ],
             "type": "string"
           },
+          "VirtualMachineEngineKind": {
+            "enum": [
+              "virtualization",
+              "hypervisor"
+            ],
+            "type": "string"
+          },
           "VirtualMachineID": {
             "format": "uuid",
             "type": "string"
@@ -14985,6 +15033,9 @@
               "egress": {
                 "$ref": "#/$defs/EgressPolicy"
               },
+              "engine": {
+                "$ref": "#/$defs/VirtualMachineEngineKind"
+              },
               "firmware": {
                 "$ref": "#/$defs/FirmwareRecord"
               },
@@ -15211,6 +15262,7 @@
               "cpuCount",
               "createdAt",
               "diskSize",
+              "engine",
               "id",
               "isEphemeral",
               "job",
@@ -15994,6 +16046,31 @@
               "udp"
             ],
             "type": "string"
+          },
+          "EngineFacts": {
+            "properties": {
+              "engine": {
+                "$ref": "#/$defs/VirtualMachineEngineKind"
+              },
+              "has": {
+                "items": {
+                  "$ref": "#/$defs/MachineCapability"
+                },
+                "type": "array"
+              },
+              "lacks": {
+                "items": {
+                  "$ref": "#/$defs/MachineCapability"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "engine",
+              "has",
+              "lacks"
+            ],
+            "type": "object"
           },
           "Explanation": {
             "$ref": "#/$defs/MCPRecovery.ErrorObject"
@@ -16938,6 +17015,18 @@
               "macCPU"
             ],
             "type": "object"
+          },
+          "MachineCapability": {
+            "enum": [
+              "battery",
+              "fiveMouseButtons",
+              "sound",
+              "memorySnapshots",
+              "rosetta",
+              "secureBoot",
+              "acceleratedGraphics"
+            ],
+            "type": "string"
           },
           "MachineHardware": {
             "properties": {
@@ -19053,6 +19142,9 @@
               "egress": {
                 "$ref": "#/$defs/EgressPolicy"
               },
+              "engine": {
+                "$ref": "#/$defs/VirtualMachineEngineKind"
+              },
               "firmware": {
                 "$ref": "#/$defs/FirmwareRecord"
               },
@@ -19276,6 +19368,7 @@
               "cpuCount",
               "createdAt",
               "diskSize",
+              "engine",
               "id",
               "isEphemeral",
               "memorySize",
@@ -19388,6 +19481,9 @@
               "restartNeeded"
             ],
             "type": "object"
+          },
+          "engine": {
+            "$ref": "#/$defs/EngineFacts"
           },
           "firmwareOffered": {
             "type": "string"
@@ -20986,6 +21082,9 @@
               },
               "enablesRemoteLogin": {
                 "type": "boolean"
+              },
+              "engine": {
+                "$ref": "#/$defs/VirtualMachineEngineKind"
               },
               "image": {
                 "type": "string"

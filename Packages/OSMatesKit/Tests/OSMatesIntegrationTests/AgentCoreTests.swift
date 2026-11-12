@@ -11,8 +11,10 @@ extension IntegrationTests {
 
         func machine(_ prefix: String, in environment: IntegrationEnvironment) throws -> String {
             let name = "\(prefix)-\(UUID().uuidString.prefix(6).lowercased())"
-            try environment.run(
-                environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G", "--user", "osmates")
+            try IntegrationEnvironment.run(
+                environment.cli,
+                ["vm", "create", name, "--memory", "2G", "--disk", "8G", "--user", "osmates"]
+                    + IntegrationEnvironment.linuxEngineArguments)
             try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
             return name
         }

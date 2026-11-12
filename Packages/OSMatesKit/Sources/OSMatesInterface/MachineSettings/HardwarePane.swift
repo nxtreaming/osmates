@@ -57,6 +57,9 @@ struct HardwarePane: View {
                 }
                 .foregroundStyle(.primary)
             }
+            if let engine = model.engine {
+                EngineSection(engine: engine, facts: model.engineFacts)
+            }
             if model.processorName != nil {
                 ProcessorNameSection(model: model)
             }
@@ -244,6 +247,36 @@ private struct FirmwareSection: View {
     }
 }
 
+// A Linux machine's footer says what its engine gave it and took away, against the other engine.
+private struct EngineSection: View {
+    let engine: VirtualMachineEngineKind
+    let facts: EngineFacts?
+
+    var body: some View {
+        Section {
+            LabeledContent {
+                Text(verbatim: LibraryWords.engine(engine))
+                    .foregroundStyle(.primary)
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("settings.engine")
+            } label: {
+                Text("Engine", bundle: .module)
+            }
+        } footer: {
+            if let facts {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Chosen when the machine was created.", bundle: .module)
+                    if let note = LibraryWords.engineNote(facts) {
+                        Text(verbatim: note)
+                            .accessibilityIdentifier("settings.engineNote")
+                    }
+                }
+                .foregroundStyle(.primary)
+            }
+        }
+    }
+}
+
 // The name the guest reads for its processor, sent on Return or when the field loses focus; clones keep it.
 private struct ProcessorNameSection: View {
     let model: MachineSettingsModel
@@ -261,13 +294,19 @@ private struct ProcessorNameSection: View {
             .accessibilityIdentifier("settings.processorName")
             SettingProblem(model.error(of: .processorName))
         } footer: {
-            Text("Windows shows this name from the machine’s next start.", bundle: .module)
-                .foregroundStyle(.primary)
+            footer.foregroundStyle(.primary)
         }
         .onChange(of: model.processorName, initial: true) { text = model.processorName ?? "" }
         .onChange(of: isFocused) { _, focused in
             if !focused { commit() }
         }
+    }
+
+    // A Linux machine on the engine has a processor to name too (ADR-0187).
+    private var footer: Text {
+        model.configuration?.operatingSystem == .windows
+            ? Text("Windows shows this name from the machine’s next start.", bundle: .module)
+            : Text("The guest sees this name from the machine’s next start.", bundle: .module)
     }
 
     private func commit() {

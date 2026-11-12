@@ -103,3 +103,10 @@ extension IntegrationEnvironment {
         return (spec, [disk, seed, disc, work] + prepared)
     }
 }
+
+// The same agent checks run on both engines (ADR-0187).
+extension IntegrationEnvironment {
+    static var linuxEngineArguments: [String] {
+        ProcessInfo.processInfo.environment["OSMATES_LINUX_ENGINE"].map { ["--engine", $0] } ?? []
+    }
+}

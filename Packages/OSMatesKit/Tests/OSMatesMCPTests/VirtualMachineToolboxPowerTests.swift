@@ -53,12 +53,14 @@ import Testing
             VirtualMachineToolbox.describe(MachineInfo(status: status, configuration: machine)).description
         }
         #expect(!info().contains("3D acceleration"))
+        #expect(info().contains("snapshots with memory and suspend"))
 
         machine.acceleratedGraphics = true
         let line =
             "3D acceleration: on, OpenGL ES 3.0 on the Mac's GPU; the machine can't be suspended or keep its memory "
             + "in a snapshot."
         #expect(info().contains(line))
+        #expect(!info().contains("snapshots with memory and suspend"), "the 3D line says it has none")
         #expect(VirtualMachineToolbox.describe(acceleratedGraphics: true) == line)
         #expect(VirtualMachineToolbox.describe(acceleratedGraphics: false) == "3D acceleration: off.")
     }

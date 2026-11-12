@@ -182,9 +182,12 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self?.present(view, input: RoutedDisplayInput(view: view, keys: keys))
                 },
                 bindNetwork: networks.link,
-                connectGuestAgent: { connection, frozenTime in
-                    try await GuestAgentClient.connect(over: connection, frozenTime: frozenTime)
-                },
+                guestAgent: HypervisorEngine.GuestAgentEndpoint(
+                    port: GuestAgentChannel.port,
+                    connect: { connection, frozenTime in
+                        try await GuestAgentClient.connect(over: connection, frozenTime: frozenTime)
+                    },
+                    openDNS: { connection in try await GuestDNSConnection.open(over: connection) }),
                 makeFileServer: Self.makeFileServer,
                 dropFiles: dropFiles, dragOut: dragOut,
                 powerSource: HypervisorEngine.PowerSource(battery: power.battery, onChange: power.onChange),

@@ -194,6 +194,26 @@ final class MachineSettingsUITests: UITestCase {
         XCTAssertFalse(window.pane("Sound").exists)
     }
 
+    @MainActor
+    func testHardwareNamesALinuxMachinesEngine() throws {
+        let name = UITestSupport.uniqueName()
+        made.append(name)
+        try UITestSupport.osmates("vm", "create", name, "--memory", "1G", "--disk", "8G", "--engine", "hypervisor")
+        let (_, window) = try settingsWindow(of: name)
+        window.pane("Hardware").click()
+
+        let engine = element("settings.engine", in: window)
+        XCTAssertTrue(engine.waitForExistence(timeout: 5))
+        XCTAssertEqual(UITestSupport.text(of: engine), "OSMates’ own engine")
+        let note = element("settings.engineNote", in: window)
+        UITestSupport.reveal(note, in: window)
+        XCTAssertTrue(UITestSupport.text(of: note).hasPrefix("With the Mac’s battery"), UITestSupport.text(of: note))
+        XCTAssertFalse(element("settings.rosetta", in: window).exists)
+        XCTAssertFalse(element("settings.secureBoot", in: window).exists)
+        XCTAssertTrue(window.pane("Sound").exists)
+        try UITestSupport.audit(app, window: window)
+    }
+
     // The engine's processor name commits on Return while the machine is shut down, as `osmates vm set
     // --processor-name` does (ADR-0096); its Mute and Microphone apply at once (ADR-0099).
     @MainActor

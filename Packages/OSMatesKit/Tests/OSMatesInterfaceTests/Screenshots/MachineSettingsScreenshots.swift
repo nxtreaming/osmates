@@ -119,6 +119,18 @@ struct MachineSettingsScreenshots {
         try await panes(try await windows(), [.hardware, .display, .sound])
     }
 
+    @Test func linuxOnTheEngine() async throws {
+        var machine = try await debian()
+        machine.chosenEngine = .hypervisor
+        machine.processor = .standard
+        machine.secureBoot = nil
+        machine.sound = SoundSettings(muted: false, microphone: false)
+        try await store.update(machine)
+        for pane in [MachineSettingsPane.hardware, .sound] {
+            try await shoot(try await model(machine, pane: pane), "machine-settings-\(pane.rawValue)", "engine")
+        }
+    }
+
     // osmatesd went away after the window loaded.
     @Test func unreachable() async throws {
         let model = try await model(try await debian(), pane: .hardware)

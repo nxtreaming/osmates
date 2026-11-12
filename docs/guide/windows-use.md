@@ -112,7 +112,7 @@ macOS machines get Metal. Linux machines can use your Mac's GPU, see [Use 3D acc
 
 `osmates vm info win` shows the hardware and its state.
 
-- Windows runs on OSMates' own engine. Linux and macOS use Apple's Virtualization framework.
+- Windows runs on OSMates' own engine.
 - Secure Boot starts with current keys. Windows updates them itself.
 - TPM 2.0 state is saved with the machine.
 - The processor is named OSMates Virtual CPU on every Mac. Reported speed varies by Mac.

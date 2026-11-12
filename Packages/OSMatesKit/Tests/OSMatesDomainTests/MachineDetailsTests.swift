@@ -7,6 +7,8 @@ import Testing
     static let keptByOsmatesd: Set<String> = [
         "version", "generation", "agentAnsweredInLastRun", "guestNotice", "guestHostName",
     ]
+    // The details always name the engine; config.json only one off the system's standard (ADR-0187).
+    static let resolved = ["chosenEngine": "engine"]
 
     @Test func carriesEveryFieldButWhatOsmatesdKeeps() throws {
         let machine = try Self.everyFieldSet()
@@ -14,7 +16,8 @@ import Testing
         let unset = Mirror(reflecting: machine).children.filter { Self.isNil($0.value) }.compactMap(\.label)
         #expect(unset.isEmpty, "set \(unset) in everyFieldSet")
 
-        let stored = try Self.object(machine)
+        let stored = Dictionary(
+            uniqueKeysWithValues: try Self.object(machine).map { (Self.resolved[$0.key] ?? $0.key, $0.value) })
         let details = try Self.object(MachineDetails(machine))
         #expect(Set(stored.keys).symmetricDifference(details.keys) == Self.keptByOsmatesd)
         #expect(
@@ -30,7 +33,7 @@ import Testing
             network: .nat(macAddress: try #require(MACAddress("02:05:a7:de:00:01"))),
             display: DisplaySpec(width: 1280, height: 800),
             source: ImageSource(image: "debian-13", digest: "sha512:abc"),
-            account: GuestAccount(user: "dat"), createdAt: date, isEphemeral: true,
+            account: GuestAccount(user: "dat"), createdAt: date, engine: .hypervisor, isEphemeral: true,
             owner: MachineOwner(processIdentifier: 42, startedAt: date), ownedByRun: true,
             origin: MachineOrigin(machine: VirtualMachineID(), name: "base"), clipboard: .both,
             shares: [], shortcuts: .pc, generation: MachineGeneration(value: UUID(), volume: nil),

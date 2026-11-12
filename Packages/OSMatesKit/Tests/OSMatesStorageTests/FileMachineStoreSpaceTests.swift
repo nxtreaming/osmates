@@ -153,7 +153,7 @@ extension FileMachineStoreTests {
             let machine = configuration(name: "made-\(excluded)")
             var staged = machine
             staged.id = creation.id
-            try await store.stage(staged, rootDiskFrom: baseImage, seed: seed)
+            try await store.stage(staged, rootDiskFrom: baseImage, seed: seed, firmware: nil)
             try await store.commitStaged(creation.id)
             #expect(try isExcludedFromBackup(store.bundle(for: creation.id).url) == excluded)
 
@@ -173,7 +173,7 @@ extension FileMachineStoreTests {
         let listed = store.stagingBundle(for: creation.id).url
         var staged = configuration(name: "joined")
         staged.id = creation.id
-        try await store.stage(staged, rootDiskFrom: baseImage, seed: seed)
+        try await store.stage(staged, rootDiskFrom: baseImage, seed: seed, firmware: nil)
         try await store.commitStaged(creation.id)
         let gone = store.stagingBundle(for: VirtualMachineID()).url
 

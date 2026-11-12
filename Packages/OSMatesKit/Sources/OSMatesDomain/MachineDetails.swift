@@ -16,6 +16,7 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
     public var source: ImageSource?
     public var account: GuestAccount
     public var createdAt: Date
+    public var engine: VirtualMachineEngineKind
     public var isEphemeral: Bool
     public var owner: MachineOwner?
     public var ownedByRun: Bool?
@@ -66,6 +67,7 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
         source = configuration.source
         account = configuration.account
         createdAt = configuration.createdAt
+        engine = configuration.engine
         isEphemeral = configuration.isEphemeral
         owner = configuration.owner
         ownedByRun = configuration.ownedByRun
@@ -116,7 +118,9 @@ public protocol ConfiguredMachine {
     var diskSize: UInt64 { get }
     var network: NetworkAttachment? { get }
     var display: DisplaySpec? { get }
+    var acceleratedGraphics: Bool? { get }
     var source: ImageSource? { get }
+    var engine: VirtualMachineEngineKind { get }
     var isEphemeral: Bool { get }
     var origin: MachineOrigin? { get }
     var processor: ProcessorModel? { get }
@@ -134,24 +138,32 @@ extension ConfiguredMachine {
         templateSince != nil
     }
 
-    // Windows boots its firmware on OSMates' engine (ADR-0018), as `bootSpec` builds it.
-    public var engine: VirtualMachineEngineKind {
-        switch operatingSystem {
-        case .windows: .hypervisor
-        case .linux, .macOS: .virtualization
-        }
-    }
-
     public var takesRosetta: Bool {
-        operatingSystem == .linux && engine == .virtualization
+        operatingSystem == .linux && engine.has(.rosetta, for: operatingSystem)
     }
 
     public var takesSecureBoot: Bool {
-        operatingSystem == .linux && engine == .virtualization
+        operatingSystem == .linux && engine.has(.secureBoot, for: operatingSystem)
     }
 
     public var takesAcceleratedGraphics: Bool {
-        operatingSystem == .linux && engine == .virtualization && display != nil
+        operatingSystem == .linux && engine.has(.acceleratedGraphics, for: operatingSystem) && display != nil
+    }
+
+    public var hasAcceleratedGraphics: Bool {
+        acceleratedGraphics == true && takesAcceleratedGraphics
+    }
+
+    // Settings have lines of their own in `vm info`, so they stay out, and so do the memory snapshots 3D rules out.
+    public var engineFacts: EngineFacts {
+        EngineFacts(
+            engine: engine, system: operatingSystem, settingsOn: [], adding: takesSound ? [.sound] : [],
+            removing: hasAcceleratedGraphics ? [.memorySnapshots] : [])
+    }
+
+    public var chosenEngineFacts: EngineFacts? {
+        guard VirtualMachineEngineKind.choices(for: operatingSystem).count > 1 else { return nil }
+        return engineFacts.distinguishing(for: operatingSystem)
     }
 
     // Machine Settings offers the count only where the guest draws every display; `vm set` takes it wherever the spec

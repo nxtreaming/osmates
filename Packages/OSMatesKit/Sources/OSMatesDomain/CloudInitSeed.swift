@@ -19,6 +19,8 @@ public struct CloudInitSeed: Hashable, Sendable {
     public var sealsTemplate: Bool
     // Set by cloud-init's locale, timezone and keyboard modules once per instance; nil leaves the image's (ADR-0165).
     public var locale: LinuxLocale?
+    // The serial console of the machine's engine, where the kernel writes from the second boot (ADR-0187).
+    public var console: LinuxConsole
 
     public init(
         instanceID: String,
@@ -31,9 +33,11 @@ public struct CloudInitSeed: Hashable, Sendable {
         personsUserData: GuestUserData? = nil,
         desktop: LinuxDesktop? = nil,
         sealsTemplate: Bool = false,
-        locale: LinuxLocale? = nil
+        locale: LinuxLocale? = nil,
+        console: LinuxConsole = .virtio
     ) {
         self.locale = locale
+        self.console = console
         self.desktop = desktop
         self.sealsTemplate = sealsTemplate
         self.instanceID = instanceID
@@ -125,7 +129,7 @@ public struct CloudInitSeed: Hashable, Sendable {
         let files: [(path: String, permissions: String, content: String)] =
             [
                 (Self.agentInstallScriptPath, "0755", Self.installScript(user: user)),
-                (Self.consoleScriptPath, "0755", Self.consoleScript),
+                (Self.consoleScriptPath, "0755", Self.consoleScript(for: console)),
             ] + (desktop?.files(user: user) ?? [])
             + (sealsTemplate ? [(TemplateSeal.scriptPath, "0755", TemplateSeal.script(user: user))] : [])
         let merge: [(String, YAML)] =
@@ -355,15 +359,18 @@ public struct CloudInitSeed: Hashable, Sendable {
     // place: a snapshot's disk taken minutes later, or a power cut, otherwise leaves GRUB at its prompt (ADR-0079).
     static let consoleScriptPath = "/var/lib/cloud/scripts/per-instance/osmates-console"
 
-    static let consoleScript = """
+    static let consoleScript = consoleScript(for: .virtio)
+
+    static func consoleScript(for console: LinuxConsole) -> String {
+        """
         #!/bin/sh
         set -eu
         if command -v grubby > /dev/null; then
-            grubby --update-kernel=ALL --args="console=hvc0 console=tty0"
+            grubby --update-kernel=ALL --args="console=\(console.rawValue) console=tty0"
         elif command -v update-grub > /dev/null; then
             mkdir -p /etc/default/grub.d
             cat > /etc/default/grub.d/90-osmates-console.cfg << 'EOF'
-        \(consoleGrubSettings)EOF
+        \(consoleGrubSettings(for: console))EOF
             update-grub
         fi
         boot=$(findmnt -n -o TARGET -T /boot)
@@ -372,14 +379,19 @@ public struct CloudInitSeed: Hashable, Sendable {
         fi
 
         """
+    }
+
+    static let consoleGrubSettings = consoleGrubSettings(for: .virtio)
 
     // grub-mkconfig sources this with sh after the image's settings.
-    static let consoleGrubSettings = """
+    static func consoleGrubSettings(for console: LinuxConsole) -> String {
+        """
         GRUB_CMDLINE_LINUX="$(printf %s "${GRUB_CMDLINE_LINUX-}" | sed -E 's/(^| )console=[^ ]*//g')"
         GRUB_CMDLINE_LINUX_DEFAULT="$(printf %s "${GRUB_CMDLINE_LINUX_DEFAULT-}" | sed -E 's/(^| )console=[^ ]*//g')"
-        GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT console=hvc0 console=tty0"
+        GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT console=\(console.rawValue) console=tty0"
 
         """
+    }
 
     var networkConfig: String {
         YAML.render(network(matching: [("macaddress", .string(macAddress.description))]))
@@ -397,6 +409,16 @@ public struct CloudInitSeed: Hashable, Sendable {
             device.append(("nameservers", .map([("addresses", .list(nameservers.map { .string($0.description) }))])))
         }
         return .map([("version", .integer(2)), ("ethernets", .map([("primary", .map(device))]))])
+    }
+}
+
+// The console a Linux guest's kernel writes to, which the machine's serial.log keeps (ADR-0073, ADR-0187).
+public enum LinuxConsole: String, Codable, Hashable, Sendable, CaseIterable {
+    case virtio = "hvc0"
+    case pl011 = "ttyAMA0"
+
+    public init(engine: VirtualMachineEngineKind) {
+        self = engine == .hypervisor ? .pl011 : .virtio
     }
 }
 

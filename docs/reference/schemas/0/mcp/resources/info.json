@@ -667,6 +667,31 @@
       ],
       "type": "string"
     },
+    "EngineFacts": {
+      "properties": {
+        "engine": {
+          "$ref": "#/$defs/VirtualMachineEngineKind"
+        },
+        "has": {
+          "items": {
+            "$ref": "#/$defs/MachineCapability"
+          },
+          "type": "array"
+        },
+        "lacks": {
+          "items": {
+            "$ref": "#/$defs/MachineCapability"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "engine",
+        "has",
+        "lacks"
+      ],
+      "type": "object"
+    },
     "Explanation": {
       "$ref": "#/$defs/MCPRecovery.ErrorObject"
     },
@@ -1610,6 +1635,18 @@
         "macCPU"
       ],
       "type": "object"
+    },
+    "MachineCapability": {
+      "enum": [
+        "battery",
+        "fiveMouseButtons",
+        "sound",
+        "memorySnapshots",
+        "rosetta",
+        "secureBoot",
+        "acceleratedGraphics"
+      ],
+      "type": "string"
     },
     "MachineHardware": {
       "properties": {
@@ -3727,6 +3764,9 @@
         "egress": {
           "$ref": "#/$defs/EgressPolicy"
         },
+        "engine": {
+          "$ref": "#/$defs/VirtualMachineEngineKind"
+        },
         "firmware": {
           "$ref": "#/$defs/FirmwareRecord"
         },
@@ -3950,6 +3990,7 @@
         "cpuCount",
         "createdAt",
         "diskSize",
+        "engine",
         "id",
         "isEphemeral",
         "memorySize",
@@ -4062,6 +4103,9 @@
         "restartNeeded"
       ],
       "type": "object"
+    },
+    "engine": {
+      "$ref": "#/$defs/EngineFacts"
     },
     "firmwareOffered": {
       "type": "string"

@@ -183,6 +183,48 @@ final class CreatorUITests: UITestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 600) { UITestSupport.status(of: machine)?.state == .stopped })
     }
 
+    @MainActor
+    func testCreatesLinuxServersOnTheEngine() throws {
+        for image in ["debian-13", "ubuntu-26.04", "fedora-44"] {
+            let machine = UITestSupport.uniqueName()
+            made.append(machine)
+            CreatorUITestSupport.open(app)
+            CreatorUITestSupport.choose(image, in: app)
+            CreatorUITestSupport.name(machine, in: app)
+            let engine = sheet.popUpButtons["creator.engine"]
+            XCTAssertTrue(engine.waitForExistence(timeout: 5), image)
+            UITestSupport.reveal(engine, in: sheet)
+            XCTAssertEqual(engine.value as? String, "Virtualization.framework", image)
+            XCTAssertTrue(sheet.popUpButtons["creator.secureBoot"].exists, image)
+
+            engine.click()
+            engine.menuItems["OSMates’ own engine"].click()
+            XCTAssertEqual(engine.value as? String, "OSMates’ own engine", image)
+            let note = CreatorUITestSupport.element("creator.engineNote", in: app)
+            XCTAssertTrue(note.waitForExistence(timeout: 5), image)
+            XCTAssertTrue(
+                UITestSupport.text(of: note).hasPrefix("With the Mac’s battery"), UITestSupport.text(of: note))
+            XCTAssertTrue(sheet.popUpButtons["creator.secureBoot"].waitForNonExistence(timeout: 5), image)
+
+            CreatorUITestSupport.create(machine, in: app)
+            XCTAssertTrue(
+                UITestSupport.waitUntil(timeout: 900) { UITestSupport.status(of: machine)?.state == .stopped }, image)
+            XCTAssertEqual(try MachineSettingsUITestSupport.configuration(of: machine)?.engine, .hypervisor, image)
+        }
+    }
+
+    // A desktop, an installer and a disk image stay on Virtualization.framework, so their forms have no Engine.
+    @MainActor
+    func testOnlyALinuxServerHasAnEngine() throws {
+        for choice in ["debian-13-desktop", "omarchy", "ubuntu-26.04-server-iso", "linux", "macos", "windows"] {
+            CreatorUITestSupport.open(app)
+            CreatorUITestSupport.choose(choice, in: app)
+            XCTAssertFalse(sheet.popUpButtons["creator.engine"].exists, choice)
+            app.typeKey(.escape, modifierFlags: [])
+            XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), choice)
+        }
+    }
+
     // A disk image by URL: the Source picker on the Disk Image row, an https URL and a checksum, which Create waits for
     // (ADR-0090).
     @MainActor

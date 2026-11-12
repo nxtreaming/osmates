@@ -49,7 +49,9 @@ public protocol MachineStore: Sendable {
     func updateCreation(_ creation: MachineCreation) async throws
     func creations() async throws -> [MachineCreation]
     // A Linux machine's root disk, cloned from the base image and grown, with its seed and configuration.
-    func stage(_ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed) async throws
+    func stage(
+        _ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed, firmware: UEFIFirmware?
+    ) async throws
     // An empty disk and the configuration, for a system that installs into it.
     func stage(_ configuration: MachineConfiguration) async throws -> MachineBundle
     // The configuration a staging bundle holds, as a resumed macOS set-up boots it (ADR-0080).

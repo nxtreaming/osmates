@@ -260,11 +260,11 @@ public actor MachineLibrary {
 
     // MARK: - VM Generation ID (ADR-0064)
 
-    // A Windows machine runs on the engine, which gives its guest the VM Generation ID. A machine without one gets one,
+    // The engine gives its guest the VM Generation ID. A machine without one gets one,
     // and one whose bundle is on another volume than it was given on, which a copy, a move or a backup restored
     // elsewhere does, gets a new one: either may run again what ran before.
     private func withGeneration(_ machine: MachineConfiguration) async throws -> MachineConfiguration {
-        guard machine.operatingSystem == .windows else { return machine }
+        guard machine.engine == .hypervisor else { return machine }
         let volume = try await storing { try await store.volumeIdentifier(of: machine.id) }
         if let generation = machine.generation, generation.holds(onVolume: volume) { return machine }
         return try await renewGeneration(of: machine, onVolume: volume)
@@ -315,6 +315,10 @@ public actor MachineLibrary {
         return template
     }
 
+    public nonisolated func template(for request: MachineRequest) throws -> MachineTemplate {
+        request.template(from: try template(named: request.image))
+    }
+
     // A client that sends a request unchecked learns of its first error.
     @discardableResult
     public nonisolated func validate(_ request: MachineRequest, restoreImage: RestoreImage? = nil) throws
@@ -326,7 +330,7 @@ public actor MachineLibrary {
             if case .checksumRequired = error.reason { throw ServiceError.imageChecksumRequired(offered: nil) }
             throw ServiceError.machineRequestRefused(error)
         }
-        return template
+        return request.template(from: template)
     }
 
     public func latestRestoreImage() async throws -> RestoreImage {
@@ -544,7 +548,7 @@ public actor MachineLibrary {
     public func finishLinuxCreation(
         _ creation: MachineCreation, media: HandedFile? = nil, progress: @escaping ImageProgress
     ) async throws -> MachineConfiguration {
-        let template = try template(named: creation.request.image)
+        let template = try template(for: creation.request)
         var creation = creation
         let base: BaseImage
         let source: ImageSource
@@ -559,9 +563,14 @@ public actor MachineLibrary {
         }
         progress(.finishing)
         let (machine, seed) = try await linuxMachine(for: creation, template: template, base: base, source: source)
+        let plan = LinuxCreationPlan(engine: machine.engine)
+        var firmware: UEFIFirmware?
+        if let package = plan.firmware {
+            firmware = try await fetching { try await images.firmware(package) }
+        }
         // The seed carries the guest agent of the bundle.
         try await gate.allowLaunch()
-        try await storing { try await store.stage(machine, rootDiskFrom: base.url, seed: seed) }
+        try await storing { try await store.stage(machine, rootDiskFrom: base.url, seed: seed, firmware: firmware) }
         try await storing { try await store.commitStaged(machine.id) }
         downloads[creation.id] = nil
         await joinedLibrary(machine)
@@ -581,7 +590,8 @@ public actor MachineLibrary {
         creation.phase = .install
         try await update(creation)
         try await gate.allowLaunch()
-        try await storing { try await store.stage(machine, rootDiskFrom: base.url, seed: seed) }
+        // A set-up boot's template runs on Virtualization.framework alone (ADR-0187).
+        try await storing { try await store.stage(machine, rootDiskFrom: base.url, seed: seed, firmware: nil) }
         var install = machine.spec(in: store.stagingBundle(for: machine.id))
         install.suspension = nil
         return (creation, machine, install)
@@ -677,12 +687,15 @@ public actor MachineLibrary {
             volume: creation.request.volume)
         machine.source = source
         machine.source?.linuxLocale = creation.linuxLocale
-        do {
-            machine.secureBoot = try LinuxSecureBoot.forNewMachine(
-                requested: creation.request.secureBoot, signers: base.info.loaderSigners,
-                loader: base.info.bootLoader)
-        } catch {
-            throw ServiceError.secureBootNeedsSignedLoader(loader: base.info.bootLoader)
+        // OSMates' own engine starts Linux without Secure Boot, which the request's check refused to ask for.
+        if LinuxCreationPlan(engine: machine.engine).setsSecureBoot {
+            do {
+                machine.secureBoot = try LinuxSecureBoot.forNewMachine(
+                    requested: creation.request.secureBoot, signers: base.info.loaderSigners,
+                    loader: base.info.bootLoader)
+            } catch {
+                throw ServiceError.secureBootNeedsSignedLoader(loader: base.info.bootLoader)
+            }
         }
         let userData = try await storing { try await store.userData(of: creation.id) }
         guard let seed = seed(for: machine, userData: userData, sealing: template.becomesTemplate) else {
@@ -1351,6 +1364,7 @@ public actor MachineLibrary {
             display: request.display ?? template.display,
             account: GuestAccount(
                 user: user, authorizedKeys: request.authorizedKeys, enablesRemoteLogin: request.enablesRemoteLogin),
+            engine: template.engine,
             clipboard: request.clipboard ?? .standard(for: template.system),
             creator: request.creator,
             lastBuild: appBuild,
@@ -1761,7 +1775,8 @@ public actor MachineLibrary {
             personsUserData: userData,
             desktop: machine.source.flatMap { MachineTemplate.named($0.image, in: templates) }?.desktop,
             sealsTemplate: sealing,
-            locale: machine.origin == nil ? machine.source?.linuxLocale : nil
+            locale: machine.origin == nil ? machine.source?.linuxLocale : nil,
+            console: LinuxCreationPlan(engine: machine.engine).console
         )
     }
 
@@ -2474,7 +2489,7 @@ public actor MachineLibrary {
     ) async throws -> MachineConfiguration {
         // Read before the files go back, so that a reverted machine never keeps its generation.
         let volume =
-            machine.operatingSystem == .windows
+            machine.engine == .hypervisor
             ? try await storing { try await store.volumeIdentifier(of: machine.id) } : nil
         let firmwareBack = await store.snapshotHoldsFirmware(snapshot.id, of: machine.id)
         try await storing { try await store.revert(machine.id, to: snapshot.id) }
@@ -2511,7 +2526,7 @@ public actor MachineLibrary {
         if current != recorded || recordedBuild {
             try await storing { [current] in try await store.update(current) }
         }
-        guard machine.operatingSystem == .windows else { return current }
+        guard machine.engine == .hypervisor else { return current }
         return try await renewGeneration(of: current, onVolume: volume)
     }
 

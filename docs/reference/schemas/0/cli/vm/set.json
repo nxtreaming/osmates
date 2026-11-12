@@ -969,6 +969,31 @@
       ],
       "type": "string"
     },
+    "EngineFacts": {
+      "properties": {
+        "engine": {
+          "$ref": "#/$defs/VirtualMachineEngineKind"
+        },
+        "has": {
+          "items": {
+            "$ref": "#/$defs/MachineCapability"
+          },
+          "type": "array"
+        },
+        "lacks": {
+          "items": {
+            "$ref": "#/$defs/MachineCapability"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "engine",
+        "has",
+        "lacks"
+      ],
+      "type": "object"
+    },
     "Explanation": {
       "$ref": "#/$defs/CommandLineError.Body"
     },
@@ -2183,6 +2208,18 @@
       ],
       "type": "object"
     },
+    "MachineCapability": {
+      "enum": [
+        "battery",
+        "fiveMouseButtons",
+        "sound",
+        "memorySnapshots",
+        "rosetta",
+        "secureBoot",
+        "acceleratedGraphics"
+      ],
+      "type": "string"
+    },
     "MachineDetails": {
       "properties": {
         "acceleratedGraphics": {
@@ -2235,6 +2272,9 @@
         },
         "egress": {
           "$ref": "#/$defs/EgressPolicy"
+        },
+        "engine": {
+          "$ref": "#/$defs/VirtualMachineEngineKind"
         },
         "firmware": {
           "$ref": "#/$defs/FirmwareRecord"
@@ -2354,6 +2394,7 @@
         "cpuCount",
         "createdAt",
         "diskSize",
+        "engine",
         "id",
         "isEphemeral",
         "memorySize",
@@ -4025,6 +4066,9 @@
     },
     "egress": {
       "$ref": "#/$defs/EgressStatus"
+    },
+    "engine": {
+      "$ref": "#/$defs/EngineFacts"
     },
     "firmwareOffered": {
       "type": "string"

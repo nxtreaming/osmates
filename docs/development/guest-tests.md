@@ -231,6 +231,17 @@ act on the desktops' controls over AT-SPI, about 10 minutes more on Xfce and 5 o
 `OSMATES_LINUX_DESKTOP_ROWS=gnome` or `kde` runs one Wayland row, and `OSMATES_LINUX_DESKTOP_KEEP=1` keeps each row's
 machine, stopped, instead of deleting it, for runs that read it afterwards and then delete it.
 
+### Linux on OSMates' own engine
+
+`IntegrationTests.LinuxOnTheEngine` makes Debian 13, Ubuntu 26.04 and Fedora 44 machines on the engine one at a time,
+with `vm create --engine hypervisor` and then with `vm_create`'s `engine`, and deletes each at its end. The command
+line's rows check the guest's vsock driver, the kernel on the PL011 from the second boot, the Mac's battery, OSMates
+Audio, the mouse's back and forward buttons, a suspend and a memory snapshot. The MCP rows check that the agent answers
+and that `vm_info` names the engine.
+`OSMATES_LINUX_ENGINE=hypervisor` makes `IntegrationTests.AgentCore` and `IntegrationTests.GuestAgent` create their
+Linux machines on the engine, so that the same agent checks run on both engines
+([ADR-0187](../adr/0187-linux-on-the-engine.md)).
+
 ### Windows imports
 
 `IntegrationTests.WindowsImport` makes another app's Windows machine from a throwaway clone of the base

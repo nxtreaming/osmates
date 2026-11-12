@@ -170,15 +170,17 @@ extension VirtualMachineCommand {
                 call. Clones keep it; the agent-sandbox preset turns it on. Agents can't change it or read recordings \
                 through OSMates.
 
-                --mute and --no-mute say whether the Mac plays a Windows, macOS, Debian 13 Desktop or Omarchy \
-                machine's sound; muted, the guest still plays. Other Linux machines have no sound. --microphone and \
-                --no-microphone say whether the guest hears the Mac's microphone. It's off on every new machine and \
-                clone. On a Windows machine both apply at once: turned on while the machine runs, macOS asks once \
-                whether OSMates may use the microphone, and the guest hears it only while it records and no agent \
-                drives the machine, and silence otherwise. On the others both apply from the next start, on the \
-                Mac's default output and input, and macOS asks once when a run hears the microphone; no agent \
-                drives the machine while its run hears it, and a run started while an agent's session holds the \
-                machine records silence. Machines that agents make or clone, and throwaway runs, start muted.
+                --mute and --no-mute say whether the Mac plays the machine's sound; muted, the guest still plays. \
+                Machines on OSMates' own engine, Windows and Linux, and macOS machines have sound; on \
+                Virtualization.framework a Linux machine has it only as debian-13-desktop or omarchy, or a clone of \
+                one. --microphone and --no-microphone say whether the guest hears the Mac's microphone. It's off on \
+                every new machine and clone. On OSMates' own engine both apply at once: turned on while the machine \
+                runs, macOS asks once whether OSMates may use the microphone, and the guest hears it only while it \
+                records and no agent drives the machine, and silence otherwise. On Virtualization.framework both \
+                apply from the next start, on the Mac's default output and input, and macOS asks once when a run \
+                hears the microphone; no agent drives the machine while its run hears it, and a run started while an \
+                agent's session holds the machine records silence. Machines that agents make or clone, and throwaway \
+                runs, start muted.
 
                 --keep-awake keeps the Mac from sleeping on its own while the machine starts, runs or stops, on \
                 either engine; --no-keep-awake, the default, lets it sleep. Closing a laptop's lid, the Apple menu's \
@@ -213,8 +215,9 @@ extension VirtualMachineCommand {
                 modules. --no-secure-boot turns it off and keeps the keys. A Linux machine has it from its creation \
                 when its image's loader is signed with one of those keys. Clones keep it.
 
-                --displays gives a Windows machine 1 to 4 displays from its next start. Windows' display driver draws \
-                only the first, and with more than one, that display loses its EDID modes, 120 Hz among them.
+                --displays gives a machine on OSMates' engine 1 to 4 displays from its next start. Linux draws each \
+                in a window of its own. Windows' display driver draws only the first, and with more than one, that \
+                display loses its EDID modes, 120 Hz among them.
 
                 --processor-name renames the processor a machine on OSMates' engine shows its guest, which Windows \
                 reads as the processor's name, from its next start. Its maker, speed and ID stay as they were when \
@@ -325,7 +328,8 @@ extension VirtualMachineCommand {
 
         @Option(
             help: ArgumentHelp(
-                "A Windows machine's displays, 1 to 4, from its next start; Windows draws only the first.",
+                "The displays of a machine on OSMates' engine, 1 to 4, from its next start; Windows draws only the "
+                    + "first.",
                 valueName: "count"))
         var displays: Int?
 

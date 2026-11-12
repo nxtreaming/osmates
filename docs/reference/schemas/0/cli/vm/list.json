@@ -1657,6 +1657,9 @@
         "egress": {
           "$ref": "#/$defs/EgressPolicy"
         },
+        "engine": {
+          "$ref": "#/$defs/VirtualMachineEngineKind"
+        },
         "firmware": {
           "$ref": "#/$defs/FirmwareRecord"
         },
@@ -1775,6 +1778,7 @@
         "cpuCount",
         "createdAt",
         "diskSize",
+        "engine",
         "id",
         "isEphemeral",
         "memorySize",
@@ -1867,6 +1871,9 @@
         },
         "enablesRemoteLogin": {
           "type": "boolean"
+        },
+        "engine": {
+          "$ref": "#/$defs/VirtualMachineEngineKind"
         },
         "image": {
           "type": "string"
@@ -2584,6 +2591,13 @@
       "enum": [
         "vmx",
         "settingsPlist"
+      ],
+      "type": "string"
+    },
+    "VirtualMachineEngineKind": {
+      "enum": [
+        "virtualization",
+        "hypervisor"
       ],
       "type": "string"
     },

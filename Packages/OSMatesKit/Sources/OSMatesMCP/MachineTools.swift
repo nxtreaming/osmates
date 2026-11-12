@@ -296,6 +296,9 @@ extension VirtualMachineToolbox {
                 lines.append(HostText(host: describe(secureBoot: machine.secureBoot)))
             }
         }
+        if let engine = info.engine {
+            lines.append(HostText(host: engine.summary))
+        }
         if let rosetta = info.rosetta.flatMap(describe) {
             lines.append(rosetta)
         }
@@ -1184,6 +1187,12 @@ extension VirtualMachineToolbox {
             language: arguments["language"]?.stringValue, region: arguments["region"]?.stringValue,
             keyboard: arguments["keyboard"]?.stringValue, timeZone: arguments["time_zone"]?.stringValue)
         request.productKey = arguments["product_key"]?.stringValue
+        if let engine = arguments["engine"]?.stringValue {
+            guard let kind = VirtualMachineEngineKind(rawValue: engine) else {
+                throw ToolError("engine is virtualization or hypervisor, not \(engine).")
+            }
+            request.engine = kind
+        }
         // An agent's machine shares nothing with the Mac until the person turns it on (ADR-0045).
         request.clipboard = .off
         try await checkBeforeTheJob(request, template: template)

@@ -15,6 +15,7 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case secureBoot
         // The template for Xcode work's Xcode and its license (ADR-0179).
         case xcode
+        case engine
     }
 
     // Why a macOS machine cannot take a keyboard layout (ADR-0125).
@@ -125,6 +126,8 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case xcodeMissing(String)
         case xcodeNotApple(String)
         case xcodeNeedsSetUp
+        case engineNotForTemplate(VirtualMachineEngineKind)
+        case engineLacks(MachineCapability)
         // Warnings.
         case memoryLeavesTheMacLittle(left: UInt64)
         case diskLargerThanFreeSpace(available: UInt64)
@@ -248,9 +251,13 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case .windowsChoicesNotForSystem:
             "Edition and product key are for Windows machines."
         case .secureBootNotForSystem:
-            "Secure Boot is set at creation on Linux machines made from a disk image. A Windows machine always has it "
-                + "on, a Mac checks its own startup, and an installer's or another app's machine starts with the "
-                + "firmware's own store."
+            "Secure Boot is set at creation on Linux machines made from a disk image on Virtualization.framework. A "
+                + "Windows machine always has it on, a Mac checks its own startup, an installer's or another app's "
+                + "machine starts with the firmware's own store, and OSMates' own engine has none for Linux."
+        case .engineNotForTemplate(let engine):
+            "This image does not run on \(engine.spoken). A Linux server from a cloud image runs on either engine."
+        case .engineLacks(let capability):
+            "OSMates' own engine has no \(capability.spoken) for Linux; leave it out or use Virtualization.framework."
         case .secureBootNeedsSignedLoader:
             SecureBootError.unsignedLoader(nil).description
         case .unknownLanguage(let tag) where tag.isEmpty:
@@ -357,6 +364,15 @@ extension MachineRequest {
         takenNames: Set<String> = [], imageSize: UInt64? = nil, keyboardLayouts: [HostKeyboardLayout]? = nil
     ) -> [MachineRequestProblem] {
         var problems: [MachineRequestProblem] = []
+        if let engine, !template.engines.contains(engine) {
+            problems.append(MachineRequestProblem(.engine, .engineNotForTemplate(engine)))
+        }
+        let template = self.template(from: template)
+        if acceleratedGraphics == true, template.system == .linux,
+            !template.engine.has(.acceleratedGraphics, for: template.system)
+        {
+            problems.append(MachineRequestProblem(.engine, .engineLacks(.acceleratedGraphics)))
+        }
         if (try? MachineName.validate(name)) == nil {
             problems.append(MachineRequestProblem(.name, .nameNotALabel))
         } else if takenNames.contains(name) {

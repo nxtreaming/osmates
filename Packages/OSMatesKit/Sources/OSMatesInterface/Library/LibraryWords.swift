@@ -56,6 +56,34 @@ public enum LibraryWords {
         }
     }
 
+    // What an engine gives a machine of its system, as the creator, the info inspector and Settings name it (ADR-0187).
+    public static func capability(_ capability: MachineCapability) -> String {
+        switch capability {
+        case .battery: String(localized: "the Mac’s battery", bundle: .module)
+        case .fiveMouseButtons: String(localized: "back and forward mouse buttons", bundle: .module)
+        case .sound: String(localized: "sound", bundle: .module)
+        case .memorySnapshots: String(localized: "snapshots with memory and suspend", bundle: .module)
+        case .rosetta: String(localized: "Rosetta", bundle: .module)
+        case .secureBoot: String(localized: "Secure Boot", bundle: .module)
+        case .acceleratedGraphics: String(localized: "3D acceleration", bundle: .module)
+        }
+    }
+
+    public static func capabilities(_ capabilities: [MachineCapability]) -> String {
+        capabilities.map(capability).formatted(.list(type: .and))
+    }
+
+    public static func engineNote(_ facts: EngineFacts) -> String? {
+        switch (facts.has.isEmpty, facts.lacks.isEmpty) {
+        case (true, true): nil
+        case (false, true): String(localized: "With \(capabilities(facts.has)).", bundle: .module)
+        case (true, false): String(localized: "Without \(capabilities(facts.lacks)).", bundle: .module)
+        case (false, false):
+            String(
+                localized: "With \(capabilities(facts.has)). Without \(capabilities(facts.lacks)).", bundle: .module)
+        }
+    }
+
     // No vendor's logo: a symbol for the kind of system, and a window for a machine with a display.
     public static func symbolName(of entry: LibraryEntry) -> String {
         switch entry.system {

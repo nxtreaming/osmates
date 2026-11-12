@@ -310,8 +310,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         display != nil && basicDisplay != true
     }
 
-    // A display on the engine, whose virtio GPU can offer more scanouts: the library's Windows machines, and a spec
-    // file's Linux one, whose kernel drives them all (ADR-0188).
+    // A display on the engine, whose virtio GPU can offer more scanouts (ADR-0188).
     public var takesDisplayCount: Bool {
         boot.engine == .hypervisor && display != nil
     }
@@ -330,22 +329,21 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     }
 
     // A kernel booted directly is Linux whether the spec names it or not.
-    public var takesRosetta: Bool {
+    public var isLinux: Bool {
         switch boot {
         case .linuxKernel: guestSystem == nil || guestSystem == .linux
-        case .uefi: guestSystem == .linux
-        case .macOS, .firmware: false
+        case .uefi, .firmware: guestSystem == .linux
+        case .macOS: false
         }
+    }
+
+    public var takesRosetta: Bool {
+        isLinux && boot.engine.has(.rosetta, for: .linux)
     }
 
     // A Linux display on Virtualization.framework, which the accelerated GPU can draw.
     public var takesAcceleratedGraphics: Bool {
-        guard display != nil else { return false }
-        return switch boot {
-        case .linuxKernel: guestSystem == nil || guestSystem == .linux
-        case .uefi: guestSystem == .linux
-        case .macOS, .firmware: false
-        }
+        display != nil && isLinux && boot.engine.has(.acceleratedGraphics, for: .linux)
     }
 
     public var hasAcceleratedGraphics: Bool {
@@ -354,6 +352,17 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
 
     public var takesSound: Bool {
         boot.engine.takesSound(system) || sound != nil
+    }
+
+    // A spec file's `vm info` has no lines for its settings, so its facts name those it turns on.
+    public var engineFacts: EngineFacts {
+        var on: Set<MachineCapability> = []
+        if rosetta == true, takesRosetta { on.insert(.rosetta) }
+        if hasAcceleratedGraphics { on.insert(.acceleratedGraphics) }
+        if case .uefi(let uefi) = boot, uefi.secureBoot == true { on.insert(.secureBoot) }
+        return EngineFacts(
+            engine: boot.engine, system: system ?? .linux, settingsOn: on, adding: sound != nil ? [.sound] : [],
+            removing: hasAcceleratedGraphics ? [.memorySnapshots] : [])
     }
 
     public static let minimumMemorySize: UInt64 = 128 * 1024 * 1024

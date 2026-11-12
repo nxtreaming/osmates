@@ -121,7 +121,30 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
     // Secure Boot, set from the loader of the disk a Linux machine is made from; an installer's system and another
     // app's machine start with the firmware's own store (ADR-0167).
     public var takesSecureBoot: Bool {
-        system == .linux && engine == .virtualization && source != .otherApp && installer == nil
+        system == .linux && engine.has(.secureBoot, for: system) && source != .otherApp && installer == nil
+    }
+
+    // Every other template's set-up was made for Virtualization.framework's console and devices (ADR-0187).
+    public var takesEngineChoice: Bool {
+        system == .linux && source == .cloudImage && desktop == nil && installer == nil && !becomesTemplate
+    }
+
+    // The engines a request may name, the template's own first.
+    public var engines: [VirtualMachineEngineKind] {
+        takesEngineChoice ? VirtualMachineEngineKind.choices(for: system) : [engine]
+    }
+
+    public func on(_ engine: VirtualMachineEngineKind) -> MachineTemplate? {
+        guard engine != self.engine else { return self }
+        guard engines.contains(engine) else { return nil }
+        var template = self
+        template.engine = engine
+        template.sound = engine.takesSound(system)
+        template.acceleratedGraphics = acceleratedGraphics && engine.has(.acceleratedGraphics, for: system)
+        if let display, (try? display.validate(engine: engine, system: system)) == nil {
+            template.display = DisplaySpec(width: display.width, height: display.height)
+        }
+        return template
     }
 
     public var isDesktop: Bool {

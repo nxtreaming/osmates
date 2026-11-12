@@ -66,9 +66,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private let fileServer: HypervisorEngine.FileServer?
     private var fileSystem: VirtioFileSystem?
     private let shareQueue = DispatchQueue(label: "com.osmates.hypervisor.shares")
-    // The guest agent's channel (ADR-0028).
+    // The guest agent's channel: Windows' serial port (ADR-0028), or a Linux guest's socket device (ADR-0187).
+    let transport: GuestAgentTransport
     private let serialPort: USBSerialPort
-    private let guestAgent: HypervisorEngine.GuestAgentConnector?
+    private var socket: VirtioSocket?
+    private let guestAgent: HypervisorEngine.GuestAgentEndpoint?
     // The Mac's battery, which the battery and the AC adapter follow, notified through the event selector (ADR-0050).
     private let powerSource: HypervisorEngine.PowerSource
     // The sound of the audio device on port 9, for the whole run (ADR-0099).
@@ -98,7 +100,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     init(
         spec: VirtualMachineSpec, boot: FirmwareBoot, powerSource: HypervisorEngine.PowerSource,
         diskImages: any DiskImageCopier, network: Network? = nil, fileServer: HypervisorEngine.FileServer? = nil,
-        connectGuestAgent: HypervisorEngine.GuestAgentConnector? = nil,
+        guestAgent: HypervisorEngine.GuestAgentEndpoint? = nil,
         serialPortID: USBDeviceID, sound: HypervisorEngine.SoundHost? = nil,
         makeVideo: HypervisorEngine.VideoMaker? = nil, makeViewSource: HypervisorEngine.ViewSourceMaker? = nil,
         consoleLogs: any ConsoleLogs, engineRevision: String?, discs: [OpenedDisc?] = []
@@ -114,7 +116,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         input = USBInput(sinceHold: { [gate] in gate.sinceLastHold })
         self.network = network
         self.fileServer = fileServer
-        guestAgent = connectGuestAgent
+        self.guestAgent = guestAgent
+        transport = GuestAgentTransport(guestSystem: spec.guestSystem)
         serialPort = USBSerialPort(serial: identity.serial(of: "serial/0"), id: serialPortID)
         let (events, continuation) = AsyncStream.makeStream(of: MachineEvent.self)
         (self.events, self.continuation) = (events, continuation)
@@ -271,8 +274,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             guestClock: { [weak self] in self?.gate.guestTime ?? .zero }, expressEndpoint: usbBelowRootPort)
         self.usb = usb
         let diskSpecs = spec.disks
-        guard let slots = PCISlots(diskCount: diskSpecs.count) else {
-            throw HypervisorError.unsupported("more than \(PCISlots.diskLimit) disks")
+        guard let slots = PCISlots(diskCount: diskSpecs.count, socket: transport == .socket) else {
+            throw HypervisorError.unsupported("more than \(PCISlots.diskLimit - (transport == .socket ? 1 : 0)) disks")
         }
         var functions: [Int: any PCIFunction & StatefulDevice] = [
             PCISlots.usb:
@@ -318,6 +321,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                 sendMessage: sendMessage)
             fileSystem = device
             functions[slots.fileSystem] = device
+        }
+        if let slot = slots.socket {
+            let device = VirtioSocket(
+                memory: ram, interruptLine: interruptLine(forSlot: slot), sendMessage: sendMessage)
+            socket = device
+            functions[slot] = device
         }
         let pci = PCIHost(devices: functions)
 
@@ -596,6 +605,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         sound.stop()
         networkDevice?.stop()
         fileSystem?.stop()
+        socket?.stop()
         running.withLock { _ in network?.link }?.stop()
         hv_vm_destroy()
         // The daemon's commit, revert or next start reads the clock's last offset (ADR-0065), and the console's end.
@@ -788,9 +798,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         networkDevice?.quiesce()
         gpu?.quiesce()
         fileSystem?.quiesce()
+        socket?.quiesce()
     }
 
     private func resumeDevices() {
+        socket?.resume()
         fileSystem?.resume()
         gpu?.resume()
         networkDevice?.resume()
@@ -1208,7 +1220,31 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
 
     public func connectGuestAgent() async throws -> GuestAgentConnection {
         guard let guestAgent, await isRunning else { throw HypervisorError.guestAgentUnreachable("the machine is off") }
-        return try await guestAgent(serialPort.open()) { [weak self] in self?.gate.frozenTime ?? .zero }
+        let connection = try await openTransport(port: guestAgent.port)
+        return try await guestAgent.connect(connection) { [weak self] in self?.gate.frozenTime ?? .zero }
+    }
+
+    // Another connection to the agent's port, which `dns/open` turns into the guest's DNS (ADR-0015, amended).
+    public func openGuestDNS() async throws -> any GuestDNSChannel {
+        guard transport == .socket, let guestAgent, let open = guestAgent.openDNS else {
+            throw GuestDNSOpenFailure.unavailable
+        }
+        return try await open(try await openTransport(port: guestAgent.port))
+    }
+
+    // A guest whose driver has not taken the device, or with nothing listening, is refused at once instead.
+    static let socketAnswer = Duration.seconds(5)
+
+    private func openTransport(port: UInt32) async throws -> FileHandle {
+        switch transport {
+        case .serialPort:
+            return try serialPort.open()
+        case .socket:
+            guard let socket, await isRunning else {
+                throw HypervisorError.guestAgentUnreachable("the machine is off")
+            }
+            return try await socket.connect(toPort: port, within: Self.socketAnswer)
+        }
     }
 
     public func connectSetUpAgent() async throws -> GuestAgentConnection {
@@ -1241,5 +1277,15 @@ extension PCISlots {
     // A run on the basic display leaves the GPU's slot empty, and the other devices keep theirs (ADR-0114).
     func gpu(of spec: VirtualMachineSpec) -> Int? {
         spec.display != nil && spec.hasVirtioGPU ? display : nil
+    }
+}
+
+// Windows has no driver for virtio's socket device, so its agent keeps the USB serial port (ADR-0187).
+enum GuestAgentTransport: Equatable, Sendable {
+    case serialPort
+    case socket
+
+    init(guestSystem: GuestOperatingSystem?) {
+        self = guestSystem == .windows ? .serialPort : .socket
     }
 }

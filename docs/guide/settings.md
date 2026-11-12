@@ -20,7 +20,7 @@ Change a machine's hardware, display and sound, set how OSMates notifies you, an
 | Take snapshots on a schedule | **Snapshots** | See [Save and restore a machine](snapshots.md#schedule-automatic-snapshots) |
 | Record agent sessions, grant an agent access or a credential | **Agents** | See [Review what an agent did](agent-history.md) and [Keep tokens out of your machines](credentials.md) |
 
-Defaults depend on the system. See [Requirements](requirements.md#what-each-machine-gets). Values must fit your Mac. Windows machines also have **Processor Name**. See [Check the virtual hardware](windows-use.md#virtual-hardware). Linux machines also have [Rosetta](linux-use.md#run-x86_64-programs-with-rosetta) and [Secure Boot](linux-use.md#use-secure-boot).
+Defaults depend on the system. See [Requirements](requirements.md#what-each-machine-gets). Values must fit your Mac. Windows machines and Linux machines on [OSMates' own engine](linux.md#run-a-server-on-osmates-own-engine) also have **Processor Name**. See [Check the virtual hardware](windows-use.md#virtual-hardware). Linux machines on Virtualization.framework also have [Rosetta](linux-use.md#run-x86_64-programs-with-rosetta) and [Secure Boot](linux-use.md#use-secure-boot).
 
 In Terminal:
 
@@ -56,7 +56,7 @@ Without `--scale`, the display keeps its density. Windows draws at the new scale
 
 ## Hear and record sound
 
-Windows, macOS, Debian 13 Desktop and Omarchy machines play sound through your Mac's default output. Other Linux machines have no sound. The microphone is off on every new machine and clone. With it off, the guest records silence.
+Windows, macOS, Debian 13 Desktop and Omarchy machines play sound through your Mac's default output. So do Linux servers on [OSMates' own engine](linux.md#run-a-server-on-osmates-own-engine). Other Linux machines have no sound. The microphone is off on every new machine and clone. With it off, the guest records silence.
 
 1. Open **Machine Settings… > Sound**, or use **Sound** in the toolbar or **I/O** menu.
 2. Turn on **Microphone**, or choose mute.
