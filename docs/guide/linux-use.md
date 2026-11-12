@@ -81,16 +81,31 @@ sudo pacman -Syu vulkan-virtio vulkan-tools
 
 `vulkaninfo --summary` then names a Venus device. Vulkan programs and GTK 4 apps you start after that draw with your Mac's GPU.
 
+### On OSMates' own engine
+
+A server on [OSMates' own engine](linux.md#run-a-server-on-osmates-own-engine) can have 3D acceleration once it has a display. Create it with both:
+
+```sh
+osmates vm create dev --image debian-13 --engine hypervisor --display 1600x900 --3d
+```
+
+For a machine with a display, turn it on in **Machine Settings… > Display** as above.
+
+On the engine:
+
+- The window shows the firmware's screen until Linux's display driver starts.
+- The keyboard, pointer and boot menu work without the guest agent.
+- A machine can have up to 4 displays. Each opens in its own window.
+
 ### What it can't do
 
-- The keyboard and pointer work once the guest agent runs. The boot menu takes no keys. Turn 3D acceleration off to use it.
-- A machine without the guest agent gets no keyboard or pointer. See [Install the guest agent by hand](linux.md#install-the-guest-agent-by-hand).
+- On Virtualization.framework, the keyboard and pointer work once the guest agent runs. The boot menu takes no keys. Turn 3D acceleration off to use it.
+- A machine on Virtualization.framework without the guest agent gets no keyboard or pointer. See [Install the guest agent by hand](linux.md#install-the-guest-agent-by-hand).
 - A machine with it on can't be suspended or save memory in a snapshot. Automatic snapshots save disks only.
 - Vulkan needs Linux 7.2 and Mesa 26.2.4 or later. Debian 13 has neither.
 - Desktop OpenGL stops at 2.1. For a program that needs newer, set `LIBGL_ALWAYS_SOFTWARE=1`.
-- There is one display.
+- A machine on Virtualization.framework has one display.
 - A memory snapshot taken while the machine was off resumes on the software display until the next restart.
-- A machine on [OSMates' own engine](linux.md#run-a-server-on-osmates-own-engine) has no 3D acceleration.
 
 ## Run x86_64 programs with Rosetta
 

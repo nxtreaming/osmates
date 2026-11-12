@@ -122,6 +122,14 @@ buffers posted.
   Virtualization.framework's devices; the table and the template's `takesEngineChoice` let a later change add them.
 - A required `engine` in `config.json`: every machine's file would have had to be written again.
 
+## Amendments
+
+- Points 1 and 2 and the consequence on what the engine lacks are amended by
+  [ADR-0193](0193-accelerated-gpu-on-the-engine.md) on 2026-11-12: the table gives a Linux machine on the engine 3D
+  acceleration, through the engine's accelerated GPU. A request for 3D on the engine is no longer refused, Machine
+  Settings shows the 3D switch for such a machine with a display, and a machine with it on has no memory snapshots or
+  suspend there either. Rosetta and Secure Boot stay Virtualization.framework's.
+
 Tests: `EngineChoiceTests`, `MachineLibraryEngineTests`, `VirtioSocketTests`, `SocketConnectionsTests`,
 `FileMachineStoreTests.stagesAMachinesOwnFirmware`, `FileMachineStoreTests.leavesNoFirmwareBehindWhenStagingFails`,
 `VirtualMachineSupervisorDriverTests.refusesBothOptionsWhereTheyDoNotApply`,

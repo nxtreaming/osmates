@@ -1,0 +1,183 @@
+---
+status: proposed
+date: 2026-11-12
+---
+
+# ADR-0193: A machine with 3D acceleration on the engine has the virgl GPU in its display's PCI slot, with its host-visible region behind a 64-bit BAR above RAM
+
+## Context
+
+- The engine's display is a 2D virtio GPU, `VirtioGPU`, with its own copies of resources, beside the ramfb
+  ([ADR-0030](0030-virtio-gpu.md), [ADR-0188](0188-several-displays-on-the-engine.md)). A Linux guest on the engine
+  draws with llvmpipe on its processors.
+- `OSMatesGPU` holds a virtio GPU with virgl that knows no engine: `VirglDevice` and `VirglGPU` over a `GPURenderer`,
+  with 2D, EDID, the capability sets the renderer fills, contexts, 3D resources, fences on the device's timeline and
+  on each context's rings, blobs, context init and blob alignment, and maps into a `GPUSharedMemory`
+  ([ADR-0157](0157-accelerated-linux-graphics.md), [ADR-0166](0166-vulkan-through-venus-on-kosmickrisp.md)). On
+  Virtualization.framework `GPUTransport` hands it the queues of a `VZCustomVirtioDevice`. The worker makes the
+  renderer, vrend on ANGLE with Venus in virglrenderer's render server.
+- Venus and blobs need a host-visible region, shared memory region 1, of 4 GiB of the guest's addresses
+  (`GPULimits.hostVisibleSize`). Over PCI a shared memory region is a `VIRTIO_PCI_CAP_SHARED_MEMORY_CFG` capability
+  (`virtio_pci_cap64`, VIRTIO 1.4, 4.1.4.7) that names a BAR, an offset and a length. Linux maps the region from the
+  BAR and requests it as memory of the device.
+- The engine's only PCI memory window is 32-bit, 752 MiB from `0x1000_0000`, in the device tree's `ranges` and the
+  DSDT's `_CRS` ([ADR-0020](0020-hypervisor-devices.md)). QEMU's virt machine has a second, 64-bit window above RAM.
+  EDK2's `FdtPciHostBridgeLib` takes a 64-bit range of space code `0x0300_0000`; with the prefetchable bit it reads
+  another type. It then combines prefetchable memory with the rest and puts every 64-bit BAR above 4 GiB.
+- Hypervisor.framework maps host memory into the guest with `hv_vm_map` and takes it out with `hv_vm_unmap`, page
+  aligned on both sides: 16 KiB on the Mac. An access the guest makes where nothing is mapped exits to the engine.
+  This Mac's guest addresses are 36 bits by default and 40 at most (`HypervisorLimits`).
+- virglrenderer keeps its contexts and resources without any serialization (ADR-0157 point 6). A driver learns that
+  its device lost them only from `VIRTIO_CONFIG_S_NEEDS_RESET` (VIRTIO 1.4, 2.1.2). Linux's `virtio_gpu` has no
+  handler for it, and Mesa's virgl and Venus drivers keep their GL and Vulkan objects in the guest's processes, which a
+  compositor does not make again. A WDDM driver recovers from a lost GPU as from a timeout: dxgkrnl resets the adapter
+  through `DxgkDdiResetFromTimeout` and `DxgkDdiRestartFromTimeout`, and Direct3D tells each program its device was
+  removed.
+- A Linux guest's Venus driver presents through Mesa's software path into a buffer the compositor draws with virgl
+  ([ADR-0166](0166-vulkan-through-venus-on-kosmickrisp.md) point 6), so its scanouts are vrend's resources. Linux's
+  `virtio_gpu` sends `SET_SCANOUT_BLOB` for a framebuffer of a blob, and a Windows Venus driver scans out the memory
+  its Venus context allocated: as a blob scanout, or with `VIRGL_CCMD_RESOURCE_COPY_REGION` into a vrend resource.
+  That copy needs vrend to import another context's memory, which it does only as a dma-buf through GBM, and macOS has
+  neither (ADR-0166). QEMU checks a blob scanout's layout against the blob's size and shows the picture from the blob.
+- Windows loads a test-signed kernel driver only with Secure Boot off and test signing on. EDK2 turns Secure Boot off
+  without dropping its keys through `SecureBootEnable` of `gEfiSecureBootEnableDisableGuid`, which its Secure Boot
+  Configuration form writes and which it reads at each start while a platform key is enrolled. Secure Boot's state is
+  measured into PCR 7, which BitLocker seals to ([ADR-0051](0051-firmware-trust-setup-and-tpm-state.md)). OSMates
+  writes `nvram.bin` only when it makes a machine ([ADR-0172](0172-firmware-updates-between-bitlocker-suspend-and-resume.md)
+  point 1).
+
+## Decision
+
+1. **The device.** A run whose spec has 3D acceleration on, with a display that is not the basic one, gets
+   `AcceleratedVirtioGPU` in the display's PCI slot in place of `VirtioGPU`: `1af4:1050`, subsystem `1af4:1101`,
+   class 03:80:00, BAR 0 of 64 MiB as the 2D GPU's, a control and a cursor queue of 256, the features `VIRGL`,
+   `EDID`, `RESOURCE_BLOB`, `CONTEXT_INIT` and `BLOB_ALIGNMENT` with 16384 in `blob_alignment`, a scanout for each
+   of the machine's displays, and the capability sets the renderer fills, `VENUS` only with the region of point 5.
+   The machine reads the setting from its spec, `hasAcceleratedGraphics`, so the engine capability table decides
+   which machines may have it ([ADR-0187](0187-linux-on-the-engine.md)): a Linux machine with a display on the
+   engine has it, as on Virtualization.framework, and Machine Settings, `vm set --3d`, `vm create --3d` and `vm info`
+   follow from the table. Windows has none until a 3D driver of its own exists. The machine knows its GPU as
+   `MachineGPU`: a size for a scanout, the state of that change, the guest's pointer, quiesce, resume and stop.
+2. **The renderer.** The worker's composition root hands `HypervisorEngine` the closure that makes the renderer,
+   the same `VirglRenderer` and render server as on Virtualization.framework, and the machine starts it on the GPU's
+   thread before it creates the VM. No closure, a renderer that does not start, or a display no EDID describes
+   leaves the run on the 2D GPU, with the reason in the worker's log. A restore always builds the 2D GPU: no run with
+   this device saves its memory (point 8), so saved memory is a 2D run's. With the region of point 5 and a render
+   server that started, the renderer runs Venus: the device offers `VENUS` and makes a Venus context for a driver that
+   took `RESOURCE_BLOB`, `CONTEXT_INIT` and `BLOB_ALIGNMENT`, as on Virtualization.framework (ADR-0166). A fence on a
+   context's ring is that context's: the renderer's polling reads the ring from the render server's shared memory, and
+   the reply goes back to its chain through the device's queue, as every reply does.
+3. **The transport.** A doorbell schedules the work on the device's queue, which takes the chains with `deviceLock`
+   held. A request of fewer bytes than a header or more than `GPULimits.requestBytes` is refused with
+   `ERR_UNSPEC` without a fence; any other is copied out of guest memory once and goes to `VirglGPU.receive`, which
+   both engines' transports call: it decodes the copy, maps backing entries straight from `GuestRAM`, inside RAM or
+   not at all, and runs or refuses the request. Each reply comes back from the renderer's thread through the
+   device's queue, which writes as much as the chain has room for and returns it unless the driver reset the device
+   or the machine stopped since the chain was taken. The renderer's thread never waits for `deviceLock`, which a
+   reset holds while the renderer lets go of the guest's memory.
+4. **Displays.** A Linux display's EDID gives its size at the display's scale, as on Virtualization.framework
+   (ADR-0157), and the 120 Hz extension of the engine's EDID ([ADR-0189](0189-120-hz-on-the-engine.md)); another
+   system's has no size. A new size of a scanout reaches the renderer before the display event the driver reads it
+   after, and is acknowledged once `GET_DISPLAY_INFO` answered with every size the renderer took before it and the
+   driver cleared the event, in either order; the states are the 2D GPU's ([ADR-0044](0044-display-follows-the-window.md)).
+   With several displays (ADR-0188), `GET_DISPLAY_INFO` places the scanouts side by side from scanout 0; `GET_EDID`,
+   `SET_SCANOUT` and the cursor name their scanout and refuse one past the count; a flush reaches each scanout that
+   shows the resource where the flushed rectangle meets it; each scanout's changes reach its display, and only the
+   first display's sizes are the machine's. These rules are `VirglDevice`'s, so a Virtualization.framework machine,
+   which has one scanout, keeps them too.
+5. **The host-visible region.** When the high window of point 6 fits the guest's addresses, the device has BAR 2,
+   64-bit and prefetchable, of `GPULimits.hostVisibleSize`, and a `VIRTIO_PCI_CAP_SHARED_MEMORY_CFG` capability with
+   shmid 1, offset 0 and that length, before `VIRTIO_PCI_CAP_PCI_CFG`. Without it the device has neither, and offers
+   no `VENUS`.
+6. **The high PCI window.** A run with this device has a second PCI memory window of 8 GiB, twice the region, after
+   RAM and aligned to its size, so above 4 GiB. The device tree's `ranges` gives it with space code `0x0300_0000`,
+   identity mapped, and the root bridge's `_CRS` with a QWord memory descriptor. The engine's memory bus routes it as
+   the 32-bit window, and the guest's address size grows to hold it. A Mac whose largest address size does not
+   reach its end runs the device without the region, and says so in the worker's log. A run without this device has
+   no such window and keeps the layout it had.
+7. **Mapping.** A blob's host memory reaches the guest with `hv_vm_map`, read and write, at BAR 2's address plus
+   the blob's offset, only while BAR 2 decodes whole inside the high window at a 16 KiB boundary; memory decoding off,
+   or a BAR outside the window, maps nothing. When the guest moves BAR 2, the engine unmaps each blob at the old
+   address and maps it at the new one; a conventional reset leaves the BAR unassigned and the region empty. The
+   region refuses on its own what is not whole 16 KiB pages of offset, length and host memory, what lies past its
+   end, what overlaps a mapping, and an unmap of anything but a whole mapping. Before it, `VirglDevice` refuses a map
+   off the pages, over another blob, past the region or over the mapped-bytes limit with `ERR_INVALID_PARAMETER`,
+   and the renderer lets a blob's memory go only after `hv_vm_unmap` took it out of the guest (ADR-0157).
+   Hypervisor.framework refuses an unmap only of a VM that is gone, as Virtualization.framework's region does, so a
+   refused unmap leaves the guest nothing to see either.
+8. **Saved state.** A run with this device saves no memory: suspend and snapshots with memory are refused with
+   ADR-0157's words, "3D acceleration is on, and the GPU's state is not saved; turn 3D acceleration off to save its
+   memory", and the device's capture throws them too. The machine runs on, and automatic snapshots take its disks
+   alone. A reset on restore is no answer for Linux: neither its kernel driver nor Mesa's drivers come back from
+   `NEEDS_RESET`, so the desktop would lose every window it draws. Windows will need that reset on restore: the device
+   saves its transport and scanouts' sizes, comes back without the renderer's objects and sets `NEEDS_RESET`, and the
+   3D driver reports a lost device, which dxgkrnl recovers from as from a timeout. That waits for the driver and its
+   own decision, and a run of a 2D GPU keeps saving its memory as before.
+9. **Fuzzing.** `virtio-gpu-3d` drives the device as a driver does, its transport, BAR 2 and the display event, over
+   a fake renderer and a recorded address space ([ADR-0103](0103-fuzzing-parsers-of-untrusted-data.md)); the threat
+   model names the device and the mapping.
+10. **Scanouts of blobs.** `SET_SCANOUT_BLOB` shows a blob in a linear layout of one plane, B8G8R8A8, B8G8R8X8,
+    R8G8B8A8 or R8G8B8X8, on either engine. Resource 0 turns the scanout off. A blob that is not one, another format,
+    a rectangle outside the framebuffer or of a side past 4096 pixels, rows shorter than the framebuffer's width, or a
+    last shown byte past the blob's size get `ERR_INVALID_PARAMETER`. The device copies the shown rectangle, row by
+    row, out of the blob's memory: guest memory from its backing, or host memory the worker reads only as the shared
+    memory object the renderer exports, read-only, never vrend's own map or another kind of descriptor (ADR-0166 point
+    5). Memory it cannot read gets `ERR_UNSPEC`. The renderer keeps the copy as a texture of the scanout and draws it
+    as it draws a resource, with the cursor; a flush whose rectangle meets the scanout copies it again. The copy goes
+    when the scanout shows something else or nothing, when its blob goes, and at a reset. A Venus driver's copy into a
+    vrend resource with `VIRGL_CCMD_RESOURCE_COPY_REGION` finds no texture of the Venus blob on macOS, so such a
+    driver scans the blob out instead.
+11. **A Debug build's Secure Boot switch.** In a Debug build, `vm set --no-secure-boot` on a shut-down clone of a
+    Windows machine, or of its snapshot, that is not a template, writes `SecureBootEnable` 0 into the clone's
+    `nvram.bin` and records `secureBoot` false; `--secure-boot` writes 1. Every key stays, and a suspended clone is
+    refused, as its memory holds the firmware's state. Any other Windows machine refuses it as before, and a Release
+    build compiles none of it: the switch lies inside `#if DEBUG`, Release configurations define no `DEBUG`, and a
+    test reads both. The app never offers it. The person suspends BitLocker in the guest first, as PCR 7 changes.
+
+## Consequences
+
+- A Linux guest on the engine whose machine has 3D acceleration draws OpenGL through vrend and, with Linux 7.2 and
+  Mesa 26.2.4 or later, Vulkan through Venus, with its stock drivers. Debian 13's Linux 6.12 stays on OpenGL.
+- In a run with the device, the firmware puts every 64-bit BAR in the high window, so the guest finds the other
+  devices at other addresses than in a 2D run of the same machine. A guest reads its BARs at each boot, and memory
+  saved by a run without the device restores without the window.
+- A guest reads and writes the Mac's memory that a blob maps, the pages of that blob alone, while it is mapped.
+- The worker reads a guest's command streams in vrend on the engine as it does on Virtualization.framework, with the
+  same bounds, and starts the render server for such a machine.
+- Such a machine has no suspend and no snapshot with memory until the person turns 3D acceleration off. Suspend with
+  3D on waits for Windows' driver and the reset on restore of point 8.
+- A driver that scans out a blob costs a copy of its rectangle at each flush on the renderer's thread, up to 64 MiB,
+  and the upload of it; a scanout of a vrend resource costs nothing more.
+- A test-signed driver loads in a Debug build's clone, never in a Release build's machine.
+- The machine's windows show the scanouts through the presenter both engines share; Windows needs a 3D driver of its
+  own before this device serves it.
+
+## Alternatives
+
+- **The region in the 32-bit window.** 752 MiB holds no 4 GiB BAR, and a smaller region leaves Venus' mappings no
+  room.
+- **QEMU's fixed window at 512 GiB.** It needs 40-bit guest addresses for every such machine; after RAM it fits the
+  36 bits this Mac gives by default for up to 55 GiB of RAM.
+- **A window for every machine.** EDK2 would move every 64-bit BAR of every machine, Windows' saved memory with them.
+- **Exits for the region's accesses.** Each access of the guest's Vulkan memory would stop a vCPU.
+- **The 2D GPU with the features switched on.** It keeps its own resources and saved state for Windows' 2D driver;
+  the renderer holds a virgl GPU's, which nothing saves.
+- **A reset on restore for Linux.** Neither the kernel's driver nor Mesa's come back from it; the guest's desktop
+  would stop drawing where a refusal keeps it running.
+- **A host copy for Venus output.** `VIRGL_CCMD_RESOURCE_COPY_REGION` from a Venus blob needs vrend to import its
+  memory, which needs dma-buf, or shared memory import that upstream has as a draft only.
+- **A blob drawn straight from shared memory into the drawable.** A Metal buffer over the mapping saves the copy, but
+  the cursor and the scale are drawn by ANGLE, and guest memory blobs lie in pieces; the copy keeps one path.
+- **Secure Boot off through the firmware's setup form.** The engine's window would have to reach EDK2's form before
+  Windows starts, by hand, at each new clone; the switch writes the same variable.
+- **A firmware without Secure Boot for the clone.** It changes `firmware.fd`, which a firmware update and its
+  snapshots track, and drops every key with it.
+
+Tests: `AcceleratedVirtioGPUTests`, `HostVisibleRegionTests`, `EngineGraphicsTests`, `HighPCIWindowTests`,
+`VirglDeviceScanoutTests`, `VirglGPUScanoutTests`, `VirglDeviceScanoutBlobTests`,
+`VirglRendererTests.drawsAScanoutOfABlobFromItsCopy`, `HypervisorFuzzTests` (`virtio-gpu-3d`), `EngineChoiceTests`,
+`MachineSettingChangeTests.accelerationChangesWhileStoppedOnLinuxWithADisplay`,
+`MachineSettingsModelTests.offersAccelerationOnTheEngine`, `DeveloperSecureBootTests`,
+`VirtualMachineSupervisorSecureBootTests.aDebugBuildTurnsItOffOnAWindowsClone`, `DebugOnlySwitchTests`,
+`IntegrationTests.LinuxOnTheEngine.drawsWithTheMacsGPU`,
+`IntegrationTests.LinuxOnTheEngine.runsVulkanThroughVenusOnADesktop`.

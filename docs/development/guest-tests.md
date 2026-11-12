@@ -241,6 +241,18 @@ and that `vm_info` names the engine.
 `OSMATES_LINUX_ENGINE=hypervisor` makes `IntegrationTests.AgentCore` and `IntegrationTests.GuestAgent` create their
 Linux machines on the engine, so that the same agent checks run on both engines
 ([ADR-0187](../adr/0187-linux-on-the-engine.md)).
+`IntegrationTests.LinuxOnTheEngine/drawsWithTheMacsGPU` makes a Debian 13 machine on the engine with a display and 3D
+acceleration, installs `mesa-utils`, `kmscube` and `glmark2-es2-drm` from Debian's mirror, and checks virgl on ANGLE,
+kmscube and glmark2 on the GPU's scanout, a screenshot at the display's size and the refusals to save memory. It then
+names the machine in the worker's `TestFailingGPURenderers` default, which a Debug build reads, and checks that the
+next run keeps the 2D GPU ([ADR-0193](../adr/0193-accelerated-gpu-on-the-engine.md)).
+`IntegrationTests.LinuxOnTheEngine/runsVulkanThroughVenusOnADesktop` boots a copy of a prepared Omarchy disk on the
+engine at 2880 x 1800, scale 2, with 3D acceleration. `OSMATES_ENGINE_DESKTOP_DISK` names the disk: Linux 7.2 or later,
+Mesa 26.2.4 or later with its Venus driver, `vulkan-tools`, `mesa-utils`, `kmscube` and `glmark2`, and `nvme` in the
+initramfs. `OSMATES_ENGINE_DESKTOP_USER` names its desktop's user, `osmates` when unset. The test checks Venus in
+`vulkaninfo`, `vkcube` and glmark2 on Hyprland's display, virgl on ANGLE in `eglinfo`, a 2880 x 1800 screenshot,
+kmscube on another console and the refusal to suspend. Without the disk it is skipped
+([ADR-0166](../adr/0166-vulkan-through-venus-on-kosmickrisp.md), ADR-0193).
 
 ### Windows imports
 
@@ -424,6 +436,16 @@ runs fails the step and ends the run, unless the step table says why the step ne
 `disk-clone-boot` and `disk-desktop-run`, whose check is the machine's writes while its copy boots. A step that returns
 with a second of them still running fails the same way
 ([ADR-0055](../adr/0055-windows-suite-on-a-base-install.md) point 11).
+
+### Test-signed drivers on a clone
+
+A Debug build turns Secure Boot off on a shut-down clone of a Windows machine, so that a test-signed driver loads in
+it: `osmates vm set <clone> --no-secure-boot`, and `--secure-boot` turns it on again. It writes EDK2's
+`SecureBootEnable` into the clone's `nvram.bin` and keeps every key. A Release build refuses both for Windows, the app
+never offers them, and a base, which is no clone, refuses them too
+([ADR-0193](../adr/0193-accelerated-gpu-on-the-engine.md) point 11). Before the stop, suspend BitLocker in the guest
+with `manage-bde -protectors -disable C: -RebootCount 0`, as Secure Boot's state is in PCR 7. After the next start,
+`bcdedit /set testsigning on` and a restart let the driver load.
 
 ### Agent interruptions
 

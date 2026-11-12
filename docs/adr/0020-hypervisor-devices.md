@@ -101,5 +101,8 @@ EDK2's ArmVirtQemu firmware and Windows already have drivers for QEMU's virt dev
 - Point 5 is amended by [ADR-0192](0192-usb-devices-of-the-mac-on-the-engine.md) on 2026-11-12: the root hub has 26
   ports and 32 device slots; ports 11 to 18 (USB 2.0) and 19 to 26 (USB 3.0) take the Mac's devices, which come and go
   while the machine runs.
+- Point 3 is amended by [ADR-0193](0193-accelerated-gpu-on-the-engine.md): a run with the accelerated GPU also has a
+  64-bit memory window of 8 GiB after RAM, in the device tree's `ranges` and the root bridge's `_CRS`, where the
+  firmware puts every 64-bit BAR; a BAR may be prefetchable.
 
 Tests: `IntegrationTests.HypervisorEngine`, `XHCITests`, `NVMeTests`, `FirmwareConfigurationTests`.

@@ -96,4 +96,9 @@ detailed timings to the connector's modes.
   command in order, and `viogpudo`'s presents would stall behind it.
 - `CVDisplayLink`: deprecated for the view's, window's and screen's display links.
 
+## Amendments
+
+- Point 4 is amended by [ADR-0157](0157-accelerated-linux-graphics.md) (2026-11-12): the link also ticks the presenter
+  of an accelerated GPU's scanout, and runs on while a present waits or is on its way.
+
 Tests: `EDIDRefreshTests`, `EDIDTests`, `VirtioGPUTests.tellsItsDisplayAndEDID`, `FramePacingTests`, `RedrawScheduleTests`, `IntegrationTests.HypervisorEngine.ubuntuListsTheSizeAt120Hz`.
