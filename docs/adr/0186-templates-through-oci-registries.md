@@ -87,7 +87,8 @@ date: 2026-11-12
      size, 4 MiB for a manifest, 64 KiB for an error or a token.
 6. **Credentials.** `osmates`, where the person runs it, reads config.json in `$DOCKER_CONFIG` or `~/.docker`: the
    registry's `credHelpers` entry, else `credsStore`, else `auths`. A helper is `docker-credential-<name>` on the
-   person's PATH, given `https://index.docker.io/v1/` for Docker Hub and `host[:port]` otherwise. `--username` reads
+   person's PATH, given `https://index.docker.io/v1/` for Docker Hub and `host[:port]` otherwise, and ended after 2
+   minutes, time for a keychain prompt the person answers, with an error that says so. `--username` reads
    the secret from standard input, or the terminal without echo. The credential goes with the job's request to
    osmatesd, which keeps it for the job alone: no summary, log or trail line holds the secret, the trail names the user,
    and a failure's text is not recorded. osmatesd never writes a login.

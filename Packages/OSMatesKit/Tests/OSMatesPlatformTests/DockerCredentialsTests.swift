@@ -24,8 +24,12 @@ import Testing
         try? FileManager.default.removeItem(at: root)
     }
 
+    var environment: [String: String] {
+        ["DOCKER_CONFIG": config.path, "PATH": bin.path + ":/usr/bin:/bin"]
+    }
+
     var credentials: DockerCredentials {
-        DockerCredentials(environment: ["DOCKER_CONFIG": config.path, "PATH": bin.path + ":/usr/bin:/bin"], home: root)
+        DockerCredentials(environment: environment, home: root)
     }
 
     func write(_ json: String) throws {
@@ -114,6 +118,27 @@ import Testing
         await #expect(throws: DockerCredentialError.self) {
             _ = try await credentials.credential(for: reference("ghcr.io/acme/base"))
         }
+    }
+
+    // A keychain prompt nobody answers: the helper is ended at the limit, and the error says what to do.
+    @Test func aHelperThatDoesNotAnswerIsEndedAtTheLimit() async throws {
+        let script = bin.appending(path: "docker-credential-waiting")
+        let started = root.appending(path: "started-waiting")
+        try Data("#!/bin/sh\necho $$ > '\(started.path)'\nexec sleep 30\n".utf8).write(to: script)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        try write(#"{"credsStore":"waiting"}"#)
+        let begun = ContinuousClock.now
+        await #expect(throws: DockerCredentialError.helperTimedOut("docker-credential-waiting", .seconds(1))) {
+            _ = try await DockerCredentials(environment: environment, home: root, helperLimit: .seconds(1))
+                .credential(for: reference("ghcr.io/acme/base"))
+        }
+        #expect(ContinuousClock.now - begun < .seconds(25), "the helper's sleep did not run out")
+        if let pid = ToolWatchdog.pid(in: started) {
+            #expect(kill(pid, 0) != 0, "the helper ended")
+        }
+        let said = DockerCredentialError.helperTimedOut("docker-credential-osxkeychain", .seconds(120)).description
+        #expect(said.hasPrefix("docker-credential-osxkeychain did not answer within "))
+        #expect(said.hasSuffix(". If macOS asked to use your keychain, run the command again and allow it."))
     }
 
     @Test func aConfigThatIsNotJSONIsRefused() async throws {
