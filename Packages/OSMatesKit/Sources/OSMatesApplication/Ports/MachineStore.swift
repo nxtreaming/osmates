@@ -48,8 +48,7 @@ public protocol MachineStore: Sendable {
     func beginCreation(_ creation: MachineCreation, outOfBackups: Bool) async throws
     func updateCreation(_ creation: MachineCreation) async throws
     func creations() async throws -> [MachineCreation]
-    // A Linux machine's root disk, cloned from the base image and grown, with its seed and configuration; on OSMates'
-    // own engine with a copy of `firmware`'s code and variable store (ADR-0187).
+    // A Linux machine's root disk, cloned from the base image and grown, with its seed and configuration.
     func stage(
         _ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed, firmware: UEFIFirmware?
     ) async throws

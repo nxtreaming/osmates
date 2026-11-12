@@ -5,8 +5,7 @@ import OSMatesPresentation
 import OSMatesTesting
 import Testing
 
-// The creator's Engine for a Linux server from a cloud image: no other choice offers it, the request names it only
-// once chosen, and the footnote says what the choice changes (ADR-0187).
+// Only a Linux server from a cloud image offers the Engine (ADR-0187).
 extension MachineCreatorModelTests {
     @Test func onlyALinuxServerOffersTheEngine() async throws {
         let model = try await makeModel()

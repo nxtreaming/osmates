@@ -260,9 +260,9 @@ public actor MachineLibrary {
 
     // MARK: - VM Generation ID (ADR-0064)
 
-    // The engine gives its guest the VM Generation ID: Windows, and Linux's vmgenid (ADR-0187). A machine without one
-    // gets one, and one whose bundle is on another volume than it was given on, which a copy, a move or a backup
-    // restored elsewhere does, gets a new one: either may run again what ran before.
+    // The engine gives its guest the VM Generation ID. A machine without one gets one,
+    // and one whose bundle is on another volume than it was given on, which a copy, a move or a backup restored
+    // elsewhere does, gets a new one: either may run again what ran before.
     private func withGeneration(_ machine: MachineConfiguration) async throws -> MachineConfiguration {
         guard machine.engine == .hypervisor else { return machine }
         let volume = try await storing { try await store.volumeIdentifier(of: machine.id) }
@@ -315,7 +315,6 @@ public actor MachineLibrary {
         return template
     }
 
-    // The template of the request's image on the engine the request names (ADR-0187).
     public nonisolated func template(for request: MachineRequest) throws -> MachineTemplate {
         request.template(from: try template(named: request.image))
     }

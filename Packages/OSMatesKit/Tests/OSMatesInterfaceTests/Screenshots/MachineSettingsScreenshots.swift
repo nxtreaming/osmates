@@ -119,8 +119,6 @@ struct MachineSettingsScreenshots {
         try await panes(try await windows(), [.hardware, .display, .sound])
     }
 
-    // A Linux server on OSMates' own engine: Hardware names the engine and what it changes, without Rosetta or Secure
-    // Boot, and it has Sound (ADR-0187).
     @Test func linuxOnTheEngine() async throws {
         var machine = try await debian()
         machine.chosenEngine = .hypervisor

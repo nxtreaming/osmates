@@ -412,8 +412,7 @@ public struct CloudInitSeed: Hashable, Sendable {
     }
 }
 
-// The serial console a Linux guest's kernel writes to, which the machine's serial.log keeps: Virtualization.framework's
-// virtio console, or the PL011 of OSMates' own engine (ADR-0073, ADR-0187).
+// The console a Linux guest's kernel writes to, which the machine's serial.log keeps (ADR-0073, ADR-0187).
 public enum LinuxConsole: String, Codable, Hashable, Sendable, CaseIterable {
     case virtio = "hvc0"
     case pl011 = "ttyAMA0"

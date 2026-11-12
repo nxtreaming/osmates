@@ -183,8 +183,6 @@ final class CreatorUITests: UITestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 600) { UITestSupport.status(of: machine)?.state == .stopped })
     }
 
-    // Each Linux server from a cloud image on OSMates' own engine: the Engine picker, its footnote, no Secure Boot
-    // there, and a machine that `vm info` puts on the engine (ADR-0187).
     @MainActor
     func testCreatesLinuxServersOnTheEngine() throws {
         for image in ["debian-13", "ubuntu-26.04", "fedora-44"] {

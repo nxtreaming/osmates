@@ -34,8 +34,7 @@ import Testing
         #expect(VirtualMachineEngineKind.virtualization.capabilities(for: .windows).isEmpty)
     }
 
-    // A spec file's machine without a system is taken for Linux, as before: the engine's has sound, the framework's
-    // has none.
+    // A spec file's machine without a system is taken for Linux.
     @Test func soundFollowsTheTable() {
         #expect(VirtualMachineEngineKind.hypervisor.takesSound(.linux))
         #expect(VirtualMachineEngineKind.hypervisor.takesSound(nil))
@@ -55,8 +54,7 @@ import Testing
                 + "snapshots with memory and suspend; without Rosetta, Secure Boot and 3D acceleration.")
         let offered = EngineFacts(engine: .virtualization, system: .linux)
         #expect(offered.lacks == [.battery, .fiveMouseButtons, .sound])
-        // A machine has the settings it turned on, and lacks none it left off; a desktop on Virtualization.framework
-        // has sound by its settings.
+        // A desktop on Virtualization.framework has sound by its settings.
         let machine = EngineFacts(engine: .virtualization, system: .linux, settingsOn: [.secureBoot], adding: [.sound])
         #expect(machine.has == [.sound, .memorySnapshots, .secureBoot])
         #expect(machine.lacks == [.battery, .fiveMouseButtons])
@@ -159,8 +157,7 @@ import Testing
         #expect(details.engine == engine)
     }
 
-    // The engine boots the firmware the creation copied, with the machine's processor, and reads the seed from a
-    // read-only disk; it has no TPM and keeps no clock, as Linux counts UTC.
+    // No clock file: Linux keeps the clock in UTC, which counts from each start.
     @Test func aLinuxMachineOnTheEngineBootsItsFirmware() throws {
         let machine = linux(engine: .hypervisor)
         let bundle = MachineBundle(library: URL(filePath: "/Machines"), id: machine.id)

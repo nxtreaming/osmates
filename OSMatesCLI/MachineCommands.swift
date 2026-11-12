@@ -869,7 +869,6 @@ struct DisplaySize: ExpressibleByArgument {
     }
 }
 
-// `vm create --engine` (ADR-0187).
 struct EngineArgument: ExpressibleByArgument {
     let kind: VirtualMachineEngineKind
 

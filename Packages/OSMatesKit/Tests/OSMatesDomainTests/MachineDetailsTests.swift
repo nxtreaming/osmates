@@ -7,8 +7,7 @@ import Testing
     static let keptByOsmatesd: Set<String> = [
         "version", "generation", "agentAnsweredInLastRun", "guestNotice", "guestHostName",
     ]
-    // config.json keeps an engine only when the creation chose another than the system's; the details always name the
-    // one the machine runs on (ADR-0187).
+    // The details always name the engine; config.json only one off the system's standard (ADR-0187).
     static let resolved = ["chosenEngine": "engine"]
 
     @Test func carriesEveryFieldButWhatOsmatesdKeeps() throws {

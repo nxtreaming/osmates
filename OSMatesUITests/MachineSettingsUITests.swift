@@ -194,8 +194,6 @@ final class MachineSettingsUITests: UITestCase {
         XCTAssertFalse(window.pane("Sound").exists)
     }
 
-    // A Linux server on OSMates' own engine shows its engine in Hardware with what it changes, has no Rosetta or Secure
-    // Boot there, and has a Sound pane (ADR-0187).
     @MainActor
     func testHardwareNamesALinuxMachinesEngine() throws {
         let name = UITestSupport.uniqueName()

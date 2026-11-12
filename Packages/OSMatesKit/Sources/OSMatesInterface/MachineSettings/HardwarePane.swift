@@ -3,8 +3,7 @@ import OSMatesPresentation
 import SwiftUI
 
 // CPUs, memory, an engine machine's processor name, a Windows machine's firmware and a Linux machine's Rosetta and
-// Secure Boot, which change only while the machine is shut down (ADR-0079, ADR-0096, ADR-0134, ADR-0167, ADR-0172),
-// and the engine, which never changes (ADR-0187).
+// Secure Boot, which change only while the machine is shut down (ADR-0079, ADR-0096, ADR-0134, ADR-0167, ADR-0172).
 struct HardwarePane: View {
     let model: MachineSettingsModel
 

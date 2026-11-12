@@ -3,10 +3,7 @@ import OSMatesDomain
 import OSMatesPlatform
 import Testing
 
-// A Linux machine from a cloud image on OSMates' own engine, chosen at its creation (ADR-0187): its agent answers over
-// the engine's socket device, its kernel writes to the PL011, it sees the Mac's battery and OSMates Audio, and it
-// suspends, snapshots its memory and clones as on Virtualization.framework. The agent suites run on it as well with
-// OSMATES_LINUX_ENGINE=hypervisor.
+// The agent suites also run on the engine with OSMATES_LINUX_ENGINE=hypervisor (ADR-0187).
 extension IntegrationTests {
     @Suite(.serialized) struct LinuxOnTheEngine {
         let environment = IntegrationEnvironment.current
@@ -56,8 +53,7 @@ extension IntegrationTests {
             try environment.run(environment.cli, "vm", "delete", name)
         }
 
-        // An agent's session makes each server on the engine with vm_create's engine, muted as every agent's machine
-        // on the engine is, and vm_info names the engine; the agent answers there.
+        // Every machine an agent makes on the engine is muted.
         @Test(.timeLimit(.minutes(40)), arguments: ["debian-13", "ubuntu-26.04", "fedora-44"])
         func createsACloudImageThroughMCP(from image: String) async throws {
             let environment = try #require(environment)
@@ -105,8 +101,6 @@ extension IntegrationTests {
             #expect(try environment.guestOutput(name, "cat", "/proc/asound/cards").contains("OSMates Audio"))
         }
 
-        // The vsock driver bound the engine's device, the battery reads the Mac's, the sound card is OSMates Audio, and
-        // the mouse has back and forward buttons.
         func checkTheEnginesDevices(of name: String, _ environment: IntegrationEnvironment) throws {
             let driver = try environment.exec(
                 name, ["sh", "-c", "ls /sys/bus/virtio/drivers/vmw_vsock_virtio_transport | grep -c virtio"])
@@ -116,8 +110,7 @@ extension IntegrationTests {
             #expect(present == (HostPowerSource().battery() == nil ? "0" : "1"), "BAT0 present: \(present)")
             let cards = try environment.guestOutput(name, "cat", "/proc/asound/cards")
             #expect(cards.contains("OSMates Audio"), "\(cards)")
-            // BTN_SIDE and BTN_EXTRA, 0x113 and 0x114: bits 19 and 20 of the KEY bitmap's fifth 64-bit word, which
-            // Linux prints from the highest word down.
+            // BTN_SIDE and BTN_EXTRA: bits 19 and 20 of the fifth word, which Linux prints highest word first.
             let devices = try environment.guestOutput(name, "cat", "/proc/bus/input/devices")
             let mouse = devices.components(separatedBy: "\n\n").first { $0.contains("OSMates USB Mouse") }
             let keys = mouse?.split(separator: "\n").first { $0.hasPrefix("B: KEY=") }
@@ -126,8 +119,7 @@ extension IntegrationTests {
             #expect(buttons >> 19 & 0b11 == 0b11, "the mouse: \(mouse ?? "none")")
         }
 
-        // A suspend resumes the same boot through the socket device's transport reset, and a snapshot with memory
-        // reverts to it.
+        // A resume reaches the agent again through the socket device's transport reset.
         func checkSuspendAndMemorySnapshot(of name: String, _ environment: IntegrationEnvironment) async throws {
             let boot = try environment.guestOutput(name, "cat", "/proc/sys/kernel/random/boot_id")
             try environment.run(environment.cli, "vm", "suspend", name)

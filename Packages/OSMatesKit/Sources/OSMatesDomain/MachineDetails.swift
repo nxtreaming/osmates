@@ -16,7 +16,6 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
     public var source: ImageSource?
     public var account: GuestAccount
     public var createdAt: Date
-    // The engine it runs on, chosen at its creation (ADR-0187).
     public var engine: VirtualMachineEngineKind
     public var isEphemeral: Bool
     public var owner: MachineOwner?
@@ -139,7 +138,6 @@ extension ConfiguredMachine {
         templateSince != nil
     }
 
-    // Settings a Linux machine has where its engine gives them (ADR-0187).
     public var takesRosetta: Bool {
         operatingSystem == .linux && engine.has(.rosetta, for: operatingSystem)
     }
@@ -163,7 +161,6 @@ extension ConfiguredMachine {
             removing: hasAcceleratedGraphics ? [.memorySnapshots] : [])
     }
 
-    // Nil for a system that runs on one engine.
     public var chosenEngineFacts: EngineFacts? {
         guard VirtualMachineEngineKind.choices(for: operatingSystem).count > 1 else { return nil }
         return engineFacts.distinguishing(for: operatingSystem)

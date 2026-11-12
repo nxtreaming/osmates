@@ -197,15 +197,13 @@ public struct HypervisorEngine: VirtualMachineEngine {
 
     // Supplied by the composition root: the network comes from vmnet, or from the daemon.
     public typealias NetworkBinder = @Sendable (NetworkAttachment, NetworkLease?) async throws -> NetworkBinding
-    // Over the guest's serial port or socket device, which another adapter speaks on; `frozenTime` is how long the
-    // guest's clock stood still.
+    // Over the guest's serial port or socket; `frozenTime` is how long the guest's clock stood still.
     public typealias GuestAgentConnector =
         @Sendable (FileHandle, _ frozenTime: @escaping @Sendable () -> Duration) async throws -> GuestAgentConnection
     // A Linux guest agent's DNS connection, which `dns/open` turns into the guest's DNS (ADR-0015, amended).
     public typealias GuestDNSOpener = @Sendable (FileHandle) async throws -> any GuestDNSChannel
 
-    // The guest agent: Windows' over the USB serial port (ADR-0028), Linux's on the vsock port it listens on, as on
-    // Virtualization.framework (ADR-0187).
+    // Windows' agent is on the USB serial port (ADR-0028), Linux's on its vsock port (ADR-0187).
     public struct GuestAgentEndpoint: Sendable {
         public var port: UInt32
         public var connect: GuestAgentConnector

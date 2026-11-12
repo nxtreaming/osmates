@@ -15,7 +15,6 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case secureBoot
         // The template for Xcode work's Xcode and its license (ADR-0179).
         case xcode
-        // The engine of a Linux machine (ADR-0187).
         case engine
     }
 
@@ -127,7 +126,6 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case xcodeMissing(String)
         case xcodeNotApple(String)
         case xcodeNeedsSetUp
-        // A template that runs on its own engine alone, and what an engine lacks that the request asks for (ADR-0187).
         case engineNotForTemplate(VirtualMachineEngineKind)
         case engineLacks(MachineCapability)
         // Warnings.

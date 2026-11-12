@@ -21,8 +21,6 @@ import Testing
         return try await library.finishLinuxCreation(creation) { _ in }
     }
 
-    // The engine's machine keeps EDK2 without Secure Boot in its bundle, points its kernel at the PL011, and has
-    // its sound settings, a processor and no Secure Boot, whatever the image's loader.
     @Test(arguments: ["debian-13", "ubuntu-26.04", "fedora-44"])
     func stagesTheEnginesFirmwareAndConsole(image: String) async throws {
         await images.setCatalogLoaderSigners(["Microsoft Corporation UEFI CA 2011"])

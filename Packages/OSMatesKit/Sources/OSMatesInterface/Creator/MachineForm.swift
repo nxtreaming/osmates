@@ -736,8 +736,7 @@ private struct DisplaySection: View {
     }
 }
 
-// A Linux server from a cloud image runs on either engine, chosen here once; the footer says what the choice changes
-// (ADR-0187).
+// The only place to choose an engine: a machine never changes it (ADR-0187).
 private struct EngineSection: View {
     @Bindable var creator: MachineCreatorModel
 

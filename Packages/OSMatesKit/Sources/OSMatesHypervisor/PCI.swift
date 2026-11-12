@@ -677,8 +677,7 @@ struct PCISlots {
     // The USB controller, or the root port above it (ADR-0178).
     static let usb = 1
     // Bus 0 has 32 device numbers: the host bridge, the USB controller, the disks, the display, the network and the
-    // file system, which came last so that the others kept their numbers (ADR-0043), and a Linux guest's socket device
-    // after them, which takes one disk's room (ADR-0187).
+    // file system, which came last so that the others kept their numbers (ADR-0043).
     static let diskLimit = 27
     let diskCount: Int
     let hasSocket: Bool

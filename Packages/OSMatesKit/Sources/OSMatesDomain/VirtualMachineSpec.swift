@@ -310,8 +310,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         display != nil && basicDisplay != true
     }
 
-    // A display on the engine, whose virtio GPU can offer more scanouts: the library's Windows machines, and a spec
-    // file's Linux one, whose kernel drives them all (ADR-0188).
+    // A display on the engine, whose virtio GPU can offer more scanouts (ADR-0188).
     public var takesDisplayCount: Bool {
         boot.engine == .hypervisor && display != nil
     }
@@ -338,12 +337,11 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         }
     }
 
-    // What the engine gives a Linux guest, by the table every surface reads (ADR-0187).
     public var takesRosetta: Bool {
         isLinux && boot.engine.has(.rosetta, for: .linux)
     }
 
-    // A Linux display the accelerated GPU can draw.
+    // A Linux display on Virtualization.framework, which the accelerated GPU can draw.
     public var takesAcceleratedGraphics: Bool {
         display != nil && isLinux && boot.engine.has(.acceleratedGraphics, for: .linux)
     }

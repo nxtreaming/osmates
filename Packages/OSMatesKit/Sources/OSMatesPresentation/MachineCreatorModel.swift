@@ -324,7 +324,6 @@ public final class MachineCreatorModel {
         return engine.flatMap(template.on) ?? template
     }
 
-    // What choosing the engine changes for a Linux server: what it gives that the other does not, and what it lacks.
     public var engineFacts: EngineFacts? {
         guard let template = engineTemplate, template.takesEngineChoice else { return nil }
         return EngineFacts(engine: template.engine, system: template.system).distinguishing(for: template.system)

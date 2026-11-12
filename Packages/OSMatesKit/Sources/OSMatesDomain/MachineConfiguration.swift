@@ -16,8 +16,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
     public var source: ImageSource?
     public var account: GuestAccount
     public var createdAt: Date
-    // The engine its creation chose, which it keeps; absent is its system's standard one: Virtualization.framework for
-    // Linux and macOS, OSMates' own for Windows (ADR-0187).
+    // Absent for the system's standard engine; a machine never changes engine (ADR-0187).
     public var chosenEngine: VirtualMachineEngineKind?
     // Deleted once it stops (ADR-0033).
     public var isEphemeral: Bool
@@ -175,7 +174,6 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         self.account = account
         // config.json keeps whole seconds.
         self.createdAt = Date(timeIntervalSince1970: createdAt.timeIntervalSince1970.rounded(.down))
-        // The standard engine is the absent one, so config.json names an engine only when the creation chose another.
         chosenEngine = engine == .standard(for: operatingSystem) ? nil : engine
         self.isEphemeral = isEphemeral
         self.owner = owner
@@ -287,8 +285,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
     private func bootSpec(in bundle: MachineBundle) -> VirtualMachineSpec {
         switch operatingSystem {
         case .linux where engine == .hypervisor:
-            // The firmware the creation copied, without a TPM, and a real-time clock that counts UTC from each start, as
-            // Linux keeps it (ADR-0187).
+            // No TPM, and a clock that counts UTC from each start, as Linux keeps it (ADR-0187).
             VirtualMachineSpec(
                 id: id,
                 name: name,

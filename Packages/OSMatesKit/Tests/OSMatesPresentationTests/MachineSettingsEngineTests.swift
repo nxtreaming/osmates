@@ -5,8 +5,7 @@ import OSMatesPresentation
 import OSMatesTesting
 import Testing
 
-// The Hardware pane names the engine a machine was created on, which it keeps, and for Linux what that engine gave and
-// took away against the other (ADR-0187).
+// A machine keeps the engine it was created on (ADR-0187).
 extension MachineSettingsModelTests {
     @Test func hardwareNamesTheEngineAndWhatItChanges() async throws {
         var onTheEngine = try await machine("engine")

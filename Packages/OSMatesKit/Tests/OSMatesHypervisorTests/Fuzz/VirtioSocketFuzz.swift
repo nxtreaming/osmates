@@ -3,9 +3,7 @@ import OSMatesTesting
 
 @testable import OSMatesHypervisor
 
-// `virtio-vsock`: the socket device as a driver reaches it (VIRTIO 1.3, 5.10, ADR-0187), with packets the guest sends,
-// receive and event buffers it gives, and the host's ends opening, giving, taking and closing without sockets. Every
-// packet the device delivers is the host's to the guest's context and as long as its header says.
+// `virtio-vsock`: the socket device as a driver and the host's ends reach it, without sockets (ADR-0187).
 enum VirtioSocketFuzz {
     enum Operation: Int, CaseIterable {
         case transmit, receive, event, open, give, take, end, drop, restore
@@ -29,8 +27,7 @@ enum VirtioSocketFuzz {
         driving.driver.attach(device)
         defer { device.stop() }
         var keys: [SocketConnections.Key] = []
-        // The packets are checked while only the driver's first start and its notifications touched the rings: a poke,
-        // a register or a reset can leave entries in the used ring that the device never wrote.
+        // A poke, a register or a reset can leave used entries the device never wrote, so they end the checks.
         var (started, trusted) = (false, true)
         while !input.isExhausted {
             let (common, specific) = VirtioFuzz.pick(&input, specific: Operation.allCases.count)
@@ -132,8 +129,7 @@ enum VirtioSocketFuzz {
         return header.bytes + payload
     }
 
-    // What the device returned on the receive queue is a whole packet of the host's to the guest, no longer than the
-    // buffer it went in.
+    // Each packet on the receive queue is the host's to the guest's context and fits its buffer.
     static func check(_ driving: VirtioFuzz.Driving) {
         guard driving.queues > VirtioSocket.Queue.receive else { return }
         let driver = driving.driver
@@ -174,8 +170,7 @@ enum VirtioSocketFuzz {
             program.program.flag(false)
         }
 
-        // Linux's driver: its buffers, the host's connection to the agent accepted, bytes each way, the guest's close
-        // and a restore.
+        // Linux's driver: an accepted connection, bytes each way, the guest's close and a restore.
         var linux = VirtioFuzz.Program(specific: specific)
         linux.start(sizes: [128, 128, 128], vectors: true)
         linux.specific(Operation.receive.rawValue)

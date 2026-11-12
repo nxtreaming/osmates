@@ -109,8 +109,7 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         self.engine = engine
     }
 
-    // The template the machine is made from on the engine the request names, or the template's own when it names one
-    // the template does not run on, which `problems` refuses.
+    // An engine the template does not run on keeps the template's, which `problems` refuses.
     public func template(from template: MachineTemplate) -> MachineTemplate {
         engine.flatMap(template.on) ?? template
     }

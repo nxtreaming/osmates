@@ -5,8 +5,7 @@ import Testing
 
 @testable import OSMatesHypervisor
 
-// The virtio socket device as Linux's vmw_vsock_virtio_transport drives it, with the guest's side played by the test
-// (VIRTIO 1.3, 5.10, ADR-0187).
+// The test plays Linux's vmw_vsock_virtio_transport (VIRTIO 1.3, 5.10, ADR-0187).
 @Suite(.timeLimit(.minutes(1))) final class VirtioSocketTests {
     let driver = VirtioDriver()
     let device: VirtioSocket
@@ -152,8 +151,7 @@ import Testing
         #expect(device.take(from: key, upTo: 64) == .empty)
     }
 
-    // The guest's buffer holds 8 bytes: the device sends that much, asks for credit once, and goes on as the guest
-    // says it took them.
+    // The guest's buffer holds 8 bytes.
     @Test func waitsForTheGuestsCredit() async throws {
         start()
         let key = try await connect(allocation: 8)
@@ -216,8 +214,6 @@ import Testing
         #expect(device.take(from: key, upTo: 64) == .gone)
     }
 
-    // The host's end: bytes written to it reach the guest, the guest's reach it, and its close reaches the guest as a
-    // shutdown.
     @Test func carriesASocketsBytes() async throws {
         start()
         let opening = Task { [device] in try await device.connect(toPort: Self.agentPort, within: .seconds(10)) }
@@ -252,8 +248,7 @@ import Testing
 
     // MARK: - Saved state (ADR-0064)
 
-    // A restored device holds the buffers it held, tells the guest its connections are gone, and takes no host
-    // connection before the guest has heard it.
+    // No host connection before the guest has heard its connections are gone.
     @Test func aRestoreResetsTheGuestsConnections() async throws {
         start(eventBuffers: 2)
         _ = try await connect()
@@ -292,8 +287,7 @@ import Testing
 
     // MARK: - Which transport
 
-    // Windows keeps the serial port of ADR-0028; Linux, and a spec file's guest without a system, take the socket
-    // device, and the bus gives it a slot after the file system.
+    // A spec file's guest without a system is taken for Linux.
     @Test func theGuestsSystemPicksTheTransport() throws {
         #expect(GuestAgentTransport(guestSystem: .windows) == .serialPort)
         #expect(GuestAgentTransport(guestSystem: .linux) == .socket)

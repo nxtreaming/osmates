@@ -459,8 +459,7 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var fixedAddress: IPv4Address?
     // True while a library machine has more displays than its guest's display driver draws (ADR-0188).
     public var guestDrawsOneDisplay: Bool?
-    // Its engine, what the machine has there and what its system's other engine would give it; a spec file's machine's
-    // from its spec (ADR-0187).
+    // What the machine has on its engine and lacks against the other; a spec file's from its spec (ADR-0187).
     public var engine: EngineFacts?
 
     public init(
