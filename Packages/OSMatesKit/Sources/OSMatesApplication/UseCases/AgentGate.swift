@@ -137,6 +137,25 @@ extension AgentGate: VirtualMachineService {
         throw Self.personOnly("Restarting a machine; an agent stops it, then starts it")
     }
 
+    public func usbDevices(of machine: String) async throws -> USBDeviceListing {
+        let facts = try await lookUp(machine)
+        try await authorize(.observe(facts), facts)
+        return try await supervisor.usbDevices(of: machine)
+    }
+
+    // The full profile's, with scope usb and the lease (ADR-0191).
+    public func attachUSB(_ device: USBDeviceSelector, to machine: String) async throws -> USBDeviceChange {
+        let facts = try await lookUp(machine)
+        try await authorize(.usb(facts), facts)
+        return try await supervisor.attachUSB(device, to: machine)
+    }
+
+    public func detachUSB(_ device: USBDeviceSelector, from machine: String) async throws -> USBDeviceChange {
+        let facts = try await lookUp(machine)
+        try await authorize(.usb(facts), facts)
+        return try await supervisor.detachUSB(device, from: machine)
+    }
+
     public func remountShares(of machine: String) async throws -> ShareMount {
         throw Self.personOnly("Mounting a machine's shares again")
     }

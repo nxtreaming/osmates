@@ -28,7 +28,7 @@
       "type": "string"
     },
     "preset": {
-      "description": "Settings the clone takes together.",
+      "description": "Settings the clone takes together. agent-sandbox: ephemeral, no shares, the clipboard off, the screen kept on and unlocked, and a network never open: the source's allowlist without rules that reach this Mac or a local network, or package registries, GitHub and model APIs for an open source.",
       "enum": [
         "agent-sandbox"
       ],

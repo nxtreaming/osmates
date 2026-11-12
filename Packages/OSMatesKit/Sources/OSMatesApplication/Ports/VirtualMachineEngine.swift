@@ -172,6 +172,20 @@ public protocol RunningMachine: Sendable {
     // guest's own eject then comes as `discEjectedByGuest`. Virtualization.framework detaches at once.
     func ejectDisc(from index: Int, force: Bool) async throws -> DiscEject
     func discs() async -> [DiscStatus]
+
+    // Whether this run takes passthrough USB devices, or why not: Virtualization.framework's only on the xHCI controller
+    // the run started with (ADR-0191).
+    var usbRefusal: USBRefusal? { get async }
+    // Hands the Mac's device to the guest, as a device plugged in. Throws `USBAttachFailure` for what the engine
+    // refused, or `USBRefusal` for a device this engine does not take.
+    func attachUSB(_ device: HostUSBDevice) async throws
+    // Takes it out of the guest, as a device unplugged; nothing when the machine does not have it.
+    func detachUSB(registryID: UInt64) async throws
+    // The devices the machine has now, by their registry IDs.
+    func attachedUSB() async -> Set<UInt64>
+    // The policy's limit now, which an engine that reads every configuration of a device holds its attaches to, as it
+    // held them to the spec's from the start (ADR-0086 decision 17). Returns the devices in that the limit refuses.
+    func limitUSB(_ limit: USBNetworkLimit?) async -> [UInt64: USBRefusal]
 }
 
 extension RunningMachine {
@@ -186,6 +200,26 @@ extension RunningMachine {
     // An engine whose display follows only its own device has no guest step.
     public func guestStepBegan(within limit: Duration) async {}
     public func guestStepEnded(answered: Bool) async {}
+
+    // An engine without passthrough takes no device.
+    public var usbRefusal: USBRefusal? {
+        get async { .notOnThisEngine }
+    }
+
+    public func attachUSB(_ device: HostUSBDevice) async throws {
+        throw USBRefusal.notOnThisEngine
+    }
+
+    public func detachUSB(registryID: UInt64) async throws {}
+
+    public func attachedUSB() async -> Set<UInt64> {
+        []
+    }
+
+    // An engine that sees only the configuration macOS reports, which the runner judges, as Virtualization.framework.
+    public func limitUSB(_ limit: USBNetworkLimit?) async -> [UInt64: USBRefusal] {
+        [:]
+    }
 }
 
 // What the person's use of the machine's window sends; agents' input is never one of these (ADR-0113).
@@ -305,6 +339,8 @@ public enum MachineEvent: Sendable, Equatable {
     // build, which left its drive empty (ADR-0152).
     case discEjectedByGuest(drive: Int, disc: OpenedDisc)
     case discUnavailable(drive: Int, name: String, reason: DiscRefusal)
+    // A passthrough device left the guest by itself: it was unplugged, or macOS took it back (ADR-0191).
+    case usbDeviceLeft(registryID: UInt64)
 }
 
 // What the display device made of a new size.

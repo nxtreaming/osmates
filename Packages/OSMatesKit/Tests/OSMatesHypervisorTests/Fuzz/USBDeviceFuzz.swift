@@ -83,18 +83,18 @@ enum USBDeviceFuzz {
             switch Operation.allCases[input.choice(Operation.allCases.count)] {
             case .control:
                 let setup = USBSetup(packet: input.integer(UInt64.self))
-                let reply = device.control(setup, data: Data(input.bytes(upTo: 256)))
-                if setup.isIn, let reply, reply.count > Int(setup.length) {
+                let transfer = device.controlTransfer(setup, data: Data(input.bytes(upTo: 256)))
+                if setup.isIn, case .completed(let reply) = transfer, reply.count > Int(setup.length) {
                     fatalError("\(type(of: device)): a control reply longer than asked")
                 }
             case .transferIn:
                 let length =
                     input.flag() ? Int(input.integer(UInt16.self)) : Int(input.integer(UInt32.self) % (4 << 20))
                 let endpoint = input.choice(16)
-                // Bulk-Only's data and CSW fit what the host asks; an interrupt endpoint's report or notification goes
-                // whole, and the controller keeps what the TD holds.
+                // Bulk-Only's data and CSW fit what the host asks, as does what a device of the Mac's sent; an
+                // interrupt endpoint's report or notification goes whole, and the controller keeps what the TD holds.
                 if case .completed(let data) = device.transferIn(endpoint: endpoint, length: length),
-                    data.count > length, device is USBMassStorage
+                    data.count > length, device is USBMassStorage || device is USBPassthroughDevice
                 {
                     fatalError("\(type(of: device)): an IN transfer longer than asked")
                 }

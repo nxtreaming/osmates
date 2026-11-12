@@ -129,9 +129,10 @@ struct VirtualMachineConfigurationBuilder {
     }
 
     // Cold starts include discs in the xHCI controller. Restores attach them before the guest runs because the
-    // framework refuses a saved device in the configuration after a run detached one (ADR-0152).
+    // framework refuses a saved device in the configuration after a run detached one (ADR-0152). Passthrough devices
+    // always go on once the machine runs, as they come and go with the Mac's (ADR-0191).
     func usbControllers(for spec: VirtualMachineSpec, discs: [Int: URL]) throws -> [VZUSBControllerConfiguration] {
-        guard spec.takesDiscsWhileRunning else { return [] }
+        guard spec.hasFrameworkUSBController else { return [] }
         let controller = VZXHCIControllerConfiguration()
         if spec.savedState == nil {
             controller.usbDevices = try discs.sorted { $0.key < $1.key }.map { index, clone in

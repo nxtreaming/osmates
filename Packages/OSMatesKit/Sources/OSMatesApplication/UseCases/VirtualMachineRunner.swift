@@ -283,6 +283,9 @@ public actor VirtualMachineRunner {
     var shareStatuses: [ShareStatus] = []
     let discImages: (any DiscImages)?
     var discs = DiscState()
+    // The USB devices macOS gives OSMates, which this run follows (ADR-0191).
+    let usbAccessories: (any USBAccessories)?
+    var usb = RunnerUSB()
     // Where the agent mounted the shares, and which; the Mac's changes replayed there (ADR-0082).
     var shareMount: (root: String, generation: String, shares: [SharedFolder])?
     // Why the agent did not mount the shares served now.
@@ -516,9 +519,11 @@ public actor VirtualMachineRunner {
         memoryAllowance: @escaping @Sendable () -> UInt64? = { nil },
         egress: (any EgressControl)? = nil,
         egressLog: (any EgressLog)? = nil,
-        discImages: (any DiscImages)? = nil
+        discImages: (any DiscImages)? = nil,
+        usbAccessories: (any USBAccessories)? = nil
     ) {
         self.discImages = discImages
+        self.usbAccessories = usbAccessories
         self.processMemory = processMemory
         self.memoryAllowance = memoryAllowance
         self.egress = egress
@@ -689,6 +694,7 @@ public actor VirtualMachineRunner {
             }
             await report(.running)
             if !isShuttingDown {
+                await startUSB()
                 monitor = Task { await monitorGuest() }
                 if Self.followsUplink(assignment.spec.network) {
                     uplinkWatch = Task { await watchUplink(from: uplinkAtStart) }
@@ -786,8 +792,11 @@ public actor VirtualMachineRunner {
                     await noteGuestEject(drive, disc: disc)
                 case .discUnavailable(let drive, let name, let reason):
                     await noteUnavailableDisc(drive, name: name, reason: reason)
+                case .usbDeviceLeft(let registryID):
+                    await deviceLeft(registryID, device: usb.given.first { $0.registryID == registryID })
                 }
             }
+            stopUSB()
             monitor?.cancel()
             uplinkWatch?.cancel()
             guestDNS?.cancel()
@@ -885,6 +894,7 @@ public actor VirtualMachineRunner {
         startClockStep()
         resumeReadinessCheck()
         await takeUpHeldDisplay()
+        await attachRemembered()
     }
 
     // The suspending clock keeps a Mac's sleep out of an installation's `installRejoinLimit` (ADR-0063).
@@ -2840,6 +2850,11 @@ extension VirtualMachineRunner: MachineControl {
     // The policy the run took, which a rejoin brings to a restarted osmatesd (ADR-0086).
     func recordEgress(_ policy: EgressPolicy) {
         assignment?.spec.egress = policy == .open ? nil : policy
+    }
+
+    // The USB devices the run remembers, which a rejoin brings to a restarted osmatesd (ADR-0191).
+    func recordUSB(_ keys: [USBDeviceKey]) {
+        assignment?.spec.usbDevices = keys.isEmpty ? nil : keys
     }
 
     // The disc a drive has now, which a rejoin brings to a restarted osmatesd (ADR-0152).

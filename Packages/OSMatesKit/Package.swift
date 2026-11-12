@@ -25,6 +25,8 @@ let package = Package(
         .library(name: "OSMatesGuestAgent", targets: ["OSMatesGuestAgent"]),
         .library(name: "OSMatesHypervisor", targets: ["OSMatesHypervisor"]),
         .library(name: "OSMatesFUSE", targets: ["OSMatesFUSE"]),
+        // AccessoryAccess, the USB devices the person gives OSMates, which only the worker follows (ADR-0191).
+        .library(name: "OSMatesAccessories", targets: ["OSMatesAccessories"]),
         .library(name: "OSMatesTPM", targets: ["OSMatesTPM"]),
         // The virtio GPU's protocol, and the virgl device over a renderer.
         .library(name: "OSMatesGPU", targets: ["OSMatesGPU"]),
@@ -95,6 +97,7 @@ let package = Package(
             name: "OSMatesHypervisor",
             dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesGPU", "OSMatesTPM"]),
         .target(name: "OSMatesFUSE", dependencies: ["OSMatesDomain"]),
+        .target(name: "OSMatesAccessories", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesTPM", dependencies: ["CLibTPMS"]),
         .target(name: "OSMatesGPU", dependencies: ["OSMatesDomain"]),
         // EGL on ANGLE's Metal back end and virglrenderer's callbacks, in C.
@@ -180,6 +183,7 @@ let package = Package(
             ],
             resources: [.copy("Fixtures")]),
         .testTarget(name: "OSMatesHypervisorTests", dependencies: ["OSMatesHypervisor", "OSMatesTesting"]),
+        .testTarget(name: "OSMatesAccessoriesTests", dependencies: ["OSMatesAccessories", "OSMatesApplication"]),
         // The renderer's tests load ANGLE from Frameworks.
         .testTarget(
             name: "OSMatesGPUTests", dependencies: ["OSMatesGPU", "OSMatesVirgl", "OSMatesDomain", "OSMatesTesting"]),

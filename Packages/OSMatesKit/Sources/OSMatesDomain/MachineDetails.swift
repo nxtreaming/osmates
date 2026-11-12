@@ -55,6 +55,7 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
     public var templateSince: Date?
     public var macOS: MacOSRecord?
     public var pulledFrom: PulledImage?
+    public var usbDevices: [USBDeviceKey]?
 
     public init(_ configuration: MachineConfiguration) {
         id = configuration.id
@@ -107,6 +108,7 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
         templateSince = configuration.templateSince
         macOS = configuration.macOS
         pulledFrom = configuration.pulledFrom
+        usbDevices = configuration.usbDevices
     }
 }
 

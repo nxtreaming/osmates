@@ -72,7 +72,7 @@ import Testing
     }
 
     // A high-speed device that sends back on its bulk IN endpoint what its bulk OUT endpoint took.
-    final class Loopback: USBDevice, Sendable {
+    final class Loopback: USBBuiltInDevice, Sendable {
         let speed = USBSpeed.high
         let held = Mutex(Data())
         let stalls = Mutex(false)
@@ -435,8 +435,11 @@ import Testing
     @Test func describesItselfAndItsPorts() {
         #expect(controller.readBAR(0, at: 0, width: 1) == 0x40)
         #expect(controller.readBAR(0, at: 2, width: 2) == 0x0100)
-        // The Supported Protocol capability names USB 2.0 for ports 1 to 10.
-        #expect(register(0x20) == 0x0200_0002)
+        // The Supported Protocol capabilities name USB 2.0 for ports 1 to 18, then USB 3.0 for ports 19 to 26.
+        #expect(register(0x20) == 0x0200_0402)
+        #expect(register(0x28) == 0x1201)
+        #expect(register(0x30) == 0x0300_0002)
+        #expect(register(0x38) == 0x0813)
 
         let keyboard = register(0x440)
         #expect(keyboard & 1 == 1, "connected")

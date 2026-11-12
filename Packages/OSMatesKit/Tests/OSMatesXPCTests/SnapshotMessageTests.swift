@@ -152,7 +152,7 @@ import Testing
     @Test(arguments: [
         "osmates://machine/snapshots",
         "osmates://machine/\(VirtualMachineID())/snapshots/extra",
-        "osmates://machine/\(VirtualMachineID())/settings?pane=usb",
+        "osmates://machine/\(VirtualMachineID())/settings?pane=printers",
         "osmates://machine/\(VirtualMachineID())/settings?pane=recording",
         "osmates://machine/\(VirtualMachineID())/settings?pane=network&x=1",
         "osmates://machine/\(VirtualMachineID())/snapshots?delete=all",

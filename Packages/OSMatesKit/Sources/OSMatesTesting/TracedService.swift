@@ -144,6 +144,15 @@ public final class TracedService: VirtualMachineService {
     public func remountShares(of machine: String) async throws -> ShareMount {
         try await current("remountShares").remountShares(of: machine)
     }
+    public func usbDevices(of machine: String) async throws -> USBDeviceListing {
+        try await current("usbDevices").usbDevices(of: machine)
+    }
+    public func attachUSB(_ device: USBDeviceSelector, to machine: String) async throws -> USBDeviceChange {
+        try await current("attachUSB").attachUSB(device, to: machine)
+    }
+    public func detachUSB(_ device: USBDeviceSelector, from machine: String) async throws -> USBDeviceChange {
+        try await current("detachUSB").detachUSB(device, from: machine)
+    }
     public func screenshot(of id: VirtualMachineID, display: Int) async throws -> Screenshot {
         try await current("screenshot").screenshot(of: id, display: display)
     }

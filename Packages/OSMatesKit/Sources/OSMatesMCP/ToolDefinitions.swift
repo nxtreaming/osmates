@@ -51,10 +51,12 @@ extension VirtualMachineToolbox {
     }
 
     private static let vm = string("The machine's name or identifier, as vm_list shows it.")
+    private static let usbDevice = string("vendor:product in hex.")
+    private static let usbSerial = string("If two share the ID.")
     private static let queue = boolean(
         "Waits while two macOS machines run, or the two machines OSMates Free runs; false refuses. Default true.")
     private static let waitSeconds = integer(
-        "How long to wait for the operation before answering with a job to follow; default 20.", 0...30)
+        "Seconds to wait before answering with a job to follow; default 20.", 0...30)
     private static let coordinateSpace = string(
         "display: pixels of what the display shows now (default). screenshot: pixels of a scaled screenshot "
             + "screenshot_width wide. normalized_1000: 0 to 999 across each side.", CoordinateSpace.Kind.names)
@@ -97,15 +99,14 @@ extension VirtualMachineToolbox {
             description: """
                 Describes a machine: its state, system, resources, origin, display and frame, its guest agent with \
                 the guest's system and addresses and, in macOS, whether OSMates Agent may use accessibility \
-                features, who is signed in at its screen and any prompt there, its clipboard, the folders of the Mac \
-                it shares with the drive the guest sees them under, the ports of this Mac it forwards to the guest, \
-                its snapshots, the space its disk takes on the Mac, whether its guest has yet to grow its system \
-                volume to fill a grown disk, and whether its disk image is in so many pieces on the Mac that \
-                snapshots and clones hold it longer. Sound gives the mute, the microphone's state and macOS's \
-                answer, while it runs for Windows each stream's frames, peak and latency, without naming the Mac's \
+                features, who is signed in at its screen and any prompt there, its clipboard, the Mac's folders it \
+                shares with the guest's drive for each, the Mac's ports it forwards, its snapshots, the space its \
+                disk takes on the Mac, a grown disk its guest has yet to fill, and a disk image in so many pieces \
+                that snapshots and clones hold it longer. Sound gives the mute, the microphone's state and macOS's \
+                answer, for Windows while it runs each stream's frames, peak and latency, without naming the Mac's \
                 devices, and for the others, running or suspended, thisRun, which holds until it stops; while it \
-                runs and is not paused, activity gives how busy the guest kept its CPUs over the last 5 seconds, and \
-                the CPU and power its process takes on the Mac.
+                runs unpaused, activity gives the guest's CPU over the last 5 seconds and its process's CPU and power \
+                on the Mac.
                 """,
             inputSchema: object(["vm": vm], required: ["vm"]), annotations: annotations(readOnly: true)),
         MCPTool(
@@ -144,19 +145,36 @@ extension VirtualMachineToolbox {
                 ], required: ["vm"]),
             annotations: annotations(readOnly: false, destructive: true)),
         MCPTool(
+            name: "vm_usb_devices", title: "List USB devices",
+            description: """
+                Lists the USB devices given to OSMates in macOS's Virtual Machine Accessories menu and those the \
+                machine remembers.
+                """,
+            inputSchema: object(["vm": vm], required: ["vm"]), annotations: annotations(readOnly: true)),
+        MCPTool(
+            name: "vm_usb_attach", title: "Attach a USB device",
+            description: """
+                Attaches a USB device to a running machine, which remembers it and saves no memory meanwhile. A \
+                limited network refuses network devices.
+                """,
+            inputSchema: object(["vm": vm, "device": usbDevice, "serial": usbSerial], required: ["vm", "device"]),
+            annotations: annotations(readOnly: false)),
+        MCPTool(
+            name: "vm_usb_detach", title: "Detach a USB device", description: "Detaches a USB device and forgets it.",
+            inputSchema: object(["vm": vm, "device": usbDevice, "serial": usbSerial], required: ["vm", "device"]),
+            annotations: annotations(readOnly: false, destructive: true)),
+        MCPTool(
             name: "vm_create", title: "Create a virtual machine",
             description: """
                 Creates a virtual machine from an image without starting it: a Linux image such as debian-13, an arm64 \
                 Linux disk image by https URL with checksum or by path, macos for the newest macOS this Mac runs or one \
-                from an IPSW file, or windows for Windows 11 from an ISO image. debian-13-desktop is Debian with an \
-                Xfce desktop that signs in by itself, set up in a few minutes. omarchy is Omarchy, Arch Linux with \
-                Hyprland, installed from its 6 GB ISO in a minute or two after the download, and signs in by itself \
-                too. ubuntu-26.04-server-iso and fedora-44-server-iso install a server from its official ISO. These \
-                three take no user_data. Resources left out take the image's defaults. The first machine from an \
-                image downloads it; macos downloads tens of GB, installs for several minutes and boots once to set up \
-                its account, agent, locale and U.S. keyboard; windows installs for about 20 minutes. It runs as a job: \
-                see wait_seconds. An interrupted creation, which vm_list shows, goes on with resume or goes with \
-                vm_delete.
+                from an IPSW file, or windows for Windows 11 from an ISO image. debian-13-desktop (Debian with Xfce) \
+                and omarchy (Arch Linux with Hyprland) are desktops that sign in by themselves. \
+                ubuntu-26.04-server-iso and fedora-44-server-iso install a server from its official ISO. Resources \
+                left out take the image's defaults. The first machine from an image downloads it; macos downloads \
+                tens of GB, installs for several minutes and boots once to set up its account, agent, locale and U.S. \
+                keyboard; windows installs for about 20 minutes. An interrupted creation, which vm_list shows, goes \
+                on with resume or goes with vm_delete.
                 """,
             inputSchema: object(
                 [
@@ -171,8 +189,8 @@ extension VirtualMachineToolbox {
                     "user_data": [
                         "type": "string", "maxLength": .number(Double(GuestUserData.maximumSize)),
                         "description": .string(
-                            "Linux: cloud-init user-data, such as a #cloud-config document, applied at the first boot "
-                                + "with OSMates' account and agent."),
+                            "Linux, but not omarchy or an -iso image: cloud-init user-data, such as a #cloud-config "
+                                + "document, applied at the first boot with OSMates' account and agent."),
                     ],
                     "password": string(
                         "macos and windows: the account's password, kept in the Keychain for vm_sign_in. Required for "
@@ -232,17 +250,18 @@ extension VirtualMachineToolbox {
             name: "vm_import", title: "Import a machine from another app",
             description: """
                 Imports a Windows 11 for Arm, Linux for Arm or macOS machine another Mac app made, from its folder or \
-                a disk file, without starting it: VMDK with a VMX file, a .hdd folder, a config.plist bundle, or a \
-                folder with HardwareModel, MachineIdentifier, AuxiliaryStorage and Disk.img. Its disks' current state \
-                is converted; the source is not changed, and the person approves the path each time. It keeps its \
-                identity: Windows' system UUID, Linux's MAC address, macOS' machine identifier, unless new_identity. \
-                Windows' TPM stays behind, and BitLocker asks for its recovery key unless the old machine ran the \
-                preparation first. check reads it and says what was found, what stays behind and the preparation, \
-                creating nothing. It runs as a job: see wait_seconds.
+                a disk file, without starting it. Its disks' current state is converted; the source is not changed, \
+                and the person approves the path each time. It keeps its identity unless new_identity. Windows' TPM \
+                stays behind, and BitLocker asks for its recovery key unless the old machine ran the preparation \
+                first. check reads it and says what was found, what stays behind and the preparation, creating \
+                nothing.
                 """,
             inputSchema: object(
                 [
-                    "path": string("The machine's folder or disk file, an absolute path on this Mac."),
+                    "path": string(
+                        "The machine's folder or disk file, an absolute path on this Mac: VMDK with a VMX file, a "
+                            + ".hdd folder, a config.plist bundle, or a folder with HardwareModel, MachineIdentifier, "
+                            + "AuxiliaryStorage and Disk.img."),
                     "name": string("Default: from its settings or folder name."),
                     "new_identity": boolean(
                         "Windows a new system UUID, Linux a new MAC address, macOS a new machine identifier. Default "
@@ -264,16 +283,11 @@ extension VirtualMachineToolbox {
             name: "vm_clone", title: "Clone a virtual machine",
             description: """
                 Makes a new machine from another, as it is now or as one of its snapshots was, without copying its \
-                disk. A running source keeps running; it is held while its disk is copied, longer when vm_info says \
-                its disk image is in many pieces. The clone has a new name and MAC address, a new identity unless \
-                keep_identifier, keeps its source's shared folders of the Mac, which it can change, does not share \
-                the clipboard, has none of its source's forwards of this Mac's ports, and is muted on the Mac. A \
-                template's clone is a machine like any other, and the template stays as it is. preset agent-sandbox \
-                makes it ephemeral with no \
-                shares and the clipboard off, for an agent to work in on a copy of a folder that vm_workspace_push \
-                puts in once it runs. Its network is never open: the source's allowlist without rules that reach this \
-                Mac or a local network, or package registries, GitHub and model APIs for an open source. Its guest \
-                keeps its screen on and unlocked.
+                disk. A running source keeps running, held while its disk is copied. The clone has a new name and \
+                MAC address, a new identity unless keep_identifier, keeps its source's shared folders of the Mac, \
+                which it can change, does not share the clipboard, has none of its source's forwards of this Mac's \
+                ports, and is muted on the Mac. A template's clone is a machine like any other, and the template \
+                stays as it is.
                 """,
             inputSchema: object(
                 [
@@ -286,7 +300,10 @@ extension VirtualMachineToolbox {
                         "Keep a macOS source's machine identifier, so Xcode's provisioning UDID stays; only one "
                             + "machine with it runs at a time. Default false."),
                     "preset": string(
-                        "Settings the clone takes together.", MachinePreset.allCases.map(\.rawValue)),
+                        "Settings the clone takes together. agent-sandbox: ephemeral, no shares, the clipboard off, "
+                            + "the screen kept on and unlocked, and a network never open: the source's allowlist "
+                            + "without rules that reach this Mac or a local network, or package registries, GitHub and "
+                            + "model APIs for an open source.", MachinePreset.allCases.map(\.rawValue)),
                     "egress_mode": string(
                         "The source's rules, or a sandbox's, under a narrower mode; default the source's network "
                             + "access, or a sandbox's.",
@@ -454,16 +471,15 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "vm_events", title: "List virtual machine events",
             description: """
-                Lists what happened to machines, oldest first, each with a number: a creation starting, being \
-                interrupted or ending in a machine, a machine deleted, state changes, suspended among them, a resume \
-                from saved memory with when the memory was saved and how the GIC came back, a suspension's memory \
-                discarded, the guest agent connecting, being updated to the app's build, failing to update or no \
-                longer answering, an unresponsive guest, the login screen, sign-ins, locking, system prompts such as \
-                User Account Control, a share the guest does not see, the display showing a new size, after which \
-                coordinates are of that size, a disk compaction or growth starting and ending, the guest's system \
-                volume growing or not, the disk image's piece count landing in vm_info, a destination the machine's \
-                network access refused, and a change of that access. At most 100 events a call: pass after to get \
-                only newer events, and wait_seconds to wait for one.
+                Lists what happened to machines, oldest first, each with a number: creations starting, interrupted \
+                or ending in a machine, deletions, state changes, suspended among them, resumes from saved memory, \
+                discarded suspensions, the guest agent connecting, updating to the app's build, failing to update or \
+                no longer answering, an unresponsive guest, the login screen, sign-ins, locking, system prompts such \
+                as User Account Control, shares the guest does not see, the display showing a new size, after which \
+                coordinates are of that size, disk compaction and growth, the system volume growing or not, the disk \
+                image's piece count, destinations the network access refused, changes of that access, and USB \
+                attaches, detaches and refusals. At most 100 events a call: pass after to get only newer events, and \
+                wait_seconds to wait for one.
                 """,
             inputSchema: object(
                 [
@@ -534,18 +550,17 @@ extension VirtualMachineToolbox {
             name: "vm_exec", title: "Run a program in a virtual machine",
             description: """
                 Runs a program in a running machine as a job and returns its exit status and output, up to 16 KiB of \
-                each stream; job_output reads the rest. It runs as root unless user names another account, and with \
-                desktop as the user at the screen; otherwise in Windows as LocalSystem, in C:\\ unless cwd says \
-                otherwise. background returns at once, for servers and builds. stdin is text for its standard input. \
-                With desktop and background it opens an app on the user's desktop that stays until job_cancel ends it \
-                and what it started, without asking it to close; apps the system starts for it, such as packaged apps, \
-                are not ended. A credential the person granted is in its variable as a placeholder, which OSMates \
-                replaces with the value on requests to the credential's hosts; vm_info lists them.
+                each stream; job_output reads the rest. It runs as root unless user names another account, with \
+                desktop as the user at the screen, and otherwise in Windows as LocalSystem. With desktop and \
+                background it opens an app on the user's desktop that job_cancel ends with what it started. A \
+                credential the person granted is in its variable as a placeholder, which OSMates replaces with the \
+                value on requests to the credential's hosts; vm_info lists them.
                 """,
             inputSchema: object(
                 commandProperties.merging([
                     "vm": vm, "stdin": string("Text for standard input."),
-                    "background": boolean("Return the job at once; default false."), "wait_seconds": waitSeconds,
+                    "background": boolean("Return the job at once, for a server or a build; default false."),
+                    "wait_seconds": waitSeconds,
                 ]) { _, new in new }, required: ["vm", "argv"]),
             annotations: annotations(readOnly: false, destructive: true, openWorld: true), supportsTasks: true),
         MCPTool(
@@ -641,9 +656,8 @@ extension VirtualMachineToolbox {
                 copies files out whether it succeeded or not, and deletes the clone whatever happens; a clone the \
                 person took control of stays until they give it back, close its window or stop it. Returns the \
                 exit status and output like vm_exec. With desktop, a clone at its login screen is signed in first with the \
-                source's password. The source machine is not changed. The result starts with a warning when the \
-                clone had no internet, no name service or a clock that was not set, then the workspace's report. A \
-                macOS clone waits while two macOS machines run.
+                source's password. The source machine is not changed. A macOS clone waits while two macOS machines \
+                run.
                 """,
             inputSchema: object(
                 commandProperties.merging([
@@ -756,9 +770,8 @@ extension VirtualMachineToolbox {
                 lacks: IntlBackslash, IntlYen, IntlRo, Lang1, Lang2. Keys go as named, whatever the window's \
                 shortcuts; a letter or digit with ctrl, alt or win on Windows, or cmd or ctrl on macOS, follows the \
                 guest's layout. Text types on the guest's layout; type_text pastes what it cannot. Keys and buttons \
-                a session holds go up when it ends. While a person watches the machine's window, each pointer \
-                action waits up to half a second for your pointer to reach its target, and a click, scroll or key of \
-                the person there pauses this session.
+                a session holds go up when it ends. A click, scroll or key of the person in the machine's window \
+                pauses this session.
                 """,
             inputSchema: object(
                 [
@@ -781,18 +794,18 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "type_text", title: "Type text in a virtual machine",
             description: """
-                Types text into the focused field. keys types it as keystrokes on the guest's keyboard layout at the \
-                keyboard's pace, about 40 characters a second, at most 30 seconds of typing a call, and refuses with \
-                nothing typed what that layout cannot type, or anything under a macOS input method; paste puts it on \
-                the guest's clipboard and presses the \
-                paste shortcut, which works with any layout and any characters but needs a signed-in user and the \
-                guest agent in macOS or Windows. auto (the default) types what fits within 30 seconds and pastes what \
-                is longer or the layout cannot type. submit presses Return after it.
+                Types text into the focused field as keys, about 40 characters a second and at most 30 seconds of \
+                them a call, or by pasting it; method says which.
                 """,
             inputSchema: object(
                 [
                     "vm": vm, "text": string("The text."),
-                    "method": string("Default auto.", ["auto", "keys", "paste"]),
+                    "method": string(
+                        "keys: keystrokes on the guest's layout, refusing with nothing typed what it cannot type or "
+                            + "anything under a macOS input method. paste: the guest's clipboard and paste shortcut, "
+                            + "for any layout and characters; needs a signed-in user and, in macOS or Windows, the "
+                            + "guest agent. auto (default): keys for what fits in 30 seconds, paste for what is longer "
+                            + "or the layout cannot type.", ["auto", "keys", "paste"]),
                     "submit": boolean("Press Return after the text; default false."),
                 ], required: ["vm", "text"]),
             annotations: annotations(readOnly: false, destructive: true, openWorld: true)),
@@ -807,13 +820,11 @@ extension VirtualMachineToolbox {
                 Lists the controls of a guest's windows, through UI Automation in Windows, AX in macOS and AT-SPI on a \
                 Linux desktop, one line per element indented by depth: its role, name, value, ref, box [x0, y0, x1, \
                 y1] in coordinate_space, states and actions. Each read gives new refs, which act with element_action \
-                until their element changes or goes, the guest agent connects again, 10 minutes pass with no element \
-                request, or 4096 newer refs push them out; boxes go to input_actions as they are. A window out of \
-                reach (elevated in Windows, another user's in macOS) shows as denied and a hung one as unresponsive, \
-                without their controls; a User Account Control prompt or a locked screen fails the call. macOS asks a \
-                person once to allow OSMates Agent, and clones of the machine keep it; until then the call fails \
-                saying so while macOS shows its request on the machine's screen, which you leave to the person: do not \
-                click or type into it. A Linux Wayland desktop gives no boxes.
+                until their element changes or goes or they expire; boxes go to input_actions as they are. A User \
+                Account Control prompt or a locked screen fails the call. macOS asks a person once to allow OSMates \
+                Agent, and clones of the machine keep it; until then the call fails saying so while macOS shows its \
+                request on the machine's screen, which you leave to the person: do not click or type into it. A Linux \
+                Wayland desktop gives no boxes.
                 """,
             inputSchema: object(
                 [

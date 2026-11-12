@@ -1983,6 +1983,21 @@ public actor MachineLibrary {
         return current
     }
 
+    // The USB devices the machine attaches again when they come back, as its worker last had them (ADR-0191).
+    @discardableResult
+    public func rememberUSB(_ keys: [USBDeviceKey], for machine: MachineConfiguration) async throws
+        -> MachineConfiguration
+    {
+        guard var current = try await machines().first(where: { $0.id == machine.id }) else {
+            throw ServiceError.noSuchMachine(machine.name)
+        }
+        let kept = Array(keys.suffix(USBDeviceKey.mostRemembered))
+        guard (current.usbDevices ?? []) != kept else { return current }
+        current.usbDevices = kept.isEmpty ? nil : kept
+        try await storing { [current] in try await store.update(current) }
+        return current
+    }
+
     // MARK: - Limits (ADR-0079)
 
     public nonisolated func resourceLimits(of machine: MachineConfiguration) -> ResourceLimits {
@@ -2018,7 +2033,7 @@ public actor MachineLibrary {
     // password, shares and processor (ADR-0096), and gets a new identity: identifier, name, MAC address and machine
     // identifier, which a macOS clone keeps with `keepsIdentifier` (ADR-0176). A clone of `snapshot` has the snapshot's
     // disk size and the growth its guest had yet to make then (ADR-0088). It keeps the disc, a memory snapshot's own,
-    // unless `keepsDisc` is false or an agent makes it (ADR-0152).
+    // unless `keepsDisc` is false or an agent makes it (ADR-0152), and remembers no USB device (ADR-0191).
     // `staging` writes `files` from a running source, which it holds, so it runs once the clone is checked and its name
     // held (ADR-0053).
     public func clone(
@@ -2046,6 +2061,8 @@ public actor MachineLibrary {
         clone.recording = recording.map { $0 == .off ? nil : $0 } ?? source.recording
         // A clone is never wider than its source by default (ADR-0086).
         clone.egress = (egress ?? source.egress).flatMap { $0 == .open ? nil : $0 }
+        // A device goes to one machine at a time, so a clone remembers none of its source's (ADR-0191).
+        clone.usbDevices = nil
         // The microphone is off on every clone, and an agent's clone is muted (ADR-0099, ADR-0144).
         if source.takesSound {
             let quiet = muted ?? (creator != nil || (source.sound ?? .quiet).muted)

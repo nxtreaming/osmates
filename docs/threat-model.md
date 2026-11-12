@@ -108,7 +108,7 @@ timing of the CPU's caches. OSMates does not try to close that channel.
 | `osmatesd --import-machine` | the person | as `osmatesd`; no sandbox; only the handed descriptors from 3 on and its pipes, through posix_spawn with `POSIX_SPAWN_CLOEXEC_DEFAULT` ([ADR-0117](adr/0117-imported-windows-machines-keep-system-uuid.md)), and `diskutil` for an ASIF disk, on a copy in the staging bundle ([ADR-0147](adr/0147-importing-machines-and-exporting-disks.md)) | another app's Windows, Linux or macOS machine folder: VMDK descriptors, extents and grains, expanding images and their DiskDescriptor.xml, qcow2, RAW, ASIF, a VMX file, config.plist, a macOS machine's hardware model, machine identifier and auxiliary storage, and the disks' EFI boot files and GPTs | one import | the person's account |
 | `osmatesd --latest-restore-image` | the person | as `osmatesd` | Apple's restore image catalog, read by Virtualization.framework ([ADR-0068](adr/0068-restore-image-lookup-process.md)) | one lookup | the person's account |
 | `osmatesd --login`, the login job | the person | as `osmatesd` | no guest bytes: its own session record and the library's `config.json` files, which `osmatesd` wrote ([ADR-0123](adr/0123-machine-start-at-login.md)) | that login's start of the machines set to start at login | the person's account |
-| `OSMatesWorker.app` | the person | hardened runtime, Enhanced Security's runtime protections, `com.apple.security.hypervisor`, `com.apple.security.virtualization` and `com.apple.security.device.audio-input`; no App Sandbox ([ADR-0091](adr/0091-quitting-a-machine-asks-first.md)) | on the engine, everything the guest writes to its devices; the agent's frames and replies; frames from the network; the frames, DNS, TLS ClientHellos and HTTP requests its egress filter reads, of every engine machine and of a Virtualization.framework run that started limited ([ADR-0086](adr/0086-worker-enforces-network-egress-policy.md)); FUSE requests; an MCP client's clipboard PNG | its machine, stopped as a pulled plug would; `osmatesd` marks it failed; other machines go on | the person's account, with the hypervisor entitlement |
+| `OSMatesWorker.app` | the person | hardened runtime, Enhanced Security's runtime protections, `com.apple.security.hypervisor`, `com.apple.security.virtualization`, `com.apple.security.device.audio-input` and `com.apple.developer.accessory-access.usb` ([ADR-0191](adr/0191-usb-devices-of-the-mac-in-virtualization-machines.md)); no App Sandbox ([ADR-0091](adr/0091-quitting-a-machine-asks-first.md)) | on the engine, everything the guest writes to its devices; the agent's frames and replies; frames from the network; the frames, DNS, TLS ClientHellos and HTTP requests its egress filter reads, of every engine machine and of a Virtualization.framework run that started limited ([ADR-0086](adr/0086-worker-enforces-network-egress-policy.md)); FUSE requests; an MCP client's clipboard PNG; the descriptors and strings of the USB devices the person gave OSMates and, on the engine, their answers to the guest's requests ([ADR-0192](adr/0192-usb-devices-of-the-mac-on-the-engine.md)) | its machine, stopped as a pulled plug would; `osmatesd` marks it failed; other machines go on | the person's account, with the hypervisor entitlement; exclusive access to every USB device the person gave OSMates, security keys among them |
 | `virgl_render_server`, Venus' render server, and its contexts' processes | the person; the worker of a machine with 3D acceleration starts it ([ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)) | hardened runtime, no entitlement, no App Sandbox: virglrenderer names its shared memory after the process and starts its contexts' processes from its own program, which App Sandbox allows a program the worker starts neither; three variables of environment and its socket alone, through posix_spawn with `POSIX_SPAWN_CLOEXEC_DEFAULT`, in a process group the worker ends | a guest's Vulkan commands and shaders, which Venus decodes and KosmicKrisp compiles for Metal, and the worker's requests | that context's Vulkan programs, or with the server every Venus context until the machine starts again; the machine goes on with OpenGL | the person's account, without the worker's entitlements |
 | `com.apple.Virtualization.VirtualMachine` | the person | Apple's XPC service | a Virtualization.framework machine's device traffic | its machine | Apple's to answer |
 | `osmates`, `osmates mcp`, `osmates agent` | the person | hardened runtime, Enhanced Security's runtime protections | an MCP client's messages and user-data; an agent's `osmates agent` arguments and JSON; the person's own commands; the environment and scripts GitLab Runner gives `osmates runner gitlab`, whose job numbers alone name a clone ([ADR-0184](adr/0184-ci-jobs-in-throwaway-clones.md)); a recording's index; the logs and console text diagnostics collects | that command, or that agent's session | the person's account |
@@ -426,6 +426,34 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   spec file's machine, its folder in OSMates' caches, never one beside the disc, so no swap between the check and the
   open reaches it ([ADR-0152](adr/0152-optical-disc-changes-while-running.md)). The guest reads the disc's
   bytes and nothing else of the file.
+
+### USB devices the person gives OSMates
+
+- What crosses: a device's descriptors and strings, which its firmware wrote, and the device itself, which a guest then
+  drives ([ADR-0191](adr/0191-usb-devices-of-the-mac-in-virtualization-machines.md)); on the engine, the guest's
+  requests and transfers to the device and its answers ([ADR-0192](adr/0192-usb-devices-of-the-mac-on-the-engine.md)).
+- Entry points: `OSMatesAccessories/AccessoryAccessDevices.swift`, which reads AccessoryAccess's descriptor data and
+  the strings IOKit kept in the registry; `OSMatesDomain/USBDescriptors.swift` and `HostUSBDevice.swift`; on the
+  engine, `OSMatesHypervisor/USBPassthrough.swift` and `OSMatesAccessories/IOUSBHostConnection.swift`.
+- Process: the machine's worker, on AccessoryAccess's queue and, on the engine, on the vCPUs and the device's queue; a
+  crash costs that machine.
+- Controls: only a device the person chose for OSMates in macOS's Virtual Machine Accessories menu reaches the worker,
+  and only the person or a full-profile agent with scope `usb` and the lease attaches one. The parser checks every
+  length against the bytes and the set's total before it reads, keeps endpoints only under an interface, and skips
+  descriptors of other types; strings lose control and format characters and keep at most 126 UTF-16 code units. A
+  machine whose network access is limited, and an agent sandbox, refuse a device a network adapter could be, by any
+  class of the device, its functions or its interfaces, and one whose interfaces cannot be read; a policy change takes
+  such a device out, and turns the machine off when its detach fails. The classes are those of the configuration
+  macOS reports; on the engine every configuration counts. Saved memory never holds a passthrough device. The
+  framework and the guest's drivers own the device's traffic: a malicious device attacks the guest as it would a
+  computer it is plugged into.
+- Controls on the engine: the guest's requests reach the device through IOUSBHost on the worker's exclusive
+  connection. The guest never changes the device's address, link power or
+  test mode; its SET_CONFIGURATION, SET_INTERFACE and CLEAR_FEATURE(ENDPOINT_HALT) go through the Mac's stack, which
+  matches none of the Mac's drivers to the interfaces, so macOS never mounts or reads a drive the guest has. The device
+  and configuration descriptors the guest reads are the Mac's copy, parsed with checked lengths; a configuration that
+  does not parse cannot be chosen. A device that answers nothing holds only its own TDs: requests wait on the device's
+  queue, never on a vCPU or with the controller's lock held, and every way out of the machine gives the device back.
 
 ### MCP clients and agents' commands to osmatesd
 
@@ -803,10 +831,12 @@ output, events, the trail or a log; a line of output that holds it is left out
 | Split virtqueues | `OSMatesHypervisor/Virtqueue.swift` | the guest | worker, vCPU and device queues | the machine | `virtqueue` |
 | xHCI registers, rings, contexts and TRBs | `OSMatesHypervisor/XHCI.swift` | the guest | worker, vCPU | the machine | `xhci` |
 | xHCI isochronous TDs and the doorbell's judging | `OSMatesHypervisor/XHCI.swift`, `IsochronousSchedule.swift` | the guest | worker, vCPU and `xHCI isochronous` | the machine | `xhci` |
+| xHCI hot plug: the USB 2.0 and USB 3.0 ports' PORTSC with warm reset, a control or data TD that waits for its device's wake, one the bus fails, which halts the endpoint, and an unplug with TDs under way | `OSMatesHypervisor/XHCI.swift` | the guest, and the answers of a device of the Mac's | worker, vCPU and the device's queue | the machine | `xhci` |
 | USB keyboard, tablet and mouse requests, feature reports among them | `OSMatesHypervisor/USBHID.swift` | the guest | worker, vCPU | the machine | `usb-hid` |
 | USB serial port requests and bulk data | `OSMatesHypervisor/USBSerialPort.swift` | the guest | worker, vCPU and the port's threads | the machine | `usb-serial` |
 | virtio-vsock packets: headers, credit, shutdowns and resets the guest sends, payloads past the credit the device gave, packets from another context, requests the guest starts, and the event and receive buffers a restore holds ([ADR-0187](adr/0187-linux-on-the-engine.md)) | `OSMatesHypervisor/VirtioSocket.swift`, `VirtioSocketProtocol.swift` | the guest | worker, vCPU, the device's queue and each connection's threads | the machine | `virtio-vsock` |
 | Bulk-Only Transport and SCSI commands | `OSMatesHypervisor/USBMassStorage.swift`, `OpticalDrive.swift` | the guest | worker, vCPU and the drive's reader | the machine | `usb-storage` |
+| A device of the Mac's on the engine: setup packets the device answers, sends to the Mac's stack or forwards, alternate settings, bulk and interrupt transfers and their results, interfaces not ready yet | `OSMatesHypervisor/USBPassthrough.swift`, `MachineUSBPassthrough.swift` | the guest, and the device through `OSMatesAccessories/IOUSBHostConnection.swift` | worker, vCPU and the device's queue | the machine | `usb-passthrough` |
 | USB Audio Class 2 requests, alternate settings and isochronous packets | `OSMatesHypervisor/USBAudio.swift`, `MachineSound.swift`, `SoundRate.swift` | the guest | worker, vCPU and `xHCI isochronous` | the machine | `usb-audio` |
 | NVMe PRP lists and Dataset Management ranges | `OSMatesHypervisor/NVMe.swift` | the guest | worker, NVMe's queue and pool | the machine | `nvme-prp` |
 | NVMe registers, queues and commands | `OSMatesHypervisor/NVMe.swift`, `NVMeQueues.swift` | the guest | worker, NVMe's queue and pool | the machine | `nvme-commands` |
@@ -858,6 +888,7 @@ output, events, the trail or a log; a line of output that holds it is left out
 | An MCP request over HTTP: Host, Origin, the bearer token, MCP's mirrored headers and their `=?base64?` names, the Mcp-Session-Id and the body against them, after NIOHTTP1's decoder | `OSMatesMCP/StreamableHTTPExchange.swift`, `OSMatesMCP/MCPEndpoint.swift` | a program of the person's user on loopback | `osmates-remoted` | the helper's sessions, which `osmatesd` keeps 2 minutes | `mcp-http` |
 | A device connection's pairing frames: hello, commitment, nonce, reveal, the host's answer and the other Mac's confirmation, and the progress lines the helper hands the app | `OSMatesDomain/DeviceMessage.swift`, `Pairing.swift`, through `OSMatesRemote/DeviceHost.swift` and `DeviceClient.swift` | another computer on the network or the person's VPN | `osmates-remoted`, the app, `osmates` | that pairing | `pairing-message` |
 | A paired Mac's events and answers, its Sign In, Take Control, Resume Agent, End and Undo Agent Session, Start, Shut Down and Suspend and what came of them, its MCP opening and lines, and a view's opening | `OSMatesDomain/DeviceMessage.swift`, `RemoteDevice.swift`, through `OSMatesRemote/DeviceHost.swift`, `DeviceClient.swift` and `OSMatesPresentation/RemoteMacsModel.swift` | a paired Mac, a paired host | `osmates-remoted`, the app | that connection | `device-message` |
+| A USB device's device descriptor, configuration descriptor set and strings: lengths, interfaces of every alternate setting, endpoints, interface associations | `OSMatesDomain/USBDescriptors.swift`, `HostUSBDevice.swift`, through `OSMatesAccessories/AccessoryAccessDevices.swift` | a device the person gave OSMates | worker, AccessoryAccess's queue | the machine | `usb-descriptors` |
 | A browser's passkey at the tailnet name: WebAuthn's client data and authenticator data, a credential id, an SPKI key and a signature | `OSMatesDomain/WebAuthn.swift`, through `OSMatesRemote/WebEndpoint.swift` | a browser in the person's tailnet | `osmates-remoted` | that sign-in | `webauthn` |
 | What cloud clients send the authorization server: an authorization request's query, a token request's form and Basic header, an RFC 7591 registration, a client ID metadata document, redirect URIs and resource indicators | `OSMatesDomain/OAuth.swift`, through `OSMatesRemote/CloudEndpoint.swift` and `CloudAuthorizer.swift` | anyone on the internet, through the Funnel | `osmates-remoted` | the cloud clients' sessions | `oauth-forms` |
 | A request to the Funnel name's endpoint: Host, Origin, Content-Type and Content-Length, the path, a bearer token, the discovery documents' GETs, registrations, token requests and MCP, after NIOHTTP1's decoder | `OSMatesRemote/CloudEndpoint.swift`, `OSMatesMCP/MCPEndpoint.swift` | anyone on the internet, through the Funnel | `osmates-remoted` | the cloud clients' sessions | `cloud-http` |
@@ -927,7 +958,6 @@ output, events, the trail or a log; a line of output that holds it is left out
 
 These input surfaces have no fuzz target. The list includes features not yet implemented.
 
-- **USB descriptors**: real devices' descriptors, the request policy and the asynchronous xHCI path.
 - **Installer ISOs**: autoinstall, kickstart and preseed data.
 - **Linux clipboard data**: X11 and Wayland clipboard data in the agent.
 
@@ -1011,6 +1041,12 @@ These input surfaces have no fuzz target. The list includes features not yet imp
   would name its client ([ADR-0180](adr/0180-app-intents-for-library-machines.md)).
 - Shut Down from a shortcut, Siri or an automation turns a guest still running 30 seconds later off, unless Windows is
   at work, as the library's does, so unsaved guest work can be lost; only Force Stop asks first.
+- On Virtualization.framework, a limited machine judges a USB device by the configuration macOS reports, the one it
+  has now. The framework passes a guest's SET_CONFIGURATION to the device and shows OSMates no other configuration, so
+  a device whose network adapter's interface is only in another configuration passes, and a guest that chooses that
+  configuration reaches the network around the filter. The engine judges every configuration
+  ([ADR-0191](adr/0191-usb-devices-of-the-mac-in-virtualization-machines.md) point 4,
+  [ADR-0192](adr/0192-usb-devices-of-the-mac-on-the-engine.md) point 13).
 
 ## Fuzzing
 

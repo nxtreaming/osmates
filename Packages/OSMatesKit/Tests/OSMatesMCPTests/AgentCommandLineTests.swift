@@ -289,6 +289,10 @@ import Testing
         Call(tool: "control_acquire", arguments: ["vm": "alpine"], succeeds: false),
         Call(tool: "control_release", arguments: ["vm": "alpine"], succeeds: false),
         Call(tool: "vm_egress", arguments: ["vm": "alpine", "mode": "blocked"], succeeds: true),
+        Call(tool: "vm_usb_devices", arguments: ["vm": "alpine"], succeeds: true),
+        // Nothing is given to OSMates, and the machine remembers nothing.
+        Call(tool: "vm_usb_attach", arguments: ["vm": "alpine", "device": "0781:5581"], succeeds: false),
+        Call(tool: "vm_usb_detach", arguments: ["vm": "alpine", "device": "0781:5581"], succeeds: false),
         Call(tool: "vm_stop", arguments: ["vm": "alpine", "force": true], succeeds: true),
     ]
 

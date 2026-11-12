@@ -23,6 +23,11 @@ public protocol VirtualMachineService: Sendable {
     func change(_ change: MachineSettingChange, of machine: String) async throws -> MachineInfo
     // The guest mounts its shares again, for content it keeps stale (ADR-0082).
     func remountShares(of machine: String) async throws -> ShareMount
+    // The USB devices macOS gives OSMates as the machine sees them, and those it remembers; an attach remembers the
+    // device and a detach forgets it, also while the machine is shut down (ADR-0191).
+    func usbDevices(of machine: String) async throws -> USBDeviceListing
+    func attachUSB(_ device: USBDeviceSelector, to machine: String) async throws -> USBDeviceChange
+    func detachUSB(_ device: USBDeviceSelector, from machine: String) async throws -> USBDeviceChange
 
     // Displays count from 0; a Windows machine on the engine may have up to 4 (ADR-0188).
     func screenshot(of id: VirtualMachineID, display: Int) async throws -> Screenshot

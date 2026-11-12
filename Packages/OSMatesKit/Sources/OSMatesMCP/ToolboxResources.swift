@@ -172,9 +172,10 @@ extension VirtualMachineToolbox {
         - `vm_create` also makes a Linux machine from an arm64 disk image by https URL with `checksum`, which the Mac \
         fetches, or by absolute path, which asks the person; `user_data` is cloud-init's, applied with OSMates' account \
         and agent.
-        - For desktop apps on Linux, `vm_create` with image `debian-13-desktop`: Xfce on X11 with Firefox ESR, signed \
-        in by itself, never locked or asleep; a clone of one takes seconds. Image `omarchy` is Arch Linux with \
-        Hyprland on Wayland, signed in and never locked or asleep the same way; its controls have no screen positions.
+        - For desktop apps on Linux, `vm_create` with image `debian-13-desktop`: Xfce on X11 with Firefox ESR, set up \
+        in a few minutes, signed in by itself, never locked or asleep; a clone of one takes seconds. Image `omarchy` \
+        is Arch Linux with Hyprland on Wayland, installed from its 6 GB ISO in a minute or two after the download, \
+        signed in and never locked or asleep the same way; its controls have no screen positions.
         - A creation that was interrupted goes on with `vm_create` and `resume`, or goes with `vm_delete`.
         - `vm_import` brings in a Windows 11 for Arm, Linux for Arm or macOS machine another Mac app made, which asks \
         the person for its path; `check` first says what stays behind and the preparation the person runs in the old \
@@ -200,7 +201,11 @@ extension VirtualMachineToolbox {
         A template `vm_list` names never starts or changes: clone it. Without `source` both clone the template for \
         agents, a small Debian the person makes. \
         For untrusted code, `vm_clone` with `preset` `agent-sandbox`: no shares or clipboard, network access only \
-        to an allowlist, and a screen that does not lock.
+        to an allowlist, and a screen that does not lock. Once it runs, `vm_workspace_push` puts a copy of a folder in \
+        to work on, and `vm_workspace_diff` takes the changes back as a patch.
+        - `vm_clone` holds a running source while its disk is copied, longer when `vm_info` says its disk image is \
+        in many pieces. `vm_run`'s result starts with a warning when the clone had no internet, no name service or a \
+        clock that was not set, then the workspace's report.
         - The snapshot your session's first change takes already lets the person undo your session. Take one with \
         `vm_snapshot` only of a state you mean to return to with `vm_revert`, which first snapshots the machine as it \
         is unless its policy says not to. The policy keeps the newest of agents' snapshots, 5 unless the person chose \
@@ -216,8 +221,9 @@ extension VirtualMachineToolbox {
         - `vm_forward` makes a guest's server, even one bound to its localhost, reachable at `localhost:<port>` on the \
         Mac, for ports from 1024.
         - `vm_exec` with `desktop` runs on the signed-in user's desktop in Windows, macOS and Linux; with \
-        `background` it opens an app there that `job_cancel` ends; a Linux program that hands its window to one \
-        already open, as a second Firefox, exits at once. A program waits for any child that keeps its output, as \
+        `background` it opens an app there that `job_cancel` ends with what it started, without asking it to close; \
+        apps the system starts for it, such as packaged apps, are not ended. A Linux program that hands its window to \
+        one already open, as a second Firefox, exits at once. A program waits for any child that keeps its output, as \
         one cmd's `start` opens; PowerShell's `Start-Process` does not keep it.
 
         ## Driving a desktop
@@ -226,7 +232,10 @@ extension VirtualMachineToolbox {
         fields, lists and menus; `element_action` invokes, toggles, expands, selects, sets a value or focuses one by \
         its ref, without keys or clicks. A Linux Wayland desktop gives no boxes: act by ref, or click what \
         `screen_text` finds. Refs are new at every read; read again after the window changes, with `since` the last \
-        `readId` to list only what was added, removed or changed, whose unchanged elements keep their refs. Read \
+        `readId` to list only what was added, removed or changed, whose unchanged elements keep their refs. A ref \
+        also lapses when the guest agent connects again, after 10 minutes with no element request, or once 4096 \
+        newer refs push it out. A window out of reach, elevated in Windows or another user's in macOS, lists as \
+        denied and a hung one as unresponsive, without their controls. Read \
         `mode` `interactive` to act, and `skeleton` to find a region, then read it with `scope` `element` and its \
         ref. A full read of a large window can come cut at 32 KiB, without a `readId`. macOS asks a person once per \
         machine to allow OSMates Agent, and clones keep it; until then the call fails saying so, and you leave \
@@ -285,7 +294,8 @@ extension VirtualMachineToolbox {
 
         ## Events
         - `vm_events` lists what happened: machines being created, created and deleted, creations interrupted, \
-        machines starting and stopping, pausing while the host's disk is full or nearly full or the TPM cannot save \
+        machines starting, stopping, suspending and resuming from saved memory, with when it was saved and how the \
+        GIC came back, pausing while the host's disk is full or nearly full or the TPM cannot save \
         its state and going on once the host can, guest kernel panics, oopses and disk errors, the guest agent coming \
         and going, its updates to the app's build and why one failed, the login screen, locked screens, system \
         prompts, the display showing a new size or falling back to the firmware framebuffer, Windows drivers OSMates \

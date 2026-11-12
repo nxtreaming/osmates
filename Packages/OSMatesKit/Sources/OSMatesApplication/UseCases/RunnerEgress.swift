@@ -162,6 +162,7 @@ extension VirtualMachineRunner {
             egress?.apply(policy)
             writeEgressLog([.policy(policy, path: nil, machine: id)])
             publishEgress()
+            await enforceUSBPolicy()
             return .live
         }
         let change = run.after(policy)
@@ -184,6 +185,7 @@ extension VirtualMachineRunner {
         egressState.restartNeeded = change.applied.restartNeeded
         writeEgressLog([.policy(policy, path: change.state, machine: id)])
         publishEgress()
+        await enforceUSBPolicy()
         await refreshRestrictedNetwork()
         if change.link == .attach {
             startReadinessCheck()

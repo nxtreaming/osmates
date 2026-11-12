@@ -37,6 +37,19 @@
     "Always Show Toolbar in Full Screen" : {
 
     },
+    "Attach" : {
+
+    },
+    "Attach “%@” to “%@”?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Attach “%1$@” to “%2$@”?"
+          }
+        }
+      }
+    },
     "Blocked" : {
 
     },
@@ -313,6 +326,9 @@
     "Turn on OSMates in System Settings" : {
 
     },
+    "USB Devices" : {
+
+    },
     "Undo" : {
 
     },
@@ -374,6 +390,12 @@
 
     },
     "“%@” has no snapshot of an agent’s session to return to." : {
+
+    },
+    "“%@” was not attached" : {
+
+    },
+    "“%@” was not detached" : {
 
     },
     "⌘ is the Super key" : {

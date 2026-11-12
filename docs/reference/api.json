@@ -609,6 +609,24 @@
         "output": "schemas/0/cli/vm/update-macos.json"
       },
       {
+        "command": "vm usb attach",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/vm/usb/attach.json"
+      },
+      {
+        "command": "vm usb detach",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/vm/usb/detach.json"
+      },
+      {
+        "command": "vm usb list",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/vm/usb/list.json"
+      },
+      {
         "command": "vm volumes",
         "exitStatuses": [],
         "form": "value",
@@ -727,6 +745,7 @@
     "agentSandbox",
     "alreadyRunning",
     "ambiguousSnapshot",
+    "ambiguousUSBDevice",
     "approvalExpired",
     "approvalPending",
     "approvalRefused",
@@ -842,6 +861,7 @@
     "noSuchMachine",
     "noSuchRecording",
     "noSuchSnapshot",
+    "noSuchUSBDevice",
     "noWorkspace",
     "notATemplate",
     "notPaused",
@@ -880,6 +900,10 @@
     "unknownMachine",
     "unsupportedImage",
     "updatePending",
+    "usbDeviceNotAttached",
+    "usbDeviceNotRemembered",
+    "usbDeviceRefused",
+    "usbNotNow",
     "videoRefused",
     "volumeFilled",
     "volumeRefused",
@@ -1098,6 +1122,21 @@
         "input": "schemas/0/mcp/tools/vm_suspend/input.json",
         "name": "vm_suspend",
         "output": "schemas/0/mcp/tools/vm_suspend/output.json"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_usb_attach/input.json",
+        "name": "vm_usb_attach",
+        "output": "schemas/0/mcp/tools/vm_usb_attach/output.json"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_usb_detach/input.json",
+        "name": "vm_usb_detach",
+        "output": "schemas/0/mcp/tools/vm_usb_detach/output.json"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_usb_devices/input.json",
+        "name": "vm_usb_devices",
+        "output": "schemas/0/mcp/tools/vm_usb_devices/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_workspace_diff/input.json",

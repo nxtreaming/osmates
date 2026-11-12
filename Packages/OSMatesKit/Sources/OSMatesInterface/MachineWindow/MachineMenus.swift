@@ -10,6 +10,8 @@ import OSMatesPresentation
     func chooseClipboard(_ sender: NSMenuItem)
     func toggleMute(_ sender: NSMenuItem)
     func toggleMicrophone(_ sender: NSMenuItem)
+    func toggleUSBDevice(_ sender: NSMenuItem)
+    func openUSBSettings(_ sender: NSMenuItem)
 }
 
 // The machine window's menus as the engine and the machine's state make them: Machine and the Dock menu from their
@@ -103,6 +105,50 @@ public enum MachineMenus {
 
     public static func clipboardChoice(of item: NSMenuItem) -> ClipboardSharing? {
         (item.representedObject as? String).flatMap(ClipboardSharing.init(rawValue:))
+    }
+
+    // MARK: - USB devices (ADR-0191)
+
+    // Each device given to OSMates, checked while the machine has it, and the menu that gives devices when there is
+    // none; USB Settings… opens the pane. A refused device says why under its name.
+    public static func fillUSB(_ menu: NSMenu, listing: USBDeviceListing?, target: AnyObject?) {
+        menu.removeAllItems()
+        if let listing, listing.availability != .ready {
+            menu.addItem(line(listing.availability.sentence))
+        }
+        for entry in listing?.devices ?? [] {
+            let item = NSMenuItem(
+                title: entry.label, action: #selector(MachineMenuActions.toggleUSBDevice(_:)), keyEquivalent: "")
+            item.target = target
+            item.representedObject = NSNumber(value: entry.device.registryID)
+            item.state = entry.attached ? .on : .off
+            item.setAccessibilityValue(entry.attached ? 1 : 0)
+            item.isEnabled = listing?.availability == .ready && (entry.attached || entry.refusal == nil)
+            if let refusal = entry.refusal {
+                item.subtitle = USBWords.refusal(refusal)
+            } else if !entry.attached, let warning = entry.warnings.first {
+                item.subtitle = warning.sentence
+            }
+            menu.addItem(item)
+        }
+        if listing?.pointsToAccessoriesMenu ?? true {
+            menu.addItem(
+                line(
+                    String(
+                        localized:
+                            "Choose a device for OSMates in the Virtual Machine Accessories menu in the menu bar.",
+                        bundle: .module)))
+        }
+        menu.addItem(.separator())
+        let settings = NSMenuItem(
+            title: String(localized: "USB Settings…", bundle: .module),
+            action: #selector(MachineMenuActions.openUSBSettings(_:)), keyEquivalent: "")
+        settings.target = target
+        menu.addItem(settings)
+    }
+
+    public static func usbDevice(of item: NSMenuItem) -> UInt64? {
+        (item.representedObject as? NSNumber)?.uint64Value
     }
 
     // MARK: - Sound (ADR-0099, ADR-0144)

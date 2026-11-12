@@ -192,4 +192,6 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0188 | [A Windows machine on the engine has up to 4 displays, each a virtio GPU scanout with a window of its own](0188-several-displays-on-the-engine.md) | proposed |
 | 0189 | [The engine's EDID offers the display's size at 120 Hz in a CTA-861 extension, and its window draws at the Mac screen's rate](0189-120-hz-on-the-engine.md) | proposed |
 | 0190 | [Windows takes a new display mode at the sign-in screen and UAC prompts from a LocalSystem helper on the Winlogon desktop](0190-display-modes-on-the-winlogon-desktop.md) | proposed |
+| 0191 | [The person gives OSMates a USB device in macOS's menu, and a running machine's worker passes it through](0191-usb-devices-of-the-mac-in-virtualization-machines.md) | proposed |
+| 0192 | [The engine plugs a USB device of the Mac into a port of its own and passes its transfers through IOUSBHost](0192-usb-devices-of-the-mac-on-the-engine.md) | proposed |
 | 0194 | [Cloud MCP clients reach this Mac through the person's Tailscale Funnel, with OAuth on the Mac](0194-cloud-clients-through-tailscale-funnel.md) | proposed |

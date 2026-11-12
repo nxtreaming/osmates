@@ -59,6 +59,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private var gpu: VirtioGPU?
     let input: USBInput
     private var usb: XHCIController?
+    // The Mac's devices on the controller's ports for them, when the worker can open devices (ADR-0192).
+    private let openUSB: MachineUSBPassthrough.Opener?
+    private var usbPassthrough: MachineUSBPassthrough?
     // After `start`, `network` changes only under `running`'s lock.
     private var network: Network?
     private var networkDevice: VirtioNet?
@@ -103,9 +106,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         guestAgent: HypervisorEngine.GuestAgentEndpoint? = nil,
         serialPortID: USBDeviceID, sound: HypervisorEngine.SoundHost? = nil,
         makeVideo: HypervisorEngine.VideoMaker? = nil, makeViewSource: HypervisorEngine.ViewSourceMaker? = nil,
-        consoleLogs: any ConsoleLogs, engineRevision: String?, discs: [OpenedDisc?] = []
+        consoleLogs: any ConsoleLogs, engineRevision: String?, discs: [OpenedDisc?] = [],
+        openUSB: MachineUSBPassthrough.Opener? = nil
     ) throws {
         self.spec = spec
+        self.openUSB = openUSB
         self.makeVideo = makeVideo
         self.makeViewSource = makeViewSource
         self.engineRevision = engineRevision
@@ -273,6 +278,14 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             interruptLine: interruptLine(forSlot: PCISlots.usb, below: usbBelowRootPort), sendMessage: sendMessage,
             guestClock: { [weak self] in self?.gate.guestTime ?? .zero }, expressEndpoint: usbBelowRootPort)
         self.usb = usb
+        usbPassthrough = openUSB.map { open in
+            MachineUSBPassthrough(
+                controller: usb, open: open,
+                limit: USBNetworkLimit(egress: spec.egressPolicy.mode, sandbox: spec.isSandbox == true)
+            ) { [continuation] registryID in
+                continuation.yield(.usbDeviceLeft(registryID: registryID))
+            }
+        }
         let diskSpecs = spec.disks
         guard let slots = PCISlots(diskCount: diskSpecs.count, socket: transport == .socket) else {
             throw HypervisorError.unsupported("more than \(PCISlots.diskLimit - (transport == .socket ? 1 : 0)) disks")
@@ -424,6 +437,32 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             let (disc, isHeld) = drive.disc
             return DiscStatus(drive: index + 1, disc: disc?.image.path, isHeldByGuest: isHeld)
         }
+    }
+
+    // MARK: - USB passthrough (ADR-0192)
+
+    public var usbRefusal: USBRefusal? {
+        get async { openUSB == nil ? .notOnThisEngine : nil }
+    }
+
+    public func attachUSB(_ device: HostUSBDevice) async throws {
+        guard openUSB != nil else { throw USBRefusal.notOnThisEngine }
+        guard running.withLock({ $0 }), !isStopping, let usbPassthrough else {
+            throw USBAttachFailure.refused("the machine is not running")
+        }
+        try await usbPassthrough.attach(device)
+    }
+
+    public func detachUSB(registryID: UInt64) async throws {
+        usbPassthrough?.detach(registryID)
+    }
+
+    public func attachedUSB() async -> Set<UInt64> {
+        usbPassthrough?.attached ?? []
+    }
+
+    public func limitUSB(_ limit: USBNetworkLimit?) async -> [UInt64: USBRefusal] {
+        usbPassthrough?.limit(limit) ?? [:]
     }
 
     private func discDrive(_ index: Int) throws -> USBMassStorage {
@@ -601,6 +640,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             disk.close()
         }
         gpu?.stop()
+        usbPassthrough?.stop()
         usb?.stop()
         sound.stop()
         networkDevice?.stop()

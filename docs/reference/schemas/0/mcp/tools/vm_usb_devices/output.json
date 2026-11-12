@@ -1,0 +1,387 @@
+{
+  "$defs": {
+    "HostUSBDevice": {
+      "properties": {
+        "classes": {
+          "items": {
+            "$ref": "#/$defs/USBClassCode"
+          },
+          "type": "array"
+        },
+        "configured": {
+          "type": "boolean"
+        },
+        "deviceClass": {
+          "$ref": "#/$defs/USBClassCode"
+        },
+        "interfaces": {
+          "items": {
+            "$ref": "#/$defs/USBInterfaceSummary"
+          },
+          "type": "array"
+        },
+        "isochronous": {
+          "type": "boolean"
+        },
+        "manufacturer": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "productID": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "registryID": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "serial": {
+          "type": "string"
+        },
+        "speed": {
+          "$ref": "#/$defs/USBLinkSpeed"
+        },
+        "usbVersion": {
+          "type": "string"
+        },
+        "vendorID": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "classes",
+        "configured",
+        "deviceClass",
+        "interfaces",
+        "isochronous",
+        "productID",
+        "registryID",
+        "usbVersion",
+        "vendorID"
+      ],
+      "type": "object"
+    },
+    "USBAvailability": {
+      "oneOf": [
+        {
+          "enum": [
+            "ready"
+          ],
+          "type": "string"
+        },
+        {
+          "enum": [
+            "notRunning"
+          ],
+          "type": "string"
+        },
+        {
+          "properties": {
+            "notNow": {
+              "properties": {
+                "reason": {
+                  "$ref": "#/$defs/USBNotNow"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "notNow"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "refused": {
+              "properties": {
+                "refusal": {
+                  "$ref": "#/$defs/USBRefusal"
+                }
+              },
+              "required": [
+                "refusal"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "refused"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "unavailable": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "unavailable"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "USBClassCode": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "USBDeviceEntry": {
+      "properties": {
+        "attached": {
+          "type": "boolean"
+        },
+        "device": {
+          "$ref": "#/$defs/HostUSBDevice"
+        },
+        "label": {
+          "type": "string"
+        },
+        "refusal": {
+          "$ref": "#/$defs/USBRefusal"
+        },
+        "remembered": {
+          "type": "boolean"
+        },
+        "warnings": {
+          "items": {
+            "$ref": "#/$defs/USBWarning"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "attached",
+        "device",
+        "label",
+        "remembered",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "USBDeviceKey": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "productID": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "serial": {
+          "type": "string"
+        },
+        "vendorID": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "productID",
+        "vendorID"
+      ],
+      "type": "object"
+    },
+    "USBDeviceListing": {
+      "properties": {
+        "availability": {
+          "$ref": "#/$defs/USBAvailability"
+        },
+        "devices": {
+          "items": {
+            "$ref": "#/$defs/USBDeviceEntry"
+          },
+          "type": "array"
+        },
+        "machine": {
+          "type": "string"
+        },
+        "remembered": {
+          "items": {
+            "$ref": "#/$defs/USBRememberedDevice"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "availability",
+        "devices",
+        "machine",
+        "remembered"
+      ],
+      "type": "object"
+    },
+    "USBInterfaceSummary": {
+      "properties": {
+        "alternate": {
+          "type": "integer"
+        },
+        "interfaceClass": {
+          "$ref": "#/$defs/USBClassCode"
+        },
+        "interfaceProtocol": {
+          "type": "integer"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "subclass": {
+          "type": "integer"
+        },
+        "transfers": {
+          "items": {
+            "$ref": "#/$defs/USBTransferType"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "alternate",
+        "interfaceClass",
+        "interfaceProtocol",
+        "number",
+        "subclass",
+        "transfers"
+      ],
+      "type": "object"
+    },
+    "USBLinkSpeed": {
+      "enum": [
+        "full",
+        "high",
+        "super"
+      ],
+      "type": "string"
+    },
+    "USBNotNow": {
+      "enum": [
+        "starting",
+        "paused",
+        "stopping",
+        "suspended",
+        "creating"
+      ],
+      "type": "string"
+    },
+    "USBRefusal": {
+      "oneOf": [
+        {
+          "properties": {
+            "networkClass": {
+              "properties": {
+                "deviceClass": {
+                  "$ref": "#/$defs/USBClassCode"
+                },
+                "sandbox": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "deviceClass",
+                "sandbox"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "networkClass"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "interfacesUnknown": {
+              "properties": {
+                "sandbox": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "sandbox"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "interfacesUnknown"
+          ],
+          "type": "object"
+        },
+        {
+          "enum": [
+            "isochronous"
+          ],
+          "type": "string"
+        },
+        {
+          "enum": [
+            "noController"
+          ],
+          "type": "string"
+        },
+        {
+          "enum": [
+            "notOnThisEngine"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "USBRememberedDevice": {
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/USBDeviceKey"
+        },
+        "present": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "key",
+        "present"
+      ],
+      "type": "object"
+    },
+    "USBTransferType": {
+      "enum": [
+        "control",
+        "isochronous",
+        "bulk",
+        "interrupt"
+      ],
+      "type": "string"
+    },
+    "USBWarning": {
+      "enum": [
+        "isochronous"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_usb_devices/output.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "usb": {
+      "$ref": "#/$defs/USBDeviceListing"
+    }
+  },
+  "required": [
+    "usb"
+  ],
+  "type": "object"
+}

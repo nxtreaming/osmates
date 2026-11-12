@@ -75,6 +75,7 @@ public enum AgentWords {
         case .snapshots: String(localized: "Take and revert snapshots", bundle: .module)
         case .lifecycle: String(localized: "Start, stop, clone and delete it, and grow its disk", bundle: .module)
         case .network: String(localized: "Forward this Mac's ports to it, and change its network", bundle: .module)
+        case .usb: String(localized: "Attach and detach this Mac's USB devices", bundle: .module)
         }
     }
 
@@ -200,6 +201,7 @@ public enum AgentWords {
         case .snapshots: String(localized: "take and revert snapshots", bundle: .module)
         case .lifecycle: String(localized: "manage its lifecycle", bundle: .module)
         case .network: String(localized: "forward ports", bundle: .module)
+        case .usb: String(localized: "attach USB devices", bundle: .module)
         }
     }
 

@@ -114,6 +114,36 @@ struct MachineSettingsScreenshots {
         }
     }
 
+    // A shut-down machine's remembered device, then the devices given to OSMates as the running machine sees them: one
+    // attached, one to attach, a camera with its warning and a network adapter its limited network refuses (ADR-0191).
+    @Test func usbPane() async throws {
+        var machine = try await debian()
+        let away = USBDeviceKey(vendorID: 0x1050, productID: 0x0407, name: "YubiKey OTP+FIDO+CCID")
+        machine.usbDevices = [away]
+        try await store.update(machine)
+        try await shoot(try await model(machine, pane: .usb), "machine-settings-usb", "stopped")
+        let drive = FakeUSBDevices.flashDrive()
+        control.usb = FakeMachineControl.USBWorker(
+            listing: USBDeviceListing(
+                machine: machine.name, availability: .ready,
+                devices: [
+                    USBDeviceEntry(device: drive, attached: true, remembered: true),
+                    USBDeviceEntry(device: FakeUSBDevices.securityKey()),
+                    USBDeviceEntry(device: FakeUSBDevices.webcam()),
+                    USBDeviceEntry(
+                        device: FakeUSBDevices.ethernetAdapter(),
+                        refusal: .networkClass(.vendorSpecific, sandbox: false)),
+                ],
+                remembered: [
+                    USBRememberedDevice(key: drive.key, present: true), USBRememberedDevice(key: away, present: false),
+                ]))
+        try await run(machine)
+        try await shoot(try await model(machine, pane: .usb), "machine-settings-usb", "running")
+        control.usb = FakeMachineControl.USBWorker(
+            listing: USBDeviceListing(machine: machine.name, availability: .ready))
+        try await shoot(try await model(machine, pane: .usb), "machine-settings-usb", "none-given")
+    }
+
     // Hardware has the engine's Processor Name.
     @Test func windowsPanes() async throws {
         try await panes(try await windows(), [.hardware, .display, .sound])

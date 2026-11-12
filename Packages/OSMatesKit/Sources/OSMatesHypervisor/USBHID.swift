@@ -2,7 +2,7 @@ import Foundation
 import os
 
 // A HID device with one interrupt IN endpoint and nothing else to configure (USB 2.0 chapter 9, HID 1.11).
-final class USBHIDDevice: USBDevice, @unchecked Sendable {
+final class USBHIDDevice: USBBuiltInDevice, @unchecked Sendable {
     // `state` and `wake` are guarded by `lock`.
     struct Profile {
         var id: USBDeviceID

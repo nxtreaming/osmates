@@ -84,6 +84,10 @@ public indirect enum DaemonRequest: Codable, Sendable {
     case info(machine: String, includingSpace: Bool)
     case changeSetting(MachineSettingChange, machine: String)
     case remountShares(machine: String)
+    // A machine's USB devices, and the device an attach or a detach names (ADR-0191).
+    case usbDevices(machine: String)
+    case attachUSB(USBDeviceSelector, machine: String)
+    case detachUSB(USBDeviceSelector, machine: String)
     // Displays count from 0 (ADR-0188).
     case screenshot(VirtualMachineID, display: Int)
     case displayState(VirtualMachineID, display: Int)
@@ -359,6 +363,9 @@ public indirect enum DaemonRequest: Codable, Sendable {
         // An agent narrows a machine's network access; its gate refuses every other setting (ADR-0086 decision 13).
         case .changeSetting:
             [.app, .person, .worker, .agent]
+        // An agent's session within its profile and grants, which its gate checks (ADR-0191).
+        case .usbDevices, .attachUSB, .detachUSB:
+            [.app, .person, .worker, .agent]
         // Only the library, its menu bar extra and the machine's window ask for it for the person (ADR-0074 point 8,
         // ADR-0111).
         case .showWindow:
@@ -401,6 +408,8 @@ public enum DaemonReply: Codable, Sendable {
     // Where the diff of a stopping machine's workspace goes, when its stop takes one (ADR-0082).
     case stopped(workspaceDiff: String?)
     case shareMount(ShareMount)
+    case usbDevices(USBDeviceListing)
+    case usbDeviceChange(USBDeviceChange)
     case screenshot(Screenshot)
     case displayState(DisplayState)
     case displayWait(DisplayWait)
@@ -520,6 +529,9 @@ public enum WorkerRequest: Codable, Sendable {
     case stopVideo(session: AgentSessionID)
     case shares
     case discDrives
+    case usbDevices
+    case attachUSB(USBDeviceSelector)
+    case detachUSB(USBDeviceSelector)
     case activity
     case memory
     case remountShares
@@ -563,6 +575,8 @@ public enum WorkerReply: Codable, Sendable {
     case video(VideoSummary?)
     case shares([ShareStatus])
     case discDrives([DiscDrive])
+    case usbDevices(USBDeviceListing)
+    case usbDeviceChange(USBDeviceChange)
     case activity(MachineActivity?)
     case memory(MachineMemory?)
     case shareMount(ShareMount)

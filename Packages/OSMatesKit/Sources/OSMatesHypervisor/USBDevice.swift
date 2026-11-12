@@ -27,13 +27,22 @@ struct USBSetup: Equatable {
     var isIn: Bool { requestType & 0x80 != 0 }
 }
 
-// What a device does with a transfer on a bulk or interrupt endpoint.
+// What a device does with a transfer: a control transfer, or one on a bulk or interrupt endpoint.
 enum USBTransfer: Equatable {
     // What it sends for an IN transfer, which ends there when that is less than asked; empty for an OUT one it took.
     case completed(Data)
     // NAK: it is not ready, and the transfer waits.
     case pending
     case stalled
+    // The bus failed it, as for a device of the Mac's that left or babbled (ADR-0192).
+    case failed(USBTransferFailure)
+}
+
+enum USBTransferFailure: Equatable {
+    // The device sent more than the transfer had room for.
+    case babble
+    // The device did not answer.
+    case transaction
 }
 
 // The controller calls these with its lock held, so they never call back into it. A device saves and restores its own
@@ -44,8 +53,9 @@ protocol USBDevice: AnyObject, Sendable, StatefulDevice {
     // Called when the device has something for an IN endpoint the controller found it had nothing for.
     func connect(wake: @escaping @Sendable () -> Void)
     func reset()
-    // The data for a control transfer: what the device sends for an IN request, empty for an OUT one; nil stalls.
-    func control(_ setup: USBSetup, data: Data) -> Data?
+    // A control transfer: what the device sends for an IN request, empty for an OUT one. A pending one comes again
+    // with the same setup and data once the device woke its port.
+    func controlTransfer(_ setup: USBSetup, data: Data) -> USBTransfer
     // An IN transfer of `length` bytes at most on the endpoint with this number.
     func transferIn(endpoint: Int, length: Int) -> USBTransfer
     // An OUT transfer, or the next part of one that the controller hands over in pieces.
@@ -58,6 +68,18 @@ protocol USBDevice: AnyObject, Sendable, StatefulDevice {
     func setSuspended(_ isSuspended: Bool)
     // The controller stopped, without its lock held: a device's work off the vCPU threads ends.
     func stop()
+}
+
+// OSMates' own devices, which answer each request at once.
+protocol USBBuiltInDevice: USBDevice {
+    // What the device sends for an IN request, empty for an OUT one; nil stalls.
+    func control(_ setup: USBSetup, data: Data) -> Data?
+}
+
+extension USBBuiltInDevice {
+    func controlTransfer(_ setup: USBSetup, data: Data) -> USBTransfer {
+        control(setup, data: data).map { .completed($0) } ?? .stalled
+    }
 }
 
 extension USBDevice {

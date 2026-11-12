@@ -1,0 +1,24 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_usb_attach/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "device": {
+      "description": "vendor:product in hex.",
+      "type": "string"
+    },
+    "serial": {
+      "description": "If two share the ID.",
+      "type": "string"
+    },
+    "vm": {
+      "description": "The machine's name or identifier, as vm_list shows it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "vm",
+    "device"
+  ],
+  "type": "object"
+}

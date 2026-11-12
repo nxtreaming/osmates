@@ -7,6 +7,8 @@ extension VirtualMachineRunner {
     // Nil when the memory can be saved. A guest whose agent can answer is asked now; one the person holds paused, or
     // whose agent does not answer, stands on what its agent last named in this run.
     func savedMemoryRefusal() async -> SavedMemoryRefusal? {
+        let attached = attachedUSBNames
+        if !attached.isEmpty { return .usbDevicesAttached(attached) }
         guard memorySaving == .whileGuestDrivesUSB else { return nil }
         if pauseReason == nil, let agent = readyAgent() {
             await askUSBControllers(agent)

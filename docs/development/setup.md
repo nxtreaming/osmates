@@ -32,4 +32,10 @@ or later for `integrations/vagrant`. `make test` runs the Python SDK's tests wit
 Signing uses the development team in `Configs/Shared.xcconfig`. To build without signing, run
 `make build XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO`, as CI does.
 
+The worker has the Claim USB Accessory capability, `com.apple.developer.accessory-access.usb`, which a provisioning
+profile must authorize. Automatic signing makes one when Xcode is signed in to an account of that team, which `make`
+lets it do with `-allowProvisioningUpdates`. Another team's build needs the capability on its own worker identifier
+([ADR-0191](../adr/0191-usb-devices-of-the-mac-in-virtualization-machines.md)). A release signs the worker with a
+Developer ID profile instead: see [Signing credentials](releasing.md#signing-credentials).
+
 See also: [Development docs](index.md), [Troubleshooting](troubleshooting.md).

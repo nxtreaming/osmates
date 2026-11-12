@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- How scripts/release/release.sh exports the archive: signed with Developer ID, outside the App Store (ADR-0083). -->
+<!-- How scripts/release/release.sh exports the archive: signed with Developer ID, outside the App Store (ADR-0083), the
+     worker with the profile that authorizes its USB entitlement (ADR-0191). -->
 <plist version="1.0">
 <dict>
     <key>method</key>
@@ -11,6 +12,11 @@
     <string>Developer ID Application</string>
     <key>teamID</key>
     <string>D7HJ5TFYCU</string>
+    <key>provisioningProfiles</key>
+    <dict>
+        <key>com.osmates.OSMates.Worker</key>
+        <string>OSMates Worker Developer ID</string>
+    </dict>
     <key>destination</key>
     <string>export</string>
 </dict>

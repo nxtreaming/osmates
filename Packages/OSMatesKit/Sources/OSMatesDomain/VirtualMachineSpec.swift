@@ -12,8 +12,9 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     // DVD drives, apart from the disks, on the engine's ports 4 to 8 or Virtualization.framework's xHCI controller; a
     // spec file may leave them out, which is none (ADR-0152).
     public var discDrives: [DiscDrive]?
-    // Whether a run on Virtualization.framework has the xHCI controller its discs go on: osmatesd decides it at a cold
-    // start, and a restore takes the saved run's, which its memory holds (ADR-0152).
+    // Whether a run on Virtualization.framework has the xHCI controller its discs and passthrough USB devices go on:
+    // osmatesd decides it at a cold start, and a restore takes the saved run's, which its memory holds (ADR-0152,
+    // ADR-0191).
     public var discController: Bool?
     public var network: NetworkAttachment?
     public var display: DisplaySpec?
@@ -83,6 +84,12 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var savedNetworkPath: SavedNetworkPath?
     // The app's virgl GPU in place of the framework's display; a spec file may leave it out (ADR-0157).
     public var acceleratedGraphics: Bool?
+    // The USB devices the run attaches whenever macOS gives them to OSMates; a spec file may leave them out, which is
+    // none (ADR-0191).
+    public var usbDevices: [USBDeviceKey]?
+    // An agent sandbox's run, which takes no USB device that could reach a network around its filter; a spec file may
+    // leave it out (ADR-0086 decision 17, ADR-0191).
+    public var isSandbox: Bool?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -298,11 +305,20 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     // saved memory with one (ADR-0079 point 13, ADR-0152).
     public var takesDiscsWhileRunning: Bool {
         guard let discDrives, !discDrives.isEmpty else { return false }
-        switch boot {
-        case .firmware: return true
-        case .macOS: return discController ?? true
-        case .uefi, .linuxKernel: return discController ?? (display != nil || discDrives.contains { $0.disc != nil })
+        if case .firmware = boot { return true }
+        return hasFrameworkUSBController
+    }
+
+    // The xHCI controller of a run on Virtualization.framework, for a machine with disc drives or remembered USB
+    // devices: a macOS machine, one with a display, and one that starts with a disc or a remembered device get it
+    // (ADR-0152 point 4, ADR-0191).
+    public var hasFrameworkUSBController: Bool {
+        guard boot.engine == .virtualization, discDrives?.isEmpty == false || usbDevices?.isEmpty == false else {
+            return false
         }
+        if case .macOS = boot { return discController ?? true }
+        return discController
+            ?? (display != nil || discDrives?.contains { $0.disc != nil } == true || usbDevices?.isEmpty == false)
     }
 
     // A display that is not Windows' basic display (ADR-0114).

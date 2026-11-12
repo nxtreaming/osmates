@@ -19,6 +19,8 @@ public enum SavedMemoryRefusal: Codable, Hashable, Sendable, CustomStringConvert
     case noControllerSeen
     // Only the guest's agent can tell, and it has not.
     case notToldByAgent
+    // Devices of the Mac's go back to it as a run ends, so saved memory cannot hold them (ADR-0191).
+    case usbDevicesAttached([String])
 
     // Nil when the guest drives every controller it has.
     public init?(controllers: [GuestUSBController]) {
@@ -53,6 +55,9 @@ public enum SavedMemoryRefusal: Codable, Hashable, Sendable, CustomStringConvert
         case .notToldByAgent:
             "its guest agent has not told whether the guest drives the USB controller its keyboard and pointer use, "
                 + "and \(Self.framework)"
+        case .usbDevicesAttached(let names):
+            "this Mac's USB devices are attached to it (\(names.joined(separator: ", "))), which saved memory cannot "
+                + "hold: detach them first"
         }
     }
 }

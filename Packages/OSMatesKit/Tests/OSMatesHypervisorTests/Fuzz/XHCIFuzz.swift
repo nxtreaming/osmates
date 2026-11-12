@@ -9,7 +9,8 @@ import Synchronization
 // segments, doorbells, the devices' input and the guest's counter. Work the controller schedules, the isochronous
 // scheduler's wakes among it, runs on a scripted clock, and the DVD drive's reads end before the next operation, so an
 // input runs the same each time. OSMates Audio is on port 9, as in a machine, without a Mac (ADR-0099), and the
-// relative mouse on port 10 (ADR-0113).
+// relative mouse on port 10 (ADR-0113). Devices of the Mac's come and go on ports 11 to 26 and answer as the input says:
+// at once, later with a wake of their port, with a stall or with the bus's failure (ADR-0192).
 enum XHCIFuzz {
     static let ramSize = 0x4_0000
     // Offsets in RAM where a driver keeps its structures.
@@ -26,8 +27,11 @@ enum XHCIFuzz {
 
     enum Operation: Int, CaseIterable {
         case register, poke, start, command, address, configure, transfer, control, longTD, doorbell, events, clock
-        case input, port, fill
+        case input, port, fill, plug, unplug, answer
     }
+
+    static let slots = XHCIController.slotCount + 1
+    static let macPorts = Array(XHCIController.passthroughPorts) + Array(XHCIController.superSpeedPorts)
 
     static let registers: [UInt64] = [
         0x00, 0x04, 0x08, 0x10, 0x40, 0x44, 0x54, 0x58, 0x5C, 0x70, 0x74, 0x78, 0x440, 0x450, 0x460, 0x470, 0x1000,
@@ -72,6 +76,66 @@ enum XHCIFuzz {
         }
     }
 
+    // A device of the Mac's: each request and transfer takes the next answer the input gave, and waits while there is
+    // none, as one the device has not answered yet; an IN one gets at most what it asked for.
+    final class Scripted: USBDevice, Sendable {
+        let speed: UInt32
+        let isRemoteWakeupEnabled: Bool
+        private let state = Mutex((answers: [USBTransfer](), wake: (@Sendable () -> Void)?.none))
+
+        init(speed: UInt32, remoteWakeup: Bool) {
+            self.speed = speed
+            isRemoteWakeupEnabled = remoteWakeup
+        }
+
+        var hasInput: Bool {
+            state.withLock { !$0.answers.isEmpty }
+        }
+
+        func connect(wake: @escaping @Sendable () -> Void) {
+            state.withLock { $0.wake = wake }
+        }
+
+        func reset() {
+            state.withLock { $0.answers = [] }
+        }
+
+        func controlTransfer(_ setup: USBSetup, data: Data) -> USBTransfer {
+            next(upTo: setup.isIn ? Int(setup.length) : 0)
+        }
+
+        func transferIn(endpoint: Int, length: Int) -> USBTransfer {
+            next(upTo: length)
+        }
+
+        func transferOut(endpoint: Int, data: Data) -> USBTransfer {
+            next(upTo: 0)
+        }
+
+        func capture() throws -> DeviceState {
+            throw HypervisorError.unsupported("saving a device of the Mac's")
+        }
+
+        func restore(_ state: DeviceState) throws {}
+
+        func answer(_ transfer: USBTransfer, wake wakes: Bool) {
+            let wake = state.withLock { state in
+                state.answers.append(transfer)
+                return wakes ? state.wake : nil
+            }
+            wake?()
+        }
+
+        private func next(upTo length: Int) -> USBTransfer {
+            state.withLock { state in
+                guard !state.answers.isEmpty else { return .pending }
+                let answer = state.answers.removeFirst()
+                guard case .completed(let data) = answer else { return answer }
+                return .completed(data.prefix(length))
+            }
+        }
+    }
+
     final class Machine {
         let ram = FuzzRAM(size: ramSize)
         let clock = ScriptedClock()
@@ -83,6 +147,7 @@ enum XHCIFuzz {
         // Where the driver enqueues next on each ring, and where it reads the next event.
         var enqueue: [UInt64: (index: Int, cycle: Bool)] = [:]
         var dequeue = (index: 0, cycle: true, size: 16)
+        var plugged: [Int: Scripted] = [:]
 
         init() {
             let drive = OpticalDrive(disc: FuzzDisc.disc(large: true), serial: "0123456789AB")
@@ -163,14 +228,14 @@ enum XHCIFuzz {
             case .command:
                 let kind = UInt32(input.choice(64))
                 command(
-                    kind, parameter: ram.address(&input), slot: input.choice(17),
+                    kind, parameter: ram.address(&input), slot: input.choice(XHCIFuzz.slots),
                     flags: UInt32(input.byte()) << 16 | (input.flag() ? 1 << 9 : 0))
             case .address:
                 addressDevice(&input)
             case .configure:
                 configure(&input)
             case .transfer:
-                let (slot, endpoint) = (input.choice(17), input.choice(32))
+                let (slot, endpoint) = (input.choice(XHCIFuzz.slots), input.choice(32))
                 let kind = UInt32([1, 2, 3, 4, 6, 7][input.choice(6)])
                 let parameter = kind == 2 ? input.integer(UInt64.self) : ram.address(&input)
                 let length = input.flag() ? UInt32(input.integer(UInt16.self)) : input.integer(UInt32.self) & 0x1_FFFF
@@ -182,7 +247,7 @@ enum XHCIFuzz {
             case .control:
                 controlTransfer(&input)
             case .longTD:
-                let (slot, endpoint) = (input.choice(17), input.choice(32))
+                let (slot, endpoint) = (input.choice(XHCIFuzz.slots), input.choice(32))
                 let count = input.choice(48) + 1
                 let length = input.integer(UInt32.self) & 0x1_FFFF
                 let parameter = ram.address(&input)
@@ -195,7 +260,7 @@ enum XHCIFuzz {
                 }
                 write(0x2000 + UInt64(slot) * 4, UInt64(endpoint))
             case .doorbell:
-                write(0x2000 + UInt64(input.choice(17)) * 4, UInt64(input.integer(UInt32.self)))
+                write(0x2000 + UInt64(input.choice(XHCIFuzz.slots)) * 4, UInt64(input.integer(UInt32.self)))
             case .events:
                 takeEvents()
             case .clock:
@@ -205,7 +270,8 @@ enum XHCIFuzz {
                 let report = Data(input.bytes(upTo: 8))
                 (input.flag() ? keyboard : tablet).send(report)
             case .port:
-                write(0x440 + UInt64(input.choice(8)) * 0x10, UInt64(input.integer(UInt32.self)))
+                write(
+                    0x440 + UInt64(input.choice(XHCIController.portCount)) * 0x10, UInt64(input.integer(UInt32.self)))
             case .fill:
                 // As a guest's loop writes them: the same TRB at each 16 bytes, as far as RAM goes.
                 let start = ram.address(&input)
@@ -220,6 +286,29 @@ enum XHCIFuzz {
                     ram.memory.store(status, at: at + 8)
                     ram.memory.store(control, at: at + 12)
                 }
+            case .plug:
+                let speed = [USBSpeed.full, 2, USBSpeed.high, 4][input.choice(4)]
+                let device = Scripted(speed: speed, remoteWakeup: input.flag())
+                if let port = try? controller.plug(device, superSpeed: speed == 4) {
+                    plugged[port] = device
+                }
+            case .unplug:
+                let port = macPorts[input.choice(macPorts.count)]
+                if controller.unplug(port: port) != nil {
+                    plugged[port] = nil
+                }
+            case .answer:
+                let port = macPorts[input.choice(macPorts.count)]
+                let answer: USBTransfer =
+                    switch input.choice(5) {
+                    case 0: .completed(Data(input.bytes(upTo: 1024)))
+                    case 1: .pending
+                    case 2: .stalled
+                    case 3: .failed(.babble)
+                    default: .failed(.transaction)
+                    }
+                let wakes = input.flag()
+                plugged[port]?.answer(answer, wake: wakes)
             }
             // A read of the DVD drive's ends, and with it the port's wake.
             reader.drain()
@@ -248,8 +337,8 @@ enum XHCIFuzz {
         // Address Device for the device on a port, after a port reset; the slot's context array entry is its output
         // context or an address of the input's.
         func addressDevice(_ input: inout FuzzInput) {
-            let port = input.choice(8) + 1
-            let slot = input.choice(17)
+            let port = input.choice(XHCIController.portCount) + 1
+            let slot = input.choice(XHCIFuzz.slots)
             write(0x440 + UInt64(port - 1) * 0x10, 1 << 4 | 1 << 9)
             let output = input.flag() ? address(outputs + UInt64(slot % 16) * 0x400) : ram.address(&input)
             ram.memory.store(output, at: address(contexts) + UInt64(slot) * 8)
@@ -268,7 +357,7 @@ enum XHCIFuzz {
 
         // Configure Endpoint with the contexts of the endpoints the add flags name, each on its ring.
         func configure(_ input: inout FuzzInput) {
-            let slot = input.choice(17)
+            let slot = input.choice(XHCIFuzz.slots)
             let context = address(inputContext)
             ram.memory.write(Data(count: 0x420), at: context)
             ram.memory.store(input.integer(UInt32.self), at: context)
@@ -292,7 +381,7 @@ enum XHCIFuzz {
         // A control transfer on a slot's default endpoint: Setup, a Data stage into the buffers when it has one, then
         // Status (4.11.2.2).
         func controlTransfer(_ input: inout FuzzInput) {
-            let slot = input.choice(17)
+            let slot = input.choice(XHCIFuzz.slots)
             let packet = input.integer(UInt64.self)
             let setup = USBSetup(packet: packet)
             let length = UInt32(setup.length)
@@ -354,15 +443,15 @@ enum XHCIFuzz {
             } else {
                 program.address(FuzzRAM.base)
             }
-            program.choice(slot, of: 17)
+            program.choice(slot, of: XHCIFuzz.slots)
             program.byte(endpoint)
             program.flag(false)
         }
 
         mutating func address(port: Int, slot: Int, speed: UInt8, packetSize: UInt16) {
             operation(.address)
-            program.choice(port - 1, of: 8)
-            program.choice(slot, of: 17)
+            program.choice(port - 1, of: XHCIController.portCount)
+            program.choice(slot, of: XHCIFuzz.slots)
             program.flag(true)
             program.byte(speed)
             program.integer(packetSize)
@@ -374,7 +463,7 @@ enum XHCIFuzz {
             slot: Int, _ endpoints: [(index: Int, type: UInt8, packetSize: UInt16, interval: UInt8)]
         ) {
             operation(.configure)
-            program.choice(slot, of: 17)
+            program.choice(slot, of: XHCIFuzz.slots)
             program.integer(UInt32(0))
             let add = endpoints.reduce(UInt32(1)) { $0 | 1 << $1.index }
             program.integer(add)
@@ -389,7 +478,7 @@ enum XHCIFuzz {
 
         mutating func control(slot: Int, _ setup: USBSetup) {
             operation(.control)
-            program.choice(slot, of: 17)
+            program.choice(slot, of: XHCIFuzz.slots)
             program.integer(
                 UInt64(setup.requestType) | UInt64(setup.request) << 8 | UInt64(setup.value) << 16
                     | UInt64(setup.index) << 32 | UInt64(setup.length) << 48)
@@ -402,7 +491,7 @@ enum XHCIFuzz {
                 program.poke(buffers, data)
             }
             operation(.transfer)
-            program.choice(slot, of: 17)
+            program.choice(slot, of: XHCIFuzz.slots)
             program.choice(endpoint, of: 32)
             program.choice(0, of: 6)
             program.address(FuzzRAM.base + buffers)
@@ -415,7 +504,7 @@ enum XHCIFuzz {
 
         mutating func longTD(slot: Int, endpoint: Int, count: Int, length: UInt32) {
             operation(.longTD)
-            program.choice(slot, of: 17)
+            program.choice(slot, of: XHCIFuzz.slots)
             program.choice(endpoint, of: 32)
             program.choice(count - 1, of: 48)
             program.integer(length)
@@ -451,12 +540,12 @@ enum XHCIFuzz {
 
         mutating func doorbell(slot: Int, _ target: UInt32) {
             operation(.doorbell)
-            program.choice(slot, of: 17)
+            program.choice(slot, of: XHCIFuzz.slots)
             program.integer(target)
         }
 
-        // OSMates Audio on port 9, which the address operation's eight ports do not reach: its reset, the slot's output
-        // context and an input context of the guest's own, then Address Device.
+        // OSMates Audio on port 9 with an input context of the guest's own: its reset, the slot's output context, then
+        // Address Device.
         mutating func addressSound(slot: Int) {
             write(register: 0x4C0, 1 << 4 | 1 << 9)
             events()
@@ -516,8 +605,41 @@ enum XHCIFuzz {
 
         mutating func port(_ number: Int, _ value: UInt32) {
             operation(.port)
-            program.choice(number - 1, of: 8)
+            program.choice(number - 1, of: XHCIController.portCount)
             program.integer(value)
+        }
+
+        // A device of the Mac's at USB 2.0 port speed ID `speed`, or SuperSpeed's 4, on the first free port of its kind.
+        mutating func plug(speed: Int, remoteWakeup: Bool = false) {
+            operation(.plug)
+            program.choice([1, 2, 3, 4].firstIndex(of: speed) ?? 0, of: 4)
+            program.flag(remoteWakeup)
+        }
+
+        mutating func unplug(port: Int) {
+            operation(.unplug)
+            program.choice(XHCIFuzz.macPorts.firstIndex(of: port) ?? 0, of: XHCIFuzz.macPorts.count)
+        }
+
+        enum Answer {
+            case completed([UInt8])
+            case pending, stalled, babble, transaction
+        }
+
+        // The next answer of the device on `port`, which wakes the port when `wake` says.
+        mutating func answer(port: Int, _ answer: Answer, wake: Bool = true) {
+            operation(.answer)
+            program.choice(XHCIFuzz.macPorts.firstIndex(of: port) ?? 0, of: XHCIFuzz.macPorts.count)
+            switch answer {
+            case .completed(let bytes):
+                program.choice(0, of: 5)
+                program.bytes(bytes)
+            case .pending: program.choice(1, of: 5)
+            case .stalled: program.choice(2, of: 5)
+            case .babble: program.choice(3, of: 5)
+            case .transaction: program.choice(4, of: 5)
+            }
+            program.flag(wake)
         }
 
         // `count` copies of one TRB from `offset` on.
@@ -647,7 +769,7 @@ enum XHCIFuzz {
         loop.command(15, slot: 1, endpoint: 4)
         loop.command(16, slot: 1, endpoint: 4, parameter: FuzzRAM.base + buffers | 1)
         loop.operation(.doorbell)
-        loop.program.choice(1, of: 17)
+        loop.program.choice(1, of: XHCIFuzz.slots)
         loop.program.integer(UInt32(4))
         loop.events()
 
@@ -713,11 +835,61 @@ enum XHCIFuzz {
         bounds.clock(microseconds: 5008)
         bounds.events()
 
+        // A device of the Mac's on port 11: the guest's reset and enumeration, with a request that waits for the device's
+        // wake, a TD the bus fails, which halts its endpoint, Reset Endpoint, and an unplug with a TD under way. Then a
+        // SuperSpeed one on port 19: a warm reset, a request it stalls, and a wake from U3.
+        var hotPlug = Program()
+        hotPlug.start()
+        hotPlug.events()
+        hotPlug.plug(speed: 3)
+        hotPlug.events()
+        hotPlug.port(11, 1 << 17 | 1 << 9)
+        hotPlug.command(9)
+        hotPlug.address(port: 11, slot: 1, speed: 3, packetSize: 64)
+        hotPlug.events()
+        hotPlug.control(slot: 1, USBSetup(requestType: 0x80, request: 0x06, value: 0x0100, length: 18))
+        let descriptor = FakeUSBHostDevices.device(vendor: 0x0781, product: 0x5581, usb: 0x0200, packetSize: 64)
+        hotPlug.answer(port: 11, .completed([UInt8](descriptor)))
+        hotPlug.events()
+        hotPlug.control(slot: 1, USBSetup(requestType: 0x00, request: 0x09, value: 1))
+        hotPlug.answer(port: 11, .completed([]))
+        hotPlug.configure(slot: 1, [(3, 6, 512, 0), (4, 2, 512, 0)])
+        hotPlug.events()
+        hotPlug.transfer(slot: 1, endpoint: 3, length: 512)
+        hotPlug.answer(port: 11, .transaction)
+        hotPlug.events()
+        hotPlug.command(14, slot: 1, endpoint: 3)
+        hotPlug.answer(port: 11, .completed([]), wake: false)
+        hotPlug.transfer(slot: 1, endpoint: 4, length: 31, data: [UInt8](repeating: 0x55, count: 31))
+        hotPlug.transfer(slot: 1, endpoint: 3, length: 512)
+        hotPlug.answer(port: 11, .babble)
+        hotPlug.events()
+        hotPlug.command(14, slot: 1, endpoint: 3)
+        hotPlug.transfer(slot: 1, endpoint: 3, length: 512)
+        hotPlug.unplug(port: 11)
+        hotPlug.events()
+        hotPlug.command(15, slot: 1, endpoint: 3)
+        hotPlug.command(10, slot: 1)
+        hotPlug.events()
+        hotPlug.plug(speed: 4, remoteWakeup: true)
+        hotPlug.events()
+        hotPlug.port(19, 1 << 31 | 1 << 17 | 1 << 9)
+        hotPlug.events()
+        hotPlug.command(9)
+        hotPlug.address(port: 19, slot: 2, speed: 4, packetSize: 512)
+        hotPlug.control(slot: 2, USBSetup(requestType: 0x80, request: 0x06, value: 0x0200, length: 9))
+        hotPlug.answer(port: 19, .stalled)
+        hotPlug.events()
+        hotPlug.port(19, 1 << 16 | 3 << 5 | 1 << 9)
+        hotPlug.answer(port: 19, .completed([1, 2, 3]))
+        hotPlug.clock(microseconds: 10_000)
+        hotPlug.events()
+
         return [
             FuzzSeed("keyboard", keyboard.program.bytes), FuzzSeed("tablet-commands", tablet.program.bytes),
             FuzzSeed("dvd-drive", drive.program.bytes), FuzzSeed("serial-port", serial.program.bytes),
             FuzzSeed("looping-td", loop.program.bytes), FuzzSeed("audio-streams", streams.program.bytes),
-            FuzzSeed("audio-bounds", bounds.program.bytes),
+            FuzzSeed("audio-bounds", bounds.program.bytes), FuzzSeed("hot-plug", hotPlug.program.bytes),
         ]
     }
 }

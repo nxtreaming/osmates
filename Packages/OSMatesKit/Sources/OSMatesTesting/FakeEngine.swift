@@ -298,6 +298,15 @@ public final class FakeMachine: RunningMachine {
         var agentDrives: [Bool] = []
         var soundStatus: SoundStatus?
         var builtSound: FrameworkSound?
+        // Passthrough USB devices (ADR-0191): why the run takes none, what an attach throws, what is in, in order.
+        var usbRefusal: USBRefusal?
+        var usbAttachFailure: (any Error)?
+        var usbDetachFailure: (any Error)?
+        var usbAttached: Set<UInt64> = []
+        var usbSteps: [String] = []
+        // The classes of the configurations macOS does not report, as the engine reads them, and the limit it holds.
+        var usbOtherClasses: [UInt64: [USBClassCode]] = [:]
+        var usbLimit: USBNetworkLimit?
         var videos: [FakeVideoRecording] = []
         var videoRefusal: (any Error)?
         var holdsVideoStarts = false
@@ -1455,6 +1464,91 @@ extension FakeMachine {
             break
         }
         return ejection
+    }
+
+    // Nil takes devices, as a run on Virtualization.framework's xHCI controller does.
+    public var usbRefusalValue: USBRefusal? {
+        get { state.withLock { $0.usbRefusal } }
+        set { state.withLock { $0.usbRefusal = newValue } }
+    }
+
+    // What the next attaches throw, as AccessoryAccess's error for a device another app holds.
+    public var usbAttachFailure: (any Error)? {
+        get { state.withLock { $0.usbAttachFailure } }
+        set { state.withLock { $0.usbAttachFailure = newValue } }
+    }
+
+    // What the next detaches throw, the device staying in the guest.
+    public var usbDetachFailure: (any Error)? {
+        get { state.withLock { $0.usbDetachFailure } }
+        set { state.withLock { $0.usbDetachFailure = newValue } }
+    }
+
+    // "attach 1", "detach 1", in order.
+    public var usbSteps: [String] {
+        state.withLock { $0.usbSteps }
+    }
+
+    public var usbOtherClasses: [UInt64: [USBClassCode]] {
+        get { state.withLock { $0.usbOtherClasses } }
+        set { state.withLock { $0.usbOtherClasses = newValue } }
+    }
+
+    public var usbLimit: USBNetworkLimit? {
+        state.withLock { $0.usbLimit }
+    }
+
+    public var usbRefusal: USBRefusal? {
+        get async { state.withLock { $0.usbRefusal } }
+    }
+
+    public func attachUSB(_ device: HostUSBDevice) async throws {
+        try state.withLock { state in
+            if let refusal = state.usbRefusal { throw refusal }
+            if let failure = state.usbAttachFailure { throw failure }
+            if let refusal = state.usbLimit?.refusal(of: state.usbOtherClasses[device.registryID] ?? []) {
+                throw refusal
+            }
+            guard !state.usbAttached.contains(device.registryID) else { throw USBAttachFailure.alreadyAttached }
+            state.usbAttached.insert(device.registryID)
+            state.usbSteps.append("attach \(device.registryID)")
+        }
+    }
+
+    public func detachUSB(registryID: UInt64) async throws {
+        try state.withLock { state in
+            if let failure = state.usbDetachFailure, state.usbAttached.contains(registryID) { throw failure }
+            guard state.usbAttached.remove(registryID) != nil else { return }
+            state.usbSteps.append("detach \(registryID)")
+        }
+    }
+
+    public func attachedUSB() async -> Set<UInt64> {
+        state.withLock { $0.usbAttached }
+    }
+
+    public func limitUSB(_ limit: USBNetworkLimit?) async -> [UInt64: USBRefusal] {
+        state.withLock { state in
+            state.usbLimit = limit
+            guard let limit else { return [:] }
+            var refused: [UInt64: USBRefusal] = [:]
+            for registryID in state.usbAttached {
+                refused[registryID] = limit.refusal(of: state.usbOtherClasses[registryID] ?? [])
+            }
+            return refused
+        }
+    }
+
+    // The framework's own detach of a device unplugged from the Mac.
+    public func unplugUSB(_ registryID: UInt64) {
+        let was = state.withLock { state in
+            let was = state.usbAttached.remove(registryID) != nil
+            if was { state.usbSteps.append("unplugged \(registryID)") }
+            return was
+        }
+        if was {
+            emit(.usbDeviceLeft(registryID: registryID))
+        }
     }
 
     public func discs() async -> [DiscStatus] {

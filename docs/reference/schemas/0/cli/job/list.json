@@ -2490,6 +2490,12 @@
           "format": "date-time",
           "type": "string"
         },
+        "usbDevices": {
+          "items": {
+            "$ref": "#/$defs/USBDeviceKey"
+          },
+          "type": "array"
+        },
         "watchdog": {
           "type": "boolean"
         },
@@ -3574,6 +3580,29 @@
         "destination",
         "files",
         "verification"
+      ],
+      "type": "object"
+    },
+    "USBDeviceKey": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "productID": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "serial": {
+          "type": "string"
+        },
+        "vendorID": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "productID",
+        "vendorID"
       ],
       "type": "object"
     },

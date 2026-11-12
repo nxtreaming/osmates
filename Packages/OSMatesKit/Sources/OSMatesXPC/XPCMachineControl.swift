@@ -129,6 +129,18 @@ struct XPCMachineControl: MachineControl {
         try await send(.discDrives) { if case .discDrives(let drives) = $0 { drives } else { nil } }
     }
 
+    func usbDevices() async throws -> USBDeviceListing {
+        try await send(.usbDevices) { if case .usbDevices(let listing) = $0 { listing } else { nil } }
+    }
+
+    func attachUSB(_ device: USBDeviceSelector) async throws -> USBDeviceChange {
+        try await send(.attachUSB(device)) { if case .usbDeviceChange(let change) = $0 { change } else { nil } }
+    }
+
+    func detachUSB(_ device: USBDeviceSelector) async throws -> USBDeviceChange {
+        try await send(.detachUSB(device)) { if case .usbDeviceChange(let change) = $0 { change } else { nil } }
+    }
+
     // The worker's nil is an answer: the machine cannot tell.
     func activity() async throws -> MachineActivity? {
         try await send(.activity) { reply -> MachineActivity?? in

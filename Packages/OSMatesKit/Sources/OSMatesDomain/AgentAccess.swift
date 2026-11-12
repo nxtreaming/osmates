@@ -12,6 +12,8 @@ public enum AgentScope: String, Codable, Hashable, Sendable, CaseIterable, Compa
     case lifecycle
     // Forwards of the Mac's ports (ADR-0084), and narrowing the machine's egress policy (ADR-0086).
     case network
+    // Attaching and detaching the USB devices macOS gives OSMates, in a profile that allows it (ADR-0191).
+    case usb
 
     public static func < (lhs: AgentScope, rhs: AgentScope) -> Bool {
         allCases.firstIndex(of: lhs) ?? 0 < allCases.firstIndex(of: rhs) ?? 0

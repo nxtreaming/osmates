@@ -98,5 +98,8 @@ EDK2's ArmVirtQemu firmware and Windows already have drivers for QEMU's virt dev
   functions that swizzle onto them.
 - [ADR-0187](0187-linux-on-the-engine.md) gives every guest that is not Windows a virtio socket device in the PCI
   slot after the file system's, which takes one disk's room on bus 0.
+- Point 5 is amended by [ADR-0192](0192-usb-devices-of-the-mac-on-the-engine.md) on 2026-11-12: the root hub has 26
+  ports and 32 device slots; ports 11 to 18 (USB 2.0) and 19 to 26 (USB 3.0) take the Mac's devices, which come and go
+  while the machine runs.
 
 Tests: `IntegrationTests.HypervisorEngine`, `XHCITests`, `NVMeTests`, `FirmwareConfigurationTests`.

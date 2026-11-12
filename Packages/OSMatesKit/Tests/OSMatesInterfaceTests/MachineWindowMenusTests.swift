@@ -3,6 +3,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 import OSMatesPresentation
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesInterface
@@ -173,6 +174,39 @@ import Testing
         let empty = NSMenu()
         MachineMenus.fillSound(empty, report: nil, changes: true, target: nil)
         #expect(empty.items.count == 2 && empty.items.allSatisfy { !$0.isEnabled })
+    }
+
+    // MARK: - USB devices (ADR-0191)
+
+    // Each given device, checked while attached; a refused one off with its reason; the pointer to macOS's menu.
+    @Test func usbListsTheGivenDevicesAndPointsToTheMenu() throws {
+        let menu = NSMenu()
+        let listing = USBDeviceListing(
+            machine: "ubuntu", availability: .ready,
+            devices: [
+                USBDeviceEntry(device: FakeUSBDevices.flashDrive(), attached: true, remembered: true),
+                USBDeviceEntry(device: FakeUSBDevices.webcam()),
+                USBDeviceEntry(
+                    device: FakeUSBDevices.ethernetAdapter(), refusal: .networkClass(.vendorSpecific, sandbox: true)),
+            ])
+        MachineMenus.fillUSB(menu, listing: listing, target: nil)
+
+        let drive = try item("Ultra", in: menu)
+        #expect(drive.state == .on && drive.isEnabled)
+        #expect(MachineMenus.usbDevice(of: drive) == 1)
+        let webcam = try item("HD Pro Webcam C920", in: menu)
+        #expect(webcam.state == .off && webcam.isEnabled && webcam.subtitle == USBWarning.isochronous.sentence)
+        let adapter = try item("USB 10/100/1000 LAN", in: menu)
+        #expect(!adapter.isEnabled && adapter.subtitle?.contains("agent sandbox") == true)
+        #expect(menu.items.last?.title == "USB Settings…")
+
+        let empty = NSMenu()
+        MachineMenus.fillUSB(empty, listing: USBDeviceListing(machine: "ubuntu", availability: .ready), target: nil)
+        #expect(empty.items.first?.title.contains("Virtual Machine Accessories") == true)
+        #expect(empty.items.first?.isEnabled == false)
+        let stopped = NSMenu()
+        MachineMenus.fillUSB(stopped, listing: nil, target: nil)
+        #expect(stopped.items.contains { $0.title.contains("Virtual Machine Accessories") })
     }
 
     // MARK: - Network Activity

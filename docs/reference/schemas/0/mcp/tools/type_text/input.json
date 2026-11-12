@@ -4,7 +4,7 @@
   "additionalProperties": false,
   "properties": {
     "method": {
-      "description": "Default auto.",
+      "description": "keys: keystrokes on the guest's layout, refusing with nothing typed what it cannot type or anything under a macOS input method. paste: the guest's clipboard and paste shortcut, for any layout and characters; needs a signed-in user and, in macOS or Windows, the guest agent. auto (default): keys for what fits in 30 seconds, paste for what is longer or the layout cannot type.",
       "enum": [
         "auto",
         "keys",

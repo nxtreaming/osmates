@@ -102,6 +102,25 @@ import Testing
             case .noDiscDrive:
                 #expect(error.explanation.kind == .wrongInput)
                 continue
+            // ADR-0191: a device in use or not ready, and a machine busy now, can go in later; a device or a machine
+            // that refuses it is the wrong one; a framework's failure failed.
+            case .usbDeviceRefused, .noSuchUSBDevice, .usbDeviceNotRemembered, .ambiguousUSBDevice:
+                #expect(error.explanation.kind == .wrongInput)
+                continue
+            case .usbDeviceNotAttached(_, _, let reason):
+                #expect(
+                    error.explanation.kind == ([.inUse, .notReady].contains(reason) ? .temporary : .failed), "\(reason)"
+                )
+                continue
+            case .usbNotNow(_, let availability):
+                let kind: ProblemKind =
+                    switch availability {
+                    case .ready, .notNow: .temporary
+                    case .notRunning, .refused: .wrongInput
+                    case .unavailable: .failed
+                    }
+                #expect(error.explanation.kind == kind, "\(availability)")
+                continue
             default:
                 break
             }

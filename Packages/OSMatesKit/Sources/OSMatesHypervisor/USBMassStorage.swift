@@ -5,7 +5,7 @@ import Foundation
 // disc is read on a reader thread, never on the vCPU that rang the controller's doorbell: the bulk IN endpoint answers
 // NAK until the bytes are in, and the device then wakes its port (ADR-0073). A read holds the disc it began on, which
 // may leave or change meanwhile (ADR-0152).
-final class USBMassStorage: USBDevice, @unchecked Sendable {
+final class USBMassStorage: USBBuiltInDevice, @unchecked Sendable {
     // `state`, `read`, `generation`, `wake`, `readDisc` and `drive` are guarded by `lock`.
     private static let bulkIn: UInt8 = 0x81
     private static let bulkOut: UInt8 = 0x02
