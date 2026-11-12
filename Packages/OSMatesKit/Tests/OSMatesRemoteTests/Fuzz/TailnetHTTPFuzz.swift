@@ -7,7 +7,8 @@ import OSMatesTesting
 
 @testable import OSMatesRemote
 
-// A tailnet peer's request as NIOHTTP1 hands it over; the first byte's low bit adds a session (ADR-0103, ADR-0174).
+// A tailnet peer's request as NIOHTTP1 hands it over; the first byte's low bit adds a session. A cloud client's
+// request is begun before it, and `req-begun` in a body stands for its id (ADR-0103, ADR-0174, ADR-0194).
 enum TailnetHTTPFuzz {
     static let site = fixed(TailnetName("studio.tail1234.ts.net"))
     static let host = TailnetListener.host(site)
@@ -18,6 +19,17 @@ enum TailnetHTTPFuzz {
     static let key = P256.Signing.PrivateKey().publicKey.derRepresentation
     static let screenStatuses: Set<Int> = [403, 405, 413, 415, 421]
     static let statuses: Set<Int> = [200, 400, 401, 403, 404, 409, 426, 429, 503]
+    static let document = "https://claude.ai/oauth/mcp-oauth-client-metadata"
+    static let redirect = "https://claude.ai/api/mcp/auth_callback"
+    static let clientDocument =
+        #"{"client_id":"\#(document)","client_name":"Claude","redirect_uris":["\#(redirect)"]}"#
+    static let challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+    static let begun = "req-begun"
+    static let query = [
+        "response_type=code", "client_id=" + OAuthForm.escaped(document), "redirect_uri=" + OAuthForm.escaped(redirect),
+        "code_challenge=" + challenge, "code_challenge_method=S256", "state=st",
+        "resource=" + OAuthForm.escaped(CloudListener.resource(site)),
+    ].joined(separator: "&")
 
     static func fixed<Value>(_ value: Value?) -> Value {
         guard let value else { fatalError("tailnet-http: a fixed value doesn't parse") }
@@ -53,7 +65,10 @@ enum TailnetHTTPFuzz {
             "&machine=", "Upgrade: websocket", "%20", "/v1/web/control", "/v1/web/sign-in", "/v1/web/session-undo",
             "/v1/web/undo", "/v1/web/power", #""machine":"dev""#, #""change":"pause""#, #""change":"end""#,
             #""action":"shutDown""#, #""action":"start""#, #""snapshot":"0B5C6A2E-4D1F-4C83-9D2B-7A1E5F3C9B10""#,
-            #""assumingLocked":true"#,
+            #""assumingLocked":true"#, "/v1/web/oauth/request", "/v1/web/oauth/answer", "/v1/web/oauth/poll",
+            #""query":"#, #""request":"#, #""profile":"#, begun, #""allow":false"#, #""operator""#, #""full""#,
+            "response_type=code", "client_id=", "redirect_uri=", "code_challenge=", "code_challenge_method=S256",
+            "resource=", "state=", OAuthForm.escaped(document), OAuthForm.escaped(redirect),
         ].map { Array($0.utf8) },
         seeds: seeds
     ) { bytes in
@@ -69,8 +84,10 @@ enum TailnetHTTPFuzz {
     // What the request reached, for the seeds' own test.
     struct Reached {
         var helper: FakePasskeyHelper
+        var clients: FakeCloudClients
         // The passkey of a view's upgrade the endpoint took.
         var admitted: RemoteDeviceID?
+        var status: Int?
     }
 
     @discardableResult static func run(_ input: [UInt8]) async -> Reached? {
@@ -99,10 +116,20 @@ enum TailnetHTTPFuzz {
         if first & 1 == 1 {
             head.fields.append(HTTPField("Cookie", "\(TailnetListener.cookie)=\(cookie)"))
         }
+        let clients = FakeCloudClients()
+        clients.answerConsents(with: .success("osc_fuzz"))
+        let documents = FakeClientDocuments([document: Data(clientDocument.utf8)])
+        let authorizer = CloudAuthorizer(site: site, service: clients, documents: documents, enabled: { true })
+        guard case .ask(let asked) = await authorizer.begin(query: query, as: passkey) else {
+            fatalError("tailnet-http: the client's request wasn't asked")
+        }
+        while let range = body.range(of: Data(begun.utf8)) {
+            body.replaceSubrange(range, with: Data(asked.request.utf8))
+        }
         let views = FakeRemoteViewOpener()
         let endpoint = WebEndpoint(
             site: site, macName: "Studio", requests: helper, service: helper, sessions: sessions, signer: signer,
-            views: views, viewChannel: { ViewSocket($0) })
+            views: views, viewChannel: { ViewSocket($0) }, authorizer: authorizer)
 
         let admitted = await endpoint.admitView(head)
         if let admitted {
@@ -116,7 +143,7 @@ enum TailnetHTTPFuzz {
                 fatalError("tailnet-http: a view's upgrade named no machine")
             }
         }
-        let reached = Reached(helper: helper, admitted: admitted?.passkey)
+        var reached = Reached(helper: helper, clients: clients, admitted: admitted?.passkey)
 
         if let refusal = endpoint.screen(head) {
             guard admitted == nil else { fatalError("tailnet-http: an upgrade the screen refuses was taken") }
@@ -124,6 +151,7 @@ enum TailnetHTTPFuzz {
                 fatalError("tailnet-http: the screen answered \(refusal.status)")
             }
             check(refusal)
+            reached.status = refusal.status
             return reached
         }
         guard head.values("Host").count == 1, head.value("Host")?.lowercased() == host else {
@@ -138,6 +166,15 @@ enum TailnetHTTPFuzz {
         let answer = await endpoint.answer(head, body: body)
         guard statuses.contains(answer.status) else { fatalError("tailnet-http: an answer of \(answer.status)") }
         check(answer)
+        reached.status = answer.status
+        let object = (try? JSONSerialization.jsonObject(with: answer.body)) as? [String: Any]
+        var redirects = [object?["redirect"] as? String].compactMap(\.self)
+        if case .redirect(let url) = await settled(authorizer, asked.request) {
+            redirects.append(url)
+        }
+        guard redirects.allSatisfy({ $0.hasPrefix(redirect + "?") }) else {
+            fatalError("tailnet-http: a redirect to another place than the client's redirect URI")
+        }
         guard views.opened.isEmpty else { fatalError("tailnet-http: a request opened a view before its socket was up") }
         if admitted != nil, answer.status != 426 {
             fatalError("tailnet-http: a view's upgrade was taken that its request answers with \(answer.status)")
@@ -159,7 +196,7 @@ enum TailnetHTTPFuzz {
         let cookies = answer.fields.filter { $0.name == "Set-Cookie" }.map(\.value)
         guard WebEndpoint.cookie(in: head) == cookie else {
             guard helper.reads.isEmpty, helper.subscriptions.isEmpty, helper.removed.isEmpty, helper.answers.isEmpty,
-                helper.machineRequests == 0
+                helper.machineRequests == 0, clients.calls.consents.isEmpty, documents.fetches == 1
             else { fatalError("tailnet-http: a request without a session reached osmatesd") }
             guard cookies.isEmpty else { fatalError("tailnet-http: a request without a session got a cookie") }
             return reached
@@ -177,7 +214,29 @@ enum TailnetHTTPFuzz {
         guard cookies.allSatisfy({ $0.hasPrefix("\(TailnetListener.cookie)=;") }) else {
             fatalError("tailnet-http: a signed-in request got a new session")
         }
+        if let consent = clients.calls.consents.first {
+            let continued = WebEndpoint.decode(WebEndpoint.ConsentBody.self, body)
+            guard clients.calls.consents.count == 1, head.method == "POST", head.path == "/v1/web/oauth/answer",
+                continued?.allow == true, continued?.request == asked.request
+            else { fatalError("tailnet-http: osmatesd was asked to allow a client without the page's Continue") }
+            guard consent.passkey == passkey, consent.client.clientID == document, consent.redirectURI == redirect,
+                consent.challenge == challenge
+            else { fatalError("tailnet-http: osmatesd was asked to allow another request than the one begun") }
+        }
         return reached
+    }
+
+    // The page's polls of the request begun, until the Mac's answer to a Continue is in.
+    static func settled(_ authorizer: CloudAuthorizer, _ id: String) async -> CloudAuthorizer.Step {
+        var step = await authorizer.poll(id, as: passkey)
+        // Within an input's time limit; the fake Mac answers at once.
+        let deadline = ContinuousClock.now + .seconds(2)
+        while step == .waiting, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(1))
+            step = await authorizer.poll(id, as: passkey)
+        }
+        guard step != .waiting else { fatalError("tailnet-http: the Mac's answer never reached the page") }
+        return step
     }
 
     // Nothing is cached, every answer carries the page's policy, and an API's body is JSON.
@@ -400,6 +459,56 @@ enum TailnetHTTPFuzz {
             Content-Type: application/json
 
             {"machine":"","action":"suspend"}
+            """),
+        seed(
+            "oauth-request", session: true,
+            """
+            POST /v1/web/oauth/request
+            Host: studio.tail1234.ts.net:7332
+            Origin: https://studio.tail1234.ts.net:7332
+            Content-Type: application/json
+
+            {"query":"\(query)"}
+            """),
+        seed(
+            "oauth-continue", session: true,
+            """
+            POST /v1/web/oauth/answer
+            Host: studio.tail1234.ts.net:7332
+            Origin: https://studio.tail1234.ts.net:7332
+            Content-Type: application/json
+
+            {"request":"\(begun)","allow":true,"profile":"full"}
+            """),
+        seed(
+            "oauth-continue-no-session", session: false,
+            """
+            POST /v1/web/oauth/answer
+            Host: studio.tail1234.ts.net:7332
+            Origin: https://studio.tail1234.ts.net:7332
+            Content-Type: application/json
+
+            {"request":"\(begun)","allow":true}
+            """),
+        seed(
+            "oauth-deny", session: true,
+            """
+            POST /v1/web/oauth/answer
+            Host: studio.tail1234.ts.net:7332
+            Origin: https://studio.tail1234.ts.net:7332
+            Content-Type: application/json
+
+            {"request":"\(begun)","allow":false}
+            """),
+        seed(
+            "oauth-poll", session: true,
+            """
+            POST /v1/web/oauth/poll
+            Host: studio.tail1234.ts.net:7332
+            Origin: https://studio.tail1234.ts.net:7332
+            Content-Type: application/json
+
+            {"request":"\(begun)"}
             """),
         seed(
             "sign-out", session: true,

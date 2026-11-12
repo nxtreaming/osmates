@@ -1,5 +1,5 @@
-// osmates-remoted: Local, This Network, the browser at the tailnet name and osmatesd's dials; exits 0 when nothing is on
-// (ADR-0150, ADR-0151, ADR-0174).
+// osmates-remoted: Local, This Network, the browser at the tailnet name, cloud clients at its Funnel name and osmatesd's
+// dials; exits 0 when nothing is on (ADR-0150, ADR-0151, ADR-0174, ADR-0194).
 
 import Foundation
 import OSMatesApplication
@@ -36,7 +36,7 @@ do {
 let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
 let daemon = XPCVirtualMachineService(connection: .remoteHelper(build: build.signature))
 let activity = NetworkClientActivity()
-let opener = XPCRemoteSessionOpener(build: build.signature, helper: daemon)
+let opener = XPCRemoteSessionOpener(build: build.signature, helper: daemon, cloud: daemon)
 let makeServer = MCPEndpoint.sessionServer(version: version, recognizer: VisionTextRecognizer())
 let endpoint = MCPEndpoint(
     rules: .local, opener: opener, activity: { activity.clientActed() }, makeServer: makeServer)
@@ -130,6 +130,16 @@ let network = RemoteHelper.Network(
     key: { request, thisMac in await deviceKey(request, expected: thisMac) },
     sessions: deviceSessions)
 
+// Cloud clients reach MCP through the person's own Funnel, with TLS ending here under the tailnet's certificate; each
+// name has one MCP endpoint, whose sessions a renewed certificate keeps.
+let cloud = CloudService(
+    funnel: TailscaleCommand(), service: daemon, macName: macName,
+    makeMCP: { name in
+        MCPEndpoint(rules: .cloud(name), opener: opener, activity: { activity.clientActed() }, makeServer: makeServer)
+    },
+    listen: { identity, endpoint in try await CloudWebListener(security: .tls(identity), endpoint: endpoint) })
+let clientDocuments = URLSessionClientDocuments()
+
 // The browser's sessions outlive a listener that reloads Tailscale's renewed certificate.
 let webSessions = WebSessions()
 let pushSigner = KeychainPushSigner(keychain: keychain)
@@ -138,20 +148,23 @@ let tailnet = TailnetService(
     endpoint: { name in
         WebEndpoint(
             site: name, macName: macName, requests: daemon, service: daemon, sessions: webSessions,
-            signer: pushSigner, views: daemon, viewChannel: { ViewSocket($0) }, activity: { activity.clientActed() })
+            signer: pushSigner, views: daemon, viewChannel: { ViewSocket($0) },
+            authorizer: CloudAuthorizer(
+                site: name, service: daemon, documents: clientDocuments, enabled: { await cloud.isOn }),
+            activity: { activity.clientActed() })
     },
     listen: { found, identity, endpoint, machineNetworks in
         try await TailnetWebListener(
             security: .tls(identity), addresses: found.addresses, endpoint: endpoint, machineNetworks: machineNetworks)
     },
     sessions: webSessions,
-    push: WebPushSender(macName: macName, requests: daemon, service: daemon, signer: pushSigner))
+    push: WebPushSender(macName: macName, requests: daemon, service: daemon, signer: pushSigner), cloud: cloud)
 
 // The listeners and the helper's life meet the MCP endpoints here (ADR-0004 rule 2).
 let helper = RemoteHelper(
     daemon: daemon, endpoint: endpoint,
     listen: { try await RemoteHTTPServer(host: LocalListener.host, port: Int(LocalListener.port), endpoint: endpoint) },
-    network: network, tailnet: tailnet)
+    network: network, tailnet: tailnet, cloud: cloud)
 
 // launchd's SIGTERM at a logout, an unregister or an update: the sessions go to osmatesd for the next helper.
 let termination = TerminationSignal(bound: .seconds(15)) {

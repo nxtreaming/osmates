@@ -18,6 +18,8 @@ public struct FileRemoteStore: RemoteStore {
     var tokensFile: URL { folder.appending(path: "tokens.json") }
     // The Macs that may connect here and those this Mac reaches (ADR-0151 point 4).
     var devicesFile: URL { folder.appending(path: "devices.json") }
+    // Cloud clients' registrations and grants, with the digests of their tokens (ADR-0194).
+    var cloudFile: URL { folder.appending(path: "cloud.json") }
 
     public func loadSettings() throws -> RemoteSettings {
         try read(settingsFile) ?? RemoteSettings()
@@ -41,6 +43,14 @@ public struct FileRemoteStore: RemoteStore {
 
     public func saveDevices(_ book: RemoteDeviceBook) throws {
         try write(book, to: devicesFile)
+    }
+
+    public func loadCloudClients() throws -> CloudClientBook {
+        try read(cloudFile) ?? CloudClientBook()
+    }
+
+    public func saveCloudClients(_ book: CloudClientBook) throws {
+        try write(book, to: cloudFile)
     }
 
     private func read<Value: Decodable>(_ file: URL) throws -> Value? {

@@ -59,6 +59,7 @@ struct OSMatesApp: App {
     @State private var nearbyMacs = NearbyMacsModel(nearby: BonjourNearbyMacs())
     @State private var remoteMacs: RemoteMacsModel
     @State private var viewers: RemoteViewersModel
+    @State private var cloudConsents: CloudConsentsModel
     @State private var betaConnection: BetaModel?
     @State private var account: AccountModel
     private let daemon: DaemonServices
@@ -168,7 +169,14 @@ struct OSMatesApp: App {
         let switches = Self.reportSwitches()
         let reporter = Self.reporter(switches: switches, service: service)
         _reports = State(initialValue: ReportsModel(switches: switches, reporter: reporter))
-        _remote = State(initialValue: RemoteSettingsModel(service: service, devices: service, passkeys: service))
+        _remote = State(
+            initialValue: RemoteSettingsModel(service: service, devices: service, passkeys: service, cloud: service))
+        // A cloud client waits for the person's approval here, in a window of its own (ADR-0194).
+        let cloudConsents = CloudConsentsModel(
+            service: service,
+            alerts: CloudConsentsModel.Alerts(
+                announce: notifications.cloudClients.announce, withdraw: notifications.cloudClients.withdraw))
+        _cloudConsents = State(initialValue: cloudConsents)
         // The app reads only its own helper's lines, parsed and written again there (ADR-0151 point 5).
         let lines: RemoteMacLines = { request in
             let (_, socket) = try await service.connectRemoteMac(request)
@@ -191,6 +199,7 @@ struct OSMatesApp: App {
         if !Self.runsCommand {
             remoteMacs.follow()
             viewers.follow()
+            cloudConsents.follow()
         }
         _betaConnection = State(initialValue: Self.beta.map { BetaModel(account: $0, updater: Self.updater) })
         // Its first round a minute after a launch with windows, then a round a day (ADR-0126 point 10).
@@ -410,6 +419,7 @@ struct OSMatesApp: App {
                     .environment(\.notificationAuthorization, notifications.authorization)
                     .environment(approvals)
                     .environment(questions)
+                    .environment(cloudConsents)
                     .environment(update)
                     .environment(reports)
                     .environment(remoteMacs)
@@ -445,6 +455,19 @@ struct OSMatesApp: App {
                 .environment(questions)
         }
         .defaultSize(width: AgentQuestionView.idealSize.width, height: AgentQuestionView.idealSize.height)
+        .windowResizability(.contentMinSize)
+        .defaultPosition(.center)
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(.suppressed)
+        .handlesExternalEvents(matching: [])
+        .commandsRemoved()
+
+        // A cloud client waiting for the person's approval, opened by its link or its notification (ADR-0194).
+        Window("Cloud Client", id: CloudConsentWindow.id) {
+            CloudConsentWindow()
+                .environment(cloudConsents)
+        }
+        .defaultSize(width: CloudConsentView.idealSize.width, height: CloudConsentView.idealSize.height)
         .windowResizability(.contentMinSize)
         .defaultPosition(.center)
         .restorationBehavior(.disabled)

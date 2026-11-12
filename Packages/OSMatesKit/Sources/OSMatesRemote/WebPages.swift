@@ -29,7 +29,7 @@ enum WebPages {
     static func page(_ path: String, site: TailnetName) -> HTTPAnswer? {
         let (type, body): (String, String)
         switch path {
-        case "/", "/passkeys/new": (type, body) = ("text/html; charset=utf-8", shell)
+        case "/", "/passkeys/new", CloudListener.authorizePath: (type, body) = ("text/html; charset=utf-8", shell)
         case _ where isRoute(path, "/approve/") || isRoute(path, "/view/"):
             (type, body) = ("text/html; charset=utf-8", shell)
         case "/app.js": (type, body) = ("text/javascript; charset=utf-8", WebScript.source)
@@ -101,6 +101,7 @@ enum WebPages {
         dialog::backdrop { background: rgb(0 0 0 / 0.35); }
         dialog h2 { margin-top: 0; }
         dialog .actions { justify-content: flex-end; }
+        label select { margin-left: 8px; }
         input { font: inherit; padding: 8px; border-radius: 8px; border: 1px solid color-mix(in srgb, CanvasText 25%, transparent); width: 100%;
           box-sizing: border-box; background: Field; color: FieldText; }
         .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }

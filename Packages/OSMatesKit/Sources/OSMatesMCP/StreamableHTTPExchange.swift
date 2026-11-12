@@ -19,20 +19,56 @@ extension HTTPAnswer {
 
 // A listener's rules for who may reach its MCP endpoint (ADR-0150 point 4).
 public struct MCPEndpointRules: Hashable, Sendable {
+    // The bearer tokens a listener takes.
+    public enum Credentials: Hashable, Sendable {
+        // `osm_` tokens the person made (ADR-0150 point 7).
+        case tokens
+        // A cloud client's `osa_` access tokens at this Funnel name, refused with RFC 9728's challenge (ADR-0194).
+        case cloud(TailnetName)
+    }
+
     public var path: String
     // Host values it answers to; any other is a name rebound to this Mac, answered 421.
     public var hosts: Set<String>
     // An Origin outside these is 403; a request without one, as clients that are not browsers send, passes.
     public var origins: Set<String>
+    public var credentials: Credentials
 
-    public init(path: String, hosts: Set<String>, origins: Set<String>) {
+    public init(path: String, hosts: Set<String>, origins: Set<String>, credentials: Credentials = .tokens) {
         self.path = path
         self.hosts = hosts
         self.origins = origins
+        self.credentials = credentials
     }
 
     public static let local = MCPEndpointRules(
         path: LocalListener.path, hosts: LocalListener.hosts, origins: LocalListener.origins)
+
+    public static func cloud(_ name: TailnetName) -> MCPEndpointRules {
+        MCPEndpointRules(
+            path: CloudListener.mcpPath, hosts: [CloudListener.host(name)], origins: [CloudListener.origin(name)],
+            credentials: .cloud(name))
+    }
+
+    // The bearer's secret in the form these credentials take.
+    public func bearer(_ head: HTTPHead) -> RemoteTokenSecret? {
+        switch credentials {
+        case .tokens: StreamableHTTPExchange.bearer(head)
+        case .cloud: StreamableHTTPExchange.bearer(head, prefix: CloudSecret.access)
+        }
+    }
+
+    // 401, with where a cloud client finds the authorization server (RFC 9728 section 5.1); `refused` says a token was
+    // sent and isn't taken.
+    public func unauthorized(refused: Bool) -> HTTPAnswer {
+        switch credentials {
+        case .tokens: StreamableHTTPExchange.unauthorized
+        case .cloud(let name):
+            HTTPAnswer(
+                status: 401,
+                fields: [HTTPField("WWW-Authenticate", OAuthMetadata.challenge(name, refusedToken: refused))])
+        }
+    }
 }
 
 // MCP's Streamable HTTP transport without sockets, both eras (ADR-0150 point 5).
@@ -72,12 +108,12 @@ public enum StreamableHTTPExchange {
     }
 
     // The bearer token's secret, or nil when the request carries none in the form tokens have.
-    public static func bearer(_ head: HTTPHead) -> RemoteTokenSecret? {
+    public static func bearer(_ head: HTTPHead, prefix: String = RemoteTokenSecret.prefix) -> RemoteTokenSecret? {
         let values = head.values("Authorization")
         guard values.count == 1, let value = values.first else { return nil }
         let parts = value.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
         guard parts.count == 2, parts[0].caseInsensitiveCompare("Bearer") == .orderedSame else { return nil }
-        return RemoteTokenSecret(String(parts[1]).trimmingCharacters(in: .whitespaces))
+        return RemoteTokenSecret(String(parts[1]).trimmingCharacters(in: .whitespaces), prefix: prefix)
     }
 
     public static let unauthorized = HTTPAnswer(

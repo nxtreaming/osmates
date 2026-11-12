@@ -1047,6 +1047,55 @@ enum WebScript {
               el("div", { class: "actions" }, ...buttons, el("button", { type: "button", text: "Don't Allow", onclick: answer(false) })), status);
           }
 
+          const PROFILES = [["read-only", "Read Only"], ["operator", "Operator"], ["full", "Full"]];
+
+          // A cloud client's request: who asks, where its code goes and the profile it gets, then the Mac's own
+          // approval; the client's redirect carries the code or the refusal.
+          async function authorize() {
+            if (!me.cloud) return show(el("p", { text: "This Mac serves no cloud clients." }));
+            let step;
+            try {
+              step = await api("/v1/web/oauth/request", { query: location.search.replace(/^\?/, "") });
+            } catch (error) {
+              if (error.status === 401) return signIn();
+              return show(el("h2", { text: "This request can't go on" }), failed(error));
+            }
+            if (step.redirect) return location.assign(step.redirect);
+            const ask = step.ask;
+            const status = el("div");
+            const profile = el("select", { "aria-label": "Profile" });
+            for (const [value, label] of PROFILES) {
+              const option = el("option", { value, text: label });
+              if (value === "operator") option.selected = true;
+              profile.append(option);
+            }
+            const buttons = [];
+            const send = (allow) => async () => {
+              for (const button of buttons) button.disabled = true;
+              status.replaceChildren(el("p", { text: allow ? "Approve it on " + me.mac + " too. OSMates shows the request there." : "Telling the client..." }));
+              try {
+                let answer = await api("/v1/web/oauth/answer", { request: ask.request, allow, profile: profile.value });
+                const until = Date.now() + 6 * 60 * 1000;
+                while (answer.waiting && Date.now() < until) {
+                  await new Promise((resolve) => setTimeout(resolve, 2000));
+                  answer = await api("/v1/web/oauth/poll", { request: ask.request });
+                }
+                if (answer.redirect) location.assign(answer.redirect);
+                else status.replaceChildren(failed(new Error("Your Mac didn't answer. Start again from the client.")));
+              } catch (error) {
+                status.replaceChildren(failed(error));
+              }
+            };
+            buttons.push(el("button", { type: "button", class: "primary", text: "Continue", onclick: send(true) }),
+              el("button", { type: "button", text: "Don't Allow", onclick: send(false) }));
+            show(el("h2", { text: ask.client + " asks to use OSMates on " + me.mac }),
+              el("p", { text: "Its codes go to " + ask.redirectHost + "." }),
+              ask.documentHost ? el("p", { class: "detail", text: "Its details come from " + ask.documentHost + "." }) : null,
+              ask.localhostOnly ? el("p", { class: "error", text: "It sends codes only to a computer's own address, which any program there can take. Continue only if you started this on that computer." }) : null,
+              el("label", {}, "Profile ", profile),
+              el("div", { class: "actions" }, ...buttons), status);
+          }
+
           // One view of a machine; the box's text goes a piece at a time, each once the input before it is done.
           async function viewer(id) {
             leave();
@@ -1544,6 +1593,7 @@ enum WebScript {
             if (!me.signedIn) return signIn();
             if (path.startsWith("/approve/")) return approve(path.slice(9));
             if (path.startsWith("/view/")) return viewer(path.slice(6));
+            if (path === "/oauth/authorize") return authorize();
             return home();
           }
 

@@ -1,0 +1,84 @@
+{
+  "$defs": {
+    "AgentProfile": {
+      "enum": [
+        "read-only",
+        "operator",
+        "full"
+      ],
+      "type": "string"
+    },
+    "CloudClientFacts": {
+      "properties": {
+        "clientID": {
+          "type": "string"
+        },
+        "documentHost": {
+          "type": "string"
+        },
+        "localhostOnly": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "redirectHost": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "clientID",
+        "localhostOnly",
+        "name",
+        "redirectHost"
+      ],
+      "type": "object"
+    },
+    "CloudGrant": {
+      "properties": {
+        "approvedWith": {
+          "type": "string"
+        },
+        "client": {
+          "$ref": "#/$defs/CloudClientFacts"
+        },
+        "createdAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "expiresAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/$defs/CloudGrantID"
+        },
+        "lastUsedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "profile": {
+          "$ref": "#/$defs/AgentProfile"
+        }
+      },
+      "required": [
+        "approvedWith",
+        "client",
+        "createdAt",
+        "expiresAt",
+        "id",
+        "profile"
+      ],
+      "type": "object"
+    },
+    "CloudGrantID": {
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/remote/clients/revoke.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "items": {
+    "$ref": "#/$defs/CloudGrant"
+  },
+  "type": "array"
+}

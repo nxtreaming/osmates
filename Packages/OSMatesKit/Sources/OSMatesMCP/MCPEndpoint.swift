@@ -4,7 +4,7 @@ import OSMatesDomain
 import os
 
 // One listener's MCP endpoint, without sockets (ADR-0150 points 4 to 9).
-public actor MCPEndpoint: RemoteEndpoint {
+public actor MCPEndpoint: CloudMCPEndpoint {
     public struct Limits: Sendable {
         // A session without a request for this long ends, as an agent's lease does by default (ADR-0077 point 9).
         public var idle: Duration
@@ -49,10 +49,12 @@ public actor MCPEndpoint: RemoteEndpoint {
     private let now: @Sendable () -> Date
     // The helper's ids for requests: unique in this process and the next, which may replay a session's lines.
     private let prefix = String(RemoteSessionID().rawValue.prefix(12))
-    // A token's 2026-07-28 requests share one session; an older client's are found by Mcp-Session-Id.
-    private var modern: [RemoteTokenDigest: RemoteMCPSession] = [:]
+    // A token's or a grant's 2026-07-28 requests share one session; an older client's are found by Mcp-Session-Id.
+    private var modern: [String: RemoteMCPSession] = [:]
     private var legacy: [String: RemoteMCPSession] = [:]
-    private var opening: [RemoteTokenDigest: Task<RemoteMCPSession, any Error>] = [:]
+    private var opening: [String: Task<RemoteMCPSession, any Error>] = [:]
+    // Cloud clients' access tokens osmatesd took, with their grant, until they expire (ADR-0194).
+    private var checked: [RemoteTokenDigest: CloudAccess] = [:]
     // Sessions osmatesd kept from the previous helper, until their client comes back.
     private var detached: [String: RemoteDetachedSession] = [:]
     private var restoring: [String: Task<Void, any Error>] = [:]
@@ -81,7 +83,47 @@ public actor MCPEndpoint: RemoteEndpoint {
         if let refusal = StreamableHTTPExchange.screen(head, rules: rules) {
             return refusal
         }
-        return StreamableHTTPExchange.bearer(head) == nil ? StreamableHTTPExchange.unauthorized : nil
+        return rules.bearer(head) == nil ? rules.unauthorized(refused: false) : nil
+    }
+
+    // Who sends a request: its session's key and the credential that opens one. A token is its own key; a cloud
+    // client's access token stands for its grant, as osmatesd says once and then until it expires.
+    struct Caller {
+        let key: String
+        let credential: RemoteCredential
+        let token: RemoteTokenDigest
+    }
+
+    private func caller(of secret: RemoteTokenSecret) async throws -> Caller {
+        let digest = secret.digest
+        guard case .cloud = rules.credentials else {
+            return Caller(key: "token:" + digest.hex, credential: .token(digest), token: digest)
+        }
+        let access: CloudAccess
+        if let known = checked[digest] {
+            guard known.expiresAt > now() else {
+                checked[digest] = nil
+                throw ServiceError.remoteTokenRefused
+            }
+            access = known
+        } else {
+            try countCheck()
+            access = try await opener.checkCloud(digest)
+            let at = now()
+            checked = checked.filter { $0.value.expiresAt > at }
+            if checked.count >= CloudListener.checkedTokens,
+                let oldest = checked.min(by: { $0.value.expiresAt < $1.value.expiresAt })?.key
+            {
+                checked[oldest] = nil
+            }
+            checked[digest] = access
+        }
+        return Caller(key: "grant:" + access.grant.rawValue, credential: .cloud(digest), token: digest)
+    }
+
+    // A revoked or ended grant's access tokens are forgotten with osmatesd's next state.
+    public func keepGrants(_ grants: Set<CloudGrantID>) {
+        checked = checked.filter { grants.contains($0.value.grant) }
     }
 
     public func respond(to head: HTTPHead, body: Data, peer: String) async -> HTTPReply {
@@ -89,26 +131,31 @@ public actor MCPEndpoint: RemoteEndpoint {
             return .answer(refusal)
         }
         guard !draining else { return .answer(HTTPAnswer(status: 503)) }
-        guard let secret = StreamableHTTPExchange.bearer(head) else {
-            return .answer(StreamableHTTPExchange.unauthorized)
+        guard let secret = rules.bearer(head) else {
+            return .answer(rules.unauthorized(refused: false))
         }
-        let token = secret.digest
+        let caller: Caller
+        do {
+            caller = try await self.caller(of: secret)
+        } catch {
+            return .answer(answer(for: error))
+        }
         switch head.method {
         case "POST":
             switch StreamableHTTPExchange.post(head, body: body) {
             case .failure(let answer): return .answer(answer)
-            case .success(let post): return await respond(to: post, token: token, peer: peer)
+            case .success(let post): return await respond(to: post, caller: caller, peer: peer)
             }
         case "GET":
             switch StreamableHTTPExchange.sessionRequest(head) {
             case .failure(let answer): return .answer(answer)
             case .success(let id):
                 do {
-                    let session = try await legacySession(id, token: token, peer: peer)
+                    let session = try await legacySession(id, caller: caller, peer: peer)
                     activity()
                     return .stream(await session.openStream().reply)
                 } catch {
-                    return .answer(Self.answer(for: error))
+                    return .answer(answer(for: error))
                 }
             }
         default:
@@ -116,45 +163,43 @@ public actor MCPEndpoint: RemoteEndpoint {
             case .failure(let answer): return .answer(answer)
             case .success(let id):
                 do {
-                    let session = try await legacySession(id, token: token, peer: peer)
+                    let session = try await legacySession(id, caller: caller, peer: peer)
                     activity()
                     forget(session)
                     await session.end(telling: true)
                     return .answer(HTTPAnswer(status: 200))
                 } catch {
-                    return .answer(Self.answer(for: error))
+                    return .answer(answer(for: error))
                 }
             }
         }
     }
 
-    private func respond(to post: StreamableHTTPExchange.Post, token: RemoteTokenDigest, peer: String) async
-        -> HTTPReply
-    {
+    private func respond(to post: StreamableHTTPExchange.Post, caller: Caller, peer: String) async -> HTTPReply {
         let reportedName =
             post.message["params"]?["clientInfo"]?["name"]?.stringValue
             ?? post.message["params"]?["_meta"]?["io.modelcontextprotocol/clientInfo"]?["name"]?.stringValue
         do {
             switch (post.era, post.kind) {
             case (.modern, .request(let id, _)):
-                let session = try await modernSession(token: token, peer: peer, reportedName: reportedName)
+                let session = try await modernSession(caller: caller, peer: peer, reportedName: reportedName)
                 activity()
                 return .stream(await session.request(post, id: id).reply)
             case (.modern, _):
                 // Nothing to route without a protocol session, but the token is checked as for a request.
-                _ = try await modernSession(token: token, peer: peer, reportedName: reportedName)
+                _ = try await modernSession(caller: caller, peer: peer, reportedName: reportedName)
                 return .answer(.accepted)
             case (.legacy, .request(let id, "initialize")):
                 let mcpSession = StreamableHTTPExchange.newSessionID()
                 let link = try await open(
-                    RemoteAgentHello(credential: .token(token), era: .legacy, address: peer, reportedName: reportedName)
-                )
+                    RemoteAgentHello(
+                        credential: caller.credential, era: .legacy, address: peer, reportedName: reportedName))
                 guard !draining else {
                     await link.close()
                     return .answer(HTTPAnswer(status: 503))
                 }
                 let session = RemoteMCPSession(
-                    link: link, era: .legacy, token: token, mcpSession: mcpSession, address: peer, prefix: prefix,
+                    link: link, era: .legacy, key: caller.key, mcpSession: mcpSession, address: peer, prefix: prefix,
                     makeServer: makeServer)
                 legacy[mcpSession] = session
                 activity()
@@ -162,7 +207,7 @@ public actor MCPEndpoint: RemoteEndpoint {
                 return .stream(await session.request(post, id: id, fields: fields).reply)
             case (.legacy, let kind):
                 guard let id = post.session else { return .answer(StreamableHTTPExchange.sessionNeeded) }
-                let session = try await legacySession(id, token: token, peer: peer)
+                let session = try await legacySession(id, caller: caller, peer: peer)
                 activity()
                 switch kind {
                 case .request(let request, _): return .stream(await session.request(post, id: request).reply)
@@ -175,25 +220,25 @@ public actor MCPEndpoint: RemoteEndpoint {
                 return .answer(HTTPAnswer(status: 400))
             }
         } catch {
-            return .answer(Self.answer(for: error, id: post.requestID))
+            return .answer(answer(for: error, id: post.requestID))
         }
     }
 
-    private func modernSession(token: RemoteTokenDigest, peer: String, reportedName: String?) async throws
-        -> RemoteMCPSession
-    {
-        if let session = modern[token] { return try await live(session) }
-        if let pending = opening[token] { return try await live(pending.value) }
+    private func modernSession(caller: Caller, peer: String, reportedName: String?) async throws -> RemoteMCPSession {
+        let key = caller.key
+        if let session = modern[key] { return try await live(session) }
+        if let pending = opening[key] { return try await live(pending.value) }
         let task = Task {
             let link = try await self.open(
-                RemoteAgentHello(credential: .token(token), era: .modern, address: peer, reportedName: reportedName))
+                RemoteAgentHello(
+                    credential: caller.credential, era: .modern, address: peer, reportedName: reportedName))
             return try await self.adopt(
                 RemoteMCPSession(
-                    link: link, era: .modern, token: token, mcpSession: nil, address: peer, prefix: prefix,
+                    link: link, era: .modern, key: key, mcpSession: nil, address: peer, prefix: prefix,
                     makeServer: makeServer))
         }
-        opening[token] = task
-        defer { opening[token] = nil }
+        opening[key] = task
+        defer { opening[key] = nil }
         return try await task.value
     }
 
@@ -203,15 +248,15 @@ public actor MCPEndpoint: RemoteEndpoint {
             await session.link.close()
             throw Draining()
         }
-        modern[session.token] = session
+        modern[session.key] = session
         return session
     }
 
     // Taken back once, by the first request of the token that opened it; requests that come meanwhile wait for it.
-    private func legacySession(_ id: String, token: RemoteTokenDigest, peer: String) async throws -> RemoteMCPSession {
+    private func legacySession(_ id: String, caller: Caller, peer: String) async throws -> RemoteMCPSession {
         while true {
             if let session = legacy[id] {
-                guard session.token.matches(token) else { try await unknownSession(token) }
+                guard session.key == caller.key else { try await unknownSession(caller) }
                 return try await live(session)
             }
             if let pending = restoring[id] {
@@ -224,21 +269,19 @@ public actor MCPEndpoint: RemoteEndpoint {
                 }
                 continue
             }
-            guard let kept = detached[id] else { try await unknownSession(token) }
-            let task = Task { try await self.restore(kept, as: id, token: token, peer: peer) }
+            guard let kept = detached[id] else { try await unknownSession(caller) }
+            let task = Task { try await self.restore(kept, as: id, caller: caller, peer: peer) }
             restoring[id] = task
             try await task.value
         }
     }
 
-    private func restore(_ kept: RemoteDetachedSession, as id: String, token: RemoteTokenDigest, peer: String)
-        async throws
-    {
+    private func restore(_ kept: RemoteDetachedSession, as id: String, caller: Caller, peer: String) async throws {
         defer { restoring[id] = nil }
         let link: any RemoteSessionLink
         do {
             link = try await open(
-                RemoteAgentHello(credential: .token(token), era: .legacy, resuming: kept.id, address: peer))
+                RemoteAgentHello(credential: caller.credential, era: .legacy, resuming: kept.id, address: peer))
         } catch ServiceError.remoteUnavailable {
             // Ended, Local off, or another token's: osmatesd's next state drops it only if it ended.
             throw UnknownSession()
@@ -249,7 +292,7 @@ public actor MCPEndpoint: RemoteEndpoint {
             throw Draining()
         }
         let session = RemoteMCPSession(
-            link: link, era: .legacy, token: token, mcpSession: id, address: peer, prefix: prefix,
+            link: link, era: .legacy, key: caller.key, mcpSession: id, address: peer, prefix: prefix,
             makeServer: makeServer)
         if let data = kept.handoff, let handoff = try? MCPHandoff.decode(data) {
             await session.resume(handoff)
@@ -270,15 +313,18 @@ public actor MCPEndpoint: RemoteEndpoint {
             if legacy[id] === session {
                 legacy[id] = nil
             }
-        } else if modern[session.token] === session {
-            modern[session.token] = nil
+        } else if modern[session.key] === session {
+            modern[session.key] = nil
         }
     }
 
     // A session revoked or expired is gone from here, so osmatesd tells 401 from 404 (ADR-0150 point 7).
-    private func unknownSession(_ token: RemoteTokenDigest) async throws -> Never {
+    private func unknownSession(_ caller: Caller) async throws -> Never {
         try countCheck()
-        try await opener.check(token)
+        switch caller.credential {
+        case .cloud(let token): _ = try await opener.checkCloud(token)
+        default: try await opener.check(caller.token)
+        }
         throw UnknownSession()
     }
 
@@ -303,7 +349,7 @@ public actor MCPEndpoint: RemoteEndpoint {
     private struct Busy: Error {}
     private struct Draining: Error {}
 
-    private static func answer(for error: any Error, id: JSONValue? = nil) -> HTTPAnswer {
+    private func answer(for error: any Error, id: JSONValue? = nil) -> HTTPAnswer {
         switch error {
         case is UnknownSession:
             return StreamableHTTPExchange.unknownSession
@@ -312,12 +358,12 @@ public actor MCPEndpoint: RemoteEndpoint {
         case is Draining:
             return HTTPAnswer(status: 503)
         case ServiceError.remoteTokenRefused:
-            return StreamableHTTPExchange.unauthorized
+            return rules.unauthorized(refused: true)
         case let error as ServiceError:
-            return .error(503, internalError, String(describing: error), id: id)
+            return .error(503, Self.internalError, String(describing: error), id: id)
         default:
-            logger.error("A remote session could not open: \(String(describing: error), privacy: .public)")
-            return .error(503, internalError, "osmatesd did not answer.", id: id)
+            Self.logger.error("A remote session could not open: \(String(describing: error), privacy: .public)")
+            return .error(503, Self.internalError, "osmatesd did not answer.", id: id)
         }
     }
 
@@ -335,11 +381,19 @@ public actor MCPEndpoint: RemoteEndpoint {
         }
         var waiting: [String: RemoteDetachedSession] = [:]
         for session in kept {
-            if let id = session.mcpSession, legacy[id] == nil, open.contains(session.id) {
+            if let id = session.mcpSession, legacy[id] == nil, open.contains(session.id), takes(session.credential) {
                 waiting[id] = session
             }
         }
         detached = waiting
+    }
+
+    // Local's sessions are tokens', the Funnel name's cloud clients'.
+    private nonisolated func takes(_ credential: RemoteCredentialID) -> Bool {
+        switch (rules.credentials, credential) {
+        case (.tokens, .token), (.cloud, .cloud): true
+        default: false
+        }
     }
 
     public func sweep() async {

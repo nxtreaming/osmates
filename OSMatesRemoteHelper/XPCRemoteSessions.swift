@@ -9,6 +9,8 @@ struct XPCRemoteSessionOpener: RemoteSessionOpener {
     let build: String
     // Ends an agent session for an older client's DELETE, its idle time or its token's expiry.
     let helper: any RemoteHelperService
+    // Checks a cloud client's access token (ADR-0194).
+    let cloud: any CloudClientHelperService
 
     func open(_ hello: RemoteAgentHello) async throws -> any RemoteSessionLink {
         let opened = OpenedSession()
@@ -31,6 +33,10 @@ struct XPCRemoteSessionOpener: RemoteSessionOpener {
 
     func check(_ token: RemoteTokenDigest) async throws {
         try await helper.checkRemoteToken(token)
+    }
+
+    func checkCloud(_ token: RemoteTokenDigest) async throws -> CloudAccess {
+        try await cloud.checkCloudToken(token)
     }
 }
 

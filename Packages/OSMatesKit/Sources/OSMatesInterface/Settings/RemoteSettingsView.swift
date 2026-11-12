@@ -5,7 +5,8 @@ import OSMatesPresentation
 import SwiftUI
 
 // This Mac (ADR-0150), This Network, the paired Macs with both ends of a pairing (ADR-0151), the browser at the
-// tailnet name with its passkeys (ADR-0174), and the tokens. Each switch sends only itself (ADR-0150 point 6).
+// tailnet name with its passkeys (ADR-0174), cloud clients at its Funnel name (ADR-0194), and the tokens. Each switch
+// sends only itself (ADR-0150 point 6).
 public struct RemoteSettingsView: View {
     @Environment(RemoteSettingsModel.self) private var model
     @Environment(PairingModel.self) private var pairing
@@ -18,6 +19,7 @@ public struct RemoteSettingsView: View {
     @State private var isMakingKey = false
     @State private var isAddingPasskey = false
     @State private var removing: DeviceReference?
+    @State private var revokingClient: CloudGrant?
 
     public init() {}
 
@@ -38,6 +40,7 @@ public struct RemoteSettingsView: View {
             thisNetwork
             pairedMacs
             tailnetBrowser
+            cloudClients
             tokens
         }
         .formStyle(.grouped)
@@ -103,6 +106,23 @@ public struct RemoteSettingsView: View {
         } message: {
             Text(
                 "Every paired Mac must pair with this one again, since each knows this Mac by its current key. Their agents’ sessions here end now, with their hold on machines.",
+                bundle: .module)
+        }
+        .confirmationDialog(
+            Text("Revoke the cloud client “\(revokingClient?.client.name ?? "")”?", bundle: .module),
+            isPresented: Binding(get: { revokingClient != nil }, set: { if !$0 { revokingClient = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button(role: .destructive) {
+                if let grant = revokingClient {
+                    Task { await model.revoke(grant) }
+                }
+            } label: {
+                Text("Revoke", bundle: .module)
+            }
+        } message: {
+            Text(
+                "Its sessions end now, with their hold on machines, and its tokens stop working. Add it again in the client to connect.",
                 bundle: .module)
         }
         .confirmationDialog(
@@ -342,6 +362,56 @@ public struct RemoteSettingsView: View {
         } footer: {
             Text(
                 "Turning this on gets a certificate from Tailscale for this Mac’s tailnet name, which puts the name in public certificate logs.",
+                bundle: .module
+            )
+            .foregroundStyle(.primary)
+        }
+    }
+
+    private var cloudClients: some View {
+        Section {
+            Toggle(isOn: Binding(get: { model.isCloudOn }, set: { on in Task { await model.setCloudClients(on) } })) {
+                Text("Let cloud clients connect", bundle: .module)
+                Text(
+                    "MCP clients on the web reach this Mac through your Tailscale Funnel. Each one asks you to sign in with a passkey on the tailnet page, then to allow it here.",
+                    bundle: .module
+                )
+                .foregroundStyle(.primary)
+            }
+            .disabled(!model.isCloudOn && !model.canTurnCloudOn)
+            .accessibilityIdentifier("settings.remote.cloudClients")
+            if model.isCloudOn {
+                ValueRow(RemoteWords.cloudState(model.cloud), identifier: "settings.remote.cloudState") {
+                    Text("Status", bundle: .module)
+                }
+                if let url = model.cloud.url {
+                    CopyableRow(
+                        label: Text("Connector URL", bundle: .module), text: url,
+                        identifier: "settings.remote.cloudURL")
+                }
+            }
+            ForEach(model.grants) { grant in
+                LabeledContent {
+                    Button {
+                        revokingClient = grant
+                    } label: {
+                        Text("Revoke…", bundle: .module)
+                    }
+                    .accessibilityLabel(Text(verbatim: RemoteWords.revoke(grant)))
+                    .accessibilityIdentifier("settings.remote.revokeClient.\(grant.id)")
+                } label: {
+                    Text(verbatim: grant.client.name)
+                    Text(verbatim: RemoteWords.grant(grant, sessions: model.connections(of: grant).count))
+                        .foregroundStyle(.primary)
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("settings.remote.client.\(grant.id)")
+            }
+        } header: {
+            Text("Cloud Clients", bundle: .module)
+        } footer: {
+            Text(
+                "Turning this on adds a funnel from port \(String(CloudListener.funnelPort)) of this Mac’s tailnet name to OSMates, which anyone on the internet can reach. Turning it off removes that funnel. It needs the tailnet browser and Funnel in your tailnet’s access controls.",
                 bundle: .module
             )
             .foregroundStyle(.primary)

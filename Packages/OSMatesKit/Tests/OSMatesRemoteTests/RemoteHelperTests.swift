@@ -162,6 +162,24 @@ import Testing
         #expect(service.handed == [[kept]] && listener.closed == 1)
     }
 
+    // A funnel OSMates added keeps the helper running with everything off, until it is removed (ADR-0194).
+    @Test func aFunnelLeftKeepsTheHelperUntilItIsRemoved() async throws {
+        let record = FunnelRecord(name: try #require(TailnetName("studio.tail1234.ts.net")))
+        let off = FakeRemoteHelperService(settings: RemoteSettings())
+        off.change { $0.cloud = CloudHelperState(funnel: record) }
+        let funnel = FakeFunnel(port: FunnelPort(forward: record.forward, funnel: true))
+        let clients = FakeCloudClients()
+        let cloud = CloudService(
+            funnel: funnel, service: clients, macName: "Studio", makeMCP: { _ in self.endpoint() },
+            listen: { _, _ in FakeRemoteListener() })
+        let helper = RemoteHelper(
+            daemon: off, endpoint: endpoint(), listen: { self.listener }, cloud: cloud, timing: timing)
+        let running = Task { await helper.run() }
+        try await eventually { funnel.steps == [.remove(record)] && clients.calls.records == [nil] }
+        off.change { $0.cloud = CloudHelperState() }
+        #expect(await running.value == .nothingOn)
+    }
+
     func eventually(_ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(10)
         while !condition(), ContinuousClock.now < deadline {

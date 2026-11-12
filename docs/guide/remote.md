@@ -1,6 +1,6 @@
 # Connect clients and other Macs
 
-Connect an HTTP client to OSMates on this Mac, pair your Macs to use each other's machines, or use your machines from a phone's browser. All are off until you turn them on.
+Connect an HTTP client to OSMates on this Mac, pair your Macs to use each other's machines, or use your machines from a phone's browser. All are off until you turn them on. For MCP clients on the web, see [Connect cloud MCP clients](cloud-clients.md).
 
 ## Serve MCP over HTTP
 
@@ -348,7 +348,7 @@ Your Mac must be awake and logged in. After a restart with FileVault on, it wait
 - A macOS machine at its login window sends no picture. Click **Sign In** to log in.
 - A Wayland desktop, such as GNOME, KDE or Omarchy, can't be viewed from another Mac or a browser, except on [OSMates' own engine](linux.md#run-a-server-on-osmates-own-engine). Use Xfce, or open the machine on the host.
 - Another network reaches this Mac only through a VPN you run, such as your tailnet.
-- An agent that runs in the cloud can't connect to this Mac.
+- An agent that runs in the cloud connects only through [Cloud Clients](cloud-clients.md).
 
 ## If it doesn't work
 

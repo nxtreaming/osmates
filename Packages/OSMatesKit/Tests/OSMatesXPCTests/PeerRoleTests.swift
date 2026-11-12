@@ -127,6 +127,14 @@ import Testing
         #expect(viewers.allowedCallers == [.app] && viewers.isReadOnly)
     }
 
+    // The approval of a cloud client is the person's on this Mac: the app's alone, never a device's (ADR-0194).
+    @Test func onlyTheAppAnswersACloudClient() {
+        let consents = DaemonRequest.cloudConsents(after: nil, wait: .zero)
+        #expect(consents.allowedCallers == [.app] && consents.isReadOnly)
+        let answer = DaemonRequest.answerCloudConsent(CloudConsentID(), allow: true)
+        #expect(answer.allowedCallers == [.app] && !answer.isReadOnly)
+    }
+
     // The person's notices are the app's alone, safe to send again, and reach no agent (ADR-0110 point 2).
     @Test func onlyTheAppFollowsNotices() async throws {
         let requests: [DaemonRequest] = [
@@ -478,6 +486,13 @@ import Testing
             .passkeySignedIn(.passkey(), signCount: 1),
             .addPushSubscription(.passkey(), DaemonRequestAuditTests.subscription),
             .removePushSubscription(.passkey(), endpoint: "https://web.push.apple.com/a"),
+            // Cloud clients' authorization server (ADR-0194).
+            .reportCloud(.off), .recordFunnel(nil),
+            .registerCloudClient(
+                CloudRegistration(name: "C", redirectURIs: ["https://c.example/cb"], authMethod: .none)),
+            .cloudClient("x"), .requestCloudConsent(DaemonRequestAuditTests.cloudConsent),
+            .cloudToken(CloudTokenRequest(clientID: "c", grant: .refresh(token: "osr_x", scope: nil))),
+            .checkCloudToken(RemoteTokenDigest(of: "osa_x")),
         ]
         for request in helpers {
             #expect(request.allowedCallers == [.remote], "\(request)")
@@ -492,7 +507,7 @@ import Testing
             .remoteDevices, .unpairDevice("Laptop"), .openPairingWindow, .pairingStatus(after: nil, wait: .zero),
             .typePairingCode("042917"), .closePairingWindow,
             .connectRemoteMac(RemoteMacRequest(mac: "Studio", route: .events)), .allowDeviceKey, .renewDeviceKey,
-            .invitePasskey,
+            .invitePasskey, .cloudGrants, .revokeCloudGrant(CloudGrantID()),
         ]
         for request in persons {
             #expect(request.allowedCallers == [.app, .person], "\(request)")

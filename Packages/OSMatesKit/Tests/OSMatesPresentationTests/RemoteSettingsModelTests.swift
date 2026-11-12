@@ -47,6 +47,27 @@ import Testing
         #expect(!model.isTailnetOn && !model.canAddPasskey)
     }
 
+    // Cloud Clients need the tailnet browser; each allowed client is listed with Revoke… (ADR-0194).
+    @Test func cloudClientsNeedTheTailnetBrowserAndListTheirGrants() async throws {
+        let grant = CloudGrant(
+            client: CloudClientFacts(
+                clientID: "osmc-0123456789abcdef0123456789abcdef", name: "Claude", redirectHost: "claude.ai",
+                documentHost: nil, localhostOnly: false),
+            profile: .operator, approvedWith: "iPhone", createdAt: .now, expiresAt: .now.addingTimeInterval(86400))
+        let cloud = FakeCloudClientService(grants: [grant])
+        let model = RemoteSettingsModel(service: service, devices: FakeRemoteDeviceService(), cloud: cloud)
+        await model.reload()
+        #expect(!model.isCloudOn && !model.canTurnCloudOn && model.grants == [grant])
+        await model.setTailnet(true)
+        #expect(model.canTurnCloudOn)
+        await model.setCloudClients(true)
+        #expect(model.isCloudOn && model.cloud == .off)
+        await model.revoke(grant)
+        #expect(cloud.revoked == [grant.id] && model.grants.isEmpty)
+        await model.setTailnet(false)
+        #expect(!model.isCloudOn)
+    }
+
     @Test func theOpenPaneFollowsOsmatesd() async throws {
         let model = RemoteSettingsModel(service: service, devices: FakeRemoteDeviceService())
         let following = Task { await model.follow(every: .milliseconds(20)) }

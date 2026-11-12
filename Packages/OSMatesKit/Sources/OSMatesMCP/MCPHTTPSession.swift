@@ -139,11 +139,13 @@ final class MCPRouteTable: Sendable {
     }
 }
 
-// One agent session in the helper: per token for 2026-07-28, per Mcp-Session-Id before (ADR-0150 point 8).
+// One agent session in the helper: per token or cloud grant for 2026-07-28, per Mcp-Session-Id before (ADR-0150 point
+// 8, ADR-0194).
 actor RemoteMCPSession {
     let link: any RemoteSessionLink
     let era: RemoteEra
-    let token: RemoteTokenDigest
+    // The caller's: its token's digest, or its grant, whose access tokens change as they are refreshed.
+    let key: String
     // An older client's Mcp-Session-Id.
     let mcpSession: String?
     // Where its client connected from, which a drain hands over.
@@ -156,12 +158,12 @@ actor RemoteMCPSession {
     private var ended = false
 
     init(
-        link: any RemoteSessionLink, era: RemoteEra, token: RemoteTokenDigest, mcpSession: String?, address: String,
+        link: any RemoteSessionLink, era: RemoteEra, key: String, mcpSession: String?, address: String,
         prefix: String, makeServer: MCPEndpoint.ServerMaker
     ) {
         self.link = link
         self.era = era
-        self.token = token
+        self.key = key
         self.mcpSession = mcpSession
         self.address = address
         self.prefix = prefix

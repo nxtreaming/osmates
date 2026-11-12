@@ -292,9 +292,11 @@ let supervisor = VirtualMachineSupervisor(
 let recorder = SessionRecorder(
     store: recordingStore, source: supervisor, audit: trail, egress: (FileEgressLog(), egressFolder))
 // Remote: settings, tokens and the agent sessions osmates-remoted opens with them (ADR-0150).
+// A cloud client's approval opens the app, as an agent's question does (ADR-0194).
 let remote = RemoteSessions(
     store: FileRemoteStore(), access: access, launcher: XPCRemoteHelperLauncher(),
-    machineNetworks: { networks.ranges() }, sessionEnded: { await supervisor.agentSessionEnded($0) })
+    machineNetworks: { networks.ranges() }, sessionEnded: { await supervisor.agentSessionEnded($0) },
+    presentConsent: { await presenter.openApp() })
 // A network a machine is about to join is closed out on port 7331 before the machine gets its lease (ADR-0151 point 2).
 networks.whenCreated { try await remote.machineNetworksChanged() }
 // What the person is told: osmatesd decides, and only the app posts (ADR-0110).
@@ -513,7 +515,7 @@ do {
             },
             helperConnected: { await remote.helperConnected() },
             helperEnded: { await remote.helperEnded() }, passkeys: remote, passkeyHelper: remote,
-            views: supervisor),
+            views: supervisor, cloud: remote, cloudHelper: remote),
         credentials: supervisor,
         editions: editions,
         ciRunners: ciRunners,

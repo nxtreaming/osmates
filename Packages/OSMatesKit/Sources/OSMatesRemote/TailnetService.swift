@@ -38,6 +38,8 @@ public actor TailnetService {
     private let identity: Identity
     private let sessions: WebSessions
     private let push: WebPushSender?
+    // Cloud Clients serve under the same name and certificate (ADR-0194).
+    private let cloud: CloudService?
     private let timing: Timing
     private var on = false
     private var machineNetworks: [IPRange] = []
@@ -51,7 +53,7 @@ public actor TailnetService {
         source: any TailnetSource, service: any RemotePasskeyHelperService,
         endpoint: @escaping @Sendable (TailnetName) -> WebEndpoint, listen: @escaping Listen,
         identity: @escaping Identity = { try TailnetIdentity(pem: $0, name: $1) }, sessions: WebSessions,
-        push: WebPushSender?, timing: Timing = Timing()
+        push: WebPushSender?, cloud: CloudService? = nil, timing: Timing = Timing()
     ) {
         self.source = source
         self.service = service
@@ -60,6 +62,7 @@ public actor TailnetService {
         self.identity = identity
         self.sessions = sessions
         self.push = push
+        self.cloud = cloud
         self.timing = timing
     }
 
@@ -93,6 +96,7 @@ public actor TailnetService {
         serving = nil
         await sessions.endAll()
         await push?.stop()
+        await cloud?.tailnet(nil, nil)
     }
 
     private func keepStarting() async {
@@ -104,6 +108,7 @@ public actor TailnetService {
             } catch let problem as TailnetProblem {
                 Self.logger.error("The tailnet name isn't served: \(problem.reason, privacy: .public)")
                 await report(.failed(problem))
+                await cloud?.tailnetFailed(problem)
             } catch {
                 await report(.failed(.cannotListen(String(describing: error))))
             }
@@ -137,6 +142,7 @@ public actor TailnetService {
         Self.logger.notice("osmates-remoted serves \(TailnetListener.origin(found.name), privacy: .public)")
         await report(.serving(found.name))
         await push?.follow(passkeys, serving: found.name)
+        await cloud?.tailnet(found, made)
         renewing?.cancel()
         renewing = Task { await self.keepRenewing() }
     }
@@ -157,6 +163,7 @@ public actor TailnetService {
                 serving = (found.name, listener, made.notValidAfter)
                 await report(.serving(found.name))
                 await push?.follow(passkeys, serving: found.name)
+                await cloud?.tailnet(found, made)
             } catch {
                 Self.logger.error(
                     "The tailnet certificate wasn't renewed: \(String(describing: error), privacy: .public)")

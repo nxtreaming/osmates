@@ -230,6 +230,8 @@ enum BootstrapMessages {
             switch detached.credential {
             case .token(let token):
                 entry[Key.token] = token.rawValue
+            case .cloud(let grant):
+                entry[Key.grant] = grant.rawValue
             case .device(let device, let client):
                 entry[Key.device] = device.rawValue
                 entry[Key.client] = client
@@ -269,6 +271,8 @@ enum BootstrapMessages {
             var client: AgentClient?
             if let token = (entry[Key.token] as String?).flatMap(RemoteTokenID.init) {
                 credential = .token(token)
+            } else if let grant = (entry[Key.grant] as String?).flatMap(CloudGrantID.init) {
+                credential = .cloud(grant)
             } else if let device = (entry[Key.device] as String?).flatMap(RemoteDeviceID.init),
                 let key: String = entry[Key.client], !key.isEmpty
             {

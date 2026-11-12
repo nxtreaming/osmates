@@ -93,6 +93,33 @@ public protocol RemotePasskeyHelperService: Sendable {
     func removePushSubscription(_ endpoint: String, for passkey: RemoteDeviceID) async throws
 }
 
+// Cloud Clients for the person: the clients allowed, the Mac's answer each new one waits for, and revocation
+// (ADR-0194). Only the app answers: the approval is the person's on this Mac.
+public protocol CloudClientService: Sendable {
+    func cloudGrants() async throws -> [CloudGrant]
+    // By id; its sessions end at once, with their leases, and its tokens stop working.
+    func revokeCloudGrant(_ id: CloudGrantID) async throws
+    // The pending answers once their sequence is past `after`, waiting up to `wait`.
+    func cloudConsents(after sequence: UInt64?, waiting wait: Duration) async throws -> CloudConsents
+    func answerCloudConsent(_ id: CloudConsentID, allow: Bool) async throws
+}
+
+// osmates-remoted's side of Cloud Clients: what it serves, the funnel it added, and the authorization server's
+// requests, which osmatesd decides as it decides tokens (ADR-0194).
+public protocol CloudClientHelperService: Sendable {
+    func reportCloud(_ state: CloudState) async throws
+    // Before the helper adds the funnel, so that a crash in between still has it removed; nil once removed.
+    func recordFunnel(_ record: FunnelRecord?) async throws
+    func registerCloudClient(_ registration: CloudRegistration) async throws -> CloudRegistered
+    // A registered client by its id, for the authorization page; nil when there is none.
+    func cloudClient(_ id: String) async throws -> CloudClientRecord?
+    // Waits for the person's answer on the Mac; the code comes back once, and only after an Allow.
+    func requestCloudConsent(_ request: CloudConsentRequest) async throws -> String
+    func cloudToken(_ request: CloudTokenRequest) async throws -> CloudTokenOutcome
+    // What an access token stands for, while it is live and for this server; remoteTokenRefused otherwise.
+    func checkCloudToken(_ token: RemoteTokenDigest) async throws -> CloudAccess
+}
+
 // A machine's view for a device: a socket of view messages from the worker (ADR-0174 point 1).
 public protocol RemoteViewOpener: Sendable {
     func openView(of machine: String, as device: RemoteDeviceID) async throws -> FileHandle
@@ -131,6 +158,9 @@ public protocol RemoteStore: Sendable {
     func saveTokens(_ book: RemoteTokenBook) throws
     func loadDevices() throws -> RemoteDeviceBook
     func saveDevices(_ book: RemoteDeviceBook) throws
+    // Empty when nothing was stored yet (ADR-0194).
+    func loadCloudClients() throws -> CloudClientBook
+    func saveCloudClients(_ book: CloudClientBook) throws
 }
 
 // osmates-remoted exits when nothing is on, and launchd starts it again for a message on its own Mach service.

@@ -6,7 +6,8 @@ import OSMatesDomain
 import OSMatesPlatform
 import OSMatesXPC
 
-// Local's tokens (ADR-0150), This Network's paired Macs (ADR-0151) and the browser at the tailnet name (ADR-0174).
+// Local's tokens (ADR-0150), This Network's paired Macs (ADR-0151), the browser at the tailnet name (ADR-0174) and cloud
+// clients at its Funnel name (ADR-0194).
 struct RemoteCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "remote",
@@ -21,6 +22,8 @@ struct RemoteCommand: AsyncParsableCommand {
             agent there drives its machines with `osmates mcp --mac`. While the tailnet browser is on, a browser in \
             your Tailscale tailnet opens this Mac's tailnet name on port \(TailnetListener.port), signs in with a \
             passkey you add, views and drives its machines, answers its questions and gets them as notifications. \
+            While Cloud Clients are on, a cloud MCP client reaches this Mac through your Tailscale Funnel on port \
+            \(CloudListener.funnelPort) of its tailnet name, after you sign in with a passkey and allow it on this Mac. \
             All are off until you turn them on.
             """,
         subcommands: subcommands,
@@ -30,12 +33,12 @@ struct RemoteCommand: AsyncParsableCommand {
     #if DEBUG
         static let subcommands: [any ParsableCommand.Type] = [
             Status.self, Change.self, Tokens.self, Token.self, Connections.self, Devices.self, Pair.self, Unpair.self,
-            Key.self, PasskeyCommand.self, RemoteViewDriver.self,
+            Key.self, PasskeyCommand.self, Clients.self, RemoteViewDriver.self,
         ]
     #else
         static let subcommands: [any ParsableCommand.Type] = [
             Status.self, Change.self, Tokens.self, Token.self, Connections.self, Devices.self, Pair.self, Unpair.self,
-            Key.self, PasskeyCommand.self,
+            Key.self, PasskeyCommand.self, Clients.self,
         ]
     #endif
 
@@ -60,7 +63,7 @@ struct RemoteCommand: AsyncParsableCommand {
     struct Change: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             commandName: "set",
-            abstract: "Turn MCP over HTTP on this Mac, This Network or the tailnet browser on or off.",
+            abstract: "Turn MCP over HTTP on this Mac, This Network, the tailnet browser or Cloud Clients on or off.",
             discussion: """
                 `set local on` listens on \(LocalListener.host):\(LocalListener.port) and nowhere else, so machines \
                 and other computers can't reach it. `set local off` closes it and ends its clients' sessions, with \
@@ -69,10 +72,14 @@ struct RemoteCommand: AsyncParsableCommand {
                 out before any TLS. `set network off` closes it and ends the paired Macs' sessions. `set tailnet on` \
                 asks Tailscale for this Mac's tailnet name and the certificate Tailscale issues for it, then serves \
                 HTTPS on port \(TailnetListener.port) of its tailnet addresses; the tailnet must issue HTTPS \
-                certificates. `set tailnet off` closes it and signs every browser out.
+                certificates. `set tailnet off` closes it and signs every browser out, and turns Cloud Clients off. \
+                `set cloud-clients on` needs the tailnet browser and Funnel in the tailnet's policy: it listens on \
+                \(CloudListener.host):\(CloudListener.port) and adds a funnel from port \(CloudListener.funnelPort) of \
+                the tailnet name to it, unless that port serves something else. `set cloud-clients off` removes that \
+                funnel and nothing else, and ends the cloud clients' sessions.
                 """)
 
-        @Argument(help: "What to turn on or off: local, network or tailnet.")
+        @Argument(help: "What to turn on or off: local, network, tailnet or cloud-clients.")
         var part: Part
 
         @Argument(help: "on or off.")
@@ -84,6 +91,7 @@ struct RemoteCommand: AsyncParsableCommand {
             case local
             case network
             case tailnet
+            case cloudClients = "cloud-clients"
         }
 
         enum Switch: String, ExpressibleByArgument, CaseIterable {
@@ -98,6 +106,7 @@ struct RemoteCommand: AsyncParsableCommand {
                 case .local: RemoteSettingsChange(local: on)
                 case .network: RemoteSettingsChange(network: on)
                 case .tailnet: RemoteSettingsChange(tailnet: on)
+                case .cloudClients: RemoteSettingsChange(cloudClients: on)
                 }
             let status = try await makeService().changeRemoteSettings(change)
             if output.json {
@@ -255,6 +264,19 @@ struct RemoteCommand: AsyncParsableCommand {
             }
         } else {
             lines.append("The tailnet browser is off. Turn it on with `osmates remote set tailnet on`.")
+        }
+        if status.settings.cloudClients {
+            let grants = count(status.cloudGrants, "client")
+            switch status.cloud {
+            case .serving:
+                lines.append("Cloud Clients are on at \(status.cloud.url ?? ""), with \(grants) allowed.")
+            case .failed(let problem):
+                lines.append("Cloud Clients are on but don't serve: \(problem.reason).")
+            case .off, .starting:
+                lines.append("Cloud Clients are on and start at this Mac's Funnel name.")
+            }
+        } else {
+            lines.append("Cloud Clients are off. Turn them on with `osmates remote set cloud-clients on`.")
         }
         if let fingerprint = status.fingerprint {
             lines.append("This Mac's key: \(fingerprint.short) (\(fingerprint.hex)).")
@@ -541,6 +563,70 @@ struct RemoteCommand: AsyncParsableCommand {
                 print("Open it on the device by \(invite.expiresAt.formatted(date: .omitted, time: .shortened)).")
             }
         }
+    }
+
+    // The cloud clients the person allowed: list and revoke (ADR-0194).
+    struct Clients: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "clients", abstract: "List the cloud clients you allowed, or revoke one.",
+            discussion: """
+                A cloud client is one you added as a connector with this Mac's Funnel URL, then allowed after \
+                signing in with a passkey on the tailnet page and again on this Mac. Each has the profile you chose. \
+                Revoking one ends its sessions with their hold on machines, and its tokens stop working at once.
+                """,
+            subcommands: [List.self, Revoke.self], defaultSubcommand: List.self)
+
+        struct List: AsyncParsableCommand, JSONCommand {
+            static let configuration = CommandConfiguration(
+                commandName: "list", abstract: "List the cloud clients you allowed, never their tokens.")
+
+            @OptionGroup var output: OutputOptions<[CloudGrant]>
+
+            func run() async throws {
+                let grants = try await makeService().cloudGrants()
+                if output.json {
+                    try output.printJSON(grants)
+                    return
+                }
+                guard !grants.isEmpty else {
+                    print("No cloud client is allowed. Add OSMates as a connector in the client first.")
+                    return
+                }
+                for grant in grants {
+                    print(RemoteCommand.describe(grant))
+                }
+            }
+        }
+
+        struct Revoke: AsyncParsableCommand, JSONCommand {
+            static let configuration = CommandConfiguration(
+                abstract: "Revoke a cloud client; its sessions end at once, with their hold on machines.",
+                discussion: "With --json it prints the cloud clients still allowed.")
+
+            @Argument(help: "The client's id, as `osmates remote clients` lists it.")
+            var client: String
+
+            @OptionGroup var output: OutputOptions<[CloudGrant]>
+
+            func run() async throws {
+                guard let id = CloudGrantID(client) else {
+                    throw ValidationError("A cloud client's id is grant- and 12 hexadecimal digits.")
+                }
+                let service = makeService()
+                try await service.revokeCloudGrant(id)
+                if output.json {
+                    try output.printJSON(try await service.cloudGrants())
+                    return
+                }
+                print("Revoked \(id).")
+            }
+        }
+    }
+
+    static func describe(_ grant: CloudGrant) -> String {
+        let used = grant.lastUsedAt.map { ", last used \($0.formatted(.iso8601))" } ?? ""
+        return "\(grant.client.shownName) (\(grant.id)): \(grant.profile.rawValue), allowed with "
+            + "\(GuestText.quoted(grant.approvedWith)) on \(grant.createdAt.formatted(.iso8601))\(used)"
     }
 
     static func describe(_ token: RemoteToken) -> String {

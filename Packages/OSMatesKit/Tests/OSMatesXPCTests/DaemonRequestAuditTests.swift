@@ -120,7 +120,23 @@ import Testing
         .removePushSubscription(.passkey(), endpoint: "https://web.push.apple.com/a"),
         .openRemoteView(machine: "dev"), .remoteViewEnded(UUID(), .closed, worker: 7, machine: id),
         .sessionUndo(machine: "dev"), .remoteViewers(after: nil, wait: .zero),
+        .reportCloud(.serving(site)), .recordFunnel(FunnelRecord(name: site)),
+        .registerCloudClient(
+            CloudRegistration(name: "Claude", redirectURIs: ["https://claude.ai/cb"], authMethod: .none)),
+        .cloudClient("osmc-0123456789abcdef0123456789abcdef"), .requestCloudConsent(cloudConsent),
+        .cloudToken(
+            CloudTokenRequest(clientID: "c", secret: "oss_x", grant: .refresh(token: "osr_secret", scope: nil))),
+        .checkCloudToken(RemoteTokenDigest(of: "osa_x")), .cloudGrants, .revokeCloudGrant(cloudGrant),
+        .cloudConsents(after: nil, wait: .zero), .answerCloudConsent(CloudConsentID(), allow: true),
     ]
+
+    static let cloudGrant = CloudGrantID()
+    static let cloudConsent = CloudConsentRequest(
+        client: CloudClientFacts(
+            clientID: "osmc-0123456789abcdef0123456789abcdef", name: "Claude", redirectHost: "claude.ai",
+            documentHost: nil, localhostOnly: false),
+        redirectURI: "https://claude.ai/cb", challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+        resource: "https://studio.tail1234.ts.net:8443/mcp", scope: "mcp", profile: .operator, passkey: .passkey())
 
     static let site = TailnetName("studio.tail1234.ts.net")!
     static let subscription = PushSubscription(
@@ -162,7 +178,8 @@ import Testing
             .typePairingCode, .closePairingWindow, .connectRemoteMac, .rememberRemoteMac, .forgetPairedMac,
             .allowDeviceKey, .renewDeviceKey, .addCredential, .changeCredential, .removeCredential, .grantCredential,
             .revokeCredential, .trustCredentialAuthority, .invitePasskey, .registerPasskey, .addPushSubscription,
-            .removePushSubscription, .openRemoteView, .addCIRunner, .removeCIRunner:
+            .removePushSubscription, .openRemoteView, .addCIRunner, .removeCIRunner, .requestCloudConsent,
+            .answerCloudConsent, .revokeCloudGrant:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
             .read
@@ -185,7 +202,9 @@ import Testing
             .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus, .remoteTokens,
             .remoteConnections, .remoteDevices, .pairingStatus, .reportRemoteNetwork, .askPairing, .pairingAskEnded,
             .remoteDialed, .deviceConnection, .deviceKeyDone, .asDevice, .credentials, .edition, .reportTailnet,
-            .passkeySignedIn, .remoteViewEnded, .sessionUndo, .remoteViewers, .ciRunners:
+            .passkeySignedIn, .remoteViewEnded, .sessionUndo, .remoteViewers, .ciRunners, .reportCloud,
+            .recordFunnel, .registerCloudClient, .cloudClient, .cloudToken, .checkCloudToken, .cloudGrants,
+            .cloudConsents:
             .none
         }
     }
@@ -196,7 +215,7 @@ import Testing
 
     @Test func coversEveryRequest() {
         let names = Set(Self.samples.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
-        #expect(names.count == Self.samples.count && Self.samples.count == 137, "every request but guest, once")
+        #expect(names.count == Self.samples.count && Self.samples.count == 148, "every request but guest, once")
         #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 19)
     }
 
@@ -211,6 +230,23 @@ import Testing
                 }
             }
         }
+    }
+
+    // A cloud client's request to the Mac names the client as the person reads it, never its challenge, and the answer
+    // and a revocation are the person's; no code, token or secret reaches the trail (ADR-0194).
+    @Test func recordsCloudClientsWithoutTheirSecrets() throws {
+        let asked = try #require(DaemonRequest.requestCloudConsent(Self.cloudConsent).auditCall(by: .remote))
+        #expect(
+            asked.detail["client"] == AuditValue("Claude") && asked.detail["redirectHost"] == AuditValue("claude.ai"))
+        #expect(asked.detail["profile"] == AuditValue("operator") && asked.detail["challenge"] == nil)
+        let answer = try #require(DaemonRequest.answerCloudConsent(CloudConsentID(), allow: false).auditCall(by: .app))
+        #expect(answer.detail["allow"] == AuditValue(false))
+        let revoke = try #require(DaemonRequest.revokeCloudGrant(Self.cloudGrant).auditCall(by: .person))
+        #expect(revoke.detail["grant"] == AuditValue(Self.cloudGrant.rawValue))
+        let token = DaemonRequest.cloudToken(
+            CloudTokenRequest(clientID: "c", secret: "oss_x", grant: .refresh(token: "osr_secret", scope: nil)))
+        #expect(token.auditCall(by: .remote) == nil && !token.keepsErrorText)
+        #expect(DaemonReply.cloudCode("osc_x").auditOutcome(keepingText: true).1.isEmpty)
     }
 
     // A runner pool's requests are the app's and the person's, and the trail names the pool, its source, GitHub's
@@ -391,6 +427,9 @@ import Testing
                 PasskeyRegistration(
                     code: "AAAAAAAAAAAAAAAAAAAAAA", name: "iPhone", site: Self.site, credential: Data([1]),
                     publicKey: Data("key".utf8), signCount: 0)),
+            // A cloud client's code, refresh token or secret.
+            .cloudToken(
+                CloudTokenRequest(clientID: "c", secret: "oss_x", grant: .refresh(token: "osr_secret", scope: nil))),
         ]
         let secretGuests: [GuestRequest] = [
             .startProcess(Self.process, id: "ab", again: false),
@@ -403,7 +442,7 @@ import Testing
         let keeping = Self.everything.filter(\.keepsErrorText).count
         #expect(secret.allSatisfy { !$0.keepsErrorText })
         #expect(secretGuests.allSatisfy { !DaemonRequest.guest($0, machine: Self.id).keepsErrorText })
-        #expect(keeping == Self.everything.count - 6 - secretGuests.count, "only these drop their text")
+        #expect(keeping == Self.everything.count - 7 - secretGuests.count, "only these drop their text")
         #expect(DaemonRequest.setPassword("pw-7f3a", machine: "dev").auditCall(by: .app)?.detail.isEmpty == true)
     }
 

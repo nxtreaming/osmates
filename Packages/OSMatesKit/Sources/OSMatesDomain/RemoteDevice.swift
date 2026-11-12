@@ -436,9 +436,11 @@ public struct DeviceMCPHello: Codable, Hashable, Sendable {
 }
 
 // A paired Mac stands for the client above its `osmates mcp --mac` (ADR-0150 point 8, ADR-0151 point 6).
+// A cloud client stands for its grant, by the access token it sent (ADR-0194).
 public enum RemoteCredential: Codable, Hashable, Sendable {
     case token(RemoteTokenDigest)
     case device(RemoteDeviceID, DeviceMCPHello)
+    case cloud(RemoteTokenDigest)
 }
 
 // The credential as osmatesd keeps it with a session: never a token's digest, only its id.
@@ -446,6 +448,7 @@ public enum RemoteCredentialID: Codable, Hashable, Sendable {
     case token(RemoteTokenID)
     // The paired Mac and the key of the client the other Mac found.
     case device(RemoteDeviceID, client: String)
+    case cloud(CloudGrantID)
 
     public var token: RemoteTokenID? {
         if case .token(let id) = self { id } else { nil }
@@ -455,11 +458,16 @@ public enum RemoteCredentialID: Codable, Hashable, Sendable {
         if case .device(let id, _) = self { id } else { nil }
     }
 
-    // `remote:<token id>` or `remote:<device id>:<client key>` (ADR-0151 point 6).
+    public var grant: CloudGrantID? {
+        if case .cloud(let id) = self { id } else { nil }
+    }
+
+    // `remote:<token id>`, `remote:<device id>:<client key>` (ADR-0151 point 6) or `remote:<grant id>`.
     public var clientKey: String {
         switch self {
         case .token(let id): AgentClient.remoteKeyPrefix + id.rawValue
         case .device(let id, let client): AgentClient.remoteKeyPrefix + id.rawValue + ":" + client
+        case .cloud(let id): AgentClient.remoteKeyPrefix + id.rawValue
         }
     }
 
@@ -468,6 +476,8 @@ public enum RemoteCredentialID: Codable, Hashable, Sendable {
         let rest = clientKey.dropFirst(AgentClient.remoteKeyPrefix.count)
         if let token = RemoteTokenID(String(rest)) {
             self = .token(token)
+        } else if let grant = CloudGrantID(String(rest)) {
+            self = .cloud(grant)
         } else if let colon = rest.firstIndex(of: ":"), let device = RemoteDeviceID(String(rest[..<colon])),
             rest.index(after: colon) < rest.endIndex
         {

@@ -10815,7 +10815,7 @@
         "arguments": [],
         "commandName": "remote",
         "defaultSubcommand": "status",
-        "discussion": "While Local is on, OSMates serves MCP over Streamable HTTP at http://127.0.0.1:7330/mcp, on this Mac's loopback only. Every request needs a token you made, as `Authorization: Bearer <token>`; a session opened with it is an agent's session like one of `osmates mcp`, held to the token's profile and to what you allow its client. While This Network is on, your other Macs pair with this one on port 7331 of its network or your own VPN, see its machines and answer its questions, and an agent there drives its machines with `osmates mcp --mac`. While the tailnet browser is on, a browser in your Tailscale tailnet opens this Mac's tailnet name on port 7332, signs in with a passkey you add, views and drives its machines, answers its questions and gets them as notifications. All are off until you turn them on.",
+        "discussion": "While Local is on, OSMates serves MCP over Streamable HTTP at http://127.0.0.1:7330/mcp, on this Mac's loopback only. Every request needs a token you made, as `Authorization: Bearer <token>`; a session opened with it is an agent's session like one of `osmates mcp`, held to the token's profile and to what you allow its client. While This Network is on, your other Macs pair with this one on port 7331 of its network or your own VPN, see its machines and answer its questions, and an agent there drives its machines with `osmates mcp --mac`. While the tailnet browser is on, a browser in your Tailscale tailnet opens this Mac's tailnet name on port 7332, signs in with a passkey you add, views and drives its machines, answers its questions and gets them as notifications. While Cloud Clients are on, a cloud MCP client reaches this Mac through your Tailscale Funnel on port 8443 of its tailnet name, after you sign in with a passkey and allow it on this Mac. All are off until you turn them on.",
         "shouldDisplay": true,
         "subcommands": [
           {
@@ -10849,21 +10849,23 @@
             ]
           },
           {
-            "abstract": "Turn MCP over HTTP on this Mac, This Network or the tailnet browser on or off.",
+            "abstract": "Turn MCP over HTTP on this Mac, This Network, the tailnet browser or Cloud Clients on or off.",
             "arguments": [
               {
-                "abstract": "What to turn on or off: local, network or tailnet.",
+                "abstract": "What to turn on or off: local, network, tailnet or cloud-clients.",
                 "allValues": [
                   "local",
                   "network",
-                  "tailnet"
+                  "tailnet",
+                  "cloud-clients"
                 ],
                 "completionKind": {
                   "list": {
                     "values": [
                       "local",
                       "network",
-                      "tailnet"
+                      "tailnet",
+                      "cloud-clients"
                     ]
                   }
                 },
@@ -10916,7 +10918,7 @@
               }
             ],
             "commandName": "set",
-            "discussion": "`set local on` listens on 127.0.0.1:7330 and nowhere else, so machines and other computers can't reach it. `set local off` closes it and ends its clients' sessions, with their leases. `set network on` listens on port 7331 of every interface for your paired Macs alone, and announces this Mac as _osmates._tcp; your machines are shut out before any TLS. `set network off` closes it and ends the paired Macs' sessions. `set tailnet on` asks Tailscale for this Mac's tailnet name and the certificate Tailscale issues for it, then serves HTTPS on port 7332 of its tailnet addresses; the tailnet must issue HTTPS certificates. `set tailnet off` closes it and signs every browser out.",
+            "discussion": "`set local on` listens on 127.0.0.1:7330 and nowhere else, so machines and other computers can't reach it. `set local off` closes it and ends its clients' sessions, with their leases. `set network on` listens on port 7331 of every interface for your paired Macs alone, and announces this Mac as _osmates._tcp; your machines are shut out before any TLS. `set network off` closes it and ends the paired Macs' sessions. `set tailnet on` asks Tailscale for this Mac's tailnet name and the certificate Tailscale issues for it, then serves HTTPS on port 7332 of its tailnet addresses; the tailnet must issue HTTPS certificates. `set tailnet off` closes it and signs every browser out, and turns Cloud Clients off. `set cloud-clients on` needs the tailnet browser and Funnel in the tailnet's policy: it listens on 127.0.0.1:7333 and adds a funnel from port 8443 of the tailnet name to it, unless that port serves something else. `set cloud-clients off` removes that funnel and nothing else, and ends the cloud clients' sessions.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -11314,6 +11316,92 @@
                   "osmates",
                   "remote",
                   "passkey"
+                ]
+              }
+            ],
+            "superCommands": [
+              "osmates",
+              "remote"
+            ]
+          },
+          {
+            "abstract": "List the cloud clients you allowed, or revoke one.",
+            "arguments": [],
+            "commandName": "clients",
+            "defaultSubcommand": "list",
+            "discussion": "A cloud client is one you added as a connector with this Mac's Funnel URL, then allowed after signing in with a passkey on the tailnet page and again on this Mac. Each has the profile you chose. Revoking one ends its sessions with their hold on machines, and its tokens stop working at once.",
+            "shouldDisplay": true,
+            "subcommands": [
+              {
+                "abstract": "List the cloud clients you allowed, never their tokens.",
+                "arguments": [
+                  {
+                    "abstract": "Print machine-readable JSON.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "flag",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "json"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "json"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "json"
+                  }
+                ],
+                "commandName": "list",
+                "shouldDisplay": true,
+                "superCommands": [
+                  "osmates",
+                  "remote",
+                  "clients"
+                ]
+              },
+              {
+                "abstract": "Revoke a cloud client; its sessions end at once, with their hold on machines.",
+                "arguments": [
+                  {
+                    "abstract": "The client's id, as `osmates remote clients` lists it.",
+                    "isOptional": false,
+                    "isRepeating": false,
+                    "kind": "positional",
+                    "parsingStrategy": "default",
+                    "shouldDisplay": true,
+                    "valueName": "client"
+                  },
+                  {
+                    "abstract": "Print machine-readable JSON.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "flag",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "json"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "json"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "json"
+                  }
+                ],
+                "commandName": "revoke",
+                "discussion": "With --json it prints the cloud clients still allowed.",
+                "shouldDisplay": true,
+                "superCommands": [
+                  "osmates",
+                  "remote",
+                  "clients"
                 ]
               }
             ],

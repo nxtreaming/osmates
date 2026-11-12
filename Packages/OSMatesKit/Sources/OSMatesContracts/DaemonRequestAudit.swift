@@ -26,7 +26,8 @@ extension DaemonRequest {
             .typePairingCode, .closePairingWindow, .connectRemoteMac, .rememberRemoteMac, .forgetPairedMac,
             .allowDeviceKey, .renewDeviceKey, .addCredential, .changeCredential, .removeCredential, .grantCredential,
             .revokeCredential, .trustCredentialAuthority, .invitePasskey, .registerPasskey, .addPushSubscription,
-            .removePushSubscription, .openRemoteView, .addCIRunner, .removeCIRunner:
+            .removePushSubscription, .openRemoteView, .addCIRunner, .removeCIRunner, .requestCloudConsent,
+            .answerCloudConsent, .revokeCloudGrant:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
             .read
@@ -50,7 +51,9 @@ extension DaemonRequest {
             .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus, .remoteTokens,
             .remoteConnections, .remoteDevices, .pairingStatus, .reportRemoteNetwork, .askPairing, .pairingAskEnded,
             .remoteDialed, .deviceConnection, .deviceKeyDone, .credentials, .edition, .reportTailnet,
-            .passkeySignedIn, .remoteViewEnded, .sessionUndo, .remoteViewers, .ciRunners:
+            .passkeySignedIn, .remoteViewEnded, .sessionUndo, .remoteViewers, .ciRunners, .reportCloud,
+            .recordFunnel, .registerCloudClient, .cloudClient, .cloudToken, .checkCloudToken, .cloudGrants,
+            .cloudConsents:
             .none
         // The router records a paired Mac's request as its own, by the Mac (ADR-0151 point 7).
         case .asDevice:
@@ -137,7 +140,8 @@ extension DaemonRequest {
             .renewDeviceKey, .credentials, .addCredential, .changeCredential, .removeCredential,
             .revokeCredential(_, .all), .edition, .reportTailnet, .registerPasskey, .passkeySignedIn,
             .addPushSubscription, .removePushSubscription, .invitePasskey, .remoteViewers, .ciRunners, .addCIRunner,
-            .removeCIRunner:
+            .removeCIRunner, .reportCloud, .recordFunnel, .registerCloudClient, .cloudClient, .requestCloudConsent,
+            .cloudToken, .checkCloudToken, .cloudGrants, .revokeCloudGrant, .cloudConsents, .answerCloudConsent:
             nil
         }
     }
@@ -203,7 +207,18 @@ extension DaemonRequest {
                 uniqueKeysWithValues: [
                     change.local.map { ("local", AuditValue($0)) }, change.network.map { ("network", AuditValue($0)) },
                     change.tailnet.map { ("tailnet", AuditValue($0)) },
+                    change.cloudClients.map { ("cloudClients", AuditValue($0)) },
                 ].compactMap(\.self))
+        // The client as the person reads it, never its code challenge (ADR-0194).
+        case .requestCloudConsent(let request):
+            [
+                "client": AuditValue(request.client.name), "redirectHost": AuditValue(request.client.redirectHost),
+                "profile": AuditValue(request.profile.rawValue), "passkey": AuditValue(request.passkey.rawValue),
+            ].merging(request.client.documentHost.map { ["documentHost": AuditValue($0)] } ?? [:]) { first, _ in
+                first
+            }
+        case .answerCloudConsent(let id, let allow): ["consent": AuditValue(id.rawValue), "allow": AuditValue(allow)]
+        case .revokeCloudGrant(let id): ["grant": AuditValue(id.rawValue)]
         // Never the link's code, nor a subscription's keys: the passkey and the push service's host.
         case .registerPasskey(let registration):
             [
@@ -263,7 +278,9 @@ extension DaemonRequest {
             .askPairing, .pairingAskEnded, .remoteDialed, .deviceConnection, .asDevice, .remoteDevices,
             .openPairingWindow, .pairingStatus, .typePairingCode, .closePairingWindow, .deviceKeyDone,
             .allowDeviceKey, .renewDeviceKey, .credentials, .edition, .reportTailnet, .passkeySignedIn, .invitePasskey,
-            .openRemoteView, .remoteViewEnded, .sessionUndo, .remoteViewers, .ciRunners:
+            .openRemoteView, .remoteViewEnded, .sessionUndo, .remoteViewers, .ciRunners, .reportCloud,
+            .recordFunnel, .registerCloudClient, .cloudClient, .cloudToken, .checkCloudToken, .cloudGrants,
+            .cloudConsents:
             [:]
         }
     }
@@ -297,7 +314,7 @@ extension DaemonRequest {
     public var keepsErrorText: Bool {
         switch self {
         case .startJob(let request, _): AuditDetail.keepsErrorText(of: request.kind)
-        case .perform, .setPassword, .signIn, .addCredential, .changeCredential, .registerPasskey: false
+        case .perform, .setPassword, .signIn, .addCredential, .changeCredential, .registerPasskey, .cloudToken: false
         case .guest(let request, _):
             switch request {
             case .startProcess, .writeInput, .writeFile, .stageClipboard, .setClipboard, .readClipboard,

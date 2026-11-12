@@ -3,14 +3,14 @@ import OSMatesApplication
 import OSMatesDomain
 import Observation
 
-// Settings > Remote (ADR-0150, ADR-0151, ADR-0174).
+// Settings > Remote (ADR-0150, ADR-0151, ADR-0174, ADR-0194).
 @MainActor
 @Observable
 public final class RemoteSettingsModel {
     // A change that failed, which the pane's alert words as a RecoverableFailure (ADR-0104).
     public struct Failure: Identifiable, Sendable {
         public enum Action: Hashable, Sendable {
-            case local, create, revoke, network, unpair, allowKey, newKey, tailnet, invite
+            case local, create, revoke, network, unpair, allowKey, newKey, tailnet, invite, cloudClients, revokeClient
         }
 
         public let id = UUID()
@@ -22,6 +22,8 @@ public final class RemoteSettingsModel {
     public private(set) var tokens: [RemoteToken] = []
     public private(set) var connections: [RemoteConnection] = []
     public private(set) var devices = RemoteDevices(thisMac: nil, paired: [], reached: [])
+    // The cloud clients the person allowed.
+    public private(set) var grants: [CloudGrant] = []
     // Why the last load failed, which the pane shows with Try Again.
     public private(set) var problem: (any Error)?
     public var failure: Failure?
@@ -32,21 +34,26 @@ public final class RemoteSettingsModel {
     @ObservationIgnored private let service: any RemoteService
     @ObservationIgnored private let deviceService: any RemoteDeviceService
     @ObservationIgnored private let passkeyService: (any RemotePasskeyService)?
+    @ObservationIgnored private let cloudService: (any CloudClientService)?
     // The New Token sheet's, which its close ends: a token made after it is revoked, its secret never shown.
     @ObservationIgnored private var tokenSheet = 0
 
     public init(
-        service: any RemoteService, devices: any RemoteDeviceService, passkeys: (any RemotePasskeyService)? = nil
+        service: any RemoteService, devices: any RemoteDeviceService, passkeys: (any RemotePasskeyService)? = nil,
+        cloud: (any CloudClientService)? = nil
     ) {
         self.service = service
         deviceService = devices
         passkeyService = passkeys
+        cloudService = cloud
     }
 
     public var url: String { status?.url ?? LocalListener.url }
     public var isLocalOn: Bool { status?.settings.local ?? false }
     // Something is on and osmatesd has not heard from osmates-remoted yet.
-    public var isHelperMissing: Bool { (isLocalOn || isNetworkOn || isTailnetOn) && status?.helperRunning == false }
+    public var isHelperMissing: Bool {
+        (isLocalOn || isNetworkOn || isTailnetOn || isCloudOn) && status?.helperRunning == false
+    }
     public var isNetworkOn: Bool { status?.settings.network ?? false }
     public var isNetworkListening: Bool { status?.networkListening ?? false }
     public var networkProblem: String? { status?.networkProblem }
@@ -61,6 +68,10 @@ public final class RemoteSettingsModel {
     public var tailnet: TailnetState { status?.tailnet ?? .off }
     // A passkey is added only while the listener serves at a name.
     public var canAddPasskey: Bool { passkeyService != nil && tailnet.name != nil }
+    public var isCloudOn: Bool { status?.settings.cloudClients ?? false }
+    public var cloud: CloudState { status?.cloud ?? .off }
+    // Cloud clients sign in on the tailnet page, so they need it on.
+    public var canTurnCloudOn: Bool { cloudService != nil && isTailnetOn }
 
     public func reload() async {
         do {
@@ -68,6 +79,7 @@ public final class RemoteSettingsModel {
             tokens = try await service.remoteTokens().sorted { $0.createdAt < $1.createdAt }
             connections = try await service.remoteConnections()
             devices = try await deviceService.remoteDevices()
+            grants = try await cloudService?.cloudGrants().sorted { $0.createdAt < $1.createdAt } ?? []
             problem = nil
         } catch {
             problem = error
@@ -110,6 +122,32 @@ public final class RemoteSettingsModel {
         } catch {
             failure = Failure(action: .tailnet, error: error)
         }
+    }
+
+    // On listens on this Mac's loopback and adds a funnel from the tailnet name to it; off removes that funnel and ends
+    // the cloud clients' sessions (ADR-0194).
+    public func setCloudClients(_ on: Bool) async {
+        do {
+            status = try await service.changeRemoteSettings(RemoteSettingsChange(cloudClients: on))
+            connections = try await service.remoteConnections()
+        } catch {
+            failure = Failure(action: .cloudClients, error: error)
+        }
+    }
+
+    // Its sessions end now and its tokens stop working.
+    public func revoke(_ grant: CloudGrant) async {
+        do {
+            try await cloudService?.revokeCloudGrant(grant.id)
+        } catch {
+            failure = Failure(action: .revokeClient, error: error)
+        }
+        await reload()
+    }
+
+    // The sessions a cloud client has now.
+    public func connections(of grant: CloudGrant) -> [RemoteConnection] {
+        connections.filter { $0.grant == grant.id }
     }
 
     // True once the link is made; it works once, within 10 minutes.

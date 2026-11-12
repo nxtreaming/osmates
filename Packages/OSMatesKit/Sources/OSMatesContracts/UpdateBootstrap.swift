@@ -78,6 +78,8 @@ public enum UpdateBootstrap {
         public static let sessions = "sessions"
         public static let session = "session"
         public static let token = "token"
+        // A cloud client's session, by its grant (ADR-0194).
+        public static let grant = "grant"
         // A paired Mac's session: the Mac, the client it found and the profile it asked for (ADR-0151 point 6).
         public static let device = "device"
         public static let client = "client"

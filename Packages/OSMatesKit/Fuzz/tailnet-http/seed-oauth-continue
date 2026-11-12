@@ -1,0 +1,6 @@
+POST /v1/web/oauth/answer
+Host: studio.tail1234.ts.net:7332
+Origin: https://studio.tail1234.ts.net:7332
+Content-Type: application/json
+
+{"request":"req-begun","allow":true,"profile":"full"}

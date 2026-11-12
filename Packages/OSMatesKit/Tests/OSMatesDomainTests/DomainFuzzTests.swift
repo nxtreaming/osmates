@@ -23,7 +23,7 @@ enum DomainFuzzTargets {
         UserDataFuzz.target, CastWriterFuzz.target, DiagnosticsTextFuzz.target, DesktopSetUpConsoleFuzz.target,
         PairingMessageFuzz.target, DeviceMessageFuzz.target, TemplateSealConsoleFuzz.target,
         SoftwareUpdateListingFuzz.target, VariableStoreLayoutFuzz.target, ViewMessageFuzz.target, WebAuthnFuzz.target,
-        PowerShellStandardErrorFuzz.target, MachineImageFuzz.target,
+        PowerShellStandardErrorFuzz.target, MachineImageFuzz.target, OAuthFormsFuzz.target,
     ]
     static let names = all.map(\.name)
 

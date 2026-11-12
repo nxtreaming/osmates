@@ -21,6 +21,6 @@
   },
   {
     "title": "Automation and help",
-    "pages": ["cli", "api", "matrix", "sdk", "vagrant", "ci-runners", "shortcuts", "remote", "known-issues", "diagnostics", "not-yet", "faq"]
+    "pages": ["cli", "api", "matrix", "sdk", "vagrant", "ci-runners", "shortcuts", "remote", "cloud-clients", "known-issues", "diagnostics", "not-yet", "faq"]
   }
 ]

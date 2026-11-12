@@ -1,5 +1,145 @@
 {
   "$defs": {
+    "CloudProblem": {
+      "oneOf": [
+        {
+          "properties": {
+            "tailnet": {
+              "properties": {
+                "problem": {
+                  "$ref": "#/$defs/TailnetProblem"
+                }
+              },
+              "required": [
+                "problem"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "tailnet"
+          ],
+          "type": "object"
+        },
+        {
+          "enum": [
+            "funnelOff"
+          ],
+          "type": "string"
+        },
+        {
+          "properties": {
+            "portInUse": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "portInUse"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "funnel": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "funnel"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cannotListen": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "cannotListen"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CloudState": {
+      "oneOf": [
+        {
+          "enum": [
+            "off"
+          ],
+          "type": "string"
+        },
+        {
+          "enum": [
+            "starting"
+          ],
+          "type": "string"
+        },
+        {
+          "properties": {
+            "serving": {
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/TailnetName"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "serving"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "failed": {
+              "properties": {
+                "problem": {
+                  "$ref": "#/$defs/CloudProblem"
+                }
+              },
+              "required": [
+                "problem"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "failed"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "DeviceFingerprint": {
       "type": "string"
     },
@@ -14,6 +154,9 @@
     },
     "RemoteSettings": {
       "properties": {
+        "cloudClients": {
+          "type": "boolean"
+        },
         "local": {
           "type": "boolean"
         },
@@ -25,6 +168,7 @@
         }
       },
       "required": [
+        "cloudClients",
         "local",
         "network",
         "tailnet"
@@ -165,6 +309,12 @@
   "$id": "https://osmates.com/schemas/0/cli/remote/status.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
+    "cloud": {
+      "$ref": "#/$defs/CloudState"
+    },
+    "cloudGrants": {
+      "type": "integer"
+    },
     "connections": {
       "type": "integer"
     },
@@ -206,6 +356,8 @@
     }
   },
   "required": [
+    "cloud",
+    "cloudGrants",
     "connections",
     "helperRunning",
     "networkListening",

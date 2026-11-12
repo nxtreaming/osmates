@@ -128,6 +128,9 @@
     "Choose the program that runs OSMates’ MCP server." : {
 
     },
+    "Cloud Client" : {
+
+    },
     "Collect Diagnostics…" : {
 
     },
@@ -215,6 +218,9 @@
     "Its Guest Agent Answers" : {
 
     },
+    "Its codes go to %@. Allow it in OSMates." : {
+
+    },
     "Known Issues" : {
 
     },
@@ -243,6 +249,9 @@
 
     },
     "Name" : {
+
+    },
+    "No cloud client is waiting" : {
 
     },
     "OK" : {

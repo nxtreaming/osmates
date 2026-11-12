@@ -9,14 +9,17 @@ public struct RemoteSettings: Codable, Hashable, Sendable {
     public var network: Bool
     // The browser at this Mac's tailnet name, on port 7332 of its tailnet addresses, with passkeys (ADR-0174).
     public var tailnet: Bool
+    // MCP for cloud clients at the Funnel name, with OAuth on this Mac; only with the tailnet page (ADR-0194).
+    public var cloudClients: Bool
 
-    public init(local: Bool = false, network: Bool = false, tailnet: Bool = false) {
+    public init(local: Bool = false, network: Bool = false, tailnet: Bool = false, cloudClients: Bool = false) {
         self.local = local
         self.network = network
         self.tailnet = tailnet
+        self.cloudClients = cloudClients
     }
 
-    public var servesAnything: Bool { local || network || tailnet }
+    public var servesAnything: Bool { local || network || tailnet || cloudClients }
 }
 
 // nil leaves a switch as osmatesd has it, so a client's stale view never turns back another's change (ADR-0150).
@@ -24,16 +27,21 @@ public struct RemoteSettingsChange: Codable, Hashable, Sendable {
     public var local: Bool?
     public var network: Bool?
     public var tailnet: Bool?
+    public var cloudClients: Bool?
 
-    public init(local: Bool? = nil, network: Bool? = nil, tailnet: Bool? = nil) {
+    public init(local: Bool? = nil, network: Bool? = nil, tailnet: Bool? = nil, cloudClients: Bool? = nil) {
         self.local = local
         self.network = network
         self.tailnet = tailnet
+        self.cloudClients = cloudClients
     }
 
+    // Cloud Clients authorize on the tailnet page, so the page going off takes them with it (ADR-0194).
     public func applied(to settings: RemoteSettings) -> RemoteSettings {
-        RemoteSettings(
-            local: local ?? settings.local, network: network ?? settings.network, tailnet: tailnet ?? settings.tailnet)
+        let tailnet = tailnet ?? settings.tailnet
+        return RemoteSettings(
+            local: local ?? settings.local, network: network ?? settings.network, tailnet: tailnet,
+            cloudClients: tailnet && (cloudClients ?? settings.cloudClients))
     }
 }
 
@@ -91,20 +99,29 @@ public struct RemoteTokenSecret: Hashable, Sendable, CustomStringConvertible {
     public let text: String
 
     public init?(_ text: String) {
-        let body = text.utf8.dropFirst(Self.prefix.utf8.count)
-        guard text.hasPrefix(Self.prefix), body.count == Self.length,
+        self.init(text, prefix: Self.prefix)
+    }
+
+    // The same form under another prefix: Cloud Clients' codes, tokens and client secrets (ADR-0194).
+    public init?(_ text: String, prefix: String) {
+        let body = text.utf8.dropFirst(prefix.utf8.count)
+        guard text.hasPrefix(prefix), body.count == Self.length,
             body.allSatisfy({ (0x61...0x7A).contains($0) || (0x32...0x37).contains($0) })
         else { return nil }
         self.text = text
     }
 
-    public static func make() -> RemoteTokenSecret {
+    public static func make(prefix: String = RemoteTokenSecret.prefix) -> RemoteTokenSecret {
         var generator = SystemRandomNumberGenerator()
-        return make(using: &generator)
+        return make(prefix: prefix, using: &generator)
+    }
+
+    public static func make(using generator: inout some RandomNumberGenerator) -> RemoteTokenSecret {
+        make(prefix: prefix, using: &generator)
     }
 
     // The bytes' bits five at a time; 256 bits fill 51 characters and a 52nd with one bit and zeros.
-    public static func make(using generator: inout some RandomNumberGenerator) -> RemoteTokenSecret {
+    public static func make(prefix: String, using generator: inout some RandomNumberGenerator) -> RemoteTokenSecret {
         let bytes = (0..<32).map { _ in UInt8.random(in: .min ... .max, using: &generator) }
         var characters: [Character] = []
         var buffer = 0
@@ -130,7 +147,7 @@ public struct RemoteTokenSecret: Hashable, Sendable, CustomStringConvertible {
     public var digest: RemoteTokenDigest { RemoteTokenDigest(of: text) }
 
     // Never the secret itself, so that a log or a description cannot carry it.
-    public var description: String { Self.prefix + "…" }
+    public var description: String { String(text.prefix { $0 != "_" }) + "_…" }
 }
 
 // The SHA-256 of a token's secret, in lowercase hexadecimal: all osmatesd keeps of it.
@@ -394,12 +411,14 @@ public struct RemoteHelperState: Codable, Hashable, Sendable {
     public var thisMac: DeviceFingerprint?
     // While the Tailnet listener is on: the passkeys that sign in and the browsers that get Web Push (ADR-0174).
     public var passkeys: [TailnetPasskey]
+    // The funnel config OSMates added and the grants whose tokens the helper may keep (ADR-0194).
+    public var cloud: CloudHelperState
 
     public init(
         sequence: UInt64, settings: RemoteSettings, open: Set<RemoteSessionID> = [],
         detached: [RemoteDetachedSession] = [], paired: [PairedMac] = [], pairingUntil: Date? = nil,
         machineNetworks: [IPRange] = [], dials: [RemoteDial] = [], keyRequest: DeviceKeyRequest? = nil,
-        thisMac: DeviceFingerprint? = nil, passkeys: [TailnetPasskey] = []
+        thisMac: DeviceFingerprint? = nil, passkeys: [TailnetPasskey] = [], cloud: CloudHelperState = CloudHelperState()
     ) {
         self.sequence = sequence
         self.settings = settings
@@ -412,10 +431,14 @@ public struct RemoteHelperState: Codable, Hashable, Sendable {
         self.keyRequest = keyRequest
         self.thisMac = thisMac
         self.passkeys = passkeys
+        self.cloud = cloud
     }
 
-    // The helper keeps running while it serves something or osmatesd waits for a dial or the device key.
-    public var needsHelper: Bool { settings.servesAnything || !dials.isEmpty || keyRequest != nil }
+    // The helper keeps running while it serves something, osmatesd waits for a dial or the device key, or a funnel
+    // OSMates added waits to be removed.
+    public var needsHelper: Bool {
+        settings.servesAnything || !dials.isEmpty || keyRequest != nil || cloud.funnel != nil
+    }
 }
 
 // A session of a remote client, as `osmates remote connections` lists it: a token's, or a paired Mac's client's.
@@ -425,6 +448,8 @@ public struct RemoteConnection: Codable, Hashable, Sendable {
     public var client: String
     public var token: RemoteTokenID?
     public var device: RemoteDeviceID?
+    // A cloud client's grant (ADR-0194).
+    public var grant: CloudGrantID?
     public var era: RemoteEra
     public var address: String
     public var reportedName: String?
@@ -433,13 +458,15 @@ public struct RemoteConnection: Codable, Hashable, Sendable {
     public var attached: Bool
 
     public init(
-        session: String, client: String, token: RemoteTokenID? = nil, device: RemoteDeviceID? = nil, era: RemoteEra,
-        address: String, reportedName: String?, startedAt: Date, attached: Bool
+        session: String, client: String, token: RemoteTokenID? = nil, device: RemoteDeviceID? = nil,
+        grant: CloudGrantID? = nil, era: RemoteEra, address: String, reportedName: String?, startedAt: Date,
+        attached: Bool
     ) {
         self.session = session
         self.client = client
         self.token = token
         self.device = device
+        self.grant = grant
         self.era = era
         self.address = address
         self.reportedName = reportedName
@@ -469,12 +496,16 @@ public struct RemoteStatus: Codable, Hashable, Sendable {
     // The Tailnet listener, as osmates-remoted last reported it while it is on: its name and address when it serves.
     public var tailnet: TailnetState
     public var passkeys: Int
+    // Cloud Clients, as osmates-remoted last reported them while they are on: the URL a connector takes when they
+    // serve (ADR-0194).
+    public var cloud: CloudState
+    public var cloudGrants: Int
 
     public init(
         settings: RemoteSettings, url: String = LocalListener.url, tokens: Int, connections: Int, helperRunning: Bool,
         networkListening: Bool = false, networkProblem: String? = nil, fingerprint: DeviceFingerprint? = nil,
         deviceKey: DeviceKeyProblem? = nil, pairedMacs: Int = 0, reachedMacs: Int = 0, tailnet: TailnetState = .off,
-        passkeys: Int = 0
+        passkeys: Int = 0, cloud: CloudState = .off, cloudGrants: Int = 0
     ) {
         self.settings = settings
         self.url = url
@@ -489,5 +520,7 @@ public struct RemoteStatus: Codable, Hashable, Sendable {
         self.reachedMacs = reachedMacs
         self.tailnet = tailnet
         self.passkeys = passkeys
+        self.cloud = cloud
+        self.cloudGrants = cloudGrants
     }
 }

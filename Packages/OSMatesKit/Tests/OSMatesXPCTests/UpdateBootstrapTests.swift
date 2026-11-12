@@ -204,6 +204,11 @@ import XPC
                 key: #"identifier "com.anthropic.claude-code""#, kind: .team, name: "claude",
                 organization: "Anthropic PBC", signer: "Developer ID Application: Anthropic PBC (Q6L2SF6YDW)",
                 reportedName: "Claude Code")),
+        // A cloud client's, by its grant (ADR-0194).
+        RemoteDetachedSession(
+            id: RemoteSessionID("0f1e2d3c4b5a69788796a5b4c3d2e1f0")!,
+            credential: .cloud(CloudGrantID("grant-0123456789ab")!), era: .legacy, address: "funnel",
+            mcpSession: "00ff00ff00ff00ff00ff00ff00ff00ff"),
     ]
 
     @Test func theValuesMatchTheFixture() {

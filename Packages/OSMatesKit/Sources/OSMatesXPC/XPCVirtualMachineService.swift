@@ -842,3 +842,63 @@ extension XPCVirtualMachineService: RemotePasskeyService, RemotePasskeyHelperSer
         try await perform(.removePushSubscription(passkey, endpoint: endpoint), "removePushSubscription")
     }
 }
+
+extension XPCVirtualMachineService: CloudClientService, CloudClientHelperService {
+    public func cloudGrants() async throws -> [CloudGrant] {
+        try await send(.cloudGrants, "cloudGrants") {
+            if case .cloudGrants(let grants) = $0 { grants } else { nil }
+        }
+    }
+
+    public func revokeCloudGrant(_ id: CloudGrantID) async throws {
+        try await perform(.revokeCloudGrant(id), "revokeCloudGrant")
+    }
+
+    public func cloudConsents(after sequence: UInt64?, waiting wait: Duration) async throws -> CloudConsents {
+        try await send(.cloudConsents(after: sequence, wait: wait), "cloudConsents") {
+            if case .cloudConsents(let consents) = $0 { consents } else { nil }
+        }
+    }
+
+    public func answerCloudConsent(_ id: CloudConsentID, allow: Bool) async throws {
+        try await perform(.answerCloudConsent(id, allow: allow), "answerCloudConsent")
+    }
+
+    public func reportCloud(_ state: CloudState) async throws {
+        try await perform(.reportCloud(state), "reportCloud")
+    }
+
+    public func recordFunnel(_ record: FunnelRecord?) async throws {
+        try await perform(.recordFunnel(record), "recordFunnel")
+    }
+
+    public func registerCloudClient(_ registration: CloudRegistration) async throws -> CloudRegistered {
+        try await send(.registerCloudClient(registration), "registerCloudClient") {
+            if case .cloudRegistered(let registered) = $0 { registered } else { nil }
+        }
+    }
+
+    public func cloudClient(_ id: String) async throws -> CloudClientRecord? {
+        try await send(.cloudClient(id), "cloudClient") {
+            if case .cloudClient(let client) = $0 { .some(client) } else { nil }
+        }
+    }
+
+    public func requestCloudConsent(_ request: CloudConsentRequest) async throws -> String {
+        try await send(.requestCloudConsent(request), "requestCloudConsent") {
+            if case .cloudCode(let code) = $0 { code } else { nil }
+        }
+    }
+
+    public func cloudToken(_ request: CloudTokenRequest) async throws -> CloudTokenOutcome {
+        try await send(.cloudToken(request), "cloudToken") {
+            if case .cloudToken(let outcome) = $0 { outcome } else { nil }
+        }
+    }
+
+    public func checkCloudToken(_ token: RemoteTokenDigest) async throws -> CloudAccess {
+        try await send(.checkCloudToken(token), "checkCloudToken") {
+            if case .cloudAccess(let access) = $0 { access } else { nil }
+        }
+    }
+}

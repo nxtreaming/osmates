@@ -112,7 +112,7 @@ timing of the CPU's caches. OSMates does not try to close that channel.
 | `virgl_render_server`, Venus' render server, and its contexts' processes | the person; the worker of a machine with 3D acceleration starts it ([ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)) | hardened runtime, no entitlement, no App Sandbox: virglrenderer names its shared memory after the process and starts its contexts' processes from its own program, which App Sandbox allows a program the worker starts neither; three variables of environment and its socket alone, through posix_spawn with `POSIX_SPAWN_CLOEXEC_DEFAULT`, in a process group the worker ends | a guest's Vulkan commands and shaders, which Venus decodes and KosmicKrisp compiles for Metal, and the worker's requests | that context's Vulkan programs, or with the server every Venus context until the machine starts again; the machine goes on with OpenGL | the person's account, without the worker's entitlements |
 | `com.apple.Virtualization.VirtualMachine` | the person | Apple's XPC service | a Virtualization.framework machine's device traffic | its machine | Apple's to answer |
 | `osmates`, `osmates mcp`, `osmates agent` | the person | hardened runtime, Enhanced Security's runtime protections | an MCP client's messages and user-data; an agent's `osmates agent` arguments and JSON; the person's own commands; the environment and scripts GitLab Runner gives `osmates runner gitlab`, whose job numbers alone name a clone ([ADR-0184](adr/0184-ci-jobs-in-throwaway-clones.md)); a recording's index; the logs and console text diagnostics collects | that command, or that agent's session | the person's account |
-| `osmates-remoted`, Remote's helper | the person; launchd runs it at its registration, with `osmatesd`'s, at each login, and on `osmatesd`'s wake while Local, This Network or the tailnet browser is on, or with all three off for an outgoing dial alone: a pairing, `osmates mcp --mac`, or the app's events from a paired Mac | hardened runtime, Enhanced Security's runtime protections; no App Sandbox: a sandboxed build can't read the app it runs from outside `/Applications` | HTTP requests on 127.0.0.1:7330 from any program of the person's user, parsed by NIOHTTP1, then MCP's headers, bearer tokens and JSON-RPC bodies; `osmatesd`'s replies ([ADR-0150](adr/0150-local-mcp-over-authenticated-http.md)); while This Network is on, TLS ClientHellos and client certificates from other computers on port 7331, then HTTP upgrades, WebSocket frames, pairing messages, a paired Mac's answers and MCP lines; a paired host's frames on the dials it makes ([ADR-0151](adr/0151-mac-pairing-and-remote-machine-control.md)); while the tailnet browser is on, TLS and HTTP requests from the person's tailnet on port 7332, WebAuthn data, push subscriptions, a signed-in page's view messages, and the output of Tailscale's own commands ([ADR-0174](adr/0174-remote-view-and-control.md)) | the sessions of its clients, which `osmatesd` keeps 2 minutes for the next helper; the browsers' sign-ins | the person's account, the helper's keychain items (this Mac's device key and certificate, the Web Push key), and the requests of every token's, paired Mac's and passkey's sessions |
+| `osmates-remoted`, Remote's helper | the person; launchd runs it at its registration, with `osmatesd`'s, at each login, and on `osmatesd`'s wake while Local, This Network, the tailnet browser or Cloud Clients is on, or a funnel OSMates added waits to be removed, or with all off for an outgoing dial alone: a pairing, `osmates mcp --mac`, or the app's events from a paired Mac | hardened runtime, Enhanced Security's runtime protections; no App Sandbox: a sandboxed build can't read the app it runs from outside `/Applications` | HTTP requests on 127.0.0.1:7330 from any program of the person's user, parsed by NIOHTTP1, then MCP's headers, bearer tokens and JSON-RPC bodies; `osmatesd`'s replies ([ADR-0150](adr/0150-local-mcp-over-authenticated-http.md)); while This Network is on, TLS ClientHellos and client certificates from other computers on port 7331, then HTTP upgrades, WebSocket frames, pairing messages, a paired Mac's answers and MCP lines; a paired host's frames on the dials it makes ([ADR-0151](adr/0151-mac-pairing-and-remote-machine-control.md)); while the tailnet browser is on, TLS and HTTP requests from the person's tailnet on port 7332, WebAuthn data, push subscriptions, a signed-in page's view messages, and the output of Tailscale's own commands ([ADR-0174](adr/0174-remote-view-and-control.md)); while Cloud Clients are on, TLS and HTTP requests from anyone on the internet through the Funnel on 127.0.0.1:7333, OAuth forms, registrations, access tokens and MCP, and the client ID metadata documents it fetches ([ADR-0194](adr/0194-cloud-clients-through-tailscale-funnel.md)) | the sessions of its clients, which `osmatesd` keeps 2 minutes for the next helper; the browsers' sign-ins; the authorization requests a page waits on | the person's account, the helper's keychain items (this Mac's device key and certificate, the Web Push key), and the requests of every token's, paired Mac's, passkey's and cloud client's sessions |
 | `bsdtar`, `ssh`, `diskutil`, `hdiutil` | the person | Apple's | a guest's tar for pulls, clipboard files and drags, a guest's sshd, ASIF images and ISOs | that pull, session or image | the person's account |
 | `osmates-agent` | root, or LocalSystem in Windows | none in the guest | the host's frames, the session helpers' frames, the login screen helper's frames, gitignore files, clipboard bitmaps, the host's tar for `archive extract`, local programs' requests for `osmates-agent host` ([ADR-0131](adr/0131-guest-initiated-snapshots-reverts-and-restarts.md)) | its service manager starts it again and the host retries ([ADR-0016](adr/0016-guest-agent.md) point 4) | root or LocalSystem in that guest |
 | the session helper, OSMates Agent.app in macOS | the signed-in guest user | none in the guest | the agent's frames over a pipe or a socket only root writes | it starts again for the next request | that guest user |
@@ -509,13 +509,18 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   to 64 KiB: the pages, JSON with WebAuthn's client data, authenticator data, credential ids, SPKI keys and
   signatures, a link's code, the person's answers, Push API subscriptions and a machine's control (Take Control,
   Resume Agent, End and Undo Agent Session, Sign In, Start, Shut Down, Suspend); a signed-in page's view as a
-  WebSocket of view messages, its keys, clicks and scrolls among them, at most 64 KiB a message from the browser. Out of the helper: Web Push messages to
+  WebSocket of view messages, its keys, clicks and scrolls among them, at most 64 KiB a message from the browser;
+  while Cloud Clients are on, the authorization page's bodies from a signed-in browser: a cloud client's authorization
+  query, a request's id with Continue or Don't Allow and a profile, and its polls for the Mac's answer
+  ([ADR-0194](adr/0194-cloud-clients-through-tailscale-funnel.md)). Out of the helper: Web Push messages to
   the browsers' push services, and Tailscale's own commands, whose output it reads within 1 MiB
   ([ADR-0174](adr/0174-remote-view-and-control.md)).
 - Entry points: `OSMatesRemote/TailnetWebListener.swift` (Network.framework's TLS, NIOHTTP1's decoder),
-  `WebEndpoint.swift`, `WebControl.swift`, `WebSessions.swift`, `OSMatesDomain/WebAuthn.swift`, `RemoteWeb.swift`, `TailscaleCommand.swift`
-  and `TailnetIdentity.swift` for Tailscale's answers, `WebPushSender.swift` for what goes out.
-- Process: `osmates-remoted`, then `osmatesd` over its own session for passkeys, sign-ins, subscriptions and `asDevice`.
+  `WebEndpoint.swift`, `WebControl.swift`, `WebSessions.swift`, `CloudAuthorizer.swift` for the authorization page,
+  `OSMatesDomain/WebAuthn.swift`, `RemoteWeb.swift`, `TailscaleCommand.swift` and `TailnetIdentity.swift` for
+  Tailscale's answers, `WebPushSender.swift` for what goes out.
+- Process: `osmates-remoted`, then `osmatesd` over its own session for passkeys, sign-ins, subscriptions, `asDevice`
+  and a cloud client's request to the Mac.
 - A crash costs the browsers' sessions, which a sign-in makes again.
 - Code execution runs as the person, outside App Sandbox, with every passkey's requests and the Web Push key.
 - Controls: off until the person turns it on; Tailscale is asked for nothing before. Before TLS a connection must
@@ -528,14 +533,50 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   machines, Sign In, Take Control, Resume Agent, End and Undo Agent Session, Start, Shut Down and Suspend, each
   recorded by the passkey. A control body is held to the device protocol's bounds; a passkey's requests run one at a
   time for a machine and kind, 16 at most; a Shut Down never forces, discards the memory or leaves the workspace, and
-  an Undo reverts only to the snapshot the person confirmed. A view's
-  upgrade needs this origin and the session's cookie, and the view ends with the session. The pages run only their own
-  scripts and set text as text. Push goes only to the browsers' own push services, encrypted to the subscription,
-  naming no guest text; the TLS key stays in memory.
+  an Undo reverts only to the snapshot the person confirmed. A view's upgrade needs this origin and the session's
+  cookie, and the view ends with the session. A cloud client's request is the signed-in passkey's alone, and only its
+  Continue asks `osmatesd`, whose code needs the Allow on this Mac. The pages run only their own scripts and set text
+  as text. Push goes only to the browsers' own push services, encrypted to the subscription, naming no guest text; the
+  TLS key stays in memory.
 - Left: a stolen phone that unlocks, or a passkey synced to another device of the person's account, is the person
   within those limits, who may take a machine from an agent, shut it down or return its disks to an agent's session
   snapshot, losing the changes since; the tailnet's own members can reach the handshake; the name is in public
   certificate logs.
+
+### The internet to `osmates-remoted` through the Funnel
+
+- What crosses: while the person has Cloud Clients on, TCP that Tailscale's Funnel forwards from port 8443 of the
+  tailnet name to 127.0.0.1:7333, a TLS handshake under the certificate Tailscale issued for the name, then HTTP/1.1
+  requests: GETs of the discovery documents; POSTs of RFC 7591 registrations as JSON and RFC 6749 token requests as
+  forms, each up to 16 KiB, with a Basic header; MCP over Streamable HTTP with an `osa_` bearer token, up to 16 MiB a
+  body. Through the tailnet page after a passkey's sign-in: a client's authorization query. Out of the helper: a fetch
+  of a client ID metadata document from the URL a client names, and Tailscale's `funnel` and `serve` commands
+  ([ADR-0194](adr/0194-cloud-clients-through-tailscale-funnel.md)).
+- Entry points: `OSMatesRemote/CloudWebListener.swift` (NIOTransportServices' TLS, NIOHTTP1's decoder),
+  `CloudEndpoint.swift`, `CloudAuthorizer.swift` with `URLSessionClientDocuments`, `OSMatesDomain/OAuth.swift`,
+  `CloudClients.swift`, `OSMatesMCP/MCPEndpoint.swift` for `/mcp`, `TailscaleCommand.swift` and `CloudService.swift`
+  for the funnel.
+- Process: `osmates-remoted`, then `osmatesd` over its own session for registrations, consents, codes, tokens and the
+  check of each access token, and over one XPC session per agent session.
+- A crash costs the cloud clients' sessions, which `osmatesd` keeps 2 minutes, and the authorization requests pages
+  wait on; the funnel forwards to a port that doesn't listen until launchd starts the helper again.
+- Code execution runs as the person, outside App Sandbox, with every session's requests.
+- Controls: off until the person turns it on, and only with the tailnet page; Tailscale's commands run only then,
+  and turning it off removes the forward OSMates added and nothing else, a forward the person changed staying. The
+  listener binds 127.0.0.1 alone and TLS ends in the helper. Host must be the Funnel name; an Origin, when sent, this
+  one. The discovery, registration and token endpoints answer 10 requests a second, registration 10 a minute into a
+  book of 64. `osmatesd` keeps every code, token and client secret as SHA-256 and decides each request: PKCE with
+  S256, codes of 2 minutes used once, redirect URIs matched exactly, access tokens of an hour bound to
+  `https://<name>:8443/mcp`, refresh tokens rotated with a replay revoking the grant, 30 days without a refresh
+  ending it, and at most 32 allowed clients, a new one refused until the person revokes one. The authorization page
+  is the tailnet's, after a passkey's sign-in, and only the app's Allow on this Mac issues a code. A metadata
+  document comes over HTTPS from a DNS name on the default port whose every address is on the internet, with no
+  redirect, within 16 KiB. A cloud client's session is an agent session held to the grant's
+  profile, the person's grants, questions and leases.
+- Left: anyone on the internet reaches the TLS handshake and the public endpoints; a client's name is its own claim,
+  which the page and the Mac show beside the host its codes go to; a stolen phone that unlocks and a person who
+  allows a client at the Mac without reading it are the person; DNS can answer the fetch of a document differently
+  from the check of its addresses, which TLS to the name bounds; the Funnel's bandwidth is Tailscale's.
 
 ### `osmates-remoted` to the app and the command line
 
@@ -598,18 +639,21 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   `com.osmates.OSMates.Remote`, is advertised in the person's session; it takes only `osmatesd`'s signature, and a
   lookup by another process only starts the helper, which exits 0 when nothing is on ([ADR-0150](adr/0150-local-mcp-over-authenticated-http.md)).
 - Entry points: `OSMatesContracts/AppLink.swift`, `OSMatesDomain/Approval.swift` (`ApprovalID.init?(url:)`),
-  `OSMatesPresentation/UpdateModel.swift` (`UpdateModel.isLink`), `OSMatesPlatform/LoopbackListeners.swift`,
+  `OSMatesDomain/CloudClients.swift` (`CloudConsentID.init?(url:)`), `OSMatesPresentation/UpdateModel.swift`
+  (`UpdateModel.isLink`), `OSMatesPlatform/LoopbackListeners.swift`,
   `OSMatesDomain/CrashSummary.swift`, `OSMatesReports/FileReportOutbox.swift`; `LibraryView.open(_:)` and
   `ChosenFiles.opened(_:as:)` in the app for files.
 - Process: the app for links and files; the worker for forwards.
 - A crash costs the app's windows, or one forward.
 - Code execution runs as the person, in the app or the worker.
-- Controls: the app takes only the links a machine window makes, a question's link and `osmates://update`, which only
-  opens the library with the update's sheet, where the person chooses
-  ([ADR-0111](adr/0111-running-machines-in-menu-bar.md)); forwards listen on loopback
-  only ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)). The app reads no byte of a file opened with it
-  or dropped on it: it tells an ISO or IPSW by its type once an alias or a symlink is followed and opens only those,
-  `osmatesd` reads an ISO in its `--read-windows-media` child. Nothing is created before the person presses Create.
+- Controls: the app takes only the links a machine window makes, a question's link, a cloud client's approval link,
+  which only brings up the Cloud Client window for an id that waits and answers nothing
+  ([ADR-0194](adr/0194-cloud-clients-through-tailscale-funnel.md)), and `osmates://update`, which only opens the
+  library with the update's sheet, where the person chooses ([ADR-0111](adr/0111-running-machines-in-menu-bar.md));
+  forwards listen on loopback only ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)). The app reads
+  no byte of a file opened with it or dropped on it: it tells an ISO or IPSW by its type once an alias or a symlink
+  is followed and opens only those, `osmatesd` reads an ISO in its `--read-windows-media` child. Nothing is created
+  before the person presses Create.
   A waiting file holds its descriptor until the creator takes it, a newer one replaces it or the app quits
   ([ADR-0122](adr/0122-file-opening-selects-machine-creator.md)). The
   next `osmatesd` ends a recording's casts and videos only under the names it gives them, and its store reads and
@@ -815,9 +859,11 @@ output, events, the trail or a log; a line of output that holds it is left out
 | A device connection's pairing frames: hello, commitment, nonce, reveal, the host's answer and the other Mac's confirmation, and the progress lines the helper hands the app | `OSMatesDomain/DeviceMessage.swift`, `Pairing.swift`, through `OSMatesRemote/DeviceHost.swift` and `DeviceClient.swift` | another computer on the network or the person's VPN | `osmates-remoted`, the app, `osmates` | that pairing | `pairing-message` |
 | A paired Mac's events and answers, its Sign In, Take Control, Resume Agent, End and Undo Agent Session, Start, Shut Down and Suspend and what came of them, its MCP opening and lines, and a view's opening | `OSMatesDomain/DeviceMessage.swift`, `RemoteDevice.swift`, through `OSMatesRemote/DeviceHost.swift`, `DeviceClient.swift` and `OSMatesPresentation/RemoteMacsModel.swift` | a paired Mac, a paired host | `osmates-remoted`, the app | that connection | `device-message` |
 | A browser's passkey at the tailnet name: WebAuthn's client data and authenticator data, a credential id, an SPKI key and a signature | `OSMatesDomain/WebAuthn.swift`, through `OSMatesRemote/WebEndpoint.swift` | a browser in the person's tailnet | `osmates-remoted` | that sign-in | `webauthn` |
-| A request to the browser's endpoint at the tailnet name: Host, Origin, Content-Type and Content-Length, the cookie, the path and a question's id, the JSON bodies of passkey options, registrations, sign-ins, push subscriptions, answers and a machine's control, and a view's upgrade and its machine, after NIOHTTP1's decoder | `OSMatesRemote/WebEndpoint.swift`, `WebControl.swift`, `WebSessions.swift` | a computer in the person's tailnet | `osmates-remoted` | that browser's session | `tailnet-http` |
+| What cloud clients send the authorization server: an authorization request's query, a token request's form and Basic header, an RFC 7591 registration, a client ID metadata document, redirect URIs and resource indicators | `OSMatesDomain/OAuth.swift`, through `OSMatesRemote/CloudEndpoint.swift` and `CloudAuthorizer.swift` | anyone on the internet, through the Funnel | `osmates-remoted` | the cloud clients' sessions | `oauth-forms` |
+| A request to the Funnel name's endpoint: Host, Origin, Content-Type and Content-Length, the path, a bearer token, the discovery documents' GETs, registrations, token requests and MCP, after NIOHTTP1's decoder | `OSMatesRemote/CloudEndpoint.swift`, `OSMatesMCP/MCPEndpoint.swift` | anyone on the internet, through the Funnel | `osmates-remoted` | the cloud clients' sessions | `cloud-http` |
+| A request to the browser's endpoint at the tailnet name: Host, Origin, Content-Type and Content-Length, the cookie, the path and a question's id, the JSON bodies of passkey options, registrations, sign-ins, push subscriptions, answers and a machine's control, the authorization page's request, answer and poll for a cloud client, and a view's upgrade and its machine, after NIOHTTP1's decoder | `OSMatesRemote/WebEndpoint.swift`, `WebControl.swift`, `WebSessions.swift`, `CloudAuthorizer.swift` | a computer in the person's tailnet | `osmates-remoted` | that browser's session | `tailnet-http` |
 | A view's messages: frames, streams, marks, input and its answers, held reasons and ends; on the viewing Mac, the frames' H.264 the app's decoder takes | `OSMatesDomain/RemoteView.swift`, `ViewInput.swift`, `ViewOutput.swift`, through `OSMatesPlatform/ViewSocket.swift`, `OSMatesRemote/ViewRelay.swift`, `OSMatesApplication/UseCases/RemoteViewSession.swift`, `OSMatesApplication/UseCases/ViewReceiver.swift`, `OSMatesPresentation/RemoteMachineModel.swift` and `OSMatesVideo/RendererFrames.swift` | a paired Mac, a paired host, a signed-in browser, the machine's worker | `osmates-remoted`, the worker, the app | that view | `view-message` |
-| `osmates://` links: a question's, the update's and a machine window's | `OSMatesDomain/Approval.swift`, `OSMatesPresentation/UpdateModel.swift`, `OSMatesContracts/AppLink.swift`, through `LibraryView.open(_:)` | any local app | `OSMates.app` | its windows | `app-links` |
+| `osmates://` links: a question's, a cloud client's approval, the update's and a machine window's | `OSMatesDomain/Approval.swift`, `OSMatesDomain/CloudClients.swift`, `OSMatesPresentation/UpdateModel.swift`, `OSMatesContracts/AppLink.swift`, through `LibraryView.open(_:)` | any local app | `OSMates.app` | its windows | `app-links` |
 | The host's frames to the agent | `osmates-agent/src/protocol.rs` (`read_message`, `read_message_within`) | the host, or whatever holds the channel | the agent | its requests in flight | `agent_frame` |
 | A program's DNS query on 127.79.83.53:53, over UDP or TCP: one question of the Internet class without compression, at most an OPT whose options fit it, within 4,096 bytes; the worker's frames on the DNS connection, each answer checked against the query it answers, its names pointing only back, within the size the query's transport takes, and the Mac's search domains as host names ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md), amended) | `osmates-agent/src/dns_wire.rs`, `dns.rs` | any program in the guest; the host, or whatever holds the channel | the agent | the guest's names until the agent starts again | `agent_dns` |
 | The worker's input events on the input connection: whole 8-byte events, each a key, a button, a wheel or an axis the agent's keyboard and tablet have, within their ranges, or `SYN_REPORT`; the connection's end lets go of what it pressed | `osmates-agent/src/input_wire.rs`, `input.rs` | the host, or whatever holds the channel | the agent | the machine's keyboard and pointer until the agent starts again | `agent_input` |
