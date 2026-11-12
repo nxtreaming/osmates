@@ -51,7 +51,8 @@ extension ServiceError {
                 suggestion: "Answer it in the machine's window on its own Mac.")
         case .loginWindow:
             Explanation(
-                problem: "\(machine) shows its login window, which isn't sent.", suggestion: "Sign in to view it.")
+                problem: "\(machine) is at its login window. OSMates Agent sends the screen once someone signs in.",
+                suggestion: "Sign in to view it.")
         case .locked:
             Explanation(
                 problem: "\(machine)'s screen is locked, and nothing behind the lock is sent.",
@@ -109,8 +110,8 @@ extension ServiceError {
                 problem: "\(machine) stopped sending its screen.", suggestion: "It starts again by itself in a moment.")
         case .waylandUnsupported:
             Explanation(
-                problem: "\(machine) runs a Wayland desktop, which a view from another Mac can't show yet.",
-                suggestion: "View it in its window on its own Mac, or sign in to an X11 session such as Xfce.")
+                problem: "\(machine) runs a Wayland desktop, whose screen OSMates can't capture yet.",
+                suggestion: "View it in its window on its own Mac, or use an X11 desktop such as Xfce.")
         }
     }
 }

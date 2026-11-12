@@ -1,3 +1,7 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+
 // The page's script. `OSM` holds what has no DOM, which the tests run in JavaScriptCore; the rest draws the pages with
 // textContent only and talks to `/v1/web/*` (ADR-0174).
 enum WebScript {
@@ -140,17 +144,13 @@ enum WebScript {
           const alive = () => message(0x42, new Uint8Array(0));
           const keyFrame = () => message(0x43, new Uint8Array(0));
 
-          const REASONS = {
-            1: "The machine's display is asleep.", 2: "The machine stopped capturing its screen.",
-            3: "Allow Screen Recording for OSMates Agent in the machine.", 4: "Confirm Screen Recording in the machine.",
-            5: "The machine is at its login window.", 6: "The machine's screen is locked.",
-            7: "The machine is at its login screen.", 8: "Nobody has signed in to the machine.",
-            9: "The machine's session isn't active.", 17: "The machine's display format isn't supported.",
-            18: "The machine's display is too large.", 19: "The machine couldn't capture its screen.",
-            20: "The machine has no display.", 21: "The machine's Wayland desktop can't be viewed yet.",
-            64: "The machine isn't running.",
-            65: "The machine's agent isn't up yet.", 66: "The machine's agent needs an update.",
-          };
+          const REASONS = \#(heldWords);
+          // Why the machine's screen shows no picture, and what to do, in the remote window's words.
+          function heldWords(code, machine) {
+            const [problem, suggestion] = REASONS[code];
+            const named = (words) => words.split("\u0001").join(machine);
+            return { problem: named(problem), suggestion: named(suggestion) };
+          }
           const ENDS = {
             1: "The view closed.", 2: "The machine stopped.", 3: "Too much input waited.", 4: "Input waited too long.",
             5: "The view got a message it doesn't take.", 6: "This browser may no longer view this Mac's machines.",
@@ -187,7 +187,7 @@ enum WebScript {
                 out = { type: "lease", lease: state === 0 ? null : { holder: name(), name: name(), paused: state === 2 } };
                 break;
               }
-              case 0x07: { const code = u8(); out = { type: "held", code, reason: REASONS[code] || "The machine's screen isn't available." }; break; }
+              case 0x07: { const code = u8(); if (!REASONS[code]) throw new Error("reason"); out = { type: "held", code }; break; }
               case 0x08: out = { type: "resumed" }; break;
               case 0x09: { const code = u8(); out = { type: "ended", code, reason: ENDS[code] || "The view ended." }; break; }
               default: throw new Error("type");
@@ -436,9 +436,392 @@ enum WebScript {
             return { opened: false, error };
           }
 
-          return { encode64, decode64, utf8, text, KEYS, BUTTONS, ENDS, encodeInput, encodeAck, alive, keyFrame, decode,
-            codec, placement, video, displayPoint, inside, videoPoint, ARROW, motion, agentPointer, leaseWords, keyChanges,
-            pieces, allowance, viewerInput, frameAcks, opening };
+
+          // The host's numbers for the machine's buttons, and their names, which the router keeps.
+          const BUTTON_NAMES = ["left", "right", "middle", "back", "forward"];
+
+          const MODIFIERS = {
+            shift: "shift", "right-shift": "shift", control: "control", "right-control": "control",
+            option: "option", "right-option": "option", command: "command", "right-command": "command",
+          };
+
+          // Browsers say whether a modifier is down, not which side: both sides count as down.
+          function flagKeys(event) {
+            const keys = [];
+            if (event.shiftKey) keys.push("shift", "right-shift");
+            if (event.ctrlKey) keys.push("control", "right-control");
+            if (event.altKey) keys.push("option", "right-option");
+            if (event.metaKey) keys.push("command", "right-command");
+            return keys;
+          }
+
+          // Apple's keyboards have Command where a PC's have the Windows key.
+          const isApple = (platform) => /^(Mac|iPhone|iPad|iPod)/.test(String(platform || ""));
+
+          // Mac Style from an Apple keyboard, as the remote window gives it; PC Style's Windows key is the guest's.
+          function shortcutStyle(system, apple) {
+            if (system === "macOS") return null;
+            return apple ? "mac" : "pc";
+          }
+
+          // A Mac's browser tells each change of Caps Lock as a key down or up; another tells a press as its key down.
+          function keyEvent(type, code, repeat, typed, apple) {
+            const key = KEYS[code];
+            if (!key) return null;
+            const isDown = type === "keydown";
+            if (key === "caps-lock") return isDown || apple ? { type: "modifier", key, down: isDown } : null;
+            if (MODIFIERS[key]) return repeat ? null : { type: "modifier", key, down: isDown };
+            if (isDown) {
+              const characters = typeof typed === "string" && Array.from(typed).length === 1 ? typed : null;
+              return { type: "keyDown", key, repeat: !!repeat, characters };
+            }
+            return { type: "keyUp", key };
+          }
+
+          // The machine window's KeyRouter; keys pressed with Command go up with it, as a Mac's browsers give no release.
+          function keyRouter(style, system) {
+            const modifierOf = (key) => MODIFIERS[key] || null;
+            const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+            const sorted = (set) => Array.from(set).sort(order);
+            const down = (key) => ({ kind: "keyDown", key });
+            const up = (key) => ({ kind: "keyUp", key });
+            const newChord = () => ({ down: new Set(), hasControl: false, hasOption: false, isSpoiled: false });
+            let commands = [], isDecided = false, role = new Set(), commandStyle = null;
+            let waitingControl = null, personModifiers = new Set(), guestKeys = new Set();
+            let pressedWithCommand = new Set(), dropsRelease = new Set(), buttons = new Set();
+            let chord = newChord(), heldOption = null;
+
+            const isChordKey = (key) => modifierOf(key) === "control" || modifierOf(key) === "option";
+            function chordDown(key, modifier, othersDown) {
+              if (modifier !== "control" && modifier !== "option") { chord.isSpoiled = true; return; }
+              if (chord.down.size === 0) { chord.hasControl = false; chord.hasOption = false; chord.isSpoiled = othersDown; }
+              chord.down.add(key);
+              if (modifier === "control") chord.hasControl = true; else chord.hasOption = true;
+            }
+            const chordIsWhole = () => chord.hasControl && chord.hasOption && !chord.isSpoiled;
+            function chordUp(key) {
+              if (!chord.down.delete(key) || chord.down.size !== 0) return false;
+              const whole = chordIsWhole();
+              chord = newChord();
+              return whole;
+            }
+
+            function guestModifiers() {
+              const all = new Set([...personModifiers, ...role]);
+              if (heldOption !== null) all.add(heldOption);
+              return all;
+            }
+            const isDownInGuest = (key) => guestModifiers().has(key);
+            const isAnyDownInGuest = (modifier) => Array.from(guestModifiers()).some((key) => modifierOf(key) === modifier);
+            function press(key, set) {
+              const was = isDownInGuest(key);
+              set.add(key);
+              return was ? [] : [down(key)];
+            }
+            const release = (key) => (isDownInGuest(key) ? [] : [up(key)]);
+            const releaseFrom = (key, set) => (set.delete(key) ? release(key) : []);
+
+            function sendWaitingControl() {
+              if (!waitingControl) return [];
+              const key = waitingControl.key;
+              waitingControl = null;
+              return press(key, personModifiers);
+            }
+
+            function liftPressedWithCommand() {
+              const steps = [];
+              for (const key of sorted(pressedWithCommand)) if (guestKeys.delete(key)) steps.push(up(key));
+              pressedWithCommand = new Set();
+              return steps;
+            }
+
+            function endCommand() {
+              const steps = liftPressedWithCommand();
+              for (const key of sorted(role)) steps.push(...releaseFrom(key, role));
+              isDecided = false;
+              commandStyle = null;
+              return steps;
+            }
+
+            const types = (characters, letter) => typeof characters === "string" && characters.toLowerCase() === letter;
+
+            // What an undecided Command becomes, from the key that follows it or a click or scroll (null).
+            function decide(key, characters) {
+              if (!commands.length || isDecided) return { steps: [], took: false };
+              const control = sendWaitingControl();
+              if (commandStyle === "pc") {
+                isDecided = true;
+                for (const command of commands) control.push(...press(command, role));
+                return { steps: control, took: false };
+              }
+              if (commandStyle === "mac") {
+                const others = Array.from(personModifiers);
+                if (key === "tab" && others.every((other) => other === "shift" || other === "right-shift")) {
+                  isDecided = true;
+                  return { steps: control.concat(press("option", role)), took: false };
+                }
+                if (key === "space" && !others.length) {
+                  dropsRelease.add("space");
+                  return { steps: [down("command"), up("command")], took: true };
+                }
+                if (key && types(characters, "q") && !others.length && system === "windows") {
+                  dropsRelease.add(key);
+                  return { steps: [down("option"), down("f4"), up("f4"), up("option")], took: true };
+                }
+                isDecided = true;
+                return { steps: control.concat(press("control", role)), took: false };
+              }
+              return { steps: control, took: false };
+            }
+
+            function keyDown(key, isRepeat, characters) {
+              chord.isSpoiled = true;
+              // The guest repeats a key it holds itself.
+              if (isRepeat) return [];
+              dropsRelease.delete(key);
+              const control = sendWaitingControl();
+              const decision = decide(key, characters);
+              if (decision.took) return control.concat(decision.steps);
+              guestKeys.add(key);
+              if (isAnyDownInGuest("command") || commands.length) pressedWithCommand.add(key);
+              return control.concat(decision.steps, [down(key)]);
+            }
+
+            function keyUp(key) {
+              if (dropsRelease.delete(key)) return [];
+              if (!guestKeys.delete(key)) return [];
+              pressedWithCommand.delete(key);
+              return [up(key)];
+            }
+
+            function commandDown(key) {
+              chord.isSpoiled = true;
+              if (commands.includes(key)) return [];
+              if (!commands.length) { commandStyle = style; isDecided = false; }
+              commands.push(key);
+              // In PC Style a Command pressed once the others decided is its side's Windows key at once.
+              return commandStyle === "pc" && isDecided ? press(key, role) : [];
+            }
+
+            function commandUp(key) {
+              const index = commands.indexOf(key);
+              if (index < 0) return [];
+              let steps = [];
+              // A lone tap, as Windows opens Start and GNOME the overview on. Mac Style sends nothing for it.
+              if (!isDecided && commandStyle === "pc") steps = steps.concat(decide(null, null).steps);
+              commands.splice(index, 1);
+              if (!commands.length) steps = steps.concat(liftPressedWithCommand());
+              if (isDecided && commandStyle === "pc") steps = steps.concat(releaseFrom(key, role));
+              if (!commands.length) steps = steps.concat(endCommand());
+              return steps;
+            }
+
+            function modifierDown(key) {
+              const modifier = modifierOf(key);
+              if (!modifier || (waitingControl && waitingControl.key === key)) return [];
+              const othersDown = commands.length > 0 || Array.from(personModifiers).some((other) => !isChordKey(other));
+              chordDown(key, modifier, othersDown);
+              if (modifier === "control" && style === "mac" && !waitingControl && guestModifiers().size === 0) {
+                waitingControl = { key, isUsed: false };
+                return [];
+              }
+              return sendWaitingControl().concat(press(key, personModifiers));
+            }
+
+            // A waiting Control let go unused is a tap; used by a secondary click, nothing.
+            function modifierUp(key) {
+              if (waitingControl && waitingControl.key === key) {
+                const used = waitingControl.isUsed;
+                waitingControl = null;
+                chordUp(key);
+                return used ? [] : [down(key), up(key)];
+              }
+              const modifier = modifierOf(key);
+              if (!modifier || !personModifiers.has(key)) return [];
+              // Windows shows its menus' key tips when Alt goes up before Control, so a whole chord's Option waits.
+              if (modifier === "option" && chordIsWhole() && isAnyDownInGuest("control")) {
+                chordUp(key);
+                personModifiers.delete(key);
+                heldOption = key;
+                return [];
+              }
+              let steps = [];
+              const otherCommand = Array.from(guestModifiers()).some((other) => other !== key && modifierOf(other) === "command");
+              if (modifier === "command" && !commands.length && !otherCommand) steps = steps.concat(liftPressedWithCommand());
+              steps = steps.concat(releaseFrom(key, personModifiers));
+              if (modifier === "control" && !isAnyDownInGuest("control") && heldOption !== null) {
+                const option = heldOption;
+                heldOption = null;
+                steps = steps.concat(release(option));
+              }
+              chordUp(key);
+              return steps;
+            }
+
+            // The keys the browser no longer has down go up in the guest; a Command that hasn't reached it goes nowhere.
+            function sync(mac, event) {
+              const own = event && event.type === "modifier" ? event.key : null;
+              let steps = [];
+              for (const command of commands.slice()) {
+                if (mac.has(command) || command === own) continue;
+                commands = commands.filter((other) => other !== command);
+                if (!commands.length) steps = steps.concat(liftPressedWithCommand());
+                if (isDecided && commandStyle === "pc") steps = steps.concat(releaseFrom(command, role));
+                if (!commands.length) steps = steps.concat(endCommand());
+              }
+              for (const key of sorted(personModifiers)) {
+                if (mac.has(key) || key === own) continue;
+                steps = steps.concat(releaseFrom(key, personModifiers));
+                chord = newChord();
+              }
+              if (waitingControl && !mac.has(waitingControl.key) && waitingControl.key !== own) {
+                waitingControl = null;
+                chord = newChord();
+              }
+              if (heldOption !== null && !mac.has(heldOption) && !isAnyDownInGuest("control")) {
+                const option = heldOption;
+                heldOption = null;
+                steps = steps.concat(release(option));
+              }
+              return steps;
+            }
+
+            function routed(event) {
+              switch (event.type) {
+                case "keyDown": return keyDown(event.key, !!event.repeat, event.characters === undefined ? null : event.characters);
+                case "keyUp": return keyUp(event.key);
+                case "modifier":
+                  // Each change of the Caps Lock flag is a press of the key.
+                  if (event.key === "caps-lock") {
+                    chord.isSpoiled = true;
+                    return sendWaitingControl().concat([down("caps-lock"), up("caps-lock")]);
+                  }
+                  if (modifierOf(event.key) === "command" && style !== null) {
+                    return event.down ? commandDown(event.key) : commandUp(event.key);
+                  }
+                  return event.down ? modifierDown(event.key) : modifierUp(event.key);
+                case "pointer": {
+                  chord.isSpoiled = true;
+                  const steps = sendWaitingControl().concat(decide(null, null).steps);
+                  if (event.button) buttons.add(event.button);
+                  return steps;
+                }
+                case "secondaryClick":
+                  chord.isSpoiled = true;
+                  if (waitingControl) waitingControl.isUsed = true;
+                  buttons.add("right");
+                  return [];
+                default:
+                  return [];
+              }
+            }
+
+            return {
+              // The key changes for the guest, in order; `mac`, the modifiers the browser had down at the event.
+              route(event, mac) {
+                let steps = mac ? sync(new Set(mac), event) : [];
+                const isControlRelease = event.type === "modifier" && !event.down && modifierOf(event.key) === "control";
+                if (heldOption !== null && !isControlRelease) {
+                  const option = heldOption;
+                  heldOption = null;
+                  steps = steps.concat(release(option));
+                }
+                return steps.concat(routed(event));
+              },
+              // In Mac Style a left press with Control alone, waiting or down, is the right button's.
+              isSecondaryClick(mods) {
+                return style === "mac" && !commands.length && guestModifiers().size === 0 && mods.length > 0
+                  && mods.every((key) => modifierOf(key) === "control");
+              },
+              buttonUp(button) { buttons.delete(button); },
+              // What the guest has down goes up there; a Command that never reached it goes nowhere.
+              captureEnded() {
+                const lifted = { keys: sorted(guestKeys).concat(sorted(guestModifiers())), buttons: sorted(buttons) };
+                commands = []; isDecided = false; role = new Set(); commandStyle = null; waitingControl = null;
+                personModifiers = new Set(); guestKeys = new Set(); pressedWithCommand = new Set();
+                dropsRelease = new Set(); buttons = new Set(); chord = newChord(); heldOption = null;
+                return lifted;
+              },
+            };
+          }
+
+          // The remote window's Machine menu, in its order; the lease's commands need the open view.
+          function machineCommands(state) {
+            const lease = state.lease, open = state.open, machine = state.machine;
+            const off = machine.state === "stopped" || machine.state === "failed" || machine.state === "suspended";
+            const on = machine.state === "running" || machine.state === "paused";
+            const idle = !state.powering;
+            const signs = machine.system === "macOS" || machine.system === "windows";
+            const commands = [
+              [
+                { action: machine.state === "suspended" ? "resume" : "start", enabled: idle && off },
+                { action: "suspend", enabled: idle && on },
+                { action: "shutDown", enabled: idle && on },
+              ],
+              [
+                { action: "takeControl", enabled: open && !!lease && !lease.paused },
+                { action: "resumeAgent", enabled: open && !!lease && lease.paused },
+                { action: "endAgentSession", enabled: open && !!lease },
+                { action: "undoAgentSession", enabled: open && !!lease && !state.undoing },
+              ],
+            ];
+            if (signs) commands.push([{ action: "signIn", enabled: open && !state.signingIn }]);
+            return commands;
+          }
+
+          const TITLES = {
+            start: "Start", resume: "Resume", suspend: "Suspend", shutDown: "Shut Down", takeControl: "Take Control",
+            resumeAgent: "Resume Agent", endAgentSession: "End Agent Session", undoAgentSession: "Undo Agent Session…",
+            signIn: "Sign In",
+          };
+
+          // The remote window's words for a command the Mac didn't do.
+          function failureTitle(action, machine) {
+            switch (action) {
+              case "signIn": return "“" + machine + "” was not signed in";
+              case "takeControl": return "Control was not taken";
+              case "resumeAgent": return "The agent was not resumed";
+              case "endAgentSession": return "The agent’s session did not end";
+              case "undoAgentSession": return "The agent’s session was not undone";
+              case "start": case "resume": return "“" + machine + "” did not start";
+              case "shutDown": return "“" + machine + "” did not shut down";
+              case "suspend": return "“" + machine + "” was not suspended";
+              default: return "“" + machine + "” didn’t do that";
+            }
+          }
+
+          const SIGN_IN_FAILED = "The machine didn’t take the password. Sign in at the machine’s window on its own Mac.";
+          const noSessionSnapshot = (machine) => "“" + machine + "” has no snapshot of an agent’s session to return to.";
+
+          // `agent`, the lease's name, stands in for a snapshot that names no agent.
+          function undoQuestion(undo, machine, mac, time, agent) {
+            const running = machine.state === "running" || machine.state === "paused" || machine.state === "stopping";
+            const lines = [
+              "The disks of “" + machine.name + "” return to " + time + ". Changes since then are lost, yours included.",
+              running ? "It’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too." : null,
+              "Copies on “" + mac + "” stay as they are.",
+              undo.savedFirst || null,
+            ];
+            return {
+              title: "Undo " + (undo.agent || agent || "the agent") + "’s session on “" + machine.name + "”?",
+              message: lines.filter(Boolean).join(" "),
+              action: "Undo Session",
+            };
+          }
+
+          // What each command's answer carries; a stream cut short parses as an answer without it.
+          const ANSWERS = {
+            "/v1/web/control": "controlled", "/v1/web/sign-in": "status", "/v1/web/session-undo": "undo",
+            "/v1/web/undo": "undone", "/v1/web/power": "powered",
+          };
+          const answered = (path, answer) => !Object.hasOwn(ANSWERS, path)
+            || (answer !== null && typeof answer === "object" && ANSWERS[path] in answer);
+
+          return { encode64, decode64, utf8, text, KEYS, BUTTONS, BUTTON_NAMES, ENDS, encodeInput, encodeAck, alive,
+            keyFrame, decode, heldWords, codec, placement, video, displayPoint, inside, videoPoint, ARROW, motion,
+            agentPointer, leaseWords, keyChanges, pieces, allowance, viewerInput, frameAcks, opening, flagKeys, isApple,
+            shortcutStyle, keyEvent, keyRouter, machineCommands, TITLES, failureTitle, SIGN_IN_FAILED, noSessionSnapshot,
+            undoQuestion, answered };
         })();
         globalThis.OSM = OSM;
 
@@ -459,7 +842,15 @@ enum WebScript {
             return node;
           }
 
+          // What a view leaves running, which the next page ends.
+          let teardown = [];
+
+          function leave() {
+            for (const end of teardown.splice(0)) end();
+          }
+
           function show(...nodes) {
+            leave();
             main.className = "";
             main.replaceChildren(...nodes.filter(Boolean));
           }
@@ -473,13 +864,36 @@ enum WebScript {
             }
             const response = await fetch(path, options);
             const answer = await response.json().catch(() => ({}));
-            if (!response.ok) {
+            // A long command's answer streams as 200, its refusal in the body.
+            if (!response.ok || typeof answer.error === "string" || !OSM.answered(path, answer)) {
               const error = new Error(answer.error || "This Mac didn't answer.");
               error.status = response.status;
+              error.code = answer.code;
               throw error;
             }
             return answer;
           }
+
+          // The dialog itself takes the focus, so no button is the default and Return does nothing; Escape cancels.
+          function ask(title, message, buttons) {
+            return new Promise((resolve) => {
+              const dialog = el("dialog", { "aria-label": title, tabindex: "-1" });
+              const done = (value) => {
+                dialog.close();
+                dialog.remove();
+                resolve(value);
+              };
+              dialog.addEventListener("cancel", (event) => { event.preventDefault(); done(null); });
+              dialog.append(el("h2", { text: title }), el("p", { text: message }),
+                el("div", { class: "actions" }, ...buttons.map((button) =>
+                  el("button", { type: "button", text: button.title, onclick: () => done(button.value) }))));
+              document.body.append(dialog);
+              dialog.showModal();
+              dialog.focus();
+            });
+          }
+
+          const tell = (title, message) => ask(title, message, [{ title: "OK", value: true }]);
 
           function failed(error) {
             return el("p", { class: "error", text: error && error.message ? error.message : String(error) });
@@ -560,7 +974,8 @@ enum WebScript {
               const detail = (STATES[machine.state] || machine.state) + (machine.driver ? ", " + machine.driver + (machine.paused ? " (paused)" : " drives") : "");
               const viewable = machine.state === "running" || machine.state === "paused";
               const view = me.view && viewable ? el("a", { href: "/view/" + machine.id, text: "View" }) : null;
-              list.append(el("li", {}, el("div", {}, el("div", { text: machine.name }), el("div", { class: "detail", text: detail })), view));
+              list.append(el("li", {}, el("div", {}, el("div", { text: machine.name }), el("div", { class: "detail", text: detail })),
+                view || startButton(machine)));
             }
             show(questions.length ? el("h2", { text: "Questions" }) : null, questions.length ? asks : null,
               el("h2", { text: "Machines" }), machines.length ? list : el("p", { text: "No machines yet." }), notifications());
@@ -590,6 +1005,23 @@ enum WebScript {
             return el("div", { class: "actions" }, button, status);
           }
 
+          // Start, or Resume a suspended machine, from the list; the Mac opens no window for it.
+          function startButton(machine) {
+            const action = OSM.machineCommands({ machine, open: false })[0][0];
+            if (!action.enabled) return null;
+            const button = el("button", { type: "button", text: OSM.TITLES[action.action], onclick: async () => {
+              button.disabled = true;
+              try {
+                await api("/v1/web/power", { machine: machine.id, action: "start" });
+              } catch (error) {
+                if (error.status === 401) return signIn();
+                await tell(OSM.failureTitle(action.action, machine.name), error.message);
+              }
+              if (location.pathname === "/") home();
+            } });
+            return button;
+          }
+
           const DURATIONS = { session: "For This Session", "24h": "For 24 Hours", always: "Always" };
 
           async function approve(id) {
@@ -615,26 +1047,49 @@ enum WebScript {
               el("div", { class: "actions" }, ...buttons, el("button", { type: "button", text: "Don't Allow", onclick: answer(false) })), status);
           }
 
-          // One view of a machine: the opening frame, then frames decoded as they come and input within the host's
-          // window. The box's text goes a piece at a time, each once the input before it is done; Return in the empty
-          // box presses Return in the machine.
-          function viewer(machine) {
+          // One view of a machine; the box's text goes a piece at a time, each once the input before it is done.
+          async function viewer(id) {
+            leave();
             if (!me.view || !("VideoDecoder" in window)) return show(el("p", { text: "This browser can't show the machine." }), el("a", { href: "/", text: "Back" }));
+            let current;
+            try {
+              current = (await api("/v1/web/machines")).find((machine) => machine.id === id);
+            } catch (error) {
+              if (error.status === 401) return signIn();
+              return show(failed(error), el("a", { href: "/", text: "Back" }));
+            }
+            if (!current) return show(el("h2", { text: "This Machine Isn’t Listed" }), el("p", { text: me.mac + " doesn’t list it now. Open it again from your machines." }), el("a", { href: "/", text: "Back" }));
             main.className = "viewer";
             const canvas = el("canvas");
-            const note = el("div", { class: "note", text: "Opening the view..." });
+            const noteText = el("span");
+            const noteDetail = el("span", { class: "detail" });
+            const noteActions = el("span", { class: "actions" });
+            const note = el("div", { class: "note", role: "status" }, noteText, noteDetail, noteActions);
             const arrow = el("canvas", { class: "arrow" });
             const tag = el("span", { class: "tag" });
             const agent = el("div", { class: "agent", "aria-hidden": "true", hidden: "" }, arrow, tag);
             const stage = el("div", { class: "stage", tabindex: "0" }, canvas, agent, note);
             const typed = el("input", { type: "text", maxlength: "256", placeholder: "Type here, then press Return to send", "aria-label": "Text to send" });
             const driver = el("p", { class: "lease", hidden: "" });
-            const toolbar = el("div", { class: "toolbar" }, el("a", { href: "/", text: "Done" }), typed, driver);
+            const control = el("button", { type: "button", hidden: "" });
+            const menu = el("select", { "aria-label": "Machine" });
+            const keys = el("select", { "aria-label": "Send Keys" });
+            const toolbar = el("div", { class: "toolbar" }, el("a", { href: "/", text: "Done" }), control, menu, keys, typed, driver);
             main.replaceChildren(toolbar, stage);
             const context = canvas.getContext("2d");
             const pointer = OSM.agentPointer();
             const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
-            let drawn = null, resting = null;
+            const apple = OSM.isApple(navigator.platform);
+            const router = OSM.keyRouter(OSM.shortcutStyle(current.system, apple), current.system);
+            let drawn = null, resting = null, lease = null, held = null;
+            let powering = null, signingIn = false, undoing = false, keyEntries = [];
+            function say(text, ...actions) { explain(text, "", ...actions); }
+            function explain(text, detail, ...actions) {
+              noteText.textContent = text;
+              noteDetail.textContent = detail;
+              noteActions.replaceChildren(...actions);
+            }
+            say("Opening the view...");
             // The arrow in the accent color with a white outline, 4 points clear of its canvas's edges.
             function paintArrow() {
               const scale = devicePixelRatio || 1;
@@ -688,34 +1143,111 @@ enum WebScript {
               drawn = null;
               clearTimeout(resting);
             }
+            // The menus are made again only when what they offer changed, so an open picker stays as it is.
+            let offered = "";
+            function fillCommands() {
+              const open = opened && !ended;
+              const groups = OSM.machineCommands({ machine: current, lease, open, powering, signingIn, undoing });
+              const sendsKeys = open && input.ready() && current.state === "running";
+              const offer = JSON.stringify([groups, current.keys, sendsKeys]);
+              if (offer === offered) return;
+              offered = offer;
+              const options = [el("option", { value: "", text: "Machine", selected: "", disabled: "" })];
+              groups.forEach((group, index) => {
+                if (index) options.push(el("hr"));
+                for (const command of group) {
+                  const option = el("option", { value: command.action, text: OSM.TITLES[command.action] });
+                  option.disabled = !command.enabled;
+                  options.push(option);
+                }
+              });
+              menu.replaceChildren(...options);
+              const quick = groups[1].find((command) => (command.action === "takeControl" || command.action === "resumeAgent") && command.enabled);
+              control.hidden = !quick;
+              if (quick) {
+                control.textContent = OSM.TITLES[quick.action];
+                control.dataset.action = quick.action;
+              }
+              keyEntries = [];
+              const entries = [el("option", { value: "", text: "Keys", selected: "", disabled: "" })];
+              const add = (entry, into) => {
+                const option = el("option", { value: String(keyEntries.length), text: entry.title });
+                if (entry.help) option.title = entry.help;
+                into.push(option);
+                keyEntries.push(entry);
+              };
+              current.keys.groups.forEach((group, index) => {
+                if (index) entries.push(el("hr"));
+                for (const entry of group) add(entry, entries);
+              });
+              if (current.keys.lacking.length) {
+                const lacking = [];
+                for (const entry of current.keys.lacking) add(entry, lacking);
+                entries.push(el("optgroup", { label: "Keys a Mac Keyboard Lacks" }, ...lacking));
+              }
+              keys.replaceChildren(...entries);
+              keys.disabled = !sendsKeys;
+            }
             function readLease(message) {
               pointer.read(message);
+              lease = message.lease;
               driver.textContent = OSM.leaseWords(message.lease);
               driver.hidden = !message.lease;
               drawPointer();
+              fillCommands();
+            }
+            async function refreshMachine() {
+              try {
+                const found = (await api("/v1/web/machines")).find((machine) => machine.id === id);
+                if (found) current = found;
+              } catch (error) {
+                if (error.status === 401) return signIn();
+              }
+              fillCommands();
+              if (ended) offerAfterEnd();
             }
             paintArrow();
-            addEventListener("resize", () => { paintArrow(); drawPointer(); });
-            const socket = new WebSocket("wss://" + location.host + "/v1/web/view?machine=" + encodeURIComponent(machine));
+            const resized = () => { paintArrow(); drawPointer(); };
+            addEventListener("resize", resized);
+            const socket = new WebSocket("wss://" + location.host + "/v1/web/view?machine=" + encodeURIComponent(id));
             socket.binaryType = "arraybuffer";
             const started = performance.now();
             const now = () => performance.now() - started;
             const input = OSM.viewerInput();
             const typing = [];
-            let opened = false, ended = false, decoder = null, stream = null, needsKey = true, askedKey = false;
-            let last = null, ticks = 0;
+            let opened = false, ended = false, endedReason = "", decoder = null, stream = null, needsKey = true, askedKey = false;
+            let last = null, ticks = 0, secondary = false, lastPoint = null;
             const send = (bytes) => { if (socket.readyState === 1) socket.send(bytes); };
             const acks = OSM.frameAcks(send);
+            const polling = setInterval(() => { if (!document.hidden) refreshMachine(); }, 5000);
+            teardown.push(() => {
+              clearInterval(polling);
+              removeEventListener("resize", resized);
+              ended = true;
+              socket.close();
+            });
+            // A view that ended offers to open it again, and Start once the machine is off.
+            function offerAfterEnd() {
+              const actions = [el("button", { type: "button", text: "Open Again", onclick: () => viewer(id) })];
+              const start = OSM.machineCommands({ machine: current, open: false, powering })[0][0];
+              if (start.enabled) actions.push(el("button", { type: "button", text: OSM.TITLES[start.action], onclick: () => run(start.action) }));
+              say(endedReason, ...actions);
+            }
             function end(reason) {
               if (ended) return;
               ended = true;
-              note.textContent = reason;
+              endedReason = reason;
               hidePointer();
               driver.hidden = true;
+              lease = null;
               input.drop();
               typing.length = 0;
+              router.captureEnded();
               if (decoder && decoder.state !== "closed") decoder.close();
               socket.close();
+              fillCommands();
+              offerAfterEnd();
+              refreshMachine();
             }
             function flush() { for (const item of input.sendable()) send(OSM.encodeInput(item)); }
             function make(item) {
@@ -729,6 +1261,93 @@ enum WebScript {
                 make(typing.shift());
               }
             }
+            // A key the machine's keyboard lacks goes nowhere, as on its own Mac.
+            function keySteps(steps) {
+              const lacks = new Set(current.keys.missing);
+              for (const step of steps) if (!lacks.has(step.key)) make(step);
+            }
+            // What the machine holds of the person's goes up there.
+            function liftHeld() {
+              const lifted = router.captureEnded();
+              keySteps(lifted.keys.map((key) => ({ kind: "keyUp", key })));
+              if (!lastPoint) return;
+              for (const button of lifted.buttons) make({ kind: "buttonUp", button: OSM.BUTTON_NAMES.indexOf(button), point: lastPoint });
+            }
+            // Reverts only to the snapshot the person confirmed; a newer one asks again.
+            async function undoSession() {
+              for (;;) {
+                const { undo } = await api("/v1/web/session-undo", { machine: id });
+                if (!undo) return tell(OSM.failureTitle("undoAgentSession", current.name), OSM.noSessionSnapshot(current.name));
+                const time = new Date(undo.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+                const words = OSM.undoQuestion(undo, current, me.mac, time, lease && lease.name);
+                const chosen = await ask(words.title, words.message, [{ title: "Cancel", value: false }, { title: words.action, value: true }]);
+                if (!chosen) return;
+                try {
+                  await api("/v1/web/undo", { machine: id, snapshot: undo.snapshot });
+                  return;
+                } catch (error) {
+                  if (error.code !== "sessionSnapshotChanged") throw error;
+                }
+              }
+            }
+            const POWER = ["start", "resume", "shutDown", "suspend"];
+            // A second click before the Mac answers goes nowhere, so the first keeps its flag until its answer.
+            async function run(action) {
+              const name = current.name;
+              const power = POWER.includes(action);
+              if ((power && powering) || (action === "signIn" && signingIn) || (action === "undoAgentSession" && undoing)) return;
+              try {
+                switch (action) {
+                  case "takeControl": await api("/v1/web/control", { machine: id, change: "pause" }); break;
+                  case "resumeAgent": await api("/v1/web/control", { machine: id, change: "resume" }); break;
+                  case "endAgentSession": await api("/v1/web/control", { machine: id, change: "end" }); break;
+                  case "undoAgentSession":
+                    undoing = true;
+                    fillCommands();
+                    await undoSession();
+                    break;
+                  case "signIn": {
+                    signingIn = true;
+                    fillCommands();
+                    const answer = await api("/v1/web/sign-in", { machine: id, assumingLocked: held === 6 });
+                    if (answer.status === "failed") await tell(OSM.failureTitle("signIn", name), OSM.SIGN_IN_FAILED);
+                    break;
+                  }
+                  case "start": case "resume": case "shutDown": case "suspend": {
+                    powering = action;
+                    fillCommands();
+                    await api("/v1/web/power", { machine: id, action: action === "resume" ? "start" : action });
+                    // Once the machine runs, the page views it again, unless it went to another page meanwhile.
+                    if ((action === "start" || action === "resume") && ended && main.contains(stage)) return viewer(id);
+                    break;
+                  }
+                  default: return;
+                }
+              } catch (error) {
+                if (error.status === 401) return signIn();
+                await tell(OSM.failureTitle(action, name), error.message);
+              } finally {
+                if (power) powering = null;
+                if (action === "signIn") signingIn = false;
+                if (action === "undoAgentSession") undoing = false;
+              }
+              refreshMachine();
+            }
+            control.addEventListener("click", () => run(control.dataset.action));
+            menu.addEventListener("change", () => {
+              const action = menu.value;
+              menu.value = "";
+              run(action);
+            });
+            // Each entry goes as the view's key changes, the modifiers down in order, the key, then up the other way.
+            keys.addEventListener("change", () => {
+              const entry = keyEntries[Number(keys.value)];
+              keys.value = "";
+              if (!entry) return;
+              for (const key of entry.keys) make({ kind: "keyDown", key });
+              for (const key of entry.keys.slice().reverse()) make({ kind: "keyUp", key });
+            });
+            fillCommands();
             // A new decoder for the stream, which waits for a key frame; the frames the old one held are dropped.
             function configure() {
               acks.flush();
@@ -754,13 +1373,22 @@ enum WebScript {
               });
               decoder.configure({ codec: OSM.codec(stream.avcC), description: stream.avcC, optimizeForLatency: true });
             }
+            // The last frame dims under why the screen can't be sent; a held login window or lock is what Sign In ends.
+            function readHeld(code) {
+              held = code;
+              stage.classList.add("held");
+              const words = OSM.heldWords(code, current.name);
+              const signs = (code === 5 || code === 6) && (current.system === "macOS" || current.system === "windows");
+              explain(words.problem, words.suggestion, ...(signs ? [el("button", { type: "button", text: OSM.TITLES.signIn, onclick: () => run("signIn") })] : []));
+            }
             socket.onmessage = (event) => {
               if (ended) return;
               if (typeof event.data === "string") {
                 const answer = OSM.opening(event.data);
                 if (opened || !answer.opened) return end(opened ? OSM.ENDS[5] : answer.error);
                 opened = true;
-                note.textContent = "";
+                say("");
+                fillCommands();
                 return;
               }
               let message;
@@ -789,18 +1417,21 @@ enum WebScript {
                   }
                   break;
                 }
-                case "mark":
+                case "mark": {
+                  const first = !input.ready();
                   if (!input.read(message.milliseconds)) return end(OSM.ENDS[5]);
+                  if (first) fillCommands();
                   flush();
                   pump();
                   break;
+                }
                 case "inputDone":
                   if (!input.done(message.through)) return end(OSM.ENDS[5]);
                   flush();
                   pump();
                   break;
-                case "held": note.textContent = message.reason; break;
-                case "resumed": note.textContent = ""; break;
+                case "held": readHeld(message.code); break;
+                case "resumed": held = null; stage.classList.remove("held"); say(""); break;
                 case "agentPointer": pointer.read(message); drawPointer(); break;
                 case "lease": readLease(message); break;
                 case "ended": end(message.reason); break;
@@ -813,19 +1444,21 @@ enum WebScript {
               ticks += 1;
               if (ticks % 5 === 0) send(OSM.alive());
             }, 1000);
+            teardown.push(() => clearInterval(timer));
             socket.onclose = () => {
               clearInterval(timer);
               if (ended) return;
+              if (opened) return end(OSM.ENDS[1]);
               ended = true;
               hidePointer();
               driver.hidden = true;
-              if (opened) { note.textContent = OSM.ENDS[1]; return; }
               // No opening came: the upgrade was refused, and a session that ended asks to sign in again.
               api("/v1/web/me").then((answer) => {
                 me = answer;
                 if (!answer.signedIn) return signIn();
-                note.textContent = "This Mac didn't open the view.";
-              }, (error) => { note.textContent = error.message; });
+                endedReason = "This Mac didn't open the view.";
+                offerAfterEnd();
+              }, (error) => { endedReason = error.message; offerAfterEnd(); });
             };
             function at(event, clamp) {
               if (!last) return null;
@@ -837,38 +1470,56 @@ enum WebScript {
               const p = OSM.displayPoint(x, y, shown, placed, last.display);
               return { epoch: last.epoch, x: p.x, y: p.y };
             }
+            const buttonOf = (event) => OSM.BUTTON_NAMES[OSM.BUTTONS[event.button] || 0];
+            // In Mac Style a Control-click is the right button's, its press and release both.
             stage.addEventListener("pointerdown", (event) => {
               const point = at(event, false);
               if (!point) return;
               stage.focus();
               stage.setPointerCapture(event.pointerId);
-              make({ kind: "buttonDown", button: OSM.BUTTONS[event.button] || 0, point });
+              const modifiers = OSM.flagKeys(event);
+              let button = buttonOf(event);
+              secondary = button === "left" && router.isSecondaryClick(modifiers);
+              if (secondary) button = "right";
+              keySteps(router.route(secondary ? { type: "secondaryClick" } : { type: "pointer", button }, modifiers));
+              lastPoint = point;
+              make({ kind: "buttonDown", button: OSM.BUTTON_NAMES.indexOf(button), point });
               event.preventDefault();
             });
             stage.addEventListener("pointerup", (event) => {
+              let button = buttonOf(event);
+              if (secondary && button === "left") button = "right";
+              if (button === "right") secondary = false;
+              router.buttonUp(button);
               const point = at(event, true);
-              if (point) make({ kind: "buttonUp", button: OSM.BUTTONS[event.button] || 0, point });
+              if (!point) return;
+              lastPoint = point;
+              make({ kind: "buttonUp", button: OSM.BUTTON_NAMES.indexOf(button), point });
             });
             stage.addEventListener("pointermove", (event) => {
               const point = at(event, true);
-              if (point) make({ kind: "move", point });
+              if (!point) return;
+              lastPoint = point;
+              make({ kind: "move", point });
             });
             stage.addEventListener("wheel", (event) => {
               const point = at(event, false);
               if (!point) return;
+              keySteps(router.route({ type: "pointer", button: null }, OSM.flagKeys(event)));
               const scale = event.deltaMode === 1 ? 1 : 1 / 40;
               make({ kind: "scroll", point, dx: Math.max(-50, Math.min(50, -event.deltaX * scale)), dy: Math.max(-50, Math.min(50, -event.deltaY * scale)) });
               event.preventDefault();
             }, { passive: false });
             stage.addEventListener("contextmenu", (event) => event.preventDefault());
-            for (const [type, kind] of [["keydown", "keyDown"], ["keyup", "keyUp"]]) {
+            for (const type of ["keydown", "keyup"]) {
               stage.addEventListener(type, (event) => {
-                const key = OSM.KEYS[event.code];
-                if (!key || (event.repeat && kind === "keyDown")) return;
-                make({ kind, key });
+                if (event.isComposing || !OSM.KEYS[event.code]) return;
                 event.preventDefault();
+                const routed = OSM.keyEvent(type, event.code, event.repeat, event.key, apple);
+                if (routed) keySteps(router.route(routed, OSM.flagKeys(event)));
               });
             }
+            stage.addEventListener("blur", liftHeld);
             typed.addEventListener("keydown", (event) => {
               if (event.key !== "Enter" || event.isComposing) return;
               event.preventDefault();
@@ -876,7 +1527,7 @@ enum WebScript {
                 typing.push({ kind: "keyDown", key: "return" }, { kind: "keyUp", key: "return" });
               } else {
                 const cut = OSM.pieces(typed.value);
-                if (!cut) { note.textContent = "That text has a character the machine can't type."; return; }
+                if (!cut) { say("That text has a character the machine can't type."); return; }
                 typing.push(...cut.map((piece) => ({ kind: "text", text: piece })));
                 typed.value = "";
               }
@@ -903,4 +1554,18 @@ enum WebScript {
         }
 
         """#
+
+    // Each reason's problem and suggestion as the app words them, U+0001 standing for the machine's name.
+    static let heldWords: String = {
+        let placeholder = "\u{1}"
+        let words = Dictionary(
+            uniqueKeysWithValues: RemoteViewReason.allCases.map { reason in
+                let explanation = Explanation(ServiceError.remoteViewUnavailable(machine: placeholder, reason: reason))
+                return (String(reason.code), [explanation.problem.description, explanation.suggestion ?? ""])
+            })
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        guard let json = try? encoder.encode(words) else { preconditionFailure("strings always encode") }
+        return String(decoding: json, as: UTF8.self)
+    }()
 }

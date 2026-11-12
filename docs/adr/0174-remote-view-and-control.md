@@ -203,7 +203,8 @@ date: 2026-11-10
   Mac's End and Undo Agent Session, Start, Shut Down and Suspend on the host and the wire, the agent's pointer sent to
   every view, the agent's pointer and who drives in the browser's view, "Viewed from" in the machine window's
   accessory and the menu bar extra's mark, and the remote window's End and Undo Agent Session, Start, Shut Down,
-  Suspend, Send Keys and agent's pointer.
+  Suspend, Send Keys and agent's pointer, and the browser's Take Control, Resume Agent, End and Undo Agent Session,
+  Sign In, Start, Shut Down, Suspend and Send Keys, with keys through the page's copy of the machine window's router.
 - A Debug build's `osmates remote view-driver <Mac> <machine>` plays a view without the remote window, for guest checks;
   Release builds don't have it.
 - Not built yet: the ScreenCast portal's capture for GNOME and KDE on Wayland, `osmates-agent-pipewire`.
@@ -465,6 +466,61 @@ date: 2026-11-10
   `GuestInputDevices`, each press, move, scroll and key down inside the gate, releases outside it. The remote window
   amendment's point 3 is amended too: a paired Mac's listing also says whether a machine has 3D acceleration, and
   Send Keys offers such a machine every key, as on the engine.
+- 2026-11-12, control from the browser at the tailnet name, which the paired Mac's control amendment left to no page:
+  1. **The set.** `asDevice` serves a passkey the paired Mac's set: `personControl` with `pause`, `resume` and `end`,
+     `sessionUndo`, `undoAgentSession`, `startMachine`, `stop` and `suspendMachine`, each recorded by the passkey,
+     under the same rules. Start opens no window here, a stop that forces, discards the memory or leaves the workspace
+     is refused as a browser's, and Undo reverts only to the snapshot the person confirmed. That amendment's refusal
+     of every one of these to a passkey is gone.
+  2. **The routes.** `POST /v1/web/control` (`machine`, `change`), `/v1/web/sign-in` (`machine`, `assumingLocked`),
+     `/v1/web/session-undo` (`machine`), `/v1/web/undo` (`machine`, `snapshot`) and `/v1/web/power` (`machine`,
+     `action`: `start`, `shutDown` or `suspend`), behind the tailnet amendment's checks: the name, this origin, JSON of
+     at most 64 KiB and a live session. Each body becomes the `DeviceEventRequest` a paired Mac's `/v1/events`
+     carries and is held to its bounds, else 400. A passkey's requests run one at a time for a machine and kind, 16 at
+     most, through the paired Mac's `EventRequestsUnderWay`, else 409. osmatesd's refusal is 409 with its words and
+     its code, which tells the page a newer snapshot came. An answer slower than 10 seconds goes as a stream: 200, a
+     space every 15 seconds, then the same JSON, a refusal's `error` included, so a shutdown or an undo outlasts the
+     browser's own wait. The request goes on if the page goes, as the person asked for it.
+  3. **The listing.** Each machine of `/v1/web/machines` carries its Send Keys groups and the keys a Mac keyboard
+     lacks, as `SendKeys` gives them for the keyboard of its engine, with the app's titles and the keys in the order
+     they go down, and the keys that keyboard doesn't take (`SendKeys.Keyboard.takes`).
+  4. **Keys and the pointer.** Pointer Events and `KeyboardEvent.code`, by place as before. The page routes keys
+     through its copy of the machine window's `KeyRouter`: Mac Style for a Windows or Linux machine from an Apple
+     keyboard, by `navigator.platform`, as the remote window gives it, PC Style from another keyboard, whose Windows
+     key is the guest's, and Command as it is for macOS. Command waits for the next key, click or scroll; a key pressed
+     with Command goes up with it, since a Mac's browsers give no release for one; a lone Control-click is the
+     secondary click; the browser's modifier flags, which have no side, stand for both sides. A key the machine's
+     keyboard doesn't take isn't sent. The view's focus leaving lets go of what the guest holds of the page's. There
+     is no release chord, since the page holds nothing the person has to release.
+  5. **The page.** The view's toolbar has Take Control or Resume Agent while an agent has the machine; Machine, with
+     Start or Resume, Suspend, Shut Down, Take Control, Resume Agent, End Agent Session, Undo Agent Session… and, for
+     macOS and Windows, Sign In, in the remote window's order and on its rules; and Keys, the Send Keys entries, while
+     the view has its first mark and the machine runs. Both menus are native `select` elements. Undo Agent Session…
+     reads `session-undo`, asks the machine window's question in a `dialog` with no default button, the copies named
+     as the host's, and asks again about a newer snapshot. A held login window or lock offers Sign In. An ended view
+     offers Open Again, and Start once the machine is off, which views it again. A refusal shows in the remote
+     window's words. The list offers Start or Resume for a machine that is off. The page reads the machine's state
+     every 5 seconds while it shows.
+  6. **Bounds.** The view's input is still view messages, parsed and bounded by the helper and the worker
+     (`view-message`). `tailnet-http` reads the new bodies and checks that a machine's control reaches osmatesd only
+     from its route, as the session's passkey, naming a machine within the device protocol's bounds.
+  - Changes: the tailnet amendment's point 4 and the browser's view amendment's point 3, a browser's full set; the
+    paired Mac's control amendment's point 1, no refusal of a passkey; the pointer and who drives amendment's point 2,
+    the page's Take Control and Resume Agent; ADR-0151 point 7; ADR-0103 point 7, `tailnet-http` reads the control
+    bodies.
+- 2026-11-12, a screen that can't be sent, said as the app says it:
+  1. **The page.** The browser's view holds as decision 7 has it: the last frame dimmed, the reason's problem and what
+     to do in `ServiceError.remoteViewUnavailable`'s words, which `/app.js` carries for every reason with the page
+     filling in the machine's name, and Sign In for a held login window or lock of a macOS or Windows machine. A reason
+     code the page doesn't know ends the view, as the host's reader refuses it.
+  2. **Why.** `waylandUnsupported` says OSMates can't capture a Wayland screen yet, and `loginWindow` that OSMates
+     Agent sends a macOS screen once someone signs in.
+  3. **Still not built.** The ScreenCast portal's capture waits for a guest check on GNOME and KDE: the portal's
+     version, its dialog answered by the person, the restore token of `persist_mode` 2 across a restart and on a
+     clone, and frames through PipeWire. A macOS capture before anyone signs in waits for one too: ScreenCaptureKit in
+     a LaunchAgent limited to the `LoginWindow` session, the context Apple documents for a process before sign-in.
+     Until a check shows the way works, neither is built and their views hold as point 2 says.
+  - Changes: decision 7 and the browser's view amendment's point 3, the page's held words.
 - 2026-11-11, no relay: OSMates runs no relay, and the Remote and Team + Remote plans are dropped
   ([ADR-0164](0164-free-pro-and-team-editions.md)). Every path of this decision stays direct and in every edition: a
   paired Mac on the same network or the person's own VPN, and the browser at the tailnet name from inside the person's
@@ -472,4 +528,4 @@ date: 2026-11-10
   OAuth on the Mac, comes after 1.0 in its own decision, and nothing of it is built.
   - Changes: ADR-0150 points 1 and 7, ADR-0151 point 1 and ADR-0164 point 2, which say so.
 
-Tests: `RemoteViewsTests`, `RemoteViewHostingTests`, `ViewRelayTests`, `ViewSourcesTests`, `ViewSocketTests`, `USBInputGateTests`, `RemoteDeviceAuditTests.aPairedMacsViewAndSignInAreRecordedByTheMac`, `RemoteDeviceAuditTests.aPasskeysViewIsRecordedByThePasskey`, `IntegrationTests.RemoteView`, `RemoteViewTests`, `CallersHeldInputTests`, `CaptureMessageTests`, `GuestScreenCaptureTests`, `ViewInputGateTests`, `ViewRateTests`, `ViewLedgerTests`, `LowLatencyEncoderTests`, `ViewStreamTests`, `ExplanationTextTests`, `view-message`, `capture-frames`, `capture_wire::tests`, `capture::tests`, `capture::console::tests`, `RemoteWebTests`, `WebAuthnTests`, `RemotePasskeysTests`, `TailnetWebTests`, `WebScriptTests`, `RemoteFuzzTests`, `webauthn`, `tailnet-http`, `ViewReceiverTests`, `RendererFramesTests`, `InputSynthesizerTests.aClosedGateSendsNoPressMoveOrScrollAndAReleaseStillGoes`, `InputSynthesizerTests.anItemPastItsDeadlineLeavesNothingDown`, `DeviceProtocolTests.aSignInUnderWayHoldsNoOtherRequestOfTheMac`, `RemoteMachineModelTests`, `RemoteMacsModelTests.aRemoteWindowsSignInAndControlWaitForTheirAnswerOnTheMacsEvents`, `DeviceProtocolTests.aPairedMacSeesMachinesAndQuestionsAndItsAnswersGoBackByTheMac`, `RemoteViewTests.aViewsOpeningAndASignInAreDeviceFramesWithinBounds`, `CaptureRectsTests`, `CaptureResizeTests`, `WireTests`, `FixtureTests`, `CaptureMessageTests.readsWhatTheMacOSCaptureSends`, `capture::tests::macos`, `helper::macos::tests::the_capture_descriptor_goes_only_to_the_console_users_helper`, `helper::macos::tests::the_request_for_screen_recording_is_made_once_per_helper_life_and_never_at_login`, `server::tests::a_capture_opens_only_on_a_vsock_connection`, `RemoteViewTests.aPairedMacsSessionAndPowerRequestsAreDeviceFramesWithinBounds`, `RemoteViewTests.everyDeviceMessageSeedIsAFrame`, `DeviceProtocolTests.aPairedMacsWindowEndsAndUndoesTheSessionAndChangesThePower`, `RemoteDeviceAuditTests.aPairedMacsSessionAndPowerAreRecordedByTheMacAndNoBrowsers`, `PeerRoleTests.aDevicesSetIsItsWindowsAndWhoViewsIsTheApps`, `RemoteMacsModelTests.aRemoteWindowsUndoAsksAgainAboutANewerSnapshotAndPowerWaitsForItsAnswer`, `RemoteViewsTests.eachViewShowsTheAgentsPointerWhileTheAgentDrives`, `RemoteViewsTests.theWindowsReportNamesEachOpenViewsDevice`, `VirtualMachineSupervisorTests.whoViewsAMachineIsReadUntilItChanges`, `RemoteViewersModelTests`, `MenuBarContentTests.aViewedMachinesRowNamesItsViewers`, `MenuBarWordsTests.aViewedMachineNamesItsDevicesOnce`, `MachineWindowChromeViewsTests.theViewedAccessorySaysWhoViews`, `WebScriptTests.theAgentsPointerIsWhereViewGeometryPutsItWhileTheAgentDrives`, `WebScriptTests.theLeaseLineSaysWhoDrivesAndThatThePersonPausedIt`, `RemoteMachineModelTests.theAgentsPointerShowsOnTheFrameOfItsEpochWhileTheAgentDrives`, `RemoteMachineModelTests.endAndUndoAgentSessionFollowTheLeaseAndUndoAsksThePersonFirst`, `RemoteMachineModelTests.powerFollowsTheMachinesStateWaitsForItsAnswerAndStartViewsTheMachineAgain`, `RemoteMachineModelTests.sendKeysGoesAsTheViewsKeysAndOffersWhatTheEngineTakes`, `RemoteMachineWordsTests`.
+Tests: `RemoteViewsTests`, `RemoteViewHostingTests`, `ViewRelayTests`, `ViewSourcesTests`, `ViewSocketTests`, `USBInputGateTests`, `RemoteDeviceAuditTests.aPairedMacsViewAndSignInAreRecordedByTheMac`, `RemoteDeviceAuditTests.aPasskeysViewIsRecordedByThePasskey`, `IntegrationTests.RemoteView`, `RemoteViewTests`, `CallersHeldInputTests`, `CaptureMessageTests`, `GuestScreenCaptureTests`, `ViewInputGateTests`, `ViewRateTests`, `ViewLedgerTests`, `LowLatencyEncoderTests`, `ViewStreamTests`, `ExplanationTextTests`, `view-message`, `capture-frames`, `capture_wire::tests`, `capture::tests`, `capture::console::tests`, `RemoteWebTests`, `WebAuthnTests`, `RemotePasskeysTests`, `TailnetWebTests`, `WebScriptTests`, `RemoteFuzzTests`, `webauthn`, `tailnet-http`, `ViewReceiverTests`, `RendererFramesTests`, `InputSynthesizerTests.aClosedGateSendsNoPressMoveOrScrollAndAReleaseStillGoes`, `InputSynthesizerTests.anItemPastItsDeadlineLeavesNothingDown`, `DeviceProtocolTests.aSignInUnderWayHoldsNoOtherRequestOfTheMac`, `RemoteMachineModelTests`, `RemoteMacsModelTests.aRemoteWindowsSignInAndControlWaitForTheirAnswerOnTheMacsEvents`, `DeviceProtocolTests.aPairedMacSeesMachinesAndQuestionsAndItsAnswersGoBackByTheMac`, `RemoteViewTests.aViewsOpeningAndASignInAreDeviceFramesWithinBounds`, `CaptureRectsTests`, `CaptureResizeTests`, `WireTests`, `FixtureTests`, `CaptureMessageTests.readsWhatTheMacOSCaptureSends`, `capture::tests::macos`, `helper::macos::tests::the_capture_descriptor_goes_only_to_the_console_users_helper`, `helper::macos::tests::the_request_for_screen_recording_is_made_once_per_helper_life_and_never_at_login`, `server::tests::a_capture_opens_only_on_a_vsock_connection`, `RemoteViewTests.aPairedMacsSessionAndPowerRequestsAreDeviceFramesWithinBounds`, `RemoteViewTests.everyDeviceMessageSeedIsAFrame`, `DeviceProtocolTests.aPairedMacsWindowEndsAndUndoesTheSessionAndChangesThePower`, `RemoteDeviceAuditTests.aDevicesSessionAndPowerAreRecordedByTheDevice`, `RemoteDeviceAuditTests.aDeviceOnlyShutsAMachineDown`, `PeerRoleTests.aDevicesSetIsItsWindowsAndWhoViewsIsTheApps`, `RemoteMacsModelTests.aRemoteWindowsUndoAsksAgainAboutANewerSnapshotAndPowerWaitsForItsAnswer`, `RemoteViewsTests.eachViewShowsTheAgentsPointerWhileTheAgentDrives`, `RemoteViewsTests.theWindowsReportNamesEachOpenViewsDevice`, `VirtualMachineSupervisorTests.whoViewsAMachineIsReadUntilItChanges`, `RemoteViewersModelTests`, `MenuBarContentTests.aViewedMachinesRowNamesItsViewers`, `MenuBarWordsTests.aViewedMachineNamesItsDevicesOnce`, `MachineWindowChromeViewsTests.theViewedAccessorySaysWhoViews`, `WebScriptTests.theAgentsPointerIsWhereViewGeometryPutsItWhileTheAgentDrives`, `WebScriptTests.theLeaseLineSaysWhoDrivesAndThatThePersonPausedIt`, `RemoteMachineModelTests.theAgentsPointerShowsOnTheFrameOfItsEpochWhileTheAgentDrives`, `RemoteMachineModelTests.endAndUndoAgentSessionFollowTheLeaseAndUndoAsksThePersonFirst`, `RemoteMachineModelTests.powerFollowsTheMachinesStateWaitsForItsAnswerAndStartViewsTheMachineAgain`, `RemoteMachineModelTests.sendKeysGoesAsTheViewsKeysAndOffersWhatTheEngineTakes`, `RemoteMachineWordsTests`, `WebControlTests`, `WebControlScriptTests`, `RemoteFuzzTests.tailnetSeedsReachWhatTheyAimAt`, `WebControlScriptTests.aHeldViewSaysWhyAsTheRemoteWindowSaysIt`.

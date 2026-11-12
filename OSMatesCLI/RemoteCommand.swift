@@ -20,8 +20,8 @@ struct RemoteCommand: AsyncParsableCommand {
             \(DeviceProtocol.port) of its network or your own VPN, see its machines and answer its questions, and an \
             agent there drives its machines with `osmates mcp --mac`. While the tailnet browser is on, a browser in \
             your Tailscale tailnet opens this Mac's tailnet name on port \(TailnetListener.port), signs in with a \
-            passkey you add, sees its machines, answers its questions and gets them as notifications. All are off \
-            until you turn them on.
+            passkey you add, views and drives its machines, answers its questions and gets them as notifications. \
+            All are off until you turn them on.
             """,
         subcommands: subcommands,
         defaultSubcommand: Status.self)

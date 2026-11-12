@@ -292,7 +292,7 @@ public struct RemoteSettingsView: View {
             Toggle(isOn: Binding(get: { model.isTailnetOn }, set: { on in Task { await model.setTailnet(on) } })) {
                 Text("Let browsers in your tailnet sign in", bundle: .module)
                 Text(
-                    "A phone or computer in your Tailscale tailnet opens this Mac’s tailnet name, signs in with a passkey, sees the machines and answers questions. The tailnet must issue HTTPS certificates.",
+                    "A phone or computer in your Tailscale tailnet opens this Mac’s tailnet name, signs in with a passkey, views and drives the machines and answers questions. The tailnet must issue HTTPS certificates.",
                     bundle: .module
                 )
                 .foregroundStyle(.primary)

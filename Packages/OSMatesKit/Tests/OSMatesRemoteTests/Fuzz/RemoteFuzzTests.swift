@@ -73,6 +73,16 @@ enum RemoteFuzzTargets {
         for label in ["view-cross-site", "view-no-session"] {
             #expect(try #require(await TailnetHTTPFuzz.run(try seed(label))).admitted == nil, "\(label)")
         }
+        let controlled = try #require(await TailnetHTTPFuzz.run(try seed("control")))
+        #expect(controlled.helper.controls.map(\.2) == [TailnetHTTPFuzz.passkey])
+        let signedIn = try #require(await TailnetHTTPFuzz.run(try seed("machine-sign-in")))
+        #expect(signedIn.helper.machineSignIns.map(\.1) == [true])
+        for label in ["session-undo", "undo", "power"] {
+            #expect(try #require(await TailnetHTTPFuzz.run(try seed(label))).helper.machineRequests == 1, "\(label)")
+        }
+        for label in ["control-no-session", "control-cross-site", "power-no-machine"] {
+            #expect(try #require(await TailnetHTTPFuzz.run(try seed(label))).helper.machineRequests == 0, "\(label)")
+        }
     }
 
     @Test func everyCorpusHasATarget() throws {

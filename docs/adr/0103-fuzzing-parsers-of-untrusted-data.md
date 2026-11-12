@@ -328,6 +328,9 @@ Tools on this platform:
 - Point 7 is amended by [ADR-0174](0174-remote-view-and-control.md) on 2026-11-11: `device-message` also reads a
   paired Mac's `control` with `end`, `sessionUndo`, `undoAgentSession` and `power`, and the `sessionUndo`, `undone`
   and `powered` answers.
+- Point 7 is amended by [ADR-0174](0174-remote-view-and-control.md) on 2026-11-12: `tailnet-http` also reads a
+  signed-in page's control bodies, which reach osmatesd only from their routes, as the session's passkey, naming a
+  machine within the device protocol's bounds.
 - Point 7 is amended by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md) on 2026-11-11: `powershell-stderr`,
   in `DomainFuzzTests`, reads Windows PowerShell's standard error from a guest's command: the CLIXML line, its blocks
   through XMLParser, their strings and `_xHHHH_` escapes.

@@ -1094,7 +1094,7 @@ extension Router {
             guard peer.caller == .remote else { throw Self.refusal(of: .asDevice(device, asked), by: peer.caller) }
             let reference = try await remoted().pairedReference(device)
             guard asked.allowedCallers.contains(.device) else {
-                throw ServiceError.deviceNotAllowed("a paired Mac may not ask for \(asked.caseName)")
+                throw ServiceError.deviceNotAllowed("\(Self.asker(device)) may not ask for \(asked.caseName)")
             }
             let inner = try Self.deviceRequest(asked, of: device)
             let actor = AuditActor(device: reference)
@@ -1178,7 +1178,7 @@ extension Router {
                     reply = .failure(error)
                 }
             default:
-                throw ServiceError.deviceNotAllowed("a paired Mac may not ask for \(inner.caseName)")
+                throw ServiceError.deviceNotAllowed("\(Self.asker(device)) may not ask for \(inner.caseName)")
             }
             if let ticket {
                 let (outcome, detail) = reply.auditOutcome(keepingText: inner.keepsErrorText)
@@ -1192,23 +1192,19 @@ extension Router {
         }
     }
 
-    // What osmatesd serves of a device's request, and records; a view never needs a window on this Mac (ADR-0174).
+    // A device's start opens no window on this Mac, and its stop only shuts down (ADR-0174).
     static func deviceRequest(_ asked: DaemonRequest, of device: RemoteDeviceID) throws -> DaemonRequest {
-        switch asked {
-        case .personControl, .sessionUndo, .undoAgentSession, .startMachine, .stop, .suspendMachine:
-            guard !device.isPasskey else {
-                throw ServiceError.deviceNotAllowed("a browser may not ask for \(asked.caseName)")
-            }
-        default:
-            return asked
-        }
         if case .stop(_, let force, let workspace, let discarding) = asked, force || discarding || workspace != .take {
-            throw ServiceError.deviceNotAllowed("a paired Mac only shuts a machine down")
+            throw ServiceError.deviceNotAllowed("\(asker(device)) only shuts a machine down")
         }
         if case .startMachine(let machine, _) = asked {
             return .startMachine(named: machine, options: StartOptions(opensWindow: false))
         }
         return asked
+    }
+
+    static func asker(_ device: RemoteDeviceID) -> String {
+        device.isPasskey ? "a browser" : "a paired Mac"
     }
 
     // The caller is shared with every XPC session that takes the session back (ADR-0150 point 9).

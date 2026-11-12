@@ -102,7 +102,7 @@ import Testing
                 "[m.lease.name, m.lease.paused]")
                 == #"["claude",true]"#)
         #expect(decoded(.lease(nil), "m.lease") == "null")
-        #expect(decoded(.held(.locked), "[m.code, m.reason]") == #"[6,"The machine's screen is locked."]"#)
+        #expect(decoded(.held(.locked), "[m.type, m.code]") == #"["held",6]"#)
         #expect(decoded(.resumed, "m.type") == #""resumed""#)
         #expect(decoded(.ended(.machineStopped), "m.reason") == #""The machine stopped.""#)
         // Not a message toward the viewer, or one with a byte past its length, throws.
@@ -115,6 +115,13 @@ import Testing
         #expect(
             run(
                 "(() => { try { OSM.decode(OSM.decode64('\(long)').buffer); return 'took'; } catch (e) { return 'refused'; } })()"
+            ).toString() == "refused")
+        // A reason the host's reader doesn't know, as `RemoteViewReason(code:)` refuses it.
+        let unknown = Base64URL.encode(Data([0x07, 0, 0, 0, 1, 99]))
+        #expect(RemoteViewReason(code: 99) == nil)
+        #expect(
+            run(
+                "(() => { try { OSM.decode(OSM.decode64('\(unknown)').buffer); return 'took'; } catch (e) { return 'refused'; } })()"
             ).toString() == "refused")
     }
 

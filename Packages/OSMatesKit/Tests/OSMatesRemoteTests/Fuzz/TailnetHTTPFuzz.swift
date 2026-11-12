@@ -7,9 +7,7 @@ import OSMatesTesting
 
 @testable import OSMatesRemote
 
-// A tailnet peer's request to the browser's endpoint, as NIOHTTP1 hands it over, and as a view's upgrade. The first
-// byte's low bit adds a live session's cookie; without it nothing reaches osmatesd, no answer sets a cookie and no
-// upgrade is taken (ADR-0103, ADR-0174).
+// A tailnet peer's request as NIOHTTP1 hands it over; the first byte's low bit adds a session (ADR-0103, ADR-0174).
 enum TailnetHTTPFuzz {
     static let site = fixed(TailnetName("studio.tail1234.ts.net"))
     static let host = TailnetListener.host(site)
@@ -52,7 +50,10 @@ enum TailnetHTTPFuzz {
             #""ticket":"#, #""credential":"#, #""clientData":"#, #""authenticatorData":"#, #""publicKey":"#,
             #""signature":"#, #""name":"#, #""allow":true"#, #""duration":"#, #""endpoint":"#,
             "https://web.push.apple.com/", #""keys":{"p256dh":"#, #""auth":"#, "\n\n", "/v1/web/view", "?machine=",
-            "&machine=", "Upgrade: websocket", "%20",
+            "&machine=", "Upgrade: websocket", "%20", "/v1/web/control", "/v1/web/sign-in", "/v1/web/session-undo",
+            "/v1/web/undo", "/v1/web/power", #""machine":"dev""#, #""change":"pause""#, #""change":"end""#,
+            #""action":"shutDown""#, #""action":"start""#, #""snapshot":"0B5C6A2E-4D1F-4C83-9D2B-7A1E5F3C9B10""#,
+            #""assumingLocked":true"#,
         ].map { Array($0.utf8) },
         seeds: seeds
     ) { bytes in
@@ -144,15 +145,29 @@ enum TailnetHTTPFuzz {
         guard helper.registrations.isEmpty, helper.signIns.isEmpty else {
             fatalError("tailnet-http: a passkey was added or signed in without its authenticator's signature")
         }
+        if helper.machineRequests > 0 {
+            guard head.method == "POST", WebEndpoint.controlPaths.contains(head.path) else {
+                fatalError("tailnet-http: a machine's control reached osmatesd from \(head.method) \(head.path)")
+            }
+            let machines =
+                helper.machineSignIns.map(\.0) + helper.controls.map(\.1) + helper.undoReads.map(\.0)
+                + helper.undos.map(\.0) + helper.powers.map(\.1)
+            guard machines.allSatisfy({ (1...DeviceProtocol.maximumMachineName).contains($0.utf8.count) }) else {
+                fatalError("tailnet-http: a machine's control named a machine past the device protocol's bounds")
+            }
+        }
         let cookies = answer.fields.filter { $0.name == "Set-Cookie" }.map(\.value)
         guard WebEndpoint.cookie(in: head) == cookie else {
-            guard helper.reads.isEmpty, helper.subscriptions.isEmpty, helper.removed.isEmpty, helper.answers.isEmpty
+            guard helper.reads.isEmpty, helper.subscriptions.isEmpty, helper.removed.isEmpty, helper.answers.isEmpty,
+                helper.machineRequests == 0
             else { fatalError("tailnet-http: a request without a session reached osmatesd") }
             guard cookies.isEmpty else { fatalError("tailnet-http: a request without a session got a cookie") }
             return reached
         }
         let devices =
             helper.reads + helper.subscriptions.map(\.0) + helper.removed.map(\.0) + helper.answers.map(\.2)
+            + helper.machineSignIns.map(\.2) + helper.controls.map(\.2) + helper.undoReads.map(\.1)
+            + helper.undos.map(\.2) + helper.powers.map(\.2)
         guard devices.allSatisfy({ $0 == passkey }) else {
             fatalError("tailnet-http: a session's request reached osmatesd as another device")
         }
@@ -305,6 +320,86 @@ enum TailnetHTTPFuzz {
             Host: studio.tail1234.ts.net:7332
             Origin: https://studio.tail1234.ts.net:7332
 
+            """),
+        seed(
+            "control", session: true,
+            """
+            POST /v1/web/control
+            Host: studio.tail1234.ts.net:7332
+            Origin: https://studio.tail1234.ts.net:7332
+            Content-Type: application/json
+
+            {"machine":"dev","change":"pause"}
+            """),
+        seed(
+            "control-no-session", session: false,
+            """
+            POST /v1/web/control
+            Host: studio.tail1234.ts.net:7332
+            Origin: https://studio.tail1234.ts.net:7332
+            Content-Type: application/json
+
+            {"machine":"dev","change":"end"}
+            """),
+        seed(
+            "control-cross-site", session: true,
+            """
+            POST /v1/web/power
+            Host: studio.tail1234.ts.net:7332
+            Origin: https://attacker.example
+            Content-Type: application/json
+
+            {"machine":"dev","action":"shutDown"}
+            """),
+        seed(
+            "machine-sign-in", session: true,
+            """
+            POST /v1/web/sign-in
+            Host: studio.tail1234.ts.net:7332
+            Origin: https://studio.tail1234.ts.net:7332
+            Content-Type: application/json
+
+            {"machine":"dev","assumingLocked":true}
+            """),
+        seed(
+            "session-undo", session: true,
+            """
+            POST /v1/web/session-undo
+            Host: studio.tail1234.ts.net:7332
+            Origin: https://studio.tail1234.ts.net:7332
+            Content-Type: application/json
+
+            {"machine":"dev"}
+            """),
+        seed(
+            "undo", session: true,
+            """
+            POST /v1/web/undo
+            Host: studio.tail1234.ts.net:7332
+            Origin: https://studio.tail1234.ts.net:7332
+            Content-Type: application/json
+
+            {"machine":"dev","snapshot":"0B5C6A2E-4D1F-4C83-9D2B-7A1E5F3C9B10"}
+            """),
+        seed(
+            "power", session: true,
+            """
+            POST /v1/web/power
+            Host: studio.tail1234.ts.net:7332
+            Origin: https://studio.tail1234.ts.net:7332
+            Content-Type: application/json
+
+            {"machine":"dev","action":"start"}
+            """),
+        seed(
+            "power-no-machine", session: true,
+            """
+            POST /v1/web/power
+            Host: studio.tail1234.ts.net:7332
+            Origin: https://studio.tail1234.ts.net:7332
+            Content-Type: application/json
+
+            {"machine":"","action":"suspend"}
             """),
         seed(
             "sign-out", session: true,

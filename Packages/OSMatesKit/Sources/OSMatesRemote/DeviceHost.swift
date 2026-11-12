@@ -548,7 +548,7 @@ final class EventRequestsUnderWay: Sendable {
                     : .refused("another request of this kind for this machine is still under way")
             }
             guard underWay.count < Self.most else {
-                return .refused("this Mac has \(Self.most) requests of the other Mac under way")
+                return .refused("\(Self.most) requests are already under way")
             }
             underWay[work.slot] = work
             return .runs
