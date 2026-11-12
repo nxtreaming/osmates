@@ -13,7 +13,7 @@ extension FileMachineStore {
     func create(_ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed)
         async throws -> MachineBundle
     {
-        try await stage(configuration, rootDiskFrom: baseImage, seed: seed)
+        try await stage(configuration, rootDiskFrom: baseImage, seed: seed, firmware: nil)
         try await commitStaged(configuration.id)
         return bundle(for: configuration.id)
     }
@@ -195,6 +195,47 @@ extension FileMachineStore {
             try await store.create(
                 configuration(), rootDiskFrom: baseImage.deletingLastPathComponent().appending(path: "missing.img"),
                 seed: seed)
+        }
+        #expect(await leftovers().isEmpty)
+    }
+
+    // The cache's firmware is read-only; the bundle's variable store is the machine's own, which its firmware writes.
+    func firmware(variables: Bool = true) throws -> UEFIFirmware {
+        let code = root.appending(path: "firmware.fd")
+        let nvram = root.appending(path: "nvram.bin")
+        try Data("CODE".utf8).write(to: code)
+        var files = [code]
+        if variables {
+            try Data("VARS".utf8).write(to: nvram)
+            files.append(nvram)
+        }
+        for file in files {
+            try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: file.path)
+        }
+        return UEFIFirmware(code: code, variables: nvram, version: "test")
+    }
+
+    @Test func stagesAMachinesOwnFirmware() async throws {
+        let configuration = configuration()
+        let firmware = try firmware()
+        try await store.stage(configuration, rootDiskFrom: baseImage, seed: seed, firmware: firmware)
+        try await store.commitStaged(configuration.id)
+        let bundle = store.bundle(for: configuration.id)
+
+        #expect(try Data(contentsOf: bundle.firmwareCode) == Data("CODE".utf8))
+        #expect(try Data(contentsOf: bundle.variableStore) == Data("VARS".utf8))
+        let variables = try FileManager.default.attributesOfItem(atPath: bundle.variableStore.path)
+        #expect(variables[.posixPermissions] as? Int == 0o644)
+        let source = try FileManager.default.attributesOfItem(atPath: firmware.variables.path)
+        #expect(source[.posixPermissions] as? Int == 0o444, "the cache's copy stays read-only")
+        try expectSeed(at: bundle.seed)
+    }
+
+    // The code is copied before the missing variable store fails the staging.
+    @Test func leavesNoFirmwareBehindWhenStagingFails() async throws {
+        let firmware = try firmware(variables: false)
+        await #expect(throws: StorageError.self) {
+            try await store.stage(configuration(), rootDiskFrom: baseImage, seed: seed, firmware: firmware)
         }
         #expect(await leftovers().isEmpty)
     }

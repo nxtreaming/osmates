@@ -25,7 +25,8 @@ import UniformTypeIdentifiers
                 presented.keys = keys
             },
             bindNetwork: { _, _ in throw HypervisorError.unsupported("a network") },
-            connectGuestAgent: { _, _ in throw HypervisorError.unsupported("a guest agent") },
+            guestAgent: HypervisorEngine.GuestAgentEndpoint(
+                port: 1023, connect: { _, _ in throw HypervisorError.unsupported("a guest agent") }),
             makeFileServer: {
                 HypervisorEngine.FileServer(
                     maximumRequest: 1 << 16, maximumReply: 1 << 16, handle: { _, _ in 0 }, endSession: {},

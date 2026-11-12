@@ -103,3 +103,11 @@ extension IntegrationEnvironment {
         return (spec, [disk, seed, disc, work] + prepared)
     }
 }
+
+// OSMATES_LINUX_ENGINE=hypervisor puts the agent suites' library machines on OSMates' own engine, so that the same
+// checks run on both (ADR-0187).
+extension IntegrationEnvironment {
+    static var linuxEngineArguments: [String] {
+        ProcessInfo.processInfo.environment["OSMATES_LINUX_ENGINE"].map { ["--engine", $0] } ?? []
+    }
+}

@@ -886,6 +886,17 @@ public final class MachineSettingsModel {
         return .guestFailed(reason: GuestText.escaped(reason))
     }
 
+    // MARK: - Engine (ADR-0187)
+
+    // Shown, never changed: a machine keeps the engine its creation chose.
+    public var engine: VirtualMachineEngineKind? {
+        configuration?.engine
+    }
+
+    public var engineFacts: EngineFacts? {
+        configuration?.chosenEngineFacts
+    }
+
     // MARK: - Secure Boot (ADR-0167)
 
     public var hasSecureBoot: Bool {

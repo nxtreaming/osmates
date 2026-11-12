@@ -513,6 +513,9 @@
     "3D Acceleration" : {
 
     },
+    "3D acceleration" : {
+
+    },
     "6 digits" : {
 
     },
@@ -1403,6 +1406,9 @@
 
     },
     "Choose…" : {
+
+    },
+    "Chosen when the machine was created." : {
 
     },
     "Click %lld times at %@, %@" : {
@@ -3725,6 +3731,12 @@
     "OSMates’ own engine" : {
 
     },
+    "OSMates’ own engine has no 3D acceleration for Linux." : {
+
+    },
+    "OSMates’ own engine lacks this for Linux." : {
+
+    },
     "Off" : {
 
     },
@@ -4540,6 +4552,9 @@
         }
       }
     },
+    "Rosetta" : {
+
+    },
     "Rosetta for Linux isn’t installed on this Mac." : {
 
     },
@@ -4744,7 +4759,7 @@
     "Secure Boot" : {
 
     },
-    "Secure Boot is set for Linux machines made from a disk image." : {
+    "Secure Boot is set for Linux machines made from a disk image on Virtualization.framework." : {
 
     },
     "See Plans" : {
@@ -5452,6 +5467,9 @@
     "The guest decides what this does; a Linux console usually restarts." : {
 
     },
+    "The guest sees this name from the machine’s next start." : {
+
+    },
     "The gzip file cannot be read: %@." : {
 
     },
@@ -5861,6 +5879,9 @@
 
     },
     "This image has %@ locales only." : {
+
+    },
+    "This image runs on Virtualization.framework only." : {
 
     },
     "This image’s boot loader is signed with Apple’s default keys, so Automatic turns Secure Boot on. The firmware then starts only signed boot loaders, and most distributions load only signed kernel modules." : {
@@ -6561,10 +6582,19 @@
     "Windows, Linux and macOS machines share the clipboard with this Mac." : {
 
     },
+    "With %@." : {
+
+    },
+    "With %@. Without %@." : {
+
+    },
     "With Allowed Destinations Only, every packet of “%@” goes through OSMates, which is slower." : {
 
     },
     "With Retina, Hyprland draws at twice the size, and GNOME does with 3D acceleration on. Xfce keeps its size, so it looks small." : {
+
+    },
+    "Without %@." : {
 
     },
     "Workspace changes taken" : {
@@ -6680,6 +6710,9 @@
 
     },
     "an unidentified program" : {
+
+    },
+    "back and forward mouse buttons" : {
 
     },
     "cloud-init applies it at the first start with OSMates’ account and agent, before the desktop is installed. Where both set a value, yours wins." : {
@@ -6809,6 +6842,12 @@
     "sha256:… or the URL of the checksum file" : {
 
     },
+    "snapshots with memory and suspend" : {
+
+    },
+    "sound" : {
+
+    },
     "ssh by Name" : {
 
     },
@@ -6820,6 +6859,9 @@
     },
     "text" : {
       "comment" : "A clipboard part inside a list"
+    },
+    "the Mac’s battery" : {
+
     },
     "the agent" : {
 

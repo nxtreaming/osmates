@@ -677,20 +677,24 @@ struct PCISlots {
     // The USB controller, or the root port above it (ADR-0178).
     static let usb = 1
     // Bus 0 has 32 device numbers: the host bridge, the USB controller, the disks, the display, the network and the
-    // file system, which came last so that the others kept their numbers (ADR-0043).
+    // file system, which came last so that the others kept their numbers (ADR-0043), and a Linux guest's socket device
+    // after them, which takes one disk's room (ADR-0187).
     static let diskLimit = 27
     let diskCount: Int
+    let hasSocket: Bool
 
     // Nil for more disks than the bus has room for.
-    init?(diskCount: Int) {
-        guard diskCount <= Self.diskLimit else { return nil }
+    init?(diskCount: Int, socket: Bool = false) {
+        guard diskCount <= Self.diskLimit - (socket ? 1 : 0) else { return nil }
         self.diskCount = diskCount
+        hasSocket = socket
     }
 
     func disk(_ index: Int) -> Int { 2 + index }
     var display: Int { 2 + diskCount }
     var network: Int { 3 + diskCount }
     var fileSystem: Int { 4 + diskCount }
+    var socket: Int? { hasSocket ? 5 + diskCount : nil }
 }
 
 // Wired OR of the functions on each line (PCI Local Bus 3.0, 2.2.6); device 0 below a port takes the port's pin.

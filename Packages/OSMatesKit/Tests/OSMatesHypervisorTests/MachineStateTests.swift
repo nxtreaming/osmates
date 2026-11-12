@@ -262,6 +262,7 @@ extension MachineStateTests {
         let nvme: NVMeController
         let network: VirtioNet
         let fileSystem: VirtioFileSystem
+        let socket: VirtioSocket
         let storage: USBMassStorage
         let ramfb: Ramfb
 
@@ -287,8 +288,10 @@ extension MachineStateTests {
             fileSystem = VirtioFileSystem(
                 memory: memory, server: VirtioFileSystemTests.FakeServer().server, interruptLine: { _ in },
                 sendMessage: { _, _ in })
+            socket = VirtioSocket(memory: memory, interruptLine: { _ in }, sendMessage: { _, _ in })
             host = PCIHost(devices: [
                 1: PCIRootPort(below: usb, interruptLine: { _ in }), 2: nvme, 3: gpu, 4: network, 5: fileSystem,
+                6: socket,
             ])
             ramfb = Ramfb(memory: memory)
             devices = [
@@ -303,6 +306,7 @@ extension MachineStateTests {
         func stop() {
             network.stop()
             fileSystem.stop()
+            socket.stop()
             nvme.close()
         }
     }

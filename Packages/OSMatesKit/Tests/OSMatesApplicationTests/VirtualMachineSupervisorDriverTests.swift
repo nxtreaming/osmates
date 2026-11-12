@@ -207,6 +207,10 @@ import Testing
             $0.snapshotPolicy = .none
         }
         _ = try await windows("win")
+        _ = try await windows("server") {
+            $0.operatingSystem = .linux
+            $0.chosenEngine = .hypervisor
+        }
 
         #expect(
             await refusal("suspended", StartOptions(basicDisplay: true))
@@ -221,6 +225,13 @@ import Testing
         #expect(
             await refusal("linux", StartOptions(installsDrivers: true))?.hasPrefix(
                 "linux runs on Virtualization.framework") == true)
+        #expect(
+            await refusal("server", StartOptions(basicDisplay: true))
+                == "server runs on OSMates' own engine; only a Windows machine there has a basic display to start on.")
+        #expect(
+            await refusal("server", StartOptions(installsDrivers: true))
+                == "server runs on OSMates' own engine; only a Windows machine on OSMates' engine gets the app's "
+                + "Windows drivers.")
         #expect(
             await refusal("temporary", StartOptions(installsDrivers: true))?.contains("installs no drivers") == true)
         #expect(

@@ -392,14 +392,24 @@ public struct FileMachineStore: MachineStore {
         return creations.sorted { $0.startedAt < $1.startedAt }
     }
 
-    public func stage(_ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed)
-        async throws
-    {
+    public func stage(
+        _ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed, firmware: UEFIFirmware?
+    ) async throws {
         let staging = try prepareStaging(for: configuration)
-        let written = [staging.rootDisk, staging.seed, staging.configuration]
+        let written = [
+            staging.rootDisk, staging.seed, staging.configuration, staging.firmwareCode, staging.variableStore,
+        ]
         do {
             discard(written, of: staging)
             try DiskImageFile.clone(baseImage, to: staging.rootDisk, size: configuration.diskSize)
+            // The machine keeps the firmware it was made with, whose digest its saved states record (ADR-0064).
+            if let firmware {
+                try DiskImageFile.copy(firmware.code, to: staging.firmwareCode)
+                try DiskImageFile.copy(firmware.variables, to: staging.variableStore)
+                // The cache keeps its template read-only; the firmware writes the machine's own.
+                try FileManager.default.setAttributes(
+                    [.posixPermissions: 0o644], ofItemAtPath: staging.variableStore.path)
+            }
             try SeedImage.write(seed, guestAgent: guestAgent, to: staging.seed)
             try configuration.encoded().write(to: staging.configuration, options: .atomic)
         } catch {

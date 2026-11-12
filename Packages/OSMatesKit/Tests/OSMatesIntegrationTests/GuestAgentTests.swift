@@ -10,8 +10,10 @@ extension IntegrationTests {
         func runsProgramsAndMovesFiles() async throws {
             let environment = try #require(environment)
             let name = "it-agent-\(UUID().uuidString.prefix(8).lowercased())"
-            try environment.run(
-                environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G", "--user", "osmates")
+            try IntegrationEnvironment.run(
+                environment.cli,
+                ["vm", "create", name, "--memory", "2G", "--disk", "8G", "--user", "osmates"]
+                    + IntegrationEnvironment.linuxEngineArguments)
             defer { environment.remove(name) }
             try environment.run(environment.cli, "vm", "start", name)
 

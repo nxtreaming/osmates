@@ -185,6 +185,8 @@ public final class MachineCreatorModel {
     // A Linux machine's Secure Boot; nil turns it on when the image's loader is signed with Apple's default keys
     // (ADR-0167).
     public var secureBoot: Bool? { didSet { refresh() } }
+    // A Linux server's engine; nil is the template's own, Virtualization.framework (ADR-0187).
+    public var engine: VirtualMachineEngineKind? { didSet { refresh() } }
     // The Mac's locale and installed Apple layouts, which the form's This Mac's items name.
     public private(set) var hostLocale: HostLocale?
     public private(set) var installedLayouts: [HostKeyboardLayout] = []
@@ -316,6 +318,18 @@ public final class MachineCreatorModel {
 
     public var template: MachineTemplate? { choice?.template }
 
+    // The template on the engine the form chose, whose sections the form shows (ADR-0187).
+    public var engineTemplate: MachineTemplate? {
+        guard let template else { return nil }
+        return engine.flatMap(template.on) ?? template
+    }
+
+    // What choosing the engine changes for a Linux server: what it gives that the other does not, and what it lacks.
+    public var engineFacts: EngineFacts? {
+        guard let template = engineTemplate, template.takesEngineChoice else { return nil }
+        return EngineFacts(engine: template.engine, system: template.system).distinguishing(for: template.system)
+    }
+
     // Attached volumes only; a volume a machine can't go on stays listed with why (ADR-0159).
     public func loadVolumes() async {
         guard let listing = try? await service.library(includingSpace: false) else { return }
@@ -337,7 +351,7 @@ public final class MachineCreatorModel {
 
     // The template the form checks against: an import has one only once its survey says its system.
     private var formTemplate: MachineTemplate? {
-        guard let template, template.source == .otherApp else { return template }
+        guard let template, template.source == .otherApp else { return engineTemplate }
         return importSurvey.map { MachineTemplate.imported(for: $0.system) }
     }
 
@@ -422,6 +436,7 @@ public final class MachineCreatorModel {
         linuxTimeZone = nil
         linuxKeyboard = nil
         secureBoot = nil
+        engine = nil
         imageInfo = nil
         imageProblem = nil
         if !template.takesUserData {
@@ -545,7 +560,8 @@ public final class MachineCreatorModel {
             request.checksum = try? ImageChecksum(parsing: checksum)
         }
         request.userData = template.takesUserData ? userData?.data : nil
-        request.secureBoot = template.takesSecureBoot ? secureBoot : nil
+        request.engine = template.takesEngineChoice ? engine : nil
+        request.secureBoot = request.template(from: template).takesSecureBoot ? secureBoot : nil
         if template.system == .macOS {
             let locale = LocaleChoices(
                 languages: macLanguage.map { [$0] }, region: macRegion, keyboards: macKeyboard.map { [$0] },

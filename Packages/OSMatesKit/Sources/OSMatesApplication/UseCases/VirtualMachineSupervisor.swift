@@ -1445,6 +1445,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             if let configuration { await status(of: configuration) } else { record?.status }
         guard let status = listed else { throw ServiceError.noSuchMachine(name) }
         var info = MachineInfo(status: status, configuration: configuration)
+        if configuration == nil, let spec = record?.spec {
+            info.engine = spec.engineFacts
+        }
         expireLeases()
         info.control = leases.lease(of: status.id)
         info.status.control = info.control.map(ControlSummary.init)
@@ -4486,11 +4489,14 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.invalidInput("A start on the basic display installs no drivers.")
         }
         guard machine.engine == .hypervisor, machine.operatingSystem == .windows else {
-            throw ServiceError.invalidInput(
-                options.basicDisplay
-                    ? "\(machine.name) runs on Virtualization.framework, which has no basic display to start on."
-                    : "\(machine.name) runs on Virtualization.framework; only a Windows machine on OSMates' engine "
-                        + "gets the app's Windows drivers.")
+            let runs = "\(machine.name) runs on \(machine.engine.spoken)"
+            let refusal =
+                switch (options.basicDisplay, machine.engine) {
+                case (true, .virtualization): "\(runs), which has no basic display to start on."
+                case (true, .hypervisor): "\(runs); only a Windows machine there has a basic display to start on."
+                case (false, _): "\(runs); only a Windows machine on OSMates' engine gets the app's Windows drivers."
+                }
+            throw ServiceError.invalidInput(refusal)
         }
         if options.installsDrivers, machine.isEphemeral {
             throw ServiceError.invalidInput(

@@ -200,6 +200,9 @@ extension VirtualMachineToolbox {
                     "time_zone": string(
                         "An IANA time zone, such as Europe/Berlin, or for windows a Windows one; default the Mac's."),
                     "resume": boolean("Run the interrupted creation of this name again; default false."),
+                    "engine": string(
+                        "A Linux cloud image: hypervisor for OSMates' own engine, with battery and sound, without "
+                            + "Rosetta; default virtualization.", VirtualMachineEngineKind.allCases.map(\.rawValue)),
                     "remote_login": boolean("macos: turn on Remote Login (SSH)."),
                     "cpus": integer("The image's default: 4.", 1...32),
                     "memory_gib": integer("The image's default: 4, or 8 for macos and windows.", 1...256),

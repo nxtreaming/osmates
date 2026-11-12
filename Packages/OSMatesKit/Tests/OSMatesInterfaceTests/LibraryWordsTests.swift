@@ -105,4 +105,18 @@ import Testing
         template.machines = [made, made]
         #expect(CreatorWords.detail(of: template) == "\(system), a \(disk) disk, 2 machines made from it")
     }
+
+    // What a Linux machine's engine changes, as the creator, the info inspector and Settings say it (ADR-0187).
+    @Test func anEngineNoteSaysWhatTheChoiceChanges() {
+        let devices = ["the Mac’s battery", "back and forward mouse buttons", "sound"].formatted(.list(type: .and))
+        let settings = ["Rosetta", "Secure Boot", "3D acceleration"].formatted(.list(type: .and))
+        let engine = EngineFacts(engine: .hypervisor, system: .linux).distinguishing(for: .linux)
+        #expect(LibraryWords.engineNote(engine) == "With \(devices). Without \(settings).")
+        let server = EngineFacts(engine: .virtualization, system: .linux, settingsOn: [])
+        #expect(LibraryWords.engineNote(server.distinguishing(for: .linux)) == "Without \(devices).")
+        let mac = EngineFacts(engine: .virtualization, system: .macOS)
+        let macHas = ["sound", "snapshots with memory and suspend"].formatted(.list(type: .and))
+        #expect(LibraryWords.engineNote(mac) == "With \(macHas).")
+        #expect(LibraryWords.engineNote(mac.distinguishing(for: .macOS)) == nil)
+    }
 }

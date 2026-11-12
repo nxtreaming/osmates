@@ -48,6 +48,8 @@ public struct MachineRequest: Codable, Hashable, Sendable {
     public var volume: String?
     // The template for Xcode work's Xcode and the agreement to its license (ADR-0179).
     public var xcode: XcodeRequest?
+    // The engine of a template that runs on either; nil takes the template's (ADR-0187).
+    public var engine: VirtualMachineEngineKind?
 
     public init(
         name: String,
@@ -75,7 +77,8 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         acceleratedGraphics: Bool? = nil,
         secureBoot: Bool? = nil,
         volume: String? = nil,
-        xcode: XcodeRequest? = nil
+        xcode: XcodeRequest? = nil,
+        engine: VirtualMachineEngineKind? = nil
     ) {
         self.name = name
         self.image = image
@@ -103,6 +106,13 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         self.secureBoot = secureBoot
         self.volume = volume
         self.xcode = xcode
+        self.engine = engine
+    }
+
+    // The template the machine is made from on the engine the request names, or the template's own when it names one
+    // the template does not run on, which `problems` refuses.
+    public func template(from template: MachineTemplate) -> MachineTemplate {
+        engine.flatMap(template.on) ?? template
     }
 }
 

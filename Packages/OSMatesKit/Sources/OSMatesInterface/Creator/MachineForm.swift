@@ -41,7 +41,10 @@ struct MachineForm: View {
                 ResourcesSection(creator: creator)
                 DisplaySection(creator: creator, screen: host.screen)
                 StorageSection(creator: creator)
-                if creator.template?.takesSecureBoot == true {
+                if creator.template?.takesEngineChoice == true {
+                    EngineSection(creator: creator)
+                }
+                if creator.engineTemplate?.takesSecureBoot == true {
                     SecureBootSection(creator: creator)
                 }
                 if creator.template?.takesUserData == true {
@@ -730,6 +733,31 @@ private struct DisplaySection: View {
             displays.append(creator.display)
         }
         return displays
+    }
+}
+
+// A Linux server from a cloud image runs on either engine, chosen here once; the footer says what the choice changes
+// (ADR-0187).
+private struct EngineSection: View {
+    @Bindable var creator: MachineCreatorModel
+
+    var body: some View {
+        Section {
+            Picker(selection: $creator.engine) {
+                Text(verbatim: LibraryWords.engine(.virtualization)).tag(VirtualMachineEngineKind?.none)
+                Text(verbatim: LibraryWords.engine(.hypervisor)).tag(VirtualMachineEngineKind?.some(.hypervisor))
+            } label: {
+                Text("Engine", bundle: .module)
+            }
+            .accessibilityIdentifier("creator.engine")
+            ProblemLabels(creator.problems(for: .engine))
+        } footer: {
+            if let note = creator.engineFacts.flatMap(LibraryWords.engineNote) {
+                Text(verbatim: note)
+                    .foregroundStyle(.primary)
+                    .accessibilityIdentifier("creator.engineNote")
+            }
+        }
     }
 }
 

@@ -36,6 +36,14 @@ public struct MachineInfoInspector: View {
                     }
                 }
                 ValueRow(CreatorWords.display(entry.display)) { Text("Display", bundle: .module) }
+                if let configuration = entry.configuration {
+                    ValueRow(LibraryWords.engine(configuration.engine), identifier: "info.engine") {
+                        Text("Engine", bundle: .module)
+                        if let note = configuration.chosenEngineFacts.flatMap(LibraryWords.engineNote) {
+                            Text(verbatim: note)
+                        }
+                    }
+                }
             }
             if let disks = facts.info?.dataDisks, !disks.isEmpty {
                 // The disks an import brought beside the machine's own (ADR-0147 point 7).

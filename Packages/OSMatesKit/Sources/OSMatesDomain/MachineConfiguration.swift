@@ -16,6 +16,9 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
     public var source: ImageSource?
     public var account: GuestAccount
     public var createdAt: Date
+    // The engine its creation chose, which it keeps; absent is its system's standard one: Virtualization.framework for
+    // Linux and macOS, OSMates' own for Windows (ADR-0187).
+    public var chosenEngine: VirtualMachineEngineKind?
     // Deleted once it stops (ADR-0033).
     public var isEphemeral: Bool
     public var owner: MachineOwner?
@@ -118,6 +121,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         source: ImageSource? = nil,
         account: GuestAccount,
         createdAt: Date = .now,
+        engine: VirtualMachineEngineKind? = nil,
         isEphemeral: Bool = false,
         owner: MachineOwner? = nil,
         ownedByRun: Bool? = nil,
@@ -171,6 +175,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         self.account = account
         // config.json keeps whole seconds.
         self.createdAt = Date(timeIntervalSince1970: createdAt.timeIntervalSince1970.rounded(.down))
+        // The standard engine is the absent one, so config.json names an engine only when the creation chose another.
+        chosenEngine = engine == .standard(for: operatingSystem) ? nil : engine
         self.isEphemeral = isEphemeral
         self.owner = owner
         self.ownedByRun = ownedByRun
@@ -211,7 +217,11 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         self.guestHostName = guestHostName
         self.credentials = credentials
         self.templateSince = templateSince.map(Self.wholeSeconds)
-        self.processor = processor ?? ProcessorModel.standard(for: engine)
+        self.processor = processor ?? ProcessorModel.standard(for: self.engine)
+    }
+
+    public var engine: VirtualMachineEngineKind {
+        chosenEngine ?? .standard(for: operatingSystem)
     }
 
     // config.json keeps whole seconds.
@@ -276,6 +286,22 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
 
     private func bootSpec(in bundle: MachineBundle) -> VirtualMachineSpec {
         switch operatingSystem {
+        case .linux where engine == .hypervisor:
+            // The firmware the creation copied, without a TPM, and a real-time clock that counts UTC from each start, as
+            // Linux keeps it (ADR-0187).
+            VirtualMachineSpec(
+                id: id,
+                name: name,
+                cpuCount: cpuCount,
+                memorySize: memorySize,
+                boot: .firmware(
+                    FirmwareBoot(code: bundle.firmwareCode, variables: bundle.variableStore, processor: processor)),
+                disks: disks(in: bundle) + (imported == nil ? [DiskSpec(image: bundle.seed, readOnly: true)] : []),
+                network: network,
+                display: display,
+                serialConsoleLog: bundle.serialLog,
+                guestSystem: operatingSystem
+            )
         case .linux:
             VirtualMachineSpec(
                 id: id,
@@ -331,6 +357,9 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         }
         if processor != nil, engine == .virtualization {
             throw ProcessorModelError.notOnThisEngine
+        }
+        if let chosenEngine, !VirtualMachineEngineKind.choices(for: operatingSystem).contains(chosenEngine) {
+            throw MachineConfigurationError.engineNotForSystem(chosenEngine, operatingSystem)
         }
         try spec(in: MachineBundle(library: URL(filePath: "/"), id: id)).validate()
         guard diskSize >= Self.minimumDiskSize, diskSize % 512 == 0 else {
@@ -604,6 +633,7 @@ public enum MachineConfigurationError: Error, Equatable, Sendable {
     case invalidUser(String)
     case invalidDiskSize(UInt64)
     case invalidDataDisks
+    case engineNotForSystem(VirtualMachineEngineKind, GuestOperatingSystem)
     case newerVersion(Int)
     case unreadable(String)
 }
@@ -623,6 +653,8 @@ extension MachineConfigurationError: CustomStringConvertible {
         case .invalidDataDisks:
             "Its other disks are disk-2.img to disk-16.img in order, each of whole 512-byte blocks, on virtio or "
                 + "NVMe for Linux only."
+        case .engineNotForSystem(let engine, let system):
+            "A \(system.rawValue) machine does not run on \(engine.spoken)."
         case .newerVersion(let version):
             "The machine was made by a newer OSMates (configuration version \(version)). Update OSMates to use it."
         case .unreadable(let reason):

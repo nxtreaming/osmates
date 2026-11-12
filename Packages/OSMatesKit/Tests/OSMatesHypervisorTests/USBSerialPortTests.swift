@@ -53,7 +53,7 @@ import Testing
     // MARK: - Tests
 
     @Test func takesQueuedBytesInOrderAcrossWhatWasAppended() {
-        var queue = USBSerialPort.ByteQueue()
+        var queue = ByteQueue()
         queue.append(Data([1, 2, 3]))
         queue.append(Data())
         queue.append(Data([4, 5, 6, 7]))

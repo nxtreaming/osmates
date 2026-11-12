@@ -197,14 +197,32 @@ public struct HypervisorEngine: VirtualMachineEngine {
 
     // Supplied by the composition root: the network comes from vmnet, or from the daemon.
     public typealias NetworkBinder = @Sendable (NetworkAttachment, NetworkLease?) async throws -> NetworkBinding
-    // Over the guest's serial port, which another adapter owns; `frozenTime` is how long the guest's clock stood still.
+    // Over the guest's serial port or socket device, which another adapter speaks on; `frozenTime` is how long the
+    // guest's clock stood still.
     public typealias GuestAgentConnector =
         @Sendable (FileHandle, _ frozenTime: @escaping @Sendable () -> Duration) async throws -> GuestAgentConnection
+    // A Linux guest agent's DNS connection, which `dns/open` turns into the guest's DNS (ADR-0015, amended).
+    public typealias GuestDNSOpener = @Sendable (FileHandle) async throws -> any GuestDNSChannel
+
+    // The guest agent: Windows' over the USB serial port (ADR-0028), Linux's on the vsock port it listens on, as on
+    // Virtualization.framework (ADR-0187).
+    public struct GuestAgentEndpoint: Sendable {
+        public var port: UInt32
+        public var connect: GuestAgentConnector
+        // Without it, a Linux guest's DNS keeps the servers its network gives.
+        public var openDNS: GuestDNSOpener?
+
+        public init(port: UInt32, connect: @escaping GuestAgentConnector, openDNS: GuestDNSOpener? = nil) {
+            self.port = port
+            self.connect = connect
+            self.openDNS = openDNS
+        }
+    }
 
     private let presentDisplay: DisplayPresenter
     private let presentFurtherDisplays: FurtherDisplayPresenter?
     private let bindNetwork: NetworkBinder
-    private let connectGuestAgent: GuestAgentConnector
+    private let guestAgent: GuestAgentEndpoint
     private let makeFileServer: @Sendable () -> FileServer
     // A Windows machine's display takes them.
     private let dropFiles: FileDropHandler
@@ -223,7 +241,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
     // engine's own. Without `sound`, machines play and record silence; without `makeVideo`, they record no video.
     public init(
         presentDisplay: @escaping DisplayPresenter, bindNetwork: @escaping NetworkBinder,
-        connectGuestAgent: @escaping GuestAgentConnector, makeFileServer: @escaping @Sendable () -> FileServer,
+        guestAgent: GuestAgentEndpoint, makeFileServer: @escaping @Sendable () -> FileServer,
         dropFiles: @escaping FileDropHandler, dragOut: FileDragOut, powerSource: PowerSource,
         diskImages: any DiskImageCopier, consoleLogs: any ConsoleLogs,
         serialPortID: @escaping @Sendable (VirtualMachineID) -> USBDeviceID? = { _ in nil }, sound: SoundHost? = nil,
@@ -238,7 +256,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
         self.consoleLogs = consoleLogs
         self.presentDisplay = presentDisplay
         self.bindNetwork = bindNetwork
-        self.connectGuestAgent = connectGuestAgent
+        self.guestAgent = guestAgent
         self.makeFileServer = makeFileServer
         self.dropFiles = dropFiles
         self.dragOut = dragOut
@@ -263,7 +281,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
         }
         let machine = try HypervisorMachine(
             spec: spec, boot: boot, powerSource: powerSource, diskImages: diskImages, network: network,
-            fileServer: makeFileServer(), connectGuestAgent: connectGuestAgent,
+            fileServer: makeFileServer(), guestAgent: guestAgent,
             serialPortID: serialPortID(spec.id) ?? DeviceIdentifiers.serialPort, sound: sound, makeVideo: makeVideo,
             makeViewSource: makeViewSource, consoleLogs: consoleLogs, engineRevision: engineRevision, discs: discs.discs
         )

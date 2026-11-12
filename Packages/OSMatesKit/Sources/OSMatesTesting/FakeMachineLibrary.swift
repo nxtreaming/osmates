@@ -8,6 +8,8 @@ public actor FakeMachineStore: MachineStore {
     public private(set) var configurations: [VirtualMachineID: MachineConfiguration] = [:]
     public private(set) var seeds: [VirtualMachineID: CloudInitSeed] = [:]
     public private(set) var baseImages: [VirtualMachineID: URL] = [:]
+    // The firmware a Linux machine on the engine was staged with (ADR-0187).
+    public private(set) var stagedFirmware: [VirtualMachineID: UEFIFirmware] = [:]
     public var failure: (any Error)?
 
     public init() {}
@@ -192,13 +194,14 @@ public actor FakeMachineStore: MachineStore {
         discarding = action
     }
 
-    public func stage(_ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed)
-        async throws
-    {
+    public func stage(
+        _ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed, firmware: UEFIFirmware?
+    ) async throws {
         if let failure { throw failure }
         staged[configuration.id] = configuration
         seeds[configuration.id] = seed
         baseImages[configuration.id] = baseImage
+        stagedFirmware[configuration.id] = firmware
     }
 
     public func stage(_ configuration: MachineConfiguration) async throws -> MachineBundle {

@@ -119,9 +119,36 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
     }
 
     // Secure Boot, set from the loader of the disk a Linux machine is made from; an installer's system and another
-    // app's machine start with the firmware's own store (ADR-0167).
+    // app's machine start with the firmware's own store (ADR-0167), and the engine has none for Linux (ADR-0187).
     public var takesSecureBoot: Bool {
-        system == .linux && engine == .virtualization && source != .otherApp && installer == nil
+        system == .linux && engine.has(.secureBoot, for: system) && source != .otherApp && installer == nil
+    }
+
+    // A Linux server from a cloud image runs on either engine. A desktop's set-up, an installer, the template for
+    // agents, a disk image and another app's machine stay on Virtualization.framework, whose console and devices
+    // their set-up was made for (ADR-0187).
+    public var takesEngineChoice: Bool {
+        system == .linux && source == .cloudImage && desktop == nil && installer == nil && !becomesTemplate
+    }
+
+    // The engines a request may name, the template's own first.
+    public var engines: [VirtualMachineEngineKind] {
+        takesEngineChoice ? VirtualMachineEngineKind.choices(for: system) : [engine]
+    }
+
+    // The template a creation on `engine` makes its machine from: the engine's sound and 3D, and a display it takes.
+    // Nil for an engine the template does not run on.
+    public func on(_ engine: VirtualMachineEngineKind) -> MachineTemplate? {
+        guard engine != self.engine else { return self }
+        guard engines.contains(engine) else { return nil }
+        var template = self
+        template.engine = engine
+        template.sound = engine.takesSound(system)
+        template.acceleratedGraphics = acceleratedGraphics && engine.has(.acceleratedGraphics, for: system)
+        if let display, (try? display.validate(engine: engine, system: system)) == nil {
+            template.display = DisplaySpec(width: display.width, height: display.height)
+        }
+        return template
     }
 
     public var isDesktop: Bool {
