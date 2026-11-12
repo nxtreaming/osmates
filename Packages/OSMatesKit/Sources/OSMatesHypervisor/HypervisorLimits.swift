@@ -40,9 +40,14 @@ struct HypervisorLimits: Equatable, Sendable {
         (UInt64(1) << UInt64(maximumAddressBits)) - MemoryMap.ram
     }
 
-    // The default address size, or the smallest larger one that holds the machine's RAM; machines that fit keep the
-    // address space they always had.
-    func addressBits(cpuCount: Int, memorySize: UInt64) throws -> UInt32 {
+    // Whether the largest address size reaches the end of `window`.
+    func holds(_ window: Range<UInt64>) -> Bool {
+        maximumAddressBits >= 64 || window.upperBound <= UInt64(1) << UInt64(maximumAddressBits)
+    }
+
+    // The default address size, or the smallest larger one that holds the machine's RAM and the high PCI window it has,
+    // which `holds` said fits; machines that fit keep the address space they always had.
+    func addressBits(cpuCount: Int, memorySize: UInt64, highWindow: Range<UInt64>? = nil) throws -> UInt32 {
         try Self.checkRedistributorRegion(redistributorRegionSize)
         guard cpuCounts.contains(cpuCount) else {
             throw HypervisorError.overLimit(
@@ -54,7 +59,7 @@ struct HypervisorLimits: Equatable, Sendable {
                 "\(memorySize >> 20) MiB of memory: this Mac's Hypervisor.framework addresses at most "
                     + "\(largestMemory >> 20) MiB above the machine's RAM base")
         }
-        let top = MemoryMap.ram + memorySize
+        let top = max(MemoryMap.ram + memorySize, highWindow?.upperBound ?? 0)
         var bits = defaultAddressBits
         while bits < maximumAddressBits, UInt64(1) << UInt64(bits) < top {
             bits += 1

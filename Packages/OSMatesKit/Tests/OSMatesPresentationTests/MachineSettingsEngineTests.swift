@@ -17,8 +17,9 @@ extension MachineSettingsModelTests {
         let engine = try await model(onTheEngine, pane: .hardware)
         #expect(engine.engine == .hypervisor)
         #expect(engine.engineFacts?.has == [.battery, .fiveMouseButtons, .sound])
-        #expect(engine.engineFacts?.lacks == [.rosetta, .secureBoot, .acceleratedGraphics])
+        #expect(engine.engineFacts?.lacks == [.rosetta, .secureBoot])
         #expect(!engine.hasRosetta && !engine.hasSecureBoot && engine.hasSound)
+        #expect(!engine.hasAcceleratedGraphics, "no display")
 
         let framework = try await model(try await machine("framework"), pane: .hardware)
         #expect(framework.engine == .virtualization)

@@ -392,6 +392,13 @@ import Testing
             other.display = DisplaySpec(width: 1920, height: 1080)
             #expect(throws: AcceleratedGraphicsError.notOnThisMachine) { try on.validate(for: Self.spec(of: other)) }
         }
+        // On the engine too (ADR-0193).
+        var engine = Self.machine(.linux)
+        engine.chosenEngine = .hypervisor
+        engine.display = DisplaySpec(width: 1280, height: 800)
+        try on.validate(for: Self.spec(of: engine))
+        on.apply(to: &engine)
+        #expect(Self.spec(of: engine).hasAcceleratedGraphics && Self.spec(of: engine).boot.engine == .hypervisor)
     }
 
     // From the next start (ADR-0144).

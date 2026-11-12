@@ -2906,6 +2906,13 @@ public actor MachineLibrary {
         try await storing { try await store.replaceFirmware(of: machine.id, with: firmware.code) }
     }
 
+    #if DEBUG
+        // The Debug build's switch on a stopped clone: its variable store first, then the record (ADR-0193 point 11).
+        public func setDeveloperSecureBoot(_ on: Bool, of machine: MachineConfiguration) async throws {
+            try await storing { try await store.setSecureBootEnable(on, of: machine.id) }
+        }
+    #endif
+
     public func recordFirmware(_ record: FirmwareRecord, of machine: MachineConfiguration) async throws
         -> MachineConfiguration
     {

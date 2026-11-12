@@ -4,7 +4,7 @@ import OSMatesApplication
 import OSMatesDomain
 
 // A Windows machine's firmware.fd: read, swapped in one step while the machine is stopped, and held by its snapshots
-// (ADR-0172). nvram.bin is only read here.
+// (ADR-0172). nvram.bin is only read here, but by a Debug build's Secure Boot switch (ADR-0193 point 11).
 extension FileMachineStore {
     public func snapshotHoldsFirmware(_ snapshot: UUID, of id: VirtualMachineID) async -> Bool {
         DiskImageFile.exists(bundle(for: id).snapshot(snapshot).firmwareCode)
@@ -49,4 +49,20 @@ extension FileMachineStore {
         guard DiskImageFile.exists(bundle.url) else { throw StorageError.noBundle(id) }
         try DiskImageFile.replace(bundle.firmwareCode, withCopyOf: code, discard: trash.discard)
     }
+
+    #if DEBUG
+        // The store rewritten whole beside the old one and renamed over it, as the machine is stopped.
+        public func setSecureBootEnable(_ on: Bool, of id: VirtualMachineID) async throws {
+            let file = bundle(for: id).variableStore
+            do {
+                var store = try FirmwareVariableStore(image: Data(contentsOf: file))
+                store.setSecureBootEnable(on)
+                try store.image().write(to: file, options: .atomic)
+            } catch let error as FirmwareVariableStoreError {
+                throw StorageError.writeFailed(file.path, error.description)
+            } catch {
+                throw StorageError.writeFailed(file.path, error.localizedDescription)
+            }
+        }
+    #endif
 }

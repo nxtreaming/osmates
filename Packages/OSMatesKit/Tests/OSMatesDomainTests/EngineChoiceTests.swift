@@ -19,9 +19,9 @@ import Testing
     @Test func eachEngineGivesLinuxItsCapabilities() {
         let engine = VirtualMachineEngineKind.hypervisor.capabilities(for: .linux)
         let framework = VirtualMachineEngineKind.virtualization.capabilities(for: .linux)
-        #expect(engine == [.battery, .fiveMouseButtons, .sound, .memorySnapshots])
+        #expect(engine == [.battery, .fiveMouseButtons, .sound, .memorySnapshots, .acceleratedGraphics])
         #expect(framework == [.memorySnapshots, .rosetta, .secureBoot, .acceleratedGraphics])
-        #expect(engine.intersection(framework) == [.memorySnapshots], "memory snapshots on both")
+        #expect(engine.intersection(framework) == [.memorySnapshots, .acceleratedGraphics], "both have these")
     }
 
     @Test func windowsAndMacOSHaveOneEngine() {
@@ -46,12 +46,12 @@ import Testing
 
     @Test func factsSayWhatTheOtherEngineWouldGive() {
         let engine = EngineFacts(engine: .hypervisor, system: .linux)
-        #expect(engine.has == [.battery, .fiveMouseButtons, .sound, .memorySnapshots])
-        #expect(engine.lacks == [.rosetta, .secureBoot, .acceleratedGraphics])
+        #expect(engine.has == [.battery, .fiveMouseButtons, .sound, .memorySnapshots, .acceleratedGraphics])
+        #expect(engine.lacks == [.rosetta, .secureBoot])
         #expect(
             engine.summary
-                == "It runs on OSMates' own engine, with the Mac's battery, back and forward mouse buttons, sound and "
-                + "snapshots with memory and suspend; without Rosetta, Secure Boot and 3D acceleration.")
+                == "It runs on OSMates' own engine, with the Mac's battery, back and forward mouse buttons, sound, "
+                + "snapshots with memory and suspend and 3D acceleration; without Rosetta and Secure Boot.")
         let offered = EngineFacts(engine: .virtualization, system: .linux)
         #expect(offered.lacks == [.battery, .fiveMouseButtons, .sound])
         // A desktop on Virtualization.framework has sound by its settings.
@@ -64,7 +64,7 @@ import Testing
         framework.rosetta = true
         #expect(framework.engineFacts.has == [.memorySnapshots])
         #expect(framework.engineFacts.lacks == [.battery, .fiveMouseButtons, .sound])
-        #expect(linux(engine: .hypervisor).engineFacts.lacks == [.rosetta, .secureBoot, .acceleratedGraphics])
+        #expect(linux(engine: .hypervisor).engineFacts.lacks == [.rosetta, .secureBoot])
         #expect(
             EngineFacts(engine: .virtualization, system: .macOS).summary
                 == "It runs on Virtualization.framework, with sound and snapshots with memory and suspend.")
@@ -82,6 +82,21 @@ import Testing
         #expect(MachineDetails(desktop).engineFacts == desktop.engineFacts)
         desktop.acceleratedGraphics = nil
         #expect(desktop.engineFacts.has == [.sound, .memorySnapshots])
+    }
+
+    // On the engine too: its accelerated GPU saves no state either (ADR-0193).
+    @Test func aMachineOnTheEngineWithThreeDHasNoMemorySnapshots() {
+        var machine = linux(engine: .hypervisor)
+        machine.display = DisplaySpec(width: 1600, height: 900)
+        machine.acceleratedGraphics = true
+        #expect(machine.takesAcceleratedGraphics && machine.hasAcceleratedGraphics)
+        #expect(machine.engineFacts.has == [.battery, .fiveMouseButtons, .sound])
+        #expect(machine.engineFacts.lacks == [.rosetta, .secureBoot])
+        let spec = machine.spec(in: MachineBundle(library: URL(filePath: "/Machines"), id: machine.id))
+        #expect(spec.hasAcceleratedGraphics)
+        #expect(spec.engineFacts.has == [.battery, .fiveMouseButtons, .sound, .acceleratedGraphics])
+        machine.acceleratedGraphics = nil
+        #expect(machine.engineFacts.has == [.battery, .fiveMouseButtons, .sound, .memorySnapshots])
     }
 
     // `vm info` gives a spec file's machine no setting lines, so its facts name the settings it turns on.
@@ -106,16 +121,17 @@ import Testing
 
         let engine = linux(engine: .hypervisor)
         let onEngine = engine.spec(in: MachineBundle(library: URL(filePath: "/Machines"), id: engine.id))
-        #expect(onEngine.engineFacts == EngineFacts(engine: .hypervisor, system: .linux))
+        #expect(onEngine.engineFacts == EngineFacts(engine: .hypervisor, system: .linux, settingsOn: []))
+        #expect(onEngine.engineFacts.has == [.battery, .fiveMouseButtons, .sound, .memorySnapshots])
     }
 
     // Memory snapshots are on both engines, so choosing one changes the rest; a system of one engine has no choice.
     @Test func distinguishingFactsLeaveOutWhatBothEnginesHave() {
         let engine = EngineFacts(engine: .hypervisor, system: .linux).distinguishing(for: .linux)
         #expect(engine.has == [.battery, .fiveMouseButtons, .sound])
-        #expect(engine.lacks == [.rosetta, .secureBoot, .acceleratedGraphics])
+        #expect(engine.lacks == [.rosetta, .secureBoot])
         let framework = EngineFacts(engine: .virtualization, system: .linux).distinguishing(for: .linux)
-        #expect(framework.has == [.rosetta, .secureBoot, .acceleratedGraphics])
+        #expect(framework.has == [.rosetta, .secureBoot])
         #expect(framework.lacks == [.battery, .fiveMouseButtons, .sound])
         #expect(linux(engine: nil).engineFacts.distinguishing(for: .linux).has.isEmpty)
         let desktop = EngineFacts(engine: .virtualization, system: .linux, settingsOn: [], adding: [.sound])
@@ -175,7 +191,7 @@ import Testing
         #expect(spec.serialConsoleLog == bundle.serialLog)
         #expect(spec.sound == .quiet, "a machine made before its settings is muted")
         #expect(spec.takesSound)
-        #expect(!spec.takesRosetta && !spec.takesAcceleratedGraphics)
+        #expect(!spec.takesRosetta && !spec.takesAcceleratedGraphics, "no display")
         try spec.validate()
         try machine.validate()
 
@@ -202,11 +218,13 @@ import Testing
         machine.rosetta = true
         #expect(throws: VirtualMachineSpecError.invalidRosetta(.notOnThisMachine)) { try machine.validate() }
         machine.rosetta = nil
-        machine.display = DisplaySpec(width: 1280, height: 800)
         machine.acceleratedGraphics = true
-        #expect(throws: VirtualMachineSpecError.invalidAcceleratedGraphics(.notOnThisMachine)) {
+        #expect(throws: VirtualMachineSpecError.invalidAcceleratedGraphics(.notOnThisMachine), "no display") {
             try machine.validate()
         }
+        machine.display = DisplaySpec(width: 1280, height: 800)
+        #expect(machine.takesAcceleratedGraphics)
+        try machine.validate()
         let framework = linux(engine: .virtualization)
         #expect(framework.takesRosetta && framework.takesSecureBoot && !framework.takesSound)
     }
@@ -255,9 +273,7 @@ import Testing
                 .contains(MachineRequestProblem(.secureBoot, .secureBootNotForSystem)))
         request.secureBoot = nil
         request.acceleratedGraphics = true
-        #expect(
-            request.problems(template: debian, host: host)
-                .contains(MachineRequestProblem(.engine, .engineLacks(.acceleratedGraphics))))
+        #expect(!request.problems(template: debian, host: host).contains { $0.field == .engine }, "3D on the engine")
 
         let desktop = try #require(MachineTemplate.named("debian-13-desktop"))
         var onDesktop = MachineRequest(template: desktop, name: "desk")

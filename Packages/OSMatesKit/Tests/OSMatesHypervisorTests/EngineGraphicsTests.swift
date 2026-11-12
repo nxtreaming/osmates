@@ -1,0 +1,139 @@
+import Foundation
+import OSMatesDomain
+import OSMatesGPU
+import OSMatesTesting
+import Testing
+
+@testable import OSMatesHypervisor
+
+// ADR-0193: a run gets the accelerated GPU from its 3D setting and a renderer that starts; any other keeps the 2D one.
+@Suite(.timeLimit(.minutes(1))) struct EngineGraphicsTests {
+    struct Failed: Error {}
+
+    static let boot = FirmwareBoot(
+        code: URL(filePath: "/tmp/firmware.fd"), variables: URL(filePath: "/tmp/nvram.bin"), processor: .standard)
+
+    static func spec(memory: UInt64 = 4 << 30, basicDisplay: Bool? = nil) -> VirtualMachineSpec {
+        VirtualMachineSpec(
+            name: "debian", cpuCount: 2, memorySize: memory, boot: .firmware(boot), disks: [],
+            display: DisplaySpec(width: 1280, height: 800), guestSystem: .linux, basicDisplay: basicDisplay)
+    }
+
+    static let venus: HypervisorEngine.GPURendererMaker = {
+        let renderer = FakeGPURenderer()
+        renderer.update { $0.capsets[4] = (0, 160) }
+        return renderer
+    }
+
+    static func graphics(
+        _ spec: VirtualMachineSpec = spec(), accelerated: Bool = true, displays: Int = 1, restoring: Bool = false,
+        limits: HypervisorLimits = HypervisorLimitsTests.mac, makeRenderer: HypervisorEngine.GPURendererMaker? = venus
+    ) -> EngineGraphics? {
+        HypervisorMachine.acceleratedGraphics(
+            for: spec, accelerated: accelerated, displays: displays, restoring: restoring, limits: limits,
+            makeRenderer: makeRenderer)
+    }
+
+    @Test func keepsThe2DGPUWithout3D() {
+        #expect(Self.graphics(accelerated: false) == nil)
+    }
+
+    @Test func keepsThe2DGPUOnTheBasicDisplayForARestoreOrWithoutARenderer() {
+        #expect(Self.graphics(Self.spec(basicDisplay: true)) == nil)
+        #expect(Self.graphics(restoring: true) == nil, "saved memory is a 2D run's")
+        #expect(Self.graphics(makeRenderer: nil) == nil)
+        #expect(Self.graphics(makeRenderer: { throw Failed() }) == nil, "a renderer that does not start")
+        var headless = Self.spec()
+        headless.display = nil
+        #expect(Self.graphics(headless) == nil)
+    }
+
+    // The window after RAM, which the Mac's guest addresses hold, and Venus with it.
+    @Test func startsTheRendererWithTheHostVisibleRegion() throws {
+        let graphics = try #require(Self.graphics(displays: 2))
+        defer { graphics.gpu.stop() }
+        #expect(graphics.highWindow == MemoryMap.highPCIMemory(memorySize: 4 << 30))
+        #expect(graphics.gpu.capsets == [1, 2, 4] && graphics.gpu.scanoutCount == 2)
+    }
+
+    // A Mac whose guest addresses stop short of the window runs the GPU without the region, and without Venus.
+    @Test func leavesTheRegionOutWhereTheAddressesStopShort() throws {
+        let small = HypervisorLimits(
+            maximumCPUCount: 64, redistributorRegionSize: 256 * (128 << 10), defaultAddressBits: 33,
+            maximumAddressBits: 33)
+        let graphics = try #require(Self.graphics(limits: small))
+        defer { graphics.gpu.stop() }
+        #expect(graphics.highWindow == nil && graphics.gpu.capsets == [1, 2])
+    }
+}
+
+// ADR-0193: the 64-bit PCI window of a machine with the accelerated GPU, after its RAM, in the guest's addresses, the
+// device tree and the DSDT's _CRS; a machine without it keeps the layout it had.
+@Suite struct HighPCIWindowTests {
+    @Test func liesAfterRAMAlignedToItsSize() {
+        #expect(MemoryMap.highPCIMemorySize == 8 << 30)
+        #expect(MemoryMap.highPCIMemory(memorySize: 1 << 30) == (8 << 30)..<(16 << 30))
+        #expect(MemoryMap.highPCIMemory(memorySize: 7 << 30) == (8 << 30)..<(16 << 30), "RAM ends at 8 GiB")
+        #expect(MemoryMap.highPCIMemory(memorySize: 8 << 30) == (16 << 30)..<(24 << 30))
+        for memory: UInt64 in [128 << 20, 3 << 30, 60 << 30, 200 << 30] {
+            let window = MemoryMap.highPCIMemory(memorySize: memory)
+            #expect(window.lowerBound >= MemoryMap.ram + memory && window.lowerBound % (8 << 30) == 0)
+            #expect(window.lowerBound >= 1 << 32, "above 4 GiB")
+        }
+    }
+
+    @Test func growsTheAddressSizeToHoldIt() throws {
+        let mac = HypervisorLimitsTests.mac
+        #expect(try mac.addressBits(cpuCount: 4, memorySize: 8 << 30, highWindow: (16 << 30)..<(24 << 30)) == 36)
+        let window = MemoryMap.highPCIMemory(memorySize: 60 << 30)
+        #expect(window.upperBound == 72 << 30)
+        #expect(try mac.addressBits(cpuCount: 4, memorySize: 60 << 30, highWindow: window) == 37)
+        #expect(try mac.addressBits(cpuCount: 4, memorySize: 60 << 30) == 36, "without it, the address space it had")
+        #expect(mac.holds(window) && !mac.holds((1 << 40)..<((1 << 40) + (8 << 30))))
+    }
+
+    static func pciRanges(_ description: MachineDescription) throws -> [UInt32] {
+        let node = try #require(description.deviceTree().children.first { $0.name == "pcie@10000000" })
+        let ranges = try #require(node.properties.first { $0.name == "ranges" }).value
+        return stride(from: 0, to: ranges.count, by: 4).map { offset in
+            ranges[(ranges.startIndex + offset)..<(ranges.startIndex + offset + 4)].reduce(0) { $0 << 8 | UInt32($1) }
+        }
+    }
+
+    static func description(window: Range<UInt64>?) -> MachineDescription {
+        MachineDescription(
+            cpuCount: 1, memorySize: 1 << 30, distributorSize: 0x1_0000,
+            redistributorRegion: HypervisorLimitsTests.region,
+            messageFrameSize: 0x1_0000, messageInterrupts: 96..<160, tpm: nil, highPCIMemory: window)
+    }
+
+    // Identity-mapped 64-bit memory, after the I/O and 32-bit windows: EDK2 puts every 64-bit BAR there.
+    @Test func entersTheDeviceTreesRanges() throws {
+        let plain = try Self.pciRanges(Self.description(window: nil))
+        #expect(plain.count == 14)
+        let ranges = try Self.pciRanges(Self.description(window: (8 << 30)..<(16 << 30)))
+        #expect(Array(ranges.prefix(14)) == plain)
+        #expect(Array(ranges.dropFirst(14)) == [0x0300_0000, 2, 0, 2, 0, 2, 0])
+    }
+
+    static func dsdt(window: Range<UInt64>?) throws -> Data {
+        let files = ACPITables(
+            cpuCount: 1, caches: [], redistributorRegion: HypervisorLimitsTests.region, messageFrameSize: 0x10000,
+            messageInterrupts: 96..<160, tpm: nil, batterySerial: ACPITablesTests.serial, highPCIMemory: window
+        ).files()
+        return try #require(files.first { $0.name == ACPITables.tablesFile }).data
+    }
+
+    // QWordMemory (ResourceProducer, PosDecode, MinFixed, MaxFixed, NonCacheable, ReadWrite, 0, 0x200000000,
+    // 0x3FFFFFFFF, 0, 0x200000000), as iasl compiles it, in PCI0's _CRS between the 32-bit window and the ports.
+    @Test func entersThePCIRootsResources() throws {
+        let descriptor = ACPITablesTests.compiled(
+            """
+            8A2B0000 0C010000 00000000 00000000 00000200 0000FFFF FFFF0300 00000000 00000000 00000000 00000200 0000
+            """)
+        let with = try Self.dsdt(window: (8 << 30)..<(16 << 30))
+        #expect(with.firstRange(of: descriptor) != nil)
+        let without = try Self.dsdt(window: nil)
+        #expect(without.firstRange(of: descriptor.prefix(6)) == nil)
+    }
+}

@@ -206,8 +206,8 @@ extension VirtualMachineCommand {
                 can't have it.
 
                 --3d draws a Linux machine's display with the Mac's GPU, with OpenGL ES 3.0, from its next start; \
-                --no-3d goes back to Virtualization.framework's 2D display. A machine with it can't be suspended or \
-                keep its memory in a snapshot. debian-13-desktop and omarchy machines have it from their creation.
+                --no-3d goes back to its engine's 2D display. A machine with it can't be suspended or keep its \
+                memory in a snapshot. debian-13-desktop and omarchy machines have it from their creation.
 
                 --secure-boot turns a Linux machine's Secure Boot on from its next start, with Apple's default keys: \
                 Microsoft's UEFI CAs in db, which sign the shims of Debian, Ubuntu, Fedora and most distributions. The \
@@ -468,7 +468,8 @@ extension VirtualMachineCommand {
                 lines.append(VirtualMachineToolbox.describe(acceleratedGraphics: on))
             }
             if secureBoot != nil {
-                lines.append(VirtualMachineToolbox.describe(secureBoot: info.configuration?.secureBoot ?? secureBoot))
+                lines.append(
+                    Self.describe(secureBoot: info.configuration?.secureBoot ?? secureBoot, of: info.configuration))
             }
             if displays != nil {
                 let count = info.configuration.map { $0.displayCount ?? 1 } ?? displays ?? 1
@@ -477,6 +478,16 @@ extension VirtualMachineCommand {
                         displayCount: count, guestDrawsOne: info.guestDrawsOneDisplay == true, fromNextStart: true))
             }
             print(lines.isEmpty ? "Changed \(machine)." : lines.joined(separator: "\n"))
+        }
+
+        // A Debug build's switch on a Windows clone keeps the keys Windows' firmware has (ADR-0193 point 11).
+        static func describe(secureBoot: Bool?, of machine: MachineDetails?) -> String {
+            #if DEBUG
+                if secureBoot == true, let machine, DeveloperSecureBoot.isSwitch(.secureBoot(true), for: machine) {
+                    return "Secure Boot: on from the machine's next start; the firmware's keys stay as they are."
+                }
+            #endif
+            return VirtualMachineToolbox.describe(secureBoot: secureBoot)
         }
 
         static func repositoryCaution(machine: String, folder: String) -> String {

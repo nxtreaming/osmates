@@ -1,3 +1,5 @@
+import OSMatesGPU
+
 // The layout of QEMU's virt machine, which EDK2's ArmVirtQemu firmware and later virtio-win expect (ADR-0018).
 enum MemoryMap {
     static let codeFlash: UInt64 = 0x0000_0000
@@ -33,6 +35,17 @@ enum MemoryMap {
     static let pciBusCount = pciConfigurationSize >> 20
     static let deviceSize: UInt64 = 0x1000
     static let ram: UInt64 = 0x4000_0000
+    // The accelerated GPU's host-visible BAR and the 64-bit BARs the firmware puts beside it once there is room above
+    // 4 GiB (ADR-0193).
+    static let highPCIMemorySize = 2 * GPULimits.hostVisibleSize
+
+    // The 64-bit PCI window of a machine with the accelerated GPU: after its RAM, aligned to its size, as QEMU's virt
+    // machine places its high regions.
+    static func highPCIMemory(memorySize: UInt64) -> Range<UInt64> {
+        let top = ram + memorySize
+        let base = (top + highPCIMemorySize - 1) / highPCIMemorySize * highPCIMemorySize
+        return base..<base + highPCIMemorySize
+    }
 
     // Shared peripheral interrupts, numbered from the first SPI as the device tree counts them.
     static let uartInterrupt: UInt32 = 1

@@ -33,7 +33,7 @@ extension IntegrationTests {
             #expect(try environment.guestOutput(name, "systemctl", "is-active", "osmates-agent") == "active")
             let facts = try #require(try environment.info(of: name).engine)
             #expect(facts.engine == .hypervisor)
-            #expect(facts.has.contains(.battery) && facts.lacks == [.rosetta, .secureBoot, .acceleratedGraphics])
+            #expect(facts.has.contains(.battery) && facts.lacks == [.rosetta, .secureBoot])
             #expect(
                 try await environment.eventually(timeout: .seconds(30)) {
                     try environment.info(of: name).activity != nil
@@ -96,7 +96,7 @@ extension IntegrationTests {
             #expect(
                 info.contains(
                     "It runs on OSMates' own engine, with the Mac's battery, back and forward mouse buttons, sound and "
-                        + "snapshots with memory and suspend; without Rosetta, Secure Boot and 3D acceleration."),
+                        + "snapshots with memory and suspend; without Rosetta and Secure Boot."),
                 "\(info)")
             #expect(try environment.guestOutput(name, "cat", "/proc/asound/cards").contains("OSMates Audio"))
         }

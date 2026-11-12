@@ -50,6 +50,29 @@ import Testing
         }
     }
 
+    #if DEBUG
+        // ADR-0193 point 11: a Debug build turns Secure Boot off on a shut-down Windows clone, in its variable store,
+        // so that a test-signed driver loads; a suspended clone keeps its store, as its memory holds the firmware's.
+        @Test func aDebugBuildTurnsItOffOnAWindowsClone() async throws {
+            let clone = MachineConfiguration(
+                name: "gpu3d-dev", operatingSystem: .windows, cpuCount: 4, memorySize: 4 << 30, diskSize: 64 << 30,
+                network: .nat(macAddress: MACAddress.randomLocallyAdministered()), account: GuestAccount(user: "dat"),
+                origin: MachineOrigin(machine: VirtualMachineID(), name: "winbase"))
+            try await world.store.update(clone)
+            let info = try await world.supervisor.change(.secureBoot(false), of: "gpu3d-dev")
+            #expect(await world.store.secureBootEnable[clone.id] == false)
+            #expect(info.configuration?.secureBoot == false)
+            _ = try await world.supervisor.change(.secureBoot(true), of: "gpu3d-dev")
+            #expect(await world.store.secureBootEnable[clone.id] == true)
+
+            await world.store.suspend(clone.id, UpdateWorld.suspension)
+            await #expect(throws: ServiceError.self) {
+                _ = try await world.supervisor.change(.secureBoot(false), of: "gpu3d-dev")
+            }
+            #expect(await world.store.secureBootEnable[clone.id] == true)
+        }
+    #endif
+
     @Test func aCreationRefusedForAnUnsignedLoaderIsDiscarded() async throws {
         let loader = "\\EFI\\BOOT\\BOOTAA64.EFI on partition 1 (EFI system)"
         await world.images.setDiskImageInfo(

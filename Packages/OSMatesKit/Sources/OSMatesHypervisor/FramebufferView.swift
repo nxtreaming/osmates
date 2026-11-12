@@ -1,12 +1,14 @@
 import AppKit
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesScanout
 import QuartzCore
 import UniformTypeIdentifiers
 import os
 
 // Draws only when something new waits, at the screen's rate while the guest draws (ADR-0189), and not at all while
-// nobody sees it (ADR-0048).
+// nobody sees it (ADR-0048). An accelerated GPU's scanout shows on a Metal layer over the frame, which its presenter
+// draws at the same pace; the ramfb and the 2D GPU's scanout are images (ADR-0157).
 @MainActor
 final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDelegate, HypervisorDisplayView {
     private let display: MachineDisplay
@@ -24,6 +26,8 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     private var loggedRange: FramePacing<ContinuousClock>.Range?
     private var shownFrame: FrameID?
     private var shownFramebuffer: (width: Int, height: Int, isGPU: Bool)?
+    // The accelerated GPU's layer, made once the GPU shows, and the GPU it presents.
+    private(set) var scanout: (view: ScanoutView, source: ObjectIdentifier)?
     private var occlusion: (any NSObjectProtocol)?
     private var windowObservers: [any NSObjectProtocol] = []
     // The person's buttons down in the guest, the wheel's part of a unit, and the drag off the view.
@@ -176,16 +180,69 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         apply()
     }
 
-    // Draws the newest frame once it is another, and takes the wake it answers.
-    private func refresh() {
+    // Draws the newest frame once it is another, and takes the wake it answers. The link runs on while a scanout's
+    // present waits or is on its way.
+    func refresh() {
         let isWoken = display.takeWake()
         followFramebuffer()
         let frame = display.frame
-        pacing.saw(newFrame: isWoken || frame != shownFrame)
+        let presenting = presentScanout()
+        pacing.saw(newFrame: isWoken || frame != shownFrame || presenting == true)
         schedule.isWoken = pacing.isDrawing
+        guard presenting == nil else {
+            shownFrame = frame
+            return
+        }
         guard frame != shownFrame || layer?.contents == nil else { return }
         layer?.contents = display.image()
         shownFrame = frame
+    }
+
+    // Nil while the window draws an image; else whether the presenter has a frame still to present. The layer keeps
+    // the last frame while the driver replaces the scanout.
+    private func presentScanout() -> Bool? {
+        guard case .scanout(let source, let isLive) = display.windowSource else {
+            if let scanout, !scanout.view.isHidden {
+                scanout.view.isHidden = true
+                layer?.contents = nil
+            }
+            return nil
+        }
+        let view = scanoutView(of: source)
+        if view.isHidden || layer?.contents != nil {
+            view.isHidden = false
+            layer?.contents = nil
+        }
+        guard isLive else { return false }
+        view.presenter.tick()
+        return view.presenter.isPresenting
+    }
+
+    private func scanoutView(of source: any ScanoutSource) -> ScanoutView {
+        if let scanout, scanout.source == ObjectIdentifier(source) {
+            return scanout.view
+        }
+        scanout?.view.removeFromSuperview()
+        let view = ScanoutView(source: source, refreshesItself: false)
+        addSubview(view)
+        scanout = (view, ObjectIdentifier(source))
+        placeScanout()
+        return view
+    }
+
+    // Where the image would be, letterboxed at the display's size.
+    private func placeScanout() {
+        guard let scanout else { return }
+        let size = shownFramebuffer ?? display.shownFramebuffer
+        scanout.view.frame = size.flatMap { Self.frame(of: $0.width, $0.height, in: bounds) } ?? bounds
+    }
+
+    // The scanout's drawable changed size, which the presenter draws at the next step.
+    private func wakeScanout() {
+        guard let scanout, !scanout.view.isHidden else { return }
+        pacing.saw(newFrame: true)
+        schedule.isWoken = pacing.isDrawing
+        apply()
     }
 
     private func apply() {
@@ -223,14 +280,22 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         schedule.showsGPU = shown.isGPU
         guard shownFramebuffer.map({ $0 != shown }) ?? true else { return }
         shownFramebuffer = shown
+        placeScanout()
         window?.invalidateCursorRects(for: self)
         recentrePointer()
     }
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
+        placeScanout()
+        wakeScanout()
         window?.invalidateCursorRects(for: self)
         recentrePointer()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        wakeScanout()
     }
 
     override func setFrameOrigin(_ newOrigin: NSPoint) {

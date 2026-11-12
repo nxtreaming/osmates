@@ -13,23 +13,26 @@ struct ACPITables {
     // A VM generation counter, for a machine with a generation (ADR-0064).
     let hasGenerationCounter: Bool
     let caches: [ProcessorCache]
+    // The 64-bit PCI window of a machine with the accelerated GPU (ADR-0193).
+    let highPCIMemory: Range<UInt64>?
 
     init(
         cpuCount: Int, caches: [ProcessorCache], interruptController: InterruptController, tpm: TPMInterfaceKind?,
-        batterySerial: String, hasGenerationCounter: Bool = false
+        batterySerial: String, hasGenerationCounter: Bool = false, highPCIMemory: Range<UInt64>? = nil
     ) {
         self.init(
             cpuCount: cpuCount, caches: caches, redistributorRegion: interruptController.layout.redistributorRegion,
             messageFrameSize: interruptController.messageFrameSize,
             messageInterrupts: interruptController.messageInterrupts, tpm: tpm, batterySerial: batterySerial,
-            hasGenerationCounter: hasGenerationCounter)
+            hasGenerationCounter: hasGenerationCounter, highPCIMemory: highPCIMemory)
     }
 
     init(
         cpuCount: Int, caches: [ProcessorCache], redistributorRegion: InterruptController.RedistributorRegion,
         messageFrameSize: UInt64, messageInterrupts: Range<UInt32>, tpm: TPMInterfaceKind?, batterySerial: String,
-        hasGenerationCounter: Bool = false
+        hasGenerationCounter: Bool = false, highPCIMemory: Range<UInt64>? = nil
     ) {
+        self.highPCIMemory = highPCIMemory
         self.cpuCount = cpuCount
         self.caches = caches
         self.redistributorRegion = redistributorRegion
@@ -514,9 +517,10 @@ struct ACPITables {
                 ])
             }
         }
+        let high = highPCIMemory.map { ResourceDescriptor.memory64(base: $0.lowerBound, length: UInt64($0.count)) }
         let windows = AML.resources(
             ResourceDescriptor.busNumbers(0...UInt16(MemoryMap.pciBusCount - 1)),
-            ResourceDescriptor.memory(base: MemoryMap.pciMemory, length: MemoryMap.pciMemorySize),
+            ResourceDescriptor.memory(base: MemoryMap.pciMemory, length: MemoryMap.pciMemorySize), high ?? [],
             ResourceDescriptor.translatedPorts(length: MemoryMap.pciIOSize, translation: MemoryMap.pciIO))
         let control = AML.method(
             "_OSC", arguments: 4,

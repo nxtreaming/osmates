@@ -14,12 +14,30 @@ import Testing
             try DisplaySpec(width: 2880, height: 1800, scale: 3).validate(engine: .hypervisor, system: .windows)
         }
         #expect(throws: DisplayError.scaleUnavailable(2)) {
-            try DisplaySpec(width: 2880, height: 1800, scale: 2).validate(engine: .hypervisor, system: .linux)
-        }
-        #expect(throws: DisplayError.scaleUnavailable(2)) {
             try DisplaySpec(width: 2880, height: 1800, scale: 2).validate(engine: .virtualization, system: nil)
         }
+        #expect(throws: DisplayError.scaleUnavailable(2)) {
+            try DisplaySpec(width: 2880, height: 1800, scale: 2).validate(engine: .hypervisor, system: nil)
+        }
         #expect(accepts(DisplaySpec(width: 1920, height: 1200, scale: 2), .virtualization, .linux))
+        #expect(accepts(DisplaySpec(width: 1920, height: 1200, scale: 2), .hypervisor, .linux))
+    }
+
+    // On the engine too, as its accelerated GPU's EDID gives the size at the scale (ADR-0157): whole points, and the
+    // engine's own widths in steps of 8.
+    @Test func linuxOnTheEngineTakesScaleTwoInWholePoints() {
+        #expect(accepts(DisplaySpec(width: 2880, height: 1800, scale: 2), .hypervisor, .linux))
+        #expect(accepts(DisplaySpec(width: 2880, height: 1801), .hypervisor, .linux))
+        #expect(!accepts(DisplaySpec(width: 2880, height: 1801, scale: 2), .hypervisor, .linux))
+        #expect(!accepts(DisplaySpec(width: 2884, height: 1800, scale: 2), .hypervisor, .linux))
+        let limits = DisplaySpec.limits(engine: .hypervisor, system: .linux, scale: 2)
+        #expect(limits == DisplaySpec.Limits(widths: 640...4088, heights: 480...4095, step: 8, heightStep: 2))
+        #expect(
+            DisplaySpec.fitted(width: 3025, height: 1965, scale: 2, engine: .hypervisor, system: .linux)
+                == DisplaySpec(width: 3024, height: 1964, scale: 2))
+        #expect(
+            DisplaySpec.limits(engine: .hypervisor, system: .windows, scale: 2).heightStep == 1,
+            "Windows draws at any height")
     }
 
     // A Linux display at scale 2 is whole points, since Hyprland draws at 2 only on whole logical pixels (ADR-0157).

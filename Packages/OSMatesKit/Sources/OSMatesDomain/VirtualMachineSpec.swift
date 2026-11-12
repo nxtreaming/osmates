@@ -357,7 +357,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         isLinux && boot.engine.has(.rosetta, for: .linux)
     }
 
-    // A Linux display on Virtualization.framework, which the accelerated GPU can draw.
+    // A Linux display on an engine whose accelerated GPU can draw it.
     public var takesAcceleratedGraphics: Bool {
         display != nil && isLinux && boot.engine.has(.acceleratedGraphics, for: .linux)
     }

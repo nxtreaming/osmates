@@ -639,6 +639,23 @@ import Testing
         #expect(!windows.hasAcceleratedGraphics)
     }
 
+    // The Display pane offers the switch to a Linux machine with a display on the engine too (ADR-0193).
+    @Test func offersAccelerationOnTheEngine() async throws {
+        var engine = try await machine("engine")
+        engine.chosenEngine = .hypervisor
+        engine.processor = .standard
+        engine.secureBoot = nil
+        engine.display = DisplaySpec(width: 1600, height: 900)
+        try await store.update(engine)
+        let model = try await model(engine, pane: .display)
+        #expect(model.hasAcceleratedGraphics && !model.acceleratedGraphics)
+        await model.setAcceleratedGraphics(true)
+        #expect(model.acceleratedGraphics && model.error(of: .acceleratedGraphics) == nil)
+        let recorded = try await library.machine(named: "engine")
+        #expect(recorded.acceleratedGraphics == true && recorded.engine == .hypervisor)
+        #expect(!recorded.engineFacts.has.contains(.memorySnapshots), "its GPU saves no state")
+    }
+
     @Test func aSuspensionWithRosettaOnAMacWithoutItStartsOnlyFromItsDisk() async throws {
         let machine = try await machine()
         _ = try await supervisor.change(.rosetta(true), of: machine.name)

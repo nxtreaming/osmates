@@ -40,7 +40,7 @@ extension VirtualMachineCommand {
                 as Debian's, Ubuntu's and Fedora's are; --no-secure-boot leaves it off, and --secure-boot is refused \
                 for an image whose loader is not. A Linux machine from a cloud image runs on Virtualization.framework \
                 unless --engine hypervisor puts it on OSMates' own engine, which gives it the Mac's battery, back and \
-                forward mouse buttons and sound, and has no Rosetta, Secure Boot or 3D; `vm info` says which it has. \
+                forward mouse buttons and sound, and has no Rosetta or Secure Boot; `vm info` says which it has. \
                 ubuntu-26.04-server-iso and fedora-44-server-iso are Ubuntu Server \
                 and Fedora Server, installed from the official ISO by the distribution's own installer with no \
                 question; they take no --user-data, start without Secure Boot and refuse both flags. A Linux machine \
@@ -102,7 +102,7 @@ extension VirtualMachineCommand {
         @Option(
             help: ArgumentHelp(
                 "A Linux cloud image's engine: virtualization, the default, or hypervisor, OSMates' own, with the Mac's "
-                    + "battery, back and forward buttons and sound, without Rosetta, Secure Boot or 3D.",
+                    + "battery, back and forward buttons and sound, without Rosetta or Secure Boot.",
                 valueName: "engine"))
         var engine: EngineArgument?
 

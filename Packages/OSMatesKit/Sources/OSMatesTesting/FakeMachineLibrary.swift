@@ -731,6 +731,16 @@ public actor FakeMachineStore: MachineStore {
         firmwareFiles[bundle(for: id).firmwareCode.path] = firmwareFiles[code.path] ?? Self.defaultFirmware
     }
 
+    #if DEBUG
+        // Each machine's SecureBootEnable as the Debug build's switch last wrote it.
+        public private(set) var secureBootEnable: [VirtualMachineID: Bool] = [:]
+
+        public func setSecureBootEnable(_ on: Bool, of id: VirtualMachineID) async throws {
+            if let failure { throw failure }
+            secureBootEnable[id] = on
+        }
+    #endif
+
     // MARK: - Suspensions (ADR-0064)
 
     public private(set) var suspensions: [VirtualMachineID: Suspension] = [:]

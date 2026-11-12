@@ -31,7 +31,7 @@ public enum FuzzCorpus {
         "HypervisorFuzzTests": [
             "virtqueue", "xhci", "usb-hid", "usb-serial", "usb-storage", "usb-audio", "usb-passthrough", "nvme-prp",
             "nvme-commands", "tpm-crb", "tpm-fifo", "virtio-pci", "virtio-net", "virtio-gpu", "virtio-vsock", "mmio",
-            "fw-cfg",
+            "fw-cfg", "virtio-gpu-3d",
         ],
         "FUSEFuzzTests": ["virtio-fs"],
         "TPMFuzzTests": ["tpm-commands"],
