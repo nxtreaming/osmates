@@ -2354,6 +2354,9 @@
               "egress": {
                 "$ref": "#/$defs/EgressPolicy"
               },
+              "engine": {
+                "$ref": "#/$defs/VirtualMachineEngineKind"
+              },
               "firmware": {
                 "$ref": "#/$defs/FirmwareRecord"
               },
@@ -2475,6 +2478,7 @@
               "cpuCount",
               "createdAt",
               "diskSize",
+              "engine",
               "id",
               "isEphemeral",
               "memorySize",
