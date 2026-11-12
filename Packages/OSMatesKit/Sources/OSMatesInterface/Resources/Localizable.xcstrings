@@ -3848,6 +3848,9 @@
     "Other Disks" : {
 
     },
+    "Other Machine…" : {
+
+    },
     "Other machines use a host-only network of this name." : {
 
     },
@@ -4162,6 +4165,9 @@
 
     },
     "Reading the trail: %lld records" : {
+
+    },
+    "Reading the trail’s machines…" : {
 
     },
     "Ready for %@" : {
@@ -4819,6 +4825,9 @@
     "Show All Machines" : {
 
     },
+    "Show Another Machine’s Records" : {
+
+    },
     "Show Credentials" : {
 
     },
@@ -5285,9 +5294,6 @@
     "The Mac plays nothing from this machine" : {
 
     },
-    "The Machine menu lists only the library’s machines. %@" : {
-
-    },
     "The Mac’s disk is full." : {
 
     },
@@ -5310,6 +5316,9 @@
 
     },
     "The Trail Can’t Be Checked" : {
+
+    },
+    "The Trail’s Machines Can’t Be Read" : {
 
     },
     "The Update Is Not Finished" : {

@@ -2,7 +2,8 @@ import Foundation
 import OSMatesDomain
 
 // The one writer of the audit trail in osmatesd: numbers, chains and writes records through its store, begins files
-// and removes old ones, and publishes its heads (ADR-0098). Nothing reads here but its own snapshot.
+// and removes old ones, and publishes its heads (ADR-0098). Nothing reads here but its own snapshot and the index of
+// its machines, which each record written adds to.
 public actor AuditTrail: AuditRecorder {
     public struct Identity: Sendable {
         public var build: String
@@ -72,6 +73,8 @@ public actor AuditTrail: AuditRecorder {
 
     private let store: any AuditStore
     private let heads: any AuditHeads
+    // What `auditMachines` answers from, which each record written adds to.
+    public nonisolated let machines: AuditMachineIndex
     private let retention: AuditRetention
     private let identity: Identity
     private let timing: Timing
@@ -97,12 +100,14 @@ public actor AuditTrail: AuditRecorder {
     private var removals = 0
     private var unremovable: Set<String> = []
 
+    // `saved` keeps the machines of each closed file, so a start reads only the files without them.
     public init(
         store: any AuditStore, heads: any AuditHeads, identity: Identity, retention: AuditRetention = AuditRetention(),
-        timing: Timing = Timing(), now: @escaping @Sendable () -> Date = { .now }
+        timing: Timing = Timing(), saved: (any AuditIndexStore)? = nil, now: @escaping @Sendable () -> Date = { .now }
     ) {
         self.store = store
         self.heads = heads
+        machines = AuditMachineIndex(store: store, saved: saved)
         self.identity = identity
         self.retention = retention
         self.timing = timing
@@ -135,6 +140,7 @@ public actor AuditTrail: AuditRecorder {
             }
             try begin(after: previous, found: found)
             expire(files)
+            machines.prepare()
             phase = .open
             lastFailedOpen = nil
             let waited = waiting
@@ -212,7 +218,14 @@ public actor AuditTrail: AuditRecorder {
         let record = AuditRecord(
             seq: seq + 1, time: AuditRecord.time(started), type: .file, by: .osmatesd, detail: detail, prev: lastHash)
         let (line, hash) = try AuditLine.encode(record)
-        try store.begin(name, first: line)
+        // Live in the index before it exists, so no reader takes it for a closed file.
+        machines.begin(name)
+        do {
+            try store.begin(name, first: line)
+        } catch {
+            machines.discard(name)
+            throw error
+        }
         seq += 1
         lastHash = hash
         current = (name, started, UInt64(line.count))
@@ -225,6 +238,11 @@ public actor AuditTrail: AuditRecorder {
         guard let current else { return }
         try? store.close()
         try? store.seal(current.name)
+        if found == "complete" {
+            machines.close(current.name, size: current.size, lastHash: lastHash)
+        } else {
+            machines.discard(current.name)
+        }
         do {
             let files = try store.list()
             try begin(after: (current.name, seq, lastHash), found: found)
@@ -260,6 +278,7 @@ public actor AuditTrail: AuditRecorder {
             }
             do {
                 try store.remove(name)
+                machines.remove(name)
                 removals += 1
             } catch {
                 unremovable.insert(name)
@@ -277,6 +296,9 @@ public actor AuditTrail: AuditRecorder {
         }
         publishHead()
         try? store.close()
+        if let current {
+            machines.close(current.name, size: current.size, lastHash: lastHash)
+        }
         store.unlock()
         phase = .shut
     }
@@ -538,10 +560,13 @@ public actor AuditTrail: AuditRecorder {
         var record = record
         record.seq = seq + 1
         record.prev = lastHash
-        let (line, hash) = try AuditLine.encode(record)
+        let (line, hash, written) = try AuditLine.encoded(record)
         try store.append(line)
         seq += 1
         lastHash = hash
+        if let current {
+            machines.add(written, to: current.name)
+        }
         current?.size += UInt64(line.count)
     }
 

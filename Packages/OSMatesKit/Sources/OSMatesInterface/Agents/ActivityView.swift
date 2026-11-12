@@ -10,6 +10,7 @@ public struct ActivityView: View {
     @State private var isWindowVisible = false
     @State private var selection: ActivityRow.ID?
     @State private var isVerifying = false
+    @State private var isChoosingMachine = false
 
     public init(isInspectorShown: Binding<Bool>) {
         _isInspectorShown = isInspectorShown
@@ -17,9 +18,13 @@ public struct ActivityView: View {
 
     public var body: some View {
         content
-            .toolbar { ActivityToolbar(isVerifying: $isVerifying) }
+            .toolbar { ActivityToolbar(isVerifying: $isVerifying, isChoosingMachine: $isChoosingMachine) }
             .sheet(isPresented: $isVerifying) {
                 VerifyTrailView(model: model) { isVerifying = false }
+                    .presentationSizing(.fitted)
+            }
+            .sheet(isPresented: $isChoosingMachine) {
+                OtherMachineView(model: model) { isChoosingMachine = false }
                     .presentationSizing(.fitted)
             }
             .inspector(isPresented: $isInspectorShown) {
@@ -28,8 +33,6 @@ public struct ActivityView: View {
             }
             .background(WindowVisibility(isVisible: $isWindowVisible))
             .task(id: model.filter.range) { await model.load() }
-            // The Machine picker's machines, apart from the range and the pages.
-            .task { await model.readMachines() }
             // The tail runs while the section shows and some of its window is on screen, also with another app in
             // front.
             .task(id: isWindowVisible) {
@@ -57,9 +60,6 @@ public struct ActivityView: View {
                 .overlay { empty }
                 if !model.rows.isEmpty {
                     note
-                }
-                if let problem = model.machinesProblem {
-                    ActivityMachinesProblem(problem: problem) { await model.readMachines() }
                 }
             }
         }
@@ -129,37 +129,6 @@ private struct ActivityNote: ViewModifier {
     }
 }
 
-// The picker lists the library's machines alone until osmatesd lists the trail's.
-private struct ActivityMachinesProblem: View {
-    let problem: any Error
-    let retry: () async -> Void
-
-    var body: some View {
-        let text = String(
-            localized: "The Machine menu lists only the library’s machines. \(Explanation(problem).description)",
-            bundle: .module)
-        HStack {
-            Label {
-                Text(verbatim: text)
-            } icon: {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .symbolRenderingMode(.multicolor)
-            }
-            .help(text)
-            Spacer()
-            Button {
-                Task { await retry() }
-            } label: {
-                Text("Try Again", bundle: .module)
-            }
-            .controlSize(.small)
-        }
-        .modifier(ActivityNote())
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("agents.activity.machinesProblem")
-    }
-}
-
 // The trail could not be read: osmatesd's explanation and Try Again (ADR-0104).
 private struct ActivityProblem: View {
     let problem: any Error
@@ -195,6 +164,7 @@ private struct ActivityProblem: View {
 struct ActivityToolbar: ToolbarContent {
     @Environment(ActivityModel.self) private var model
     @Binding var isVerifying: Bool
+    @Binding var isChoosingMachine: Bool
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .status) {
@@ -204,7 +174,7 @@ struct ActivityToolbar: ToolbarContent {
         }
         ToolbarItemGroup(placement: .primaryAction) {
             ActivityRangePicker()
-            ActivityMachinePicker()
+            ActivityMachinePicker(isChoosingOther: $isChoosingMachine)
             ActivityFromPicker()
             ActivityProblemsToggle()
             if model.filter.session != nil {
@@ -255,13 +225,14 @@ struct ActivityRangePicker: View {
     }
 }
 
-// Every machine the trail knows, deleted and temporary ones too.
+// The library's machines and those of the loaded rows; Other Machine… lists every machine the trail knows.
 struct ActivityMachinePicker: View {
     @Environment(ActivityModel.self) private var model
+    @Binding var isChoosingOther: Bool
 
     var body: some View {
         @Bindable var model = model
-        MachineFilterPicker(model.machines, selection: $model.machineChoice)
+        MachineFilterPicker(model.machines, selection: $model.machineChoice) { isChoosingOther = true }
     }
 }
 
