@@ -20,6 +20,9 @@ OSMATES_FEED_URL =
 // Where the app sends the reports the person turns on, empty for no build but a release's: `make release` sets it.
 // Without it the app's switches stay off (ADR-0126).
 OSMATES_REPORTS_URL =
+// The worker's provisioning profile, empty, Xcode's default, for every build but a release's archive, which names its
+// Developer ID profile (ADR-0191).
+OSMATES_WORKER_PROFILE =
 // The app's and the worker's About panels show it.
 OSMATES_COPYRIGHT = Copyright © 2026 Ngo Quoc Dat. Released under the MIT License.
 

@@ -19,6 +19,11 @@ SPARKLE_ACCOUNT=osmates
 # The public key of Sparkle's key under the account osmates. Only a release's build carries it, so no other build
 # checks for updates.
 SPARKLE_PUBLIC_ED_KEY=7aqOmDERrZqATEAhDdw0Y4jaxlfOCNY+agqU/E28h1E=
+# macOS launches a worker that claims the USB entitlement only with a profile that authorizes it (ADR-0191).
+WORKER_PROFILE="OSMates Worker Developer ID"
+WORKER_ID=com.osmates.OSMates.Worker
+USB_ENTITLEMENT=com.apple.developer.accessory-access.usb
+PROFILES="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 DOWNLOADS="${OSMATES_DOWNLOADS:-}"
 FEED_URL="${OSMATES_FEED_URL:-}"
 # The bucket's R2_* values, which main takes out of the environment for appcast.sh alone.
@@ -69,6 +74,81 @@ setting() {
 # The full name, which pkgbuild needs, of the one identity of that kind for the team.
 identity() {
     security find-identity -v -p basic | sed -n "s/.*\"\($1: .* ($TEAM)\)\"$/\1/p" | head -1
+}
+
+identity_hashes() {
+    security find-identity -v -p basic | sed -n "s/^ *[0-9]*) \([0-9A-F]\{40\}\) \"$1\"$/\1/p"
+}
+
+profile_of() {
+    security cms -D -i "$1" 2>/dev/null
+}
+
+# profile_value <decoded profile> <key path>: an array prints as its count, data as base64.
+profile_value() {
+    plutil -extract "$2" raw -o - - <<<"$1" 2>/dev/null
+}
+
+# A key path would split an entitlement's name at its dots.
+profile_entitlement() {
+    plutil -extract Entitlements json -o - - <<<"$1" 2>/dev/null | jq -c --arg key "$2" '.[$key]'
+}
+
+find_worker_profiles() {
+    local file
+    WORKER_PROFILES=()
+    for file in "$PROFILES"/*.provisionprofile; do
+        if [[ -f "$file" && "$(profile_value "$(profile_of "$file")" Name)" == "$WORKER_PROFILE" ]]; then
+            WORKER_PROFILES+=("$file")
+        fi
+    done
+}
+
+profile_has_identity() {
+    local profile="$1" identities count index hash
+    identities="$(identity_hashes "$APPLICATION" | tr '[:upper:]' '[:lower:]')"
+    count="$(profile_value "$profile" DeveloperCertificates)" || return 1
+    for ((index = 0; index < count; index++)); do
+        hash="$(profile_value "$profile" "DeveloperCertificates.$index" | base64 --decode | shasum -a 1)"
+        hash="${hash%% *}"
+        if grep -qxF "$hash" <<<"$identities"; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# What keeps the installed worker profile from signing the release, with what to do, or nothing.
+missing_worker_profile() {
+    local file profile expires problem=""
+    find_worker_profiles
+    if [[ ${#WORKER_PROFILES[@]} -eq 0 ]]; then
+        problem="no profile in $PROFILES is named $WORKER_PROFILE"
+    elif [[ ${#WORKER_PROFILES[@]} -gt 1 ]]; then
+        problem="${#WORKER_PROFILES[@]} profiles in $PROFILES are named $WORKER_PROFILE; keep only the current one"
+    else
+        file="${WORKER_PROFILES[0]}"
+        profile="$(profile_of "$file")"
+        expires="$(profile_value "$profile" ExpirationDate)" || true
+        if [[ "$(profile_value "$profile" ProvisionsAllDevices)" != true ]]; then
+            problem="$file is not a Developer ID profile"
+        elif [[ "$(profile_value "$profile" TeamIdentifier.0)" != "$TEAM" ]]; then
+            problem="$file is not team $TEAM's"
+        elif [[ "$(profile_entitlement "$profile" com.apple.application-identifier)" != "\"$TEAM.$WORKER_ID\"" ]]; then
+            problem="$file is not for the App ID $WORKER_ID"
+        elif [[ ! "$expires" > "$(date -u +%Y-%m-%dT%H:%M:%SZ)" ]]; then
+            problem="$file expired on ${expires:-no date}"
+        elif [[ "$(profile_entitlement "$profile" "$USB_ENTITLEMENT")" != true ]]; then
+            problem="$file lacks $USB_ENTITLEMENT"
+        elif [[ -n "$APPLICATION" ]] && ! profile_has_identity "$profile"; then
+            problem="$file lacks the certificate of $APPLICATION"
+        fi
+    fi
+    if [[ -n "$problem" ]]; then
+        echo "the worker's provisioning profile ($problem): on the developer portal's Profiles page, make a" \
+            "Developer ID profile named $WORKER_PROFILE for the App ID $WORKER_ID, with its USB accessory capability" \
+            "and the Developer ID Application certificate whose private key is in the keychain, and put it in $PROFILES"
+    fi
 }
 
 notary_credentials() {
@@ -122,6 +202,9 @@ preflight() {
     INSTALLER="$(identity "Developer ID Installer")"
     [[ -n "$APPLICATION" ]] || missing+=("the Developer ID Application identity of team $TEAM in a keychain")
     [[ -n "$INSTALLER" ]] || missing+=("the Developer ID Installer identity of team $TEAM in a keychain")
+    local profile
+    profile="$(missing_worker_profile)"
+    [[ -z "$profile" ]] || missing+=("$profile")
     if [[ -z "$SPARKLE_KEY" ]] &&
         ! security find-generic-password -s https://sparkle-project.org -a "$SPARKLE_ACCOUNT" >/dev/null 2>&1; then
         missing+=("Sparkle's private key: SPARKLE_PRIVATE_KEY, or generate_keys --account $SPARKLE_ACCOUNT in the login keychain")
@@ -225,7 +308,7 @@ archive() {
         CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$APPLICATION" DEVELOPMENT_TEAM="$TEAM" \
         OSMATES_INSTALLER_IDENTITY="$INSTALLER" SPARKLE_PUBLIC_ED_KEY="$SPARKLE_PUBLIC_ED_KEY" \
         OSMATES_RELEASE_CHANNEL="$CHANNEL" OSMATES_RELEASE_DATE="$RELEASE_DATE" OSMATES_REPORTS_URL="$REPORTS_URL" \
-        OSMATES_FEED_URL="$FEED_URL" -quiet
+        OSMATES_FEED_URL="$FEED_URL" OSMATES_WORKER_PROFILE="$WORKER_PROFILE" -quiet
     xcodebuild -exportArchive -archivePath "$OUT/OSMates.xcarchive" \
         -exportOptionsPlist "$ROOT/Configs/ExportOptions.plist" -exportPath "$OUT/export" -quiet
     ditto -c -k --keepParent "$OUT/OSMates.xcarchive/dSYMs" "$OUT/OSMates-$VERSION-dSYMs.zip"
@@ -354,6 +437,27 @@ check_enhanced_security() {
     done
 }
 
+check_worker_profile() {
+    local app="$1" worker="$1/Contents/Helpers/OSMatesWorker.app" embedded uuid architectures arch others
+    local program="$worker/Contents/MacOS/OSMatesWorker"
+    embedded="$worker/Contents/embedded.provisionprofile"
+    [[ -f "$embedded" ]] ||
+        die "the worker has no embedded.provisionprofile, so macOS would not launch it with $USB_ENTITLEMENT"
+    find_worker_profiles
+    [[ ${#WORKER_PROFILES[@]} -eq 1 ]] || die "$PROFILES has no single profile named $WORKER_PROFILE"
+    uuid="$(profile_value "$(profile_of "${WORKER_PROFILES[0]}")" UUID)" || true
+    [[ -n "$uuid" && "$(profile_value "$(profile_of "$embedded")" UUID)" == "$uuid" ]] ||
+        die "the worker's embedded.provisionprofile is not the installed $WORKER_PROFILE, ${WORKER_PROFILES[0]}"
+    architectures="$(architectures_of "$program")" && [[ -n "$architectures" ]] ||
+        die "$program is not a program lipo reads"
+    for arch in $architectures; do
+        [[ "$(entitlements_of "$program" "$arch" | jq -c --arg key "$USB_ENTITLEMENT" '.[$key]')" == true ]] ||
+            die "the worker's $arch slice does not claim $USB_ENTITLEMENT"
+    done
+    others="$(find "$app" -name embedded.provisionprofile ! -path "$embedded")"
+    [[ -z "$others" ]] || die "$(head -1 <<<"$others") is a provisioning profile outside the worker's"
+}
+
 # Only the app sends reports; the app carrying the module shows that the name survives the build (ADR-0126 point 2).
 # `14OSMatesReports` starts the module's mangled and Objective-C class names, which the Info.plist key the app reads,
 # OSMatesReportsURL, cannot match.
@@ -447,6 +551,7 @@ verify_app() {
     check_minimum_macos "$app"
     check_app_intents "$app"
     check_enhanced_security "$app"
+    check_worker_profile "$app"
     check_reports_reach "$app"
     check_remote_reach "$app"
     check_bootstrap "$app"

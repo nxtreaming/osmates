@@ -53,10 +53,10 @@ What OSMates has already:
 1. **Who follows.** The worker of a running machine, the process that holds the machine, registers one listener with an
    empty list from the moment the machine runs until its run ends; a creation registers none. The app and osmatesd never
    use AccessoryAccess. Only the worker target has the entitlement, with the profile Xcode's automatic signing makes for
-   a development build; the adapter, `AccessoryAccessDevices` in `OSMatesAccessories`, is the only module that imports
-   the framework, beside the engine that takes its objects. Every worker is a process of the same app, so a device
-   given to OSMates once reaches every running machine's list; the first that attaches it holds it, and another's
-   attach is refused as in use.
+   a development build and the Developer ID profile `OSMates Worker Developer ID` for a release; the adapter,
+   `AccessoryAccessDevices` in `OSMatesAccessories`, is the only module that imports the framework, beside the engine
+   that takes its objects. Every worker is a process of the same app, so a device given to OSMates once reaches every
+   running machine's list; the first that attaches it holds it, and another's attach is refused as in use.
 2. **The record.** `HostUSBDevice` comes from the descriptors, which `USBDescriptors` reads with every length checked (a
    fuzz target, `usb-descriptors`), and the strings IOKit read from the device, by USBSpec.h's documented registry keys,
    without a control or format character and at most 126 UTF-16 code units each. Its classes are the device's, its
@@ -125,12 +125,18 @@ What OSMates has already:
 - Building the worker needs a provisioning profile with the capability. `make build` gets one from Xcode's automatic
   signing: on 2026-11-12 it made a Mac Team Provisioning Profile for `com.osmates.OSMates.Worker` with the entitlement,
   and the signed worker launched.
-- Release signing is not set up for it yet. `scripts/release/release.sh` archives with `CODE_SIGN_STYLE=Manual` and
-  names no profile, and `Configs/ExportOptions.plist` has no `provisioningProfiles`, so `make release` either fails to
-  sign the worker or makes one that carries the entitlement without a profile that authorizes it, which macOS does not
-  launch. A release needs a Developer ID profile for `com.osmates.OSMates.Worker` with the capability, named in the
-  archive and the export, and a check that the exported worker has the entitlement and its `embedded.provisionprofile`.
-  A worker built without the entitlement lists macOS's reason as AccessoryAccess gives it.
+- A release signs the worker with the Developer ID profile `OSMates Worker Developer ID`, which the owner made on the
+  developer portal for the App ID `com.osmates.OSMates.Worker` with the capability and the team's Developer ID
+  Application certificate. It is installed in `~/Library/Developer/Xcode/UserData/Provisioning Profiles`, and the
+  release job installs it from the secret `WORKER_PROVISIONING_PROFILE`; the repository does not carry it. The worker
+  target's `PROVISIONING_PROFILE_SPECIFIER` is `$(OSMATES_WORKER_PROFILE)`, which `Configs/Shared.xcconfig` leaves
+  empty, Xcode's default, so every other build signs automatically. `scripts/release/release.sh` sets it on the
+  manually signed archive alone, and `Configs/ExportOptions.plist` maps the worker's identifier to the profile by name.
+- `make release` stops before building unless exactly one installed profile has that name, and it is a Developer ID
+  profile of team D7HJ5TFYCU for that App ID, not expired, with the entitlement and the certificate of the keychain's
+  Developer ID Application identity. After the export it stops unless the worker embeds that profile, each of its
+  slices claims the entitlement, and no other bundle carries a profile. A worker built without the entitlement lists
+  macOS's reason as AccessoryAccess gives it.
 - Two machines see the same devices; the second attach of one is refused as in use.
 - The record trusts no byte of a device: descriptors are parsed with checked lengths, strings cleaned and bounded.
 
@@ -151,4 +157,5 @@ What OSMates has already:
   attached, and the refusal names the engine.
 
 Tests: `USBDescriptorsTests`, `HostUSBDeviceTests`, `RunnerUSBTests`, `VirtualMachineSupervisorUSBTests`,
-`VirtualMachineToolboxUSBTests`, `MachineUSBModelTests`, `DomainFuzzTests` (`usb-descriptors`).
+`VirtualMachineToolboxUSBTests`, `MachineUSBModelTests`, `DomainFuzzTests` (`usb-descriptors`),
+`scripts/test/test-release.sh`.
