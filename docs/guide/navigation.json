@@ -9,7 +9,7 @@
   },
   {
     "title": "Snapshots, files and network",
-    "pages": ["snapshots", "clone", "templates", "files", "network", "ssh", "egress", "credentials"]
+    "pages": ["snapshots", "clone", "templates", "registries", "files", "network", "ssh", "egress", "credentials"]
   },
   {
     "title": "Windows, Linux and macOS",
@@ -21,6 +21,6 @@
   },
   {
     "title": "Automation and help",
-    "pages": ["cli", "api", "sdk", "vagrant", "shortcuts", "remote", "known-issues", "diagnostics", "not-yet", "faq"]
+    "pages": ["cli", "api", "matrix", "sdk", "vagrant", "ci-runners", "shortcuts", "remote", "known-issues", "diagnostics", "not-yet", "faq"]
   }
 ]

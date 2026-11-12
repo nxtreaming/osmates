@@ -118,8 +118,11 @@ If the error names another app copy, run the command it gives. Retrying the same
 | Import a machine | [Move a machine from another app](import-machine.md) |
 | Export a disk, move a machine, change backups | [Manage disk space](storage.md) |
 | Add or grant a token | [Keep tokens out of your machines](credentials.md) |
+| Push or pull a template (`template push`, `template pull`) | [Share templates through a registry](registries.md) |
 | Read the audit trail and recordings | [Review what an agent did](agent-history.md) |
 | Serve MCP over HTTP, pair Macs | [Connect clients and other Macs](remote.md) |
 | Read JSON and exit statuses | [Write scripts](api.md) |
+| Run one script on several systems (`osmates matrix`) | [Run tests on several systems](matrix.md) |
+| Run GitHub Actions or GitLab CI jobs (`osmates runner`) | [Run CI jobs in throwaway clones](ci-runners.md) |
 | Collect diagnostics | [Report a problem](diagnostics.md) |
 | See this Mac's edition (`osmates account`) | [Choose an edition](editions.md#see-your-edition) |

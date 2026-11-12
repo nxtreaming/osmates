@@ -48,6 +48,8 @@ osmates template list
 
 Each line shows a template, its system and the machines made from it. Machines made before the template last changed are listed apart. `vm list` marks templates with `(template)`.
 
+To use a template on another Mac, [push it to a registry](registries.md).
+
 ## Change a template
 
 1. Select the template and choose **Turn Back into Machine**.

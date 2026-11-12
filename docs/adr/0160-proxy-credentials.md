@@ -248,6 +248,8 @@ macOS machine, granting says that Allowed Destinations Only is needed.
   the library's Credentials and a machine's Settings > Agents add, change, grant, revoke and remove credentials and
   ask for the authority's trust through `CredentialService`, as the command line does, the value only from a secure
   field.
+- Point 2 is amended by [ADR-0184](0184-ci-jobs-in-throwaway-clones.md) on 2026-11-12: osmatesd's CI runner pools
+  read a credential's value too, and send it only to the GitHub API host one of its uses names, in that use's header.
 
 Tests: `CredentialTests`, `CredentialGrantTests`, `CredentialSubstitutionTests`, `CredentialLibraryTests`,
 `SupervisorCredentialTests`, `KeychainCredentialAttributesTests`, `CredentialMessagesTests`,

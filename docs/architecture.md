@@ -163,7 +163,10 @@ replaced stops launching work and coordinates the update transition ([ADR-0005](
 [ADR-0093](adr/0093-daemon-updates-restore-running-machines.md)). It alone holds credential values, read from the
 Keychain for running machines with active grants, and listens on 127.0.0.1 for their credential proxy
 ([ADR-0160](adr/0160-proxy-credentials.md)). It decides the Mac's edition, which its clients read
-([ADR-0164](adr/0164-free-pro-and-team-editions.md)).
+([ADR-0164](adr/0164-free-pro-and-team-editions.md)). It keeps the person's GitHub Actions runner pools filled with
+throwaway clones, and sends a pool's token only to GitHub's API ([ADR-0184](adr/0184-ci-jobs-in-throwaway-clones.md)).
+It pushes templates to and pulls them from the OCI registries the person names, with the login the command hands it
+for that job alone ([ADR-0186](adr/0186-templates-through-oci-registries.md)).
 
 ### `osmatesd --login`, the login job
 
@@ -206,8 +209,10 @@ The command-line executable is a daemon client with several lifetimes: one ordin
 agent command, or an SSH proxy connection. Ordinary commands act for the person. `osmates mcp` and `osmates agent` use
 agent sessions and the same restricted toolbox. Agent commands can join the session associated with their parent client
 process. `osmates code` takes its steps through the daemon's requests and jobs, then runs ssh as its child for the
-session's terminal. The command line does not manage a parallel machine library or run a VM itself
-([ADR-0012](adr/0012-mcp-server.md), [ADR-0056](adr/0056-ssh.md),
+session's terminal. `osmates matrix` runs Application's `TestMatrix` here: a run job of osmatesd for each machine, as
+many at once as `MatrixLimits` allows, and the JUnit report from their steps
+([ADR-0185](adr/0185-test-matrix-with-junit-reports.md)). The command line does not manage a parallel machine library
+or run a VM itself ([ADR-0012](adr/0012-mcp-server.md), [ADR-0056](adr/0056-ssh.md),
 [ADR-0127](adr/0127-command-line-installation-and-homebrew-cask.md),
 [ADR-0143](adr/0143-agent-commands-share-mcp-sessions.md),
 [ADR-0163](adr/0163-coding-agent-machines.md)).
@@ -281,7 +286,15 @@ which counts the framework's two macOS places and the places the edition counts,
 `Entitlement.allows` where the feature runs ([ADR-0164](adr/0164-free-pro-and-team-editions.md)). In the app,
 `AccountModel` reads the same port for Settings > Account and the controls the edition leaves out, and gives
 `SoftwareUpdater` the year of updates, whose `UpdateCoverage` decides which releases Sparkle's delegate offers; no
-check runs before osmatesd answers.
+check runs before osmatesd answers. `CIRunnerPools` fills each runner pool's slots through the `CIRunnerMachines` port,
+which `SupervisorCIRunnerMachines` serves with throwaway runs, and registers and removes GitHub's runners through
+`GitHubRunnerRegistry`, which Platform's `URLSessionGitHubRunners` implements; Storage's `FileCIRunnerStore` keeps the
+pools and the runners still registered. `GitLabExecutor` runs GitLab Runner's custom executor stages in the command
+line through `GitLabJobMachines` ([ADR-0184](adr/0184-ci-jobs-in-throwaway-clones.md)). `MachineImages` pushes and
+pulls templates as jobs: it reaches a registry through the `ImageRegistry` and `ImageRegistries` ports, which Images'
+`OCIRegistries` implements, and a template's files through `MachineImageFiles`, which Storage's
+`FileMachineImageFiles` implements; the command line reads the person's registry login through
+`RegistryCredentialSource`, Platform's `DockerCredentials` ([ADR-0186](adr/0186-templates-through-oci-registries.md)).
 
 ### `OSMatesEdition`
 
@@ -392,7 +405,9 @@ person chose, which Application's `ImageCacheLocation` finds again on its own vo
 Storage's `FileImageCacheFiles` copying its items. Imported images remain untrusted throughout inspection and conversion
 ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md), [ADR-0068](adr/0068-restore-image-lookup-process.md),
 [ADR-0090](adr/0090-linux-machines-from-arm-disk-images.md),
-[ADR-0147](adr/0147-importing-machines-and-exporting-disks.md)).
+[ADR-0147](adr/0147-importing-machines-and-exporting-disks.md)). `OCIRegistries` speaks the OCI distribution spec
+over URLSession for template pushes and pulls, with Docker's token and Basic sign-in, and plain HTTP only to a
+registry on this Mac ([ADR-0186](adr/0186-templates-through-oci-registries.md)).
 
 ### `OSMatesFUSE`
 

@@ -261,6 +261,13 @@ Some facts shape the seam:
 - Point 2 is amended by [ADR-0179](0179-macos-template-for-xcode-work.md) on 2026-11-11: making templates lands as
   `templates`, "Making templates", which `template make` and the catalog's macos-xcode need; using a template, and
   OSMates' own agent-linux, stay in every edition.
+- Points 2 and 12 are amended by [ADR-0184](0184-ci-jobs-in-throwaway-clones.md) on 2026-11-12: the CI runner lands
+  as `ciRunners`, "CI runners". Adding a GitHub runner pool and each GitLab job's prepare are `add`; each fill of a
+  pool's slot is `keep`, so a lapse leaves the slots waiting and stops no job under way.
+- Point 2 is amended by [ADR-0185](0185-test-matrix-with-junit-reports.md) on 2026-11-12: the test matrix lands as
+  `testMatrix`, "Test matrix", an `add` when `osmates matrix` plans.
+- Point 2 is amended by [ADR-0186](0186-templates-through-oci-registries.md) on 2026-11-12: pushing a template to an
+  OCI registry lands as `templatePush`, "Pushing templates", an `add` at each push; pulling one stays in every edition.
 
 Tests: `EditionTests`, `EditionsTests`, `InstalledEditionBuildTests`, `ReleaseStageTests`,
 `PeerRoleTests.theAppThePersonAndAgentsReadTheEdition`, `DaemonRequestAuditTests`, `scripts/test/test-release.sh`,

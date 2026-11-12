@@ -110,6 +110,9 @@ In the code, `MachineTemplate` is a creator's image (ADR-0047). Here a template 
 - Points 2 and 7 are amended by [ADR-0162](0162-template-for-agents.md) on 2026-11-09: the catalog's `agent-linux`
   is a creation that ends as a template once its set-up boot has sealed it, which an agent may not make; a run or a
   clone that names no machine takes the newest such template.
+- Points 7 and 9 are extended by [ADR-0186](0186-templates-through-oci-registries.md) on 2026-11-12: `template push`
+  sends a template to an OCI registry, which needs `EditionFeature.templatePush`, and `template pull` makes one from
+  an image there in every edition; neither is an agent's, and no tool is added.
 
 Tests: `TemplateMachineTests`, `TemplateDiskTests.aTemplatesFilesStayAsTheyAreWhileItsMachineRuns`,
 `VirtualMachineSupervisorTests.aTemplateNeverStarts`,
