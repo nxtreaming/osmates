@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import OSMatesDomain
 import OSMatesGPU
+import OSMatesScanout
 import OSMatesTesting
 @preconcurrency import ScreenCaptureKit
 import Testing

@@ -58,22 +58,7 @@ final class GPUTransport: @unchecked Sendable {
             Self.logger.error("The GPU could not read a request: \(error, privacy: .public)")
             return finish(element, GPUReply.header(GPUResponse.unspecified, for: GPURequest.Header(type: 0)))
         }
-        let reply = replying(to: element)
-        let request: GPURequest
-        do {
-            request = try GPURequest(bytes)
-        } catch {
-            let response = (error as? GPURequestError)?.response ?? GPUResponse.unspecified
-            return gpu.refuse(GPURequest.Header(bytes), with: response, reply: reply)
-        }
-        var backing: [GPUMemoryRegion]?
-        switch request.command {
-        case .attachBacking(_, let entries), .resourceCreateBlob(_, let entries):
-            backing = GPUMemoryRegion.map(entries, with: map)
-        default:
-            break
-        }
-        gpu.execute(request, on: source, backing: backing, reply: reply)
+        gpu.receive(bytes, on: source, map: map, reply: replying(to: element))
     }
 
     private func replying(to element: any GPUQueueElement) -> @Sendable (Data) -> Void {

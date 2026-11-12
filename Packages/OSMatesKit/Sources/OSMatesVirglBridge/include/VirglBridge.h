@@ -29,7 +29,8 @@ int osm_virgl_transfer(uint32_t resource, uint32_t context, uint32_t level, uint
                        uint32_t x, uint32_t y, uint32_t z, uint32_t width, uint32_t height, uint32_t depth,
                        uint64_t offset, bool to_host);
 
-// In the guest's pixels; resource 0 is black, cursor 0 no cursor.
+// In the guest's pixels; resource 0 is black, cursor 0 no cursor. `copy`, a scanout's slot plus 1, draws that slot's
+// copy in place of a resource.
 struct osm_virgl_frame {
     uint32_t resource;
     uint32_t x, y, width, height;
@@ -37,7 +38,16 @@ struct osm_virgl_frame {
     int32_t cursor_x, cursor_y;
     uint32_t cursor_width, cursor_height;
     bool smooth;
+    uint32_t copy;
 };
+
+// The slots a scanout's copy of a blob takes, one a scanout.
+#define OSM_VIRGL_COPY_SLOTS 16
+// `width` by `height` pixels, B8G8R8A8 or with `rgba` R8G8B8A8, rows from the top `width` * 4 bytes apart, kept in
+// the slot until the next copy, a drop or a stop.
+int osm_virgl_copy(uint32_t slot, const void *pixels, uint32_t width, uint32_t height, bool rgba);
+void osm_virgl_drop_copy(uint32_t slot);
+void osm_virgl_drop_copies(void);
 
 // The id<MTLDevice> ANGLE draws with, unretained, for the textures and events of a present.
 void *osm_virgl_metal_device(void);

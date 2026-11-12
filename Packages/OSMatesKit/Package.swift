@@ -78,7 +78,9 @@ let package = Package(
                 .product(name: "X509", package: "swift-certificates"),
                 .product(name: "SwiftASN1", package: "swift-asn1"),
             ]),
-        .target(name: "OSMatesVirtualization", dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesGPU"]),
+        .target(
+            name: "OSMatesVirtualization",
+            dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesGPU", "OSMatesScanout"]),
         .target(name: "OSMatesPlatform", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesMCP", dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesClients", dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain"]),
@@ -95,11 +97,13 @@ let package = Package(
         .target(name: "OSMatesGuestAgent", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(
             name: "OSMatesHypervisor",
-            dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesGPU", "OSMatesTPM"]),
+            dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesGPU", "OSMatesScanout", "OSMatesTPM"]),
         .target(name: "OSMatesFUSE", dependencies: ["OSMatesDomain"]),
         .target(name: "OSMatesAccessories", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesTPM", dependencies: ["CLibTPMS"]),
         .target(name: "OSMatesGPU", dependencies: ["OSMatesDomain"]),
+        // An accelerated GPU's scanout on a Metal layer and its reads, which both engines show (ADR-0157).
+        .target(name: "OSMatesScanout", dependencies: ["OSMatesGPU"]),
         // EGL on ANGLE's Metal back end and virglrenderer's callbacks, in C.
         .target(name: "OSMatesVirglBridge", dependencies: ["CVirgl"]),
         .target(name: "OSMatesVirgl", dependencies: ["OSMatesGPU", "OSMatesVirglBridge"]),
@@ -141,7 +145,8 @@ let package = Package(
         // virglrenderer and libepoxy; a bundle embeds ANGLE, the render server, the Vulkan loader and KosmicKrisp.
         .binaryTarget(name: "CVirgl", path: "Frameworks/CVirgl.xcframework"),
         .target(
-            name: "OSMatesTesting", dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain", "OSMatesGPU"]),
+            name: "OSMatesTesting",
+            dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain", "OSMatesGPU", "OSMatesScanout"]),
         // Saves and restores a small machine's vCPUs and GIC across two processes with the engine's code (ADR-0064).
         // It imports OSMatesHypervisor for testing, so it builds in Debug; `make integration` signs it.
         .executableTarget(
@@ -182,7 +187,9 @@ let package = Package(
                 "OSMatesImages", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting", "OSMatesUnpackerProbe",
             ],
             resources: [.copy("Fixtures")]),
-        .testTarget(name: "OSMatesHypervisorTests", dependencies: ["OSMatesHypervisor", "OSMatesTesting"]),
+        .testTarget(
+            name: "OSMatesHypervisorTests",
+            dependencies: ["OSMatesHypervisor", "OSMatesGPU", "OSMatesScanout", "OSMatesTesting"]),
         .testTarget(name: "OSMatesAccessoriesTests", dependencies: ["OSMatesAccessories", "OSMatesApplication"]),
         // The renderer's tests load ANGLE from Frameworks.
         .testTarget(
@@ -190,8 +197,11 @@ let package = Package(
         .testTarget(
             name: "OSMatesVirtualizationTests",
             dependencies: [
-                "OSMatesVirtualization", "OSMatesApplication", "OSMatesDomain", "OSMatesGPU", "OSMatesTesting",
+                "OSMatesVirtualization", "OSMatesApplication", "OSMatesDomain", "OSMatesGPU", "OSMatesScanout",
+                "OSMatesTesting",
             ]),
+        .testTarget(
+            name: "OSMatesScanoutTests", dependencies: ["OSMatesScanout", "OSMatesGPU", "OSMatesTesting"]),
         .testTarget(name: "OSMatesVmnetTests", dependencies: ["OSMatesVmnet", "OSMatesDomain"]),
         .testTarget(
             name: "OSMatesEgressTests",

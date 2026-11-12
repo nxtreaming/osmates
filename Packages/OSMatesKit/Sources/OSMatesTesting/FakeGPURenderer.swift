@@ -18,6 +18,15 @@ public final class FakeGPURenderer: GPURenderer, @unchecked Sendable {
         case map
         case present
         case read
+        case copy
+    }
+
+    // A scanout's copy of a blob, as the display would draw it.
+    public struct Copy: Equatable, Sendable {
+        public var width: Int
+        public var height: Int
+        public var order: GPUPixelOrder
+        public var pixels: [UInt8]
     }
 
     public struct State: Sendable {
@@ -47,8 +56,9 @@ public final class FakeGPURenderer: GPURenderer, @unchecked Sendable {
         // VIRGL and VIRGL2 as virglrenderer 1.x has them.
         public var capsets: [UInt32: (version: UInt32, size: Int)] = [1: (1, 308), 2: (2, 1408)]
         public var bytesPerTexel = 4
-        // Makes `poll` signal every fence.
+        // Makes `poll` signal every fence, and every context's fences on their rings.
         public var signalsOnPoll = false
+        public var signalsRingsOnPoll = false
         // What the display showed: each present's frame and texture size, each read's frame and size.
         public var presents: [(frame: GPUFrame, width: Int, height: Int)] = []
         public var reads: [(frame: GPUFrame, width: Int, height: Int)] = []
@@ -56,12 +66,19 @@ public final class FakeGPURenderer: GPURenderer, @unchecked Sendable {
         public var pixel: [UInt8] = [0x40, 0x80, 0xC0, 0xFF]
         // Leaves a present's event unsignalled, as a GPU that lost the work would.
         public var holdsEvents = false
+        // Each scanout's copy, and how many copies were made.
+        public var copies: [Int: Copy] = [:]
+        public var copiesMade = 0
+        // Blobs whose host memory the display may read, as shared memory the renderer exports.
+        public var displayable: Set<UInt32> = []
     }
 
     // `state` is guarded by itself; `vectors` and `fenceSignaled` are used on the device's thread alone.
     private let state = Mutex(State())
     private var vectors: [UInt32: (UnsafeMutablePointer<iovec>, Int)] = [:]
     private var memory: [UInt32: UnsafeMutableRawPointer] = [:]
+    // Host memory of blobs the display reads, filled with `fillDisplayBytes`.
+    private var displayMemory: [UInt32: UnsafeMutableRawBufferPointer] = [:]
     public var fenceSignaled: ((UInt32) -> Void)?
     public var contextFenceSignaled: ((_ context: UInt32, _ ring: UInt8, _ fence: UInt64) -> Void)?
     // The region whose mappings the fake checks: no blob's memory goes while the guest still sees it.
@@ -74,6 +91,9 @@ public final class FakeGPURenderer: GPURenderer, @unchecked Sendable {
 
     deinit {
         for bytes in memory.values {
+            bytes.deallocate()
+        }
+        for bytes in displayMemory.values {
             bytes.deallocate()
         }
     }
@@ -146,6 +166,7 @@ public final class FakeGPURenderer: GPURenderer, @unchecked Sendable {
         if vectors[id] != nil {
             violation("resource \(id) destroyed with its backing attached")
         }
+        displayMemory.removeValue(forKey: id)?.deallocate()
         if memory[id] != nil {
             violation("blob \(id) destroyed while mapped")
         }
@@ -302,13 +323,58 @@ public final class FakeGPURenderer: GPURenderer, @unchecked Sendable {
         state.withLock { $0.maps[id] = nil }
     }
 
+    // The guest's map when there is one, else memory of the fake's own, for a blob of a host's memory the test allows.
+    public func displayBytes(ofBlob id: UInt32, length: Int) -> UnsafeRawPointer? {
+        if let mapped = memory[id], (current.maps[id] ?? 0) >= length { return UnsafeRawPointer(mapped) }
+        guard current.displayable.contains(id), current.blobs[id] != nil, length > 0 else { return nil }
+        if let bytes = displayMemory[id] {
+            return bytes.count >= length ? UnsafeRawPointer(bytes.baseAddress) : nil
+        }
+        let bytes = UnsafeMutableRawBufferPointer.allocate(byteCount: length, alignment: 16384)
+        bytes.initializeMemory(as: UInt8.self, repeating: 0)
+        displayMemory[id] = bytes
+        return UnsafeRawPointer(bytes.baseAddress)
+    }
+
+    // On the device's thread: writes `pixels` from `offset` of a blob's host memory, as the host's GPU would draw.
+    public func fillDisplayBytes(ofBlob id: UInt32, at offset: Int, with pixels: [UInt8]) {
+        if let mapped = memory[id] {
+            (mapped + offset).copyMemory(from: pixels, byteCount: pixels.count)
+        } else if let bytes = displayMemory[id], let base = bytes.baseAddress, offset + pixels.count <= bytes.count {
+            (base + offset).copyMemory(from: pixels, byteCount: pixels.count)
+        }
+    }
+
+    public func copy(
+        _ pixels: UnsafeRawBufferPointer, toScanout index: Int, width: Int, height: Int, order: GPUPixelOrder
+    ) -> Bool {
+        guard !fails(.copy) else { return false }
+        guard pixels.count >= width * height * 4 else {
+            violation("a copy of \(pixels.count) bytes for \(width) x \(height)")
+            return false
+        }
+        let copy = Copy(width: width, height: height, order: order, pixels: Array(pixels.prefix(width * height * 4)))
+        state.withLock { state in
+            state.copies[index] = copy
+            state.copiesMade += 1
+        }
+        return true
+    }
+
+    public func dropCopy(ofScanout index: Int) {
+        state.withLock { _ = $0.copies.removeValue(forKey: index) }
+    }
+
     public func poll() {
-        let fences = state.withLock { state -> [UInt32] in
+        let (fences, rings) = state.withLock { state in
             state.polls += 1
-            return state.signalsOnPoll ? state.fences : []
+            return (state.signalsOnPoll ? state.fences : [], state.signalsRingsOnPoll ? state.contextFences : [])
         }
         if let last = fences.last {
             signal(last)
+        }
+        for entry in rings {
+            signal(entry.fence, context: entry.context, ring: entry.ring)
         }
     }
 
@@ -360,7 +426,12 @@ public final class FakeGPURenderer: GPURenderer, @unchecked Sendable {
             state.attachments.removeAll()
             state.fences.removeAll()
             state.contextFences.removeAll()
+            state.copies.removeAll()
             state.resets += 1
         }
+        for bytes in displayMemory.values {
+            bytes.deallocate()
+        }
+        displayMemory.removeAll()
     }
 }

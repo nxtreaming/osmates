@@ -1,6 +1,5 @@
 import AppKit
 import Metal
-import OSMatesGPU
 import QuartzCore
 import os
 
@@ -44,62 +43,53 @@ struct PresentPacer {
 }
 
 // Whole pixels, at least one.
-enum ScanoutLayout {
-    static func drawableSize(of size: CGSize, scale: CGFloat) -> CGSize {
+public enum ScanoutLayout {
+    public static func drawableSize(of size: CGSize, scale: CGFloat) -> CGSize {
         let scale = scale > 0 ? scale : 1
         return CGSize(
             width: max(1, (size.width * scale).rounded()), height: max(1, (size.height * scale).rounded()))
     }
 }
 
-// The drawable presents on the event the GPU signals once the renderer drew into it; nothing is read back.
+// The drawable presents on the event the GPU signals once the renderer drew into it; nothing is read back. Whoever
+// owns the layer ticks it: at every refresh of the screen, or at a pace of its own.
 @MainActor
-final class ScanoutPresenter: NSObject {
-    let layer: CAMetalLayer
-    private let gpu: VirglGPU
+public final class ScanoutPresenter: NSObject {
+    public let layer: any ScanoutLayer
+    private let source: any ScanoutSource
     private let event: (any MTLSharedEvent)?
     private let listener = MTLSharedEventListener(
-        dispatchQueue: DispatchQueue(label: "com.osmates.virtualization.present", qos: .userInteractive))
+        dispatchQueue: DispatchQueue(label: "com.osmates.scanout.present", qos: .userInteractive))
     private(set) var pacer = PresentPacer()
     // A window that is not on screen draws nothing; its layer keeps the last frame until it is again.
-    var isVisible: @MainActor () -> Bool = { true }
-    private(set) var presented = 0
+    public var isVisible: @MainActor () -> Bool = { true }
+    public private(set) var presented = 0
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "gpu")
 
-    init(gpu: VirglGPU, layer: CAMetalLayer = CAMetalLayer()) {
-        self.gpu = gpu
+    public init(source: any ScanoutSource, layer: any ScanoutLayer) {
+        self.source = source
         self.layer = layer
-        layer.device = gpu.metalDevice
-        layer.pixelFormat = .bgra8Unorm
-        // The renderer draws into the texture through OpenGL ES, which may blit as well as render.
-        layer.framebufferOnly = false
-        layer.isOpaque = true
-        layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
-        layer.backgroundColor = NSColor.black.cgColor
-        layer.allowsNextDrawableTimeout = true
-        event = gpu.metalDevice?.makeSharedEvent()
+        event = source.metalDevice?.makeSharedEvent()
         super.init()
         if event == nil {
             Self.logger.error("The GPU has no Metal device to present the display with")
         }
     }
 
-    @objc func step(_ link: CADisplayLink) {
+    @objc public func step(_ link: CADisplayLink) {
         tick()
     }
 
-    func tick(at now: ContinuousClock.Instant = .now) {
-        let size = layer.drawableSize
-        guard let event, size.width >= 1, size.height >= 1, isVisible() else { return }
-        let wanted = PresentPacer.Shown(generation: gpu.generation, width: Int(size.width), height: Int(size.height))
+    public func tick(at now: ContinuousClock.Instant = .now) {
+        guard let event, let wanted else { return }
         guard let number = pacer.next(wanted, at: now) else { return }
-        guard let drawable = layer.nextDrawable() else {
+        guard let drawable = layer.nextScanoutDrawable() else {
             pacer.missed(number)
             return
         }
         let held = HeldDrawable(drawable: drawable, event: event, listener: listener)
-        gpu.present(into: drawable.texture, signal: event, value: number) { [weak self] drew in
+        source.present(into: drawable.texture, signal: event, value: number) { [weak self] drew in
             guard drew else {
                 Task { @MainActor in self?.pacer.finished(number) }
                 return
@@ -111,6 +101,18 @@ final class ScanoutPresenter: NSObject {
         }
     }
 
+    // A frame waits for a tick, or one is on its way to the screen: an owner whose refreshes pause keeps them going.
+    public var isPresenting: Bool {
+        guard let wanted else { return false }
+        return pacer.inFlight != nil || pacer.shown != wanted
+    }
+
+    private var wanted: PresentPacer.Shown? {
+        let size = layer.drawableSize
+        guard event != nil, size.width >= 1, size.height >= 1, isVisible() else { return nil }
+        return PresentPacer.Shown(generation: source.generation, width: Int(size.width), height: Int(size.height))
+    }
+
     private func finishedPresent(_ number: UInt64) {
         presented += 1
         pacer.finished(number)
@@ -119,7 +121,7 @@ final class ScanoutPresenter: NSObject {
 
 // A drawable on its way to the GPU's thread and the event's queue, which present it once.
 private struct HeldDrawable: @unchecked Sendable {
-    let drawable: any CAMetalDrawable
+    let drawable: any ScanoutDrawable
     let event: any MTLSharedEvent
     let listener: MTLSharedEventListener
 }

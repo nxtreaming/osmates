@@ -92,6 +92,15 @@ public struct GPURectangle: Equatable, Sendable {
         width > 0 && height > 0 && UInt64(x) + UInt64(width) <= UInt64(areaWidth)
             && UInt64(y) + UInt64(height) <= UInt64(areaHeight)
     }
+
+    // Whether the two share a pixel, without overflow.
+    public func meets(_ other: GPURectangle) -> Bool {
+        let (left, right) = (UInt64(x), UInt64(x) + UInt64(width))
+        let (top, bottom) = (UInt64(y), UInt64(y) + UInt64(height))
+        let (otherLeft, otherRight) = (UInt64(other.x), UInt64(other.x) + UInt64(other.width))
+        let (otherTop, otherBottom) = (UInt64(other.y), UInt64(other.y) + UInt64(other.height))
+        return left < otherRight && otherLeft < right && top < otherBottom && otherTop < bottom
+    }
 }
 
 // virtio_gpu_box of the 3D transfers.

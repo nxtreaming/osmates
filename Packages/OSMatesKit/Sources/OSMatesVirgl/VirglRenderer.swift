@@ -74,6 +74,8 @@ public final class VirglRenderer: GPURenderer {
     public private(set) var metalDevice: (any MTLDevice)?
     // Blobs the guest maps; one of an exported shared memory object is the worker's own mapping of it.
     private var mappings: [UInt32: (bytes: UnsafeMutableRawPointer, length: Int, isOwn: Bool)] = [:]
+    // Shared memory of blobs a scanout shows, mapped for reading alone, until the resource goes.
+    private var displayMappings: [UInt32: (bytes: UnsafeMutableRawPointer, length: Int)] = [:]
     private var renderServer: RenderServer?
     // A renderer that failed before it claimed the process's one renderer leaves the running one alone as it goes.
     private var holdsClaim = false
@@ -154,6 +156,9 @@ public final class VirglRenderer: GPURenderer {
     deinit {
         guard holdsClaim else { return }
         for mapping in mappings.values where mapping.isOwn {
+            munmap(mapping.bytes, mapping.length)
+        }
+        for mapping in displayMappings.values {
             munmap(mapping.bytes, mapping.length)
         }
         osm_virgl_stop()
@@ -239,6 +244,9 @@ public final class VirglRenderer: GPURenderer {
     }
 
     public func destroyResource(_ id: UInt32) {
+        if let mapping = displayMappings.removeValue(forKey: id) {
+            munmap(mapping.bytes, mapping.length)
+        }
         virgl_renderer_resource_unref(id)
     }
 
@@ -343,15 +351,51 @@ public final class VirglRenderer: GPURenderer {
 
     private static let vrendCapsets: Set<UInt32> = [0, GPUProtocol.Capset.virgl, GPUProtocol.Capset.virgl2]
 
-    private func mapShared(_ descriptor: Int32, type: UInt32, length: Int) -> UnsafeMutableRawPointer? {
+    private func mapShared(
+        _ descriptor: Int32, type: UInt32, length: Int, protection: Int32 = PROT_READ | PROT_WRITE
+    ) -> UnsafeMutableRawPointer? {
         var status = stat()
         // Past the object's end the guest would fault.
         guard type == UInt32(VIRGL_RENDERER_BLOB_FD_TYPE_SHM), fstat(descriptor, &status) == 0,
             status.st_size >= off_t(length)
         else { return nil }
-        let bytes = mmap(nil, length, PROT_READ | PROT_WRITE, MAP_SHARED, descriptor, 0)
+        let bytes = mmap(nil, length, protection, MAP_SHARED, descriptor, 0)
         guard let bytes, bytes != MAP_FAILED else { return nil }
         return bytes
+    }
+
+    // The guest's own map when it has one, else the exported shared memory object, read-only; never vrend's map or a
+    // descriptor of another kind, as the render server's word is the guest's (ADR-0166 point 5).
+    public func displayBytes(ofBlob id: UInt32, length: Int) -> UnsafeRawPointer? {
+        guard length > 0 else { return nil }
+        if let mapping = mappings[id], mapping.isOwn, mapping.length >= length {
+            return UnsafeRawPointer(mapping.bytes)
+        }
+        if let mapping = displayMappings[id] {
+            return mapping.length >= length ? UnsafeRawPointer(mapping.bytes) : nil
+        }
+        var type: UInt32 = 0
+        var descriptor: Int32 = -1
+        guard virgl_renderer_resource_export_blob(id, &type, &descriptor) == 0, descriptor >= 0 else { return nil }
+        defer { close(descriptor) }
+        guard let bytes = mapShared(descriptor, type: type, length: length, protection: PROT_READ) else { return nil }
+        displayMappings[id] = (bytes, length)
+        return UnsafeRawPointer(bytes)
+    }
+
+    public func copy(
+        _ pixels: UnsafeRawBufferPointer, toScanout index: Int, width: Int, height: Int, order: GPUPixelOrder
+    ) -> Bool {
+        guard let base = pixels.baseAddress, let slot = UInt32(exactly: index), width > 0, height > 0,
+            pixels.count >= width * height * 4
+        else { return false }
+        return noted(
+            osm_virgl_copy(slot, base, UInt32(clamping: width), UInt32(clamping: height), order == .rgba))
+    }
+
+    public func dropCopy(ofScanout index: Int) {
+        guard let slot = UInt32(exactly: index) else { return }
+        osm_virgl_drop_copy(slot)
     }
 
     public func unmapBlob(_ id: UInt32) {
@@ -375,6 +419,11 @@ public final class VirglRenderer: GPURenderer {
             munmap(mapping.bytes, mapping.length)
         }
         mappings.removeAll()
+        for mapping in displayMappings.values {
+            munmap(mapping.bytes, mapping.length)
+        }
+        displayMappings.removeAll()
+        osm_virgl_drop_copies()
         virgl_renderer_reset()
     }
 
@@ -406,15 +455,20 @@ public final class VirglRenderer: GPURenderer {
         return true
     }
 
-    // A scale that keeps each guest pixel a whole square stays sharp; any other is filtered.
+    // A scale that keeps each guest pixel a whole square stays sharp; any other is filtered. A copy holds the
+    // scanout's rectangle alone, from its origin.
     static func bridged(_ frame: GPUFrame, width: Int, height: Int) -> osm_virgl_frame {
         let scanout = frame.scanout
-        let rectangle = scanout?.rectangle ?? GPURectangle(x: 0, y: 0, width: 0, height: 0)
+        var rectangle = scanout?.rectangle ?? GPURectangle(x: 0, y: 0, width: 0, height: 0)
+        let copy = scanout == nil ? nil : frame.copy.flatMap { UInt32(exactly: $0) }
+        if copy != nil {
+            rectangle = GPURectangle(x: 0, y: 0, width: rectangle.width, height: rectangle.height)
+        }
         let cursor = frame.cursor
         return osm_virgl_frame(
-            resource: scanout?.resource ?? 0, x: rectangle.x, y: rectangle.y, width: rectangle.width,
-            height: rectangle.height, cursor: cursor?.resource ?? 0, cursor_x: cursor?.x ?? 0, cursor_y: cursor?.y ?? 0,
-            cursor_width: cursor?.width ?? 0, cursor_height: cursor?.height ?? 0,
-            smooth: !rectangle.scalesWhole(toWidth: width, height: height))
+            resource: copy == nil ? scanout?.resource ?? 0 : 0, x: rectangle.x, y: rectangle.y,
+            width: rectangle.width, height: rectangle.height, cursor: cursor?.resource ?? 0, cursor_x: cursor?.x ?? 0,
+            cursor_y: cursor?.y ?? 0, cursor_width: cursor?.width ?? 0, cursor_height: cursor?.height ?? 0,
+            smooth: !rectangle.scalesWhole(toWidth: width, height: height), copy: copy.map { $0 + 1 } ?? 0)
     }
 }

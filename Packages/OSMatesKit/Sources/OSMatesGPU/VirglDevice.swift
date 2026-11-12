@@ -8,18 +8,35 @@ public enum GPUQueue: Int, Sendable {
     case cursor = 1
 }
 
-// The scanout's resource and the rectangle of it the guest shows.
+// The scanout's resource and the rectangle of it the guest shows; for a blob, the rectangle of its framebuffer, which
+// the renderer holds a copy of from the last flush (ADR-0193).
 public struct GPUScanout: Equatable, Sendable {
     public var resource: UInt32
     public var rectangle: GPURectangle
+    public var isCopy: Bool
 
-    public init(resource: UInt32, rectangle: GPURectangle) {
+    public init(resource: UInt32, rectangle: GPURectangle, isCopy: Bool = false) {
         self.resource = resource
         self.rectangle = rectangle
+        self.isCopy = isCopy
     }
 }
 
-// A virtio GPU with the virgl capability sets (VIRTIO 1.4, 5.7); only the renderer's thread calls it, so nothing locks.
+// A scanout's preferred size, which GET_DISPLAY_INFO tells, and its EDID, if any.
+public struct GPUDisplay: Equatable, Sendable {
+    public var width: Int
+    public var height: Int
+    public var edid: [UInt8]?
+
+    public init(width: Int, height: Int, edid: [UInt8]?) {
+        self.width = width
+        self.height = height
+        self.edid = edid
+    }
+}
+
+// A virtio GPU with the virgl capability sets (VIRTIO 1.4, 5.7) and a scanout for each display (ADR-0188); only the
+// renderer's thread calls it, so nothing locks.
 final class VirglDevice {
     private struct Resource {
         var description: GPUResourceDescription
@@ -38,17 +55,49 @@ final class VirglDevice {
     private final class Backing {
         let vectors: UnsafeMutablePointer<iovec>
         let regions: [GPUMemoryRegion]
+        // Where each region starts in the resource's bytes, laid end to end.
+        let starts: [Int]
 
         init(_ regions: [GPUMemoryRegion]) {
             self.regions = regions
             vectors = UnsafeMutablePointer<iovec>.allocate(capacity: regions.count)
+            var starts: [Int] = []
+            starts.reserveCapacity(regions.count)
+            var start = 0
             for (index, region) in regions.enumerated() {
                 vectors[index] = iovec(iov_base: region.bytes, iov_len: region.length)
+                starts.append(start)
+                start += region.length
             }
+            self.starts = starts
         }
 
         deinit {
             vectors.deallocate()
+        }
+
+        // `count` bytes from `offset` into `destination`; false past the regions' end.
+        func read(at offset: Int, count: Int, into destination: UnsafeMutableRawPointer) -> Bool {
+            guard offset >= 0 else { return false }
+            // The last region that starts at or before the offset.
+            var (low, high) = (0, starts.count)
+            while high - low > 1 {
+                let middle = (low + high) / 2
+                if starts[middle] <= offset { low = middle } else { high = middle }
+            }
+            var (index, position, copied) = (low, offset, 0)
+            while copied < count {
+                guard index < regions.count else { return false }
+                let within = position - starts[index]
+                let length = min(regions[index].length - within, count - copied)
+                if length > 0 {
+                    (destination + copied).copyMemory(from: regions[index].bytes + within, byteCount: length)
+                    copied += length
+                    position += length
+                }
+                index += 1
+            }
+            return true
         }
     }
 
@@ -132,6 +181,8 @@ final class VirglDevice {
     static let loggedFailures = 32
     // The virtio GPU 2D formats (5.7.6.8), which are virgl's numbers too.
     static let formats2D: Set<UInt32> = [1, 2, 3, 4, 67, 68, 121, 134]
+    // The formats of a scanout's blob the display copies as they lie: B8G8R8A8, B8G8R8X8, R8G8B8A8 and R8G8B8X8.
+    static let blobFormats: [UInt32: GPUPixelOrder] = [1: .bgra, 2: .bgra, 67: .rgba, 134: .rgba]
     // What a driver takes before it gets a Venus context.
     static let venusFeatures: GPUFeatures = [.resourceBlob, .contextInit, .blobAlignment]
 
@@ -139,14 +190,14 @@ final class VirglDevice {
     let limits: GPULimits
     // The capability sets offered, by GET_CAPSET_INFO's index.
     let capsets: [UInt32]
-    private(set) var width: Int
-    private(set) var height: Int
-    private(set) var edid: [UInt8]?
+    private(set) var displays: [GPUDisplay]
     // A display the guest's driver has not read since it changed.
     private var displayUnread = false
     var displayRead: (() -> Void)?
-    // A flushed frame, another scanout, or the cursor's new shape or place.
+    // A flushed frame, another scanout, or the cursor's new shape or place, once for each change of any scanout.
     var frameChanged: (() -> Void)?
+    // What changed on each scanout, after `frameChanged`.
+    var displayChanged: ((_ scanout: Int, GPUDisplayChange) -> Void)?
     // What the driver took; without VIRGL only the 2D commands are the guest's, without RESOURCE_BLOB no blob ones.
     var features = GPUFeatures.unnegotiated
     // The host-visible region; MAP_BLOB has nothing to map into without one.
@@ -160,7 +211,9 @@ final class VirglDevice {
     private let handle = Handle()
     private var resources: [UInt32: Resource] = [:]
     private var contexts: [UInt32: Context] = [:]
-    private(set) var scanout: GPUScanout?
+    // What each scanout shows.
+    private(set) var scanouts: [GPUScanout?]
+    // On the scanout it names.
     private(set) var cursor: GPUCursor?
     // The device's timeline, in the guest's order.
     private var pending: [Pending] = []
@@ -177,17 +230,29 @@ final class VirglDevice {
     // The renderer's last fence id; a test starts it near the wrap.
     var lastFence: UInt32 = 0
     private var stream: UnsafeMutableRawBufferPointer?
+    // What each scanout that shows a blob shows of it, and the rows copied out of it before the renderer takes them.
+    private var blobScanouts: [Int: GPUScanoutBlob] = [:]
+    private var staging: UnsafeMutableRawBufferPointer?
     private(set) var counters = GPUCounters()
 
-    // Venus maps all a context's host-visible memory, so a device without the region does not offer it.
-    init(
+    convenience init(
         renderer: any GPURenderer, width: Int, height: Int, edid: [UInt8]?, limits: GPULimits = .standard,
         hostVisible: Bool = false
     ) {
+        self.init(
+            renderer: renderer, displays: [GPUDisplay(width: width, height: height, edid: edid)], limits: limits,
+            hostVisible: hostVisible)
+    }
+
+    // A scanout for each display, 1 to 16. Venus maps all a context's host-visible memory, so a device without the
+    // region does not offer it.
+    init(
+        renderer: any GPURenderer, displays: [GPUDisplay], limits: GPULimits = .standard, hostVisible: Bool = false
+    ) {
+        precondition((1...GPUProtocol.scanoutSlots).contains(displays.count), "a GPU of \(displays.count) scanouts")
         self.renderer = renderer
-        self.width = width
-        self.height = height
-        self.edid = edid
+        self.displays = displays
+        scanouts = Array(repeating: nil, count: displays.count)
         self.limits = limits
         capsets = renderer.capsets.filter { $0 != GPUProtocol.Capset.venus || hostVisible }
         renderer.fenceSignaled = { [unowned self] fence in fenceSignaled(fence) }
@@ -201,33 +266,45 @@ final class VirglDevice {
         renderer.fenceSignaled = nil
         renderer.contextFenceSignaled = nil
         stream?.deallocate()
+        staging?.deallocate()
     }
 
     var isWaitingForFences: Bool { !pending.isEmpty || !ringPending.isEmpty }
 
+    var scanout: GPUScanout? { scanouts[0] }
+
     // The size GET_DISPLAY_INFO tells from now on, and its EDID; the guest's driver reads them after a display event.
     func setDisplay(width: Int, height: Int, edid: [UInt8]?) {
-        self.width = width
-        self.height = height
-        self.edid = edid
+        setDisplay(GPUDisplay(width: width, height: height, edid: edid), scanout: 0)
+    }
+
+    // A scanout the device lacks keeps nothing.
+    func setDisplay(_ display: GPUDisplay, scanout index: Int) {
+        guard displays.indices.contains(index) else { return }
+        displays[index] = display
         displayUnread = true
     }
 
-    // The cursor shows only on a scanout.
-    var frame: GPUFrame {
-        guard let scanout else { return GPUFrame() }
+    var frame: GPUFrame { frame(of: 0) }
+
+    // The cursor shows only on the scanout it names.
+    func frame(of index: Int) -> GPUFrame {
+        guard displays.indices.contains(index), let scanout = scanouts[index] else { return GPUFrame() }
         let shape = cursor.flatMap { cursor in
-            resources[cursor.resource].map {
-                GPUFrame.Cursor(
-                    resource: cursor.resource, x: cursor.x, y: cursor.y, width: $0.description.width,
-                    height: $0.description.height)
-            }
+            cursor.scanout == UInt32(index)
+                ? resources[cursor.resource].map {
+                    GPUFrame.Cursor(
+                        resource: cursor.resource, x: cursor.x, y: cursor.y, width: $0.description.width,
+                        height: $0.description.height)
+                } : nil
         }
-        return GPUFrame(scanout: scanout, cursor: shape)
+        return GPUFrame(scanout: scanout, cursor: shape, copy: scanout.isCopy ? index : nil)
     }
 
-    func present(into texture: any MTLTexture, signal event: any MTLSharedEvent, value: UInt64) -> Bool {
-        guard renderer.present(frame, into: texture, signal: event, value: value) else {
+    func present(
+        into texture: any MTLTexture, signal event: any MTLSharedEvent, value: UInt64, scanout index: Int = 0
+    ) -> Bool {
+        guard renderer.present(frame(of: index), into: texture, signal: event, value: value) else {
             rendererFailed("a present of the display", context: nil)
             return false
         }
@@ -235,11 +312,11 @@ final class VirglDevice {
     }
 
     // Black without a scanout; nil when the renderer failed.
-    func read(width: Int, height: Int) -> GPUPixels? {
+    func read(width: Int, height: Int, scanout index: Int = 0) -> GPUPixels? {
         guard (1...Int(GPULimits.largestSide)).contains(width), (1...Int(GPULimits.largestSide)).contains(height)
         else { return nil }
         var bytes = Data(count: width * height * 4)
-        let frame = frame
+        let frame = frame(of: index)
         guard frame.scanout != nil else { return GPUPixels(bytes: bytes, width: width, height: height) }
         let read = bytes.withUnsafeMutableBytes { renderer.read(frame, width: width, height: height, into: $0) }
         guard read else {
@@ -475,11 +552,15 @@ final class VirglDevice {
     }
 
     private func forget() {
+        for index in blobScanouts.keys {
+            renderer.dropCopy(ofScanout: index)
+        }
+        blobScanouts.removeAll()
         resources.removeAll()
         contexts.removeAll()
-        scanout = nil
+        scanouts = Array(repeating: nil, count: displays.count)
         cursor = nil
-        frameChanged?()
+        changed(displays.indices.map { ($0, .scanout(nil)) })
         counters.pendingFences = 0
         counters.resources = 0
         counters.resourceBytes = 0
@@ -533,10 +614,10 @@ final class VirglDevice {
                 displayUnread = false
                 displayRead?()
             }
-            return GPUReply.displayInfo(for: header, width: width, height: height)
+            return GPUReply.displayInfo(for: header, scanouts: Self.modes(of: displays))
         case .getEDID(let scanout):
-            guard scanout == 0 else { return reply(GPUResponse.invalidScanout) }
-            guard let edid else { return reply(GPUResponse.unspecified) }
+            guard let index = scanoutIndex(scanout) else { return reply(GPUResponse.invalidScanout) }
+            guard let edid = displays[index].edid else { return reply(GPUResponse.unspecified) }
             return GPUReply.edid(for: header, edid)
         case .getCapsetInfo(let index):
             guard index < capsets.count else { return reply(GPUResponse.invalidParameter) }
@@ -595,10 +676,11 @@ final class VirglDevice {
             unmap(id, then: .reply)
             return nil
         case .setScanout(let rectangle, let scanoutID, let id):
-            guard scanoutID == 0 else { return reply(GPUResponse.invalidScanout) }
+            guard let index = scanoutIndex(scanoutID) else { return reply(GPUResponse.invalidScanout) }
             guard id != 0 else {
-                scanout = nil
-                frameChanged?()
+                stopCopying(onScanout: index)
+                scanouts[index] = nil
+                changed([(index, .scanout(nil))])
                 return reply(GPUResponse.noData)
             }
             guard let resource = resources[id] else { return reply(GPUResponse.invalidResource) }
@@ -607,19 +689,25 @@ final class VirglDevice {
             else {
                 return reply(GPUResponse.invalidParameter)
             }
-            scanout = GPUScanout(resource: id, rectangle: rectangle)
-            frameChanged?()
+            stopCopying(onScanout: index)
+            let shown = GPUScanout(resource: id, rectangle: rectangle)
+            scanouts[index] = shown
+            changed([(index, .scanout(shown))])
             return reply(GPUResponse.noData)
-        case .setScanoutBlob(let blob):
-            guard blob.scanout == 0 else { return reply(GPUResponse.invalidScanout) }
-            guard resources[blob.resource] != nil else { return reply(GPUResponse.invalidResource) }
-            // The display draws a resource's texture; a blob's memory in a layout of the guest's has none.
-            return reply(GPUResponse.unspecified)
-        case .resourceFlush(_, let id):
+        case .setScanoutBlob(let layout):
+            return reply(setScanout(layout))
+        case .resourceFlush(let rectangle, let id):
             guard resources[id] != nil else { return reply(GPUResponse.invalidResource) }
-            if scanout?.resource == id {
+            // Every scanout that shows part of the resource the rectangle meets, as QEMU's does (5.7.6.8).
+            let reached = displays.indices.filter { index in
+                scanouts[index].map { $0.resource == id && $0.rectangle.meets(rectangle) } ?? false
+            }
+            for index in reached where blobScanouts[index] != nil && !copyBlob(onScanout: index) {
+                rendererFailed("a copy of a scanout's blob", context: nil)
+            }
+            if !reached.isEmpty {
                 counters.flushes += 1
-                frameChanged?()
+                changed(reached.map { ($0, .flushed) })
             }
             return reply(GPUResponse.noData)
         case .transferToHost2D(let rectangle, let offset, let id):
@@ -783,14 +871,45 @@ final class VirglDevice {
             counters.resourceBytes -= resource.bytes
         }
         counters.resources = resources.count
-        if scanout?.resource == id || cursor?.resource == id {
-            frameChanged?()
+        var gone: [(Int, GPUDisplayChange)] = displays.indices.filter { scanouts[$0]?.resource == id }.map {
+            ($0, .scanout(nil))
         }
-        if scanout?.resource == id {
-            scanout = nil
+        for (index, _) in gone {
+            stopCopying(onScanout: index)
+            scanouts[index] = nil
         }
-        if cursor?.resource == id {
+        if let shown = cursor, shown.resource == id {
             cursor = nil
+            gone.append((Int(shown.scanout), .cursor))
+        }
+        changed(gone)
+    }
+
+    // Each change once, in order; nothing when none came.
+    private func changed(_ changes: [(scanout: Int, change: GPUDisplayChange)]) {
+        var told: [(scanout: Int, change: GPUDisplayChange)] = []
+        for entry in changes where displays.indices.contains(entry.scanout) {
+            if !told.contains(where: { $0.scanout == entry.scanout && $0.change == entry.change }) {
+                told.append(entry)
+            }
+        }
+        guard !told.isEmpty else { return }
+        frameChanged?()
+        for entry in told {
+            displayChanged?(entry.scanout, entry.change)
+        }
+    }
+
+    private func scanoutIndex(_ id: UInt32) -> Int? {
+        id < UInt32(displays.count) ? Int(id) : nil
+    }
+
+    // Side by side from scanout 0 at the origin, as a desktop of monitors in a row starts.
+    static func modes(of displays: [GPUDisplay]) -> [GPUScanoutMode] {
+        var x = 0
+        return displays.map { display in
+            defer { x += display.width }
+            return GPUScanoutMode(x: x, y: 0, width: display.width, height: display.height)
         }
     }
 
@@ -833,30 +952,127 @@ final class VirglDevice {
         return GPUResponse.noData
     }
 
+    // A move to another scanout takes the cursor there.
     private func setCursor(_ cursor: GPUCursor, shape: Bool) -> UInt32 {
-        guard cursor.scanout == 0 else { return GPUResponse.invalidScanout }
+        guard let index = scanoutIndex(cursor.scanout) else { return GPUResponse.invalidScanout }
+        let before = self.cursor.map { Int($0.scanout) }
         guard shape else {
             guard self.cursor != nil else { return GPUResponse.noData }
+            self.cursor?.scanout = cursor.scanout
             self.cursor?.x = cursor.x
             self.cursor?.y = cursor.y
-            frameChanged?()
+            changed([before, index].compactMap(\.self).map { ($0, .cursor) })
             return GPUResponse.noData
         }
         guard cursor.resource != 0 else {
             self.cursor = nil
-            frameChanged?()
+            changed([before, index].compactMap(\.self).map { ($0, .cursor) })
             return GPUResponse.noData
         }
         guard let resource = resources[cursor.resource] else { return GPUResponse.invalidResource }
         guard Self.isShown(resource.description) else { return GPUResponse.invalidParameter }
         self.cursor = cursor
-        frameChanged?()
+        changed([before, index].compactMap(\.self).map { ($0, .cursor) })
         return GPUResponse.noData
     }
 
     // What the display draws from: a 2D texture of one layer and one sample, which a scanout and a cursor are.
     static func isShown(_ description: GPUResourceDescription) -> Bool {
         description.target == 2 && description.arraySize == 1 && description.samples <= 1
+    }
+
+    // MARK: - Scanouts of blobs (ADR-0193)
+
+    // A blob in a linear layout of one plane, in guest memory or in host memory the worker reads, as a Venus driver
+    // that scans out its own memory sets it up. Its rectangle is copied for the renderer now and at each flush that
+    // reaches it; the display draws the copy as it draws a resource.
+    private func setScanout(_ layout: GPUScanoutBlob) -> UInt32 {
+        guard let index = scanoutIndex(layout.scanout) else { return GPUResponse.invalidScanout }
+        guard layout.resource != 0 else {
+            stopCopying(onScanout: index)
+            scanouts[index] = nil
+            changed([(index, .scanout(nil))])
+            return GPUResponse.noData
+        }
+        guard let resource = resources[layout.resource] else { return GPUResponse.invalidResource }
+        guard let blob = resource.blob, Self.blobFormats[layout.format] != nil, Self.fits(layout, in: blob.size) else {
+            return GPUResponse.invalidParameter
+        }
+        let previous = blobScanouts[index]
+        blobScanouts[index] = layout
+        guard copyBlob(onScanout: index) else {
+            if let previous {
+                blobScanouts[index] = previous
+            } else {
+                blobScanouts[index] = nil
+            }
+            return GPUResponse.unspecified
+        }
+        let shown = GPUScanout(resource: layout.resource, rectangle: layout.rectangle, isCopy: true)
+        scanouts[index] = shown
+        changed([(index, .scanout(shown))])
+        return GPUResponse.noData
+    }
+
+    // The shown rectangle inside the framebuffer, and the framebuffer's last shown byte inside the blob.
+    static func fits(_ layout: GPUScanoutBlob, in size: UInt64) -> Bool {
+        let rectangle = layout.rectangle
+        guard (1...GPULimits.largestCopiedSide).contains(rectangle.width),
+            (1...GPULimits.largestCopiedSide).contains(rectangle.height),
+            rectangle.fits(width: layout.width, height: layout.height)
+        else { return false }
+        let stride = UInt64(layout.strides[0])
+        guard stride >= UInt64(layout.width) * 4 else { return false }
+        let end =
+            UInt64(layout.offsets[0]) + (UInt64(rectangle.y) + UInt64(rectangle.height) - 1) * stride
+            + (UInt64(rectangle.x) + UInt64(rectangle.width)) * 4
+        return end <= size
+    }
+
+    // The scanout's rectangle of its blob, row by row, into the renderer's copy; false when the blob's memory is none
+    // the worker reads or the renderer failed.
+    private func copyBlob(onScanout index: Int) -> Bool {
+        guard let layout = blobScanouts[index], let resource = resources[layout.resource], let blob = resource.blob,
+            let order = Self.blobFormats[layout.format], let memory = GPUBlob.Memory(rawValue: blob.memory)
+        else { return false }
+        let rectangle = layout.rectangle
+        let (width, height) = (Int(rectangle.width), Int(rectangle.height))
+        let (rowBytes, stride) = (width * 4, Int(layout.strides[0]))
+        let start = Int(layout.offsets[0]) + Int(rectangle.y) * stride + Int(rectangle.x) * 4
+        let buffer = stagingBuffer(rowBytes * height)
+        guard let destination = buffer.baseAddress else { return false }
+        if memory.isHost, let bytes = renderer.displayBytes(ofBlob: layout.resource, length: Int(blob.size)) {
+            for row in 0..<height {
+                (destination + row * rowBytes).copyMemory(from: bytes + start + row * stride, byteCount: rowBytes)
+            }
+        } else if memory.isGuest, let backing = resource.backing {
+            for row in 0..<height {
+                guard backing.read(at: start + row * stride, count: rowBytes, into: destination + row * rowBytes)
+                else { return false }
+            }
+        } else {
+            Self.logger.notice(
+                "Scanout \(index, privacy: .public) shows blob \(layout.resource, privacy: .public), whose memory the display cannot read"
+            )
+            return false
+        }
+        return renderer.copy(
+            UnsafeRawBufferPointer(rebasing: buffer[0..<rowBytes * height]), toScanout: index, width: width,
+            height: height, order: order)
+    }
+
+    private func stopCopying(onScanout index: Int) {
+        guard blobScanouts.removeValue(forKey: index) != nil else { return }
+        renderer.dropCopy(ofScanout: index)
+    }
+
+    // At least `count` bytes, kept for the next copy.
+    private func stagingBuffer(_ count: Int) -> UnsafeMutableRawBufferPointer {
+        if let staging, staging.count >= count { return staging }
+        staging?.deallocate()
+        let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: count, alignment: 16)
+        staging = buffer
+        return buffer
     }
 
     // MARK: - Host-visible memory
