@@ -113,4 +113,11 @@ Gemini CLI's `includeTools`, Claude Code's permissions) name tools.
   2026-11-03: `vm_egress` brings the list to 41 tools within the same budget; MCP gets no restart tool, and
   `vm_egress` tells an agent that `vm_stop` then `vm_start` restarts the machine.
 
+- Amended by
+  [ADR-0191](0191-usb-devices-of-the-mac-in-virtualization-machines.md) on
+  2026-11-13: `vm_usb_devices`, `vm_usb_attach` and `vm_usb_detach` bring the list to 44 tools within the same
+  budget. Full reached 64,226 bytes; under point 7, nine descriptions and `wait_seconds` got shorter and their how-to
+  text moved to a parameter or `osmates://guide`, which leaves full at 62,575, operator at 47,553 and read-only at
+  16,263.
+
 Tests: `IntegrationTests.Recording.keepsRecordingsAwayFromAgents`, `ToolSchemaTests.outputSchemasStayOutOfToolsList`, `ToolSchemaTests`, `ToolSchemaTests.everyClientTakesTheTool`, `ToolSchemaTests.theInstructionsFitInClaudeCode`, `ToolSchemaTests.theInstructionsOpenWithWhatAndWhen`, `ToolSchemaTests.everyToolDeclaresItsOperations`, `ToolSchemaTests.theRulesCatchWhatClientsReject`, `ToolSchemaTests.theRulesHoldDescriptionsTo1024CodeUnits`, `MCPStaticSurfaceTests.toolsListFitsItsBudget`.

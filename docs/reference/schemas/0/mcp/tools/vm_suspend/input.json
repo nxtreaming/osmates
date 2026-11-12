@@ -8,7 +8,7 @@
       "type": "string"
     },
     "wait_seconds": {
-      "description": "How long to wait for the operation before answering with a job to follow; default 20.",
+      "description": "Seconds to wait before answering with a job to follow; default 20.",
       "maximum": 30,
       "minimum": 0,
       "type": "integer"

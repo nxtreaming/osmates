@@ -1336,6 +1336,12 @@
           "format": "date-time",
           "type": "string"
         },
+        "usbDevices": {
+          "items": {
+            "$ref": "#/$defs/USBDeviceKey"
+          },
+          "type": "array"
+        },
         "watchdog": {
           "type": "boolean"
         },

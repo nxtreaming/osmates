@@ -137,12 +137,12 @@
       "type": "string"
     },
     "user_data": {
-      "description": "Linux: cloud-init user-data, such as a #cloud-config document, applied at the first boot with OSMates' account and agent.",
+      "description": "Linux, but not omarchy or an -iso image: cloud-init user-data, such as a #cloud-config document, applied at the first boot with OSMates' account and agent.",
       "maxLength": 1048576,
       "type": "string"
     },
     "wait_seconds": {
-      "description": "How long to wait for the operation before answering with a job to follow; default 20.",
+      "description": "Seconds to wait before answering with a job to follow; default 20.",
       "maximum": 30,
       "minimum": 0,
       "type": "integer"
