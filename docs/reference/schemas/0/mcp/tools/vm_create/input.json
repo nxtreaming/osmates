@@ -78,6 +78,14 @@
       ],
       "type": "object"
     },
+    "engine": {
+      "description": "A Linux cloud image: hypervisor for OSMates' own engine, with battery and sound, without Rosetta; default virtualization.",
+      "enum": [
+        "virtualization",
+        "hypervisor"
+      ],
+      "type": "string"
+    },
     "image": {
       "description": "A catalog image (default debian-13; debian-13-desktop or omarchy for desktop apps), the https URL of an arm64 Linux disk image (qcow2, RAW, xz or ASIF), or its absolute path on this Mac, which asks the person.",
       "type": "string"

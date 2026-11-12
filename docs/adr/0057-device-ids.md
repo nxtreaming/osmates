@@ -107,7 +107,7 @@ What reads the IDs:
 | `0x1AF4` | NVMe Identify SSVID | Red Hat | the subsystem's vendor | NVMe 1.4, Identify Controller | `NVMeController`, from the header |
 | `00-00-00` | NVMe Identify IEEE OUI | none | none: recorded deviation, IEEE lists it as Xerox's | NVMe 1.4, Identify Controller | `DeviceIdentifiers.nvmeIEEE` |
 | `nqn.2014-08.org.nvmexpress:uuid:…` | NVMe subsystem NQN | NVM Express | needs no registration | NVMe 1.4, 7.9 | `NVMeController`, `MachineIdentity` |
-| `1af4:1041`, `1050`, `105a` | virtio net, GPU and file system | VIRTIO | needs no registration | VIRTIO 1.3, 4.1.2.1 | `VirtioPCIFunction` |
+| `1af4:1041`, `1050`, `105a`, `1053` | virtio net, GPU, file system and socket ([ADR-0187](0187-linux-on-the-engine.md)) | VIRTIO | needs no registration | VIRTIO 1.3, 4.1.2.1 | `VirtioPCIFunction`, `VirtioSocket` |
 | `1209:0001`, `0002`, `0003`, `0004`, `0005`, `0006` | USB keyboard, tablet, DVD-ROM drive, audio device ([ADR-0099](0099-engine-uses-usb-audio.md), unused from [ADR-0042](0042-virtio-net.md) until then), serial port, relative mouse ([ADR-0113](0113-precise-scrolling-and-relative-pointer-capture.md)) | pid.codes' test range | unregistered; pid.codes says test IDs must not ship | pid.codes `1209` | `DeviceIdentifiers.keyboard`, `.tablet`, `.opticalDrive`, `.audio`, `.serialPort`, `.mouse` |
 | `OSMates Serial Port` | the serial port's iProduct, which the agent matches | OSMates | needs no registration; part of the bootstrap | USB 2.0, 9.6.1 and 9.6.7 | `DeviceIdentifiers.serialPortProduct`, `protocol::SERIAL_PORT_PRODUCT` |
 | `OSMates` | USB iManufacturer of every device | OSMates | needs no registration | USB 2.0, 9.6.7 | `USBDescriptor.manufacturer` |
@@ -124,7 +124,7 @@ What reads the IDs:
 | `1014:0001` | TPM's `TPM_DID_VID`, or a CRB's `TPM_CRB_INTF_ID` | IBM's PCI vendor ID | borrowed: libtpms reports IBM as the TPM's maker ([ADR-0022](0022-hypervisor-tpm.md)) | TCG PC Client Platform TPM Profile, `TPM_DID_VID` and `TPM_CRB_INTF_ID` | `DeviceIdentifiers.tpmDeviceAndVendor`, `TPMInterface`, `TPMCommandResponseBuffer` |
 | `OSMates`, `Virtual Machine Arm64`, … | SMBIOS strings | OSMates | free text, no registry ([ADR-0039](0039-hypervisor-smbios.md)) | SMBIOS 3.1 | `SMBIOSTables` |
 | random, locally administered | MAC address | OSMates | needs no OUI | IEEE 802, the locally administered bit | `MACAddress` |
-| `060000`, `060400`, `0C0330`, `010802`, `038000`, `020000`, `018000` | PCI class codes | PCI-SIG | defined, not registered | PCI Code and ID Assignment | each device's `classCode` |
+| `060000`, `060400`, `0C0330`, `010802`, `038000`, `020000`, `018000`, `078000` | PCI class codes | PCI-SIG | defined, not registered | PCI Code and ID Assignment | each device's `classCode` |
 | `03/01/01`, `03/00/00`, `08/06/50`, `EF/02/01`, `02/02/00`, `0A/00/00` | USB classes: keyboard, tablet and mouse, drive, the serial port's association and interfaces | USB-IF | defined, not registered | USB class codes; HID 1.11; CDC 1.2 | `USBHIDDevice`, `USBMassStorage`, `USBSerialPort` |
 | `ACPI0007`, `ARMH0011`, `PNP0C0F`, `MSFT0101`, `PNP0C0C`, `ACPI0013`, `PNP0C0A`, `ACPI0003`, `PNP0C02`, `PNP0A08`, `PNP0A03` | ACPI `_HID`s and `_CID` | UEFI Forum's ACPI and PNP lists, Arm, Microsoft | defined, not OSMates' | ACPI 6.5; Arm's and Microsoft's ACPI device IDs | `ACPITables` |
 | `OSMT0001` | the VM generation counter's ACPI `_HID`, which Microsoft's paper asks to be the vendor's own | OSMates | unregistered with the UEFI Forum: recorded deviation ([ADR-0064](0064-hypervisor-memory-and-suspend.md)) | ACPI 6.5, 6.1.5; Microsoft's "Virtual Machine Generation ID" | `DeviceIdentifiers.generationCounter`, `ACPITables` |
@@ -208,5 +208,7 @@ What reads the IDs:
   [ADR-0178](0178-linux-wakes-through-root-port-pme.md): the PCI Express root port of a Linux machine,
   QEMU's `pcie-root-port` ID, a recorded deviation; a type 1 header carries the subsystem `1af4:1101` in a
   Subsystem ID capability, as point 2 asks of every function.
+- The virtio row's `1053` and class `078000` are added by [ADR-0187](0187-linux-on-the-engine.md): the virtio socket
+  device every guest on the engine but Windows gets, VIRTIO's own ID, with the subsystem `1af4:1101` as every function.
 
 Tests: `DeviceIdentifiersTests`, `NVMeTests.becomesReadyAndIdentifiesItself`, `XHCITests`, `VirtioGPUTests`, `VirtioNetTests.answersAtTheDeviceNumbersItWasGiven`, `ACPITablesTests`, `TPMCommandResponseBufferTests.describesACRBInterfaceForTPM2`, `GuestAgentChannelTests.keepsTheBootstrap`, `MachineIdentityTests.namesEachDisksSubsystemTheSameAtEveryStart`, `USBSerialPortTests`, `WindowsDriverTests.bindsThroughTheINFsCompatibleID`, `WindowsSuitePlanTests`, `finds_the_serial_port_by_its_product_string`, `takes_no_other_port`, `keeps_the_channels`, `keeps_the_bootstrap`, `IntegrationTests.HypervisorEngine.carriesItsOwnDeviceIDs`, `IntegrationTests.Windows`, `carriesItsOwnDeviceIDs`.

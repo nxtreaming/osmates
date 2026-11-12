@@ -39,6 +39,25 @@ osmates vm create dev --language de --region DE --time-zone Europe/Berlin --keyb
 
 `osmates vm info dev` shows what the machine was given and what the guest uses. Typing with `vm type` needs the US layout. See [Type with another keyboard layout](window.md#type-with-another-keyboard-layout).
 
+## Run a server on OSMates' own engine
+
+A Debian, Ubuntu or Fedora server runs on Virtualization.framework unless you pick OSMates' own engine when you create it. You can't change the engine later.
+
+1. In the creation form, set **Engine** to **OSMates’ own engine**.
+2. Click **Create**.
+
+In Terminal:
+
+```sh
+osmates vm create dev --image debian-13 --engine hypervisor
+```
+
+On OSMates' own engine, the machine sees your Mac's battery, has back and forward mouse buttons and has sound. It has no Rosetta, Secure Boot or 3D acceleration.
+
+**Machine Settings… > Hardware** shows the engine, and so does `osmates vm info dev`.
+
+Desktops, Omarchy, Debian 13 for Agents, server ISOs, disk images and imported machines run on Virtualization.framework only.
+
 ## Create a desktop machine
 
 Choose **Debian 13 Desktop** in New Machine, or run:

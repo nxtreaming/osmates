@@ -127,7 +127,8 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   fw_cfg's DMA descriptors, ramfb's configuration, TPM command buffers, the console's bytes.
 - Entry points, on the Hypervisor.framework engine: `VirtualCPU.swift` (data aborts, PSCI, system registers), then
   `MMIO.swift`, `PCI.swift` with `PCIExpress.swift`, `VirtioPCI.swift`, `Virtqueue.swift`, `VirtioNet.swift`,
-  `VirtioGPU.swift`, `VirtioFileSystem.swift` with `OSMatesFUSE/FUSEServer.swift`, `XHCI.swift` with
+  `VirtioGPU.swift`, `VirtioFileSystem.swift` with `OSMatesFUSE/FUSEServer.swift`, `VirtioSocket.swift` with
+  `VirtioSocketProtocol.swift`, `XHCI.swift` with
   `IsochronousSchedule.swift`, `USBHID.swift`, `USBSerialPort.swift`, `USBMassStorage.swift` with
   `OpticalDrive.swift`, `USBAudio.swift` with `MachineSound.swift`, `NVMe.swift` with `NVMeQueues.swift`,
   `FirmwareConfiguration.swift` with `Ramfb.swift` and `GenerationCounter.swift`, `PL011.swift`, `PL031.swift`,
@@ -139,15 +140,16 @@ timing of the CPU's caches. OSMates does not try to close that channel.
 - Process and thread: the worker. Registers run on the vCPU thread that trapped. xHCI serves transfers and the USB
   devices on the vCPU that rang the doorbell, with the controller's lock held; the DVD drive reads its disc on a thread
   of its own; isochronous data moves on the controller's `xHCI isochronous` thread, with the lock held, and the
-  machine's sound starts and stops the Mac's streams on a queue of its own. virtio-net, gpu and fs work on queues of
-  their own. NVMe's admin commands run on a queue and its I/O on a pool. TPM commands run in libtpms on the TPM's queue.
+  machine's sound starts and stops the Mac's streams on a queue of its own. virtio-net, gpu, fs and vsock work on
+  queues of their own, and each vsock connection's host end on two threads of its own. NVMe's admin commands run on a queue and its I/O on a pool. TPM commands run in libtpms on the TPM's queue.
   The console's output goes to its log on the vCPU thread.
 - A crash costs the machine, stopped as a pulled plug would; writes the worker made stay in the Mac's cache, and other
   machines go on.
 - Code execution runs as the person, with the hypervisor entitlement.
 - Host memory a guest can make the worker take: 256 MiB of GPU resources, 2^16 TRBs a doorbell, a bulk or interrupt
   transfer in parts of 1 MiB, a control transfer's data of its wLength, 64 KiB at most, an NVMe transfer of 128 KiB,
-  896 judged isochronous TDs of at most 8 TRBs an endpoint. The isochronous thread's work a millisecond: at most 1024
+  896 judged isochronous TDs of at most 8 TRBs an endpoint, a vsock packet of 64 KiB and 256 KiB of a connection's
+  bytes the host has yet to take, on at most 32 connections the host opened. The isochronous thread's work a millisecond: at most 1024
   TRBs fetched to judge, Link TRBs among them, and 1024 moved, whatever the guest writes.
 - Controls: `GuestMemory` bounds every access; a virtqueue refuses loops, long chains, nested indirect tables and
   buffers outside RAM; queue sizes are powers of 2 up to the device's; xHCI counts every TRB a doorbell or a wake of the
@@ -194,8 +196,9 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   images, accessibility trees, tunnel data, the workspace stream, share and disk status, network information, the
   host key files the host reads through it, and the programs' requests `host/next` hands the worker, which osmatesd
   then answers ([ADR-0131](adr/0131-guest-initiated-snapshots-reverts-and-restarts.md)).
-- Transport: vsock port 1023 on Virtualization.framework ([ADR-0016](adr/0016-guest-agent.md)), the USB serial port
-  on the engine ([ADR-0028](adr/0028-windows-guest-agent.md)), port 1024 while a macOS machine is made
+- Transport: vsock port 1023 on Virtualization.framework ([ADR-0016](adr/0016-guest-agent.md)) and on the engine's
+  socket device for Linux ([ADR-0187](adr/0187-linux-on-the-engine.md)), the USB serial port for Windows on the engine
+  ([ADR-0028](adr/0028-windows-guest-agent.md)), port 1024 while a macOS machine is made
   ([ADR-0080](adr/0080-macos-creation-installs-guest-agent.md)).
 - Entry points: `OSMatesGuestAgent/GuestAgentChannel.swift` (frames), `GuestAgentClient.swift` (replies),
   `ClipboardPixels.swift`, `OSMatesDomain/WorkspaceStream.swift` and `GitPatch.swift`, `OSMatesDomain/SSH.swift`
@@ -746,6 +749,7 @@ output, events, the trail or a log; a line of output that holds it is left out
 | xHCI isochronous TDs and the doorbell's judging | `OSMatesHypervisor/XHCI.swift`, `IsochronousSchedule.swift` | the guest | worker, vCPU and `xHCI isochronous` | the machine | `xhci` |
 | USB keyboard, tablet and mouse requests, feature reports among them | `OSMatesHypervisor/USBHID.swift` | the guest | worker, vCPU | the machine | `usb-hid` |
 | USB serial port requests and bulk data | `OSMatesHypervisor/USBSerialPort.swift` | the guest | worker, vCPU and the port's threads | the machine | `usb-serial` |
+| virtio-vsock packets: headers, credit, shutdowns and resets the guest sends, payloads past the credit the device gave, packets from another context, requests the guest starts, and the event and receive buffers a restore holds ([ADR-0187](adr/0187-linux-on-the-engine.md)) | `OSMatesHypervisor/VirtioSocket.swift`, `VirtioSocketProtocol.swift` | the guest | worker, vCPU, the device's queue and each connection's threads | the machine | `virtio-vsock` |
 | Bulk-Only Transport and SCSI commands | `OSMatesHypervisor/USBMassStorage.swift`, `OpticalDrive.swift` | the guest | worker, vCPU and the drive's reader | the machine | `usb-storage` |
 | USB Audio Class 2 requests, alternate settings and isochronous packets | `OSMatesHypervisor/USBAudio.swift`, `MachineSound.swift`, `SoundRate.swift` | the guest | worker, vCPU and `xHCI isochronous` | the machine | `usb-audio` |
 | NVMe PRP lists and Dataset Management ranges | `OSMatesHypervisor/NVMe.swift` | the guest | worker, NVMe's queue and pool | the machine | `nvme-prp` |

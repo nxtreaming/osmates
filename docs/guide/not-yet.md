@@ -5,7 +5,7 @@ These limits can affect a plan. For problems in features that exist, see [Fix a 
 ## Devices, sound and graphics
 
 - USB devices connected to your Mac don't reach a machine.
-- Linux machines other than [Debian 13 Desktop and Omarchy](settings.md#hear-and-record-sound) have no sound.
+- Linux machines other than [Debian 13 Desktop and Omarchy](settings.md#hear-and-record-sound) have no sound, unless they [run on OSMates' own engine](linux.md#run-a-server-on-osmates-own-engine).
 - Linux 3D needs [3D acceleration](linux-use.md#use-3d-acceleration). It gives OpenGL ES 3.0, OpenGL 2.1 and, on Linux 7.2 or later, Vulkan 1.4.
 - A Linux machine with 3D acceleration on can't be suspended or keep memory in a snapshot.
 - Windows draws 3D in software. See [Use 3D graphics](windows-use.md#use-3d-graphics).

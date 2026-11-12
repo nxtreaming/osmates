@@ -352,7 +352,9 @@ on the main actor, while Apple's service executes their virtual devices
 ### `OSMatesHypervisor`
 
 Hypervisor implements `HypervisorEngine` and `HypervisorMachine`, including the Arm machine, virtual CPUs, device models
-and saved state. It depends on Application, Domain and TPM. The worker supplies networking, file service, host sound and
+and saved state. It depends on Application, Domain and TPM. A Linux guest's agent answers on `VirtioSocket`, a virtio
+socket device whose connections' host ends are socket pairs, and Windows' on `USBSerialPort`
+([ADR-0187](adr/0187-linux-on-the-engine.md)). The worker supplies networking, file service, host sound and
 display connections, keeping those adapters out of the engine's dependency graph. Device registers and guest memory are
 untrusted parser inputs, not ordinary application values ([ADR-0018](adr/0018-hypervisor-engine.md),
 [ADR-0020](adr/0020-hypervisor-devices.md), [ADR-0064](adr/0064-hypervisor-memory-and-suspend.md)).
@@ -684,9 +686,10 @@ Each package reaches `osmates` through one transport with a fake beside it, so i
 ## Guest agent
 
 The guest service provides operations that cannot reliably be inferred from a display or virtual device: program
-execution, files, network status, clipboard and desktop accessibility. The worker connects over vsock on
-Virtualization.framework or USB serial on the Hypervisor.framework engine, avoiding a dependency on guest IP
-connectivity. Only the bootstrap, which covers framing, greeting and update methods, works across builds. Before serving
+execution, files, network status, clipboard and desktop accessibility. The worker connects over vsock to a Linux or
+macOS guest, on Virtualization.framework's socket device or the engine's own, and over USB serial to Windows on the
+engine, avoiding a dependency on guest IP connectivity. A Linux machine's creation chooses its engine, and one table
+says what each engine gives it ([ADR-0187](adr/0187-linux-on-the-engine.md)). Only the bootstrap, which covers framing, greeting and update methods, works across builds. Before serving
 normal requests, the worker updates or downgrades the guest agent to the app's exact bundled build, even if the protocol
 version matches. The host checks message sizes and reply shapes before accepting guest data
 ([ADR-0016](adr/0016-guest-agent.md), [ADR-0028](adr/0028-windows-guest-agent.md),

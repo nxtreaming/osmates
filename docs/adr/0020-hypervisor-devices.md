@@ -96,5 +96,7 @@ EDK2's ArmVirtQemu firmware and Windows already have drivers for QEMU's virt dev
 - Point 3 is amended by [ADR-0178](0178-linux-wakes-through-root-port-pme.md): a Linux machine has a PCI
   Express root port in slot 1 with the xHCI controller below it, and the legacy lines are a wired OR of the
   functions that swizzle onto them.
+- [ADR-0187](0187-linux-on-the-engine.md) gives every guest that is not Windows a virtio socket device in the PCI
+  slot after the file system's, which takes one disk's room on bus 0.
 
 Tests: `IntegrationTests.HypervisorEngine`, `XHCITests`, `NVMeTests`, `FirmwareConfigurationTests`.

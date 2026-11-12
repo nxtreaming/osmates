@@ -1281,6 +1281,9 @@
         "enablesRemoteLogin": {
           "type": "boolean"
         },
+        "engine": {
+          "$ref": "#/$defs/VirtualMachineEngineKind"
+        },
         "image": {
           "type": "string"
         },

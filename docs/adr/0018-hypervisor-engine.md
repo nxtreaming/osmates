@@ -121,5 +121,7 @@ Redistributor placement:
   `0x0A00_0000`, where the region Hypervisor.framework documents fits, the device tree and the MADT give the
   whole region, and a saved state with another region is refused, a check added to point 7 of
   [ADR-0064](0064-hypervisor-memory-and-suspend.md).
+- Decision 1 is amended by [ADR-0187](0187-linux-on-the-engine.md): a Linux machine whose creation chose the engine
+  boots EDK2 without Secure Boot from a copy in its bundle, and its agent answers on a virtio socket device.
 
 Tests: `IntegrationTests.HypervisorEngine`, `OSMatesHypervisorTests`, `DebianArchiveTests`, `DebianFirmwareTests`, `IntegrationTests.Windows`, `IntegrationTests.HypervisorEngine.clearsTheActivePrioritiesAResetKeeps`, `WindowsSuitePlanTests.listsTheSuitesSteps`, `HypervisorLimitsTests`, `MemoryMapTests`, `MachineStateTests.refusesAnotherRedistributorRegion`, `MachineProcessorsTests.savesTheGICBothWaysAndEveryVCPU`, `ACPITablesTests`, `IntegrationTests.HypervisorEngine.bringsEveryVCPUOnlineThroughTheRedistributors`, `restoresEveryRegisterAndTheGIC`, `timesStartsAndRestores`, `keyboard-bugcheck`, `restarts`.

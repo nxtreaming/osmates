@@ -78,5 +78,7 @@ An evaluation measured `windows-service` 0.8.1 for the service control manager p
   compiles.
 - Amended by [ADR-0131](0131-guest-initiated-snapshots-reverts-and-restarts.md): `install` puts the agent's folder on the machine's `Path`, and the
   service serves `\\.\pipe\osmates-agent-host` for `osmates-agent host`.
+- Point 1 is amended by [ADR-0187](0187-linux-on-the-engine.md): the port stays on every engine machine, but a
+  Linux guest's agent answers on the engine's virtio socket device, which Windows has no driver for.
 
 Tests: `IntegrationTests.Windows`, `USBSerialPortTests`, `GuestFileTests`, `FileMachineStoreTests`, `WindowsAnswerFileTests`, `osmates-agent tests`.

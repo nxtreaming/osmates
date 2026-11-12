@@ -65,9 +65,9 @@ To use a machine before you restart, see [Start a machine whose network doesn't 
 
 ## Linux and macOS machines show no battery
 
-Linux and macOS machines don't see your Mac's battery. Windows mirrors it, but only a Mac without a battery has been tested. On a laptop, [send diagnostics](diagnostics.md) with your Mac's model if Windows shows something else.
+Linux and macOS machines on Virtualization.framework don't see your Mac's battery. Windows mirrors it, but only a Mac without a battery has been tested. On a laptop, [send diagnostics](diagnostics.md) with your Mac's model if Windows shows something else.
 
-No workaround yet.
+Workaround: [run a Linux server on OSMates' own engine](linux.md#run-a-server-on-osmates-own-engine).
 
 ## USB devices don't reach a machine
 

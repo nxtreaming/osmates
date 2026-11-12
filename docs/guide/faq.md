@@ -12,7 +12,7 @@ Yes, in software. Windows doesn't use your Mac's GPU. macOS machines get Metal. 
 
 ## How does Windows run?
 
-OSMates' own engine runs Windows. Apple's Virtualization framework runs Linux and macOS.
+OSMates' own engine runs Windows. Apple's Virtualization framework runs macOS and, by default, Linux. A Linux server can [run on OSMates' own engine](linux.md#run-a-server-on-osmates-own-engine) instead.
 
 ## Do I need a Windows license?
 

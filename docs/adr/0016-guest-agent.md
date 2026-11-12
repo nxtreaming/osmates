@@ -94,5 +94,7 @@ Linux lets only root listen on vsock ports below 1024.
   [ADR-0131](0131-guest-initiated-snapshots-reverts-and-restarts.md): the agent
   also listens inside the guest, on a socket or pipe only it can make, for `osmates-agent host`, and queues
   programs' requests for the host's `host/next`.
+- Point 2 is amended by [ADR-0187](0187-linux-on-the-engine.md): a Linux machine on OSMates' own engine answers on
+  the same port, through the engine's virtio socket device, so the agent keeps one transport on both engines.
 
 Tests: `IntegrationTests.GuestAgent`, `IntegrationTests.Snapshots`, `IntegrationTests.CloudImages`, `OSMatesGuestAgentTests`, the agent's tests (`cd osmates-agent && cargo test`).

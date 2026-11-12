@@ -974,6 +974,13 @@
       ],
       "type": "object"
     },
+    "VirtualMachineEngineKind": {
+      "enum": [
+        "virtualization",
+        "hypervisor"
+      ],
+      "type": "string"
+    },
     "VirtualMachineID": {
       "format": "uuid",
       "type": "string"
@@ -1329,6 +1336,9 @@
     "egress": {
       "$ref": "#/$defs/EgressPolicy"
     },
+    "engine": {
+      "$ref": "#/$defs/VirtualMachineEngineKind"
+    },
     "firmware": {
       "$ref": "#/$defs/FirmwareRecord"
     },
@@ -1447,6 +1457,7 @@
     "cpuCount",
     "createdAt",
     "diskSize",
+    "engine",
     "id",
     "isEphemeral",
     "memorySize",
