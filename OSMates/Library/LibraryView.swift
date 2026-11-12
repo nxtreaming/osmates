@@ -14,6 +14,7 @@ struct LibraryView: View {
     @Environment(WindowRequests.self) private var requests
     @Environment(ApprovalModel.self) private var approvals
     @Environment(AgentQuestions.self) private var questions
+    @Environment(CloudConsentsModel.self) private var cloudConsents
     @Environment(RemoteMacsModel.self) private var remoteMacs
     @Environment(UpdateModel.self) private var update
     @Environment(ActivityModel.self) private var activity
@@ -256,11 +257,12 @@ struct LibraryView: View {
     }
 
     // A question's link opens the Agent Question window at it, a paired Mac's question's too (ADR-0077, ADR-0151
-    // point 7, ADR-0155 point 11), the update's its sheet (ADR-0111), the account's Settings > Account (ADR-0164
-    // point 18); a machine's link selects it in the library, in its Snapshots view or Activity or Recordings for it, or
-    // opens its Settings window (ADR-0079, ADR-0155); a file, opened or dropped, waits for the creator (ADR-0122),
-    // another app's machine for its import (ADR-0117). Anything else is dropped. A beta link's callback belongs to its
-    // web session, and its code is never logged (ADR-0154).
+    // point 7, ADR-0155 point 11), a cloud client's approval the Cloud Client window at it while it waits (ADR-0194
+    // point 4), the update's its sheet (ADR-0111), the account's Settings > Account (ADR-0164 point 18); a machine's
+    // link selects it in the library, in its Snapshots view or Activity or Recordings for it, or opens its Settings
+    // window (ADR-0079, ADR-0155); a file, opened or dropped, waits for the creator (ADR-0122), another app's machine
+    // for its import (ADR-0117). Anything else is dropped. A beta link's callback belongs to its web session, and its
+    // code is never logged (ADR-0154).
     private func open(_ url: URL) {
         if url.isFileURL, url.pathExtension == MachineBundle.pathExtension {
             openBundle(url)
@@ -276,6 +278,12 @@ struct LibraryView: View {
         if ApprovalID(url: url) != nil || RemoteApprovalLink(url: url) != nil {
             if questions.open(url) {
                 openWindow(id: AgentQuestionWindow.id)
+            }
+            return
+        }
+        if CloudConsentID(url: url) != nil {
+            if cloudConsents.open(url) {
+                openWindow(id: CloudConsentWindow.id)
             }
             return
         }

@@ -20,11 +20,14 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
         public var closeOut: Duration
         // How long the person's ask of the device key waits for the helper, a keychain dialog included.
         public var keyRequest: Duration
+        // How long a cloud client's request waits for the person's answer on the Mac (ADR-0194).
+        public var consent: Duration
 
         public init(
             detached: Duration = .seconds(120), poll: Duration = .milliseconds(100), wakePause: Duration = .seconds(2),
             wakeEvery: Duration = .seconds(10), expiryCheck: Duration = .seconds(60), dial: Duration = .seconds(30),
-            closeOut: Duration = .seconds(10), keyRequest: Duration = .seconds(5 * 60)
+            closeOut: Duration = .seconds(10), keyRequest: Duration = .seconds(5 * 60),
+            consent: Duration = CloudListener.consentWait
         ) {
             self.detached = detached
             self.poll = poll
@@ -34,6 +37,7 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
             self.dial = dial
             self.closeOut = closeOut
             self.keyRequest = keyRequest
+            self.consent = consent
         }
     }
 
@@ -142,6 +146,18 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
     // The Tailnet listener's, as the helper reported it, and the links that add a passkey by their code's digest.
     var tailnet: TailnetState = .off
     var invites: [RemoteTokenDigest: PasskeyInvite] = [:]
+    // Cloud Clients': the registrations and grants, what the helper reported, the codes not yet redeemed, those
+    // redeemed lately with the grant they made, and the answers the Mac is asked for (ADR-0194).
+    var cloudBook: CloudClientBook?
+    var cloud: CloudState = .off
+    var codes: [CloudCode] = []
+    var redeemed: [(digest: RemoteTokenDigest, grant: CloudGrantID, until: Date)] = []
+    var consents: [CloudConsentID: PendingConsent] = [:]
+    var consentSequence: UInt64 = 1
+    var registrations: [Date] = []
+    // Grants whose superseded refresh token came back, which the token request's answer ends.
+    var replays: Set<CloudGrantID> = []
+    let presentConsent: @Sendable () async -> Void
     private var serial: UInt64 = 0
     private var attachments: UInt64 = 0
     private var helpers = 0
@@ -154,7 +170,8 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
         store: any RemoteStore, access: AgentAccess, launcher: any RemoteHelperLauncher, timing: Timing = Timing(),
         clock: any Clock<Duration> = ContinuousClock(), now: @escaping @Sendable () -> Date = { .now },
         machineNetworks: @escaping @Sendable () -> [IPRange] = { [] },
-        sessionEnded: @escaping @Sendable (AgentSessionID) async -> Void = { _ in }
+        sessionEnded: @escaping @Sendable (AgentSessionID) async -> Void = { _ in },
+        presentConsent: @escaping @Sendable () async -> Void = {}
     ) {
         self.store = store
         self.access = access
@@ -164,10 +181,11 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
         self.now = now
         self.machineNetworks = machineNetworks
         ended = sessionEnded
+        self.presentConsent = presentConsent
     }
 
     public func start() async {
-        if (try? currentSettings())?.servesAnything == true {
+        if needsHelper {
             await launcher.wake()
         }
     }
@@ -229,7 +247,8 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
             networkListening: settings.network && network.isListening && helpers > 0, networkProblem: problem,
             fingerprint: book.thisMac, deviceKey: key ?? outgoingKey, pairedMacs: book.paired.count,
             reachedMacs: book.reached.count, tailnet: settings.tailnet && helpers > 0 ? tailnet : .off,
-            passkeys: book.passkeys.count)
+            passkeys: book.passkeys.count, cloud: settings.cloudClients && helpers > 0 ? cloud : .off,
+            cloudGrants: try cloudClients().grants.count)
     }
 
     // Applied before any await, so two clients' changes of different switches both stay.
@@ -237,6 +256,10 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
     public func changeRemoteSettings(_ change: RemoteSettingsChange) async throws -> RemoteStatus {
         let old = try currentSettings()
         let new = change.applied(to: old)
+        if change.cloudClients == true, !new.tailnet {
+            throw ServiceError.remoteUnavailable(
+                "cloud clients sign in on the tailnet page: turn the browser at the tailnet name on first")
+        }
         do {
             try store.saveSettings(new)
         } catch {
@@ -256,14 +279,24 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
         } else if !old.tailnet {
             tailnet = .starting
         }
+        if !new.cloudClients {
+            cloudClientsWentOff()
+        } else if !old.cloudClients {
+            cloud = .starting
+        }
         changed()
         for (id, entry) in sessions {
-            let isToken = entry.credential.token != nil
-            if isToken ? old.local && !new.local : old.network && !new.network {
+            let wentOff =
+                switch entry.credential {
+                case .token: old.local && !new.local
+                case .device: old.network && !new.network
+                case .cloud: old.cloudClients && !new.cloudClients
+                }
+            if wentOff {
                 await end(id, entry.lifecycle)
             }
         }
-        if new.servesAnything, !old.servesAnything || helpers == 0 {
+        if needsHelper, !old.servesAnything || helpers == 0 {
             await launcher.wake()
         }
         return try await remoteStatus()
@@ -300,6 +333,14 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
         }
     }
 
+    // A revoked or expired grant's sessions end with their leases, and its client's permissions go (ADR-0194).
+    func endSessions(ofGrant grant: CloudGrantID) async {
+        for (id, entry) in sessions where entry.credential == .cloud(grant) {
+            await end(id, entry.lifecycle)
+        }
+        await access.forgetClients(withKeyPrefix: RemoteCredentialID.cloud(grant).clientKey)
+    }
+
     // A paired Mac that goes takes its sessions, their leases and its clients' grants with it (ADR-0151 point 8).
     func endSessions(of device: RemoteDeviceID) async {
         for (id, entry) in sessions where entry.credential.device == device {
@@ -316,7 +357,7 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
             return RemoteConnection(
                 session: session.agent.id.description,
                 client: token.flatMap { names[$0] } ?? session.agent.client.name, token: token,
-                device: session.info.credential.device, era: session.info.era,
+                device: session.info.credential.device, grant: session.info.credential.grant, era: session.info.era,
                 address: session.agent.remote?.address ?? "", reportedName: session.agent.client.reportedName,
                 startedAt: session.agent.startedAt, attached: session.attachment != nil)
         }
@@ -360,7 +401,10 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
             machineNetworks: settings.network || settings.tailnet ? machineNetworks() : [],
             dials: dials.values.map(\.dial),
             keyRequest: keyRequest, thisMac: try deviceBook().thisMac,
-            passkeys: settings.tailnet ? try deviceBook().passkeys.map(TailnetPasskey.init) : [])
+            passkeys: settings.tailnet ? try deviceBook().passkeys.map(TailnetPasskey.init) : [],
+            cloud: CloudHelperState(
+                funnel: try cloudClients().funnel,
+                grants: settings.cloudClients ? Set(try cloudClients().grants.map(\.grant.id)) : []))
     }
 
     // A new machine network is in the next state; while This Network or the Tailnet listener is on and a helper runs,
@@ -399,6 +443,7 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
 
     var needsHelper: Bool {
         (try? currentSettings())?.servesAnything == true || !dials.isEmpty || keyRequest != nil
+            || (try? cloudClients())?.funnel != nil
     }
 
     var helperRunning: Bool { helpers > 0 }
@@ -407,7 +452,8 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
         _ = try accepted(.token(token))
     }
 
-    // What a session opens with: the person's token, or a paired Mac and the client it found above its command.
+    // What a session opens with: the person's token, a paired Mac and the client it found above its command, or a
+    // cloud client's grant.
     struct Holder {
         let credential: RemoteCredentialID
         let client: AgentClient
@@ -417,6 +463,7 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
         let token: RemoteToken?
         // The client the paired Mac found, before it is named under the Mac.
         var deviceClient: AgentClient? = nil
+        var grant: CloudGrant? = nil
     }
 
     private func accepted(_ credential: RemoteCredential) throws -> Holder {
@@ -435,7 +482,15 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
                 throw ServiceError.deviceNotAllowed("the client it names is not a program's")
             }
             return holder(mac, hello)
+        case .cloud(let digest):
+            return holder(try cloudGrant(holding: digest))
         }
+    }
+
+    func holder(_ grant: CloudGrant) -> Holder {
+        Holder(
+            credential: .cloud(grant.id), client: grant.agentClient, profile: grant.profile, expiresAt: nil,
+            device: nil, token: nil, grant: grant)
     }
 
     private func holder(_ token: RemoteToken) -> Holder {
@@ -512,6 +567,9 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
                 }
             }
         }
+        if let grant = holder.grant {
+            grantUsed(grant.id)
+        }
         return (session.agent, session.info, attach(id))
     }
 
@@ -521,8 +579,8 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
 
     private func origin(of holder: Holder, address: String, era: RemoteEra) -> RemoteOrigin {
         RemoteOrigin(
-            listener: holder.device == nil ? .local : .device, address: address, era: era,
-            device: holder.device?.reference)
+            listener: holder.device != nil ? .device : holder.grant != nil ? .funnel : .local, address: address,
+            era: era, device: holder.device?.reference)
     }
 
     private func modernOpening(of credential: RemoteCredentialID) -> RemoteSessionID? {
@@ -563,6 +621,8 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
             return Holder(
                 credential: credential, client: AgentClient.onMac(client, mac: mac), profile: profile ?? .readOnly,
                 expiresAt: nil, device: mac, token: nil, deviceClient: client)
+        case .cloud(let grant):
+            return holder(try currentGrant(grant))
         }
     }
 
@@ -671,9 +731,14 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
     public func handOff(_ handed: [RemoteDetachedSession]) async throws {
         for detached in handed {
             let device = detached.credential.device.flatMap { try? pairedMac($0) }
+            let listener: RemoteOrigin.Listener =
+                switch detached.credential {
+                case .token: .local
+                case .device: .device
+                case .cloud: .funnel
+                }
             let origin = RemoteOrigin(
-                listener: detached.credential.device == nil ? .local : .device, address: detached.address,
-                era: detached.era, device: device?.reference)
+                listener: listener, address: detached.address, era: detached.era, device: device?.reference)
             guard let entry = sessions[detached.id] else {
                 await adopt(detached, origin: origin)
                 continue
@@ -711,6 +776,9 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
             expiresAt = found.expiresAt
         case .device(let device, _):
             guard (try? pairedMac(device)) != nil else { return await ended(.remote(id)) }
+            expiresAt = nil
+        case .cloud(let grant):
+            guard (try? currentGrant(grant)) != nil else { return await ended(.remote(id)) }
             expiresAt = nil
         }
         _ = begin(id, credential: credential, expiresAt: expiresAt, phase: .recovered)

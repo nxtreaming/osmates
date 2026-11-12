@@ -159,6 +159,12 @@ extension RemoteDeviceID: SchemaDescribed {
     public static var schemaPlaceholder: RemoteDeviceID { known(RemoteDeviceID("mac-000000000000")) }
 }
 
+// `grant-` and 12 hexadecimal digits (ADR-0194).
+extension CloudGrantID: SchemaDescribed {
+    public static func schema(in types: TypeSchema) -> JSONSchema { .string }
+    public static var schemaPlaceholder: CloudGrantID { known(CloudGrantID("grant-000000000000")) }
+}
+
 // `<mac>.<tailnet>.ts.net` (ADR-0174).
 extension TailnetName: SchemaDescribed {
     public static func schema(in types: TypeSchema) -> JSONSchema { .string }

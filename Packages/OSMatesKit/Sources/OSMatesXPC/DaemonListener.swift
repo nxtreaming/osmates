@@ -75,6 +75,9 @@ public final class DaemonListener: Sendable {
         public var passkeyHelper: (any RemotePasskeyHelperService)?
         // A device's views of this Mac's machines (ADR-0174).
         public var views: (any RemoteViewHosting)?
+        // Cloud clients at the Funnel name (ADR-0194).
+        public var cloud: (any CloudClientService)?
+        public var cloudHelper: (any CloudClientHelperService)?
 
         public init(
             service: any RemoteService, helper: any RemoteHelperService, devices: any RemoteDeviceService,
@@ -83,7 +86,8 @@ public final class DaemonListener: Sendable {
             connect: @escaping Connector, clientAbove: @escaping @Sendable (Int32) -> AgentClient?,
             open: @escaping Opener, helperConnected: @escaping @Sendable () async -> Void,
             helperEnded: @escaping @Sendable () async -> Void, passkeys: (any RemotePasskeyService)? = nil,
-            passkeyHelper: (any RemotePasskeyHelperService)? = nil, views: (any RemoteViewHosting)? = nil
+            passkeyHelper: (any RemotePasskeyHelperService)? = nil, views: (any RemoteViewHosting)? = nil,
+            cloud: (any CloudClientService)? = nil, cloudHelper: (any CloudClientHelperService)? = nil
         ) {
             self.service = service
             self.helper = helper
@@ -98,6 +102,8 @@ public final class DaemonListener: Sendable {
             self.passkeys = passkeys
             self.passkeyHelper = passkeyHelper
             self.views = views
+            self.cloud = cloud
+            self.cloudHelper = cloudHelper
         }
     }
 
@@ -955,6 +961,32 @@ struct Router: Sendable {
             case .removePushSubscription(let passkey, let endpoint):
                 try await passkeyHelper().removePushSubscription(endpoint, for: passkey)
                 return (.done, nil)
+            case .reportCloud(let state):
+                try await cloudHelper().reportCloud(state)
+                return (.done, nil)
+            case .recordFunnel(let record):
+                try await cloudHelper().recordFunnel(record)
+                return (.done, nil)
+            case .registerCloudClient(let registration):
+                return (.cloudRegistered(try await cloudHelper().registerCloudClient(registration)), nil)
+            case .cloudClient(let id):
+                return (.cloudClient(try await cloudHelper().cloudClient(id)), nil)
+            case .requestCloudConsent(let request):
+                return (.cloudCode(try await cloudHelper().requestCloudConsent(request)), nil)
+            case .cloudToken(let request):
+                return (.cloudToken(try await cloudHelper().cloudToken(request)), nil)
+            case .checkCloudToken(let token):
+                return (.cloudAccess(try await cloudHelper().checkCloudToken(token)), nil)
+            case .cloudGrants:
+                return (.cloudGrants(try await cloudService().cloudGrants()), nil)
+            case .revokeCloudGrant(let id):
+                try await cloudService().revokeCloudGrant(id)
+                return (.done, nil)
+            case .cloudConsents(let sequence, let wait):
+                return (.cloudConsents(try await cloudService().cloudConsents(after: sequence, waiting: wait)), nil)
+            case .answerCloudConsent(let id, let allow):
+                try await cloudService().answerCloudConsent(id, allow: allow)
+                return (.done, nil)
             case .machineAccess:
                 return (.access(try await access.machineAccess()), nil)
             case .acquireControl(let machine, let minutes, let wait):
@@ -1077,6 +1109,20 @@ extension Router {
             throw ServiceError.remoteUnavailable("this osmatesd serves no browser at the tailnet name")
         }
         return passkeys
+    }
+
+    private func cloudService() throws -> any CloudClientService {
+        guard let cloud = try remoted().cloud else {
+            throw ServiceError.remoteUnavailable("this osmatesd serves no cloud clients")
+        }
+        return cloud
+    }
+
+    private func cloudHelper() throws -> any CloudClientHelperService {
+        guard let helper = try remoted().cloudHelper else {
+            throw ServiceError.remoteUnavailable("this osmatesd serves no cloud clients")
+        }
+        return helper
     }
 
     private func passkeyHelper() throws -> any RemotePasskeyHelperService {

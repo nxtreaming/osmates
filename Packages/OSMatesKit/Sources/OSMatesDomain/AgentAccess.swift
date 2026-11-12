@@ -312,6 +312,8 @@ public struct RemoteOrigin: Codable, Hashable, Sendable {
         case local
         // This Network's, on port 7331 (ADR-0151).
         case device
+        // The Funnel name's, for cloud clients (ADR-0194).
+        case funnel
     }
 
     public var listener: Listener

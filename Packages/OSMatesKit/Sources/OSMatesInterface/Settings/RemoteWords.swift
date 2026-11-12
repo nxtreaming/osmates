@@ -14,6 +14,8 @@ enum RemoteWords {
         case .newKey: String(localized: "The new device key couldn’t be made.", bundle: .module)
         case .tailnet: String(localized: "The tailnet browser couldn’t change.", bundle: .module)
         case .invite: String(localized: "The link for a passkey couldn’t be made.", bundle: .module)
+        case .cloudClients: String(localized: "Cloud Clients couldn’t change.", bundle: .module)
+        case .revokeClient: String(localized: "The cloud client couldn’t be revoked.", bundle: .module)
         }
     }
 
@@ -107,6 +109,45 @@ enum RemoteWords {
             String(localized: "Tailscale didn’t give a certificate: \(said)", bundle: .module)
         case .failed(.cannotListen(let said)): String(localized: "Can’t listen: \(said)", bundle: .module)
         }
+    }
+
+    static func cloudState(_ state: CloudState) -> String {
+        switch state {
+        case .off, .starting: String(localized: "Starting", bundle: .module)
+        case .serving: String(localized: "Serving", bundle: .module)
+        case .failed(.tailnet(let problem)): tailnetState(.failed(problem))
+        case .failed(.funnelOff):
+            String(localized: "Allow Funnel for this Mac in your tailnet’s access controls", bundle: .module)
+        case .failed(.portInUse(let what)):
+            String(
+                localized: "Port \(String(CloudListener.funnelPort)) of the tailnet name already serves \(what)",
+                bundle: .module)
+        case .failed(.funnel(let said)): String(localized: "Tailscale didn’t add the funnel: \(said)", bundle: .module)
+        case .failed(.cannotListen(let said)): String(localized: "Can’t listen: \(said)", bundle: .module)
+        }
+    }
+
+    // One fact a line: where its codes go, its tools, and its sessions now or when it was last used.
+    static func grant(_ grant: CloudGrant, sessions: Int) -> String {
+        var lines = [
+            String(localized: "Codes go to \(grant.client.redirectHost)", bundle: .module),
+            String(localized: "\(grant.profile.title) tools", bundle: .module),
+        ]
+        if sessions > 0 {
+            lines.append(
+                String(
+                    AttributedString(
+                        localized: "^[\(sessions) session](inflect: true) now", bundle: .module
+                    ).characters))
+        } else if let used = grant.lastUsedAt {
+            lines.append(
+                String(localized: "Last used \(used.formatted(.relative(presentation: .named)))", bundle: .module))
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    static func revoke(_ grant: CloudGrant) -> String {
+        String(localized: "Revoke “\(grant.client.name)”…", bundle: .module)
     }
 
     // One fact a line: where it signs in, when it last did, and its browsers that get notifications.

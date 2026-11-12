@@ -45,10 +45,15 @@ public struct TailscaleCommand: TailnetSource {
             struct Peer: Decodable {
                 var dnsName: String?
                 var tailscaleIPs: [String]?
+                // The node's capabilities: the map's keys, and the older list.
+                var capMap: [String: AnyDecodable?]?
+                var capabilities: [String]?
 
                 enum CodingKeys: String, CodingKey {
                     case dnsName = "DNSName"
                     case tailscaleIPs = "TailscaleIPs"
+                    case capMap = "CapMap"
+                    case capabilities = "Capabilities"
                 }
             }
             var backendState: String?
@@ -68,7 +73,18 @@ public struct TailscaleCommand: TailnetSource {
         let addresses = (peer.tailscaleIPs ?? []).compactMap { OSMatesDomain.IPAddress($0) }
         let issues = (status.certDomains ?? []).contains { TailnetName($0) == name }
         guard !addresses.isEmpty else { throw .notConnected }
-        return TailnetSelf(name: name, addresses: addresses, issuesCertificates: issues)
+        let capabilities = Set((peer.capMap.map { Array($0.keys) } ?? []) + (peer.capabilities ?? []))
+        return TailnetSelf(
+            name: name, addresses: addresses, issuesCertificates: issues,
+            canFunnel: capabilities.contains(funnelCapability))
+    }
+
+    // tailcfg's NodeAttrFunnel, which the tailnet's policy gives a node it lets use Funnel.
+    static let funnelCapability = "funnel"
+
+    // Any JSON value, read and left alone.
+    struct AnyDecodable: Decodable {
+        init(from decoder: any Decoder) throws {}
     }
 
     struct Output: Sendable {
@@ -133,5 +149,89 @@ public struct TailscaleCommand: TailnetSource {
                 continuation.resume(returning: data)
             }
         }
+    }
+}
+
+// The funnel OSMates adds and removes with Tailscale's documented commands: `tailscale funnel --tcp=<port>
+// tcp://<target>` forwards raw TCP from the Funnel name, so TLS ends in osmates-remoted; `tailscale serve` on the same
+// port takes the internet's access away, and `tailscale serve --tcp=<port> off` the forward (ADR-0194).
+extension TailscaleCommand: FunnelControl {
+    public func allowsFunnel() async throws(CloudProblem) -> Bool {
+        do {
+            return try await status().canFunnel
+        } catch {
+            throw .tailnet(error)
+        }
+    }
+
+    public func port(_ port: UInt16, of name: TailnetName) async throws(CloudProblem) -> FunnelPort? {
+        let output = try await funnelRun(["funnel", "status", "--json"])
+        guard output.status == 0 else { throw .funnel(Self.said(output)) }
+        return Self.parsePort(output.standardOutput, port: port, name: name)
+    }
+
+    public func add(_ record: FunnelRecord) async throws(CloudProblem) {
+        let output = try await funnelRun(
+            ["funnel", "--bg", "--yes", "--tcp=\(record.port)", "tcp://\(record.forward)"])
+        guard output.status == 0 else { throw .funnel(Self.said(output)) }
+    }
+
+    public func remove(_ record: FunnelRecord) async throws(CloudProblem) {
+        let tailnetOnly = try await funnelRun(
+            ["serve", "--bg", "--yes", "--tcp=\(record.port)", "tcp://\(record.forward)"])
+        guard tailnetOnly.status == 0 else { throw .funnel(Self.said(tailnetOnly)) }
+        let off = try await funnelRun(["serve", "--tcp=\(record.port)", "off"])
+        guard off.status == 0 else { throw .funnel(Self.said(off)) }
+    }
+
+    private func funnelRun(_ arguments: [String]) async throws(CloudProblem) -> Output {
+        do {
+            return try await run(arguments)
+        } catch {
+            throw .tailnet(error)
+        }
+    }
+
+    static func said(_ output: Output) -> String {
+        let said = GuestText.printable(String(decoding: output.standardError.prefix(512), as: UTF8.self))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return said.isEmpty ? "it exited with status \(output.status)" : said
+    }
+
+    // The serve config `tailscale funnel status --json` prints (ipn.ServeConfig): TCP handlers by port, web servers by
+    // `host:port`, the `host:port`s open to the internet, and each foreground session's own config.
+    static func parsePort(_ data: Data, port: UInt16, name: TailnetName) -> FunnelPort? {
+        guard let config = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return parsePort(config, port: port, name: name, depth: 0)
+    }
+
+    private static func parsePort(_ config: [String: Any], port: UInt16, name: TailnetName, depth: Int) -> FunnelPort? {
+        var found: FunnelPort?
+        if let handler = (config["TCP"] as? [String: Any])?[String(port)] as? [String: Any] {
+            let forward = (handler["TCPForward"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            let web = handler["HTTPS"] as? Bool == true || handler["HTTP"] as? Bool == true
+            found = FunnelPort(
+                forward: forward, terminatesTLS: !((handler["TerminateTLS"] as? String) ?? "").isEmpty,
+                servesWeb: web)
+        }
+        if let web = config["Web"] as? [String: Any], web.keys.contains(where: { $0.hasSuffix(":\(port)") }) {
+            found = FunnelPort(forward: found?.forward, terminatesTLS: found?.terminatesTLS ?? false, servesWeb: true)
+        }
+        if found != nil, let open = config["AllowFunnel"] as? [String: Any],
+            open["\(name.rawValue):\(port)"] as? Bool == true
+        {
+            found?.funnel = true
+        }
+        // A foreground session's use of the port is the person's own: OSMates adds none.
+        if found == nil, depth == 0, let foreground = config["Foreground"] as? [String: Any] {
+            for case let session as [String: Any] in foreground.values {
+                if let used = parsePort(session, port: port, name: name, depth: 1) {
+                    return FunnelPort(
+                        forward: "\(used.forward ?? "a server") of a foreground session", servesWeb: used.servesWeb,
+                        funnel: used.funnel)
+                }
+            }
+        }
+        return found
     }
 }

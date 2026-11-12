@@ -8,13 +8,18 @@ public final class FakeRemoteStore: RemoteStore, Sendable {
     private let state = Mutex(
         (settings: RemoteSettings?.none, book: RemoteTokenBook?.none, devices: RemoteDeviceBook?.none, saves: 0))
     private let failing = Mutex(false)
+    private let cloudBook = Mutex<CloudClientBook?>(nil)
 
-    public init(settings: RemoteSettings? = nil, book: RemoteTokenBook? = nil, devices: RemoteDeviceBook? = nil) {
+    public init(
+        settings: RemoteSettings? = nil, book: RemoteTokenBook? = nil, devices: RemoteDeviceBook? = nil,
+        cloud: CloudClientBook? = nil
+    ) {
         state.withLock {
             $0.settings = settings
             $0.book = book
             $0.devices = devices
         }
+        cloudBook.withLock { $0 = cloud }
     }
 
     public var settings: RemoteSettings? { state.withLock { $0.settings } }
@@ -71,6 +76,24 @@ public final class FakeRemoteStore: RemoteStore, Sendable {
             $0.devices = book
             $0.saves += 1
         }
+    }
+
+    public var cloud: CloudClientBook? { cloudBook.withLock { $0 } }
+
+    // The bytes cloud.json would hold.
+    public var storedCloudClients: String {
+        let data = (try? JSONEncoder().encode(cloud ?? CloudClientBook())) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    public func loadCloudClients() throws -> CloudClientBook {
+        cloudBook.withLock { $0 } ?? CloudClientBook()
+    }
+
+    public func saveCloudClients(_ book: CloudClientBook) throws {
+        if failing.withLock({ $0 }) { throw CocoaError(.fileWriteNoPermission) }
+        cloudBook.withLock { $0 = book }
+        state.withLock { $0.saves += 1 }
     }
 }
 
@@ -326,6 +349,10 @@ public final class FakeRemoteSessionOpener: RemoteSessionOpener, Sendable {
     public let secret = RemoteTokenSecret.make()
     // Another token of the person's, for another client.
     public let otherSecret = RemoteTokenSecret.make()
+    // A cloud client's access token of `grant`, and the one its refresh gave next (ADR-0194).
+    public let cloudSecret = CloudSecret.make(CloudSecret.access)
+    public let nextCloudSecret = CloudSecret.make(CloudSecret.access)
+    public let grant = CloudGrantID()
     public let supervisor: VirtualMachineSupervisor
     public let jobs: JobQueue
     private let tokens = [RemoteTokenID(), RemoteTokenID()]
@@ -335,7 +362,7 @@ public final class FakeRemoteSessionOpener: RemoteSessionOpener, Sendable {
     private let state = Mutex(
         (
             opened: [Opened](), ended: [RemoteSessionID](), closed: [RemoteSessionID](),
-            revoked: Set<RemoteTokenDigest>(), unpaired: Set<RemoteDeviceID>()
+            revoked: Set<RemoteTokenDigest>(), unpaired: Set<RemoteDeviceID>(), cloudChecks: 0
         ))
     private let gate = Mutex((holding: false, waiting: [CheckedContinuation<Void, Never>]()))
 
@@ -410,6 +437,9 @@ public final class FakeRemoteSessionOpener: RemoteSessionOpener, Sendable {
             }
             credential = .device(device, client: client.client.key)
             sessionProfile = client.profile
+        case .cloud(let digest):
+            credential = .cloud(try checkedCloud(digest).grant)
+            sessionProfile = profile
         }
         // As osmatesd answers: an older client's session is its own token's alone, a paired Mac's command's its own,
         // and one that ended is nobody's.
@@ -429,6 +459,21 @@ public final class FakeRemoteSessionOpener: RemoteSessionOpener, Sendable {
 
     public func check(_ token: RemoteTokenDigest) async throws {
         _ = try accepted(token)
+    }
+
+    public func checkCloud(_ token: RemoteTokenDigest) async throws -> CloudAccess {
+        state.withLock { $0.cloudChecks += 1 }
+        return try checkedCloud(token)
+    }
+
+    // The access tokens osmatesd was asked about.
+    public var cloudChecks: Int { state.withLock { $0.cloudChecks } }
+
+    // Both access tokens are the grant's for an hour, by the clock of `now`, until revoked.
+    private func checkedCloud(_ token: RemoteTokenDigest) throws -> CloudAccess {
+        let known = [cloudSecret, nextCloudSecret].contains { token.matches($0.digest) }
+        guard known, !state.withLock({ $0.revoked.contains(token) }) else { throw ServiceError.remoteTokenRefused }
+        return CloudAccess(grant: grant, expiresAt: (expiresAt ?? now().addingTimeInterval(3600)))
     }
 
     private func owner(of session: RemoteSessionID) -> RemoteCredentialID? {

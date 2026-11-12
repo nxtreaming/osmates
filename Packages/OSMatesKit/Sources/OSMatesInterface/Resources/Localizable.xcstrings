@@ -890,6 +890,9 @@
         }
       }
     },
+    "Allow Funnel for this Mac in your tailnet’s access controls" : {
+
+    },
     "Allow OSMates Agent in the machine’s %@. Its clones keep it." : {
 
     },
@@ -918,6 +921,9 @@
 
     },
     "Allow the selected row’s agent elsewhere, or revoke everything it may do" : {
+
+    },
+    "Allow “%@” to use OSMates?" : {
 
     },
     "Allowed" : {
@@ -1012,6 +1018,9 @@
 
     },
     "Asked For" : {
+
+    },
+    "Asked With" : {
 
     },
     "Asked for by %@ in the machine" : {
@@ -1473,7 +1482,19 @@
     "Closing the lid, choosing Sleep from the Apple menu or a low battery still puts the Mac to sleep. The machine then pauses, and continues when the Mac wakes. The display still turns off." : {
 
     },
+    "Cloud Clients" : {
+
+    },
+    "Cloud Clients couldn’t change." : {
+
+    },
     "Code" : {
+
+    },
+    "Codes Go To" : {
+
+    },
+    "Codes go to %@" : {
 
     },
     "Coding Session" : {
@@ -1565,6 +1586,9 @@
 
     },
     "Connection" : {
+
+    },
+    "Connector URL" : {
 
     },
     "Connects to this Mac" : {
@@ -1817,6 +1841,9 @@
 
     },
     "Details" : {
+
+    },
+    "Details From" : {
 
     },
     "Diagnostics Saved" : {
@@ -2607,6 +2634,9 @@
     "It runs your machines, also after you quit OSMates." : {
 
     },
+    "It sends its codes only to a computer’s own address, which any program there can take. Allow it only if you started this on that computer." : {
+
+    },
     "It starts without a window, or continues where it was suspended. After the Mac restarts, it starts once someone logs in. With FileVault on, macOS can’t log in by itself, so after a power loss the Mac waits at its login screen until someone does." : {
 
     },
@@ -2694,6 +2724,9 @@
           }
         }
       }
+    },
+    "Its sessions end now, with their hold on machines, and its tokens stop working. Add it again in the client to connect." : {
+
     },
     "Its signature does not name who made it, so it can be allowed for 24 hours at most." : {
 
@@ -2858,6 +2891,9 @@
     "Let browsers in your tailnet sign in" : {
 
     },
+    "Let cloud clients connect" : {
+
+    },
     "Let the template start and change again" : {
 
     },
@@ -3004,6 +3040,9 @@
 
     },
     "MAC Address" : {
+
+    },
+    "MCP clients on the web reach this Mac through your Tailscale Funnel. Each one asks you to sign in with a passkey on the tailnet page, then to allow it here." : {
 
     },
     "MCP clients on this Mac connect with a token you make. Nothing listens on another address, so your machines and other computers can’t reach it." : {
@@ -4001,6 +4040,16 @@
     "Port" : {
 
     },
+    "Port %@ of the tailnet name already serves %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Port %1$@ of the tailnet name already serves %2$@"
+          }
+        }
+      }
+    },
     "Port Forwards" : {
 
     },
@@ -4540,6 +4589,9 @@
 
     },
     "Revoke on Every Machine…" : {
+
+    },
+    "Revoke the cloud client “%@”?" : {
 
     },
     "Revoke the credential on the selected machine" : {
@@ -5233,6 +5285,9 @@
     "Tailnet Browser" : {
 
     },
+    "Tailscale didn’t add the funnel: %@" : {
+
+    },
     "Tailscale didn’t give a certificate: %@" : {
 
     },
@@ -5412,6 +5467,9 @@
 
     },
     "The client it is for" : {
+
+    },
+    "The cloud client couldn’t be revoked." : {
 
     },
     "The command line can also check a copy of the trail kept elsewhere, such as in Time Machine." : {
@@ -5615,6 +5673,9 @@
 
     },
     "The name is answered on the machine’s network" : {
+
+    },
+    "The name is what the client calls itself. Allow it only if you just added OSMates as a connector there and its codes go where you expect. It asks you again before it uses a machine." : {
 
     },
     "The name it sent is not allowed or not at that address" : {
@@ -6085,6 +6146,9 @@
 
     },
     "Turn the machine off at once, as a power cut does" : {
+
+    },
+    "Turning this on adds a funnel from port %@ of this Mac’s tailnet name to OSMates, which anyone on the internet can reach. Turning it off removes that funnel. It needs the tailnet browser and Funnel in your tailnet’s access controls." : {
 
     },
     "Turning this on gets a certificate from Tailscale for this Mac’s tailnet name, which puts the name in public certificate logs." : {
@@ -6719,6 +6783,9 @@
 
     },
     "Your ssh configuration or this Mac already uses these machines’ names." : {
+
+    },
+    "^[%lld more client](inflect: true) waiting" : {
 
     },
     "^[%lld recording](inflect: true)" : {

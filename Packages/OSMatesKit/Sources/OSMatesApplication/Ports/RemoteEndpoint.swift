@@ -118,6 +118,11 @@ public protocol RemoteEndpoint: RemoteSessionHolder {
     func respond(to head: HTTPHead, body: Data, peer: String) async -> HTTPReply
 }
 
+// The Funnel name's MCP endpoint, which forgets the access tokens of grants osmatesd no longer has (ADR-0194).
+public protocol CloudMCPEndpoint: RemoteEndpoint {
+    func keepGrants(_ grants: Set<CloudGrantID>) async
+}
+
 // A listener the helper started, which it closes when Local goes off or it drains.
 public protocol RemoteListener: Sendable {
     func close() async
@@ -143,6 +148,15 @@ public protocol RemoteSessionOpener: Sendable {
     func open(_ hello: RemoteAgentHello) async throws -> any RemoteSessionLink
     // The same refusals, without a session.
     func check(_ token: RemoteTokenDigest) async throws
+    // A cloud client's access token: its grant and expiry, or remoteTokenRefused (ADR-0194).
+    func checkCloud(_ token: RemoteTokenDigest) async throws -> CloudAccess
+}
+
+extension RemoteSessionOpener {
+    // Only the Funnel's endpoint takes access tokens.
+    public func checkCloud(_ token: RemoteTokenDigest) async throws -> CloudAccess {
+        throw ServiceError.remoteTokenRefused
+    }
 }
 
 // Writes one MCP line to a paired Mac; `end` closes its connection, with why when it was refused.

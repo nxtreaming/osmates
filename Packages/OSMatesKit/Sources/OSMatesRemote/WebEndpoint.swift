@@ -20,12 +20,14 @@ public final class WebEndpoint: RemoteEndpoint, Sendable {
     let underWay = Mutex<[RemoteDeviceID: EventRequestsUnderWay]>([:])
     // A control request whose answer takes longer goes as a stream, so the browser's wait never times out.
     let answerWait: Duration
+    // The authorization endpoint for cloud clients (ADR-0194).
+    private let authorizer: CloudAuthorizer?
 
     public init(
         site: TailnetName, macName: String, requests: any RemoteDeviceRequests,
         service: any RemotePasskeyHelperService, sessions: WebSessions, signer: (any PushSigner)?,
         views: (any RemoteViewOpener)? = nil, viewChannel: (@Sendable (FileHandle) -> any ViewChannel)? = nil,
-        activity: @escaping @Sendable () -> Void = {},
+        authorizer: CloudAuthorizer? = nil, activity: @escaping @Sendable () -> Void = {},
         clock: @escaping @Sendable () -> ContinuousClock.Instant = { .now }, answerWait: Duration = .seconds(10)
     ) {
         self.site = site
@@ -38,6 +40,7 @@ public final class WebEndpoint: RemoteEndpoint, Sendable {
         self.viewChannel = views == nil ? nil : viewChannel
         self.activity = activity
         self.answerWait = answerWait
+        self.authorizer = authorizer
         unauthenticated = RateLimit(perSecond: TailnetListener.unauthenticatedPerSecond, clock: clock)
     }
 
@@ -88,7 +91,10 @@ public final class WebEndpoint: RemoteEndpoint, Sendable {
         case ("POST", "/v1/web/session/options"): return await signInOptions()
         case ("POST", "/v1/web/session"): return await signIn(body)
         case ("GET", "/v1/web/me"):
-            return Self.json(Me(signedIn: signedIn != nil, mac: macName, push: signer != nil, view: views != nil))
+            return Self.json(
+                Me(
+                    signedIn: signedIn != nil, mac: macName, push: signer != nil, view: views != nil,
+                    cloud: authorizer != nil))
         default: break
         }
         guard let passkey = signedIn else { return Self.error(401, "Sign in with your passkey.") }
@@ -104,6 +110,9 @@ public final class WebEndpoint: RemoteEndpoint, Sendable {
         case ("POST", "/v1/web/push/remove"): return await unsubscribe(body, as: passkey)
         case ("GET", Self.viewPath): return viewRefusal(head)
         case ("POST", _) where Self.controlPaths.contains(path): return await perform(path, body, as: passkey)
+        case ("POST", "/v1/web/oauth/request"): return await authorizationRequest(body, as: passkey)
+        case ("POST", "/v1/web/oauth/answer"): return await authorizationAnswer(body, as: passkey)
+        case ("POST", "/v1/web/oauth/poll"): return await authorizationPoll(body, as: passkey)
         case ("POST", _) where path.hasPrefix("/v1/web/questions/"):
             return await answerQuestion(String(path.dropFirst("/v1/web/questions/".count)), body, as: passkey)
         default:
@@ -117,6 +126,65 @@ public final class WebEndpoint: RemoteEndpoint, Sendable {
         var mac: String
         var push: Bool
         var view: Bool
+        var cloud: Bool
+    }
+
+    // MARK: Cloud clients
+
+    struct QueryBody: Decodable {
+        var query: String
+    }
+
+    struct ConsentBody: Decodable {
+        var request: String
+        var allow: Bool
+        var profile: String?
+    }
+
+    struct StepAnswer: Encodable {
+        var ask: CloudAuthorizer.Ask?
+        var redirect: String?
+        var waiting: Bool?
+    }
+
+    struct RequestBody: Decodable {
+        var request: String
+    }
+
+    // The client's query as the page found it after `?`, for the signed-in passkey.
+    private func authorizationRequest(_ body: Data, as passkey: RemoteDeviceID) async -> HTTPAnswer {
+        guard let authorizer else { return Self.error(503, "This Mac serves no cloud clients.") }
+        guard let request = Self.decode(QueryBody.self, body), request.query.utf8.count <= OAuthForm.maximumLength
+        else { return Self.error(400, "That isn't a client's request.") }
+        return Self.answer(await authorizer.begin(query: request.query, as: passkey))
+    }
+
+    // The page's Continue or Don't Allow; the Mac's answer to a Continue comes by polling.
+    private func authorizationAnswer(_ body: Data, as passkey: RemoteDeviceID) async -> HTTPAnswer {
+        guard let authorizer else { return Self.error(503, "This Mac serves no cloud clients.") }
+        guard let request = Self.decode(ConsentBody.self, body),
+            let profile = AgentProfile(rawValue: request.profile ?? AgentProfile.operator.rawValue)
+        else { return Self.error(400, "That isn't an answer to a client's request.") }
+        return Self.answer(
+            await authorizer.answer(request.request, allow: request.allow, profile: profile, as: passkey))
+    }
+
+    // Until the Mac answers a Continue.
+    private func authorizationPoll(_ body: Data, as passkey: RemoteDeviceID) async -> HTTPAnswer {
+        guard let authorizer else { return Self.error(503, "This Mac serves no cloud clients.") }
+        guard let request = Self.decode(RequestBody.self, body) else {
+            return Self.error(400, "That isn't a client's request.")
+        }
+        return Self.answer(await authorizer.poll(request.request, as: passkey))
+    }
+
+    static func answer(_ step: CloudAuthorizer.Step) -> HTTPAnswer {
+        switch step {
+        case .ask(let ask): json(StepAnswer(ask: ask))
+        case .redirect(let url): json(StepAnswer(redirect: url))
+        case .waiting: json(StepAnswer(waiting: true))
+        case .refused(let reason): error(400, reason)
+        }
     }
 
     // MARK: Passkeys

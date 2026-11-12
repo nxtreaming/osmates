@@ -4,8 +4,8 @@ import UserNotifications
 
 // The app's one delegate of the notification center, which has a single one, and its categories, which it replaces
 // as a set: agents' questions (ADR-0077), workspace diffs taken at a stop (ADR-0082), the update's call to finish and
-// its problems (ADR-0093) and osmatesd's notices (ADR-0110), a share's changed files among them (ADR-0168). They share
-// one request for permission.
+// its problems (ADR-0093), osmatesd's notices (ADR-0110), a share's changed files among them (ADR-0168), and cloud
+// clients that wait for the person's approval (ADR-0194). They share one request for permission.
 @MainActor
 final class AppNotifications: NSObject, UNUserNotificationCenterDelegate {
     let authorization = NotificationAuthorization()
@@ -13,9 +13,11 @@ final class AppNotifications: NSObject, UNUserNotificationCenterDelegate {
     let diffs = WorkspaceNotifications()
     let update: UpdateNotifications
     let notices: NoticeNotifications
+    let cloudClients: CloudConsentNotifier
 
     override init() {
         approvals = ApprovalNotifier(authorization: authorization)
+        cloudClients = CloudConsentNotifier(authorization: authorization)
         update = UpdateNotifications(authorization: authorization)
         notices = NoticeNotifications(authorization: authorization, diffs: diffs)
         super.init()
@@ -23,7 +25,7 @@ final class AppNotifications: NSObject, UNUserNotificationCenterDelegate {
         center.setNotificationCategories(
             Set([
                 ApprovalNotifier.category, WorkspaceNotifications.category, UpdateNotifications.category,
-                UpdateNotifications.problemCategory,
+                UpdateNotifications.problemCategory, CloudConsentNotifier.category,
             ])
             .union(NoticeNotifications.categories))
         center.delegate = self
@@ -44,6 +46,7 @@ final class AppNotifications: NSObject, UNUserNotificationCenterDelegate {
     private func respond(category: String, action: String, info: [String: String]) {
         switch category {
         case ApprovalNotifier.identifier: approvals.respond(to: action, info: info)
+        case CloudConsentNotifier.identifier: cloudClients.respond(info: info)
         case WorkspaceNotifications.identifier: diffs.respond(info: info)
         case UpdateNotifications.identifier, UpdateNotifications.problemIdentifier: update.respond()
         // Its own task: an action may wait for the library to load.
@@ -65,7 +68,7 @@ final class AppNotifications: NSObject, UNUserNotificationCenterDelegate {
             let inFront = await MainActor.run { approvals.isInFront() }
             return inFront ? [] : [.banner, .list]
         case WorkspaceNotifications.identifier, Notice.returnPathsCategory, UpdateNotifications.identifier,
-            UpdateNotifications.problemIdentifier:
+            UpdateNotifications.problemIdentifier, CloudConsentNotifier.identifier:
             return [.banner, .list]
         default:
             let id = NoticeID(rawValue: request.identifier)

@@ -41,10 +41,10 @@ public enum FuzzCorpus {
             "efi-boot-check", "image-checksums", "user-data", "cast-writer", "diagnostics-text",
             "desktop-setup-console", "pairing-message", "device-message", "template-seal-console",
             "softwareupdate-listing", "variable-store-layout", "view-message", "webauthn", "powershell-stderr",
-            "machine-image",
+            "machine-image", "oauth-forms",
         ],
         "MCPFuzzTests": ["guest-data", "mcp-messages", "mcp-http"],
-        "RemoteFuzzTests": ["tailnet-http"],
+        "RemoteFuzzTests": ["tailnet-http", "cloud-http"],
         "EgressFuzzTests": [
             "egress-frames", "egress-dns", "egress-tls-hello", "egress-http-requests", "egress-credential-hello",
         ],

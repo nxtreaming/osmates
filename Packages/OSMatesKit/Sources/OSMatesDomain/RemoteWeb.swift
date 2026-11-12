@@ -72,11 +72,14 @@ public struct TailnetSelf: Hashable, Sendable {
     public var name: TailnetName
     public var addresses: [IPAddress]
     public var issuesCertificates: Bool
+    // The tailnet's policy gives this Mac the `funnel` node attribute (ADR-0194).
+    public var canFunnel: Bool
 
-    public init(name: TailnetName, addresses: [IPAddress], issuesCertificates: Bool) {
+    public init(name: TailnetName, addresses: [IPAddress], issuesCertificates: Bool, canFunnel: Bool = false) {
         self.name = name
         self.addresses = addresses
         self.issuesCertificates = issuesCertificates
+        self.canFunnel = canFunnel
     }
 }
 

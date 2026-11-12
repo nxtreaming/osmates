@@ -237,6 +237,15 @@ public indirect enum DaemonRequest: Codable, Sendable {
     case passkeySignedIn(RemoteDeviceID, signCount: UInt32)
     case addPushSubscription(RemoteDeviceID, PushSubscription)
     case removePushSubscription(RemoteDeviceID, endpoint: String)
+    // Cloud Clients' authorization server as the helper serves it, and what it serves (ADR-0194).
+    case reportCloud(CloudState)
+    case recordFunnel(FunnelRecord?)
+    case registerCloudClient(CloudRegistration)
+    case cloudClient(String)
+    // Answered with the code once the person allows the client on this Mac.
+    case requestCloudConsent(CloudConsentRequest)
+    case cloudToken(CloudTokenRequest)
+    case checkCloudToken(RemoteTokenDigest)
 
     // Remote for the person: settings, tokens and the sessions of remote clients (ADR-0150).
     case remoteStatus
@@ -260,6 +269,12 @@ public indirect enum DaemonRequest: Codable, Sendable {
     case renewDeviceKey
     // A link that adds a passkey at this Mac's tailnet name, once within 10 minutes.
     case invitePasskey
+    // Cloud clients the person allowed, and revoking one (ADR-0194).
+    case cloudGrants
+    case revokeCloudGrant(CloudGrantID)
+    // The answers a new cloud client waits for, which only the app gives.
+    case cloudConsents(after: UInt64?, wait: Duration)
+    case answerCloudConsent(CloudConsentID, allow: Bool)
 
     // The person's credentials, for the app and the command line only; a value goes in with an add or a change and no
     // reply carries one (ADR-0160).
@@ -288,7 +303,7 @@ public indirect enum DaemonRequest: Codable, Sendable {
             .waitForApproval, .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings,
             .recordingIndex, .daemonLog, .notices, .handleNotice, .remoteHello, .remoteHelperState, .checkRemoteToken,
             .remoteStatus, .remoteTokens, .remoteConnections, .remoteDevices, .pairingStatus, .credentials, .edition,
-            .sessionUndo, .remoteViewers, .ciRunners:
+            .sessionUndo, .remoteViewers, .ciRunners, .cloudClient, .checkCloudToken, .cloudGrants, .cloudConsents:
             true
         default:
             false
@@ -304,8 +319,8 @@ public indirect enum DaemonRequest: Codable, Sendable {
         // Only through the helper, as the device it names (ADR-0174).
         case .openRemoteView, .sessionUndo:
             [.device]
-        // Agents don't learn who views a machine.
-        case .notices, .handleNotice, .remoteViewers:
+        // Agents don't learn who views a machine; the approval of a cloud client is the person's on this Mac.
+        case .notices, .handleNotice, .remoteViewers, .cloudConsents, .answerCloudConsent:
             [.app]
         // A paired Mac answers the person's questions too, through the helper (ADR-0151 point 7).
         case .approvals, .answerApproval:
@@ -315,11 +330,13 @@ public indirect enum DaemonRequest: Codable, Sendable {
         case .remoteHello, .remoteHelperState, .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession,
             .reportRemoteNetwork, .askPairing, .pairingAskEnded, .forgetPairedMac, .rememberRemoteMac, .remoteDialed,
             .deviceConnection, .deviceKeyDone, .asDevice, .reportTailnet, .registerPasskey, .passkeySignedIn,
-            .addPushSubscription, .removePushSubscription:
+            .addPushSubscription, .removePushSubscription, .reportCloud, .recordFunnel, .registerCloudClient,
+            .cloudClient, .requestCloudConsent, .cloudToken, .checkCloudToken:
             [.remote]
         case .remoteStatus, .changeRemoteSettings, .remoteTokens, .createRemoteToken, .revokeRemoteToken,
             .remoteConnections, .remoteDevices, .unpairDevice, .openPairingWindow, .pairingStatus, .typePairingCode,
-            .closePairingWindow, .connectRemoteMac, .allowDeviceKey, .renewDeviceKey, .invitePasskey:
+            .closePairingWindow, .connectRemoteMac, .allowDeviceKey, .renewDeviceKey, .invitePasskey, .cloudGrants,
+            .revokeCloudGrant:
             [.app, .person]
         // Never an agent's session, a paired Mac or a worker (ADR-0160).
         case .credentials, .addCredential, .changeCredential, .removeCredential, .grantCredential, .revokeCredential,
@@ -453,6 +470,14 @@ public enum DaemonReply: Codable, Sendable {
     case remoteView(RemoteViewOpened)
     case sessionUndo(RemoteSessionUndo?)
     case remoteViewers(RemoteViewers)
+    case cloudGrants([CloudGrant])
+    case cloudConsents(CloudConsents)
+    case cloudRegistered(CloudRegistered)
+    case cloudClient(CloudClientRecord?)
+    // The authorization code, which only the helper's request gets back (ADR-0194).
+    case cloudCode(String)
+    case cloudToken(CloudTokenOutcome)
+    case cloudAccess(CloudAccess)
     case credentials([CredentialSummary])
     case credential(CredentialSummary)
     case credentialTrust(GuestTrustState)

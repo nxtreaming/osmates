@@ -89,8 +89,9 @@ public actor RemoteHelper {
     private let endpoint: any RemoteEndpoint
     private let listen: @Sendable () async throws -> any RemoteListener
     private let network: Network?
-    // The browser at the tailnet name (ADR-0174).
+    // The browser at the tailnet name (ADR-0174), and cloud clients at its Funnel name (ADR-0194).
     private let tailnet: TailnetService?
+    private let cloud: CloudService?
     private let timing: Timing
     private var listener: (any RemoteListener)?
     private var networkListener: (any DeviceListening)?
@@ -108,7 +109,8 @@ public actor RemoteHelper {
     public init(
         daemon: any RemoteHelperService, hello: RemoteHelperHello = RemoteHelperHello(fingerprint: nil),
         endpoint: any RemoteEndpoint, listen: @escaping @Sendable () async throws -> any RemoteListener,
-        network: Network? = nil, tailnet: TailnetService? = nil, timing: Timing = Timing()
+        network: Network? = nil, tailnet: TailnetService? = nil, cloud: CloudService? = nil,
+        timing: Timing = Timing()
     ) {
         self.daemon = daemon
         self.hello = hello
@@ -116,11 +118,12 @@ public actor RemoteHelper {
         self.listen = listen
         self.network = network
         self.tailnet = tailnet
+        self.cloud = cloud
         self.timing = timing
     }
 
     private var holders: [any RemoteSessionHolder] {
-        [endpoint] + (network.map { [$0.sessions] } ?? [])
+        [endpoint] + (network.map { [$0.sessions] } ?? []) + (cloud.map { [$0] } ?? [])
     }
 
     // Something is on, osmatesd waits for a dial or the device key, or a dial's connection or a key's ask still runs.
@@ -183,6 +186,8 @@ public actor RemoteHelper {
         }
         guard draining == nil else { return nil }
         await tailnet?.follow(state)
+        guard draining == nil else { return nil }
+        await cloud?.follow(state)
         guard draining == nil else { return nil }
         if !state.settings.local, let open = listener {
             listener = nil
@@ -312,6 +317,7 @@ public actor RemoteHelper {
         await networkListener?.close()
         networkListener = nil
         await tailnet?.close()
+        await cloud?.close()
         for task in dialing.values {
             task.cancel()
         }
