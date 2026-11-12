@@ -53,12 +53,12 @@ osmates vm usb detach <machine> 0781:5581
 ## Devices a machine refuses
 
 - A machine set to **Allowed Destinations Only** or **Blocked**, and an agent sandbox, refuse devices that could be a network adapter. These have a communications, CDC data, wireless controller or vendor-specific interface. Many USB Ethernet adapters are vendor-specific.
-- Cameras, microphones and other devices with isochronous endpoints show a warning first. Linux and macOS machines may refuse them. Windows machines refuse them.
-- A Linux machine without a display has a USB controller only when it starts with a disc or a remembered device. Attach the device, then shut the machine down and start it again.
+- Cameras, microphones and other devices with isochronous endpoints show a warning first. Windows machines and Linux machines on [OSMates' own engine](linux.md#run-a-server-on-osmates-own-engine) refuse them. Other machines may refuse them.
+- A Linux machine without a display that doesn't run on OSMates' own engine has a USB controller only when it starts with a disc or a remembered device. Attach the device, then shut the machine down and start it again.
 
 ## Limits
 
 - A machine with a USB device attached can't suspend or save its memory in a snapshot. Detach the device first. Automatic snapshots save only the disks.
 - A device goes to one machine at a time. Detach it from one machine before you attach it to another.
-- A Windows machine takes up to 8 USB 3 devices and 8 other USB devices at once. Detach one to attach another.
+- A Windows machine or a Linux machine on OSMates' own engine takes up to 8 USB 3 devices and 8 other USB devices at once. Detach one to attach another.
 - A memory card in your Mac's own SD slot isn't a USB device. A USB card reader passes through with its card.
