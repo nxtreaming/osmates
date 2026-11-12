@@ -209,6 +209,12 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
             return .shares(try await control.shares())
         case .discDrives:
             return .discDrives(try await control.discDrives())
+        case .usbDevices:
+            return .usbDevices(try await control.usbDevices())
+        case .attachUSB(let device):
+            return .usbDeviceChange(try await control.attachUSB(device))
+        case .detachUSB(let device):
+            return .usbDeviceChange(try await control.detachUSB(device))
         case .activity:
             return .activity(try await control.activity())
         case .memory:

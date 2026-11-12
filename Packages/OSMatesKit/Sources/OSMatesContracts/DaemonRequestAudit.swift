@@ -16,7 +16,8 @@ extension DaemonRequest {
 
     private var kind: Kind {
         switch self {
-        case .start, .stop, .suspendMachine, .pause, .resume, .changeSetting, .remountShares, .perform,
+        case .start, .stop, .suspendMachine, .pause, .resume, .changeSetting, .remountShares, .attachUSB,
+            .detachUSB, .perform,
             .resizeDisplay, .signIn, .setPassword, .sshEndpoint, .openGuestStream, .changeForwards, .cloneMachine,
             .makeTemplate, .removeTemplate, .startMachine, .restartMachine, .deleteMachine, .createSnapshot,
             .snapshotCodeSession, .revertSnapshot, .deleteSnapshot, .editSnapshot,
@@ -29,7 +30,7 @@ extension DaemonRequest {
             .removePushSubscription, .openRemoteView, .addCIRunner, .removeCIRunner, .requestCloudConsent,
             .answerCloudConsent, .revokeCloudGrant:
             .change
-        case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
+        case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log, .usbDevices:
             .read
         case .guest(let request, _):
             switch request {
@@ -106,7 +107,8 @@ extension DaemonRequest {
             AuditMachine(id: id)
         case .rejoin(let assignment, _, _): AuditMachine(id: assignment.spec.id, name: assignment.spec.name)
         case .suspendMachine(let name), .info(let name, _), .changeSetting(_, let name), .remountShares(let name),
-            .resizeDisplay(let name, _, _, _), .signIn(let name, _), .setPassword(_, let name),
+            .usbDevices(let name), .attachUSB(_, let name), .detachUSB(_, let name), .resizeDisplay(let name, _, _, _),
+            .signIn(let name, _), .setPassword(_, let name),
             .sshEndpoint(let name, _, _), .openGuestStream(let name, _), .changeForwards(let name, _, _),
             .startMachine(let name, _), .restartMachine(let name), .deleteMachine(let name),
             .createSnapshot(let name, _, _), .snapshotCodeSession(let name, _),
@@ -169,6 +171,10 @@ extension DaemonRequest {
             }
         case .openGuestStream(_, let port): ["port": AuditValue(port)]
         case .changeForwards(_, let add, let remove): AuditDetail.forwards(adding: add, removing: remove)
+        case .attachUSB(let device, _), .detachUSB(let device, _):
+            ["device": AuditValue(device.hexID)].merging(device.serial.map { ["serial": AuditValue($0)] } ?? [:]) {
+                _, new in new
+            }
         case .cloneMachine(let request): AuditDetail.clone(request)
         case .startMachine(_, let options): AuditDetail.start(options)
         case .createSnapshot(_, let name, let memory):
@@ -261,7 +267,7 @@ extension DaemonRequest {
                 "credential": AuditValue(pool.credential),
             ]
         case .removeCIRunner(let name): ["runner": AuditValue(name)]
-        case .suspendMachine, .pause, .resume, .listVirtualMachines, .info, .remountShares, .screenshot,
+        case .suspendMachine, .pause, .resume, .listVirtualMachines, .info, .remountShares, .usbDevices, .screenshot,
             .displayState, .waitForDisplay, .showWindow, .waitForGuestAgent, .setPassword, .listTemplates,
             .latestRestoreImage, .library, .thumbnail, .inspectInstallationFile, .inspectDiskImage, .surveyImport,
             .writePreparationDisc, .offeredChecksum,

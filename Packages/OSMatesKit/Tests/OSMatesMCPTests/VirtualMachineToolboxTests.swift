@@ -52,7 +52,7 @@ import Testing
     // Diagnostics are the person's: no tool gathers them, and vm_logs keeps its sources (ADR-0100 point 16).
     @Test func listsNoDiagnosticsTool() throws {
         let tools = VirtualMachineToolbox.allTools
-        #expect(tools.count == 41)
+        #expect(tools.count == 44)
         for tool in tools {
             for text in [tool.name, tool.title, tool.description] {
                 #expect(!text.lowercased().contains("diagnos"), "\(tool.name)")

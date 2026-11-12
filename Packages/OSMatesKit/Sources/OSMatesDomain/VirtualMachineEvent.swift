@@ -136,6 +136,11 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         case discInserted(drive: Int, name: String)
         case discEjected(drive: Int, name: String, by: DiscEjection)
         case discUnavailable(drive: Int, name: String, reason: String)
+        // A USB device went into the machine, `again` when the machine remembered it and took it back by itself; one
+        // left it, and why; one the machine remembers came back but did not go in, for this reason (ADR-0191).
+        case usbAttached(device: String, again: Bool)
+        case usbDetached(device: String, reason: USBDetachReason)
+        case usbNotAttached(device: String, reason: String)
         // An agent sandbox's guest turned off its idle display and lock timers, the machine's or the screen saver of the
         // account named; or a command for that failed, which the agent's next connection tries again (ADR-0082 point 12).
         case screenKeptOn(account: String?)
@@ -362,6 +367,13 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
             "\(name) was ejected from disc drive \(drive) though the guest held it"
         case .discUnavailable(let drive, let name, let reason):
             "disc drive \(drive) is empty: \(name) could not be opened, as \(reason)"
+        case .usbAttached(let device, false): "\(device) is attached"
+        case .usbAttached(let device, true): "\(device) came back and is attached again"
+        case .usbDetached(let device, .asked): "\(device) was detached"
+        case .usbDetached(let device, .unplugged): "\(device) left: it was unplugged or taken back by macOS"
+        case .usbDetached(let device, .policy):
+            "\(device) was detached: the machine's network access is limited, and it has a network adapter's class"
+        case .usbNotAttached(let device, let reason): "\(device) came back but was not attached: \(reason)"
         case .credential(let event): event.description
         case .macOSChanged(let from, let to, let wayBack?):
             "macOS went from \(from) to \(to); to go back, revert to \"\(wayBack.name)\" (\(wayBack.id.uuidString))"
@@ -617,6 +629,12 @@ extension VirtualMachineEvent.Kind {
                     "count": AuditValue(block.count),
                 ].merging(block.port.map { ["port": AuditValue(Int($0))] } ?? [:]) { _, new in new }
             )
+        case .usbAttached(let device, let again):
+            ("usbAttached", ["device": AuditValue(device), "again": AuditValue(again)])
+        case .usbDetached(let device, let reason):
+            ("usbDetached", ["device": AuditValue(device), "reason": AuditValue(reason.rawValue)])
+        case .usbNotAttached(let device, let reason):
+            ("usbNotAttached", ["device": AuditValue(device), "reason": AuditValue(reason)])
         case .egressChanged(let change):
             (
                 "egressChanged",
@@ -722,6 +740,7 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case memoryOverBudget, memoryWithinBudget
         case egressBlocked, egressChanged
         case discInserted, discEjected, discUnavailable
+        case usbAttached, usbDetached, usbNotAttached
         case screenKeptOn, screenNotKeptOn
         case watchdogRestarting, watchdogLeftStopped, watchdogRefused
         case moveStarted, moveEnded
@@ -812,6 +831,9 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case .discInserted: .discInserted
         case .discEjected: .discEjected
         case .discUnavailable: .discUnavailable
+        case .usbAttached: .usbAttached
+        case .usbDetached: .usbDetached
+        case .usbNotAttached: .usbNotAttached
         case .screenKeptOn: .screenKeptOn
         case .screenNotKeptOn: .screenNotKeptOn
         case .watchdogRestarting: .watchdogRestarting
@@ -933,6 +955,10 @@ extension VirtualMachineEvent.Kind {
         case .discUnavailable:
             self = .discUnavailable(
                 drive: try coded.value("drive"), name: try coded.value("name"), reason: try coded.value("reason"))
+        case .usbAttached: self = .usbAttached(device: try coded.value("device"), again: try coded.value("again"))
+        case .usbDetached: self = .usbDetached(device: try coded.value("device"), reason: try coded.value("reason"))
+        case .usbNotAttached:
+            self = .usbNotAttached(device: try coded.value("device"), reason: try coded.value("reason"))
         case .screenKeptOn: self = .screenKeptOn(account: try coded.optional("account"))
         case .screenNotKeptOn: self = .screenNotKeptOn(reason: try coded.value("reason"))
         case .watchdogRestarting: self = .watchdogRestarting(count: try coded.value("count"))
@@ -1181,6 +1207,18 @@ extension VirtualMachineEvent.Kind {
             var values = CaseEncoder.values(encodedCase, to: encoder)
             try values.encode(drive, "drive")
             try values.encode(name, "name")
+            try values.encode(reason, "reason")
+        case .usbAttached(let device, let again):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(device, "device")
+            try values.encode(again, "again")
+        case .usbDetached(let device, let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(device, "device")
+            try values.encode(reason, "reason")
+        case .usbNotAttached(let device, let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(device, "device")
             try values.encode(reason, "reason")
         case .screenKeptOn(let account):
             var values = CaseEncoder.values(encodedCase, to: encoder)

@@ -151,6 +151,8 @@ public final class MachineSettingsModel {
     public let storage: DiskGrowthModel
     // The Hardware pane's firmware update of a Windows machine (ADR-0172).
     public let firmware: FirmwareUpdateModel
+    // The USB pane's devices (ADR-0191).
+    public let usb: MachineUSBModel
     public private(set) var limits: ResourceLimits?
     // The library's networks of a kind the machine can join, and its own (ADR-0148). One a spec file's machine runs
     // with settings of its own would refuse this machine at its start; one with fixed addresses has its record's.
@@ -218,6 +220,7 @@ public final class MachineSettingsModel {
         self.credentials = credentials.map { CredentialsModel(service: $0) }
         storage = DiskGrowthModel(machine: machine, jobs: jobs)
         firmware = FirmwareUpdateModel(machine: machine, jobs: jobs)
+        usb = MachineUSBModel(machine: machine, service: service)
         self.service = service
         self.recordings = recordings
         self.registration = registration
@@ -319,6 +322,7 @@ public final class MachineSettingsModel {
         limits = try await service.resourceLimits(of: machine.description)
         snapshots = try await service.snapshots(of: machine.description, includingReclaimableBytes: true)
         await refreshRecordings()
+        await usb.load()
         await agents?.load()
         // A grant, a renewal, a revoke and an end are the machine's events, which reload it.
         await credentials?.load()

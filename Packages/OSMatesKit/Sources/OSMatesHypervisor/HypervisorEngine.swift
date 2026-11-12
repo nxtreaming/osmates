@@ -229,14 +229,20 @@ public struct HypervisorEngine: VirtualMachineEngine {
     private let diskImages: any DiskImageCopier
     private let serialPortID: @Sendable (VirtualMachineID) -> USBDeviceID?
     private let sound: SoundHost?
+    private let openUSB: USBOpener?
     private let makeVideo: VideoMaker?
     private let makeViewSource: ViewSourceMaker?
     private let consoleLogs: any ConsoleLogs
     // The app's OSMatesEngineRevision, which saved states record (ADR-0093 point 12).
     private let engineRevision: String?
 
+    // A device the person gave OSMates, opened for this worker by its registry ID, which another adapter does; it
+    // throws `USBAttachFailure` (ADR-0192).
+    public typealias USBOpener = @Sendable (UInt64) async throws -> any USBHostConnection
+
     // `serialPortID` gives one machine's serial port other IDs, for a test of the guest agent; nil keeps the
-    // engine's own. Without `sound`, machines play and record silence; without `makeVideo`, they record no video.
+    // engine's own. Without `sound`, machines play and record silence; without `makeVideo`, they record no video;
+    // without `openUSB`, they take no USB device of the Mac's.
     public init(
         presentDisplay: @escaping DisplayPresenter, bindNetwork: @escaping NetworkBinder,
         guestAgent: GuestAgentEndpoint, makeFileServer: @escaping @Sendable () -> FileServer,
@@ -244,9 +250,10 @@ public struct HypervisorEngine: VirtualMachineEngine {
         diskImages: any DiskImageCopier, consoleLogs: any ConsoleLogs,
         serialPortID: @escaping @Sendable (VirtualMachineID) -> USBDeviceID? = { _ in nil }, sound: SoundHost? = nil,
         makeVideo: VideoMaker? = nil, makeViewSource: ViewSourceMaker? = nil, engineRevision: String?,
-        presentFurtherDisplays: FurtherDisplayPresenter? = nil
+        presentFurtherDisplays: FurtherDisplayPresenter? = nil, openUSB: USBOpener? = nil
     ) {
         self.presentFurtherDisplays = presentFurtherDisplays
+        self.openUSB = openUSB
         self.makeViewSource = makeViewSource
         self.engineRevision = engineRevision
         self.sound = sound
@@ -281,8 +288,9 @@ public struct HypervisorEngine: VirtualMachineEngine {
             spec: spec, boot: boot, powerSource: powerSource, diskImages: diskImages, network: network,
             fileServer: makeFileServer(), guestAgent: guestAgent,
             serialPortID: serialPortID(spec.id) ?? DeviceIdentifiers.serialPort, sound: sound, makeVideo: makeVideo,
-            makeViewSource: makeViewSource, consoleLogs: consoleLogs, engineRevision: engineRevision, discs: discs.discs
-        )
+            makeViewSource: makeViewSource, consoleLogs: consoleLogs, engineRevision: engineRevision,
+            discs: discs.discs,
+            openUSB: openUSB)
         if let display = machine.display, spec.display != nil {
             let isWindows = spec.guestSystem == .windows
             let (dropFiles, dragOut) = (isWindows ? dropFiles : nil, isWindows ? dragOut : nil)

@@ -555,6 +555,9 @@
     "A credential is granted for the host" : {
 
     },
+    "A device goes to OSMates once you choose it in the Virtual Machine Accessories menu. An attached device is remembered and attached again whenever it comes back." : {
+
+    },
     "A disk can’t be made smaller. Reverting to a snapshot taken before brings back %@. %@" : {
       "localizations" : {
         "en" : {
@@ -1038,6 +1041,29 @@
     "At %lld%%, the window shows it at half that many points." : {
 
     },
+    "Attach" : {
+
+    },
+    "Attach a USB device" : {
+
+    },
+    "Attach and detach this Mac's USB devices" : {
+
+    },
+    "Attach “%@”" : {
+
+    },
+    "Attach “%@” to “%@”?" : {
+      "comment" : "A device with isochronous endpoints, by its name, and the machine",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Attach “%1$@” to “%2$@”?"
+          }
+        }
+      }
+    },
     "Automatic" : {
 
     },
@@ -1306,6 +1332,9 @@
     "Changing where it goes takes its value again." : {
 
     },
+    "Changing “%@”" : {
+
+    },
     "Check Now" : {
 
     },
@@ -1376,6 +1405,12 @@
 
     },
     "Choose a System" : {
+
+    },
+    "Choose a device for OSMates in the Virtual Machine Accessories menu in the menu bar." : {
+
+    },
+    "Choose a device for OSMates in the Virtual Machine Accessories menu, in the menu bar while a machine runs." : {
 
     },
     "Choose a disk image OSMates can read." : {
@@ -1840,10 +1875,22 @@
     "Destination" : {
 
     },
+    "Detach" : {
+
+    },
+    "Detach a USB device" : {
+
+    },
+    "Detach “%@”" : {
+
+    },
     "Details" : {
 
     },
     "Details From" : {
+
+    },
+    "Devices Given to OSMates" : {
 
     },
     "Diagnostics Saved" : {
@@ -2165,7 +2212,16 @@
     "Force “%@” to stop?" : {
 
     },
+    "Forget" : {
+
+    },
     "Forget a paired Mac" : {
+
+    },
+    "Forget “%@”" : {
+
+    },
+    "Forgetting “%@”" : {
 
     },
     "Format:" : {
@@ -2958,6 +3014,9 @@
     "Linux programs built for Intel processors run through Rosetta. Programs that load libraries need their x86_64 libraries in the machine." : {
 
     },
+    "List USB devices" : {
+
+    },
     "List events" : {
 
     },
@@ -2995,6 +3054,9 @@
 
     },
     "Loading Settings" : {
+
+    },
+    "Loading USB Devices" : {
 
     },
     "Loading the Notice" : {
@@ -3401,6 +3463,9 @@
 
     },
     "No Tree" : {
+
+    },
+    "No USB Devices" : {
 
     },
     "No Video" : {
@@ -4351,6 +4416,9 @@
       }
     },
     "Reload" : {
+
+    },
+    "Remembered" : {
 
     },
     "Remote" : {
@@ -6187,6 +6255,24 @@
     "US comes first, so that OSMates can type the password at the sign-in screen." : {
 
     },
+    "USB" : {
+
+    },
+    "USB Devices Unavailable" : {
+
+    },
+    "USB Settings…" : {
+
+    },
+    "USB device attached" : {
+
+    },
+    "USB device detached" : {
+
+    },
+    "USB device not attached" : {
+
+    },
     "Undo %@’s session on “%@”?" : {
       "localizations" : {
         "en" : {
@@ -6800,6 +6886,12 @@
     "an unidentified program" : {
 
     },
+    "attach USB devices" : {
+
+    },
+    "attached" : {
+
+    },
     "back and forward mouse buttons" : {
 
     },
@@ -6916,6 +7008,9 @@
 
     },
     "read and write files" : {
+
+    },
+    "remembered" : {
 
     },
     "run programs" : {

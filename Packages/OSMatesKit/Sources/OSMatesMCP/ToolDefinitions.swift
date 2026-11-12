@@ -51,6 +51,8 @@ extension VirtualMachineToolbox {
     }
 
     private static let vm = string("The machine's name or identifier, as vm_list shows it.")
+    private static let usbDevice = string("vendor:product in hex.")
+    private static let usbSerial = string("If two share the ID.")
     private static let queue = boolean(
         "Waits while two macOS machines run, or the two machines OSMates Free runs; false refuses. Default true.")
     private static let waitSeconds = integer(
@@ -97,15 +99,14 @@ extension VirtualMachineToolbox {
             description: """
                 Describes a machine: its state, system, resources, origin, display and frame, its guest agent with \
                 the guest's system and addresses and, in macOS, whether OSMates Agent may use accessibility \
-                features, who is signed in at its screen and any prompt there, its clipboard, the folders of the Mac \
-                it shares with the drive the guest sees them under, the ports of this Mac it forwards to the guest, \
-                its snapshots, the space its disk takes on the Mac, whether its guest has yet to grow its system \
-                volume to fill a grown disk, and whether its disk image is in so many pieces on the Mac that \
-                snapshots and clones hold it longer. Sound gives the mute, the microphone's state and macOS's \
-                answer, while it runs for Windows each stream's frames, peak and latency, without naming the Mac's \
+                features, who is signed in at its screen and any prompt there, its clipboard, the Mac's folders it \
+                shares with the guest's drive for each, the Mac's ports it forwards, its snapshots, the space its \
+                disk takes on the Mac, a grown disk its guest has yet to fill, and a disk image in so many pieces \
+                that snapshots and clones hold it longer. Sound gives the mute, the microphone's state and macOS's \
+                answer, for Windows while it runs each stream's frames, peak and latency, without naming the Mac's \
                 devices, and for the others, running or suspended, thisRun, which holds until it stops; while it \
-                runs and is not paused, activity gives how busy the guest kept its CPUs over the last 5 seconds, and \
-                the CPU and power its process takes on the Mac.
+                runs unpaused, activity gives the guest's CPU over the last 5 seconds and its process's CPU and power \
+                on the Mac.
                 """,
             inputSchema: object(["vm": vm], required: ["vm"]), annotations: annotations(readOnly: true)),
         MCPTool(
@@ -142,6 +143,25 @@ extension VirtualMachineToolbox {
                     "vm": vm, "mode": string("Narrower than the machine's now.", ["allowlist", "blocked"]),
                     "remove": strings("Rules to take out, such as \"example.com\" or \"tcp host:8080\"."),
                 ], required: ["vm"]),
+            annotations: annotations(readOnly: false, destructive: true)),
+        MCPTool(
+            name: "vm_usb_devices", title: "List USB devices",
+            description: """
+                Lists the USB devices given to OSMates in macOS's Virtual Machine Accessories menu and those the \
+                machine remembers.
+                """,
+            inputSchema: object(["vm": vm], required: ["vm"]), annotations: annotations(readOnly: true)),
+        MCPTool(
+            name: "vm_usb_attach", title: "Attach a USB device",
+            description: """
+                Attaches a USB device to a running machine, which remembers it and saves no memory meanwhile. A \
+                limited network refuses network devices.
+                """,
+            inputSchema: object(["vm": vm, "device": usbDevice, "serial": usbSerial], required: ["vm", "device"]),
+            annotations: annotations(readOnly: false)),
+        MCPTool(
+            name: "vm_usb_detach", title: "Detach a USB device", description: "Detaches a USB device and forgets it.",
+            inputSchema: object(["vm": vm, "device": usbDevice, "serial": usbSerial], required: ["vm", "device"]),
             annotations: annotations(readOnly: false, destructive: true)),
         MCPTool(
             name: "vm_create", title: "Create a virtual machine",
@@ -456,14 +476,14 @@ extension VirtualMachineToolbox {
             description: """
                 Lists what happened to machines, oldest first, each with a number: a creation starting, being \
                 interrupted or ending in a machine, a machine deleted, state changes, suspended among them, a resume \
-                from saved memory with when the memory was saved and how the GIC came back, a suspension's memory \
-                discarded, the guest agent connecting, being updated to the app's build, failing to update or no \
-                longer answering, an unresponsive guest, the login screen, sign-ins, locking, system prompts such as \
-                User Account Control, a share the guest does not see, the display showing a new size, after which \
+                from saved memory with when it was saved and how the GIC came back, a suspension's memory discarded, \
+                the guest agent connecting, being updated to the app's build, failing to update or no longer \
+                answering, an unresponsive guest, the login screen, sign-ins, locking, system prompts such as User \
+                Account Control, a share the guest does not see, the display showing a new size, after which \
                 coordinates are of that size, a disk compaction or growth starting and ending, the guest's system \
-                volume growing or not, the disk image's piece count landing in vm_info, a destination the machine's \
-                network access refused, and a change of that access. At most 100 events a call: pass after to get \
-                only newer events, and wait_seconds to wait for one.
+                volume growing or not, the disk image's piece count for vm_info, a destination the machine's network \
+                access refused, a change of that access, and USB attaches, detaches and refusals. At most 100 events \
+                a call: pass after to get only newer events, and wait_seconds to wait for one.
                 """,
             inputSchema: object(
                 [

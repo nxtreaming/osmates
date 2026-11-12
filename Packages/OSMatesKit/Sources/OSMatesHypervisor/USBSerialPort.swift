@@ -6,7 +6,7 @@ import Synchronization
 // which Windows serves with usbser.sys and Linux with cdc_acm. Its far end is a stream socket in the host, and V.24's
 // signals tell the ends about each other: the guest raises DTR while a program waits at the port, and the port
 // raises DCD and DSR while a host process is connected.
-final class USBSerialPort: USBDevice, @unchecked Sendable {
+final class USBSerialPort: USBBuiltInDevice, @unchecked Sendable {
     // `state` and `wake` are guarded by `lock`.
     // Bytes waiting in either direction before the port takes no more.
     static let bufferLimit = 1 << 20

@@ -55,6 +55,18 @@
             try await service.remountShares(of: machine)
         }
 
+        func usbDevices(of machine: String) async throws -> USBDeviceListing {
+            try await service.usbDevices(of: machine)
+        }
+
+        func attachUSB(_ device: USBDeviceSelector, to machine: String) async throws -> USBDeviceChange {
+            try await service.attachUSB(device, to: machine)
+        }
+
+        func detachUSB(_ device: USBDeviceSelector, from machine: String) async throws -> USBDeviceChange {
+            try await service.detachUSB(device, from: machine)
+        }
+
         func screenshot(of id: VirtualMachineID, display: Int) async throws -> Screenshot {
             try await service.screenshot(of: id, display: display)
         }

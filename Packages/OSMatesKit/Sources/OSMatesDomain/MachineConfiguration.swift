@@ -109,6 +109,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
     public var macOS: MacOSRecord?
     // The registry's image a pulled template came from (ADR-0186).
     public var pulledFrom: PulledImage?
+    // The USB devices it attaches again whenever they are given to OSMates while it runs; nil is none (ADR-0191).
+    public var usbDevices: [USBDeviceKey]?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -161,7 +163,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         disc: URL? = nil,
         guestHostName: String? = nil,
         credentials: [CredentialGrant]? = nil,
-        templateSince: Date? = nil
+        templateSince: Date? = nil,
+        usbDevices: [USBDeviceKey]? = nil
     ) {
         version = Self.currentVersion
         self.id = id
@@ -217,6 +220,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         self.guestHostName = guestHostName
         self.credentials = credentials
         self.templateSince = templateSince.map(Self.wholeSeconds)
+        self.usbDevices = usbDevices
         self.processor = processor ?? ProcessorModel.standard(for: self.engine)
     }
 
@@ -257,6 +261,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         spec.acceleratedGraphics = acceleratedGraphics
         spec.displayCount = displayCount
         spec.egress = egress
+        spec.usbDevices = usbDevices.flatMap { $0.isEmpty ? nil : $0 }
+        spec.isSandbox = preset == .agentSandbox ? true : nil
         spec.guestKeyboards =
             source?.windows.map { [$0.firstKeyboard] } ?? source?.macOSLocale?.takenKeyboardLayouts
             ?? source?.linuxLocale?.keyboards

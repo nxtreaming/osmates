@@ -697,6 +697,12 @@ struct Router: Sendable {
                 return (.info(try await service.change(change, of: machine)), nil)
             case .remountShares(let machine):
                 return (.shareMount(try await service.remountShares(of: machine)), nil)
+            case .usbDevices(let machine):
+                return (.usbDevices(try await service.usbDevices(of: machine)), nil)
+            case .attachUSB(let device, let machine):
+                return (.usbDeviceChange(try await service.attachUSB(device, to: machine)), nil)
+            case .detachUSB(let device, let machine):
+                return (.usbDeviceChange(try await service.detachUSB(device, from: machine)), nil)
             case .screenshot(let id, let display):
                 return (.screenshot(try await service.screenshot(of: id, display: display)), nil)
             case .displayState(let id, let display):

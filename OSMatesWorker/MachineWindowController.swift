@@ -1057,6 +1057,38 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         run(failure: String(localized: "The microphone did not change")) { try await $0.setMicrophone(on) }
     }
 
+    // An attached device goes out; a device with isochronous endpoints asks first, as the USB pane does (ADR-0191).
+    @objc func toggleUSBDevice(_ sender: NSMenuItem) {
+        guard let registryID = MachineMenus.usbDevice(of: sender),
+            let entry = model.usb?.devices.first(where: { $0.device.registryID == registryID })
+        else { return }
+        if entry.attached {
+            run(failure: String(localized: "“\(entry.label)” was not detached")) { try await $0.detachUSB(entry) }
+            return
+        }
+        let attach: () -> Void = { [weak self] in
+            self?.run(failure: String(localized: "“\(entry.label)” was not attached")) { try await $0.attachUSB(entry) }
+        }
+        guard let warning = entry.warnings.first else {
+            attach()
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Attach “\(entry.label)” to “\(model.spec.name)”?")
+        alert.informativeText = warning.sentence
+        alert.addButton(withTitle: String(localized: "Attach"))
+        let cancel = alert.addButton(withTitle: String(localized: "Cancel"))
+        cancel.keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: machineWindow) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            attach()
+        }
+    }
+
+    @objc func openUSBSettings(_ sender: NSMenuItem) {
+        openLink(AppLink(machine: model.spec.id, destination: .settings(pane: .usb)))
+    }
+
     @objc func toggleKeyboardCapture(_ sender: Any?) {
         guard let capture else { return }
         if capture.state.isCaptured {
@@ -1207,6 +1239,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
                 isAgentSandbox: model.traits.isAgentSandbox, target: self)
         case MainMenu.soundMenu:
             MachineMenus.fillSound(menu, report: model.sound, changes: model.traits.changesSound, target: self)
+        case MainMenu.usbMenu:
+            MachineMenus.fillUSB(menu, listing: model.usb, target: self)
         default:
             break
         }

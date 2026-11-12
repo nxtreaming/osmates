@@ -103,7 +103,8 @@ import Testing
     // only as their errors, which `GuestData.text(of:)` marks as every tool's are.
     static let noGuestText: Set<String> = [
         "control_acquire", "control_release", "job_cancel", "vm_create", "vm_delete", "vm_grow_disk", "vm_import",
-        "vm_pull", "vm_push", "vm_stop", "vm_suspend", "vm_workspace_push", "vm_write_file",
+        "vm_pull", "vm_push", "vm_stop", "vm_suspend", "vm_workspace_push", "vm_write_file", "vm_usb_devices",
+        "vm_usb_attach", "vm_usb_detach",
     ]
 
     // Scanned by their own tests below, as they need a job, a workspace or a machine of the library.

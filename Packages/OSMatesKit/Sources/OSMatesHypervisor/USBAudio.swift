@@ -2,7 +2,7 @@ import Foundation
 
 // "OSMates Audio", a UAC2 function shaped as Linux's gadget: a fixed clock per direction, speaker on interface 1 and
 // microphone on 2 (ADR-0099). @unchecked Sendable: `lock` guards `standard`.
-final class USBAudioDevice: USBIsochronousDevice, @unchecked Sendable {
+final class USBAudioDevice: USBIsochronousDevice, USBBuiltInDevice, @unchecked Sendable {
     static let rate: UInt32 = 48_000
     // Endpoints, by address, and their packets: 49 frames at most, one frame above nominal, as Windows asks.
     static let speaker: UInt8 = 0x01

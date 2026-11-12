@@ -29,8 +29,9 @@ public enum FuzzCorpus {
     // target cannot see another's registry, and a folder no suite names would run nowhere.
     public static let suites: [String: [String]] = [
         "HypervisorFuzzTests": [
-            "virtqueue", "xhci", "usb-hid", "usb-serial", "usb-storage", "usb-audio", "nvme-prp", "nvme-commands",
-            "tpm-crb", "tpm-fifo", "virtio-pci", "virtio-net", "virtio-gpu", "virtio-vsock", "mmio", "fw-cfg",
+            "virtqueue", "xhci", "usb-hid", "usb-serial", "usb-storage", "usb-audio", "usb-passthrough", "nvme-prp",
+            "nvme-commands", "tpm-crb", "tpm-fifo", "virtio-pci", "virtio-net", "virtio-gpu", "virtio-vsock", "mmio",
+            "fw-cfg",
         ],
         "FUSEFuzzTests": ["virtio-fs"],
         "TPMFuzzTests": ["tpm-commands"],
@@ -41,7 +42,7 @@ public enum FuzzCorpus {
             "efi-boot-check", "image-checksums", "user-data", "cast-writer", "diagnostics-text",
             "desktop-setup-console", "pairing-message", "device-message", "template-seal-console",
             "softwareupdate-listing", "variable-store-layout", "view-message", "webauthn", "powershell-stderr",
-            "machine-image", "oauth-forms",
+            "machine-image", "oauth-forms", "usb-descriptors",
         ],
         "MCPFuzzTests": ["guest-data", "mcp-messages", "mcp-http"],
         "RemoteFuzzTests": ["tailnet-http", "cloud-http"],

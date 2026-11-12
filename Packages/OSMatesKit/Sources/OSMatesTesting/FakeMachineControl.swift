@@ -941,6 +941,82 @@ public final class FakeMachineControl: MachineControl {
         return answer
     }
 
+    // A worker's USB devices: what it lists, what an attach throws, and the requests it took (ADR-0191).
+    public struct USBWorker: Sendable {
+        public var listing: USBDeviceListing?
+        public var attachFailure: ServiceError?
+        // A refused attach that still remembers the device, as one without the run's USB controller does.
+        public var remembersOnFailure = false
+        public var attached: [USBDeviceSelector] = []
+        public var detached: [USBDeviceSelector] = []
+
+        public init(listing: USBDeviceListing? = nil) {
+            self.listing = listing
+        }
+    }
+
+    private let usbWorker = Mutex(USBWorker())
+
+    public var usb: USBWorker {
+        get { usbWorker.withLock { $0 } }
+        set { usbWorker.withLock { $0 = newValue } }
+    }
+
+    // Without a listing set, nothing is given to OSMates.
+    public func usbDevices() async throws -> USBDeviceListing {
+        await pass("usbDevices")
+        return usb.listing ?? USBDeviceListing(machine: "machine", availability: .ready)
+    }
+
+    // The listing's device the selector names goes in and is remembered, unless `attachFailure` says otherwise.
+    public func attachUSB(_ device: USBDeviceSelector) async throws -> USBDeviceChange {
+        await pass("attachUSB")
+        let (change, failure) = usbWorker.withLock { worker -> (USBDeviceChange?, ServiceError?) in
+            worker.attached.append(device)
+            guard var listing = worker.listing,
+                let index = listing.devices.firstIndex(where: { device.matches($0.device) })
+            else { return (nil, worker.attachFailure ?? .noSuchUSBDevice(device: device.description, given: [])) }
+            var key = listing.devices[index].device.key
+            key.name = listing.devices[index].device.displayName
+            if worker.attachFailure == nil || worker.remembersOnFailure {
+                listing.remembered.removeAll { $0.key.identifies(key) }
+                listing.remembered.append(USBRememberedDevice(key: key, present: true))
+                listing.devices[index].remembered = true
+            }
+            if worker.attachFailure == nil {
+                listing.devices[index].attached = true
+            }
+            worker.listing = listing
+            return (USBDeviceChange(entry: listing.devices[index], key: key, remembered: true), worker.attachFailure)
+        }
+        if let failure { throw failure }
+        guard let change else { throw ServiceError.controlFailed("no device") }
+        return change
+    }
+
+    public func detachUSB(_ device: USBDeviceSelector) async throws -> USBDeviceChange {
+        await pass("detachUSB")
+        let change = usbWorker.withLock { worker -> USBDeviceChange? in
+            worker.detached.append(device)
+            guard var listing = worker.listing,
+                let key = listing.remembered.map(\.key).first(where: device.matches)
+                    ?? listing.devices.first(where: { device.matches($0.device) })?.device.key
+            else { return nil }
+            listing.remembered.removeAll { device.matches($0.key) }
+            for index in listing.devices.indices where device.matches(listing.devices[index].device) {
+                listing.devices[index].attached = false
+                listing.devices[index].remembered = false
+            }
+            worker.listing = listing
+            return USBDeviceChange(
+                entry: listing.devices.first { device.matches($0.device) }, key: key, remembered: false)
+        }
+        guard let change else {
+            throw ServiceError.usbDeviceNotRemembered(machine: "machine", device: device.description, remembered: [])
+        }
+        return change
+    }
+
     // The shares the changes applied so far leave the machine.
     public func shares() async throws -> [ShareStatus] {
         if let reported = reportedShares { return reported }

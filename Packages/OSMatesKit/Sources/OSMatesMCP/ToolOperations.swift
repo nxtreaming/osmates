@@ -14,6 +14,7 @@ extension VirtualMachineToolbox {
         "vm_snapshot": [.snapshot], "vm_revert": [.revert], "vm_exec": [.execute], "vm_write_file": [.writeFiles],
         "vm_push": [.copy], "vm_pull": [.copy], "vm_workspace_push": [.copy], "vm_workspace_diff": [.copy],
         "vm_forward": [.forward], "vm_egress": [.egress], "job_cancel": [.cancel], "control_acquire": [.control],
+        "vm_usb_devices": [.observe], "vm_usb_attach": [.usb], "vm_usb_detach": [.usb],
         "control_release": [.control],
         "vm_create": [.create], "vm_import": [.create], "vm_clone": [.clone], "vm_delete": [.delete],
         "vm_run": [.run, .copy],

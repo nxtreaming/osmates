@@ -38,6 +38,10 @@ public enum ToolOutputs {
         case "vm_egress":
             root = .object(
                 ["egress": try parts.agents(EgressStatus.self, marking: GuestFields.egress)], required: ["egress"])
+        case "vm_usb_devices":
+            root = .object(["usb": try parts.plain(USBDeviceListing.self)], required: ["usb"])
+        case "vm_usb_attach", "vm_usb_detach":
+            root = .object(["device": try parts.plain(USBDeviceChange.self)], required: ["device"])
         case "vm_create":
             root = try parts.handle(.machine)
         case "vm_import":

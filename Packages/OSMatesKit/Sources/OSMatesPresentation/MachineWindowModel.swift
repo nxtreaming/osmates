@@ -391,6 +391,30 @@ public final class MachineWindowModel {
         }
     }
 
+    // MARK: - USB devices (ADR-0191)
+
+    // The run's devices, which its report carries; none outside a run.
+    public var usb: USBDeviceListing? {
+        report.state.isFinal ? nil : report.usb
+    }
+
+    // Through osmatesd, as `osmates vm usb` does, so that the machine remembers the device.
+    public func attachUSB(_ entry: USBDeviceEntry) async throws {
+        _ = try await service.attachUSB(Self.selector(for: entry, among: usb?.devices ?? []), to: spec.id.description)
+    }
+
+    public func detachUSB(_ entry: USBDeviceEntry) async throws {
+        _ = try await service.detachUSB(Self.selector(for: entry, among: usb?.devices ?? []), from: spec.id.description)
+    }
+
+    // One of two devices of a model by its serial.
+    static func selector(for entry: USBDeviceEntry, among entries: [USBDeviceEntry]) -> USBDeviceSelector {
+        let device = entry.device
+        let twins = entries.filter { $0.device.vendorID == device.vendorID && $0.device.productID == device.productID }
+        return USBDeviceSelector(
+            vendorID: device.vendorID, productID: device.productID, serial: twins.count > 1 ? device.serial : nil)
+    }
+
     // MARK: - Discs (ADR-0152)
 
     // The disc in drive 1: the run's while it runs, and once it ended what osmatesd recorded since, from here, the

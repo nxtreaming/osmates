@@ -251,6 +251,15 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case discUnavailable(disc: String, reason: DiscRefusal)
     case discNotNow(machine: String, DiscNotNow)
     case noDiscDrive(machine: String, drive: Int, required: Bool)
+    // A USB device the machine does not take, and why; one the engine refused as it went in; one that is not given to
+    // OSMates, with those that are; one whose ID several given devices share; a machine that takes none now
+    // (ADR-0191).
+    case usbDeviceRefused(machine: String, device: String, reason: USBRefusal, remembered: Bool)
+    case usbDeviceNotAttached(machine: String, device: String, reason: USBAttachFailure)
+    case noSuchUSBDevice(device: String, given: [String])
+    case usbDeviceNotRemembered(machine: String, device: String, remembered: [String])
+    case ambiguousUSBDevice(device: String, serials: [String])
+    case usbNotNow(machine: String, USBAvailability)
     // An agent sandbox takes no clipboard, share or open network, from anyone (ADR-0082 point 12).
     case agentSandbox(machine: String, refused: SandboxRefusal)
     // A library machine whose volume is not attached; a machine that cannot go to a volume; one a move holds
@@ -506,6 +515,24 @@ extension ServiceError: CustomStringConvertible {
         return Explanation(
             problem: problem, suggestion: "Choose it as a \(kind) network, or give this network another name.",
             kind: .wrongInput)
+    }
+
+    private static func usbNotNow(_ machine: String, _ availability: USBAvailability) -> Explanation {
+        let problem = "\(machine) takes no USB device now. \(availability.sentence)"
+        switch availability {
+        case .notRunning:
+            return Explanation(
+                problem: problem, actions: [.start(machine: machine, withoutNetwork: false, queue: false)],
+                kind: .wrongInput)
+        case .notNow, .ready:
+            return Explanation(problem: problem, kind: .temporary)
+        case .refused(let refusal):
+            return Explanation(
+                problem: problem, actions: refusal.waitsForRestart ? [.shutDown(machine: machine)] : [],
+                kind: .wrongInput)
+        case .unavailable:
+            return Explanation(problem: problem)
+        }
     }
 
     private static func discNotNow(_ machine: String, _ reason: DiscNotNow) -> Explanation {
@@ -911,6 +938,38 @@ extension ServiceError: CustomStringConvertible {
                     ? "Drive \(drive) of \(machine) holds OSMates' own disc, which stays in."
                     : "\(machine) has no disc drive \(drive).",
                 kind: .wrongInput)
+        case .usbDeviceRefused(let machine, let device, let reason, let remembered):
+            Explanation(
+                problem: "\(machine) does not take \(device): \(reason.reason).",
+                suggestion: remembered
+                    ? "It remembers \(device) now: shut it down and start it again, and the device goes in once it "
+                        + "runs." : nil,
+                actions: remembered ? [.shutDown(machine: machine)] : [], kind: .wrongInput)
+        case .usbDeviceNotAttached(let machine, let device, let reason):
+            Explanation(
+                problem: "\(device) did not go into \(machine): \(reason.reason).",
+                kind: reason == .inUse || reason == .notReady ? .temporary : .failed)
+        case .noSuchUSBDevice(let device, let given):
+            Explanation(
+                problem: given.isEmpty
+                    ? "No USB device is given to OSMates, so \(device) is not there."
+                    : "\(device) is not among the USB devices given to OSMates: \(given.joined(separator: ", ")).",
+                suggestion: USBDeviceListing.accessoriesMenu, kind: .wrongInput)
+        case .usbDeviceNotRemembered(let machine, let device, let remembered):
+            Explanation(
+                problem: remembered.isEmpty
+                    ? "\(machine) has no USB device \(device), and remembers none."
+                    : "\(machine) has no USB device \(device) attached or remembered; it remembers "
+                        + remembered.joined(separator: ", ") + ".",
+                kind: .wrongInput)
+        case .ambiguousUSBDevice(let device, let serials):
+            Explanation(
+                problem: "\(serials.count) devices given to OSMates are \(device).",
+                suggestion: "Name one by its serial: "
+                    + serials.map { $0.isEmpty ? "none" : $0 }.joined(separator: ", ") + ".",
+                kind: .wrongInput)
+        case .usbNotNow(let machine, let availability):
+            Self.usbNotNow(machine, availability)
         case .machineOffline(let machine, let volume):
             Explanation(
                 problem: "\(machine) is on \(volume), which isn't attached.",

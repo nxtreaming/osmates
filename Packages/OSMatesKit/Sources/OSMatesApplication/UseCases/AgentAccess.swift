@@ -459,7 +459,7 @@ public actor AgentAccess {
         }
         let creates = try await held(client: client, session: session, on: .newMachines, facts: nil, depth: depth + 1)
         guard creates.scopes.contains(.lifecycle) else { return ([], []) }
-        return (Set(AgentScope.allCases).subtracting([.hostTransfer, .network]), [])
+        return (Set(AgentScope.allCases).subtracting([.hostTransfer, .network, .usb]), [])
     }
 
     private func facts(of id: VirtualMachineID) async -> MachineFacts? {
@@ -976,6 +976,7 @@ public actor AgentAccess {
             case .delete: "deleting"
             case .growDisk: "growing the disk of"
             case .egress: "narrowing the network access of"
+            case .usb: "attaching this Mac's USB devices to"
             }
         guard operation.kind != .create else { return what }
         return "\(what) \(facts?.name ?? "machines")"

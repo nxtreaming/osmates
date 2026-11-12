@@ -32,7 +32,10 @@ import Testing
         .status, .start(spec), .stop(id, force: false, workspace: .take, discardingMemory: false),
         .suspendMachine(named: "dev"), .pause(id), .resume(id), .listVirtualMachines,
         .info(machine: "dev", includingSpace: false),
-        .changeSetting(.clipboard(.off), machine: "dev"), .remountShares(machine: "dev"), .screenshot(id, display: 0),
+        .changeSetting(.clipboard(.off), machine: "dev"), .remountShares(machine: "dev"), .usbDevices(machine: "dev"),
+        .attachUSB(USBDeviceSelector(vendorID: 0x0781, productID: 0x5581), machine: "dev"),
+        .detachUSB(USBDeviceSelector(vendorID: 0x0781, productID: 0x5581, serial: "4C530001"), machine: "dev"),
+        .screenshot(id, display: 0),
         .displayState(id, display: 1),
         .waitForDisplay(
             id, display: 0, until: .changed(since: FrameID(epoch: DisplayEpoch(rawValue: 1), number: 1)),
@@ -167,8 +170,9 @@ import Testing
     // Exhaustive, so a new request decides here, and is given a sample above.
     static func expected(_ request: DaemonRequest) -> Expected {
         switch request {
-        case .start, .stop, .suspendMachine, .pause, .resume, .changeSetting, .remountShares, .perform,
-            .resizeDisplay, .signIn, .setPassword, .sshEndpoint, .openGuestStream, .changeForwards, .cloneMachine,
+        case .start, .stop, .suspendMachine, .pause, .resume, .changeSetting, .remountShares, .attachUSB, .detachUSB,
+            .perform, .resizeDisplay, .signIn, .setPassword, .sshEndpoint, .openGuestStream, .changeForwards,
+            .cloneMachine,
             .makeTemplate, .removeTemplate,
             .startMachine, .restartMachine, .deleteMachine, .createSnapshot, .snapshotCodeSession, .revertSnapshot,
             .deleteSnapshot,
@@ -181,7 +185,7 @@ import Testing
             .removePushSubscription, .openRemoteView, .addCIRunner, .removeCIRunner, .requestCloudConsent,
             .answerCloudConsent, .revokeCloudGrant:
             .change
-        case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
+        case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log, .usbDevices:
             .read
         case .guest(let guest, _):
             switch guest {
@@ -215,7 +219,7 @@ import Testing
 
     @Test func coversEveryRequest() {
         let names = Set(Self.samples.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
-        #expect(names.count == Self.samples.count && Self.samples.count == 148, "every request but guest, once")
+        #expect(names.count == Self.samples.count && Self.samples.count == 151, "every request but guest, once")
         #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 19)
     }
 

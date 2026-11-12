@@ -10,6 +10,7 @@ enum MainMenu {
     static let machineMenu = NSUserInterfaceItemIdentifier("com.osmates.OSMates.machine")
     static let clipboardMenu = NSUserInterfaceItemIdentifier("com.osmates.OSMates.clipboard")
     static let soundMenu = NSUserInterfaceItemIdentifier("com.osmates.OSMates.sound")
+    static let usbMenu = NSUserInterfaceItemIdentifier("com.osmates.OSMates.usb")
 
     @MainActor
     static func make(traits: MachineTraits, submenuDelegate: NSMenuDelegate) -> NSMenu {
@@ -144,6 +145,7 @@ enum MainMenu {
             menu.addItem(item(with: delegated(String(localized: "Sound"), soundMenu, submenuDelegate)))
         }
         menu.addItem(item(with: discMenu()))
+        menu.addItem(item(with: delegated(String(localized: "USB Devices"), usbMenu, submenuDelegate)))
         menu.addItem(.separator())
         menu.addItem(item(with: networkAccessMenu()))
         return menu

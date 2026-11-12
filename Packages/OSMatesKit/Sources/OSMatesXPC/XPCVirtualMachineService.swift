@@ -83,6 +83,24 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         }
     }
 
+    public func usbDevices(of machine: String) async throws -> USBDeviceListing {
+        try await send(.usbDevices(machine: machine), "usbDevices") {
+            if case .usbDevices(let listing) = $0 { listing } else { nil }
+        }
+    }
+
+    public func attachUSB(_ device: USBDeviceSelector, to machine: String) async throws -> USBDeviceChange {
+        try await send(.attachUSB(device, machine: machine), "attachUSB") {
+            if case .usbDeviceChange(let change) = $0 { change } else { nil }
+        }
+    }
+
+    public func detachUSB(_ device: USBDeviceSelector, from machine: String) async throws -> USBDeviceChange {
+        try await send(.detachUSB(device, machine: machine), "detachUSB") {
+            if case .usbDeviceChange(let change) = $0 { change } else { nil }
+        }
+    }
+
     public func screenshot(of id: VirtualMachineID, display: Int) async throws -> Screenshot {
         try await send(.screenshot(id, display: display), "screenshot") {
             if case .screenshot(let image) = $0 { image } else { nil }

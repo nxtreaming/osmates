@@ -1,3 +1,4 @@
+import AccessoryAccess
 import AppKit
 import OSMatesApplication
 import OSMatesDomain
@@ -121,6 +122,11 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     private let openGuestDNS: GuestDNSOpener?
     // A macOS machine's display takes them.
     private let fileDrags: (drop: FileDropHandler, dragOut: FileDragOut)?
+    private let usbAccessory: USBAccessoryLookup?
+
+    // Supplied by the composition root, because the person's devices are AccessoryAccess's adapter's: the framework's
+    // object of a device given to OSMates, by its registry ID, while it stays given (ADR-0191).
+    public typealias USBAccessoryLookup = @Sendable (UInt64) -> AAUSBAccessory?
 
     // - macGuestTools: a folder that macOS guests see at /Volumes/My Shared Files, with the agent's installer and the
     //   agent binary its set-up runs.
@@ -135,6 +141,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     // - openGuestInput: without it, a Linux display on the accelerated GPU takes no input.
     // - openGuestDNS: without it, a Linux guest's DNS keeps the servers its network gives.
     // - fileDrags: without them, no display takes files dropped on it or dragged off it (ADR-0043).
+    // - usbAccessory: without it, no run takes a USB device of the Mac's.
     public init(
         bindNetwork: @escaping NetworkBinder,
         presentDisplay: @escaping DisplayPresenter,
@@ -153,8 +160,10 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         makeGPURenderer: GPURendererMaker? = nil,
         openGuestInput: GuestInputOpener? = nil,
         openGuestDNS: GuestDNSOpener? = nil,
-        fileDrags: (drop: FileDropHandler, dragOut: FileDragOut)? = nil
+        fileDrags: (drop: FileDropHandler, dragOut: FileDragOut)? = nil,
+        usbAccessory: USBAccessoryLookup? = nil
     ) {
+        self.usbAccessory = usbAccessory
         self.openGuestInput = openGuestInput
         self.openGuestDNS = openGuestDNS
         self.fileDrags = fileDrags
@@ -270,6 +279,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
             drives.removeAll()
             throw error
         }
+        machine.takeUSB(from: usbAccessory)
         if let view = machine.displayView, let input = machine.displayInput {
             presentDisplay(view, spec, input)
         }

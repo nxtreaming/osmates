@@ -1016,12 +1016,15 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             startNote = [startNote, rosettaAtStart.startNote].compactMap(\.self).joined(separator: " ")
         }
         spec.frameworkSound = frameworkSound(of: spec, installation: installation, saved: savedSound)
-        // The run keeps the controller its discs go on for its life, and a restore the saved run's (ADR-0152).
-        if spec.boot.engine == .virtualization, spec.discController == nil, spec.discDrives?.isEmpty == false {
+        // The run keeps the controller its discs and USB devices go on for its life, and a restore the saved run's
+        // (ADR-0152, ADR-0191).
+        if spec.boot.engine == .virtualization, spec.discController == nil,
+            spec.discDrives?.isEmpty == false || spec.usbDevices?.isEmpty == false
+        {
             guard spec.savedState == nil else {
                 throw ServiceError.suspensionUnreadable(spec.name, reason: Self.noDiscController)
             }
-            spec.discController = spec.takesDiscsWhileRunning
+            spec.discController = spec.hasFrameworkUSBController
         }
         let status = VirtualMachineStatus(id: spec.id, name: spec.name, state: .starting, display: spec.display)
         records[spec.id] = Record(
@@ -5378,6 +5381,132 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let (configuration, record) = try await lookUp(name)
         guard let id = configuration?.id ?? record?.status.id else { throw ServiceError.noSuchMachine(name) }
         return try await startedMachine(id).remountShares()
+    }
+
+    // MARK: - USB devices (ADR-0191)
+
+    // A running machine's worker follows what macOS gives OSMates; a machine that does not run knows only what it
+    // remembers.
+    public func usbDevices(of name: String) async throws -> USBDeviceListing {
+        let (configuration, record) = try await lookUp(name)
+        guard configuration != nil || record != nil else { throw ServiceError.noSuchMachine(name) }
+        let machine = configuration?.name ?? record?.status.name ?? name
+        let keys = configuration?.usbDevices ?? record?.spec.usbDevices ?? []
+        if let record, !record.status.state.isFinal {
+            if let notNow = Self.usbNotNow(record) {
+                return .remembered(keys, machine: machine, availability: .notNow(notNow))
+            }
+            guard let control = record.control else { throw ServiceError.workerNotReady(record.status.id) }
+            return try await answered(by: record.status.id, call: "the USB devices", within: timing.quickAnswer) {
+                try await control.usbDevices()
+            }
+        }
+        if let configuration, await suspendedRefusal(of: configuration) != nil {
+            return .remembered(keys, machine: machine, availability: .notNow(.suspended))
+        }
+        return .remembered(keys, machine: machine, availability: .notRunning)
+    }
+
+    // Only a running machine takes a device: macOS gives it to the machine's worker. The worker remembers it, and
+    // osmatesd records what the worker then remembers, also after a refusal that remembered it for the next start.
+    public func attachUSB(_ device: USBDeviceSelector, to name: String) async throws -> USBDeviceChange {
+        let (configuration, record) = try await lookUp(name)
+        guard configuration != nil || record != nil else { throw ServiceError.noSuchMachine(name) }
+        if let configuration {
+            try Self.refuseTemplate(configuration)
+        }
+        let machine = configuration?.name ?? record?.status.name ?? name
+        guard let record, !record.status.state.isFinal else {
+            if let configuration, await suspendedRefusal(of: configuration) != nil {
+                throw ServiceError.usbNotNow(machine: machine, .notNow(.suspended))
+            }
+            throw ServiceError.usbNotNow(machine: machine, .notRunning)
+        }
+        if let notNow = Self.usbNotNow(record) { throw ServiceError.usbNotNow(machine: machine, .notNow(notNow)) }
+        guard let control = record.control else { throw ServiceError.workerNotReady(record.status.id) }
+        let id = record.status.id
+        let turn = Turn(machine: id, kind: .settings)
+        await waitForTurn(turn)
+        defer { endTurn(turn) }
+        do {
+            let change = try await answered(by: id, call: "the USB device", within: Self.usbAnswer) {
+                try await control.attachUSB(device)
+            }
+            await recordUSB(of: id, control: control)
+            return change
+        } catch {
+            await recordUSB(of: id, control: control)
+            throw error
+        }
+    }
+
+    // A running machine's worker takes the device out and forgets it; a shut-down machine forgets it at once.
+    public func detachUSB(_ device: USBDeviceSelector, from name: String) async throws -> USBDeviceChange {
+        let (configuration, record) = try await lookUp(name)
+        guard configuration != nil || record != nil else { throw ServiceError.noSuchMachine(name) }
+        if let configuration {
+            try Self.refuseTemplate(configuration)
+        }
+        let machine = configuration?.name ?? record?.status.name ?? name
+        if let record, !record.status.state.isFinal {
+            if let notNow = Self.usbNotNow(record) { throw ServiceError.usbNotNow(machine: machine, .notNow(notNow)) }
+            guard let control = record.control else { throw ServiceError.workerNotReady(record.status.id) }
+            let id = record.status.id
+            let turn = Turn(machine: id, kind: .settings)
+            await waitForTurn(turn)
+            defer { endTurn(turn) }
+            let change = try await answered(by: id, call: "the USB device", within: Self.usbAnswer) {
+                try await control.detachUSB(device)
+            }
+            await recordUSB(of: id, control: control)
+            return change
+        }
+        guard let configuration else { throw ServiceError.usbNotNow(machine: machine, .notRunning) }
+        let keys = configuration.usbDevices ?? []
+        let matching = keys.filter(device.matches)
+        guard let key = matching.first else {
+            throw ServiceError.usbDeviceNotRemembered(
+                machine: machine, device: device.description, remembered: keys.map(\.displayName))
+        }
+        guard matching.count == 1 else {
+            throw ServiceError.ambiguousUSBDevice(device: device.hexID, serials: matching.map { $0.serial ?? "" })
+        }
+        let turn = Turn(machine: configuration.id, kind: .settings)
+        await waitForTurn(turn)
+        defer { endTurn(turn) }
+        try await library.rememberUSB(USBDeviceKey.forgetting(key, in: keys), for: configuration)
+        append(.settingsChanged, for: configuration.id, name: machine)
+        return USBDeviceChange(entry: nil, key: key, remembered: false)
+    }
+
+    // An attach can wait for the machine's lifecycle turn, as behind a snapshot.
+    static let usbAnswer = Duration.seconds(60)
+
+    private static func usbNotNow(_ record: Record) -> USBNotNow? {
+        if record.installation != nil { return .creating }
+        switch record.status.state {
+        case .running, .paused: return nil
+        case .starting: return .starting
+        default: return .stopping
+        }
+    }
+
+    // What the worker remembers is the machine's, in config.json, and in the record a rejoin reads.
+    private func recordUSB(of id: VirtualMachineID, control: any MachineControl) async {
+        guard
+            let listing = try? await answered(
+                by: id, call: "the USB devices", within: timing.quickAnswer,
+                {
+                    try await control.usbDevices()
+                })
+        else { return }
+        let keys = listing.remembered.map(\.key)
+        records[id]?.spec.usbDevices = keys.isEmpty ? nil : keys
+        guard let configuration = await library.machine(id: id), (configuration.usbDevices ?? []) != keys else {
+            return
+        }
+        guard (try? await library.rememberUSB(keys, for: configuration)) != nil else { return }
+        append(.settingsChanged, for: id, name: configuration.name)
     }
 
     // MARK: - Disk images in pieces (ADR-0053)

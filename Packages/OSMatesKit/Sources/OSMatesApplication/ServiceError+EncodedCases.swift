@@ -34,6 +34,8 @@ extension ServiceError: EncodedCases {
         case exportRefused, controlRefusedForMicrophone, invalidEgressRule, noEgressLog, egressAllowlistNeedsSpec
         case networkNameTaken, fixedAddressRefused
         case discHeldByGuest, discUnavailable, discNotNow, noDiscDrive
+        case usbDeviceRefused, usbDeviceNotAttached, noSuchUSBDevice, usbDeviceNotRemembered, ambiguousUSBDevice
+        case usbNotNow
         case sessionSnapshotChanged
         case agentSandbox
         case machineOffline, volumeRefused, machineBeingMoved, imageCacheRefused
@@ -184,6 +186,12 @@ extension ServiceError: EncodedCases {
         case .discUnavailable: .discUnavailable
         case .discNotNow: .discNotNow
         case .noDiscDrive: .noDiscDrive
+        case .usbDeviceRefused: .usbDeviceRefused
+        case .usbDeviceNotAttached: .usbDeviceNotAttached
+        case .noSuchUSBDevice: .noSuchUSBDevice
+        case .usbDeviceNotRemembered: .usbDeviceNotRemembered
+        case .ambiguousUSBDevice: .ambiguousUSBDevice
+        case .usbNotNow: .usbNotNow
         case .sessionSnapshotChanged: .sessionSnapshotChanged
         case .agentSandbox: .agentSandbox
         case .machineOffline: .machineOffline

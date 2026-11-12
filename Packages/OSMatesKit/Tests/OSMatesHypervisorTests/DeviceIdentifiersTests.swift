@@ -5,13 +5,13 @@ import Testing
 
 // The devices show the IDs of ADR-0057's table, which these tests spell out themselves.
 @Suite struct DeviceIdentifiersTests {
-    static func deviceDescriptor(of device: any USBDevice) -> [UInt8]? {
+    static func deviceDescriptor(of device: any USBBuiltInDevice) -> [UInt8]? {
         device.control(USBSetup(requestType: 0x80, request: 0x06, value: 0x0100, length: 18), data: Data())
             .map { [UInt8]($0) }
     }
 
     // The US English string a descriptor's index names.
-    static func string(_ index: UInt8, of device: any USBDevice) -> String? {
+    static func string(_ index: UInt8, of device: any USBBuiltInDevice) -> String? {
         guard
             let bytes = device.control(
                 USBSetup(requestType: 0x80, request: 0x06, value: 0x0300 | UInt16(index), index: 0x0409, length: 255),
@@ -27,7 +27,7 @@ import Testing
         let image = FileManager.default.temporaryDirectory.appending(path: "osmates-ids-\(UUID().uuidString).iso")
         try Data(count: OpticalDrive.blockSize).write(to: image)
         defer { try? FileManager.default.removeItem(at: image) }
-        let devices: [(any USBDevice, [UInt8])] = [
+        let devices: [(any USBBuiltInDevice, [UInt8])] = [
             (USBHIDDevice(.keyboard), [0x09, 0x12, 0x01, 0x00]),
             (USBHIDDevice(.tablet), [0x09, 0x12, 0x02, 0x00]),
             (USBHIDDevice(.mouse), [0x09, 0x12, 0x06, 0x00]),

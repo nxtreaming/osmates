@@ -50,6 +50,9 @@ public struct MachineReport: Hashable, Sendable {
     public var viewers: [String]
     // A macOS guest that can use less than half of the machine's memory, as its agent last said (ADR-0177).
     public var memoryShortfall: MacOSMemoryShortfall?
+    // The devices macOS gives OSMates as the run sees them, which the window's USB menu lists; nil outside a run
+    // (ADR-0191).
+    public var usb: USBDeviceListing?
 
     public init(
         state: VirtualMachineState, detail: String? = nil, pauseReason: PauseReason? = nil,

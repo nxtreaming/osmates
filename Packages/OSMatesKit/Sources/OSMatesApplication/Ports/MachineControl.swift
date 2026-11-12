@@ -54,6 +54,11 @@ public protocol MachineControl: Sendable {
     func shares() async throws -> [ShareStatus]
     // The run's drives as they are now, which osmatesd records (ADR-0152).
     func discDrives() async throws -> [DiscDrive]
+    // The devices macOS gives OSMates as this run sees them, and those it remembers, which osmatesd records after an
+    // attach or a detach (ADR-0191).
+    func usbDevices() async throws -> USBDeviceListing
+    func attachUSB(_ device: USBDeviceSelector) async throws -> USBDeviceChange
+    func detachUSB(_ device: USBDeviceSelector) async throws -> USBDeviceChange
     // Nil while the machine is paused, and on an engine that cannot tell (ADR-0076).
     func activity() async throws -> MachineActivity?
     // Nil before the worker's first read and after the machine ends (ADR-0149).

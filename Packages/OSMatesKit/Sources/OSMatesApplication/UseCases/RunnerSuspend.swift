@@ -48,7 +48,7 @@ extension VirtualMachineRunner {
             case .whileGuestDrivesUSB: usbControllers.map { SavedMemoryRefusal(controllers: $0) == nil } ?? false
             case .unsupported: false
             }
-        return assignment?.spec.suspension != nil && suspensions != nil && saves
+        return assignment?.spec.suspension != nil && suspensions != nil && saves && usb.attached.isEmpty
     }
 
     // The window offers Suspend from the report, and osmatesd lists it from the event (ADR-0111).

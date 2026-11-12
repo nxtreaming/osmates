@@ -347,6 +347,50 @@ public enum ServiceErrorSamples {
                 .noDiscDrive(machine: machine, drive: 2, required: false),
                 .noDiscDrive(machine: machine, drive: 2, required: true),
             ]
+        case .usbDeviceRefused:
+            [
+                .usbDeviceRefused(
+                    machine: machine, device: "USB 10/100/1000 LAN",
+                    reason: .networkClass(.vendorSpecific, sandbox: false), remembered: false),
+                .usbDeviceRefused(
+                    machine: machine, device: "AX88179", reason: .networkClass(.communications, sandbox: true),
+                    remembered: false),
+                .usbDeviceRefused(
+                    machine: machine, device: "Card Reader", reason: .interfacesUnknown(sandbox: false),
+                    remembered: false),
+                .usbDeviceRefused(
+                    machine: machine, device: "FaceTime HD Camera", reason: .isochronous, remembered: false),
+                .usbDeviceRefused(
+                    machine: machine, device: "YubiKey OTP+FIDO+CCID", reason: .noController, remembered: true),
+                .usbDeviceRefused(machine: machine, device: "Flash Drive", reason: .notOnThisEngine, remembered: false),
+            ]
+        case .usbDeviceNotAttached:
+            [
+                .usbDeviceNotAttached(machine: machine, device: "Flash Drive", reason: .inUse),
+                .usbDeviceNotAttached(machine: machine, device: "Flash Drive", reason: .gone),
+                .usbDeviceNotAttached(machine: machine, device: "Flash Drive", reason: .notReady),
+                .usbDeviceNotAttached(machine: machine, device: "Flash Drive", reason: .alreadyAttached),
+                .usbDeviceNotAttached(
+                    machine: machine, device: "C920 HD Pro Webcam",
+                    reason: .refused("A USB passthrough device with isochronous endpoints is not supported")),
+            ]
+        case .noSuchUSBDevice:
+            [
+                .noSuchUSBDevice(device: "0781:5581", given: []),
+                .noSuchUSBDevice(device: "0781:5581", given: ["YubiKey OTP+FIDO+CCID (1050:0407)"]),
+            ]
+        case .usbDeviceNotRemembered:
+            [
+                .usbDeviceNotRemembered(machine: machine, device: "0781:5581", remembered: []),
+                .usbDeviceNotRemembered(machine: machine, device: "0781:5581", remembered: ["YubiKey OTP+FIDO+CCID"]),
+            ]
+        case .ambiguousUSBDevice: [.ambiguousUSBDevice(device: "0781:5581", serials: ["4C530001", ""])]
+        case .usbNotNow:
+            [
+                .usbNotNow(machine: machine, .notRunning), .usbNotNow(machine: machine, .notNow(.paused)),
+                .usbNotNow(machine: machine, .refused(.noController)),
+                .usbNotNow(machine: machine, .unavailable("Internal AccessoryAccess error.")),
+            ]
         case .diskBeingCompacted: [.diskBeingCompacted(machine, job: job)]
         case .machineBeingReverted: [.machineBeingReverted(machine)]
         case .machineBeingDeleted: [.machineBeingDeleted(machine)]

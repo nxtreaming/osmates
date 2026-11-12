@@ -796,7 +796,7 @@ import Testing
             access == [
                 CreatorAccess(
                     machine: made.id, client: session.client.key,
-                    scopes: Set(AgentScope.allCases).subtracting([.hostTransfer, .network]))
+                    scopes: Set(AgentScope.allCases).subtracting([.hostTransfer, .network, .usb]))
             ])
     }
 
