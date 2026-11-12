@@ -182,7 +182,7 @@ What the probes measured, on macOS 27.0.1 (26A434), xnu-12377.121.6 being the ne
   framework's NAT ([ADR-0078](0078-network-start-and-readiness.md)'s amendment of 2026-11-11). That attachment gives
   OSMates no frames either, so the run stays direct and point 11's residual exposure and its sentence now apply to it.
   The direct-run measurements above were taken on the framework's NAT; `IntegrationTests.HostLoopback`'s direct-run
-  check, `aDirectRunIsWhatVmInfoSays`, measures them again on the worker's network in the group run.
+  check, `aDirectRunIsWhatVmInfoSays`, measures them again on the worker's network.
 - This decision changes [ADR-0086](0086-worker-enforces-network-egress-policy.md)
   decisions 8, 9, 10, 11, 12 and 16, and its consequence on direct runs (its dated section of 2026-11-05);
 - This decision changes [ADR-0078](0078-network-start-and-readiness.md): the setup step `readHostAddresses`;

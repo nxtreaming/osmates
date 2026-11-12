@@ -186,7 +186,7 @@ does.
     already takes that for every other network, and an engine start stops the same way: the start ends with its
     reason well within 30 seconds of the request, which is what a start whose network does not come must do, and
     point 7 still starts it once without a network. The matrix's `stealth-off`, `sharing-killed` and `sharing-hung`
-    rows check it in the group run.
+    rows check it on real guests.
   - A machine that carries the Mac's own tunnel, as a VPN server the Mac connects to, must not be on NAT: its network
     would follow the tunnel it carries, take a new /24, which leaves the Mac's endpoint stale, and send its own
     traffic into that tunnel. It goes on a shared network, which keeps its uplink while it runs; the WireGuard bed of
