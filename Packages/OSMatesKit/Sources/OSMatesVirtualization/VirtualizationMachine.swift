@@ -40,10 +40,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
 
     private let virtualMachine: VZVirtualMachine
     private let eventContinuation: AsyncStream<MachineEvent>.Continuation
-    // Whether the machine has a network, and for the framework's NAT why it may not have started; what keeps an
-    // attachment working is the link's alone.
+    // Whether the machine has a network; what keeps an attachment working is the link's alone.
     private let hasNetwork: Bool
-    private var diagnoseNetwork: (@Sendable () async -> HostNetworkProblem?)?
     private let rebindNetwork: Rebind?
     // The one owner of the device's attachment (ADR-0086 decision 2).
     private var link: NetworkLink<VZNetworkDeviceAttachment>?
@@ -105,6 +103,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     let inputPath: InputPath
     private let openGuestInput: VirtualizationEngine.GuestInputOpener?
     private var guestInputLink: Task<Void, Never>?
+    private let openGuestDNSConnection: VirtualizationEngine.GuestDNSOpener?
 
     // The machine pauses before its volume fills: `room` names its writable files, writable disks first, and the
     // reserve's base (ADR-0073). The console's pipe is read into its log.
@@ -129,11 +128,13 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         drives: FrameworkDrives,
         accelerated: AcceleratedGPU? = nil,
         openGuestInput: VirtualizationEngine.GuestInputOpener? = nil,
+        openGuestDNS: VirtualizationEngine.GuestDNSOpener? = nil,
         fileDrags: (drop: FileDropHandler, dragOut: FileDragOut)? = nil
     ) throws {
         self.drives = drives
         self.accelerated = accelerated
         self.openGuestInput = openGuestInput
+        openGuestDNSConnection = openGuestDNS
         self.checkShareFolder = checkShareFolder
         self.makeVideo = makeVideo
         self.makeViewSource = makeViewSource
@@ -173,7 +174,6 @@ final class VirtualizationMachine: NSObject, RunningMachine {
                 (device.attachment as? VZDiskImageStorageDeviceAttachment).flatMap { $0.isReadOnly ? nil : $0.url }
             })
         hasNetwork = network != nil
-        diagnoseNetwork = network?.binding.diagnose
         rebindNetwork = network?.rebind
         if let binding = network?.binding, let device = virtualMachine.networkDevices.first {
             link = NetworkLink(
@@ -714,12 +714,9 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     }
 
     // The framework starts the machine's network as it starts the machine, so a machine with one names the host's
-    // problem; the framework's NAT asks the sharing service once more, through vmnet, which says more.
+    // problem.
     private func notStarted(within limit: Duration) async -> any Error {
         guard hasNetwork else { return VirtualizationError.startTimedOut(after: limit) }
-        if let diagnoseNetwork, let problem = await diagnoseNetwork() {
-            return NetworkSetupError(problem)
-        }
         return NetworkSetupError(
             HostNetworkProblem(step: .startMachine, cause: .noAnswer(afterMilliseconds: Int(limit / .milliseconds(1)))))
     }
@@ -1329,6 +1326,12 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         try await connectAgent(on: \.setUpPort)
     }
 
+    // Another connection to the agent's port, which `dns/open` turns into the guest's DNS (ADR-0015, amended).
+    func openGuestDNS() async throws -> any GuestDNSChannel {
+        guard let openGuestDNSConnection, let guestAgent else { throw GuestDNSOpenFailure.unavailable }
+        return try await openGuestDNSConnection(try await connectSocket(toPort: guestAgent.port))
+    }
+
     // A second connection to the agent's port, which `capture/open` turns into the capture's (ADR-0174 point 4).
     func connectCapture() async throws -> FileHandle {
         guard let guestAgent else { throw VirtualizationError.guestAgentUnreachable("the machine has no agent") }
@@ -1376,7 +1379,6 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws {
         guard let rebindNetwork, let link, !hasEnded else { return }
         let binding = try await rebindNetwork(sharedNetwork)
-        diagnoseNetwork = binding.diagnose
         await link.rejoin(
             Self.linkBinding(binding), attachment: (binding.attachment, binding.retainedObject),
             after: Self.linkDownInterval)

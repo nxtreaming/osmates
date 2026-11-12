@@ -232,8 +232,8 @@ public enum GuestNetwork: Codable, Hashable, Sendable, CustomStringConvertible {
         case .noDNS(let reason): "no name service: \(reason)"
         case .isolated(let reason): "no internet: \(reason)"
         case .tunnelUnchecked(let interface):
-            "unchecked: the Mac reaches the internet through \(interface), a tunnel such as a VPN, which machines on "
-                + "NAT may not reach"
+            "unchecked: the Mac reaches the internet through \(interface), a tunnel such as a VPN, and none of its "
+                + "name servers is behind it to check"
         case .lost(let reason): "lost: \(reason)"
         case .off: "off: the machine runs without its network device"
         case .unchecked(let reason): "unchecked: \(reason)"
@@ -351,20 +351,6 @@ public struct NetworkCheck: Codable, Hashable, Sendable {
     public init(probes: [NetworkProbe], lookups: [NameLookup]) {
         self.probes = probes
         self.lookups = lookups
-    }
-}
-
-// How a Virtualization.framework machine on NAT gets its network: the framework's NAT, or a vmnet network of its
-// worker's own, as an engine machine has. The day-0 probe and the macOS guest check choose it (ADR-0078 decision 2).
-public enum VirtualizationNAT: String, Codable, Hashable, Sendable {
-    case framework
-    case workerNetwork
-
-    // A guest the probe's table does not cover keeps the framework's NAT.
-    public static func path(for system: GuestOperatingSystem?) -> VirtualizationNAT {
-        switch system {
-        case .linux?, .macOS?, .windows?, nil: .framework
-        }
     }
 }
 

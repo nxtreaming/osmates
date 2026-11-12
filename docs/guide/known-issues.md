@@ -18,11 +18,11 @@ In a macOS 27 machine, iCloud Private Relay is reported to expose your Mac's IP 
 
 No workaround yet.
 
-## Machine has no connection while your Mac uses a VPN
+## Shared network has no connection after a VPN turns on or off
 
-With a full-tunnel VPN, a machine on NAT has an address but no connection beyond your Mac. The machine window and `osmates vm info` report it. macOS NAT is reported not to route through a VPN tunnel without root access.
+Machines on a shared network keep the route your Mac had when the network started. If you turn a VPN on or off while they run, they keep an address but lose their connection beyond your Mac. Machines on their own NAT network reconnect by themselves.
 
-No workaround yet.
+Workaround: shut down every machine on the network, then start them again.
 
 ## Credential is refused on a machine with Open access
 
@@ -53,7 +53,7 @@ To let OSMates handle one run, start the machine Blocked, then change it to Open
 
 ## Machine has no network after macOS stops sharing it
 
-On macOS 27.0, the network sharing service can stop answering unless the firewall's stealth mode is on. A machine then stops or starts without an address. Only restarting your Mac restores the service.
+On macOS 27.0, the network sharing service can stop answering unless the firewall's stealth mode is on. A machine then doesn't start. Only restarting your Mac restores the service.
 
 Workaround: turn on stealth mode, then restart your Mac.
 

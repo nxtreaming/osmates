@@ -7,6 +7,7 @@ pub mod atspi;
 
 use crate::clipboard_formats::{self, DibLayout};
 use crate::clipboard_limits::{MAX_PIXELS, MAX_STAGE};
+use crate::dns_wire::{self, Refusal, Transport};
 use crate::gitignore::{self, Matcher, Rules};
 use crate::helper_wire::{Answer, Calls, Inbox, Reply};
 use crate::host_request::{self, Action, MAX_REQUEST};
@@ -18,7 +19,7 @@ use crate::protocol::{self, MAX_MESSAGE};
 
 pub type Target = fn(&[u8]);
 
-pub const TARGETS: [(&str, Target); 7] = [
+pub const TARGETS: [(&str, Target); 8] = [
     ("agent_frame", frame),
     ("agent_helper_wire", helper_wire),
     ("agent_gitignore", gitignore),
@@ -26,6 +27,7 @@ pub const TARGETS: [(&str, Target); 7] = [
     ("agent_host_request", host_request),
     ("agent_atspi_replies", atspi::replies),
     ("agent_input", input),
+    ("agent_dns", dns),
 ];
 
 // The host's frames as the agent reads them, whole and within a caller's limits.
@@ -399,6 +401,111 @@ pub fn input(data: &[u8]) {
     assert!(held.is_empty(), "the end lets go of everything");
 }
 
+// A program's query and the host's frames, which the first byte cuts into pieces, as the agent reads them (ADR-0015):
+// a query it takes has one question and an answer limit within its transport's, and its own failure answer passes the
+// check; an answer that passes is the query's and within its limit; the search domains it takes make a drop-in of four
+// lines of host names; at most part of a frame waits.
+pub fn dns(data: &[u8]) {
+    let [size, high, low, rest @ ..] = data else {
+        return;
+    };
+    let length = usize::from(u16::from_be_bytes([*high, *low])).min(rest.len());
+    let (message, frames) = rest.split_at(length);
+    let mut taken = None;
+    for transport in [Transport::Udp, Transport::Tcp] {
+        match dns_wire::check_query(message, transport) {
+            Ok(query) => {
+                let most = match transport {
+                    Transport::Udp => dns_wire::CLASSIC_UDP..=dns_wire::MAX_UDP,
+                    Transport::Tcp => dns_wire::MAX_ANSWER..=dns_wire::MAX_ANSWER,
+                };
+                assert!(
+                    most.contains(&query.limit),
+                    "a limit within the transport's"
+                );
+                assert!(
+                    query.question.len() >= 5,
+                    "a question with its name, type and class"
+                );
+                assert!(
+                    message.len() <= dns_wire::MAX_QUERY,
+                    "a query within its bound"
+                );
+                let failed = dns_wire::failure(&query, dns_wire::SERVER_FAILURE);
+                assert_eq!(
+                    dns_wire::check_answer(&query, &failed),
+                    Ok(()),
+                    "the agent's own failure is an answer"
+                );
+                if transport == Transport::Udp {
+                    taken = Some(query);
+                }
+            }
+            Err(Refusal::Answer(answer)) => {
+                assert!(
+                    answer.len() == dns_wire::MESSAGE_HEADER && answer[..2] == message[..2],
+                    "a refusal is a header with the query's id"
+                );
+                assert_ne!(answer[2] & 0x80, 0, "a refusal is a response");
+            }
+            Err(Refusal::Dropped) => {}
+        }
+    }
+    let mut inbox = dns_wire::Inbox::default();
+    let mut pending = dns_wire::Pending::default();
+    if let Some(query) = &taken {
+        pending.send(query.clone(), (), 0);
+    }
+    for piece in frames.chunks(usize::from(*size).max(1)) {
+        let Ok(arrived) = inbox.push(piece) else {
+            return;
+        };
+        for frame in arrived {
+            match frame.kind {
+                dns_wire::ANSWER => {
+                    if let dns_wire::Taken::Waiting(query, ()) = pending.take(frame.tag)
+                        && dns_wire::check_answer(&query, &frame.body).is_ok()
+                    {
+                        assert!(
+                            frame.body.len() <= query.limit,
+                            "an answer within its limit"
+                        );
+                        assert_eq!(&frame.body[..2], &query.id.to_be_bytes(), "the query's id");
+                    }
+                }
+                dns_wire::DOMAINS => {
+                    if let Ok(domains) = dns_wire::domains(&frame.body) {
+                        assert!(domains.len() <= dns_wire::MAX_DOMAINS, "at most 16 domains");
+                        let text = dns_wire::drop_in(&domains);
+                        assert_eq!(text.lines().count(), 4, "a drop-in of four lines");
+                        assert!(
+                            domains.iter().all(|domain| !domain.is_empty()
+                                && domain.bytes().all(|byte| byte.is_ascii_alphanumeric()
+                                    || matches!(byte, b'-' | b'_' | b'.'))),
+                            "search domains of host names"
+                        );
+                    }
+                }
+                kind => panic!("a frame of kind {kind} came through"),
+            }
+        }
+        assert!(
+            inbox.waiting() < dns_wire::HEADER + dns_wire::MAX_ANSWER,
+            "at most part of a frame waits"
+        );
+    }
+}
+
+fn dns_seed(size: u8, query: &[u8], frames: &[Vec<u8>]) -> Vec<u8> {
+    let mut bytes = vec![size];
+    bytes.extend_from_slice(&(query.len() as u16).to_be_bytes());
+    bytes.extend_from_slice(query);
+    for frame in frames {
+        bytes.extend_from_slice(frame);
+    }
+    bytes
+}
+
 fn events(events: &[(u16, u16, i32)]) -> Vec<u8> {
     events
         .iter()
@@ -731,6 +838,80 @@ pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
         "refused".to_string(),
         [vec![16], refused].concat(),
     ));
+
+    let asked = dns_wire::query(0x1234, "intranet.corp.example", 1, Some(1232));
+    let plain = dns_wire::query(0x1234, "intranet.corp.example", 1, None);
+    let answered = dns_wire::answer(&plain, [10, 1, 2, 3]);
+    let domains = dns_wire::frame(
+        dns_wire::DOMAINS,
+        0,
+        &dns_wire::encode_domains(&["corp.example", "lab_2.internal"]),
+    );
+    let mut looped = answered.clone();
+    looped[7] = 2;
+    let at = looped.len();
+    looped.extend_from_slice(&[0xC0, at as u8, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0]);
+    let mut update = asked.clone();
+    update[2] = 5 << 3;
+    for (label, size, query, frames) in [
+        (
+            "answered",
+            255,
+            asked.clone(),
+            vec![
+                domains.clone(),
+                dns_wire::frame(dns_wire::ANSWER, 1, &answered),
+            ],
+        ),
+        (
+            "in-parts",
+            3,
+            asked.clone(),
+            vec![
+                dns_wire::frame(dns_wire::ANSWER, 1, &answered),
+                domains.clone(),
+            ],
+        ),
+        (
+            "late-and-made-up",
+            64,
+            asked.clone(),
+            vec![
+                dns_wire::frame(dns_wire::ANSWER, 1, &answered),
+                dns_wire::frame(dns_wire::ANSWER, 1, &answered),
+                dns_wire::frame(dns_wire::ANSWER, 9, &answered),
+            ],
+        ),
+        (
+            "pointer-loop",
+            255,
+            asked.clone(),
+            vec![dns_wire::frame(dns_wire::ANSWER, 1, &looped)],
+        ),
+        (
+            "domain-with-a-space",
+            255,
+            asked.clone(),
+            vec![dns_wire::frame(
+                dns_wire::DOMAINS,
+                0,
+                &[3, b'a', b' ', b'b', 0],
+            )],
+        ),
+        ("update", 255, update, vec![]),
+        (
+            "root",
+            255,
+            dns_wire::query(1, "", 2, None),
+            vec![dns_wire::frame(dns_wire::ANSWER, 1, &[0; 12])],
+        ),
+    ] {
+        seeds.push((
+            "agent_dns",
+            label.to_string(),
+            dns_seed(size, &query, &frames),
+        ));
+    }
     seeds
 }
 

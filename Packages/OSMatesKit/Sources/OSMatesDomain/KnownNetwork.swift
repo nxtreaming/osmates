@@ -13,10 +13,14 @@ public struct KnownNetwork: Codable, Hashable, Sendable {
         self.running = running
     }
 
-    public static func list(library: [MachineConfiguration], running: [NetworkSpec]) -> [KnownNetwork] {
+    // A network with fixed addresses has its record's subnet and reservations (ADR-0148 point 8, amended).
+    public static func list(
+        library: [MachineConfiguration], running: [NetworkSpec], records: NetworkRecords = NetworkRecords()
+    ) -> [KnownNetwork] {
         var named: [NetworkSpec: [String]] = [:]
         for configuration in library {
-            if let spec = configuration.daemonNetwork {
+            if let plain = configuration.daemonNetwork {
+                let spec = records.spec(for: plain, library: library, running: running)
                 named[spec, default: []].append(configuration.name)
             }
         }
@@ -39,19 +43,24 @@ public struct KnownNetwork: Codable, Hashable, Sendable {
     // The network that holds `wanted`'s name with another spec: other library machines' or one that runs. The machine's
     // own configuration never counts, so it may change its network's kind once nothing else holds the name.
     public static func taking(
-        _ wanted: NetworkSpec, from machine: VirtualMachineID, library: [MachineConfiguration], running: [NetworkSpec]
+        _ wanted: NetworkSpec, from machine: VirtualMachineID, library: [MachineConfiguration], running: [NetworkSpec],
+        records: NetworkRecords = NetworkRecords()
     ) -> KnownNetwork? {
         let others = library.filter { $0.id != machine }
-        let networks = list(library: others, running: running)
-        return networks.first { $0.spec.name == wanted.name && $0.spec != wanted && !$0.machines.isEmpty }
-            ?? networks.first { $0.spec.name == wanted.name && $0.spec != wanted && $0.running }
+        let networks = list(library: others, running: running, records: records)
+        // The other machines' networks name it as the library does, through its record.
+        let named = records.spec(for: wanted, library: others, running: running)
+        return networks.first { $0.spec.name == wanted.name && $0.spec != named && !$0.machines.isEmpty }
+            ?? networks.first { $0.spec.name == wanted.name && $0.spec != named && $0.running }
     }
 }
 
 extension KnownNetwork: CustomStringConvertible {
     // "lab (host-only: dev, web; running)", as `vm list` ends.
+    // "lab (host-only on 192.168.70.0/24: dev, web; running)" when it has fixed addresses.
     public var description: String {
         let machines = machines.isEmpty ? "" : ": " + machines.joined(separator: ", ")
-        return "\(spec.name) (\(spec.mode.label)\(machines)\(running ? "; running" : ""))"
+        let subnet = spec.subnet.map { " on \($0)" } ?? ""
+        return "\(spec.name) (\(spec.mode.label)\(subnet)\(machines)\(running ? "; running" : ""))"
     }
 }

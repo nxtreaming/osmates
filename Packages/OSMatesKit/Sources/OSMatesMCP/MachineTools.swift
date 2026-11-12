@@ -219,6 +219,9 @@ extension VirtualMachineToolbox {
             if let processor = machine.processor {
                 lines.append(HostText(host: describe(processor)))
             }
+            if let address = info.fixedAddress, let network = machine.daemonNetwork {
+                lines.append("Its address on \(host: network.name) is fixed: \(host: address.description).")
+            }
             if let since = machine.templateSince {
                 lines.append(
                     HostText(
@@ -1000,7 +1003,7 @@ extension VirtualMachineToolbox {
         switch status.run {
         case .direct?:
             ", outside OSMates' filter, on "
-                + (status.sharedNetwork.map { "the network \($0)" } ?? "Virtualization.framework's NAT")
+                + (status.sharedNetwork.map { "the network \($0)" } ?? "its own NAT network")
         case .filtered?: ", through OSMates' filter"
         case .detached?: ", its network off"
         case nil: ""

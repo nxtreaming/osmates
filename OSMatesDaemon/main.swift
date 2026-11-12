@@ -123,11 +123,11 @@ let reader = AuditReader(
 // Agents' sessions on the machines the person chose, beside the trail, which anchors each recording (ADR-0101).
 let recordingStore = FileRecordingStore()
 let recordingReader = RecordingReader(store: recordingStore)
-let networks = VmnetNetworkProvider()
+let hostNetwork = SystemHostNetwork()
+let networks = VmnetNetworkProvider(uplink: { hostNetwork.uplink() })
 // ssh runs the CLI beside osmatesd as its ProxyCommand, with OSMates' file, which avoids the names the person's own
 // configuration and this Mac use (ADR-0056).
 let sshConfiguration = SSHConfigEditor.defaultIncludedFile
-let hostNetwork = SystemHostNetwork()
 // Debug defaults simulate a disk space shortfall without filling a disk (ADR-0104).
 #if DEBUG
     let roomToRun: @Sendable () -> UInt64 = {
@@ -285,7 +285,8 @@ let supervisor = VirtualMachineSupervisor(
     systems: DefaultsHostSystemHistory(),
     rosettaAvailability: rosettaAvailability,
     credentials: credentialLibrary,
-    editions: editions
+    editions: editions,
+    networkRecords: FileNetworkRecordStore()
 )
 // A recording copies its machine's egress log lines from the folder the workers write them to (ADR-0101 point 17).
 let recorder = SessionRecorder(

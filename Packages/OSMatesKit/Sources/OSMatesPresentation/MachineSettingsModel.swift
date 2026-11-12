@@ -152,9 +152,11 @@ public final class MachineSettingsModel {
     public let firmware: FirmwareUpdateModel
     public private(set) var limits: ResourceLimits?
     // The library's networks of a kind the machine can join, and its own (ADR-0148). One a spec file's machine runs
-    // with settings of its own would refuse this machine at its start.
+    // with settings of its own would refuse this machine at its start; one with fixed addresses has its record's.
     public func knownNetworks(_ mode: NetworkSpec.Mode) -> [String] {
-        var names = Set(libraryNetworks.filter { $0.spec.mode == mode && $0.spec.isPlain }.map(\.spec.name))
+        var names = Set(
+            libraryNetworks.filter { $0.spec.mode == mode && ($0.spec.isPlain || !$0.machines.isEmpty) }
+                .map(\.spec.name))
         if let own = network.network, own.mode == mode {
             names.insert(own.name)
         }

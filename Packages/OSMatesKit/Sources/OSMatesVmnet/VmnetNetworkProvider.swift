@@ -23,14 +23,16 @@ public final class VmnetNetworkProvider: NetworkProvider {
     }
 
     private let state = Mutex(State())
+    private let uplink: @Sendable () -> NetworkUplink
     private let create: Create
     private let admissions = NetworkAdmissions()
 
-    public convenience init() {
-        self.init { spec in try await VmnetCalls.process.network(spec) }
+    public convenience init(uplink: @escaping @Sendable () -> NetworkUplink = { .default }) {
+        self.init(uplink: uplink) { spec in try await VmnetCalls.process.network(spec) }
     }
 
-    init(create: @escaping Create) {
+    init(uplink: @escaping @Sendable () -> NetworkUplink = { .default }, create: @escaping Create) {
+        self.uplink = uplink
         self.create = create
     }
 
@@ -48,8 +50,11 @@ public final class VmnetNetworkProvider: NetworkProvider {
                 state.book.wait(for: spec.name)
                 return creating.task
             }
-            let create = create
-            let task = Task { try await create(spec) }
+            // A shared network that names no external interface sends through the tunnel of the Mac's internet
+            // route as it is made; its spec stays the one asked, which every lease of the name compares with
+            // (ADR-0078 point 12, amended).
+            let (create, uplink) = (create, uplink)
+            let task = Task { try await create(spec.following(uplink(), carriesMTU: false)) }
             state.creating[spec.name] = Creating(spec: spec, task: task)
             state.book.wait(for: spec.name)
             return task

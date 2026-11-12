@@ -32,7 +32,7 @@ extension ServiceError: EncodedCases {
         case rosettaNotOnThisMachine, rosettaNeededBySavedMemory, importRefused, machineRequestRefused
         case secureBootNeedsSignedLoader
         case exportRefused, controlRefusedForMicrophone, invalidEgressRule, noEgressLog, egressAllowlistNeedsSpec
-        case networkNameTaken
+        case networkNameTaken, fixedAddressRefused
         case discHeldByGuest, discUnavailable, discNotNow, noDiscDrive
         case sessionSnapshotChanged
         case agentSandbox
@@ -178,6 +178,7 @@ extension ServiceError: EncodedCases {
         case .noEgressLog: .noEgressLog
         case .egressAllowlistNeedsSpec: .egressAllowlistNeedsSpec
         case .networkNameTaken: .networkNameTaken
+        case .fixedAddressRefused: .fixedAddressRefused
         case .discHeldByGuest: .discHeldByGuest
         case .discUnavailable: .discUnavailable
         case .discNotNow: .discNotNow

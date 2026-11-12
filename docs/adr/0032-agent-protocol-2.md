@@ -121,5 +121,9 @@ copy into the guest ran at 4 MB/s, and often stopped.
   inline on a vsock connection with nothing else in flight, one connection at a time; from its answer the connection
   carries 8-byte Linux input events to the agent's keyboard and tablet and the keyboard's lights back for the rest of
   its life. The macOS and Windows agents answer -32601.
+- [ADR-0015](0015-linux-machines-from-cloud-images.md) adds `dns/open` on 2026-11-11, which the Linux agent answers
+  inline on a vsock connection with nothing else in flight, one connection at a time, and with -32007 when
+  systemd-resolved is not active; from its answer the connection carries DNS frames for the rest of its life. The
+  macOS and Windows agents answer -32601.
 
 Tests: `GuestAgentClientTests`, `XHCITests`, `USBSerialPortTests`, `HostFilesFromGuestTests.archivesAFileWithHolesWhole`, `IntegrationTests.AgentCore`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`, `osmates-agent tests`.

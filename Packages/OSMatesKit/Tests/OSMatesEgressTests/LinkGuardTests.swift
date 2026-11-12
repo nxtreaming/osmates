@@ -31,6 +31,19 @@ import Testing
         #expect(rig.send(toNeighbor).isEmpty)
     }
 
+    // An open run's IPv6 leaves from the address the network's prefix gives it by router advertisement, as an
+    // allowlist's does, and from no other prefix; its egress, spoofing and loopback checks are IPv4's.
+    @Test(arguments: EgressMode.allCases) func ipv6LeavesOnlyFromTheNetworksPrefix(mode: EgressMode) {
+        let rig = Self.rig(mode, "[::/0]")
+        let fromPrefix = TestFrames.tcp(from: TestFrames.guest6, to: EgressFilterTests.remote6, TestFrames.TCP())
+        let otherPrefix = TestFrames.tcp(
+            from: TestFrames.address("fd00:0:0:2::5"), to: EgressFilterTests.remote6, TestFrames.TCP())
+        let toLoopback = TestFrames.tcp(from: TestFrames.guest6, to: TestFrames.address("::1"), TestFrames.TCP())
+
+        #expect(rig.send(fromPrefix).count == (mode == .blocked ? 0 : 1))
+        #expect(rig.send([otherPrefix, toLoopback]).isEmpty)
+    }
+
     @Test func anOpenRunPassesUnicastToNeighbors() {
         let rig = Self.rig(.open)
         let toNeighbor = TestFrames.tcp(to: TestFrames.peer4, TestFrames.TCP(), destinationMAC: TestFrames.peerMAC)

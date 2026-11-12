@@ -61,6 +61,14 @@ public final class FakeEngine: VirtualMachineEngine {
         set { preparation.withLock { $0 = newValue } }
     }
 
+    // What each new machine's first DNS opens get (ADR-0015, amended).
+    public var dnsPlan: [FakeGuestDNS.Outcome] {
+        get { plannedDNS.withLock { $0 } }
+        set { plannedDNS.withLock { $0 = newValue } }
+    }
+
+    private let plannedDNS = Mutex<[FakeGuestDNS.Outcome]>([])
+
     public var machines: [FakeMachine] {
         state.withLock { $0.machines }
     }
@@ -175,6 +183,7 @@ public final class FakeEngine: VirtualMachineEngine {
             return machine
         }
         prepareGuest(machine.guest)
+        machine.dns.plan(dnsPlan)
         if let failure = startFailure.withLock({ $0 }) {
             machine.failStart(with: failure.error, staysRunning: failure.staysRunning)
         }
@@ -1166,6 +1175,12 @@ public final class FakeMachine: RunningMachine {
     }
 
     public let views = FakeViewSource()
+    // The agent's DNS connections (ADR-0015, amended).
+    public let dns = FakeGuestDNS()
+
+    public func openGuestDNS() async throws -> any GuestDNSChannel {
+        try dns.open()
+    }
 
     public func viewSource() async throws -> any ViewSource {
         guard spec.display != nil else { throw FakeMachineError.noDisplay }

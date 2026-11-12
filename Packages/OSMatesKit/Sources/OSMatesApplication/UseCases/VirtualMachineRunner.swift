@@ -82,6 +82,10 @@ public actor VirtualMachineRunner {
         public var pathSteady: Duration
         public var pathWait: Duration
         public var lossJoinEvery: Duration
+        // How long after the Mac's paths change its route is read, and how often it is read anyway (ADR-0078 point 12,
+        // amended).
+        public var uplinkSettle: Duration
+        public var uplinkPoll: Duration
         public var driverPassLimit: Duration
         public var driverDisplayWait: Duration
         public var installerRetryEvery: Duration
@@ -90,6 +94,10 @@ public actor VirtualMachineRunner {
         public var gpuDrawsAfterLogin: Duration
         // How long the agent's hand-out waits for the guest to register Rosetta (ADR-0134).
         public var rosettaWait: Duration
+        // How long after a DNS connection ended, or none opened, the next opens, and after the agent refused it
+        // (ADR-0015, amended).
+        public var guestDNSRetry: Duration
+        public var guestDNSRefusedRetry: Duration
         // How long a program's start waits for the guest to trust the credential authority (ADR-0160).
         public var trustWait: Duration
         public var memoryInterval: Duration
@@ -133,10 +141,12 @@ public actor VirtualMachineRunner {
             videoRoomCheck: Duration = .seconds(10), videoEndLimit: Duration = .seconds(2),
             wakeRecheck: Duration = .seconds(10), pathSteady: Duration = .seconds(10),
             pathWait: Duration = .seconds(120),
-            lossJoinEvery: Duration = .seconds(60), driverPassLimit: Duration = .seconds(15 * 60),
+            lossJoinEvery: Duration = .seconds(60), uplinkSettle: Duration = .seconds(1),
+            uplinkPoll: Duration = .seconds(10), driverPassLimit: Duration = .seconds(15 * 60),
             driverDisplayWait: Duration = .seconds(30), installerRetryEvery: Duration = .seconds(15),
             installerRetryFor: Duration = .seconds(2 * 60), gpuDrawsAfterLogin: Duration = .seconds(10),
-            rosettaWait: Duration = .seconds(10), memoryInterval: Duration = MemoryWatch.interval,
+            rosettaWait: Duration = .seconds(10), guestDNSRetry: Duration = .seconds(1),
+            guestDNSRefusedRetry: Duration = .seconds(10), memoryInterval: Duration = MemoryWatch.interval,
             discOpen: Duration = DiscDrive.openLimit, discGuestWait: Duration = DiscDrive.guestWait,
             trustWait: Duration = .seconds(30), windowsBootPoll: Duration = .seconds(5),
             windowsLongestBoot: Duration = FirmwareUpdate.longestBootWait
@@ -186,12 +196,16 @@ public actor VirtualMachineRunner {
             self.pathSteady = pathSteady
             self.pathWait = pathWait
             self.lossJoinEvery = lossJoinEvery
+            self.uplinkSettle = uplinkSettle
+            self.uplinkPoll = uplinkPoll
             self.driverPassLimit = driverPassLimit
             self.driverDisplayWait = driverDisplayWait
             self.installerRetryEvery = installerRetryEvery
             self.installerRetryFor = installerRetryFor
             self.gpuDrawsAfterLogin = gpuDrawsAfterLogin
             self.rosettaWait = rosettaWait
+            self.guestDNSRetry = guestDNSRetry
+            self.guestDNSRefusedRetry = guestDNSRefusedRetry
             self.trustWait = trustWait
             self.memoryInterval = memoryInterval
             self.discOpen = discOpen
@@ -414,6 +428,8 @@ public actor VirtualMachineRunner {
     private var currentReport = MachineReport(state: .starting)
     private var clipboardReports: Task<Void, Never>?
     private var monitor: Task<Void, Never>?
+    var uplinkWatch: Task<Void, Never>?
+    var guestDNS: Task<Void, Never>?
     private var observation = Observation()
     // When the agent last answered and the guest last wrote, without the host's holds (ADR-0071).
     var quiet = GuestQuiet(startedAt: .now)
@@ -594,6 +610,8 @@ public actor VirtualMachineRunner {
         let plan = Self.plannedPath(of: assignment.spec, saved: saved)
         beginEgress(assignment.spec, path: plan.path, resume: plan.resume)
         do {
+            // Read before the machine's network is made, so that a change while it starts is followed too.
+            let uplinkAtStart = hostNetwork.uplink()
             let machine = try await makeMachine(&assignment, networkPath: plan.path)
             self.machine = machine
             let takesDiscs = await machine.takesDiscs
@@ -672,6 +690,12 @@ public actor VirtualMachineRunner {
             await report(.running)
             if !isShuttingDown {
                 monitor = Task { await monitorGuest() }
+                if Self.followsUplink(assignment.spec.network) {
+                    uplinkWatch = Task { await watchUplink(from: uplinkAtStart) }
+                }
+                if Self.resolvesThroughAgent(assignment.spec) {
+                    guestDNS = Task { await carryGuestDNS(on: machine) }
+                }
                 if setsUpMacOS {
                     startSetUp(on: machine)
                 }
@@ -765,6 +789,8 @@ public actor VirtualMachineRunner {
                 }
             }
             monitor?.cancel()
+            uplinkWatch?.cancel()
+            guestDNS?.cancel()
             heartbeats?.cancel()
             stopMemoryWatch()
             await endViews(.machineStopped)
@@ -801,8 +827,8 @@ public actor VirtualMachineRunner {
             endsWorker: isStillRunning)
     }
 
-    // Virtualization.framework's NAT does not fail a start: a network that does not start is an attachment it
-    // disconnects as the machine starts, which the host explains (ADR-0104).
+    // A NAT network's attachment the framework disconnects as the machine starts leaves it running without one, and
+    // the host explains why (ADR-0104).
     private func lostNetworkReason(_ reason: String, since started: ContinuousClock.Instant) async -> String {
         guard ContinuousClock.now - started < timing.startNetworkWindow, let spec = assignment?.spec,
             spec.boot.engine == .virtualization, case .nat? = spec.network

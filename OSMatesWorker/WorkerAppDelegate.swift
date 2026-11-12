@@ -77,7 +77,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let egress = EgressFilter(machine: id, resolver: SystemNameResolver(), routeMTU: SystemRouteMTU())
         // Read before each filtered link and followed for the run (ADR-0153).
         let hostAddresses = HostAddressMonitor { [logger = self.logger] in logger.notice("\($0, privacy: .public)") }
-        let networks = NetworkBinder(coordinator: coordinator, filter: egress, hostAddresses: hostAddresses)
+        let networks = NetworkBinder(
+            coordinator: coordinator, filter: egress, hostAddresses: hostAddresses, hostNetwork: SystemHostNetwork())
         let consoleLogs = FileConsoleLogs()
         #if DEBUG
             // Suites pause a machine for room on the Mac's own volume by raising its reserve's base, and a probe's
@@ -155,6 +156,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             sound: SoundHosts.framework(), discImages: discImages,
             makeGPURenderer: { try VirglRenderer(libraries: frameworks, renderServer: renderServer) },
             openGuestInput: { connection in try await GuestInputConnection.open(over: connection) },
+            openGuestDNS: { connection in try await GuestDNSConnection.open(over: connection) },
             fileDrags: (drop: dropFiles, dragOut: dragOut)
         )
         raiseOpenFileLimit()

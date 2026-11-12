@@ -136,6 +136,9 @@ public protocol RunningMachine: Sendable {
     func connectGuestAgent() async throws -> GuestAgentConnection
     // A macOS creation's set-up agent (ADR-0080); throws while it does not listen, and on an engine without macOS.
     func connectSetUpAgent() async throws -> GuestAgentConnection
+    // A Linux guest agent's DNS connection (ADR-0015, amended); throws `GuestDNSOpenFailure` for what the agent said,
+    // `.unavailable` on an engine without one, and other errors while nothing answers.
+    func openGuestDNS() async throws -> any GuestDNSChannel
     // The folders the guest sees from now on, in the order given, each with why it is left out when the worker cannot
     // open it or its real path holds or is inside one of `protected` (ADR-0043). Throws on an engine without shares.
     func setShares(_ shares: [SharedFolder], outside protected: [URL]) async throws -> [ShareStatus]
@@ -172,6 +175,10 @@ public protocol RunningMachine: Sendable {
 extension RunningMachine {
     public func perform(_ actions: [InputAction]) async throws {
         try await perform(actions, shown: nil)
+    }
+
+    public func openGuestDNS() async throws -> any GuestDNSChannel {
+        throw GuestDNSOpenFailure.unavailable
     }
 
     // An engine whose display follows only its own device has no guest step.

@@ -39,7 +39,9 @@ port-forwarding component and a reconnection loop. ADR-0005 is narrowed: the dae
 - Points 2 and 4 are amended by [ADR-0010](0010-workers-rejoin-a-restarted-daemon.md): workers rejoin a
   restarted daemon and move to its recreated shared networks, which may be offered in the UI.
 - Decision 1 is amended by [ADR-0078](0078-network-start-and-readiness.md) to select a network of the worker's
-  own for Virtualization.framework machines on NAT.
+  own for Virtualization.framework machines on NAT, which it does since 2026-11-11 so that NAT follows the Mac's VPN.
+- Point 3 is amended by [ADR-0148](0148-named-host-only-and-shared-networks.md) on 2026-11-11: library machines get
+  DHCP reservations, from a record of their network's own.
 - Point 3 and its consequence are amended by [ADR-0084](0084-port-forwards-through-the-guest-agent.md): no
   vmnet port forwarding rule, `NetworkSpec` has none, and a forward goes through the guest agent from sockets
   of the worker on the Mac's loopback.

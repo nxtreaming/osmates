@@ -62,6 +62,16 @@ struct NetworkArgument: ExpressibleByArgument {
     }
 }
 
+// A fixed address as --address takes it, in dotted-quad form.
+struct AddressArgument: ExpressibleByArgument {
+    var address: IPv4Address
+
+    init?(argument: String) {
+        guard let address = IPv4Address(argument) else { return nil }
+        self.address = address
+    }
+}
+
 // A share as --share takes it: its name, then = and the folder, which may start with ~ or be relative to the current
 // directory. `.` and `..` go by their names, as the shell's `cd` has them, without looking at the disk.
 struct ShareArgument: ExpressibleByArgument {
@@ -142,6 +152,14 @@ extension VirtualMachineCommand {
                 each other and this Mac only. A name is one kind: one another machine uses with the other kind is \
                 refused. The machine keeps its MAC address. Machines on either lose their connection for a few \
                 seconds, and get new addresses, when osmatesd restarts.
+
+                --address gives the machine a fixed address on the shared or host-only network --network names, such \
+                as --network host-only:lab --address 10.77.0.10, at each start. The first fixed address on a \
+                network sets its subnet, the address's /24; the others must be in it. Use a private address in a /24 \
+                this Mac does not reach already, as through its Wi-Fi or a VPN. Another \
+                machine's address is refused, and so is any new address while other machines run on the network: \
+                it takes fixed addresses only as it is made. --network without --address takes the fixed address \
+                away. Clones get an address of the network's own.
 
                 --record on keeps each agent's session on the machine: the screenshots it got, a screen after each of \
                 its steps while it held the machine, the accessibility trees it read, its programs' output and the \
@@ -253,6 +271,11 @@ extension VirtualMachineCommand {
         @Option(help: ArgumentHelp("nat, shared:<name> or host-only:<name>.", valueName: "network"))
         var network: NetworkArgument?
 
+        @Option(
+            help: ArgumentHelp(
+                "A fixed address on the shared or host-only network --network names.", valueName: "address"))
+        var address: AddressArgument?
+
         @Option(help: ArgumentHelp("The name of the processor the guest sees, from its next start.", valueName: "name"))
         var processorName: String?
 
@@ -308,6 +331,9 @@ extension VirtualMachineCommand {
                     || graphics3D != nil || secureBoot != nil
             else { throw ValidationError("Name a setting to change, such as --cpus, --clipboard or --forward.") }
             guard !readOnly || !share.isEmpty else { throw ValidationError("--read-only goes with --share.") }
+            if address != nil, network?.choice.network == nil {
+                throw ValidationError("--address goes with --network shared:<name> or host-only:<name>.")
+            }
             guard !noEvents || !share.isEmpty else { throw ValidationError("--no-events goes with --share.") }
         }
 
@@ -322,7 +348,7 @@ extension VirtualMachineCommand {
                     shortcuts.map { MachineSettingChange.shortcuts($0.profile) },
                     cpus.map { MachineSettingChange.cpuCount($0) },
                     memory.map { MachineSettingChange.memorySize($0.bytes) },
-                    network.map { MachineSettingChange.network($0.choice) },
+                    network.map { MachineSettingChange.network($0.choice, address: address?.address) },
                     processorName.map { MachineSettingChange.processorName($0) },
                     record.map { MachineSettingChange.recording($0.setting) },
                     mute.map { MachineSettingChange.mute($0) },
@@ -395,7 +421,7 @@ extension VirtualMachineCommand {
             if let machine = info.configuration, cpus != nil || memory != nil || network != nil {
                 lines.append(
                     "\(machine.cpuCount) processors, \(ByteCount(machine.memorySize)) of memory, network "
-                        + "\(NetworkChoice(machine.network)).")
+                        + "\(NetworkChoice(machine.network))" + (info.fixedAddress.map { " at \($0)" } ?? "") + ".")
             }
             if processorName != nil, let processor = info.configuration?.processor {
                 lines.append(VirtualMachineToolbox.describe(processor))

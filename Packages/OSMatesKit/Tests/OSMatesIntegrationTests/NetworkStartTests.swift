@@ -45,14 +45,13 @@ extension IntegrationTests {
         }
 
         // ADR-0008 decision 1 for machines on NAT: on a network of the worker's own, two machines get /24s of their
-        // own. Whether the second reaches the first is recorded, not asserted. This applies when
-        // Virtualization.framework machines use the worker's network.
+        // own. Whether the second reaches the first is recorded, not asserted.
         @Test(
             .timeLimit(.minutes(5)),
             .requiresTwoGuests("Its check is that two machines on NAT get networks of their own"))
         func aVirtualizationMachineOnNATHasANetworkOfItsOwn() async throws {
             let environment = try #require(environment)
-            guard Self.condition == nil, VirtualizationNAT.path(for: .linux) == .workerNetwork else { return }
+            guard Self.condition == nil else { return }
             let first = try environment.makeMachine(
                 named: "nw-nat-first", network: .nat(macAddress: .randomLocallyAdministered()))
             defer { environment.stop(first.spec) }
@@ -90,10 +89,8 @@ extension IntegrationTests {
             print(
                 "The reverted guest was connected \(ContinuousClock.now - reverted) after the revert; before \(before), now \(try addresses(of: name, in: environment))."
             )
-            if VirtualizationNAT.path(for: .linux) == .workerNetwork {
-                let after = try #require(try addresses(of: name, in: environment).first)
-                #expect(Self.network(of: after) != Self.network(of: before) || after != before)
-            }
+            let after = try #require(try addresses(of: name, in: environment).first)
+            #expect(Self.network(of: after) != Self.network(of: before) || after != before)
         }
 
         // `vm start --no-network`: no device, readiness off, saved memory keeps the choice, the next start has its
@@ -382,7 +379,8 @@ extension IntegrationTests {
         // A WireGuard bed from the script: split, split DNS or full, or the person's VPN. What a guest reaches is
         // recorded from both engines, through NAT and through a network whose external interface is the tunnel;
         // readiness names the tunnel when it warns, and so do `osmates run` and vm_run. The script records whether the
-        // Mac itself reached the internet meanwhile.
+        // Mac itself reached the internet meanwhile. Since NAT follows the Mac's uplink, a full tunnel's guest on NAT
+        // reaches the bed through it (ADR-0078 point 12, amended).
         @Test(.timeLimit(.minutes(40)))
         func recordsWhatAGuestReachesThroughATunnel() async throws {
             let environment = try #require(environment)
@@ -395,9 +393,10 @@ extension IntegrationTests {
             switch condition {
             case "tunnel-split-dns":
                 #expect(!readiness.network.warns, "\(readiness.network)")
-            case "tunnel-full", "vpn":
+            case "tunnel-full":
+                #expect(readiness.network == .connected, "\(readiness.network)")
+            case "vpn":
                 switch readiness.network {
-                case .isolated(let reason): #expect(reason.contains("utun"), "\(reason)")
                 case .tunnelUnchecked(let interface): #expect(interface.hasPrefix("utun"))
                 case .connected: break
                 default: Issue.record("\(readiness.network)")
@@ -408,6 +407,9 @@ extension IntegrationTests {
             for probe in Self.linuxProbes {
                 let output = (try? environment.guestOutput(name, ["sh", "-c", probe])) ?? "failed"
                 print("\(condition) through NAT on Virtualization.framework: \(output)")
+                if condition == "tunnel-full", probe == Self.linuxProbes.first {
+                    #expect(output.contains("10.99.0.1:5300 reached"), "\(output)")
+                }
             }
             try forceStop(name, in: environment)
             try checksRunWarnings(from: name, as: readiness.network, condition: condition, in: environment)
@@ -474,6 +476,7 @@ extension IntegrationTests {
             "ping -c 1 -W 3 -M do -s 1472 10.99.0.1 > /dev/null && echo mtu-1500 || echo no-mtu-1500",
             "ping -c 1 -W 3 -M do -s 1252 10.99.0.1 > /dev/null && echo mtu-1280 || echo no-mtu-1280",
             "getent hosts bed.test || echo no-bed.test",
+            "echo mtu $(cat /sys/class/net/$(ip -4 route show default | awk '{print $5; exit}')/mtu)",
         ]
 
         private static let windowsProbes = [

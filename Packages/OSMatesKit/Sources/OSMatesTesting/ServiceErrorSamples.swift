@@ -204,6 +204,26 @@ public enum ServiceErrorSamples {
                 .networkNameTaken(NetworkSpec(name: "lab", mode: .hostOnly), machines: []),
                 .networkNameTaken(NetworkSpec(name: "lab", externalInterface: "utun4"), machines: []),
             ]
+        case .fixedAddressRefused:
+            [
+                .fixedAddressRefused(.needsNamedNetwork),
+                .fixedAddressRefused(.notPrivate(IPv4Address(0xC000_020A))),
+                .fixedAddressRefused(
+                    .outsideSubnet(
+                        IPv4Address(0x0A00_0005), network: "lab",
+                        subnet: IPv4Subnet(address: IPv4Address(0xC0A8_4600), prefixLength: 24))),
+                .fixedAddressRefused(
+                    .reservedAddress(
+                        IPv4Address(0xC0A8_4601),
+                        subnet: IPv4Subnet(address: IPv4Address(0xC0A8_4600), prefixLength: 24))),
+                .fixedAddressRefused(
+                    .subnetTaken(IPv4Subnet(address: IPv4Address(0xC0A8_4600), prefixLength: 24), network: "web-net")),
+                .fixedAddressRefused(
+                    .subnetRouted(IPv4Subnet(address: IPv4Address(0xC0A8_0100), prefixLength: 24), interface: "en0")),
+                .fixedAddressRefused(.taken(IPv4Address(0xC0A8_460A), network: "lab", machine: machine)),
+                .fixedAddressRefused(.networkRuns(network: "lab", machines: [machine])),
+                .fixedAddressRefused(.networkRuns(network: "lab", machines: [])),
+            ]
         case .discHeldByGuest:
             [
                 .discHeldByGuest(

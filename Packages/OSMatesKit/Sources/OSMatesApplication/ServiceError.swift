@@ -243,6 +243,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     // The name is another network's: other library machines' with another kind, or one that runs with another spec
     // (ADR-0148).
     case networkNameTaken(NetworkSpec, machines: [String])
+    // A machine's fixed address on its network, refused with why (ADR-0148 point 8, amended).
+    case fixedAddressRefused(FixedAddressRefusal)
     // The guest kept the disc past its 10 seconds, whose action is the same change forced; a disc's image refused, by
     // its name; a disc that cannot change now; a drive the machine lacks, or one of OSMates' own (ADR-0152).
     case discHeldByGuest(machine: String, disc: String, system: GuestOperatingSystem?, change: DiscChange)
@@ -487,8 +489,9 @@ extension ServiceError: CustomStringConvertible {
         text.hasSuffix(".") ? String(text.dropLast()) : text
     }
 
+    // A network library machines name is theirs, with its record's settings when it has fixed addresses.
     private static func nameTaken(_ network: NetworkSpec, machines: [String]) -> Explanation {
-        guard network.isPlain else {
+        guard network.isPlain || !machines.isEmpty else {
             return Explanation(
                 problem: "“\(network.name)” runs with settings of its own, from a machine started from a spec file.",
                 suggestion: "Give this network another name, or stop the machine that runs it.", kind: .wrongInput)
@@ -885,6 +888,8 @@ extension ServiceError: CustomStringConvertible {
             Explanation(problem: problem.description, kind: .wrongInput)
         case .networkNameTaken(let network, let machines):
             Self.nameTaken(network, machines: machines)
+        case .fixedAddressRefused(let refusal):
+            refusal.explanation
         case .discHeldByGuest(let machine, let disc, let system, let change):
             Explanation(
                 problem: "\(machine)'s guest holds \(disc) in drive \(change.drive) and did not let it go within "

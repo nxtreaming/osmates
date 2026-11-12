@@ -71,6 +71,8 @@ const METHODS: &[&str] = &[
     "capture/open",
     #[cfg(target_os = "linux")]
     "input/open",
+    #[cfg(target_os = "linux")]
+    "dns/open",
 ];
 
 // Part of the bootstrap, so it ignores fields it does not know, as update/write and update/apply do (ADR-0040).
@@ -103,8 +105,8 @@ pub fn serve(
     serve_with(updates, reader, writer, hang_up, None);
 }
 
-// A vsock connection, which `capture/open` may turn into a capture connection (ADR-0174), and `input/open` into the
-// machine's keyboard and tablet (ADR-0175).
+// A vsock connection, which `capture/open` may turn into a capture connection (ADR-0174), `input/open` into the
+// machine's keyboard and tablet (ADR-0175), and `dns/open` into the guest's DNS (ADR-0015).
 #[cfg(unix)]
 pub fn serve_vsock(
     updates: &'static Updates,
@@ -315,6 +317,40 @@ fn serve_connection(
                     if let Some(end) = capture.take() {
                         send(&writer, &id, &Ok((json!({}), Vec::new())));
                         crate::input::run(claim, end);
+                        return;
+                    }
+                }
+                Err(error) => send(&writer, &id, &Err(error)),
+            }
+            continue;
+        }
+        // Inline too: once it answers, the connection carries DNS messages for the rest of its life.
+        #[cfg(target_os = "linux")]
+        if request.method == "dns/open" {
+            let outcome = serde_json::from_value::<crate::dns::OpenParams>(request.params)
+                .map_err(RpcError::from)
+                .and_then(|_| {
+                    if !message.data.is_empty() {
+                        Err(RpcError::invalid_params("\"dns/open\" takes no bytes"))
+                    } else if in_flight.load(Ordering::SeqCst) > 0 {
+                        Err(RpcError::new(
+                            RpcError::BUSY,
+                            "a DNS connection opens with no other request in progress",
+                        ))
+                    } else if capture.is_none() {
+                        Err(RpcError::new(
+                            RpcError::UNAVAILABLE,
+                            "only a vsock connection carries DNS",
+                        ))
+                    } else {
+                        crate::dns::claim()
+                    }
+                });
+            match outcome {
+                Ok(claim) => {
+                    if let Some(end) = capture.take() {
+                        send(&writer, &id, &Ok((json!({}), Vec::new())));
+                        crate::dns::run(claim, end);
                         return;
                     }
                 }
@@ -595,12 +631,13 @@ mod tests {
             assert!(METHODS.contains(&method), "{method}");
         }
         let captures = cfg!(any(target_os = "linux", target_os = "macos"));
-        let inputs = cfg!(target_os = "linux");
+        let linux = cfg!(target_os = "linux");
         assert_eq!(METHODS.contains(&"capture/open"), captures);
-        assert_eq!(METHODS.contains(&"input/open"), inputs);
+        assert_eq!(METHODS.contains(&"input/open"), linux);
+        assert_eq!(METHODS.contains(&"dns/open"), linux);
         assert_eq!(
             METHODS.len(),
-            48 + usize::from(captures) + usize::from(inputs)
+            48 + usize::from(captures) + 2 * usize::from(linux)
         );
         for method in METHODS {
             let response = host.call(method, json!({ "process": "0123456789abcdef" }));
@@ -676,6 +713,8 @@ mod tests {
             ("capture/open", json!({ "interval_ms": "fast" })),
             #[cfg(target_os = "linux")]
             ("input/open", json!({})),
+            #[cfg(target_os = "linux")]
+            ("dns/open", json!({})),
         ];
         assert_eq!(calls.len(), METHODS.len() - 2);
         for (method, mut params) in calls {

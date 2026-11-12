@@ -12,6 +12,7 @@ public final class FakeEgressControl: EgressControl {
         var stops = 0
         var routes: [CredentialRoutes?] = []
         var admit: CredentialAdmission?
+        var dnsQueries: [(message: [UInt8], overTCP: Bool)] = []
     }
 
     private let state = Mutex(State())
@@ -73,6 +74,18 @@ public final class FakeEgressControl: EgressControl {
     // A batch the filter sends as it stops, after those before it and before its records finish.
     public func sendAtStop(_ records: [EgressRecord]) {
         state.withLock { $0.last.append(records) }
+    }
+
+    // The guest's queries its agent sent on, in order; each is answered with its own bytes, the QR bit set.
+    public var dnsQueries: [(message: [UInt8], overTCP: Bool)] {
+        state.withLock { $0.dnsQueries }
+    }
+
+    public func answerGuestDNS(_ message: [UInt8], overTCP: Bool) async -> [UInt8] {
+        state.withLock { $0.dnsQueries.append((message, overTCP)) }
+        var answer = message
+        if answer.count > 2 { answer[2] |= 0x80 }
+        return answer
     }
 
     public var stopCount: Int {

@@ -340,10 +340,21 @@ public struct BaseImage: Hashable, Sendable {
 // (ADR-0078).
 public protocol HostNetwork: Sendable {
     func nameservers() -> [IPv4Address]
+    // The Mac's search domains now, which a Linux guest's resolver applies while its agent forwards its DNS
+    // (ADR-0015, amended).
+    func searchDomains() -> [String]
     // A routing-table lookup; nothing is sent.
     func route(toward destination: IPv4Address) -> HostRoute?
+    // The interface of a route of the Mac's own into the subnet, a /8 or narrower, as its local network's, a VPN's or a
+    // running network's; nil when only wider routes, as the default and a full tunnel's halves, cover it (ADR-0148
+    // point 8, amended).
+    func interface(routing subnet: IPv4Subnet) -> String?
     // What socketfilterfw printed of the firewall's state, as printed, or nothing when it did not answer in time.
     func firewallState() async -> [String]
+    // An interface's MTU; nil when it cannot be read.
+    func mtu(of interface: String) -> Int?
+    // Once each time the Mac's network paths change, as a VPN comes up or goes (ADR-0078 point 12, amended).
+    func pathChanges() -> AsyncStream<Void>
 }
 
 extension HostNetwork {
@@ -352,6 +363,12 @@ extension HostNetwork {
 
     public func internetRoute() -> HostRoute? {
         route(toward: Self.internetProbe)
+    }
+
+    // Where a shared network the worker or osmatesd makes now sends its guests' traffic.
+    public func uplink() -> NetworkUplink {
+        let route = internetRoute()
+        return NetworkUplink(route: route, mtu: route.flatMap { $0.isTunnel ? mtu(of: $0.interface) : nil })
     }
 
     // The firewall's lines and the Mac's internet route, which a network problem names.

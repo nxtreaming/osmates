@@ -122,6 +122,35 @@ import Testing
         #expect(networks.released == ["lab"])
     }
 
+    // A shared network is made with the tunnel the Mac's internet route enters, and its leases keep comparing with the
+    // spec asked; a host-only one and one that names its interface are made as asked (ADR-0078 point 12, amended).
+    @Test func aSharedNetworkIsMadeForTheTunnelAndLeasedByItsSpec() async throws {
+        let networks = StandInNetworks()
+        let made = Mutex<[NetworkSpec]>([])
+        let provider = VmnetNetworkProvider(
+            uplink: { .tunnel(interface: "utun7", mtu: 1420) },
+            create: { spec in
+                made.withLock { $0.append(spec) }
+                return networks.network(spec.name)
+            })
+        let lab = NetworkSpec(name: "lab")
+        let first = try await provider.acquire(lab)
+        let second = try await provider.acquire(lab)
+        let hostOnly = try await provider.acquire(NetworkSpec(name: "office", mode: .hostOnly))
+        let named = try await provider.acquire(NetworkSpec(name: "vpn", externalInterface: "utun2"))
+
+        #expect(
+            made.withLock { $0 } == [
+                NetworkSpec(name: "lab", externalInterface: "utun7"), NetworkSpec(name: "office", mode: .hostOnly),
+                NetworkSpec(name: "vpn", externalInterface: "utun2"),
+            ])
+        #expect(await provider.networks().first == lab)
+        for lease in [first, second, hostOnly, named] {
+            await provider.release(lease)
+        }
+        await networks.settled()
+    }
+
     // Whichever request resumes first from the create they share, the first lease's release leaves the network to the
     // other.
     @Test func aRequestWaitingOnTheCreateKeepsTheNetwork() async throws {

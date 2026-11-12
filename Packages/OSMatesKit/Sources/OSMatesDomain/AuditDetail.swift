@@ -241,7 +241,9 @@ public enum AuditDetail {
         case .shortcuts(let profile): ["shortcuts": AuditValue(profile.rawValue)]
         case .cpuCount(let count): ["cpu": AuditValue(count)]
         case .memorySize(let size): ["memory": AuditValue(size)]
-        case .network(let choice): ["network": AuditValue(choice.description)]
+        case .network(let choice, nil): ["network": AuditValue(choice.description)]
+        case .network(let choice, let address?):
+            ["network": AuditValue(choice.description), "address": AuditValue(address.description)]
         case .processorName(let name): ["processorName": AuditValue(name)]
         case .snapshotPolicy(let edit): ["snapshotPolicy": AuditValue(edit.description)]
         case .forward(let added): ["forward": .object(forward(added))]

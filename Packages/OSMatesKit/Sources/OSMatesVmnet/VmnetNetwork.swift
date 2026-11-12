@@ -25,6 +25,9 @@ public final class VmnetNetwork: @unchecked Sendable {
                 .setExternalInterface,
                 vmnet_network_configuration_set_external_interface(configuration, externalInterface))
         }
+        if let mtu = spec.mtu {
+            try check(.setMTU, vmnet_network_configuration_set_mtu(configuration, UInt32(mtu)))
+        }
         // vmnet takes a subnet by the Mac's address on it, as it reports one it chose; by the network's address no
         // interface starts (ADR-0148).
         if let subnet = spec.subnet {

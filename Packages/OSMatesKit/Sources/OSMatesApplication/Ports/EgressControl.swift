@@ -16,6 +16,10 @@ public protocol EgressControl: Sendable {
     func setCredentialRoutes(_ routes: CredentialRoutes?, admit: CredentialAdmission?)
     // The address the guest reaches the Mac at, each time a port on a network with another one takes over.
     var gateways: AsyncStream<IPAddress> { get }
+    // The answer to a DNS query a program in the guest sent its agent, over UDP or TCP: by the run's policy, as the
+    // filter answers DNS over TCP, through the Mac's resolver, within the size its transport takes (ADR-0015,
+    // amended).
+    func answerGuestDNS(_ message: [UInt8], overTCP: Bool) async -> [UInt8]
 }
 
 // The filter connected from the port to osmatesd's listener with a guest's flow to the host.

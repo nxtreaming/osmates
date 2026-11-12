@@ -130,7 +130,7 @@ extension VirtualMachineToolbox {
                 Narrows what a machine may reach: mode allowlist lets out only what its rules allow, blocked nothing, \
                 and remove takes rules out. Only the person opens a machine or adds rules. With neither it says the \
                 machine's access: its mode, rules, whether its frames cross OSMates' filter, and what the filter \
-                allowed and refused. On a running Linux or macOS machine on the framework's NAT or a shared network, \
+                allowed and refused. On a running Linux or macOS machine on NAT or a shared network, \
                 blocked takes the network off at once, and allowlist too until OSMates restarts the machine: vm_stop, then vm_start. \
                 ssh and forwards still reach it through its agent.
                 """,
