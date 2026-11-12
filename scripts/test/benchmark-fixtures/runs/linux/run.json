@@ -1,0 +1,56 @@
+{
+  "run": "20261110T120000Z",
+  "machine": "bench-debian",
+  "system": "linux",
+  "machineConfiguration": {
+    "cpuCount": 4,
+    "memorySize": 4294967296,
+    "diskSize": 34359738368,
+    "diskBus": null,
+    "network": "nat",
+    "acceleratedGraphics": false,
+    "origin": null,
+    "source": {
+      "image": "debian-13",
+      "digest": "sha512:3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f3c1f"
+    }
+  },
+  "guest": "Debian GNU/Linux 13 (trixie)",
+  "started": "2026-11-10T12:00:00Z",
+  "ended": "2026-11-10T12:59:00Z",
+  "invocation": "make benchmark BENCH_MACHINE=bench-debian BENCH_OPTIONS=\"--only run,boot,fio\"",
+  "mac": {
+    "name": "Mac mini",
+    "model": "Mac16,11",
+    "chip": "Apple M4 Pro",
+    "cores": 12,
+    "memoryGiB": 24
+  },
+  "macos": {
+    "version": "27.0.1",
+    "build": "27A510"
+  },
+  "osmates": {
+    "version": "0.1.0",
+    "build": "7",
+    "configuration": "Release",
+    "commit": "254b673f"
+  },
+  "tools": {
+    "fio": "fio-3.39"
+  },
+  "groups": [
+    "run",
+    "boot",
+    "fio"
+  ],
+  "counts": {
+    "runs": 20,
+    "boots": 5,
+    "fio": 3,
+    "iperf3": 3,
+    "screenshots": 20,
+    "snapshots": 5,
+    "settleSeconds": 60
+  }
+}

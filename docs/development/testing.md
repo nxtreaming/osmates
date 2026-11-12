@@ -19,7 +19,7 @@ Choose the unit, UI, screenshot or fuzz checks for a change. Run `make check` be
 | `make macos-base` | Install or find the macOS base from `OSMATES_MACOS_IPSW`, `latest` or a file. |
 | `make contract` | Run real MCP clients that call models. |
 | `make soak` | Run Windows restarts, cold boots and updates overnight on a base clone. |
-| `make benchmark` | Measure one guest on clones of `BENCH_MACHINE` and write the samples as CSV. |
+| `make benchmark` | Measure one guest on clones of `BENCH_MACHINE` and write its samples, commands and summary. |
 | `make mcp-conformance` | Check `osmates mcp` with the official MCP TypeScript SDK's client. |
 
 For guest requirements and environment variables, see [Guest tests](guest-tests.md).

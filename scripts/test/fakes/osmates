@@ -3,7 +3,8 @@ set -euo pipefail
 
 # Answers benchmark.py's commands from scripts/test/benchmark-fixtures and keeps each call in FAKE_OSMATES_FOLDER.
 # FAKE_SYSTEM is the source's system, FAKE_RUNNING names a running machine, FAKE_NO_TOOLS leaves fio and iperf3 out of
-# a Linux guest, FAKE_GATEWAY is the guest's default gateway, and FAKE_FAIL names a command that fails.
+# a Linux guest, FAKE_GATEWAY is the guest's default gateway, FAKE_FAIL names a command that fails, and FAKE_SILENT_RUN
+# has `run` print nothing.
 
 folder="${FAKE_OSMATES_FOLDER:?set FAKE_OSMATES_FOLDER}"
 fixtures="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../benchmark-fixtures" && pwd)"
@@ -38,10 +39,15 @@ answer() {
 }
 
 guest() {
-    local arguments=" $* " rw
-    if [[ "$arguments" == *" --rw="* ]]; then
-        rw="${arguments#* --rw=}"
-        answer 0 "$(cat "$fixtures/fio-${rw%% *}.json")"
+    local arguments=" $* " section
+    if [[ "$arguments" == *" --section="* ]]; then
+        section="${arguments#* --section=}"
+        section="${section%% *}"
+        if [[ -f "$fixtures/fio-$section.json" ]]; then
+            answer 0 "$(cat "$fixtures/fio-$section.json")"
+        else
+            answer 0 ""
+        fi
     elif [[ "$arguments" == *" --client "* ]]; then
         fail_if iperf3
         answer 0 "$(cat "$fixtures/iperf3-client.json")"
@@ -76,7 +82,12 @@ case "$1 ${2:-}" in
     ;;
 "vm info")
     state="$(state_of "$3")"
-    echo "{\"status\":{\"name\":\"$3\",\"state\":\"$state\"},\"configuration\":{\"operatingSystem\":\"$system\"},"
+    echo "{\"status\":{\"name\":\"$3\",\"state\":\"$state\"},\"configuration\":{\"operatingSystem\":\"$system\","
+    echo "\"cpuCount\":4,\"memorySize\":8589934592,\"diskSize\":68719476736,\"diskBus\":\"nvme\","
+    echo "\"network\":{\"nat\":{\"macAddress\":\"5a:94:ef:00:00:01\"}},"
+    echo "\"origin\":{\"machine\":\"9F5A0C1E-0000-4000-8000-000000000001\",\"name\":\"debian-base\"},"
+    echo "\"source\":{\"image\":\"debian-13\",\"version\":\"13.2\",\"digest\":\"sha512:4f1c\","
+    echo "\"location\":\"https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-arm64.qcow2\"}},"
     echo "\"agent\":{\"guest\":{\"operatingSystem\":\"${FAKE_GUEST:-Debian GNU/Linux 13 (trixie)}\"}},"
     echo "\"snapshots\":[],\"agentNeverAnswered\":false}"
     ;;
@@ -98,14 +109,20 @@ case "$1 ${2:-}" in
     ;;
 "vm exec")
     fail_if exec
-    shift 5
+    while [[ "$1" != "--" ]]; do shift; done
+    shift
     guest "$@"
     ;;
 "vm screenshot")
     fail_if screenshot
     printf '\x89PNG\r\n\x1a\n' >"$5"
     ;;
-"vm copy" | "snapshot create" | "snapshot revert" | "snapshot delete" | "run "*) ;;
+"run "*)
+    fail_if run
+    [[ -n "${FAKE_SILENT_RUN:-}" ]] || echo osmates-bench
+    sleep 0.2
+    ;;
+"vm copy" | "snapshot create" | "snapshot revert" | "snapshot delete") ;;
 *)
     echo "fake osmates: $* is not a command benchmark.py runs" >&2
     exit 2

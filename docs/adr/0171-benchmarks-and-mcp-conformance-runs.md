@@ -76,3 +76,14 @@ date: 2026-11-10
 - iperf3 from Homebrew on the Mac: it would tie the run to the person's Homebrew, and a macOS guest has none.
 
 ## Amendments
+
+- 2026-11-11, what the site publishes. `run-first-command` is now the time from `osmates run` to the first output of the
+  program (`/bin/echo osmates-bench`, on Windows `cmd.exe /c "echo osmates-bench"`), and `run-to-exit` the same run's
+  exit. The disk jobs are the job file `scripts/test/benchmark.fio`, run one section at a time in the guest with the
+  file and the engine set through the environment. The run waits 60 seconds after the last boot before fio. Each run's
+  folder holds `samples.csv` (each sample with its time), `commands.txt`, `benchmark.fio`, `run.json` (the Mac's name,
+  model, chip, cores and memory, the macOS version and build, the OSMates version, build, configuration and commit, the
+  source machine's configuration without its MAC address or identifier, the `make` line, the counts and the tools'
+  versions) and `summary.json`, in place of `summary.csv`. `benchmark.py summary <folder>...` joins one run per system
+  into the JSON osmates.com/benchmarks reads, with each file's SHA-256; `--placeholder` writes the same shape with
+  nothing measured.

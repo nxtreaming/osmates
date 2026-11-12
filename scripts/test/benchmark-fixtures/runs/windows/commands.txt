@@ -1,0 +1,15 @@
+2026-11-10T15:01:00Z osmates vm start bench-20261110t150000z --wait agent --no-window
+2026-11-10T15:02:00Z osmates vm start bench-20261110t150000z --wait agent --no-window
+2026-11-10T15:03:00Z osmates vm start bench-20261110t150000z --wait agent --no-window
+2026-11-10T15:04:00Z osmates vm start bench-20261110t150000z --wait agent --no-window
+2026-11-10T15:05:00Z osmates vm start bench-20261110t150000z --wait agent --no-window
+2026-11-10T15:06:00Z osmates vm start bench-20261110t150000z --wait agent --no-window
+2026-11-10T15:07:00Z osmates vm start bench-20261110t150000z --wait agent --no-window
+2026-11-10T15:08:00Z osmates vm start bench-20261110t150000z --wait agent --no-window
+2026-11-10T15:09:00Z osmates vm start bench-20261110t150000z --wait agent --no-window
+2026-11-10T15:10:00Z osmates vm start bench-20261110t150000z --wait agent --no-window
+2026-11-10T15:21:01Z osmates vm screenshot bench-20261110t150000z -o screenshot.png
+2026-11-10T15:21:02Z osmates vm screenshot bench-20261110t150000z -o screenshot.png
+2026-11-10T15:22:00Z osmates snapshot create bench-20261110t150000z --name bench-disk-1
+2026-11-10T15:23:00Z osmates snapshot create bench-20261110t150000z --name bench-memory-1 --memory
+2026-11-10T15:24:00Z osmates snapshot revert bench-20261110t150000z bench-memory-1

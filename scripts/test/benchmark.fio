@@ -1,0 +1,50 @@
+; The disk jobs of make benchmark. benchmark.py copies this file into the guest and runs one section at a time with
+; fio --section=<name> --output-format=json, warm-up first. It sets the file and the engine for the guest's system:
+;   Linux    BENCH_FILE=/var/tmp/osmates-bench.dat          BENCH_ENGINE=libaio      BENCH_THREAD=0
+;   macOS    BENCH_FILE=/private/var/tmp/osmates-bench.dat  BENCH_ENGINE=posixaio    BENCH_THREAD=0
+;   Windows  BENCH_FILE=C\:\osmates-bench.dat               BENCH_ENGINE=windowsaio  BENCH_THREAD=1
+
+[global]
+filename=${BENCH_FILE}
+ioengine=${BENCH_ENGINE}
+thread=${BENCH_THREAD}
+size=4g
+direct=1
+iodepth=8
+
+; Lays the file out and reads it once, so no measured job times the first pass through the Mac's page cache.
+[warm-up]
+rw=read
+bs=1m
+
+[sequential-read]
+rw=read
+bs=1m
+time_based
+ramp_time=3
+runtime=10
+
+[sequential-write]
+rw=write
+bs=1m
+time_based
+ramp_time=3
+runtime=10
+
+[random-read]
+rw=randread
+bs=4k
+numjobs=4
+group_reporting
+time_based
+ramp_time=3
+runtime=10
+
+[random-write]
+rw=randwrite
+bs=4k
+numjobs=4
+group_reporting
+time_based
+ramp_time=3
+runtime=10

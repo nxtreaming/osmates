@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The Mac's iperf3 server for benchmark.py's tests: says it listens, keeps its pid in FAKE_OSMATES_FOLDER and waits.
+# The Mac's iperf3 for benchmark.py's tests: says its version, or says it listens, keeps its pid in
+# FAKE_OSMATES_FOLDER and waits.
 
 folder="${FAKE_OSMATES_FOLDER:?set FAKE_OSMATES_FOLDER}"
+if [[ "$*" == "--version" ]]; then
+    printf 'iperf 3.22 (cJSON 1.7.15)\nDarwin fake.local 27.0.0 arm64\n'
+    exit 0
+fi
 [[ "$*" == "--server --bind "*" --port "[0-9]*" --forceflush" ]] || {
     echo "fake iperf3: $* is not how benchmark.py serves" >&2
     exit 2

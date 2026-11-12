@@ -527,32 +527,47 @@ so its unit test runs only on a real one, not in CI. A virtual Mac has no hardwa
 
 `make benchmark BENCH_MACHINE=<machine>` measures one guest on clones of a stopped machine
 ([ADR-0171](../adr/0171-benchmarks-and-mcp-conformance-runs.md)). It builds Release and registers that build's
-`osmatesd` for the run. It refuses while any machine runs. Run it once per system, such as on a Linux library machine,
-the Windows base and the macOS base.
+`osmatesd` for the run. It refuses while any machine runs. Run it once per system, on a machine that started once and
+stopped, such as a Linux library machine or a clone of the Windows or macOS base.
 
 | Metric | Measured with | Unit |
 |---|---|---|
+| `run-first-command` | `osmates run <machine> -- /bin/echo osmates-bench`, on Windows `osmates run <machine> -- cmd.exe /c "echo osmates-bench"`, to the program's first output, 20 times | s |
+| `run-to-exit` | the same runs, to the command's exit | s |
 | `boot-to-agent` | `vm start --wait agent --no-window` of the clone, 5 times | s |
-| `fio-sequential-read`, `fio-sequential-write` | fio, 1 MiB at queue depth 8, 3 runs of 10 seconds | MB/s |
-| `fio-random-read`, `fio-random-write` | fio, 4 KiB in 4 jobs at queue depth 8, 3 runs of 10 seconds | IOPS |
+| `fio-sequential-read`, `fio-sequential-write` | `scripts/test/benchmark.fio`, 1 MiB at queue depth 8, 3 runs of 10 seconds | MB/s |
+| `fio-random-read`, `fio-random-write` | the same job file, 4 KiB in 4 jobs at queue depth 8, 3 runs of 10 seconds | IOPS |
 | `iperf3-guest-to-host` | the guest's iperf3 sends to the Mac's at its default gateway, 3 runs of 10 seconds | Gbit/s |
 | `screenshot` | `vm screenshot`, 20 times | s |
 | `snapshot`, `snapshot-with-memory`, `revert-to-memory` | `snapshot create`, with `--memory`, and a revert to that one, 5 times | s |
-| `run-first-command` | `osmates run <machine> -- true`, from start to exit, 20 times | s |
 
-The run writes `.build/benchmark/<run>/samples.csv`, a row a sample. Each row has the command as typed, the Mac, its
-macOS build and the OSMates build. `summary.csv` beside it has p50 and p95 a metric, linear between the closest ranks.
+After the last boot the run waits 60 seconds (`--settle`) before fio. fio runs one section of the job file at a time,
+`warm-up` first, with `BENCH_FILE`, `BENCH_ENGINE` and `BENCH_THREAD` set for the guest's system.
+
+The run writes one folder, `.build/benchmark/<run>`:
+
+- `samples.csv`: a row a sample, with its time, the command as typed, the Mac, its macOS build and the OSMates build.
+- `commands.txt`: every command the run ran, with its time; paths in the checkout are relative to it.
+- `benchmark.fio`: the job file it ran.
+- `run.json`: the Mac's name, model, chip, cores and memory, the macOS version and build, the OSMates version, build,
+  configuration and commit, the source machine's configuration (`machineConfiguration`: CPUs, memory and disk sizes,
+  disk bus, network kind, 3D, the machine it was cloned from and its image), the `make` line, the counts and the
+  tools' versions.
+- `summary.json`: p50 and p95 a metric, linear between the closest ranks, with the sample count and the extremes.
+
 `BENCH_OPTIONS` passes the script's options, such as `--runs 5` or `--only fio,iperf3`.
-`python3 -I scripts/test/benchmark.py summary --output <file> <samples.csv>...` joins the runs of several systems into
-one table. `scripts/test/test-benchmark.sh` checks the script against fakes of `osmates` and iperf3.
+`python3 -I scripts/test/benchmark.py summary --output <file> <run folder>...` joins one run per system into the JSON
+osmates.com/benchmarks reads, with each file's SHA-256; `--placeholder` writes the same shape with nothing measured.
+`scripts/test/test-benchmark.sh` checks the script against fakes of `osmates` and iperf3.
 
 Each system gets its tools in its own way:
 
 - A Linux guest installs fio and iperf3 from its distribution; the clone's network is open.
 - A macOS guest runs fio 3.43 and iperf3 3.22, which `make benchmark` builds from their checked release tarballs into
   `.cache/test-tools/bench/macos`. The Mac runs that iperf3 as the server, on port 5201 of the guest's gateway only.
-- A Windows guest installs fio from the installer the Windows suite uses. ESnet ships no Windows build of iperf3, so
-  put `iperf3.exe` and its DLLs in `.cache/test-tools/bench/windows-iperf3`, or its row says it was not measured.
+- A Windows guest installs fio from the x64 installer the Windows suite uses, so fio runs under Windows' x64
+  emulation. ESnet ships no Windows build of iperf3, so put `iperf3.exe` and its DLLs in
+  `.cache/test-tools/bench/windows-iperf3`, or its row says it was not measured.
 
 fio writes a 4 GiB file in the guest. If the Mac's firewall asks whether iperf3 may accept incoming connections, allow
 it. A Linux run takes about an hour; a Windows run takes longer.
