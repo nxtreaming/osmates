@@ -507,12 +507,13 @@ timing of the CPU's caches. OSMates does not try to close that channel.
 - What crosses: while the person has the tailnet browser on, TCP to port 7332; for a tailnet peer to this Mac's
   tailnet address, a TLS handshake under the certificate Tailscale issued for the name; then HTTP/1.1 requests of up
   to 64 KiB: the pages, JSON with WebAuthn's client data, authenticator data, credential ids, SPKI keys and
-  signatures, a link's code, the person's answers and Push API subscriptions; a signed-in page's view as a WebSocket of
-  view messages, at most 64 KiB a message from the browser. Out of the helper: Web Push messages to
+  signatures, a link's code, the person's answers, Push API subscriptions and a machine's control (Take Control,
+  Resume Agent, End and Undo Agent Session, Sign In, Start, Shut Down, Suspend); a signed-in page's view as a
+  WebSocket of view messages, its keys, clicks and scrolls among them, at most 64 KiB a message from the browser. Out of the helper: Web Push messages to
   the browsers' push services, and Tailscale's own commands, whose output it reads within 1 MiB
   ([ADR-0174](adr/0174-remote-view-and-control.md)).
 - Entry points: `OSMatesRemote/TailnetWebListener.swift` (Network.framework's TLS, NIOHTTP1's decoder),
-  `WebEndpoint.swift`, `WebSessions.swift`, `OSMatesDomain/WebAuthn.swift`, `RemoteWeb.swift`, `TailscaleCommand.swift`
+  `WebEndpoint.swift`, `WebControl.swift`, `WebSessions.swift`, `OSMatesDomain/WebAuthn.swift`, `RemoteWeb.swift`, `TailscaleCommand.swift`
   and `TailnetIdentity.swift` for Tailscale's answers, `WebPushSender.swift` for what goes out.
 - Process: `osmates-remoted`, then `osmatesd` over its own session for passkeys, sign-ins, subscriptions and `asDevice`.
 - A crash costs the browsers' sessions, which a sign-in makes again.
@@ -523,13 +524,18 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   checks 20 times a second. A passkey is added only through a link made on this Mac, once within 10 minutes; its
   key is ES256 and every sign-in a fresh challenge it signed with the person verified, whose counter `osmatesd`
   checks. A session is a 256-bit cookie, Secure, HttpOnly and SameSite=Strict, 12 hours and 30 minutes idle. A
-  signed-in browser is `device` for the library, the questions and their answers, and views of the machines;
-  `osmatesd` refuses a passkey every control of an agent's session and of a machine's power. A view's
+  signed-in browser is `device` with a paired Mac's set: the library, the questions and their answers, views of the
+  machines, Sign In, Take Control, Resume Agent, End and Undo Agent Session, Start, Shut Down and Suspend, each
+  recorded by the passkey. A control body is held to the device protocol's bounds; a passkey's requests run one at a
+  time for a machine and kind, 16 at most; a Shut Down never forces, discards the memory or leaves the workspace, and
+  an Undo reverts only to the snapshot the person confirmed. A view's
   upgrade needs this origin and the session's cookie, and the view ends with the session. The pages run only their own
   scripts and set text as text. Push goes only to the browsers' own push services, encrypted to the subscription,
   naming no guest text; the TLS key stays in memory.
 - Left: a stolen phone that unlocks, or a passkey synced to another device of the person's account, is the person
-  within those limits; the tailnet's own members can reach the handshake; the name is in public certificate logs.
+  within those limits, who may take a machine from an agent, shut it down or return its disks to an agent's session
+  snapshot, losing the changes since; the tailnet's own members can reach the handshake; the name is in public
+  certificate logs.
 
 ### `osmates-remoted` to the app and the command line
 
@@ -809,7 +815,7 @@ output, events, the trail or a log; a line of output that holds it is left out
 | A device connection's pairing frames: hello, commitment, nonce, reveal, the host's answer and the other Mac's confirmation, and the progress lines the helper hands the app | `OSMatesDomain/DeviceMessage.swift`, `Pairing.swift`, through `OSMatesRemote/DeviceHost.swift` and `DeviceClient.swift` | another computer on the network or the person's VPN | `osmates-remoted`, the app, `osmates` | that pairing | `pairing-message` |
 | A paired Mac's events and answers, its Sign In, Take Control, Resume Agent, End and Undo Agent Session, Start, Shut Down and Suspend and what came of them, its MCP opening and lines, and a view's opening | `OSMatesDomain/DeviceMessage.swift`, `RemoteDevice.swift`, through `OSMatesRemote/DeviceHost.swift`, `DeviceClient.swift` and `OSMatesPresentation/RemoteMacsModel.swift` | a paired Mac, a paired host | `osmates-remoted`, the app | that connection | `device-message` |
 | A browser's passkey at the tailnet name: WebAuthn's client data and authenticator data, a credential id, an SPKI key and a signature | `OSMatesDomain/WebAuthn.swift`, through `OSMatesRemote/WebEndpoint.swift` | a browser in the person's tailnet | `osmates-remoted` | that sign-in | `webauthn` |
-| A request to the browser's endpoint at the tailnet name: Host, Origin, Content-Type and Content-Length, the cookie, the path and a question's id, the JSON bodies of passkey options, registrations, sign-ins, push subscriptions and answers, and a view's upgrade and its machine, after NIOHTTP1's decoder | `OSMatesRemote/WebEndpoint.swift`, `WebSessions.swift` | a computer in the person's tailnet | `osmates-remoted` | that browser's session | `tailnet-http` |
+| A request to the browser's endpoint at the tailnet name: Host, Origin, Content-Type and Content-Length, the cookie, the path and a question's id, the JSON bodies of passkey options, registrations, sign-ins, push subscriptions, answers and a machine's control, and a view's upgrade and its machine, after NIOHTTP1's decoder | `OSMatesRemote/WebEndpoint.swift`, `WebControl.swift`, `WebSessions.swift` | a computer in the person's tailnet | `osmates-remoted` | that browser's session | `tailnet-http` |
 | A view's messages: frames, streams, marks, input and its answers, held reasons and ends; on the viewing Mac, the frames' H.264 the app's decoder takes | `OSMatesDomain/RemoteView.swift`, `ViewInput.swift`, `ViewOutput.swift`, through `OSMatesPlatform/ViewSocket.swift`, `OSMatesRemote/ViewRelay.swift`, `OSMatesApplication/UseCases/RemoteViewSession.swift`, `OSMatesApplication/UseCases/ViewReceiver.swift`, `OSMatesPresentation/RemoteMachineModel.swift` and `OSMatesVideo/RendererFrames.swift` | a paired Mac, a paired host, a signed-in browser, the machine's worker | `osmates-remoted`, the worker, the app | that view | `view-message` |
 | `osmates://` links: a question's, the update's and a machine window's | `OSMatesDomain/Approval.swift`, `OSMatesPresentation/UpdateModel.swift`, `OSMatesContracts/AppLink.swift`, through `LibraryView.open(_:)` | any local app | `OSMates.app` | its windows | `app-links` |
 | The host's frames to the agent | `osmates-agent/src/protocol.rs` (`read_message`, `read_message_within`) | the host, or whatever holds the channel | the agent | its requests in flight | `agent_frame` |

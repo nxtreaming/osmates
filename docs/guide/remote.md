@@ -223,7 +223,7 @@ On the host, this ends the Mac's connections and agent sessions and revokes its 
 
 ## Open this Mac from a browser in your tailnet
 
-Open this Mac from a phone or another computer in your Tailscale tailnet. Sign in with a passkey, view and drive your machines, answer agents' questions and get them as notifications.
+Open this Mac from a phone or another computer in your Tailscale tailnet. Sign in with a passkey, view and drive your machines, take them from agents, answer agents' questions and get them as notifications.
 
 ### Before you start
 
@@ -273,13 +273,42 @@ You see your machines and any questions waiting. Tap **Answer** to allow or refu
 4. Enter text in the box above the view and press Return to type it in the machine.
 5. Press Return in the empty box to press Return in the machine.
 
-On a computer, you can also click the view and type on the keyboard.
+On a computer, you can also click the view and type on the keyboard. Keys reach the machine by their place on the keyboard.
+
+From a Mac, iPhone or iPad keyboard, Windows and Linux machines get **Mac Style** shortcuts, as in [Choose what Command does in the guest](window.md#choose-what-command-does-in-the-guest). From another keyboard, the Windows key is the machine's. A Control-click is a right-click in Mac Style.
+
+When the machine can't send its screen, the view dims and says why and what to do. It goes on by itself once the screen comes back.
+
+A machine can be viewed from 2 places at a time. Paired Macs and browsers count together. An open view keeps you signed in. It closes when you sign out, remove the passkey or reach the session's 12 hours.
+
+### Take control in the browser
 
 While an agent drives the machine, the line above the view names it. Its pointer shows in the view with its name.
 
-A tap or a key takes the machine from the agent. The line then says the agent is paused. To give control back, choose **Resume Agent** on this Mac, as in [Take control from an agent](agent-control.md).
+A tap, click or key in the view takes the machine from the agent. The line then says the agent is paused.
 
-A machine can be viewed from 2 places at a time. Paired Macs and browsers count together. An open view keeps you signed in. It closes when you sign out, remove the passkey or reach the session's 12 hours.
+- Tap **Take Control** to pause the agent without touching the machine.
+- Tap **Resume Agent** to give the machine back.
+- Choose **Machine > End Agent Session** to end the agent's session instead.
+
+### Undo an agent's session in the browser
+
+Undo returns the machine's disks to where they were before the agent's session. Changes since then are lost, yours too. Copies on this Mac stay.
+
+1. In the view, choose **Machine > Undo Agent Session…**.
+2. Read what this Mac saves first, then tap **Undo Session**.
+
+### Start, shut down or sign in from the browser
+
+1. Tap **Start** beside a machine that's off, or **Resume** for a suspended one. This Mac doesn't open the machine's window.
+2. Tap **View** once it runs.
+3. For a macOS or Windows machine, choose **Machine > Sign In**. This Mac types the password it keeps for the machine.
+
+To ask the machine's system to shut down, choose **Machine > Shut Down**. **Machine > Suspend** saves its memory on this Mac and turns it off.
+
+Your Mac or iPad keeps keys such as ⌘Tab and ⌘Space. To send one of those, a key your keyboard lacks or a combination such as **Ctrl+Alt+Delete**, choose it from **Keys**.
+
+This Mac records each of these as the passkey's. From the browser, **Shut Down** never forces the machine off.
 
 ### Get notifications
 
@@ -317,7 +346,7 @@ Your Mac must be awake and logged in. After a restart with FileVault on, it wait
 
 - MCP over HTTP can't open files on your Mac. Create machines from installation files, or import them, in the app or with `osmates mcp`.
 - A macOS machine at its login window sends no picture. Click **Sign In** to log in.
-- A GNOME or KDE desktop can't be viewed from another Mac. Sign in to Xfce, or open the machine on the host.
+- A Wayland desktop, such as GNOME, KDE or Omarchy, can't be viewed from another Mac or a browser, except on [OSMates' own engine](linux.md#run-a-server-on-osmates-own-engine). Use Xfce, or open the machine on the host.
 - Another network reaches this Mac only through a VPN you run, such as your tailnet.
 - An agent that runs in the cloud can't connect to this Mac.
 
