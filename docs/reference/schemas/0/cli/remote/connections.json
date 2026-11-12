@@ -1,5 +1,8 @@
 {
   "$defs": {
+    "CloudGrantID": {
+      "type": "string"
+    },
     "RemoteConnection": {
       "properties": {
         "address": {
@@ -16,6 +19,9 @@
         },
         "era": {
           "$ref": "#/$defs/RemoteEra"
+        },
+        "grant": {
+          "$ref": "#/$defs/CloudGrantID"
         },
         "reportedName": {
           "type": "string"

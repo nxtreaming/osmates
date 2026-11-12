@@ -220,12 +220,15 @@ or run a VM itself ([ADR-0012](adr/0012-mcp-server.md), [ADR-0056](adr/0056-ssh.
 ### `osmates-remoted`, Remote's helper
 
 The remote LaunchAgent owns authenticated HTTP MCP on `127.0.0.1:7330`, paired-Mac connections on port 7331, the
-browser at the Mac's tailnet name on port 7332 and outgoing remote connections, Web Push included. It translates those
-transports into daemon requests, opening a separate XPC session for each agent session. Local access uses bearer tokens;
-paired Macs use authenticated TLS and pinned identities; browsers use passkeys under the certificate Tailscale issues.
-The helper alone links the remote networking libraries. This keeps HTTP, WebAuthn and remote protocol parsing out of the
-daemon and the machine workers ([ADR-0150](adr/0150-local-mcp-over-authenticated-http.md),
-[ADR-0151](adr/0151-mac-pairing-and-remote-machine-control.md), [ADR-0174](adr/0174-remote-view-and-control.md)).
+browser at the Mac's tailnet name on port 7332, cloud clients that the person's Tailscale Funnel forwards to
+`127.0.0.1:7333`, and outgoing remote connections, Web Push included. It translates those transports into daemon
+requests, opening a separate XPC session for each agent session. Local access uses bearer tokens; paired Macs use
+authenticated TLS and pinned identities; browsers use passkeys under the certificate Tailscale issues; cloud clients use
+OAuth access tokens, whose grants osmatesd keeps and decides. The helper alone links the remote networking libraries.
+This keeps HTTP, WebAuthn, OAuth and remote protocol parsing out of the daemon and the machine workers
+([ADR-0150](adr/0150-local-mcp-over-authenticated-http.md),
+[ADR-0151](adr/0151-mac-pairing-and-remote-machine-control.md), [ADR-0174](adr/0174-remote-view-and-control.md),
+[ADR-0194](adr/0194-cloud-clients-through-tailscale-funnel.md)).
 
 ### `osmates-agent`
 
@@ -538,7 +541,8 @@ command-line entry point connects the pieces ([ADR-0056](adr/0056-ssh.md),
 ### `OSMatesRemote`
 
 Remote implements `RemoteHTTPServer`, `DeviceListener`, `DeviceDialer`, `KeychainIdentities`, `TailnetWebListener`,
-`WebEndpoint`, `TailscaleCommand`, `WebPushSender` and `ViewRelay`, which carries a view's binary messages between the
+`WebEndpoint`, `TailscaleCommand`, `WebPushSender`, the Funnel's `CloudService`, `CloudWebListener`, `CloudEndpoint`
+and `CloudAuthorizer`, and `ViewRelay`, which carries a view's binary messages between the
 Device listener's `/v1/view` or the Tailnet listener's `/v1/web/view` and the worker's socket osmatesd hands over, each
 parsed before it goes on. It depends on Application and Domain plus the declared SwiftNIO,
 certificate, ASN.1 and cryptography products. Only the remote helper links this module. It supplies HTTP, WebSocket,

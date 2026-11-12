@@ -266,6 +266,18 @@
         "output": "schemas/0/cli/recordings/show.json"
       },
       {
+        "command": "remote clients list",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/remote/clients/list.json"
+      },
+      {
+        "command": "remote clients revoke",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/remote/clients/revoke.json"
+      },
+      {
         "command": "remote connections",
         "exitStatuses": [],
         "form": "value",

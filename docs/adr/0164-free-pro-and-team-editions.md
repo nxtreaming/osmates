@@ -268,6 +268,9 @@ Some facts shape the seam:
   `testMatrix`, "Test matrix", an `add` when `osmates matrix` plans.
 - Point 2 is amended by [ADR-0186](0186-templates-through-oci-registries.md) on 2026-11-12: pushing a template to an
   OCI registry lands as `templatePush`, "Pushing templates", an `add` at each push; pulling one stays in every edition.
+- Point 2 is amended by [ADR-0194](0194-cloud-clients-through-tailscale-funnel.md) on 2026-11-12: MCP from cloud
+  clients through the person's own Tailscale Funnel comes before the beta, and in every edition, as every remote path
+  is.
 
 Tests: `EditionTests`, `EditionsTests`, `InstalledEditionBuildTests`, `ReleaseStageTests`,
 `PeerRoleTests.theAppThePersonAndAgentsReadTheEdition`, `DaemonRequestAuditTests`, `scripts/test/test-release.sh`,
