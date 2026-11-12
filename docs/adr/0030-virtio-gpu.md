@@ -97,5 +97,8 @@ Manager draws through the ramfb's GOP.
 - Points 2 and 4 are amended by [ADR-0188](0188-several-displays-on-the-engine.md) (2026-11-12): a Windows machine's
   GPU has 1 to 4 scanouts, each a display with its own preferred size, EDID, resource and frames; only the first has
   the ramfb. The signed `viogpudo` drives scanout 0 alone.
+- Point 4 is amended by [ADR-0157](0157-accelerated-linux-graphics.md) (2026-11-12): the same rule chooses between the
+  ramfb and the scanout of the engine's accelerated GPU, which the window presents on a Metal layer and screenshots
+  read from its renderer.
 
 Tests: `VirtioGPUTests`, `MachineDisplayTests`, `WindowsDriverTests`, `FileMachineStoreTests`.

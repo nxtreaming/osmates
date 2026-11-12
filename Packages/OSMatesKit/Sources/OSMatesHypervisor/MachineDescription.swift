@@ -9,20 +9,26 @@ struct MachineDescription {
     let messageFrameSize: UInt64
     let messageInterrupts: Range<UInt32>
     let tpm: TPMInterfaceKind?
+    // The 64-bit PCI window of a machine with the accelerated GPU (ADR-0193).
+    let highPCIMemory: Range<UInt64>?
 
-    init(cpuCount: Int, memorySize: UInt64, interruptController: InterruptController, tpm: TPMInterfaceKind?) {
+    init(
+        cpuCount: Int, memorySize: UInt64, interruptController: InterruptController, tpm: TPMInterfaceKind?,
+        highPCIMemory: Range<UInt64>? = nil
+    ) {
         self.init(
             cpuCount: cpuCount, memorySize: memorySize, distributorSize: interruptController.distributorSize,
             redistributorRegion: interruptController.layout.redistributorRegion,
             messageFrameSize: interruptController.messageFrameSize,
-            messageInterrupts: interruptController.messageInterrupts, tpm: tpm)
+            messageInterrupts: interruptController.messageInterrupts, tpm: tpm, highPCIMemory: highPCIMemory)
     }
 
     init(
         cpuCount: Int, memorySize: UInt64, distributorSize: UInt64,
         redistributorRegion: InterruptController.RedistributorRegion, messageFrameSize: UInt64,
-        messageInterrupts: Range<UInt32>, tpm: TPMInterfaceKind?
+        messageInterrupts: Range<UInt32>, tpm: TPMInterfaceKind?, highPCIMemory: Range<UInt64>? = nil
     ) {
+        self.highPCIMemory = highPCIMemory
         self.cpuCount = cpuCount
         self.memorySize = memorySize
         self.distributorSize = distributorSize
@@ -133,13 +139,20 @@ struct MachineDescription {
         pci.set("bus-range", cells: [0, UInt32(MemoryMap.pciBusCount) - 1])
         pci.set("#address-cells", cells: [3])
         pci.set("#size-cells", cells: [2])
+        // A 64-bit window is 0x0300_0000, without the prefetchable bit, which EDK2's FdtPciHostBridgeLib reads as
+        // another type; it puts every 64-bit BAR there, the accelerated GPU's host-visible one among them.
+        let high = highPCIMemory.map { window -> [UInt32] in
+            let (base, size) = (window.lowerBound, UInt64(window.count))
+            let address = [UInt32(base >> 32), UInt32(truncatingIfNeeded: base)]
+            return [0x0300_0000] + address + address + [UInt32(size >> 32), UInt32(truncatingIfNeeded: size)]
+        }
         pci.set(
             "ranges",
             cells: [
                 0x0100_0000, 0, 0, 0, UInt32(MemoryMap.pciIO), 0, UInt32(MemoryMap.pciIOSize),
                 0x0200_0000, 0, UInt32(MemoryMap.pciMemory), 0, UInt32(MemoryMap.pciMemory), 0,
                 UInt32(MemoryMap.pciMemorySize),
-            ])
+            ] + (high ?? []))
         pci.set("dma-coherent")
         pci.set("msi-parent", cells: [Self.messageFrameHandle])
         pci.set("linux,pci-domain", cells: [0])

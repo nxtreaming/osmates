@@ -127,7 +127,8 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   fw_cfg's DMA descriptors, ramfb's configuration, TPM command buffers, the console's bytes.
 - Entry points, on the Hypervisor.framework engine: `VirtualCPU.swift` (data aborts, PSCI, system registers), then
   `MMIO.swift`, `PCI.swift` with `PCIExpress.swift`, `VirtioPCI.swift`, `Virtqueue.swift`, `VirtioNet.swift`,
-  `VirtioGPU.swift`, `VirtioFileSystem.swift` with `OSMatesFUSE/FUSEServer.swift`, `VirtioSocket.swift` with
+  `VirtioGPU.swift`, `AcceleratedVirtioGPU.swift` with `HostVisibleRegion.swift` and `OSMatesGPU/VirglDevice.swift`,
+  `VirtioFileSystem.swift` with `OSMatesFUSE/FUSEServer.swift`, `VirtioSocket.swift` with
   `VirtioSocketProtocol.swift`, `XHCI.swift` with
   `IsochronousSchedule.swift`, `USBHID.swift`, `USBSerialPort.swift`, `USBMassStorage.swift` with
   `OpticalDrive.swift`, `USBAudio.swift` with `MachineSound.swift`, `NVMe.swift` with `NVMeQueues.swift`,
@@ -136,7 +137,9 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   `TPMCommandResponseBuffer.swift` with `TPMInterrupt.swift` and `OSMatesTPM/TPM.swift`. A Virtualization.framework
   machine's devices are Apple's, in its XPC service, but for the accelerated GPU of a Linux machine, which the worker
   serves ([ADR-0157](adr/0157-accelerated-linux-graphics.md)) and whose Venus contexts' commands go on to the render
-  server unread ([ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)).
+  server unread ([ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)). The engine's machine with 3D
+  acceleration has that GPU too, on the engine's PCI transport, and the Mac's memory of its mapped blobs in the
+  guest's addresses ([ADR-0193](adr/0193-accelerated-gpu-on-the-engine.md)).
 - Process and thread: the worker. Registers run on the vCPU thread that trapped. xHCI serves transfers and the USB
   devices on the vCPU that rang the doorbell, with the controller's lock held; the DVD drive reads its disc on a thread
   of its own; isochronous data moves on the controller's `xHCI isochronous` thread, with the lock held, and the
@@ -146,7 +149,9 @@ timing of the CPU's caches. OSMates does not try to close that channel.
 - A crash costs the machine, stopped as a pulled plug would; writes the worker made stay in the Mac's cache, and other
   machines go on.
 - Code execution runs as the person, with the hypervisor entitlement.
-- Host memory a guest can make the worker take: 256 MiB of GPU resources, 2^16 TRBs a doorbell, a bulk or interrupt
+- Host memory a guest can make the worker take: 256 MiB of 2D GPU resources, or the accelerated GPU's
+  `GPULimits`, 2 GiB of resources of which 2 GiB at most mapped into the guest, and a copy of 64 MiB at most for each
+  scanout that shows a blob, 2^16 TRBs a doorbell, a bulk or interrupt
   transfer in parts of 1 MiB, a control transfer's data of its wLength, 64 KiB at most, an NVMe transfer of 128 KiB,
   896 judged isochronous TDs of at most 8 TRBs an endpoint, a vsock packet of 64 KiB and 256 KiB of a connection's
   bytes the host has yet to take, on at most 32 connections the host opened. The isochronous thread's work a millisecond: at most 1024
@@ -160,7 +165,10 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   PRP list only as far as the command's pages; fw_cfg's DMA writes what is left of an item and zeros past it, takes a
   write only into a writable item that holds all of it before it reads guest memory, and moves its offset only
   through the item's bytes; ramfb bounds its stride and height, and virtio-gpu a resource's width and
-  height, before their product; the TPM's FIFO sizes a command before it reads it, and its CRB takes a command's size
+  height, before their product; the accelerated GPU maps a blob's host memory into the guest with `hv_vm_map` only
+  at its BAR's address while the BAR decodes whole inside the high PCI window, where nothing else is mapped into the
+  guest, in whole 16 KiB pages that overlap no other mapping, moves the mappings with the BAR, and takes them out with
+  `hv_vm_unmap` before the renderer lets the memory go; the TPM's FIFO sizes a command before it reads it, and its CRB takes a command's size
   from its header, at most its 3968-byte buffer, at fixed addresses, so neither reads nor writes guest RAM; a restore
   checks every saved value as the guest's commands would ([ADR-0064](adr/0064-hypervisor-memory-and-suspend.md)); a
   device copies a guest structure once and checks the copy (ADR-0103 point 11). The DVD drive's START STOP UNIT and
@@ -850,7 +858,8 @@ output, events, the trail or a log; a line of output that holds it is left out
 | The credential proxy's HTTP/1.1: request heads, chunked bodies and trailers from the guest, response heads, bodies and trailers from the service ([ADR-0160](adr/0160-proxy-credentials.md)) | `OSMatesCredentialProxy/HTTPMessageReader.swift`, `ProxyExchange.swift` | the guest, the granted service | `osmatesd`, a connection's task | that connection's requests | `credential-http-messages` |
 | A granted service's WebSocket frames, scanned per message ([ADR-0160](adr/0160-proxy-credentials.md)) | `OSMatesCredentialProxy/WebSocketRelay.swift` | the granted service | `osmatesd`, a connection's task | that connection | `credential-websocket-frames` |
 | virtio-gpu control and cursor requests, resources and their backing; the cursor's hot spot, kept on the scanout, places the Mac's pointer once at Capture Pointer's end | `OSMatesHypervisor/VirtioGPU.swift`, `OSMatesGPU/GPURequest.swift` | the guest | worker, virtio-gpu's queue | the machine | `virtio-gpu` |
-| The accelerated virtio-gpu of a Linux machine on Virtualization.framework: control and cursor requests, backing entries, resources and blobs, contexts and their capability sets, Venus contexts only for a driver that took blob alignment and at most 32, transfers, fences on the device's timeline and on each context's rings, and the blobs mapped into the host-visible region, whole 16 KiB pages inside it that overlap none and stay under the mapped-bytes limit, with a cache mode Linux knows whatever the render server said; the renderer lets a blob's memory go only once the region no longer shows it; the command streams go on to virglrenderer, whose own limits bound the sub-contexts, objects and shader text they make and each shader's length, or to the render server | `OSMatesGPU/GPURequest.swift`, `VirglDevice.swift`, `OSMatesVirgl/VirglRenderer.swift`, `OSMatesVirtualization/GPUTransport.swift` | the guest | worker, the GPU's device queue and renderer thread | the machine | `virtio-gpu-virgl` |
+| The accelerated virtio-gpu of a Linux machine on Virtualization.framework: control and cursor requests, backing entries, resources and blobs, contexts and their capability sets, Venus contexts only for a driver that took blob alignment and at most 32, transfers, fences on the device's timeline and on each context's rings, and the blobs mapped into the host-visible region, whole 16 KiB pages inside it that overlap none and stay under the mapped-bytes limit, with a cache mode Linux knows whatever the render server said; the renderer lets a blob's memory go only once the region no longer shows it; a scanout of a blob in a layout that lies inside the blob, of 4096 pixels a side at most, copied from guest memory or from the renderer's shared memory object mapped read-only; the command streams go on to virglrenderer, whose own limits bound the sub-contexts, objects and shader text they make and each shader's length, or to the render server | `OSMatesGPU/GPURequest.swift`, `VirglDevice.swift`, `OSMatesVirgl/VirglRenderer.swift`, `OSMatesVirtualization/GPUTransport.swift` | the guest | worker, the GPU's device queue and renderer thread | the machine | `virtio-gpu-virgl` |
+| The engine's accelerated virtio-gpu ([ADR-0193](adr/0193-accelerated-gpu-on-the-engine.md)): its PCI transport's chains, copied once and bounded by the request limit before `VirglGPU.receive` decodes them, backing entries mapped from guest RAM alone, replies returned only to chains of the device's current reset, several scanouts and their blobs, copied only from inside the blob, the display event, BAR 2 as the guest places, moves and turns it off, and the host-visible region's pages mapped into the guest's addresses only inside the high PCI window | `OSMatesHypervisor/AcceleratedVirtioGPU.swift`, `HostVisibleRegion.swift`, `PCI.swift`, `OSMatesGPU/VirglGPU.swift`, `VirglDevice.swift` | the guest | worker, the GPU's device queue, the renderer thread and the vCPU threads for BAR 2 | the machine | `virtio-gpu-3d` |
 | Venus' command streams and the shaders in them, decoded by virglrenderer's Venus renderer and compiled by KosmicKrisp for Metal ([ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)) | virglrenderer's `src/venus` and Mesa's KosmicKrisp in `virgl_render_server` | the guest | a process of the render server's, one for each Venus context | that context, the guest's Vulkan program | none: upstream C and C++, in a process without the worker's entitlements, that OSMates neither changes nor builds for fuzzing; virglrenderer's own fuzzers cover vrend, not Venus |
 | The render server's answers: a context's creation, a blob's descriptor and kind, a map's cache mode, fence numbers in shared memory | virglrenderer's `src/proxy` in the worker, `OSMatesVirgl/VirglRenderer.swift` | the render server, which the guest's commands may have taken over | worker, the GPU's renderer thread | the machine | none: the proxy is upstream C; the worker's own checks of a map, the descriptor's kind and length, run on every map, and `virtio-gpu-virgl` fuzzes the cache mode |
 | FUSE requests of virtio-fs | `OSMatesFUSE/FUSEServer.swift`, `FUSEProtocol.swift` | the guest | worker, virtio-fs's queue | the machine | `virtio-fs` |

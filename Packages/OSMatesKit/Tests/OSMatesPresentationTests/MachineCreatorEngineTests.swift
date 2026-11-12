@@ -30,18 +30,18 @@ extension MachineCreatorModelTests {
         }
     }
 
-    // Memory snapshots are on both engines, so the footnote leaves them out.
+    // Memory snapshots and 3D acceleration are on both engines, so the footnote leaves them out.
     @Test func theFootnoteSaysWhatTheEngineChanges() async throws {
         let model = try await makeModel()
         try choose("debian-13", in: model)
-        #expect(model.engineFacts?.has == [.rosetta, .secureBoot, .acceleratedGraphics])
+        #expect(model.engineFacts?.has == [.rosetta, .secureBoot])
         #expect(model.engineFacts?.lacks == [.battery, .fiveMouseButtons, .sound])
         #expect(model.engineTemplate?.takesSecureBoot == true)
 
         model.engine = .hypervisor
         #expect(model.engineFacts?.engine == .hypervisor)
         #expect(model.engineFacts?.has == [.battery, .fiveMouseButtons, .sound])
-        #expect(model.engineFacts?.lacks == [.rosetta, .secureBoot, .acceleratedGraphics])
+        #expect(model.engineFacts?.lacks == [.rosetta, .secureBoot])
         #expect(model.engineTemplate?.takesSecureBoot == false, "the form hides Secure Boot")
         model.secureBoot = true
         #expect(model.request?.secureBoot == nil && model.problems(for: .secureBoot).isEmpty)

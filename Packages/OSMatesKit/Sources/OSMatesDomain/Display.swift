@@ -13,8 +13,8 @@ public struct DisplaySpec: Codable, Hashable, Sendable {
     public var width: Int
     public var height: Int
     // Guest pixels per point of the window, and the scale Windows draws at: 1 for 100%, 2 for 200% (ADR-0044). A Mac
-    // display at 2 is drawn by macOS in a HiDPI mode on a Retina screen (ADR-0048), and a Linux display at 2 by a
-    // desktop that picks its scale from the display's size (ADR-0157).
+    // display at 2 is drawn by macOS in a HiDPI mode on a Retina screen (ADR-0048), and a Linux display at 2, on either
+    // engine, by a desktop that picks its scale from the display's size (ADR-0157).
     public var scale: Int
     // A Mac display's density, which macOS picks its modes by; nil is 80 per point of the scale.
     public var pixelsPerInch: Int?
@@ -93,6 +93,8 @@ public struct DisplaySpec: Codable, Hashable, Sendable {
     {
         var limits =
             switch (engine, system) {
+            // Hyprland draws at scale 2 only on whole points (ADR-0157).
+            case (.hypervisor, .linux): Limits(widths: 640...4088, heights: 480...4095, step: 8, heightStep: scale)
             case (.hypervisor, _): Limits(widths: 640...4088, heights: 480...4095, step: 8)
             // Virtualization.framework's virtio GPU gives no EDID, so Linux takes the CVT mode of the size, whose
             // width the kernel rounds down to a multiple of 8 (ADR-0136). The accelerated GPU's EDID holds 12 bits a
@@ -110,10 +112,7 @@ public struct DisplaySpec: Codable, Hashable, Sendable {
 
     public func validate(engine: VirtualMachineEngineKind, system: GuestOperatingSystem?) throws {
         guard Self.scales.contains(scale) else { throw DisplayError.unsupportedScale(scale) }
-        guard scale == 1 || system == .windows || system == .macOS || (engine, system) == (.virtualization, .linux)
-        else {
-            throw DisplayError.scaleUnavailable(scale)
-        }
+        guard scale == 1 || system != nil else { throw DisplayError.scaleUnavailable(scale) }
         if let pixelsPerInch {
             guard system == .macOS else { throw DisplayError.densityNeedsMacOS }
             guard Self.pixelsPerInchRange.contains(pixelsPerInch) else {
@@ -355,8 +354,7 @@ extension DisplayError: CustomStringConvertible {
         case .unsupportedScale(let scale):
             "A scale of \(scale) is not supported; use 1 or 2."
         case .scaleUnavailable(let scale):
-            "A scale of \(scale) is for Windows, macOS, and Linux on Virtualization.framework; other machines "
-                + "use 1."
+            "A scale of \(scale) is for Windows, macOS, and Linux machines; other machines use 1."
         case .densityNeedsMacOS:
             "Only a macOS machine's display has a density."
         case .unsupportedDensity(let density):

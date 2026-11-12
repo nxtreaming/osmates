@@ -8,26 +8,44 @@ public final class VirglGPU: @unchecked Sendable {
     private let thread: RendererThread
     private var device: VirglDevice?
     private let isRunning = Mutex(false)
-    private let width: Int
-    private let height: Int
-    private let edid: [UInt8]?
+    private let displays: [GPUDisplay]
     private let limits: GPULimits
     private let hostVisible: Bool
     // Counts what the display showed, which the device bumps on the renderer's thread and the window reads on its own.
     private let frames = Atomic<UInt64>(0)
+    // Each scanout's count, what each shows and the cursor, as the device last had them on the renderer's thread.
+    private let shown: Mutex<Shown>
     private let displayReads = Mutex<(@Sendable () -> Void)?>(nil)
+    private let displayChanges = Mutex<(@Sendable (_ scanout: Int, GPUDisplayChange) -> Void)?>(nil)
     // Set once by `start`, before the GPU takes jobs.
     public private(set) var metalDevice: (any MTLDevice)?
     // The capability sets the renderer fills, which the device offers.
     public private(set) var capsets: [UInt32] = []
 
+    private struct Shown {
+        var frames: [UInt64]
+        var scanouts: [GPUScanout?]
+        var cursor: GPUCursor?
+    }
+
     // The scanout's preferred size, which GET_DISPLAY_INFO tells, and its EDID, if any.
-    public init(width: Int, height: Int, edid: [UInt8]?, limits: GPULimits = .standard, hostVisible: Bool = false) {
-        self.width = width
-        self.height = height
-        self.edid = edid
+    public convenience init(
+        width: Int, height: Int, edid: [UInt8]?, limits: GPULimits = .standard, hostVisible: Bool = false
+    ) {
+        self.init(
+            displays: [GPUDisplay(width: width, height: height, edid: edid)], limits: limits, hostVisible: hostVisible)
+    }
+
+    // A scanout for each display, 1 to 16 (ADR-0188).
+    public init(displays: [GPUDisplay], limits: GPULimits = .standard, hostVisible: Bool = false) {
+        precondition((1...GPUProtocol.scanoutSlots).contains(displays.count), "a GPU of \(displays.count) scanouts")
+        self.displays = displays
         self.limits = limits
         self.hostVisible = hostVisible
+        shown = Mutex(
+            Shown(
+                frames: Array(repeating: 0, count: displays.count),
+                scanouts: Array(repeating: nil, count: displays.count)))
         thread = RendererThread(name: "com.osmates.gpu.renderer")
     }
 
@@ -41,6 +59,8 @@ public final class VirglGPU: @unchecked Sendable {
 
     public var requestLimit: Int { limits.requestBytes }
 
+    public var scanoutCount: Int { displays.count }
+
     // Makes the renderer on the GPU's thread, where it stays.
     public func start(renderer makeRenderer: @escaping @Sendable () throws -> any GPURenderer) throws {
         // The thread may still finish a batch after the GPU is gone.
@@ -51,9 +71,9 @@ public final class VirglGPU: @unchecked Sendable {
             do {
                 let renderer = try makeRenderer()
                 let device = VirglDevice(
-                    renderer: renderer, width: width, height: height, edid: edid, limits: limits,
-                    hostVisible: hostVisible)
+                    renderer: renderer, displays: displays, limits: limits, hostVisible: hostVisible)
                 device.frameChanged = { [weak self] in self?.frames.add(1, ordering: .releasing) }
+                device.displayChanged = { [weak self] scanout, change in self?.noteChange(scanout, change) }
                 device.displayRead = { [weak self] in self?.displayReads.withLock { $0 }?() }
                 device.schedule = { [thread] job in thread.async(job) }
                 self.device = device
@@ -103,6 +123,33 @@ public final class VirglGPU: @unchecked Sendable {
         }
     }
 
+    // A request as a queue gave it, copied out of guest memory once: decoded, its backing mapped with `map`, then run
+    // or refused. Either engine's transport hands it here after checking its length.
+    public func receive(
+        _ bytes: Data, on queue: GPUQueue, map: (_ address: UInt64, _ length: Int) -> GPUMemoryRegion?,
+        reply: @escaping @Sendable (Data) -> Void
+    ) {
+        // A header cut short claims no fence of the guest's.
+        guard bytes.count >= GPURequest.Header.size else {
+            return refuse(GPURequest.Header(type: 0), with: GPUResponse.unspecified, reply: reply)
+        }
+        let request: GPURequest
+        do {
+            request = try GPURequest(bytes)
+        } catch {
+            let response = (error as? GPURequestError)?.response ?? GPUResponse.unspecified
+            return refuse(GPURequest.Header(bytes), with: response, reply: reply)
+        }
+        var backing: [GPUMemoryRegion]?
+        switch request.command {
+        case .attachBacking(_, let entries), .resourceCreateBlob(_, let entries):
+            backing = GPUMemoryRegion.map(entries, with: map)
+        default:
+            break
+        }
+        execute(request, on: queue, backing: backing, reply: reply)
+    }
+
     // Waits until the renderer let go of the guest's memory; replies still waiting are dropped. The rest goes once the
     // host unmapped what the guest saw of the Mac's memory, and requests wait till then.
     public func reset() {
@@ -141,6 +188,40 @@ public final class VirglGPU: @unchecked Sendable {
         frames.load(ordering: .acquiring)
     }
 
+    // Changes each time the scanout shows something new; without waiting for the renderer.
+    public func generation(ofScanout index: Int) -> UInt64 {
+        shown.withLock { $0.frames.indices.contains(index) ? $0.frames[index] : 0 }
+    }
+
+    // What the scanout shows, as the device last had it; without waiting for the renderer.
+    public func shown(onScanout index: Int) -> GPUScanout? {
+        shown.withLock { $0.scanouts.indices.contains(index) ? $0.scanouts[index] : nil }
+    }
+
+    // The guest's cursor and the scanout it is on, as the device last had it.
+    public var cursor: GPUCursor? {
+        shown.withLock { $0.cursor }
+    }
+
+    // On the renderer's thread, where the device is.
+    private func noteChange(_ index: Int, _ change: GPUDisplayChange) {
+        guard let device else { return }
+        let (scanouts, cursor) = (device.scanouts, device.cursor)
+        shown.withLock { shown in
+            if shown.frames.indices.contains(index) {
+                shown.frames[index] &+= 1
+            }
+            shown.scanouts = scanouts
+            shown.cursor = cursor
+        }
+        displayChanges.withLock { $0 }?(index, change)
+    }
+
+    // Called on the renderer's thread with each change of a scanout, after the counts above took it.
+    public func onDisplayChange(_ handler: (@Sendable (_ scanout: Int, GPUDisplayChange) -> Void)?) {
+        displayChanges.withLock { $0 = handler }
+    }
+
     // Called on the renderer's thread when the guest's driver read a display that `setDisplay` changed.
     public func onDisplayRead(_ handler: (@Sendable () -> Void)?) {
         displayReads.withLock { $0 = handler }
@@ -148,9 +229,14 @@ public final class VirglGPU: @unchecked Sendable {
 
     // The size GET_DISPLAY_INFO tells from now on, with its EDID; `done` once the device has them.
     public func setDisplay(width: Int, height: Int, edid: [UInt8]?, done: @escaping @Sendable () -> Void) {
+        setDisplay(GPUDisplay(width: width, height: height, edid: edid), scanout: 0, done: done)
+    }
+
+    // A scanout's; `done` on the renderer's thread, after the requests before.
+    public func setDisplay(_ display: GPUDisplay, scanout index: Int, done: @escaping @Sendable () -> Void) {
         guard isRunning.withLock({ $0 }) else { return done() }
         thread.async { [self] in
-            device?.setDisplay(width: width, height: height, edid: edid)
+            device?.setDisplay(display, scanout: index)
             done()
         }
     }
@@ -160,18 +246,31 @@ public final class VirglGPU: @unchecked Sendable {
         into texture: any MTLTexture, signal event: any MTLSharedEvent, value: UInt64,
         done: @escaping @Sendable (Bool) -> Void
     ) {
+        present(scanout: 0, into: texture, signal: event, value: value, done: done)
+    }
+
+    public func present(
+        scanout index: Int, into texture: any MTLTexture, signal event: any MTLSharedEvent, value: UInt64,
+        done: @escaping @Sendable (Bool) -> Void
+    ) {
         guard isRunning.withLock({ $0 }) else { return done(false) }
         let target = PresentTarget(texture: texture, event: event)
         thread.async { [self] in
             guard let device else { return done(false) }
-            done(device.present(into: target.texture, signal: target.event, value: value))
+            done(device.present(into: target.texture, signal: target.event, value: value, scanout: index))
         }
     }
 
     // After the requests before; `done` runs on the renderer's thread, nil when it failed or the GPU stopped.
     public func read(width: Int, height: Int, done: @escaping @Sendable (GPUPixels?) -> Void) {
+        read(scanout: 0, width: width, height: height, done: done)
+    }
+
+    public func read(
+        scanout index: Int, width: Int, height: Int, done: @escaping @Sendable (GPUPixels?) -> Void
+    ) {
         guard isRunning.withLock({ $0 }) else { return done(nil) }
-        thread.async { [self] in done(device?.read(width: width, height: height)) }
+        thread.async { [self] in done(device?.read(width: width, height: height, scanout: index)) }
     }
 
     public func read(width: Int, height: Int) async -> GPUPixels? {
@@ -184,6 +283,41 @@ public final class VirglGPU: @unchecked Sendable {
     public func afterQueuedWork(_ done: @escaping @Sendable () -> Void) {
         guard isRunning.withLock({ $0 }) else { return done() }
         thread.async(done)
+    }
+
+    // One scanout as a presenter and its readers see it.
+    public func scanout(_ index: Int) -> VirglScanout {
+        VirglScanout(gpu: self, index: index)
+    }
+}
+
+// A scanout of a GPU of several, with what a presenter asks of the GPU for one (ADR-0188).
+public final class VirglScanout: Sendable {
+    public let gpu: VirglGPU
+    public let index: Int
+
+    init(gpu: VirglGPU, index: Int) {
+        self.gpu = gpu
+        self.index = index
+    }
+
+    public var metalDevice: (any MTLDevice)? { gpu.metalDevice }
+
+    public var generation: UInt64 { gpu.generation(ofScanout: index) }
+
+    public func present(
+        into texture: any MTLTexture, signal event: any MTLSharedEvent, value: UInt64,
+        done: @escaping @Sendable (Bool) -> Void
+    ) {
+        gpu.present(scanout: index, into: texture, signal: event, value: value, done: done)
+    }
+
+    public func read(width: Int, height: Int, done: @escaping @Sendable (GPUPixels?) -> Void) {
+        gpu.read(scanout: index, width: width, height: height, done: done)
+    }
+
+    public func afterQueuedWork(_ done: @escaping @Sendable () -> Void) {
+        gpu.afterQueuedWork(done)
     }
 }
 

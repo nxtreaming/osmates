@@ -220,8 +220,6 @@ public enum CreatorWords {
                 bundle: .module)
         case .engineNotForTemplate:
             String(localized: "This image runs on Virtualization.framework only.", bundle: .module)
-        case .engineLacks(.acceleratedGraphics):
-            String(localized: "OSMates’ own engine has no 3D acceleration for Linux.", bundle: .module)
         case .engineLacks:
             String(localized: "OSMates’ own engine lacks this for Linux.", bundle: .module)
         case .secureBootNeedsSignedLoader:

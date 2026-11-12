@@ -54,7 +54,7 @@ source dependencies explicit ([ADR-0004](adr/0004-layered-architecture.md)).
 | Values and validation | `OSMatesDomain` |
 | Ports and use cases | `OSMatesApplication` |
 | Process messages and transport | `OSMatesContracts`, `OSMatesXPC` |
-| Engines | `OSMatesVirtualization`, `OSMatesHypervisor` |
+| Engines | `OSMatesVirtualization`, `OSMatesHypervisor`, `OSMatesScanout` |
 | Device support | `OSMatesTPM`, `OSMatesFUSE`, `OSMatesAccessories` |
 | Networking | `OSMatesVmnet`, `OSMatesEgress`, `OSMatesCredentialProxy` |
 | Bundles and images | `OSMatesStorage`, `OSMatesImages` |
@@ -197,11 +197,11 @@ reconnect to the daemon through XPC, while guest traffic stays on that machine's
 [ADR-0063](adr/0063-creation-workers-end-with-creation.md),
 [ADR-0093](adr/0093-daemon-updates-restore-running-machines.md)).
 
-The worker of a Linux machine with 3D acceleration runs vrend, virglrenderer's OpenGL renderer, on its GPU thread, and
-starts virglrenderer's render server, `virgl_render_server`, from its bundle. The server runs each Venus context's
-Vulkan driver, KosmicKrisp, in a process of its own, in a process group the worker ends with the machine
-([ADR-0157](adr/0157-accelerated-linux-graphics.md),
-[ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)).
+The worker of a machine with 3D acceleration, on either engine, runs vrend, virglrenderer's OpenGL renderer, on its
+GPU thread, and starts virglrenderer's render server, `virgl_render_server`, from its bundle. The server runs each
+Venus context's Vulkan driver, KosmicKrisp, in a process of its own, in a process group the worker ends with the
+machine ([ADR-0157](adr/0157-accelerated-linux-graphics.md),
+[ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md), [ADR-0193](adr/0193-accelerated-gpu-on-the-engine.md)).
 
 ### `osmates`
 
@@ -357,23 +357,35 @@ machine's address rules ([ADR-0160](adr/0160-proxy-credentials.md)).
 ### `OSMatesVirtualization`
 
 Virtualization wraps Apple's VM framework in `VirtualizationEngine` and `VirtualizationMachine`. It depends on
-Application and Domain. It builds the VM configuration and implements display, input, saved state and guest connections
-through public APIs. `SecureBootStore` makes a Linux machine's variable store match its Secure Boot setting at each cold
-start, with the framework's default keys ([ADR-0167](adr/0167-secure-boot-for-signed-linux-loaders.md)). The worker
-supplies networking, guest-client construction and other adapter connections through closures. Framework machines run
-on the main actor, while Apple's service executes their virtual devices
-([ADR-0011](adr/0011-display-capture-and-input.md), [ADR-0017](adr/0017-macos-machines.md),
-[ADR-0064](adr/0064-hypervisor-memory-and-suspend.md)).
+Application, Domain, GPU and Scanout. It builds the VM configuration and implements display, input, saved state and
+guest connections through public APIs. `SecureBootStore` makes a Linux machine's variable store match its Secure Boot
+setting at each cold start, with the framework's default keys
+([ADR-0167](adr/0167-secure-boot-for-signed-linux-loaders.md)). The worker supplies networking, guest-client
+construction and other adapter connections through closures. Framework machines run on the main actor, while Apple's
+service executes their virtual devices ([ADR-0011](adr/0011-display-capture-and-input.md),
+[ADR-0017](adr/0017-macos-machines.md), [ADR-0064](adr/0064-hypervisor-memory-and-suspend.md)).
 
 ### `OSMatesHypervisor`
 
 Hypervisor implements `HypervisorEngine` and `HypervisorMachine`, including the Arm machine, virtual CPUs, device models
-and saved state. It depends on Application, Domain and TPM. A Linux guest's agent answers on `VirtioSocket`, a virtio
-socket device whose connections' host ends are socket pairs, and Windows' on `USBSerialPort`
-([ADR-0187](adr/0187-linux-on-the-engine.md)). The worker supplies networking, file service, host sound, display
-connections and the Mac's USB devices, keeping those adapters out of the engine's dependency graph. Device registers and
-guest memory are untrusted parser inputs, not ordinary application values ([ADR-0018](adr/0018-hypervisor-engine.md),
-[ADR-0020](adr/0020-hypervisor-devices.md), [ADR-0064](adr/0064-hypervisor-memory-and-suspend.md)).
+and saved state. It depends on Application, Domain, GPU, Scanout and TPM. A Linux guest's agent answers on
+`VirtioSocket`, a virtio socket device whose connections' host ends are socket pairs, and Windows' on `USBSerialPort`
+([ADR-0187](adr/0187-linux-on-the-engine.md)). A run with 3D acceleration has `AcceleratedVirtioGPU`, GPU's virgl device
+on the engine's PCI transport, whose blobs reach the guest through a BAR in a 64-bit window above RAM
+([ADR-0193](adr/0193-accelerated-gpu-on-the-engine.md)). The worker supplies networking, file service, host sound,
+display connections, the GPU's renderer and the Mac's USB devices, keeping those adapters out of the engine's
+dependency graph. Device registers and guest memory are untrusted parser inputs, not ordinary application values
+([ADR-0018](adr/0018-hypervisor-engine.md), [ADR-0020](adr/0020-hypervisor-devices.md),
+[ADR-0064](adr/0064-hypervisor-memory-and-suspend.md)).
+
+### `OSMatesScanout`
+
+Scanout shows an accelerated GPU's scanout on either engine: `ScanoutPresenter` has the renderer draw into a
+`CAMetalLayer`'s drawable and presents it on a shared event, `ScanoutView` holds that layer at the window's pixels, and
+`ScanoutStream` reads the scanout at a size for streams and captures. It depends on GPU alone, through `ScanoutSource`,
+which `VirglGPU` and its scanouts are. Virtualization's window refreshes its view at the screen's rate; Hypervisor's
+window ticks the presenter from its own paced link and shows the ramfb as an image until the guest's driver takes over
+([ADR-0157](adr/0157-accelerated-linux-graphics.md), [ADR-0189](adr/0189-120-hz-on-the-engine.md)).
 
 ### `OSMatesPlatform`
 

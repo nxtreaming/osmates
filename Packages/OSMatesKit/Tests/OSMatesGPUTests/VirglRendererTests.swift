@@ -586,6 +586,77 @@ struct VirglRendererTests {
         #expect(counters.rendererErrors == 0 && counters.flushes == 1)
     }
 
+    // ADR-0193: a scanout of a guest blob, B8G8R8X8 and R8G8B8X8, drawn from its copy at its size and into a drawable.
+    @Test func drawsAScanoutOfABlobFromItsCopy() async throws {
+        let folder = try #require(ANGLELibraries.folder)
+        let gpu = VirglGPU(width: 64, height: 48, edid: nil)
+        try gpu.start { try VirglRenderer(libraries: folder) }
+        defer { gpu.stop() }
+        gpu.driverReady(features: .offered)
+        let ram = TestRAM()
+
+        // A 128 by 64 framebuffer whose blue follows x, green y and red falls with x; the scanout shows 64 by 48 of it
+        // from (16, 8).
+        func expected(_ x: Int, _ y: Int) -> [UInt8] { [UInt8(x * 2), UInt8(y * 3), UInt8(255 - x)] }
+        for y in 0..<64 {
+            for x in 0..<128 {
+                for (index, value) in (expected(x, y) + [0]).enumerated() {
+                    ram.bytes.storeBytes(of: value, toByteOffset: (y * 128 + x) * 4 + index, as: UInt8.self)
+                }
+            }
+        }
+        let blob = R.createBlob(
+            1, memory: 1, flags: 0, blob: 0, size: 32768, entries: [(TestRAM.base, 32768)], context: 0)
+        #expect(R.type(of: try send(gpu, blob, ram: ram)) == 0x1100)
+        func scanout(format: UInt32) -> GPURequest {
+            R.request(
+                R.header(0x010D) + R.words(16, 8, 64, 48, 0, 1, 128, 64, format, 0) + R.words(512, 0, 0, 0)
+                    + R.words(0, 0, 0, 0))
+        }
+        func pixel(_ pixels: [UInt8], width: Int, _ x: Int, _ y: Int) -> [UInt8] {
+            Array(pixels[(y * width + x) * 4..<(y * width + x) * 4 + 3])
+        }
+        #expect(R.type(of: try send(gpu, scanout(format: 2), ram: ram)) == 0x1100)
+        let read = [UInt8](try #require(await gpu.read(width: 64, height: 48)).bytes)
+        for (x, y) in [(0, 0), (63, 0), (0, 47), (63, 47), (17, 29)] {
+            #expect(pixel(read, width: 64, x, y) == expected(x + 16, y + 8), "(\(x), \(y)), the first row at the top")
+        }
+
+        // R8G8B8X8 reads the same bytes with red and blue the other way round.
+        #expect(R.type(of: try send(gpu, scanout(format: 134), ram: ram)) == 0x1100)
+        let swapped = [UInt8](try #require(await gpu.read(width: 64, height: 48)).bytes)
+        #expect(pixel(swapped, width: 64, 5, 7) == Array(expected(21, 15).reversed()))
+
+        // A flush copies what the guest drew since.
+        for x in 16..<80 {
+            ram.bytes.storeBytes(of: UInt8(0x11), toByteOffset: (8 * 128 + x) * 4 + 1, as: UInt8.self)
+        }
+        let flush = R.request(R.header(0x0104) + R.words(0, 0, 128, 64, 1, 0))
+        #expect(R.type(of: try send(gpu, flush, ram: ram)) == 0x1100)
+        let flushed = [UInt8](try #require(await gpu.read(width: 64, height: 48)).bytes)
+        #expect(pixel(flushed, width: 64, 3, 0)[1] == 0x11)
+        #expect(pixel(flushed, width: 64, 3, 1) == pixel(swapped, width: 64, 3, 1))
+
+        let device = try #require(gpu.metalDevice)
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm, width: 128, height: 96, mipmapped: false)
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .private
+        let texture = try #require(device.makeTexture(descriptor: descriptor))
+        let event = try #require(device.makeSharedEvent())
+        let drew = await withCheckedContinuation { continuation in
+            gpu.present(into: texture, signal: event, value: 3) { continuation.resume(returning: $0) }
+        }
+        #expect(drew)
+        let presented = try #require(Self.pixels(of: texture, after: event, value: 3))
+        #expect(pixel(presented, width: 128, 11, 15) == pixel(flushed, width: 64, 5, 7), "a whole square of the copy")
+
+        #expect(R.type(of: try send(gpu, R.unref(1), ram: ram)) == 0x1100)
+        let gone = [UInt8](try #require(await gpu.read(width: 64, height: 48)).bytes)
+        #expect(gone.allSatisfy { $0 == 0 }, "no scanout once the blob went")
+        #expect(gpu.counters.rendererErrors == 0)
+    }
+
     // A texture's pixels once the GPU signalled `value`, which a blit copies out; nil when the event does not come.
     static func pixels(of texture: any MTLTexture, after event: any MTLSharedEvent, value: UInt64) -> [UInt8]? {
         let (width, height) = (texture.width, texture.height)

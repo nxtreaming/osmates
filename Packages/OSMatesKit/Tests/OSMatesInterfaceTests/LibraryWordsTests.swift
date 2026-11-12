@@ -109,7 +109,7 @@ import Testing
     // What a Linux machine's engine changes, as the creator, the info inspector and Settings say it (ADR-0187).
     @Test func anEngineNoteSaysWhatTheChoiceChanges() {
         let devices = ["the Mac’s battery", "back and forward mouse buttons", "sound"].formatted(.list(type: .and))
-        let settings = ["Rosetta", "Secure Boot", "3D acceleration"].formatted(.list(type: .and))
+        let settings = ["Rosetta", "Secure Boot"].formatted(.list(type: .and))
         let engine = EngineFacts(engine: .hypervisor, system: .linux).distinguishing(for: .linux)
         #expect(LibraryWords.engineNote(engine) == "With \(devices). Without \(settings).")
         let server = EngineFacts(engine: .virtualization, system: .linux, settingsOn: [])

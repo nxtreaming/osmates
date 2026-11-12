@@ -210,3 +210,38 @@ date: 2026-11-09
   commits since 5e54bfe0 change no API or build option the worker uses: they fix cursor readback, which the worker
   does not call, restore the read framebuffer after a readback, and skip formatting the levels the default logger
   drops, while the worker's own callback still gets every level.
+- Point 5 is amended on 2026-11-12: the presentation is one for both engines. `OSMatesScanout`, a module both engines
+  link, holds `ScanoutPresenter` (the `CAMetalLayer`, the shared event, one present at a time), `ScanoutView` and
+  `ScanoutStream` (reads of the scanout at a size, one at a time, only of what is new), over `ScanoutSource`, which
+  `VirglGPU` and each of its scanouts are. Virtualization.framework's window, stream, screenshots and recordings work
+  as before: its view presents at every refresh of its screen, and its stream feeds the window's frame counter. On
+  the engine, the accelerated GPU's scanouts ([ADR-0193](0193-accelerated-gpu-on-the-engine.md)) are the displays'
+  GPU framebuffers under the rules of [ADR-0030](0030-virtio-gpu.md) point 4,
+  [ADR-0114](0114-windows-driver-updates-and-display-recovery.md) points 9 and 10 and
+  [ADR-0188](0188-several-displays-on-the-engine.md): the ramfb until the guest's driver sets a scanout up, the
+  scanout once it does, its last frame for a second while the driver replaces it, and the ramfb again when
+  the GPU shows nothing, as after its renderer stopped, or when the ramfb changes while the GPU is quiet. A scanout
+  counts as drawn from its first flush. The window draws the ramfb and the 2D GPU as images, as before, and an
+  accelerated scanout on the shared layer over the frame the image would have, letterboxed, at the window's pixels;
+  the window's display link ticks the presenter at [ADR-0189](0189-120-hz-on-the-engine.md)'s pace and runs on while a
+  present waits or is on its way. A display after the first does the same in its own window. Screenshots, `wait`,
+  thumbnails, recordings and views read the scanout from the renderer at its own size, which is the guest's pixels,
+  up to the engine's largest display, 4088 x 4095, as the guest sets the size; a read the renderer fails is no
+  screenshot. A Linux display on the engine takes the scale 1 or 2 in whole points, as on Virtualization.framework:
+  the accelerated GPU's EDID gives the size at the scale, the 2D GPU's none, so a desktop there takes the scale
+  through the guest step. Tests: `ScanoutPresenterTests`, `ScanoutStreamTests` in
+  `OSMatesScanoutTests`, `AcceleratedScanoutTests`, `FramebufferScanoutTests`, `AcceleratedDisplayViewTests`,
+  `DisplayTests.linuxOnTheEngineTakesScaleTwoInWholePoints`.
+- Points 2 and 3 are amended by [ADR-0193](0193-accelerated-gpu-on-the-engine.md) on 2026-11-12: the device has a
+  scanout for each display it is made with, one on Virtualization.framework and the machine's displays on the engine.
+  `GET_DISPLAY_INFO` places them side by side, `GET_EDID`, `SET_SCANOUT` and the cursor name theirs and refuse one
+  past the count, and the cursor shows only on its own. A flush now reaches a scanout only where its rectangle meets
+  the part of the resource the scanout shows, as QEMU's does, where before any flush of the scanout's resource
+  counted as a new frame. The transports' copy of a request goes through one `VirglGPU.receive`, which decodes it,
+  maps its backing and runs or refuses it.
+- Points 1 and 3 and the amendment of 2026-11-10 that refused `SET_SCANOUT_BLOB` are amended by
+  [ADR-0193](0193-accelerated-gpu-on-the-engine.md) on 2026-11-12: the setting is also a Linux machine's on the
+  engine, and any other machine refuses it with "3D acceleration is for Linux machines with a display." The device
+  takes `SET_SCANOUT_BLOB` for a blob in a linear layout of one plane in a 32-bit format, of guest memory or of host
+  memory the renderer shares, copies the shown rectangle at the scanout's set-up and at each flush that reaches it, and
+  draws the copy as it draws a resource (ADR-0193 point 10). A Linux compositor still scans out vrend's resources.

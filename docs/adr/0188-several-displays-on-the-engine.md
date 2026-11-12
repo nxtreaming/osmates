@@ -125,6 +125,10 @@ layout, and `display/set` of the guest agent makes one GPU path the only active 
 - Amended by [ADR-0187](0187-linux-on-the-engine.md): a Linux machine whose creation chose OSMates' own engine is a
   library machine on the engine whose guest draws every display, so Machine Settings > Display offers it Displays,
   and `vm set --displays` and the `displayCount` change give it more without the one-display cost.
+- Point 2 is amended by [ADR-0193](0193-accelerated-gpu-on-the-engine.md): a run with 3D acceleration has the
+  accelerated GPU in place of `VirtioGPU`, with the same rules for its scanouts: each sized on its own and placed side
+  by side, `GET_EDID`, `SET_SCANOUT` and the cursor of a scanout past the count refused, and a flush reaching each
+  scanout whose rectangle it meets. It saves no state, so its run saves no memory.
 
 Tests: `VirtioGPUScanoutTests`, `FurtherDisplayTests`, `DisplayWindowSetTests`, `DisplayCountTests`,
 `MachineSettingsModelTests.offersDisplaysOnlyWhereTheGuestDrawsEveryOne`,

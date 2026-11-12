@@ -4,6 +4,8 @@ import Foundation
 import Hypervisor
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesGPU
+import OSMatesScanout
 import OSMatesTPM
 import Synchronization
 import os
@@ -56,7 +58,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     let ramfb: Ramfb?
     let displays: [MachineDisplay]
     var display: MachineDisplay? { displays.first }
-    private var gpu: VirtioGPU?
+    private var gpu: (any MachineGPU)?
+    // Starts the renderer of the accelerated GPU, which the worker hands the engine (ADR-0193).
+    private let makeGPURenderer: HypervisorEngine.GPURendererMaker?
     let input: USBInput
     private var usb: XHCIController?
     // The Mac's devices on the controller's ports for them, when the worker can open devices (ADR-0192).
@@ -106,10 +110,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         guestAgent: HypervisorEngine.GuestAgentEndpoint? = nil,
         serialPortID: USBDeviceID, sound: HypervisorEngine.SoundHost? = nil,
         makeVideo: HypervisorEngine.VideoMaker? = nil, makeViewSource: HypervisorEngine.ViewSourceMaker? = nil,
-        consoleLogs: any ConsoleLogs, engineRevision: String?, discs: [OpenedDisc?] = [],
-        openUSB: MachineUSBPassthrough.Opener? = nil
+        makeGPURenderer: HypervisorEngine.GPURendererMaker? = nil, consoleLogs: any ConsoleLogs,
+        engineRevision: String?, discs: [OpenedDisc?] = [], openUSB: MachineUSBPassthrough.Opener? = nil
     ) throws {
         self.spec = spec
+        self.makeGPURenderer = makeGPURenderer
         self.openUSB = openUSB
         self.makeVideo = makeVideo
         self.makeViewSource = makeViewSource
@@ -218,7 +223,16 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         Self.logger.notice(
             "Hypervisor.framework on this Mac: \(limits.maximumCPUCount) vCPUs, guest addresses of \(limits.defaultAddressBits) to \(limits.maximumAddressBits) bits, a \(limits.redistributorRegionSize >> 20) MiB redistributor region"
         )
-        let addressBits = try limits.addressBits(cpuCount: spec.cpuCount, memorySize: spec.memorySize)
+        let graphics = Self.acceleratedGraphics(
+            for: spec, accelerated: spec.hasAcceleratedGraphics, displays: displays.count, restoring: restoring,
+            limits: limits, makeRenderer: makeGPURenderer)
+        // A build that does not finish lets the renderer go, as virglrenderer keeps one renderer a process.
+        var isBuilt = false
+        defer {
+            if !isBuilt { graphics?.gpu.stop() }
+        }
+        let addressBits = try limits.addressBits(
+            cpuCount: spec.cpuCount, memorySize: spec.memorySize, highWindow: graphics?.highWindow)
         let addressSpace = hv_vm_config_create()
         try check(hv_vm_config_set_ipa_size(addressSpace, addressBits), "hv_vm_config_set_ipa_size")
         try check(hv_vm_create(addressSpace), "hv_vm_create")
@@ -247,7 +261,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let caches = Self.processorCaches()
         let tables = ACPITables(
             cpuCount: spec.cpuCount, caches: caches, interruptController: interruptController, tpm: tpm?.kind,
-            batterySerial: identity.serial(of: "battery/0"), hasGenerationCounter: spec.generation != nil)
+            batterySerial: identity.serial(of: "battery/0"), hasGenerationCounter: spec.generation != nil,
+            highPCIMemory: graphics?.highWindow)
         let generationCounter = spec.generation.map { GenerationCounter(memory: ram, generation: $0) }
         self.generationCounter = generationCounter
         let firstSPI = interruptController.firstSPI
@@ -305,7 +320,19 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             disks.append(controller)
             functions[slots.disk(index)] = controller
         }
-        if let display, let size = spec.display, let slot = slots.gpu(of: spec) {
+        if let graphics, let size = spec.display, let slot = slots.gpu(of: spec) {
+            let gpu = AcceleratedVirtioGPU(
+                memory: ram, ram: guestRAM, gpu: graphics.gpu, display: size, system: spec.guestSystem,
+                hostVisible: graphics.highWindow.map { HostVisibleRegion(window: $0) },
+                interruptLine: interruptLine(forSlot: slot), sendMessage: sendMessage)
+            // Only the first display's size is the machine's (ADR-0044, ADR-0188).
+            let shown = AcceleratedDisplays(
+                displays: displays, sources: gpu.scanouts,
+                sizeChanged: { [weak self] width, height in self?.displayShows(width: width, height: height) })
+            graphics.gpu.onDisplayChange { scanout, change in shown.take(change, on: scanout) }
+            self.gpu = gpu
+            functions[slot] = gpu
+        } else if let display, let size = spec.display, let slot = slots.gpu(of: spec) {
             let gpu = VirtioGPU(
                 memory: ram, width: size.width, height: size.height, scanouts: displays.count,
                 presented: { [weak self] scanout, width, height, isDrawn in
@@ -346,7 +373,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         // Written where vCPU 0 enters the firmware, by `start` and each reset, never by a restore.
         deviceTree = MachineDescription(
             cpuCount: spec.cpuCount, memorySize: spec.memorySize, interruptController: interruptController,
-            tpm: tpm?.kind
+            tpm: tpm?.kind, highPCIMemory: graphics?.highWindow
         ).deviceTree().encoded()
 
         cpus = (0..<spec.cpuCount).map { VirtualCPU(index: $0, processorID: processor.midr, machine: self) }
@@ -358,16 +385,19 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             files: [ramfb?.file].compactMap(\.self) + tables.files() + (generationCounter?.files ?? [])
                 + SMBIOSTables(spec: spec, processor: processor, caches: caches).files())
         let trustedPlatform: [any MMIODevice] = tpm.map { [$0, PhysicalPresence()] } ?? []
+        let highWindow: [any MMIODevice] =
+            graphics?.highWindow.map { [PCIMemoryWindow(host: pci, base: $0.lowerBound, size: UInt64($0.count))] } ?? []
         bus = MMIOBus(
             devices: [
                 code, variables, uart, realTimeClock, configuration, pci, PCIMemoryWindow(host: pci),
                 events, supply,
-            ] + trustedPlatform)
+            ] + trustedPlatform + highWindow)
         let optional: [(any Resettable)?] = [ramfb, tpm, generationCounter]
         resettable = [code, variables, uart, configuration, pci, events] + optional.compactMap(\.self)
         if !restoring {
             followTheBattery()
         }
+        isBuilt = true
     }
 
     // Without them the guest is told of no cache, as before ADR-0076.
@@ -735,11 +765,14 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         }
     }
 
-    // Saved devices without the GPU would have to come back without it at every restore (ADR-0114).
+    // Saved devices without the GPU would have to come back without it at every restore (ADR-0114). The accelerated
+    // GPU's state is the renderer's, which nothing saves (ADR-0193).
     public var memorySaving: MemorySaving {
         get async {
-            spec.basicDisplay == true
-                ? .unsupported("it runs on its basic display, without its virtio GPU") : .supported
+            if spec.basicDisplay == true {
+                return .unsupported("it runs on its basic display, without its virtio GPU")
+            }
+            return gpu is AcceleratedVirtioGPU ? .unsupported(AcceleratedGraphics.memoryNotSaved) : .supported
         }
     }
 
@@ -905,7 +938,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let before =
             index == 0 ? "screenshots before the firmware draws" : "screenshots of a display the guest has not set up"
         if let maxPixelSize {
-            guard let image = display.png(maxPixelSize: maxPixelSize) else { throw HypervisorError.unsupported(before) }
+            guard let image = await display.readPNG(maxPixelSize: maxPixelSize) else {
+                throw HypervisorError.unsupported(before)
+            }
             return Screenshot(png: image.data, width: image.width, height: image.height, display: index)
         }
         guard let image = await display.capture() else { throw HypervisorError.unsupported(before) }
@@ -976,7 +1011,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                 { [weak display] last in
                     guard let display else { return nil }
                     let frame = display.frame
-                    guard frame != last, let image = display.image() else { return nil }
+                    guard frame != last, let image = await display.readImage() else { return nil }
                     return (image, frame)
                 },
                 { [weak self, weak display] in
@@ -1020,7 +1055,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         } catch {
             return .failed(String(describing: error))
         }
-        let change = gpu.setPreferredSize(width: requested.width, height: requested.height)
+        let change = gpu.setPreferredSize(requested, scanout: 0)
         var state = change.state
         let deadline = ContinuousClock.now + Self.acknowledgementTimeout
         while state == .announced, ContinuousClock.now < deadline {
@@ -1059,7 +1094,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     }
 
     // The GPU's scanout took a size of the engine's rule; Windows put its pointer somewhere of its own choosing.
-    private func displayShows(width: Int, height: Int) {
+    func displayShows(width: Int, height: Int) {
         input.forgetPointer()
         continuation.yield(.displayChanged(DisplaySpec(width: width, height: height, scale: display?.scale ?? 1)))
     }
@@ -1246,7 +1281,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         return try makeVideo(file, size.width, size.height, limits) { [weak display] last in
             guard let display else { return nil }
             let frame = display.frame
-            guard frame != last, let image = display.image() else { return nil }
+            guard frame != last, let image = await display.readImage() else { return nil }
             return (image, frame)
         }
     }

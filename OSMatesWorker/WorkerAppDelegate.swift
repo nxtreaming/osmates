@@ -124,11 +124,24 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             EngineViewSource(frames: frames, display: display)
         }
         // ANGLE's libraries, which the worker's bundle embeds, load only for a machine with the accelerated GPU, and
-        // the render server starts only for it.
+        // the render server starts only for it, on either engine.
         let frameworks =
             Bundle.main.privateFrameworksURL
             ?? Bundle.main.bundleURL.appending(path: "Contents/Frameworks", directoryHint: .isDirectory)
         let renderServer = RenderServer.inBundle(Bundle.main.bundleURL)
+        #if DEBUG
+            // A suite has a machine's renderer fail to start, so that its run keeps the 2D GPU (ADR-0193 point 2).
+            let rendererFails =
+                (UserDefaults.standard.stringArray(forKey: "TestFailingGPURenderers") ?? []).contains(id.description)
+        #else
+            let rendererFails = false
+        #endif
+        let makeGPURenderer: HypervisorEngine.GPURendererMaker = {
+            if rendererFails {
+                throw VirglRendererError.failed("TestFailingGPURenderers names this machine")
+            }
+            return try VirglRenderer(libraries: frameworks, renderServer: renderServer)
+        }
         // Windows' and macOS's windows take files dropped on them and drags carried off them alike (ADR-0043).
         let dropFiles: FileDropHandler = { [weak self] files, point in self?.drop(files, at: point) }
         let dragOut = FileDragOut(
@@ -161,7 +174,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             consoleLogs: consoleLogs, reserve: reserve, diskCaching: diskCaching, rootDiskImage: rootDiskImage,
             makeVideo: makeVideo, makeViewSource: makeGuestViews,
             sound: SoundHosts.framework(), discImages: discImages,
-            makeGPURenderer: { try VirglRenderer(libraries: frameworks, renderServer: renderServer) },
+            makeGPURenderer: makeGPURenderer,
             openGuestInput: { connection in try await GuestInputConnection.open(over: connection) },
             openGuestDNS: { connection in try await GuestDNSConnection.open(over: connection) },
             fileDrags: (drop: dropFiles, dragOut: dragOut),
@@ -200,7 +213,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 sound: SoundHosts.make(machine: id, logger: logger), makeVideo: makeVideo,
                 makeViewSource: makeEngineViews, engineRevision: build.engine,
                 presentFurtherDisplays: { [weak self] displays in self?.present(displays) },
-                openUSB: { try await usbDevices.open($0) }),
+                openUSB: { try await usbDevices.open($0) }, makeGPURenderer: makeGPURenderer),
         ])
         let guestAgents = Result { try GuestAgentPackages.load(from: resources) }.mapError { error in
             ServiceError.guestAgentUnavailable("The app's guest agents cannot be read: \(error)")

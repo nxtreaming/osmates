@@ -121,6 +121,13 @@ date: 2026-11-10
 - A guest request for the suspension: any client could send it.
 - A `revert` action by name: two updates to one build leave two snapshots of that name, so the action carries the id.
 
+## Amendments
+
+- Point 1 is amended by [ADR-0193](0193-accelerated-gpu-on-the-engine.md) point 11 on 2026-11-12: a Debug build writes
+  one variable of a machine that exists, `SecureBootEnable`, into the store of a shut-down Windows clone that the
+  person turns Secure Boot off or on for, so that a test-signed driver loads. PK, KEK, db and dbx stay as Windows left
+  them. A Release build never writes it.
+
 Tests: `FirmwareUpdateTests`, `GuestBitLockerTests`, `FirmwareVariableStoreTests.readsTheLayoutFromHeadersOnly`,
 `FirmwareVariableStoreTests.tellsLayoutsApartAndSaysHow`, `FileMachineStoreTests.replacesTheFirmwareAlone`,
 `FileMachineStoreTests.aSnapshotHoldsTheFirmwareAndARevertBringsItBack`,

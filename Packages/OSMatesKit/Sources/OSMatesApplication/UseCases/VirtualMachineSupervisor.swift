@@ -2017,6 +2017,15 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     static let repositoryRead = Duration.seconds(2)
 
+    // True for a Debug build's Secure Boot switch on a Windows clone; a Release build has none (ADR-0193 point 11).
+    private func developerSwitch(_ change: MachineSettingChange, of configuration: MachineConfiguration?) -> Bool {
+        #if DEBUG
+            configuration.map { DeveloperSecureBoot.isSwitch(change, for: $0) } ?? false
+        #else
+            false
+        #endif
+    }
+
     private func writableShare(after change: MachineSettingChange, of name: String) async throws -> SharedFolder? {
         switch change {
         case .share(let share) where !share.readOnly:
@@ -2079,8 +2088,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if let refused = configuration?.preset?.refusal(of: change, policy: current.egressPolicy) {
             throw ServiceError.agentSandbox(machine: current.name, refused: refused)
         }
+        let isDeveloperSwitch = developerSwitch(change, of: configuration)
         do {
-            try change.validate(for: current, limits: configuration.map(library.resourceLimits(of:)))
+            if !isDeveloperSwitch {
+                try change.validate(for: current, limits: configuration.map(library.resourceLimits(of:)))
+            }
         } catch let error as ClipboardError {
             throw ServiceError.clipboardNotOnThisGuest(error.description)
         } catch let error as SharedFolderError {
@@ -2197,6 +2209,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 try recordFixedAddress(
                     address, of: configuration, on: choice, library: machines, running: running)
             }
+            #if DEBUG
+                if isDeveloperSwitch, case .secureBoot(let on) = change {
+                    try await library.setDeveloperSecureBoot(on, of: configuration)
+                }
+            #endif
             let recorded: MachineConfiguration
             do {
                 recorded = try await library.record(change, for: configuration)

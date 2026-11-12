@@ -142,6 +142,10 @@ public protocol MachineStore: Sendable {
     func variableStoreLayout(of file: URL) async throws -> FirmwareVariableStore.Layout
     // A stopped machine's firmware.fd replaced in one step by a clone of `code`, its mode kept; its variables stay.
     func replaceFirmware(of id: VirtualMachineID, with code: URL) async throws
+    #if DEBUG
+        // A stopped machine's SecureBootEnable in nvram.bin, its other variables kept (ADR-0193 point 11).
+        func setSecureBootEnable(_ on: Bool, of id: VirtualMachineID) async throws
+    #endif
     // The suspension the machine's bundle holds, nil when none, and its end (ADR-0064).
     func suspension(of id: VirtualMachineID) async throws -> Suspension?
     func discardSuspension(of id: VirtualMachineID) async throws

@@ -733,7 +733,7 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
 
     // A scanout as a display shows it; scanout 0 is the device's own properties.
     func display(_ index: Int) -> any PresentedDisplay {
-        index == 0 ? self : GPUScanout(gpu: self, index: index)
+        index == 0 ? self : VirtioGPUScanout(gpu: self, index: index)
     }
 
     // What scanout 0 shows.
@@ -854,7 +854,7 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
 }
 
 // A scanout after the first, as its display reads it.
-final class GPUScanout: PresentedDisplay {
+final class VirtioGPUScanout: PresentedDisplay {
     let gpu: VirtioGPU
     let index: Int
 

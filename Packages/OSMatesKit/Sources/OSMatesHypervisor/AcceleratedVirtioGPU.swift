@@ -1,0 +1,385 @@
+import Foundation
+import OSMatesDomain
+import OSMatesGPU
+import Synchronization
+import os
+
+// What the machine asks of its virtio GPU, the 2D one or the accelerated one (ADR-0193).
+protocol MachineGPU: AnyObject, Sendable {
+    // A scanout's new preferred size, which the driver learns of at once when it has MSI-X, and otherwise when it
+    // starts next.
+    func setPreferredSize(_ display: DisplaySpec, scanout: Int) -> (number: Int, state: VirtioGPU.ChangeState)
+    // Nil once a later size of its scanout replaced it.
+    func state(ofChange number: Int) -> VirtioGPU.ChangeState?
+    // Where the guest's cursor points on scanout 0, nil while it shows none there.
+    var pointer: (x: Int, y: Int)? { get }
+    func quiesce()
+    func resume()
+    func stop()
+}
+
+extension VirtioGPU: MachineGPU {
+    func setPreferredSize(_ display: DisplaySpec, scanout: Int) -> (number: Int, state: ChangeState) {
+        setPreferredSize(width: display.width, height: display.height, scanout: scanout)
+    }
+}
+
+// The virtio GPU of a machine with 3D acceleration on the engine (VIRTIO 1.4, 5.7): VIRGL, EDID, RESOURCE_BLOB,
+// CONTEXT_INIT and BLOB_ALIGNMENT, a scanout for each display, and the host-visible region, shared memory region 1,
+// behind BAR 2 (ADR-0193). Its queues go to `VirglGPU`, as GPUTransport's go on Virtualization.framework: a doorbell
+// schedules the work, which copies each request out of guest memory once, on the device's queue, with `deviceLock`
+// held. Replies come back from the renderer's thread through that queue, which returns their chains unless the driver
+// reset the device since; the renderer's thread never waits for `deviceLock`, which a reset holds while it waits for
+// the renderer.
+final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU, @unchecked Sendable {
+    // `displays`, `events` and `changes` are guarded by `deviceLock`; `isScheduled` guards itself.
+    static let hostVisibleBAR = 2
+    // VIRTIO_GPU_EVENT_DISPLAY.
+    static let displayEvent: UInt32 = 1
+    // As the 2D GPU's: viogpudo gives its framebuffers as much memory as BAR 0 has.
+    static let barSize = VirtioGPU.barSize
+
+    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
+
+    private struct Change {
+        var number: Int
+        // GET_DISPLAY_INFO answered with the size, and the driver cleared the display event; either may come first.
+        var isServed = false
+        var isCleared = false
+        var state = VirtioGPU.ChangeState.announced
+    }
+
+    // A scanout's preferred size, the last the renderer took and what GET_DISPLAY_INFO answered since.
+    private struct Display {
+        var preferred: DisplaySpec
+        var applied: (number: Int, display: DisplaySpec)?
+        var served: DisplaySpec?
+        var change: Change?
+    }
+
+    let gpu: VirglGPU
+    let scanoutCount: Int
+    let hostVisible: HostVisibleRegion?
+    // Keeps guest RAM mapped while the renderer may hold pointers into it, which it holds none of after `stop`; guarded
+    // by `deviceLock`.
+    private var ram: AnyObject?
+    private let system: GuestOperatingSystem?
+    private let work = DispatchQueue(label: "com.osmates.hypervisor.virtio-gpu-3d", qos: .userInitiated)
+    private let isScheduled = Mutex(false)
+    // Serializes reading BAR 2 and placing the region, so that the last of two concurrent writes places it.
+    private let following = Mutex(())
+    private var displays: [Display]
+    private var events: UInt32 = 0
+    private var changes = 0
+
+    // `gpu` started, with as many displays as the machine and the host-visible region when `hostVisible` is there.
+    // `ram` owns `memory`.
+    init(
+        memory: GuestMemory, ram: AnyObject, gpu: VirglGPU, display: DisplaySpec, system: GuestOperatingSystem?,
+        hostVisible: HostVisibleRegion?, interruptLine: @escaping @Sendable (Bool) -> Void,
+        sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
+    ) {
+        self.gpu = gpu
+        self.ram = ram
+        self.system = system
+        self.hostVisible = hostVisible
+        scanoutCount = gpu.scanoutCount
+        displays = Array(
+            repeating: Display(preferred: display, applied: (0, display)), count: gpu.scanoutCount)
+        let regions = hostVisible.map {
+            [SharedMemoryRegion(id: GPUProtocol.hostVisibleRegion, bar: Self.hostVisibleBAR, size: $0.size)]
+        }
+        super.init(
+            memory: memory, deviceType: GPUProtocol.deviceType,
+            classCode: UInt32(GPUProtocol.pciClass) << 16 | UInt32(GPUProtocol.pciSubclass) << 8,
+            features: UInt64(GPUFeatures.offered.rawValue), queueSizes: [256, 256], barSize: Self.barSize,
+            sharedMemory: regions ?? [], interruptLine: interruptLine, sendMessage: sendMessage)
+        if let hostVisible {
+            gpu.attach(sharedMemory: hostVisible)
+        }
+        let work = work
+        gpu.onDisplayRead { [weak self] in
+            work.async { [weak self] in self?.displayRead() }
+        }
+    }
+
+    // The scanouts as the window and its readers see them.
+    var scanouts: [VirglScanout] {
+        (0..<scanoutCount).map(gpu.scanout)
+    }
+
+    // What the renderer starts with: each of `count` scanouts at the machine's display, nil when no EDID holds it.
+    static func displays(_ display: DisplaySpec, count: Int, system: GuestOperatingSystem?) -> [GPUDisplay]? {
+        guard let edid = edid(of: display, system: system) else { return nil }
+        return Array(
+            repeating: GPUDisplay(width: display.width, height: display.height, edid: edid.bytes), count: count)
+    }
+
+    // The display's size at its scale tells a Linux desktop which scale to pick, as on Virtualization.framework
+    // (ADR-0157); the EDID offers 120 Hz as the engine's 2D GPU's does (ADR-0189). Nil for a size no EDID holds.
+    static func edid(of display: DisplaySpec, system: GuestOperatingSystem?) -> EDID? {
+        let size = display.linuxPhysicalSize
+        return EDID(
+            width: display.width, height: display.height,
+            limits: DisplaySpec.limits(engine: .hypervisor, system: system, scale: display.scale),
+            imageSize: system == .linux ? EDID.ImageSize(width: size.width, height: size.height) : nil,
+            offersHighRefresh: true)
+    }
+
+    // MARK: - Configuration (5.7.4)
+
+    // events_read, events_clear, num_scanouts, num_capsets and blob_alignment.
+    override func readDeviceSpecific(at offset: UInt64, width: Int) -> UInt64 {
+        Self.read(
+            AML.bytes(events) + AML.bytes(UInt32(0)) + AML.bytes(UInt32(scanoutCount))
+                + AML.bytes(UInt32(gpu.capsets.count)) + AML.bytes(GPUProtocol.blobAlignment),
+            at: offset, width: width)
+    }
+
+    // Writing a bit of events_clear clears that event; one display event announces the changes of every scanout.
+    override func writeDeviceSpecific(_ value: UInt64, at offset: UInt64, width: Int) {
+        guard (4..<8).contains(offset) else { return }
+        let cleared = UInt32(truncatingIfNeeded: value << (8 * (offset - 4))) & events
+        events &= ~cleared
+        guard cleared & Self.displayEvent != 0 else { return }
+        for index in displays.indices where displays[index].change?.state == .announced {
+            displays[index].change?.isCleared = true
+            settle(index)
+        }
+    }
+
+    // The features the driver took go to the device before any request after DRIVER_OK.
+    override func driverReady() {
+        let features = GPUFeatures(rawValue: UInt32(truncatingIfNeeded: negotiatedFeatures)).intersection(.offered)
+        gpu.driverReady(features: features)
+        let names: [(GPUFeatures, String)] = [
+            (.virgl, "virgl"), (.edid, "EDID"), (.resourceBlob, "blob resources"), (.contextInit, "context init"),
+            (.blobAlignment, "blob alignment"),
+        ]
+        let taken = names.filter { features.contains($0.0) }.map(\.1).joined(separator: ", ")
+        let interrupts = configurationMessageVector == nil ? "without MSI-X" : "with MSI-X"
+        Self.logger.notice(
+            "The accelerated GPU's driver is ready \(interrupts, privacy: .public), with \(taken.isEmpty ? "no features" : taken, privacy: .public)"
+        )
+    }
+
+    // The renderer lets go of everything the guest gave it; the sizes stay, as they describe the monitors, and the
+    // event goes with the driver that did not take it.
+    override func resetDeviceSpecific() {
+        gpu.reset()
+        events = 0
+        for index in displays.indices {
+            displays[index].served = nil
+            if displays[index].change?.state == .announced {
+                displays[index].change?.state = .pending("the driver reset the device")
+            }
+        }
+    }
+
+    // A conventional reset leaves the BARs unassigned, so the region shows nothing until the firmware places it again.
+    override func resetDevice() {
+        super.resetDevice()
+        followBAR()
+    }
+
+    // The BARs may have moved, or decoding turned on or off.
+    override func configurationWritten(_ value: UInt64, at offset: Int, width: Int) {
+        followBAR()
+    }
+
+    private func followBAR() {
+        guard let hostVisible else { return }
+        following.withLock { _ in
+            let decoded = decodedBARs.first { $0.index == Self.hostVisibleBAR }
+            hostVisible.place(at: decoded?.address)
+        }
+    }
+
+    // MARK: - Display size (ADR-0044)
+
+    func setPreferredSize(_ display: DisplaySpec, scanout index: Int) -> (number: Int, state: VirtioGPU.ChangeState) {
+        deviceLock.withLock {
+            changes += 1
+            let number = changes
+            guard displays.indices.contains(index) else {
+                return (number, .failed("the GPU has no scanout \(index)"))
+            }
+            guard let edid = Self.edid(of: display, system: system) else {
+                return (number, .failed("no EDID describes \(display.width) x \(display.height)"))
+            }
+            if displays[index].preferred.sameSize(as: display),
+                displays[index].served.map({ $0.sameSize(as: display) }) == true, events & Self.displayEvent == 0
+            {
+                displays[index].change = Change(number: number, isServed: true, isCleared: true, state: .acknowledged)
+                return (number, .acknowledged)
+            }
+            displays[index].preferred = display
+            // The renderer has the size before any GET_DISPLAY_INFO the event makes the driver send.
+            let work = work
+            gpu.setDisplay(GPUDisplay(width: display.width, height: display.height, edid: edid.bytes), scanout: index) {
+                [weak self] in
+                work.async { [weak self] in self?.applied(display, number: number, scanout: index) }
+            }
+            events |= Self.displayEvent
+            announceConfigurationChange()
+            let state: VirtioGPU.ChangeState =
+                if !isDriverReady {
+                    .pending("the display driver has not started")
+                } else if configurationMessageVector == nil {
+                    .pending("the display driver does not use MSI-X")
+                } else {
+                    .announced
+                }
+            displays[index].change = Change(number: number, state: state)
+            return (number, state)
+        }
+    }
+
+    func state(ofChange number: Int) -> VirtioGPU.ChangeState? {
+        deviceLock.withLock { displays.lazy.compactMap(\.change).first { $0.number == number }?.state }
+    }
+
+    // On the device's queue, in the renderer's order, as the reads below.
+    private func applied(_ display: DisplaySpec, number: Int, scanout index: Int) {
+        deviceLock.withLock {
+            guard displays[index].applied.map({ $0.number < number }) ?? true else { return }
+            displays[index].applied = (number, display)
+        }
+    }
+
+    // GET_DISPLAY_INFO answered with every size the renderer had taken before it.
+    private func displayRead() {
+        deviceLock.withLock {
+            for index in displays.indices {
+                guard let applied = displays[index].applied else { continue }
+                displays[index].served = applied.display
+                if let change = displays[index].change, change.state == .announced, applied.number >= change.number {
+                    displays[index].change?.isServed = true
+                    settle(index)
+                }
+            }
+        }
+    }
+
+    // With `deviceLock` held.
+    private func settle(_ index: Int) {
+        guard let change = displays[index].change, change.state == .announced, change.isServed, change.isCleared
+        else { return }
+        displays[index].change?.state = .acknowledged
+    }
+
+    var pointer: (x: Int, y: Int)? {
+        guard let shown = gpu.shown(onScanout: 0), let cursor = gpu.cursor, cursor.scanout == 0 else { return nil }
+        let (width, height) = (Int(shown.rectangle.width), Int(shown.rectangle.height))
+        let x = Int(cursor.x) + Int(cursor.hotX)
+        let y = Int(cursor.y) + Int(cursor.hotY)
+        return (min(max(x, 0), width - 1), min(max(y, 0), height - 1))
+    }
+
+    // MARK: - Queues
+
+    // On the vCPU thread that rang, with `deviceLock` held: the work runs on the device's queue.
+    override func process(queue index: Int) {
+        let wasScheduled = isScheduled.withLock { scheduled in
+            defer { scheduled = true }
+            return scheduled
+        }
+        guard !wasScheduled else { return }
+        work.async { [self] in
+            isScheduled.withLock { $0 = false }
+            deviceLock.withLock { drainQueues() }
+        }
+    }
+
+    // With `deviceLock` held.
+    private func drainQueues() {
+        guard isDriverReady else { return }
+        for index in queues.indices where queues[index].enabled {
+            drain(queue: index)
+        }
+    }
+
+    private func drain(queue index: Int) {
+        let chains: [Virtqueue.Chain]
+        do {
+            chains = try queues[index].takeAvailable(from: memory)
+        } catch {
+            // A driver that describes a chain wrongly gets a device that needs a reset (2.1.2).
+            needsReset()
+            return
+        }
+        for chain in chains {
+            let reply = replying(to: chain, on: index, since: resets)
+            let readable = chain.readableLength
+            // No fence of the guest's is claimed for a request whose header was not read.
+            guard let source = GPUQueue(rawValue: index), readable >= GPURequest.Header.size,
+                readable <= gpu.requestLimit
+            else {
+                reply(GPUReply.header(GPUResponse.unspecified, for: GPURequest.Header(type: 0)))
+                continue
+            }
+            gpu.receive(Virtqueue.read(chain, from: memory, limit: readable), on: source, map: region, reply: reply)
+        }
+    }
+
+    // Guest RAM a backing entry names, nil outside it; with `deviceLock` held.
+    private func region(_ address: UInt64, _ length: Int) -> GPUMemoryRegion? {
+        guard let ram, let bytes = memory.host(address, count: length) else { return nil }
+        return GPUMemoryRegion(bytes: bytes, length: length, owner: ram)
+    }
+
+    // The reply goes into the chain on the device's queue, as much as the driver gave room for, unless the device was
+    // reset or stopped since the chain was taken.
+    private func replying(to chain: Virtqueue.Chain, on index: Int, since resets: Int) -> @Sendable (Data) -> Void {
+        let (memory, work) = (memory, work)
+        return { [weak self] reply in
+            work.async { [weak self] in
+                _ = self?.unlessReset(since: resets) {
+                    self?.complete(chain, written: Virtqueue.write(reply, into: chain, of: memory), on: index)
+                }
+            }
+        }
+    }
+
+    // Waits until the renderer did what was asked of it so far and its replies are back in their chains.
+    func finishWork() {
+        work.sync {}
+        let done = DispatchSemaphore(value: 0)
+        gpu.afterQueuedWork { done.signal() }
+        done.wait()
+        work.sync {}
+    }
+
+    func quiesce() {
+        quiesceTransport()
+        finishWork()
+    }
+
+    func resume() {
+        resumeTransport()
+        process(queue: 0)
+    }
+
+    // The renderer lets go without waiting for the host, as the guest runs no more; the GPU's handlers, which hold the
+    // displays that hold the GPU, go with it.
+    override func stop() {
+        super.stop()
+        gpu.stop()
+        gpu.onDisplayChange(nil)
+        gpu.onDisplayRead(nil)
+        work.sync {}
+        deviceLock.withLock { ram = nil }
+    }
+
+    // MARK: - Saved state
+
+    // virglrenderer has no serialization of its contexts and resources (ADR-0157 point 6), so a run with this device
+    // saves no memory.
+    func capture() throws -> DeviceState {
+        throw HypervisorError.snapshotFailed(AcceleratedGraphics.memoryNotSaved)
+    }
+
+    func restore(_ saved: DeviceState) throws {
+        throw DeviceState.invalid("the accelerated virtio GPU", "has no saved state to restore")
+    }
+}

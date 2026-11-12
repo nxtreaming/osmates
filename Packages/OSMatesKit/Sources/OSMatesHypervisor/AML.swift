@@ -218,6 +218,12 @@ enum ResourceDescriptor {
         addressSpace(type: 0, typeFlags: 0x01, base: base, length: length, translation: 0)
     }
 
+    // The same, with 64-bit addresses (6.4.3.5.1), for a window above 4 GiB.
+    static func memory64(base: UInt64, length: UInt64) -> [UInt8] {
+        [0x8A] + AML.bytes(UInt16(43)) + [0, 0x0C, 0x01] + AML.bytes(UInt64(0)) + AML.bytes(base)
+            + AML.bytes(base + length - 1) + AML.bytes(UInt64(0)) + AML.bytes(length)
+    }
+
     // I/O ports that the CPU reaches as memory at `translation` on (TypeTranslation, entire range).
     static func translatedPorts(length: UInt64, translation: UInt64) -> [UInt8] {
         addressSpace(type: 1, typeFlags: 0x13, base: 0, length: length, translation: translation)

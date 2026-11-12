@@ -2,7 +2,8 @@ import Foundation
 
 // A virtio device over PCI (VIRTIO 1.3, 4.1, whose section numbers these are), without the legacy interface. Its
 // structures are in the first 32 KiB of one 64-bit memory BAR, with the MSI-X table after them; a device may make the
-// BAR larger. A subclass handles its queues and its device-specific configuration with `deviceLock` held. Work it does
+// BAR larger, and give each of its shared memory regions a 64-bit prefetchable BAR of its own (VIRTIO 1.4, 4.1.4.7).
+// A subclass handles its queues and its device-specific configuration with `deviceLock` held. Work it does
 // off the vCPU threads writes guest memory only with `deviceLock` held, and through `unlessReset` when it read the
 // queues before it took the lock, so that nothing reaches memory the driver took back with a reset. After `stop` it
 // writes none.
@@ -55,14 +56,26 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
     private var deferred = Notifications()
 
     static let structuresSize: UInt64 = 0x8000
+    static let sharedMemoryCapability: UInt8 = 8
+
+    // A shared memory region (VIRTIO 1.4, 2.10): its ID and the BAR, after BAR 0's two registers, that it fills.
+    struct SharedMemoryRegion: Equatable, Sendable {
+        var id: UInt8
+        var bar: Int
+        // A power of 2.
+        var size: UInt64
+    }
 
     // `deviceType` is the Virtio Device ID (5); `features` are the device's own; `queueSizes` the largest size of
     // each queue; `barSize` a power of 2 of at least `structuresSize`.
     init(
         memory: GuestMemory, deviceType: UInt16, classCode: UInt32, features: UInt64, queueSizes: [UInt16],
-        barSize: UInt64 = structuresSize, interruptLine: @escaping @Sendable (Bool) -> Void,
-        sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
+        barSize: UInt64 = structuresSize, sharedMemory: [SharedMemoryRegion] = [],
+        interruptLine: @escaping @Sendable (Bool) -> Void, sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
     ) {
+        precondition(
+            sharedMemory.allSatisfy { (2...4).contains($0.bar) && $0.bar % 2 == 0 && $0.size & ($0.size - 1) == 0 }
+                && Set(sharedMemory.map(\.bar)).count == sharedMemory.count)
         self.memory = memory
         offeredFeatures = features | Self.indirectDescriptors | Self.eventIndex | Self.version1
         self.queueSizes = queueSizes
@@ -72,20 +85,31 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
             [0x09, 0, UInt8(16 + extra.count), type, 0, 0, 0, 0] + AML.bytes(UInt32(offset))
                 + AML.bytes(UInt32(length)) + extra
         }
-        let capabilities = [
-            capability(1, offset: Region.common, length: 0x40),
-            capability(
-                2, offset: Region.notify, length: UInt64(queueCount) * UInt64(Self.notifyMultiplier),
-                extra: AML.bytes(Self.notifyMultiplier)),
-            capability(3, offset: Region.interruptStatus, length: 1),
-            capability(4, offset: Region.device, length: Region.size),
-            capability(5, offset: 0, length: 0, extra: [0, 0, 0, 0]),
-        ]
+        // virtio_pci_cap64: the region's ID in `id`, and the offset's and length's upper halves after the cap.
+        func region(_ shared: SharedMemoryRegion) -> [UInt8] {
+            [0x09, 0, 24, Self.sharedMemoryCapability, UInt8(shared.bar), shared.id, 0, 0] + AML.bytes(UInt32(0))
+                + AML.bytes(UInt32(truncatingIfNeeded: shared.size)) + AML.bytes(UInt32(0))
+                + AML.bytes(UInt32(truncatingIfNeeded: shared.size >> 32))
+        }
+        // VIRTIO_PCI_CAP_PCI_CFG stays last, where its window is.
+        let capabilities =
+            [
+                capability(1, offset: Region.common, length: 0x40),
+                capability(
+                    2, offset: Region.notify, length: UInt64(queueCount) * UInt64(Self.notifyMultiplier),
+                    extra: AML.bytes(Self.notifyMultiplier)),
+                capability(3, offset: Region.interruptStatus, length: 1),
+                capability(4, offset: Region.device, length: Region.size),
+            ] + sharedMemory.map(region) + [capability(5, offset: 0, length: 0, extra: [0, 0, 0, 0])]
+        var bars = [0: BAR(size: max(barSize, Self.structuresSize), is64Bit: true)]
+        for shared in sharedMemory {
+            bars[shared.bar] = BAR(size: shared.size, is64Bit: true, isPrefetchable: true)
+        }
         // Non-transitional: a device ID of 0x1040 plus the type, revision 1, and a subsystem ID of 0x40 or more.
         let vectors = queueCount + 1
         super.init(
             vendor: 0x1AF4, device: 0x1040 + deviceType, classCode: classCode, revision: 1,
-            bars: [0: BAR(size: max(barSize, Self.structuresSize), is64Bit: true)],
+            bars: bars,
             messageTable: MessageTable(bar: 0, table: Region.table, pending: Region.pending, vectors: vectors),
             capabilities: capabilities.map { Capability($0) }, interruptLine: interruptLine, sendMessage: sendMessage)
     }

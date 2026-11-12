@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesGPU
 
 // `VirtualMachineEngine` on Hypervisor.framework, for machines that boot UEFI firmware (ADR-0018).
 public struct HypervisorEngine: VirtualMachineEngine {
@@ -195,6 +196,9 @@ public struct HypervisorEngine: VirtualMachineEngine {
         }
     }
 
+    // The accelerated GPU's renderer, which the worker makes on the GPU's thread (ADR-0193).
+    public typealias GPURendererMaker = @Sendable () throws -> any GPURenderer
+
     // Supplied by the composition root: the network comes from vmnet, or from the daemon.
     public typealias NetworkBinder = @Sendable (NetworkAttachment, NetworkLease?) async throws -> NetworkBinding
     // Over the guest's serial port or socket; `frozenTime` is how long the guest's clock stood still.
@@ -232,6 +236,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
     private let openUSB: USBOpener?
     private let makeVideo: VideoMaker?
     private let makeViewSource: ViewSourceMaker?
+    private let makeGPURenderer: GPURendererMaker?
     private let consoleLogs: any ConsoleLogs
     // The app's OSMatesEngineRevision, which saved states record (ADR-0093 point 12).
     private let engineRevision: String?
@@ -242,7 +247,8 @@ public struct HypervisorEngine: VirtualMachineEngine {
 
     // `serialPortID` gives one machine's serial port other IDs, for a test of the guest agent; nil keeps the
     // engine's own. Without `sound`, machines play and record silence; without `makeVideo`, they record no video;
-    // without `openUSB`, they take no USB device of the Mac's.
+    // without `openUSB`, they take no USB device of the Mac's; without `makeGPURenderer`, every display is the 2D
+    // GPU's.
     public init(
         presentDisplay: @escaping DisplayPresenter, bindNetwork: @escaping NetworkBinder,
         guestAgent: GuestAgentEndpoint, makeFileServer: @escaping @Sendable () -> FileServer,
@@ -250,10 +256,12 @@ public struct HypervisorEngine: VirtualMachineEngine {
         diskImages: any DiskImageCopier, consoleLogs: any ConsoleLogs,
         serialPortID: @escaping @Sendable (VirtualMachineID) -> USBDeviceID? = { _ in nil }, sound: SoundHost? = nil,
         makeVideo: VideoMaker? = nil, makeViewSource: ViewSourceMaker? = nil, engineRevision: String?,
-        presentFurtherDisplays: FurtherDisplayPresenter? = nil, openUSB: USBOpener? = nil
+        presentFurtherDisplays: FurtherDisplayPresenter? = nil, openUSB: USBOpener? = nil,
+        makeGPURenderer: GPURendererMaker? = nil
     ) {
         self.presentFurtherDisplays = presentFurtherDisplays
         self.openUSB = openUSB
+        self.makeGPURenderer = makeGPURenderer
         self.makeViewSource = makeViewSource
         self.engineRevision = engineRevision
         self.sound = sound
@@ -288,9 +296,8 @@ public struct HypervisorEngine: VirtualMachineEngine {
             spec: spec, boot: boot, powerSource: powerSource, diskImages: diskImages, network: network,
             fileServer: makeFileServer(), guestAgent: guestAgent,
             serialPortID: serialPortID(spec.id) ?? DeviceIdentifiers.serialPort, sound: sound, makeVideo: makeVideo,
-            makeViewSource: makeViewSource, consoleLogs: consoleLogs, engineRevision: engineRevision,
-            discs: discs.discs,
-            openUSB: openUSB)
+            makeViewSource: makeViewSource, makeGPURenderer: makeGPURenderer, consoleLogs: consoleLogs,
+            engineRevision: engineRevision, discs: discs.discs, openUSB: openUSB)
         if let display = machine.display, spec.display != nil {
             let isWindows = spec.guestSystem == .windows
             let (dropFiles, dragOut) = (isWindows ? dropFiles : nil, isWindows ? dragOut : nil)

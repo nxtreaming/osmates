@@ -29,10 +29,10 @@ import Testing
         #expect(
             text(info).contains(
                 "It runs on OSMates' own engine, with the Mac's battery, back and forward mouse buttons, sound and "
-                    + "snapshots with memory and suspend; without Rosetta, Secure Boot and 3D acceleration."),
+                    + "snapshots with memory and suspend; without Rosetta and Secure Boot."),
             "\(text(info))")
         #expect(info["structuredContent"]?["configuration"]?["engine"] == "hypervisor")
-        #expect(info["structuredContent"]?["engine"]?["lacks"]?.arrayValue?.count == 3)
+        #expect(info["structuredContent"]?["engine"]?["lacks"]?.arrayValue?.count == 2)
     }
 
     @Test func refusesAnEngineTheImageDoesNotRunOn() async throws {

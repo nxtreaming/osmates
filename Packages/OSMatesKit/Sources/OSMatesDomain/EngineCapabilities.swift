@@ -35,7 +35,8 @@ extension VirtualMachineEngineKind {
         case (.virtualization, .macOS): [.sound, .memorySnapshots]
         case (.virtualization, .windows): []
         case (.hypervisor, .windows): [.battery, .fiveMouseButtons, .sound, .memorySnapshots, .secureBoot]
-        case (.hypervisor, .linux), (.hypervisor, .macOS): [.battery, .fiveMouseButtons, .sound, .memorySnapshots]
+        case (.hypervisor, .linux): [.battery, .fiveMouseButtons, .sound, .memorySnapshots, .acceleratedGraphics]
+        case (.hypervisor, .macOS): [.battery, .fiveMouseButtons, .sound, .memorySnapshots]
         }
     }
 

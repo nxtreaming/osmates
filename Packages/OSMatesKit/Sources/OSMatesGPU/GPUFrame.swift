@@ -21,11 +21,20 @@ public struct GPUFrame: Equatable, Sendable {
 
     public var scanout: GPUScanout?
     public var cursor: Cursor?
+    // The scanout whose copy of a blob the renderer draws in place of a resource's texture.
+    public var copy: Int?
 
-    public init(scanout: GPUScanout? = nil, cursor: Cursor? = nil) {
+    public init(scanout: GPUScanout? = nil, cursor: Cursor? = nil, copy: Int? = nil) {
         self.scanout = scanout
         self.cursor = cursor
+        self.copy = copy
     }
+}
+
+// How a scanout's copy of a blob holds its pixels: four bytes each, in this order, the fourth alpha or nothing.
+public enum GPUPixelOrder: Sendable {
+    case bgra
+    case rgba
 }
 
 extension GPURectangle {

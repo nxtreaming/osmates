@@ -40,8 +40,17 @@ public protocol GPURenderer: AnyObject {
     func mapBlob(_ id: UInt32, length: Int, capset: UInt32) -> GPUBlobMapping?
     // Before the resource goes, and only once the guest no longer sees the memory.
     func unmapBlob(_ id: UInt32)
+    // At least `length` bytes of a blob's host memory for the display to read, which stay until the resource goes or
+    // the renderer resets; nil when the renderer holds none the worker may read.
+    func displayBytes(ofBlob id: UInt32, length: Int) -> UnsafeRawPointer?
+    // `width` by `height` pixels in `order`, rows from the top `width` * 4 bytes apart, kept as the picture of the
+    // scanout `index` until the next copy, `dropCopy` or a reset; a frame whose `copy` names the scanout draws it.
+    func copy(
+        _ pixels: UnsafeRawBufferPointer, toScanout index: Int, width: Int, height: Int, order: GPUPixelOrder
+    ) -> Bool
+    func dropCopy(ofScanout index: Int)
     func poll()
-    // Destroys every context and resource.
+    // Destroys every context and resource, and drops the scanouts' copies.
     func reset()
 
     // The Metal device the renderer draws with, which a presented texture and its event belong to.
@@ -74,7 +83,8 @@ public protocol GPUSharedMemory: AnyObject, Sendable {
     func map(
         _ bytes: UnsafeMutableRawPointer, at offset: UInt64, length: UInt64,
         done: @escaping @Sendable ((any Error)?) -> Void)
-    // `done` gets nil once the guest no longer sees the memory at `offset`.
+    // `done` gets nil once the guest no longer sees the memory at `offset`, and an error only for a machine that is
+    // gone, whose guest sees nothing either.
     func unmap(at offset: UInt64, length: UInt64, done: @escaping @Sendable ((any Error)?) -> Void)
 }
 

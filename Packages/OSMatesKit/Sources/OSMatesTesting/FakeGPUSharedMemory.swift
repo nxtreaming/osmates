@@ -61,7 +61,8 @@ public final class FakeGPUSharedMemory: GPUSharedMemory, @unchecked Sendable {
         }
     }
 
-    // Answers the oldest `count` operations; a refused one changes nothing the guest sees.
+    // Answers the oldest `count` operations. A refused map changes nothing the guest sees; a refused unmap is of a
+    // machine that is gone, which shows the guest nothing.
     public func answer(_ count: Int = .max, refusing: Bool = false) {
         let taken = waiting.withLock { list in
             let taken = Array(list.prefix(count))
@@ -69,7 +70,9 @@ public final class FakeGPUSharedMemory: GPUSharedMemory, @unchecked Sendable {
             return taken
         }
         for (operation, address, done) in taken {
-            if !refusing {
+            if case .unmap = operation {
+                apply(operation, address: address)
+            } else if !refusing {
                 apply(operation, address: address)
             }
             done(refusing ? Refused() : nil)

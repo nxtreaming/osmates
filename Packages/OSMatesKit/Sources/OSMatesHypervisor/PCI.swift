@@ -8,7 +8,12 @@ class PCIFunction: @unchecked Sendable {
     struct BAR {
         var size: UInt64
         var is64Bit: Bool
+        // Reads have no side effects, so the guest may map it write-combined (PCI Local Bus 3.0, 6.2.5.1).
+        var isPrefetchable = false
         var address: UInt64 = 0
+
+        // The register's low bits: memory space, the type and whether it is prefetchable.
+        var flags: UInt32 { (is64Bit ? 0b100 : 0) | (isPrefetchable ? 0b1000 : 0) }
     }
 
     // MSI-X (PCI Local Bus 3.0, 6.8.2): a table of messages and their pending bits, in one of the BARs.
@@ -114,7 +119,7 @@ class PCIFunction: @unchecked Sendable {
         }
         // The status register lists capabilities when a subclass adds them.
         for (index, bar) in bars {
-            set32(0x10 + index * 4, bar.is64Bit ? 0b100 : 0)
+            set32(0x10 + index * 4, bar.flags)
         }
         defer { initialConfiguration = configuration }
         if let messageTable {
@@ -467,7 +472,7 @@ class PCIFunction: @unchecked Sendable {
             var address = (high << 32 | low) & ~0xF & mask
             if !bar.is64Bit { address &= 0xFFFF_FFFF }
             bars[index]?.address = address
-            set32(offset, UInt32(truncatingIfNeeded: address) | (bar.is64Bit ? 0b100 : 0))
+            set32(offset, UInt32(truncatingIfNeeded: address) | bar.flags)
             if bar.is64Bit {
                 set32(offset + 4, UInt32(truncatingIfNeeded: address >> 32))
             }
@@ -643,14 +648,17 @@ final class HostBridge: PCIFunction, StatefulDevice, @unchecked Sendable {
     }
 }
 
-// The 32-bit memory window that the firmware assigns BARs in, which holds nothing of its own.
+// A memory window that the firmware assigns BARs in, which holds nothing of its own: the 32-bit one, or the 64-bit one
+// above RAM that a machine with the accelerated GPU has (ADR-0193).
 final class PCIMemoryWindow: MMIODevice {
-    let base = MemoryMap.pciMemory
-    let size = MemoryMap.pciMemorySize
+    let base: UInt64
+    let size: UInt64
     let host: PCIHost
 
-    init(host: PCIHost) {
+    init(host: PCIHost, base: UInt64 = MemoryMap.pciMemory, size: UInt64 = MemoryMap.pciMemorySize) {
         self.host = host
+        self.base = base
+        self.size = size
     }
 
     func read(at offset: UInt64, width: Int) -> UInt64 {

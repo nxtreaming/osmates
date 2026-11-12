@@ -2,6 +2,7 @@
 #include <epoxy/gl.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/uio.h>
@@ -58,6 +59,13 @@ static GLuint source_framebuffer, target_framebuffer, read_framebuffer, read_ren
 static GLuint cursor_program, cursor_sampler, cursor_vertices;
 static GLint cursor_rect, cursor_flip;
 static GLsizei read_width, read_height;
+// Each scanout's copy of a blob, a texture of the display's context with its first row at its first.
+static struct {
+    GLuint texture;
+    GLsizei width, height;
+    bool rgba;
+} copies[OSM_VIRGL_COPY_SLOTS];
+static bool has_bgra_textures;
 
 static void say(int level, const char *format, ...)
 {
@@ -319,6 +327,7 @@ static void end_view(void)
     view_context = EGL_NO_CONTEXT;
     view_root = EGL_NO_CONTEXT;
     read_width = read_height = 0;
+    memset(copies, 0, sizeof(copies));
 }
 
 void osm_virgl_stop(void)
@@ -434,6 +443,7 @@ static bool make_view_objects(void)
     glGetProgramiv(cursor_program, GL_LINK_STATUS, &linked);
     if (!linked)
         return false;
+    has_bgra_textures = has_extension((const char *)glGetString(GL_EXTENSIONS), "GL_EXT_texture_format_BGRA8888");
     cursor_rect = glGetUniformLocation(cursor_program, "rect");
     cursor_flip = glGetUniformLocation(cursor_program, "flip");
     glUseProgram(cursor_program);
@@ -523,16 +533,24 @@ static int draw_frame(const struct osm_virgl_frame *frame, GLuint target, GLsize
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target);
     if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
         return fail(-30, "the display's target is not complete");
-    if (!frame->resource) {
+    bool copied = frame->copy && frame->copy <= OSM_VIRGL_COPY_SLOTS && copies[frame->copy - 1].texture;
+    if (!frame->resource && !copied) {
         glClearColor(0, 0, 0, 1);
         glClear(GL_COLOR_BUFFER_BIT);
         return 0;
     }
     uint32_t texture_width, texture_height;
-    bool top;
-    GLuint texture = texture_of(frame->resource, &texture_width, &texture_height, &top);
-    if (!texture)
-        return fail(-31, "resource %u has no texture", frame->resource);
+    bool top = false;
+    GLuint texture;
+    if (copied) {
+        texture = copies[frame->copy - 1].texture;
+        texture_width = (uint32_t)copies[frame->copy - 1].width;
+        texture_height = (uint32_t)copies[frame->copy - 1].height;
+    } else {
+        texture = texture_of(frame->resource, &texture_width, &texture_height, &top);
+        if (!texture)
+            return fail(-31, "resource %u has no texture", frame->resource);
+    }
     if (!frame->width || !frame->height || (uint64_t)frame->x + frame->width > texture_width ||
         (uint64_t)frame->y + frame->height > texture_height)
         return fail(-32, "the scanout lies outside resource %u", frame->resource);
@@ -645,4 +663,81 @@ int osm_virgl_read(const struct osm_virgl_frame *frame, uint32_t width, uint32_t
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
     leave_view(previous);
     return result;
+}
+
+// A host without BGRA textures gets the copy's red and blue swapped on the way, into memory of its own.
+int osm_virgl_copy(uint32_t slot, const void *pixels, uint32_t width, uint32_t height, bool rgba)
+{
+    if (!started)
+        return fail(-1, "the renderer has not started");
+    if (slot >= OSM_VIRGL_COPY_SLOTS || !pixels || !width || !height)
+        return fail(-2, "nothing to copy for scanout %u", slot);
+    EGLContext previous;
+    int result = use_view(&previous);
+    if (result != 0)
+        return result;
+    const void *source = pixels;
+    uint8_t *swapped = NULL;
+    bool as_rgba = rgba || !has_bgra_textures;
+    if (!rgba && !has_bgra_textures) {
+        size_t count = (size_t)width * height * 4;
+        swapped = malloc(count);
+        if (!swapped) {
+            leave_view(previous);
+            return fail(-60, "no memory to copy scanout %u", slot);
+        }
+        const uint8_t *bytes = pixels;
+        for (size_t offset = 0; offset < count; offset += 4) {
+            swapped[offset] = bytes[offset + 2];
+            swapped[offset + 1] = bytes[offset + 1];
+            swapped[offset + 2] = bytes[offset];
+            swapped[offset + 3] = bytes[offset + 3];
+        }
+        source = swapped;
+    }
+    GLenum format = as_rgba ? GL_RGBA : GL_BGRA_EXT;
+    if (!copies[slot].texture)
+        glGenTextures(1, &copies[slot].texture);
+    glBindTexture(GL_TEXTURE_2D, copies[slot].texture);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    if (copies[slot].width != (GLsizei)width || copies[slot].height != (GLsizei)height || copies[slot].rgba != as_rgba) {
+        glTexImage2D(GL_TEXTURE_2D, 0, as_rgba ? GL_RGBA8 : GL_BGRA_EXT, (GLsizei)width, (GLsizei)height, 0, format,
+                     GL_UNSIGNED_BYTE, source);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        copies[slot].width = (GLsizei)width;
+        copies[slot].height = (GLsizei)height;
+        copies[slot].rgba = as_rgba;
+    } else {
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)width, (GLsizei)height, format, GL_UNSIGNED_BYTE, source);
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    free(swapped);
+    GLenum error = glGetError();
+    if (error != GL_NO_ERROR) {
+        glDeleteTextures(1, &copies[slot].texture);
+        memset(&copies[slot], 0, sizeof(copies[slot]));
+        result = fail(-61, "copying scanout %u failed: 0x%x", slot, error);
+    }
+    leave_view(previous);
+    return result;
+}
+
+void osm_virgl_drop_copy(uint32_t slot)
+{
+    if (!started || slot >= OSM_VIRGL_COPY_SLOTS || !copies[slot].texture)
+        return;
+    EGLContext previous;
+    if (use_view(&previous) != 0)
+        return;
+    glDeleteTextures(1, &copies[slot].texture);
+    memset(&copies[slot], 0, sizeof(copies[slot]));
+    leave_view(previous);
+}
+
+void osm_virgl_drop_copies(void)
+{
+    for (uint32_t slot = 0; slot < OSM_VIRGL_COPY_SLOTS; slot++)
+        osm_virgl_drop_copy(slot);
 }

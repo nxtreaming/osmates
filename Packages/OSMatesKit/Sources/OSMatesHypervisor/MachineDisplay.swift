@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import OSMatesDomain
+import OSMatesScanout
 import Synchronization
 import UniformTypeIdentifiers
 import os
@@ -17,6 +18,15 @@ protocol PresentedDisplay: AnyObject, Sendable {
     var drawnSize: (width: Int, height: Int)? { get }
     // Counts the driver's presents and cursor moves.
     var frameCount: Int { get }
+    // What it shows now, for a screenshot, a video or a view; an accelerated GPU's from its renderer.
+    func read() async -> CGImage?
+    // An accelerated GPU's scanout, which the window presents through Metal; nil for a framebuffer the host has.
+    var scanoutSource: (any ScanoutSource)? { get }
+}
+
+extension PresentedDisplay {
+    func read() async -> CGImage? { image() }
+    var scanoutSource: (any ScanoutSource)? { nil }
 }
 
 extension VirtioGPU: PresentedDisplay {}
@@ -388,12 +398,56 @@ final class MachineDisplay: Sendable {
         }
     }
 
+    // As `image(of:)`, with an accelerated GPU's scanout read from its renderer.
+    private func read(_ source: Source) async -> CGImage? {
+        switch source {
+        case .drawnScanout:
+            let gpu = state.withLock { $0.gpu }
+            guard let image = await gpu?.read() else { return nil }
+            state.withLock { state in
+                state.lastImage = image
+                state.lostScanout = nil
+            }
+            return image
+        case .scanout:
+            let gpu = state.withLock { $0.gpu }
+            return await gpu?.read()
+        case .ramfb, .lastFrame, .nothing:
+            return image(of: source)
+        }
+    }
+
     // What the window draws: the decided source's image, or else, for drawing only, the GPU's or the ramfb's.
     func image() -> CGImage? {
         if let decision = decide(), let image = image(of: decision.source) {
             return image
         }
         return state.withLock { $0.gpu }?.image() ?? ramfb?.image()
+    }
+
+    // The same, with an accelerated GPU's scanout read from its renderer: for thumbnails, videos and views.
+    func readImage() async -> CGImage? {
+        if let decision = decide(), let image = await read(decision.source) {
+            return image
+        }
+        let gpu = state.withLock { $0.gpu }
+        if let image = await gpu?.read() {
+            return image
+        }
+        return ramfb?.image()
+    }
+
+    // What the window draws: an image of the ramfb or of a framebuffer the host has, or an accelerated GPU's scanout,
+    // which its presenter draws, and not live while its driver replaces it, as the layer keeps the last frame.
+    enum WindowSource {
+        case image
+        case scanout(any ScanoutSource, isLive: Bool)
+    }
+
+    var windowSource: WindowSource {
+        guard let source = state.withLock({ $0.gpu })?.scanoutSource, let decision = decide(), decision.source.isGPU
+        else { return .image }
+        return .scanout(source, isLive: decision.source != .lastFrame)
     }
 
     // The size of what it shows, in the guest's pixels.
@@ -452,7 +506,7 @@ final class MachineDisplay: Sendable {
         for _ in 0..<2 {
             guard let decided = decision else { return nil }
             let frame = FrameID(epoch: decided.epoch, number: number())
-            if let image = image(of: decided.source), image.width == decided.width, image.height == decided.height,
+            if let image = await read(decided.source), image.width == decided.width, image.height == decided.height,
                 let png = Self.png(image)
             {
                 return (png, image.width, image.height, frame)
@@ -493,9 +547,18 @@ final class MachineDisplay: Sendable {
 
     // With a size, the image scaled down to at most that many pixels on its long side, for a thumbnail (ADR-0047).
     func png(maxPixelSize: Int? = nil) -> (data: Data, width: Int, height: Int)? {
-        guard let shown = image(), let image = maxPixelSize.map({ Self.scaled(shown, to: $0) }) ?? shown,
-            let data = Self.png(image)
-        else { return nil }
+        image().flatMap { Self.encoded($0, maxPixelSize: maxPixelSize) }
+    }
+
+    // The same, with an accelerated GPU's scanout read from its renderer.
+    func readPNG(maxPixelSize: Int? = nil) async -> (data: Data, width: Int, height: Int)? {
+        await readImage().flatMap { Self.encoded($0, maxPixelSize: maxPixelSize) }
+    }
+
+    private static func encoded(_ shown: CGImage, maxPixelSize: Int?) -> (data: Data, width: Int, height: Int)? {
+        guard let image = maxPixelSize.map({ scaled(shown, to: $0) }) ?? shown, let data = png(image) else {
+            return nil
+        }
         return (data, image.width, image.height)
     }
 
