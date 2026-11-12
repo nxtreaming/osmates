@@ -4,5 +4,8 @@
 <dict>
 	<key>IDEWorkspaceSharedSettings_AutocreateContextsIfNeeded</key>
 	<false/>
+	<!-- Xcode 27.1 builds macOS packages for arm64e too with this key, for pointer authentication (ADR-0181). -->
+	<key>iOSPackagesShouldBuildARM64e</key>
+	<true/>
 </dict>
 </plist>

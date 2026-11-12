@@ -83,6 +83,14 @@ which the app's Sparkle delegate compares with the year of updates, and checks i
 `ThirdParty/virtio-win/component.json` names viofs' source commit, which goes beside the DMG with WinFsp's, as it hands
 WinFsp on under plain GPLv3. See [Editions](building.md#editions).
 
+After building, it checks that each slice of the app, `osmatesd`, the worker, `osmates` and `osmates-remoted` carries
+Enhanced Security's entitlements exactly as `ENHANCED_SECURITY` in `scripts/release/release.sh` lists them
+([ADR-0181](../adr/0181-enhanced-security-for-mac-programs.md)). Change that list and the targets' entitlements files
+together; `scripts/test/test-release.sh` compares them. It also stops unless `osmatesd`, `osmates` and
+`osmates-remoted` have an arm64e slice, and unless the app's App Intents metadata names the five intents and
+`MachineEntity` with four App Shortcuts on four intent types
+([ADR-0180](../adr/0180-app-intents-for-library-machines.md)).
+
 ### First release
 
 A missing appcast can mean an unconfigured bucket, so the command stops without one. For the first release, use

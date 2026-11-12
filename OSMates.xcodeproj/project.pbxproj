@@ -1084,7 +1084,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = OSMates;
+				CODE_SIGN_ENTITLEMENTS = OSMates/OSMates.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_ENHANCED_SECURITY = YES;
+				ENABLE_POINTER_AUTHENTICATION = NO;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -1109,7 +1112,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = OSMates;
+				CODE_SIGN_ENTITLEMENTS = OSMates/OSMates.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_ENHANCED_SECURITY = YES;
+				ENABLE_POINTER_AUTHENTICATION = NO;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -1136,6 +1142,8 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = OSMates;
 				CODE_SIGN_ENTITLEMENTS = OSMatesWorker/OSMatesWorker.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_ENHANCED_SECURITY = YES;
+				ENABLE_POINTER_AUTHENTICATION = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = OSMatesWorker/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = OSMates;
@@ -1162,6 +1170,8 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = OSMates;
 				CODE_SIGN_ENTITLEMENTS = OSMatesWorker/OSMatesWorker.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_ENHANCED_SECURITY = YES;
+				ENABLE_POINTER_AUTHENTICATION = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = OSMatesWorker/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = OSMates;
@@ -1187,6 +1197,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = OSMatesDaemon/OSMatesDaemon.entitlements;
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				ENABLE_ENHANCED_SECURITY = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.Daemon;
 				PRODUCT_MODULE_NAME = OSMatesDaemon;
@@ -1200,6 +1211,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = OSMatesDaemon/OSMatesDaemon.entitlements;
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				ENABLE_ENHANCED_SECURITY = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.Daemon;
 				PRODUCT_MODULE_NAME = OSMatesDaemon;
@@ -1211,7 +1223,9 @@
 		0F0000000000000000000012 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = OSMatesCLI/OSMatesCLI.entitlements;
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				ENABLE_ENHANCED_SECURITY = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "OSMates connects ssh in your terminal and editor to your machines.";
 				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.CLI;
@@ -1224,7 +1238,9 @@
 		0F0000000000000000000013 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = OSMatesCLI/OSMatesCLI.entitlements;
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				ENABLE_ENHANCED_SECURITY = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "OSMates connects ssh in your terminal and editor to your machines.";
 				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.CLI;
@@ -1279,7 +1295,9 @@
 		120000000000000000000012 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = OSMatesRemoteHelper/OSMatesRemoteHelper.entitlements;
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				ENABLE_ENHANCED_SECURITY = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.Remote;
 				PRODUCT_MODULE_NAME = OSMatesRemoteHelper;
@@ -1291,7 +1309,9 @@
 		120000000000000000000013 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = OSMatesRemoteHelper/OSMatesRemoteHelper.entitlements;
 				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				ENABLE_ENHANCED_SECURITY = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.Remote;
 				PRODUCT_MODULE_NAME = OSMatesRemoteHelper;

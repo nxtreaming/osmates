@@ -28,6 +28,17 @@ GATED=https://osmates.com/beta/
 # Where the app sends the crash reports and usage statistics the person turns on; only a release's build has it
 # (ADR-0126).
 REPORTS_URL=https://osmates.com/api/reports/v1
+# Enhanced Security's runtime protections, which every program Xcode builds into the app carries; memory tagging stays
+# in soft mode until a run on a Mac with an M5 shows no tag fault (ADR-0181).
+ENHANCED_SECURITY='{
+    "com.apple.security.hardened-process": true,
+    "com.apple.security.hardened-process.checked-allocations": true,
+    "com.apple.security.hardened-process.checked-allocations.soft-mode": true,
+    "com.apple.security.hardened-process.dyld-ro": true,
+    "com.apple.security.hardened-process.enhanced-security-version-string": "2",
+    "com.apple.security.hardened-process.hardened-heap": true,
+    "com.apple.security.hardened-process.platform-restrictions-string": "2"
+}'
 # Where osmates.com publishes docs/guide, and the page on the unsigned Windows agent that every release's notes link
 # from its known issue (ADR-0089, ADR-0092).
 GUIDES=https://osmates.com/docs
@@ -293,6 +304,56 @@ check_minimum_macos() {
     plist_is "$1/Contents/Helpers/OSMatesWorker.app/Contents/Info.plist" LSMinimumSystemVersion 27.0
 }
 
+# App Shortcuts keep no preset parameter value, so four of them need four intent types (ADR-0180).
+check_app_intents() {
+    local metadata="$1/Contents/Resources/Metadata.appintents/extract.actionsdata" name
+    [[ -f "$metadata" ]] || die "the app has no App Intents metadata"
+    for name in StartMachineIntent ShutDownMachineIntent ForceStopMachineIntent SuspendMachineIntent TakeSnapshotIntent; do
+        jq -e --arg name "$name" '.actions | has($name)' "$metadata" > /dev/null ||
+            die "the App Intents metadata lacks $name"
+    done
+    jq -e '.entities | has("MachineEntity")' "$metadata" > /dev/null || die "the App Intents metadata lacks MachineEntity"
+    jq -e '[.autoShortcuts[].actionIdentifier] | length == 4 and (unique | length) == 4' "$metadata" > /dev/null ||
+        die "the app's App Shortcuts are not four on four intent types"
+}
+
+entitlements_of() {
+    codesign -d --entitlements - --xml --architecture "$2" "$1" 2>/dev/null | plutil -convert json -o - - 2>/dev/null
+}
+
+architectures_of() {
+    lipo -archs "$1"
+}
+
+# Every slice carries Enhanced Security's entitlements exactly as ENHANCED_SECURITY has them, so one added to the
+# family, such as no-guard-objects, changes this check too (ADR-0181).
+check_hardened_process() {
+    local file="$1" architectures arch entitlements wrong
+    architectures="$(architectures_of "$file")" && [[ -n "$architectures" ]] || die "$file is not a program lipo reads"
+    for arch in $architectures; do
+        entitlements="$(entitlements_of "$file" "$arch")" || die "$file's $arch slice has no entitlements"
+        wrong="$(jq -r --argjson want "$ENHANCED_SECURITY" '
+            with_entries(select(.key | startswith("com.apple.security.hardened-process"))) as $have
+            | ($want + $have | keys[]) as $key | select($want[$key] != $have[$key]) | $key' <<<"$entitlements")" ||
+            die "$file's $arch slice has entitlements jq cannot read"
+        [[ -z "$wrong" ]] || die "$file's $arch slice does not have Enhanced Security's $(tr '\n' ' ' <<<"$wrong")"
+    done
+}
+
+# Pointer authentication is the arm64e slice, which an executable can have only when every library it loads has one:
+# Sparkle's framework, the renderer's and the TPM's libraries are arm64 alone, so the app and the worker are too.
+check_enhanced_security() {
+    local app="$1" file
+    for file in MacOS/OSMates Helpers/osmatesd Helpers/osmates Helpers/osmates-remoted \
+        Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker; do
+        check_hardened_process "$app/Contents/$file"
+    done
+    for file in osmatesd osmates osmates-remoted; do
+        [[ " $(architectures_of "$app/Contents/Helpers/$file") " == *" arm64e "* ]] ||
+            die "$file has no arm64e slice, so it runs without pointer authentication"
+    done
+}
+
 # Only the app sends reports; the app carrying the module shows that the name survives the build (ADR-0126 point 2).
 # `14OSMatesReports` starts the module's mangled and Objective-C class names, which the Info.plist key the app reads,
 # OSMatesReportsURL, cannot match.
@@ -384,6 +445,8 @@ verify_app() {
     plist_is "$info" OSMatesReleaseDate "$RELEASE_DATE"
     check_edition_reach "$app"
     check_minimum_macos "$app"
+    check_app_intents "$app"
+    check_enhanced_security "$app"
     check_reports_reach "$app"
     check_remote_reach "$app"
     check_bootstrap "$app"
