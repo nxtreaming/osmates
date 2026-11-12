@@ -347,9 +347,13 @@ let macOSUpdateLogger = Logger(subsystem: "com.osmates.OSMates", category: "maco
 let macOSUpdates = MacOSUpdates(
     supervisor: supervisor, library: library, gate: gate,
     log: { macOSUpdateLogger.notice("\($0, privacy: .public)") }, simulatedListing: simulatedListing)
+// Templates through OCI registries, over URLSession with the Mac's proxies and trust (ADR-0186).
+let machineImages = MachineImages(
+    supervisor: supervisor, files: FileMachineImageFiles(store: store),
+    registries: OCIRegistries(userAgent: "OSMates/\(version)"))
 let jobs = JobQueue(
     service: supervisor, output: FileJobOutputStore(), host: hostFiles, gate: gate, audit: trail, recording: recorder,
-    macOSUpdates: macOSUpdates)
+    macOSUpdates: macOSUpdates, images: machineImages)
 gate.nameHolders(running: supervisor, jobs: jobs)
 // The Mac's memory pressure and thermal state, which the notices and the schedule follow; a Debug osmatesd also takes a
 // suite's feigned ones (ADR-0170).
@@ -422,6 +426,19 @@ let startup = Task {
     await supervisor.resume()
     await jobs.resumeCreations()
     await update.bringBack()
+}
+// GitHub Actions runner pools, each slot a throwaway run clone with a just-in-time runner; they fill again after the
+// start above, once the runners an earlier osmatesd registered are gone from GitHub (ADR-0184).
+let runnerLogger = Logger(subsystem: "com.osmates.OSMates", category: "ci-runners")
+let ciRunners = CIRunnerPools(
+    machines: SupervisorCIRunnerMachines(supervisor: supervisor, host: hostFiles),
+    registry: URLSessionGitHubRunners(version: version), credentials: credentialLibrary, editions: editions,
+    store: FileCIRunnerStore(), log: { runnerLogger.notice("\($0, privacy: .public)") })
+if installed.own != .replaced {
+    Task {
+        await startup.value
+        await ciRunners.start()
+    }
 }
 // The machines set to start at login, after the start above, when the login job asks (ADR-0123 point 8).
 let loginStarts = LoginStarts(
@@ -499,6 +516,7 @@ do {
             views: supervisor),
         credentials: supervisor,
         editions: editions,
+        ciRunners: ciRunners,
         exit: closeAndExit
     )
     // A build replaced in place runs under the job definition it was registered with until it is registered again.

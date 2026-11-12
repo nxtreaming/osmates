@@ -32,6 +32,7 @@ public enum ServiceErrorSamples {
     static let machine = "mac3"
     static let id = VirtualMachineID()
     static let job = JobID()
+    static let digest = String(repeating: "5e", count: 32)
     public static let firmwareSnapshot = SnapshotReference(
         id: UUID(uuidString: "6F0F1E2D-3C4B-4A59-8877-665544332211") ?? UUID(),
         name: "Before firmware 2025.02-8+deb13u2")
@@ -322,6 +323,25 @@ public enum ServiceErrorSamples {
             ]
         case .identifierNotKept: IdentifierRefusal.allCases.map { .identifierNotKept(machine, reason: $0) }
         case .machineIdentifierInUse: [.machineIdentifierInUse(machine: machine, running: "mac3-copy")]
+        case .imageTransfer:
+            [
+                .imageTransfer(.unauthorized(registry: "ghcr.io", hadCredential: true)),
+                .imageTransfer(.unauthorized(registry: "ghcr.io", hadCredential: false)),
+                .imageTransfer(.denied(registry: "ghcr.io", reference: "ghcr.io/acme/ubuntu:24.04")),
+                .imageTransfer(.notFound(reference: "ghcr.io/acme/ubuntu:24.04")),
+                .imageTransfer(.blobMissing(reference: "ghcr.io/acme/ubuntu:24.04", digest: "sha256:" + digest)),
+                .imageTransfer(.tooManyRequests(registry: "docker.io")),
+                .imageTransfer(.registryFailed(registry: "ghcr.io", status: 503, message: "")),
+                .imageTransfer(
+                    .registryFailed(registry: "ghcr.io", status: 400, message: "MANIFEST_INVALID: manifest invalid")),
+                .imageTransfer(.unreachable(registry: "registry.example.com", reason: "the host name is unknown")),
+                .imageTransfer(.insecure(registry: "registry.example.com", url: "http://auth.example.com/token")),
+                .imageTransfer(
+                    .notAMachineImage(
+                        reference: "docker.io/library/ubuntu:24.04", reason: "it is not an OSMates machine")),
+                .imageTransfer(.digestMismatch(reference: "ghcr.io/acme/ubuntu:24.04", digest: "sha256:" + digest)),
+                .imageTransfer(.tooLarge(template: machine, bytes: 1 << 40)),
+            ]
         case .noDiscDrive:
             [
                 .noDiscDrive(machine: machine, drive: 2, required: false),

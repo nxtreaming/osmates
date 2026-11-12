@@ -195,6 +195,7 @@ final class ReleaseSoakRun {
         checkpoint.written = .now
         try? checkpoint.encoded().write(to: folder.appending(path: checkpointName), options: .atomic)
         try? checkpoint.report.encoded().write(to: folder.appending(path: "report.json"), options: .atomic)
+        try? checkpoint.report.junit.xml().write(to: folder.appending(path: "junit.xml"), options: .atomic)
         environment.delete(checkpoint.report.machine)
         print("Release soak: abandoned run \(checkpoint.report.run): \(reason); deleted \(checkpoint.report.machine).")
         return Plan.Abandoned(run: checkpoint.report.run, findings: [finding])
@@ -1286,7 +1287,7 @@ final class ReleaseSoakRun {
 
     // MARK: - Finishing
 
-    // report.json and record.json in the run's folder; the clone goes, or stays stopped with
+    // report.json, junit.xml and record.json in the run's folder; the clone goes, or stays stopped with
     // OSMATES_KEEP_FAILED_MACHINES=1 after a failure.
     func finish() throws -> Plan.Report {
         checkpoint.report.conclude(at: .now)
@@ -1294,6 +1295,7 @@ final class ReleaseSoakRun {
         try write()
         let report = checkpoint.report
         try report.encoded().write(to: folder.appending(path: "report.json"), options: .atomic)
+        try report.junit.xml().write(to: folder.appending(path: "junit.xml"), options: .atomic)
         let record = Plan.Record(report: report)
         let recordFile = folder.appending(path: "record.json")
         try record.encoded().write(to: recordFile, options: .atomic)

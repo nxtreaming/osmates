@@ -29,7 +29,8 @@ import Testing
         let named = [
             "startMachine", "changeSetting", "createSnapshot", "revertSnapshot", "acquireControl", "grant", "revoke",
             "readFile", "startProcess", "created", "deleted", "controlStarted", "recordingOpened", "egressBlocked",
-            "guest.revert", "returnPathChanged", "returnPathsLeftOut", "returnPathsUnwatched",
+            "guest.revert", "returnPathChanged", "returnPathsLeftOut", "returnPathsUnwatched", "addCIRunner",
+            "removeCIRunner",
         ]
         for op in named {
             #expect(AuditActionWords.operation(op) != nil, "\(op)")

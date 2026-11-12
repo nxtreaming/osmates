@@ -70,6 +70,7 @@ export const ERROR_CODES: ReadonlySet<string> = new Set([
     'imageCacheRefused',
     'imageChanged',
     'imageChecksumRequired',
+    'imageTransfer',
     'imageUnavailable',
     'importRefused',
     'inputNotSent',

@@ -107,6 +107,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
     // A library macOS machine's system as its agent last reported it and what Software Update last offered it; a
     // revert forgets it and a snapshot's clone has none (ADR-0133).
     public var macOS: MacOSRecord?
+    // The registry's image a pulled template came from (ADR-0186).
+    public var pulledFrom: PulledImage?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),

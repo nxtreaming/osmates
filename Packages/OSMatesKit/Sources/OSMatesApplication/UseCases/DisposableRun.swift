@@ -8,6 +8,21 @@ import OSMatesDomain
 public struct DisposableRun: Sendable {
     public typealias Output = @Sendable (GuestOutputStream, Data) async throws -> Void
 
+    // Where the run tells each step it begins, and a problem of the step it went on after (ADR-0185).
+    public struct Steps: Sendable {
+        public var begin: @Sendable (RunStep) async -> Void
+        public var problem: @Sendable (String) async -> Void
+
+        public init(
+            begin: @escaping @Sendable (RunStep) async -> Void, problem: @escaping @Sendable (String) async -> Void
+        ) {
+            self.begin = begin
+            self.problem = problem
+        }
+
+        public static let none = Steps(begin: { _ in }, problem: { _ in })
+    }
+
     private let service: VirtualMachineSupervisor
     private let transfers: FileTransfers
     private let startTimeout: Duration
@@ -18,11 +33,18 @@ public struct DisposableRun: Sendable {
         self.startTimeout = startTimeout
     }
 
+    // The program a run starts once its clone's agent answers, made from the request's.
+    public typealias Preparation =
+        @Sendable (MachineConfiguration, GuestProcessRequest) async throws
+        -> GuestProcessRequest
+
     // A request that names no machine runs in a clone of the template for agents, which JobQueue makes first when
-    // there is none (ADR-0162).
-    public func perform(_ request: RunRequest, progress: @escaping FileTransfers.Progress, output: @escaping Output)
-        async throws -> RunResult
-    {
+    // there is none (ADR-0162). A CI runner's slot names its clone, and gives its program the runner's configuration
+    // once the clone's agent answers (ADR-0184).
+    public func perform(
+        _ request: RunRequest, named given: String? = nil, preparing: Preparation? = nil,
+        progress: @escaping FileTransfers.Progress, output: @escaping Output, steps: Steps = .none
+    ) async throws -> RunResult {
         if request.workspace != nil, service.workspaces() == nil {
             throw ServiceError.workspaceRefused("osmatesd has no workspaces.")
         }
@@ -32,7 +54,8 @@ public struct DisposableRun: Sendable {
         } else {
             source = try await service.agentTemplate().name
         }
-        let name = "\(source.prefix(40))-run-\(UUID().uuidString.prefix(8).lowercased())"
+        let name = given ?? "\(source.prefix(40))-run-\(UUID().uuidString.prefix(8).lowercased())"
+        await steps.begin(.clone)
         await progress(JobProgress(message: "Cloning \(host: source) as \(host: name)"))
         let clone = try await service.cloneMachine(
             CloneRequest(
@@ -40,14 +63,16 @@ public struct DisposableRun: Sendable {
                 shares: [], muted: true, keepsDisc: false),
             ownedByRun: true)
         do {
-            let result = try await run(request, from: source, in: clone, progress: progress, output: output)
-            await discard(clone, workspace: .taken, progress: progress)
+            let result = try await run(
+                request, from: source, in: clone, preparing: preparing, progress: progress, output: output,
+                steps: steps)
+            await discard(clone, workspace: .taken, progress: progress, steps: steps)
             return result
         } catch {
             // A cancelled run's workspace goes with its clone; any other failure has the stop take the diff, and a
             // stop that cannot keeps the clone.
             let cancelled = error is CancellationError || Task.isCancelled
-            await discard(clone, workspace: cancelled ? .discard : .take, progress: progress)
+            await discard(clone, workspace: cancelled ? .discard : .take, progress: progress, steps: steps)
             guard !cancelled, request.workspace != nil, let diff = error as? WorkspaceDiffFailure else { throw error }
             throw ServiceError.workspaceRefused(
                 "The workspace's diff failed: \(diff.error). \(clone.name) stops taking it once more, and is kept "
@@ -60,9 +85,10 @@ public struct DisposableRun: Sendable {
     }
 
     private func run(
-        _ request: RunRequest, from source: String, in clone: MachineConfiguration,
-        progress: @escaping FileTransfers.Progress, output: @escaping Output
+        _ request: RunRequest, from source: String, in clone: MachineConfiguration, preparing: Preparation?,
+        progress: @escaping FileTransfers.Progress, output: @escaping Output, steps: Steps
     ) async throws -> RunResult {
+        await steps.begin(.start)
         let status = try await start(clone, of: source, queue: request.queue, progress: progress)
         guard status.state == .running else {
             throw ServiceFailure(explanation: JobQueue.notStarted(status))
@@ -72,18 +98,24 @@ public struct DisposableRun: Sendable {
         let readiness = try await service.readyGuest(clone.id, timeout: startTimeout) { silence in
             await progress(JobProgress(message: silence.map { "\(waiting): \($0)" } ?? waiting))
         }.readiness
-        let owner = try await account(for: request, from: source, in: clone, progress: progress)
+        let owner = try await account(for: request, from: source, in: clone, progress: progress, steps: steps)
         if let workspace = request.workspace {
+            await steps.begin(.workspace)
             _ = try await service.pushWorkspace(workspace, to: clone.name, replace: false, progress: progress)
+        }
+        if !request.copiesIn.isEmpty {
+            await steps.begin(.copyIn)
         }
         for copy in request.copiesIn {
             _ = try await transfers.perform(
                 FileTransfer(machine: clone.name, direction: .push, paths: copy, owner: owner),
                 in: clone.id, progress: progress)
         }
-        let running = JobProgress(message: "Running \(host: request.process.arguments.joined(separator: " "))")
+        let process = try await preparing?(clone, request.process) ?? request.process
+        let running = JobProgress(message: "Running \(host: process.arguments.joined(separator: " "))")
+        await steps.begin(.program)
         await progress(running)
-        let channel = try await service.startFollowing(request.process, in: clone.id, machine: clone.name) {
+        let channel = try await service.startFollowing(process, in: clone.id, machine: clone.name) {
             silence in
             await progress(silence.map { JobProgress(message: "\(waiting): \($0)") } ?? running)
         }
@@ -97,6 +129,9 @@ public struct DisposableRun: Sendable {
         // A cancelled run copies nothing out.
         try Task.checkCancellation()
         // Artifacts come back whether the command succeeded or not.
+        if !request.copiesOut.isEmpty {
+            await steps.begin(.copyOut)
+        }
         var copiedOut: [TransferResult] = []
         for copy in request.copiesOut {
             copiedOut.append(
@@ -106,6 +141,7 @@ public struct DisposableRun: Sendable {
         }
         var diff: WorkspaceDiffResult?
         if request.workspace != nil {
+            await steps.begin(.diff)
             do {
                 diff = try await service.diffWorkspace(
                     of: clone.name, output: request.diffOutput, progress: progress)
@@ -163,12 +199,13 @@ public struct DisposableRun: Sendable {
     // The account that owns what is copied in, the one the program runs as (ADR-0041). Windows takes no owner.
     private func account(
         for request: RunRequest, from source: String, in clone: MachineConfiguration,
-        progress: @escaping FileTransfers.Progress
+        progress: @escaping FileTransfers.Progress, steps: Steps
     ) async throws -> String? {
         var user = request.process.user
         if request.process.runsOnDesktop {
             var session = try await settledSession(of: clone, source: source)
             if session.showsLoginScreen {
+                await steps.begin(.signIn)
                 await progress(JobProgress(message: "Signing in to \(host: clone.name)"))
                 session = try await signIn(clone, of: source)
             }
@@ -265,16 +302,19 @@ public struct DisposableRun: Sendable {
     static let writeWindow = Duration.seconds(3)
     static let settlePoll = Duration.milliseconds(500)
 
-    // A failure is the job's last progress.
+    // A failure is the job's last progress, and the delete step's problem.
     private func discard(
-        _ clone: MachineConfiguration, workspace: WorkspaceAtStop, progress: @escaping FileTransfers.Progress
+        _ clone: MachineConfiguration, workspace: WorkspaceAtStop, progress: @escaping FileTransfers.Progress,
+        steps: Steps
     ) async {
+        await steps.begin(.delete)
         do {
             try await service.discardRunClone(clone.id, workspace: workspace)
         } catch {
-            await progress(
-                JobProgress(
-                    message: "\(host: clone.name) could not be stopped and deleted: \(ServiceError.text(of: error))"))
+            let problem: HostText =
+                "\(host: clone.name) could not be stopped and deleted: \(ServiceError.text(of: error))"
+            await steps.problem(problem.description)
+            await progress(JobProgress(message: problem))
         }
     }
 }

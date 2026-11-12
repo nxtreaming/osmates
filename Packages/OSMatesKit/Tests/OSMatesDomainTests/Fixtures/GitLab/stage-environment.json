@@ -1,0 +1,17 @@
+{
+  "BUILD_FAILURE_EXIT_CODE": "1",
+  "SYSTEM_FAILURE_EXIT_CODE": "2",
+  "BUILD_EXIT_CODE_FILE": "/tmp/custom-executor1234/build-exit-code",
+  "JOB_RESPONSE_FILE": "/tmp/custom-executor1234/response.json",
+  "CUSTOM_ENV_CI": "true",
+  "CUSTOM_ENV_CI_JOB_ID": "11872930444",
+  "CUSTOM_ENV_CI_RUNNER_ID": "48213759",
+  "CUSTOM_ENV_CI_PROJECT_PATH_SLUG": "group-project",
+  "CUSTOM_ENV_CI_CONCURRENT_PROJECT_ID": "0",
+  "CUSTOM_ENV_CI_BUILDS_DIR": "/home/ci/builds",
+  "OSMATES_RUNNER_SOURCE": "debian-ci",
+  "OSMATES_RUNNER_CLONE": "gitlab-48213759-11872930444",
+  "OSMATES_RUNNER_SYSTEM": "linux",
+  "OSMATES_RUNNER_USER": "ci",
+  "OSMATES_RUNNER_SHELL": "bash"
+}

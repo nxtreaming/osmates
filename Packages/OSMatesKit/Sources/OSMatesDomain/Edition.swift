@@ -30,6 +30,12 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
     case agentSandbox
     // `template make` and the template for Xcode work; machines from a template are in every edition (ADR-0179).
     case templates
+    // `template push`, a template to an OCI registry; pulling one is in every edition (ADR-0186).
+    case templatePush
+    // `osmates matrix`, one program in clones of several machines with a JUnit report (ADR-0185).
+    case testMatrix
+    // `osmates runner`, GitHub Actions and GitLab jobs each in a throwaway clone (ADR-0184).
+    case ciRunners
 
     // A protection keeps working once set, whatever the Mac runs later; turning it off never needs an edition
     // (ADR-0164 point 9).
@@ -37,7 +43,7 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
         switch self {
         case .proxyCredentials: true
         case .moreMachines, .startAtLogin, .keepMacAwake, .unattendedUpdate, .watchdog, .recordingExport,
-            .agentSandbox, .templates:
+            .agentSandbox, .templates, .templatePush, .testMatrix, .ciRunners:
             false
         }
     }
@@ -54,6 +60,9 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
         case .proxyCredentials: "Credentials"
         case .agentSandbox: "Agent sandboxes"
         case .templates: "Making templates"
+        case .templatePush: "Pushing templates"
+        case .testMatrix: "Test matrix"
+        case .ciRunners: "CI runners"
         }
     }
 
@@ -69,6 +78,9 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
         case .proxyCredentials: "Giving a machine a credential"
         case .agentSandbox: "Making an agent sandbox"
         case .templates: "Making a template"
+        case .templatePush: "Pushing a template to a registry"
+        case .testMatrix: "Running a test matrix"
+        case .ciRunners: "Running CI jobs in throwaway clones"
         }
     }
 

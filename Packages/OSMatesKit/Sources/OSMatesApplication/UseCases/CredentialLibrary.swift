@@ -2,7 +2,8 @@ import Foundation
 import OSMatesDomain
 
 // The person's credentials, checked before the Keychain keeps anything: names, hosts, places, variables and values. A
-// value goes into the store and never back to a caller but osmatesd's proxy (ADR-0160).
+// value goes into the store and never back to a caller but osmatesd's proxy and its CI runners, which send it only to
+// a host the credential names (ADR-0160, ADR-0184).
 public actor CredentialLibrary {
     private let store: any CredentialStore
     private let now: @Sendable () -> Date
@@ -71,7 +72,7 @@ public actor CredentialLibrary {
         try await keychain { try await store.remove(id) }
     }
 
-    // Only osmatesd's proxy asks for it.
+    // Only osmatesd's proxy and its CI runners ask for it.
     public func value(of id: CredentialID) async throws -> Data? {
         try await keychain { try await store.value(of: id) }
     }

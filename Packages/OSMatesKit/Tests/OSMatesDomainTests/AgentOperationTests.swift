@@ -180,6 +180,19 @@ import Testing
                 diffs: diffs
             ) { _ in dev }
         }
+        // A push sends a template off the Mac and a pull makes one, which only the person does (ADR-0186).
+        let reference = RegistryReference(registry: "ghcr.io", repository: "acme/base", tag: "1.0")
+        #expect(throws: AgentOperationError.personOnly("Pushing a template to a registry")) {
+            try AgentOperation.classify(
+                .pushTemplate(ImagePushRequest(template: "dev", reference: reference)), by: "me", media: nil,
+                diffs: diffs
+            ) { _ in dev }
+        }
+        #expect(throws: AgentOperationError.personOnly("Pulling a template from a registry")) {
+            try AgentOperation.classify(
+                .pullTemplate(ImagePullRequest(reference: reference)), by: "me", media: nil, diffs: diffs
+            ) { _ in dev }
+        }
     }
 
     // A growth reaches only the Mac's room, which the room check guards; it takes the lease, so that the session's

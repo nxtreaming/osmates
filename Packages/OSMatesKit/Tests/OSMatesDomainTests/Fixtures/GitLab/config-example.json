@@ -1,0 +1,14 @@
+{
+  "builds_dir": "/builds/0/group-project",
+  "cache_dir": "/cache/0/group-project",
+  "builds_dir_is_shared": true,
+  "hostname": "custom-hostname",
+  "driver": {
+    "name": "test driver",
+    "version": "v0.0.1"
+  },
+  "job_env" : {
+    "CUSTOM_ENVIRONMENT": "example"
+  },
+  "shell": "bash"
+}

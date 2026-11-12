@@ -5300,7 +5300,7 @@
         ]
       },
       {
-        "abstract": "Make a shut-down machine a template that new machines are cloned from, list templates, and turn one back into a machine.",
+        "abstract": "Make a shut-down machine a template that new machines are cloned from, list templates, turn one back into a machine, and push and pull templates through OCI registries.",
         "arguments": [],
         "commandName": "template",
         "discussion": "A template never starts or changes, so every machine made from it starts from the same disk. `osmates vm clone <template> <name>` makes one: an APFS clone that takes seconds and no space until it writes, and a machine like any other, whose writes never reach the template. It takes the template's settings, and --snapshot starts it from one of the template's snapshots.",
@@ -5411,6 +5411,142 @@
             ],
             "commandName": "remove",
             "discussion": "The machines made from it keep their disks: once it runs, its writes are its own, as theirs are. Make it a template again to give new machines what it has then; `template list` tells the machines made before apart.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "template"
+            ]
+          },
+          {
+            "abstract": "Push a template to an OCI registry.",
+            "arguments": [
+              {
+                "abstract": "The template's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "template"
+              },
+              {
+                "abstract": "Where it goes: registry/repository:tag, as ghcr.io/acme/base:1.0; latest without a tag.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "reference"
+              },
+              {
+                "abstract": "The registry's user name; the password or token comes from standard input.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "username"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "username"
+                },
+                "shouldDisplay": true,
+                "valueName": "username"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "push",
+            "discussion": "The template goes as an OCI artifact: its settings, then its disks and firmware files in chunks of 32 MiB, each named by its SHA-256. Chunks of zeros stay behind, and chunks the registry has are not sent again, so a push that stopped goes on when run again. The guest's accounts, keys and files go with it; its password, shares, credentials, forwarded ports and snapshots don't. The login is Docker's: run `docker login <registry>` first, or give --username and the password or token on standard input. A registry on this Mac may answer plain HTTP; every other one needs HTTPS. Pushing a template needs OSMates Pro.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "template"
+            ]
+          },
+          {
+            "abstract": "Pull a template from an OCI registry into the library.",
+            "arguments": [
+              {
+                "abstract": "The image: registry/repository:tag or registry/repository@sha256:<digest>.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "reference"
+              },
+              {
+                "abstract": "The template's name; the repository's last part by default.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "name"
+              },
+              {
+                "abstract": "The registry's user name; the password or token comes from standard input.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "username"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "username"
+                },
+                "shouldDisplay": true,
+                "valueName": "username"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "pull",
+            "discussion": "The image's manifest and settings are checked before anything is written, and each chunk against its SHA-256 as it comes. The template appears in the library once every chunk is in. A pull that stopped keeps what it received, and the next pull of the same image goes on from there. The new template has its own identity and MAC address, and no password: set one with `osmates vm password` if you use `vm sign-in`. Name the image by tag, or by digest to get exactly one push. The login is Docker's, as for `template push`; a public image needs none. Pulling works in every edition.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -5958,6 +6094,683 @@
         "commandName": "code",
         "discussion": "The first open of a folder makes a machine for it from the template for agents, named after the folder: Debian with 4 CPUs, 4 GiB of memory and a 32 GiB disk, no shared folder, the clipboard off, and the agent sandbox's network allowlist: package registries, GitHub and AI model APIs, not this Mac or your local network. The folder goes in as the machine's workspace, a copy in the account's home and never a share, so the machine sees no other file of this Mac. Each open starts the machine when it is stopped, installs the harness with npm when it is missing, takes a snapshot, and opens the harness in the workspace through `osmates ssh`; arguments after -- go to the harness. With a credential whose variable is ANTHROPIC_API_KEY or OPENAI_API_KEY and that goes to the vendor's API, each open grants it to the machine for 24 hours, allowing the API's host; a grant you made for another time stays as it is. The harness gets a placeholder, and the key stays in your Keychain. Without one, the harness keeps your API key or sign-in inside the machine, and the command says how to add one. Once the harness ends, `osmates workspace diff <machine>` takes its changes back as a git patch, with a report of what in it can run on this Mac. The machine keeps running; `osmates vm stop` stops it. --undo returns the machine to its latest open's snapshot: what the session changed, in the workspace and outside it, is gone. --vm names another library machine, or a new one's name; one that holds another folder's workspace is refused. With --json nothing opens: the command prints the session, whose `terminal` is what `osmates ssh <machine> --` takes. This command exits with ssh's status.",
         "shouldDisplay": true,
+        "superCommands": [
+          "osmates"
+        ]
+      },
+      {
+        "abstract": "Run one script in a throwaway clone of each of several machines, with a JUnit report.",
+        "arguments": [
+          {
+            "abstract": "The machines or templates to clone, each once.",
+            "isOptional": true,
+            "isRepeating": true,
+            "kind": "positional",
+            "parsingStrategy": "default",
+            "shouldDisplay": true,
+            "valueName": "machines"
+          },
+          {
+            "abstract": "A script to copy into each clone and run there; one for Windows and one for Linux and macOS at most.",
+            "isOptional": true,
+            "isRepeating": true,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "script"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "script"
+            },
+            "shouldDisplay": true,
+            "valueName": "file"
+          },
+          {
+            "abstract": "Copy a local file or folder into each clone first, to the guest path or beside the script.",
+            "isOptional": true,
+            "isRepeating": true,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "copy-in"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "copy-in"
+            },
+            "shouldDisplay": true,
+            "valueName": "local[:guest]"
+          },
+          {
+            "abstract": "Copy a file or folder out of each clone afterwards, into its machine's artifacts folder; a relative path is beside the script.",
+            "isOptional": true,
+            "isRepeating": true,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "copy-out"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "copy-out"
+            },
+            "shouldDisplay": true,
+            "valueName": "guest"
+          },
+          {
+            "abstract": "The folder for the report and each machine's files.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "to"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "to"
+            },
+            "shouldDisplay": true,
+            "valueName": "folder"
+          },
+          {
+            "abstract": "Run at most this many clones at once.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "parallel"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "parallel"
+            },
+            "shouldDisplay": true,
+            "valueName": "parallel"
+          },
+          {
+            "abstract": "The guest account to run as; root by default. With --desktop, the account expected at the screen. In Windows only with --desktop; without it, programs run as LocalSystem.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "user"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "user"
+            },
+            "shouldDisplay": true,
+            "valueName": "user"
+          },
+          {
+            "abstract": "The working directory; by default the account's home, C:\\ in Windows, or the user's profile with --desktop.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "workdir"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "workdir"
+            },
+            "shouldDisplay": true,
+            "valueName": "workdir"
+          },
+          {
+            "abstract": "Add a variable to the program's environment.",
+            "isOptional": true,
+            "isRepeating": true,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "env"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "env"
+            },
+            "shouldDisplay": true,
+            "valueName": "name=value"
+          },
+          {
+            "abstract": "Seconds the program may run before it is killed; no limit by default.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "timeout"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "timeout"
+            },
+            "shouldDisplay": true,
+            "valueName": "timeout"
+          },
+          {
+            "abstract": "Run as the user signed in at the screen, on their desktop.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "flag",
+            "names": [
+              {
+                "kind": "long",
+                "name": "desktop"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "desktop"
+            },
+            "shouldDisplay": true,
+            "valueName": "desktop"
+          },
+          {
+            "abstract": "Which code of a program built for several architectures runs.",
+            "allValues": [
+              "arm64",
+              "x64"
+            ],
+            "completionKind": {
+              "list": {
+                "values": [
+                  "arm64",
+                  "x64"
+                ]
+              }
+            },
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "arch"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "arch"
+            },
+            "shouldDisplay": true,
+            "valueName": "arch"
+          },
+          {
+            "abstract": "Print machine-readable JSON.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "flag",
+            "names": [
+              {
+                "kind": "long",
+                "name": "json"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "json"
+            },
+            "shouldDisplay": true,
+            "valueName": "json"
+          }
+        ],
+        "commandName": "matrix",
+        "discussion": "Each machine or template named gets a clone, which runs the --script for its system as `osmates run` runs a program, and is deleted whatever happens. A .ps1, .cmd or .bat script runs on Windows, any other on Linux and macOS with /bin/sh; each is copied to /tmp/ or C:\\Users\\Public\\, with the --copy-in files that name no guest path, and runs there. As many clones run at once as the Mac allows: two macOS machines, and the memory the machines that ran when the matrix began leave the Mac, keeping 4 GiB for it; the first clone starts whatever its size. A machine that fails stops none of the others. --to names a new or empty folder, ./matrix-<date>-<time> by default, which gets junit.xml, a testsuite for each machine and a testcase for each step with the script's output, and a folder for each machine with its stdout.txt, stderr.txt and the --copy-out files in artifacts. Exits 0 when every script exited 0 and every clone was deleted, 1 otherwise, and 130 after Control-C, which cancels every run and waits for their clones to go. Needs OSMates Pro.",
+        "shouldDisplay": true,
+        "superCommands": [
+          "osmates"
+        ]
+      },
+      {
+        "abstract": "Run GitHub Actions and GitLab CI jobs, each in a throwaway clone of a machine or a template.",
+        "arguments": [],
+        "commandName": "runner",
+        "discussion": "A GitHub runner pool keeps its slots filled: each slot is a clone in which GitHub's runner takes one job, then the clone and the runner are deleted, whether the job passed, failed or was cancelled. The machine or template has GitHub's runner unpacked in actions-runner in its account's home folder, or in C:\\actions-runner in Windows. The credential holds a GitHub token that may manage the repository's or organization's self-hosted runners, and goes to api.github.com in the Authorization header after \"Bearer \". A Mac runs two macOS clones at once, whatever the pools. GitLab Runner calls `osmates runner gitlab` for each stage of a custom executor. CI runners need OSMates Pro.",
+        "shouldDisplay": true,
+        "subcommands": [
+          {
+            "abstract": "List the GitHub runner pools and what each slot does.",
+            "arguments": [
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "list",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "runner"
+            ]
+          },
+          {
+            "abstract": "Add a GitHub runner pool, whose slots fill at once.",
+            "arguments": [
+              {
+                "abstract": "The pool's name: lowercase letters, digits and hyphens.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "name"
+              },
+              {
+                "abstract": "The machine or template each slot clones.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "from"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "from"
+                },
+                "shouldDisplay": true,
+                "valueName": "from"
+              },
+              {
+                "abstract": "The repository, as owner/repository, or the organization.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "github"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "github"
+                },
+                "shouldDisplay": true,
+                "valueName": "scope"
+              },
+              {
+                "abstract": "The credential that holds the GitHub token.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "credential"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "credential"
+                },
+                "shouldDisplay": true,
+                "valueName": "credential"
+              },
+              {
+                "abstract": "How many clones run at once.",
+                "defaultValue": "1",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "slots"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "slots"
+                },
+                "shouldDisplay": true,
+                "valueName": "slots"
+              },
+              {
+                "abstract": "A label of the pool's runners; repeat for more.",
+                "isOptional": true,
+                "isRepeating": true,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "label"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "label"
+                },
+                "shouldDisplay": true,
+                "valueName": "label"
+              },
+              {
+                "abstract": "The runner group's id; 1 is the default group.",
+                "defaultValue": "1",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "group"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "group"
+                },
+                "shouldDisplay": true,
+                "valueName": "group"
+              },
+              {
+                "abstract": "GitHub's API, such as https://<host>/api/v3 for GitHub Enterprise Server.",
+                "defaultValue": "https://api.github.com",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "api"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "api"
+                },
+                "shouldDisplay": true,
+                "valueName": "api"
+              },
+              {
+                "abstract": "Where GitHub's runner is unpacked in the guest.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "runner-folder"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "runner-folder"
+                },
+                "shouldDisplay": true,
+                "valueName": "runner-folder"
+              },
+              {
+                "abstract": "Run the runner as the user signed in at the screen, for jobs that need the desktop.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "desktop"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "desktop"
+                },
+                "shouldDisplay": true,
+                "valueName": "desktop"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "add",
+            "discussion": "Each runner has the labels self-hosted, its system (Linux, macOS or Windows) and ARM64, and those --label adds. --github takes owner/repository for a repository's runners, or an organization's name. The token needs the Administration permission of the repository, or Self-hosted runners of the organization, with write access. A macOS pool has at most 2 slots.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "runner"
+            ]
+          },
+          {
+            "abstract": "Remove a GitHub runner pool, once its clones and runners are deleted.",
+            "arguments": [
+              {
+                "abstract": "The pool's name.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "name"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "remove",
+            "discussion": "A job that runs in one of its clones is cancelled, and GitHub marks it failed.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "runner"
+            ]
+          },
+          {
+            "abstract": "The stages of GitLab Runner's custom executor, each job in a throwaway clone.",
+            "arguments": [],
+            "commandName": "gitlab",
+            "discussion": "In GitLab Runner's config.toml, set executor = \"custom\", then config_exec, prepare_exec, run_exec and cleanup_exec to this program's path, with config_args = [\"runner\", \"gitlab\", \"config\", \"--from\", \"<machine>\"] and the stage's name for the others. The clone stops, and is deleted, if GitLab Runner ends before cleanup. Its scripts run in bash in Linux and macOS, and in PowerShell 7 in Windows. The machine or template needs git, and gitlab-runner on its PATH for artifacts and caches.",
+            "shouldDisplay": true,
+            "subcommands": [
+              {
+                "abstract": "Print the job's folders, clone and shell, as GitLab Runner's config stage reads them.",
+                "arguments": [
+                  {
+                    "abstract": "The machine or template each job clones.",
+                    "isOptional": false,
+                    "isRepeating": false,
+                    "kind": "option",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "from"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "from"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "from"
+                  },
+                  {
+                    "abstract": "The shell the job's scripts are written for: bash, pwsh or powershell.",
+                    "allValues": [
+                      "bash",
+                      "pwsh",
+                      "powershell"
+                    ],
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "option",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "shell"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "shell"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "shell"
+                  }
+                ],
+                "commandName": "config",
+                "shouldDisplay": true,
+                "superCommands": [
+                  "osmates",
+                  "runner",
+                  "gitlab"
+                ]
+              },
+              {
+                "abstract": "Clone the machine for the job and start it, as GitLab Runner's prepare stage.",
+                "arguments": [],
+                "commandName": "prepare",
+                "shouldDisplay": true,
+                "superCommands": [
+                  "osmates",
+                  "runner",
+                  "gitlab"
+                ]
+              },
+              {
+                "abstract": "Run one of the job's scripts in its clone, as GitLab Runner's run stage.",
+                "arguments": [
+                  {
+                    "abstract": "The script GitLab Runner wrote.",
+                    "isOptional": false,
+                    "isRepeating": false,
+                    "kind": "positional",
+                    "parsingStrategy": "default",
+                    "shouldDisplay": true,
+                    "valueName": "script"
+                  },
+                  {
+                    "abstract": "The stage's name, such as build_script.",
+                    "isOptional": false,
+                    "isRepeating": false,
+                    "kind": "positional",
+                    "parsingStrategy": "default",
+                    "shouldDisplay": true,
+                    "valueName": "stage-name"
+                  }
+                ],
+                "commandName": "run",
+                "discussion": "The script goes to the shell's standard input in the guest, and its output comes back as it is written. SIGTERM, which GitLab Runner sends to cancel the job, kills it.",
+                "shouldDisplay": true,
+                "superCommands": [
+                  "osmates",
+                  "runner",
+                  "gitlab"
+                ]
+              },
+              {
+                "abstract": "Delete the job's clone, as GitLab Runner's cleanup stage, which runs after a failure too.",
+                "arguments": [],
+                "commandName": "cleanup",
+                "shouldDisplay": true,
+                "superCommands": [
+                  "osmates",
+                  "runner",
+                  "gitlab"
+                ]
+              }
+            ],
+            "superCommands": [
+              "osmates",
+              "runner"
+            ]
+          }
+        ],
         "superCommands": [
           "osmates"
         ]

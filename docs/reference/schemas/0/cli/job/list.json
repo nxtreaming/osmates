@@ -1232,6 +1232,83 @@
       ],
       "type": "object"
     },
+    "ImagePullResult": {
+      "properties": {
+        "chunks": {
+          "type": "integer"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "downloadedBytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "downloadedChunks": {
+          "type": "integer"
+        },
+        "elapsed": {
+          "$ref": "#/$defs/Milliseconds"
+        },
+        "reference": {
+          "type": "string"
+        },
+        "template": {
+          "$ref": "#/$defs/MachineDetails"
+        }
+      },
+      "required": [
+        "chunks",
+        "digest",
+        "downloadedBytes",
+        "downloadedChunks",
+        "elapsed",
+        "reference",
+        "template"
+      ],
+      "type": "object"
+    },
+    "ImagePushResult": {
+      "properties": {
+        "chunks": {
+          "type": "integer"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "elapsed": {
+          "$ref": "#/$defs/Milliseconds"
+        },
+        "reference": {
+          "type": "string"
+        },
+        "size": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "template": {
+          "type": "string"
+        },
+        "uploadedBytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "uploadedChunks": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "chunks",
+        "digest",
+        "elapsed",
+        "reference",
+        "size",
+        "template",
+        "uploadedBytes",
+        "uploadedChunks"
+      ],
+      "type": "object"
+    },
     "ImageSource": {
       "properties": {
         "build": {
@@ -1359,7 +1436,9 @@
         "move",
         "update-macos",
         "update-firmware",
-        "move-image-cache"
+        "move-image-cache",
+        "template-push",
+        "template-pull"
       ],
       "type": "string"
     },
@@ -1748,6 +1827,44 @@
             "imageCacheMoved"
           ],
           "type": "object"
+        },
+        {
+          "properties": {
+            "pushed": {
+              "properties": {
+                "result": {
+                  "$ref": "#/$defs/ImagePushResult"
+                }
+              },
+              "required": [
+                "result"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "pushed"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "pulled": {
+              "properties": {
+                "result": {
+                  "$ref": "#/$defs/ImagePullResult"
+                }
+              },
+              "required": [
+                "result"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "pulled"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -1801,6 +1918,12 @@
         "state": {
           "$ref": "#/$defs/JobState"
         },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/JobStep"
+          },
+          "type": "array"
+        },
         "summary": {
           "type": "string"
         },
@@ -1818,6 +1941,29 @@
         "state",
         "summary",
         "updatedAt"
+      ],
+      "type": "object"
+    },
+    "JobStep": {
+      "properties": {
+        "ended": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "problem": {
+          "type": "string"
+        },
+        "started": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "step": {
+          "$ref": "#/$defs/RunStep"
+        }
+      },
+      "required": [
+        "started",
+        "step"
       ],
       "type": "object"
     },
@@ -2304,6 +2450,9 @@
         "processor": {
           "$ref": "#/$defs/ProcessorModel"
         },
+        "pulledFrom": {
+          "$ref": "#/$defs/PulledImage"
+        },
         "recording": {
           "$ref": "#/$defs/RecordingSetting"
         },
@@ -2746,6 +2895,26 @@
       ],
       "type": "object"
     },
+    "PulledImage": {
+      "properties": {
+        "digest": {
+          "type": "string"
+        },
+        "pulledAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "reference": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "digest",
+        "pulledAt",
+        "reference"
+      ],
+      "type": "object"
+    },
     "RecordingSetting": {
       "enum": [
         "off",
@@ -2813,6 +2982,20 @@
         "machine"
       ],
       "type": "object"
+    },
+    "RunStep": {
+      "enum": [
+        "clone",
+        "start",
+        "signIn",
+        "workspace",
+        "copyIn",
+        "program",
+        "copyOut",
+        "diff",
+        "delete"
+      ],
+      "type": "string"
     },
     "SavedNetworkPath": {
       "enum": [

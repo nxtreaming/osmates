@@ -234,6 +234,14 @@
         "output": "schemas/0/cli/job/status.json"
       },
       {
+        "command": "matrix",
+        "exitStatuses": [
+          "checkFailed"
+        ],
+        "form": "value",
+        "output": "schemas/0/cli/matrix.json"
+      },
+      {
         "command": "mcp clients",
         "exitStatuses": [],
         "form": "value",
@@ -321,6 +329,43 @@
         ]
       },
       {
+        "command": "runner add",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/runner/add.json"
+      },
+      {
+        "command": "runner gitlab config",
+        "exitStatuses": [
+          "gitLabRunner"
+        ]
+      },
+      {
+        "command": "runner gitlab prepare",
+        "exitStatuses": [
+          "gitLabRunner"
+        ]
+      },
+      {
+        "command": "runner gitlab run",
+        "exitStatuses": [
+          "gitLabRunner",
+          "signal"
+        ]
+      },
+      {
+        "command": "runner list",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/runner/list.json"
+      },
+      {
+        "command": "runner remove",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/runner/remove.json"
+      },
+      {
         "command": "settings image-cache move",
         "exitStatuses": [],
         "form": "value",
@@ -379,6 +424,18 @@
         "exitStatuses": [],
         "form": "value",
         "output": "schemas/0/cli/template/make.json"
+      },
+      {
+        "command": "template pull",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/template/pull.json"
+      },
+      {
+        "command": "template push",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/template/push.json"
       },
       {
         "command": "template remove",
@@ -645,6 +702,12 @@
         "meaning": "ssh's own status: the remote command's, or 255 when ssh failed.",
         "name": "ssh",
         "to": 255
+      },
+      {
+        "from": 1,
+        "meaning": "GitLab Runner's BUILD_FAILURE_EXIT_CODE for a job's script that failed, or its SYSTEM_FAILURE_EXIT_CODE for a failure of the Mac or the machine.",
+        "name": "gitLabRunner",
+        "to": 255
       }
     ]
   },
@@ -717,6 +780,7 @@
     "imageCacheRefused",
     "imageChanged",
     "imageChecksumRequired",
+    "imageTransfer",
     "imageUnavailable",
     "importRefused",
     "inputNotSent",

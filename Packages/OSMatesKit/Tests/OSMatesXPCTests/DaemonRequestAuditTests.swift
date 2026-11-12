@@ -23,6 +23,9 @@ import Testing
         name: "spec", cpuCount: 1, memorySize: 512 << 20,
         boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/k"), commandLine: "")))
     static let process = GuestProcessRequest(["/bin/echo", "x"])
+    static let runnerPool = CIRunnerPool(
+        name: "linux-ci", source: "debian-ci", slots: 2,
+        github: GitHubRunnerScope(owner: "octo-org", repository: "app"), credential: "github-runners")
 
     // One of each request, and of each guest request.
     static let samples: [DaemonRequest] = [
@@ -107,6 +110,7 @@ import Testing
         .removeCredential(name: "gh"), .grantCredential(CredentialGrantRequest(credential: "gh", machine: "dev")),
         .revokeCredential(name: "gh", from: .machine("dev")),
         .trustCredentialAuthority(machine: "dev", remove: true), .edition,
+        .ciRunners, .addCIRunner(runnerPool), .removeCIRunner(name: "linux-ci"),
         .reportTailnet(.serving(site)), .invitePasskey,
         .registerPasskey(
             PasskeyRegistration(
@@ -158,7 +162,7 @@ import Testing
             .typePairingCode, .closePairingWindow, .connectRemoteMac, .rememberRemoteMac, .forgetPairedMac,
             .allowDeviceKey, .renewDeviceKey, .addCredential, .changeCredential, .removeCredential, .grantCredential,
             .revokeCredential, .trustCredentialAuthority, .invitePasskey, .registerPasskey, .addPushSubscription,
-            .removePushSubscription, .openRemoteView:
+            .removePushSubscription, .openRemoteView, .addCIRunner, .removeCIRunner:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
             .read
@@ -181,7 +185,7 @@ import Testing
             .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus, .remoteTokens,
             .remoteConnections, .remoteDevices, .pairingStatus, .reportRemoteNetwork, .askPairing, .pairingAskEnded,
             .remoteDialed, .deviceConnection, .deviceKeyDone, .asDevice, .credentials, .edition, .reportTailnet,
-            .passkeySignedIn, .remoteViewEnded, .sessionUndo, .remoteViewers:
+            .passkeySignedIn, .remoteViewEnded, .sessionUndo, .remoteViewers, .ciRunners:
             .none
         }
     }
@@ -192,7 +196,7 @@ import Testing
 
     @Test func coversEveryRequest() {
         let names = Set(Self.samples.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
-        #expect(names.count == Self.samples.count && Self.samples.count == 134, "every request but guest, once")
+        #expect(names.count == Self.samples.count && Self.samples.count == 137, "every request but guest, once")
         #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 19)
     }
 
@@ -207,6 +211,24 @@ import Testing
                 }
             }
         }
+    }
+
+    // A runner pool's requests are the app's and the person's, and the trail names the pool, its source, GitHub's
+    // repository and API host and the credential, never a token (ADR-0184).
+    @Test func recordsRunnerPoolsByTheirNames() throws {
+        let add = try #require(Self.samples.first { $0.caseName == "addCIRunner" })
+        let call = try #require(add.auditCall(by: .person))
+        #expect(call.op == "addCIRunner")
+        #expect(call.machine == nil)
+        #expect(call.detail["runner"] == AuditValue("linux-ci"))
+        #expect(call.detail["github"] == AuditValue("octo-org/app"))
+        #expect(call.detail["api"] == AuditValue("api.github.com"))
+        #expect(call.detail["credential"] == AuditValue("github-runners"))
+        for name in ["ciRunners", "addCIRunner", "removeCIRunner"] {
+            let request = try #require(Self.samples.first { $0.caseName == name })
+            #expect(request.allowedCallers == [.app, .person], "\(name)")
+        }
+        #expect(Self.samples.first { $0.caseName == "ciRunners" }?.isReadOnly == true)
     }
 
     // A credential's requests name it, its hosts and its machine, and never carry its value into the trail or a

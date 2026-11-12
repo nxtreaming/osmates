@@ -90,6 +90,19 @@ import Testing
                         folder: "/Volumes/Samsung T7/OSMates Images", isDefault: false, volume: "Samsung T7",
                         downloadsTo: "/Volumes/Samsung T7/OSMates Images", size: 18 << 30),
                     copiedBytes: 18 << 30, items: 2))
+        case .pushed:
+            .pushed(
+                ImagePushResult(
+                    template: "base", reference: "ghcr.io/acme/base:latest",
+                    digest: "sha256:" + String(repeating: "a", count: 64),
+                    chunks: 120, uploadedChunks: 3, uploadedBytes: 96 << 20, size: 3840 << 20,
+                    elapsed: .milliseconds(9_120)))
+        case .pulled:
+            .pulled(
+                ImagePullResult(
+                    template: MachineDetails(HostileGuest.configuration(name: "base")),
+                    reference: "ghcr.io/acme/base:latest", digest: "sha256:" + String(repeating: "a", count: 64),
+                    chunks: 120, downloadedChunks: 120, downloadedBytes: 3840 << 20, elapsed: .milliseconds(61_400)))
         }
     }
 

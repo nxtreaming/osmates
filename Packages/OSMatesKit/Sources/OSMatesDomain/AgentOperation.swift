@@ -339,6 +339,11 @@ public struct AgentOperation: Hashable, Sendable {
         // The images later machines start from stay where the person put them (ADR-0068).
         case .moveImageCache:
             throw AgentOperationError.personOnly("Moving the image cache")
+        // A push sends a template off the Mac, and a pull makes one, which only the person makes (ADR-0161, ADR-0186).
+        case .pushTemplate:
+            throw AgentOperationError.personOnly("Pushing a template to a registry")
+        case .pullTemplate:
+            throw AgentOperationError.personOnly("Pulling a template from a registry")
         case .growDisk(let name, _):
             return [.growDisk(try machine(name))]
         case .workspacePush(let name, let request, _):

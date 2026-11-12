@@ -5,6 +5,8 @@ import OSMatesDomain
 public enum ExitStatus: String, CaseIterable, Hashable, Sendable {
     case success, failed, usage, wrongInput, temporary, interrupted
     case checkFailed, program, timedOut, ownFailure, signal, ssh
+    // A custom executor stage's, which GitLab Runner chooses (ADR-0184).
+    case gitLabRunner
 
     public static let common: [ExitStatus] = [.success, .failed, .usage, .wrongInput, .temporary, .interrupted]
 
@@ -22,6 +24,7 @@ public enum ExitStatus: String, CaseIterable, Hashable, Sendable {
         case .signal: (128 + GuestProcessLimits.signals.lowerBound)...(128 + GuestProcessLimits.signals.upperBound)
         case .interrupted: 130...130
         case .program, .ssh: 0...255
+        case .gitLabRunner: 1...255
         }
     }
 
@@ -56,6 +59,9 @@ public enum ExitStatus: String, CaseIterable, Hashable, Sendable {
         case .ownFailure: "The command failed, apart from the program it runs."
         case .signal: "128 plus the signal that ended the program, as the guest numbers it."
         case .ssh: "ssh's own status: the remote command's, or 255 when ssh failed."
+        case .gitLabRunner:
+            "GitLab Runner's BUILD_FAILURE_EXIT_CODE for a job's script that failed, or its SYSTEM_FAILURE_EXIT_CODE "
+                + "for a failure of the Mac or the machine."
         }
     }
 }

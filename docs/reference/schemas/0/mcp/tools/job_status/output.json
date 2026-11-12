@@ -1178,6 +1178,187 @@
     "MacOSVersion": {
       "type": "string"
     },
+    "MachineDetails": {
+      "properties": {
+        "acceleratedGraphics": {
+          "type": "boolean"
+        },
+        "account": {
+          "$ref": "#/$defs/GuestAccount"
+        },
+        "clipboard": {
+          "$ref": "#/$defs/ClipboardSharing"
+        },
+        "cpuCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "creator": {
+          "type": "string"
+        },
+        "credentials": {
+          "items": {
+            "$ref": "#/$defs/CredentialGrant"
+          },
+          "type": "array"
+        },
+        "dataDisks": {
+          "items": {
+            "$ref": "#/$defs/DataDisk"
+          },
+          "type": "array"
+        },
+        "disc": {
+          "format": "uri",
+          "type": "string"
+        },
+        "diskBus": {
+          "$ref": "#/$defs/DiskBus"
+        },
+        "diskSize": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "display": {
+          "$ref": "#/$defs/DisplaySpec"
+        },
+        "egress": {
+          "$ref": "#/$defs/EgressPolicy"
+        },
+        "firmware": {
+          "$ref": "#/$defs/FirmwareRecord"
+        },
+        "firstAgentAnswer": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "forwards": {
+          "items": {
+            "$ref": "#/$defs/PortForward"
+          },
+          "type": "array"
+        },
+        "id": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
+        "imported": {
+          "$ref": "#/$defs/ImportRecord"
+        },
+        "isEphemeral": {
+          "type": "boolean"
+        },
+        "keepsMacAwake": {
+          "type": "boolean"
+        },
+        "lastBuild": {
+          "$ref": "#/$defs/AppBuild"
+        },
+        "macOS": {
+          "$ref": "#/$defs/MacOSRecord"
+        },
+        "memorySize": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "network": {
+          "$ref": "#/$defs/NetworkAttachment"
+        },
+        "operatingSystem": {
+          "$ref": "#/$defs/GuestOperatingSystem"
+        },
+        "origin": {
+          "$ref": "#/$defs/MachineOrigin"
+        },
+        "ownedByRun": {
+          "type": "boolean"
+        },
+        "owner": {
+          "$ref": "#/$defs/MachineOwner"
+        },
+        "partitionGrowth": {
+          "$ref": "#/$defs/PartitionGrowth"
+        },
+        "preset": {
+          "$ref": "#/$defs/MachinePreset"
+        },
+        "processor": {
+          "$ref": "#/$defs/ProcessorModel"
+        },
+        "pulledFrom": {
+          "$ref": "#/$defs/PulledImage"
+        },
+        "recording": {
+          "$ref": "#/$defs/RecordingSetting"
+        },
+        "requirements": {
+          "$ref": "#/$defs/MachineRequirements"
+        },
+        "rosetta": {
+          "type": "boolean"
+        },
+        "secureBoot": {
+          "type": "boolean"
+        },
+        "shares": {
+          "items": {
+            "$ref": "#/$defs/SharedFolder"
+          },
+          "type": "array"
+        },
+        "shortcuts": {
+          "$ref": "#/$defs/ShortcutProfile"
+        },
+        "snapshotPolicy": {
+          "$ref": "#/$defs/SnapshotPolicy"
+        },
+        "sound": {
+          "$ref": "#/$defs/SoundSettings"
+        },
+        "source": {
+          "$ref": "#/$defs/ImageSource"
+        },
+        "startsAtLogin": {
+          "type": "boolean"
+        },
+        "templateSince": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "watchdog": {
+          "type": "boolean"
+        },
+        "windowsDrivers": {
+          "$ref": "#/$defs/WindowsDriverRecord"
+        },
+        "windowsDriversUndone": {
+          "type": "string"
+        },
+        "workspace": {
+          "$ref": "#/$defs/WorkspaceRecord"
+        }
+      },
+      "required": [
+        "account",
+        "clipboard",
+        "cpuCount",
+        "createdAt",
+        "diskSize",
+        "id",
+        "isEphemeral",
+        "memorySize",
+        "name",
+        "operatingSystem",
+        "shares",
+        "snapshotPolicy"
+      ],
+      "type": "object"
+    },
     "MachineHardware": {
       "properties": {
         "cpuCount": {
@@ -1523,6 +1704,26 @@
         "manufacturer",
         "midr",
         "name"
+      ],
+      "type": "object"
+    },
+    "PulledImage": {
+      "properties": {
+        "digest": {
+          "type": "string"
+        },
+        "pulledAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "reference": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "digest",
+        "pulledAt",
+        "reference"
       ],
       "type": "object"
     },
@@ -2421,6 +2622,78 @@
       ],
       "type": "object"
     },
+    "WorkspaceRecord": {
+      "properties": {
+        "bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "files": {
+          "type": "integer"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "guestPath": {
+          "type": "string"
+        },
+        "historyLeftOut": {
+          "type": "string"
+        },
+        "hooksPath": {
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "isGitWorkTree": {
+          "type": "boolean"
+        },
+        "lastDiff": {
+          "$ref": "#/$defs/WorkspaceDiffSummary"
+        },
+        "leftOut": {
+          "items": {
+            "$ref": "#/$defs/WorkspaceLeftOut"
+          },
+          "type": "array"
+        },
+        "objectFormat": {
+          "$ref": "#/$defs/GitObjectFormat"
+        },
+        "outstanding": {
+          "type": "string"
+        },
+        "pushedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "snapshotsBefore": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "bytes",
+        "files",
+        "folder",
+        "guestPath",
+        "id",
+        "isGitWorkTree",
+        "leftOut",
+        "objectFormat",
+        "pushedAt",
+        "snapshotsBefore"
+      ],
+      "type": "object"
+    },
     "XcodeApp": {
       "properties": {
         "build": {
@@ -2611,6 +2884,9 @@
         },
         "processor": {
           "$ref": "#/$defs/ProcessorModel"
+        },
+        "pulledFrom": {
+          "$ref": "#/$defs/PulledImage"
         },
         "recording": {
           "$ref": "#/$defs/RecordingSetting"
@@ -4453,6 +4729,93 @@
         "status"
       ],
       "title": "imageCacheMoved",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "chunks": {
+          "type": "integer"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "elapsed": {
+          "$ref": "#/$defs/Milliseconds"
+        },
+        "job": {
+          "type": "string"
+        },
+        "reference": {
+          "type": "string"
+        },
+        "size": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "template": {
+          "type": "string"
+        },
+        "uploadedBytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "uploadedChunks": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "chunks",
+        "digest",
+        "elapsed",
+        "job",
+        "reference",
+        "size",
+        "template",
+        "uploadedBytes",
+        "uploadedChunks"
+      ],
+      "title": "pushed",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "chunks": {
+          "type": "integer"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "downloadedBytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "downloadedChunks": {
+          "type": "integer"
+        },
+        "elapsed": {
+          "$ref": "#/$defs/Milliseconds"
+        },
+        "job": {
+          "type": "string"
+        },
+        "reference": {
+          "type": "string"
+        },
+        "template": {
+          "$ref": "#/$defs/MachineDetails"
+        }
+      },
+      "required": [
+        "chunks",
+        "digest",
+        "downloadedBytes",
+        "downloadedChunks",
+        "elapsed",
+        "job",
+        "reference",
+        "template"
+      ],
+      "title": "pulled",
       "type": "object"
     }
   ],

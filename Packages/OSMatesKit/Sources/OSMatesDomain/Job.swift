@@ -67,6 +67,9 @@ public enum JobRequest: Codable, Hashable, Sendable {
     case updateFirmware(machine: String, withoutAgent: Bool)
     // The image cache's images to a folder of the person's, or back to the default folder (ADR-0068).
     case moveImageCache(ImageCacheMoveRequest)
+    // A template to an OCI registry, and an image from one as a new template (ADR-0186).
+    case pushTemplate(ImagePushRequest)
+    case pullTemplate(ImagePullRequest)
 
     public var kind: JobKind {
         switch self {
@@ -91,6 +94,8 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .updateMacOS: .updateMacOS
         case .updateFirmware: .updateFirmware
         case .moveImageCache: .moveImageCache
+        case .pushTemplate: .pushTemplate
+        case .pullTemplate: .pullTemplate
         }
     }
 
@@ -142,6 +147,9 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .updateFirmware(let machine, false): "Save \(machine), then update its firmware"
         case .updateFirmware(let machine, true): "Save \(machine), then update its firmware without asking Windows"
         case .moveImageCache(let request): "Move the image cache to \(request.folder ?? "its default folder")"
+        case .pushTemplate(let request): "Push \(request.template) to \(request.reference.tagged)"
+        case .pullTemplate(let request):
+            "Pull \(request.reference)" + (request.name.map { " as \($0)" } ?? "")
         }
     }
 
@@ -164,6 +172,8 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .updateFirmware(let machine, _): machine
         // No machine's: no agent reads it, and no machine's events name it.
         case .moveImageCache: ""
+        case .pushTemplate(let request): request.template
+        case .pullTemplate(let request): request.name ?? request.reference.suggestedName ?? ""
         }
     }
 }
@@ -196,6 +206,8 @@ public enum JobKind: String, Codable, Hashable, Sendable, CaseIterable {
     case updateMacOS = "update-macos"
     case updateFirmware = "update-firmware"
     case moveImageCache = "move-image-cache"
+    case pushTemplate = "template-push"
+    case pullTemplate = "template-pull"
 }
 
 public enum MachineReadiness: String, Codable, Hashable, Sendable, CaseIterable {
@@ -254,6 +266,8 @@ public enum JobResult: Codable, Hashable, Sendable {
     case macOSUpdate(MacOSUpdateResult)
     case firmwareUpdate(FirmwareUpdateResult)
     case imageCacheMoved(ImageCacheMoveResult)
+    case pushed(ImagePushResult)
+    case pulled(ImagePullResult)
 
     // Each value under a label, never Swift's positional `_0` (ADR-0169).
     enum MachineCodingKeys: String, CodingKey { case _0 = "configuration" }
@@ -277,6 +291,8 @@ public enum JobResult: Codable, Hashable, Sendable {
     enum MacOSUpdateCodingKeys: String, CodingKey { case _0 = "result" }
     enum FirmwareUpdateCodingKeys: String, CodingKey { case _0 = "result" }
     enum ImageCacheMovedCodingKeys: String, CodingKey { case _0 = "result" }
+    enum PushedCodingKeys: String, CodingKey { case _0 = "result" }
+    enum PulledCodingKeys: String, CodingKey { case _0 = "result" }
 }
 
 // A revert, with the snapshot taken of the machine before it, or why there is none or why it holds the disks only
@@ -305,13 +321,16 @@ public struct JobStatus: Codable, Hashable, Sendable, Identifiable {
     public var failure: ServiceFailure?
     // Bytes the job has written to each of its streams.
     public var output: [GuestOutputStream: UInt64]
+    // A throwaway run's steps so far, in order; nil for other jobs (ADR-0185).
+    public var steps: [JobStep]?
     public var createdAt: Date
     public var updatedAt: Date
 
     public init(
         id: JobID, kind: JobKind, summary: String, machine: String, state: JobState = .running,
         progress: JobProgress? = nil, result: JobResult? = nil, failure: ServiceFailure? = nil,
-        output: [GuestOutputStream: UInt64] = [:], createdAt: Date = .now, updatedAt: Date = .now
+        output: [GuestOutputStream: UInt64] = [:], steps: [JobStep]? = nil, createdAt: Date = .now,
+        updatedAt: Date = .now
     ) {
         self.id = id
         self.kind = kind
@@ -322,8 +341,58 @@ public struct JobStatus: Codable, Hashable, Sendable, Identifiable {
         self.result = result
         self.failure = failure
         self.output = output
+        self.steps = steps
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+    }
+}
+
+// What a throwaway run does, in the order it does it; a step it has nothing for is left out (ADR-0185).
+public enum RunStep: String, Codable, Hashable, Sendable, CaseIterable {
+    case clone, start, signIn, workspace, copyIn, program, copyOut, diff, delete
+
+    // As a report names it.
+    public var title: String {
+        switch self {
+        case .clone: "clone"
+        case .start: "start"
+        case .signIn: "sign in"
+        case .workspace: "workspace"
+        case .copyIn: "copy in"
+        case .program: "program"
+        case .copyOut: "copy out"
+        case .diff: "diff"
+        case .delete: "delete"
+        }
+    }
+
+    // The steps a run of `request` takes when nothing fails; a sign-in only when the clone shows its login screen.
+    public static func planned(for request: RunRequest) -> [RunStep] {
+        allCases.filter { step in
+            switch step {
+            case .clone, .start, .program, .delete: true
+            case .signIn: false
+            case .workspace, .diff: request.workspace != nil
+            case .copyIn: !request.copiesIn.isEmpty
+            case .copyOut: !request.copiesOut.isEmpty
+            }
+        }
+    }
+}
+
+// A step of a job: when it began and when the next one or the job's end took over.
+public struct JobStep: Codable, Hashable, Sendable {
+    public var step: RunStep
+    public var started: Date
+    public var ended: Date?
+    // What went wrong in a step the job went on after, such as a clone it could not delete.
+    public var problem: String?
+
+    public init(_ step: RunStep, started: Date, ended: Date? = nil, problem: String? = nil) {
+        self.step = step
+        self.started = started
+        self.ended = ended
+        self.problem = problem
     }
 }
 
@@ -514,6 +583,7 @@ extension JobResult: EncodedCases {
     public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
         case machine, deleted, started, suspended, snapshot, reverted, process, run, transfer, clipboard, compaction
         case diskGrowth, workspace, workspaceDiff, exported, moved, macOSUpdate, firmwareUpdate, imageCacheMoved
+        case pushed, pulled
     }
 
     public var encodedCase: EncodedCase {
@@ -537,6 +607,8 @@ extension JobResult: EncodedCases {
         case .macOSUpdate: .macOSUpdate
         case .firmwareUpdate: .firmwareUpdate
         case .imageCacheMoved: .imageCacheMoved
+        case .pushed: .pushed
+        case .pulled: .pulled
         }
     }
 }

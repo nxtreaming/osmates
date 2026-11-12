@@ -20,6 +20,8 @@ struct OSMatesCommand: AsyncParsableCommand {
         subcommands: [
             StatusCommand.self, VirtualMachineCommand.self, SnapshotCommand.self, TemplateCommand.self, JobCommand.self,
             RunCommand.self, CodeCommand.self,
+            MatrixCommand.self,
+            RunnerCommand.self,
             WorkspaceCommand.self, SSHCommand.self, SSHConfigCommand.self, SSHProxyCommand.self, MCPCommand.self,
             AgentCommand.self, AgentsCommand.self, AuditCommand.self, RecordingsCommand.self,
             DiagnosticsCommand.self, BackupsCommand.self, AppSettingsCommand.self, RemoteCommand.self,
