@@ -119,7 +119,7 @@ USB 2.0 port.
 - Data a device sent for an IN TD the guest stopped goes to the endpoint's next TD. An OUT transfer the guest gave up
   on may still have reached the device.
 - A device whose interfaces never get ready fails its SET_CONFIGURATION, and the guest shows it with a problem.
-- That interfaces open while no driver matched them is what the group run proves first: the train's drive step.
+- That interfaces open while no driver matched them is not yet seen with a real device; a USB drive on a Windows machine shows it first.
 - A new fuzz target, `usb-passthrough`, drives the device with every request a guest can send and every answer the
   Mac's stack can give ([ADR-0103](0103-fuzzing-parsers-of-untrusted-data.md)). `xhci` plugs and unplugs devices of the
   Mac's that answer at once, later, with a stall or with the bus's failure, on all 26 ports.
