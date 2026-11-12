@@ -119,6 +119,10 @@
             "clientReportedName": "Claude Code", "profile": "operator", "era": "stdio",
             "address": "192.168.1.20:52160",
             "handoff": "{\"answered\":[],\"lines\":[],\"replies\":[],\"unread\":\"\"}"
+          },
+          {
+            "session": "0f1e2d3c4b5a69788796a5b4c3d2e1f0", "grant": "grant-0123456789ab", "era": "legacy",
+            "address": "funnel", "mcpSession": "00ff00ff00ff00ff00ff00ff00ff00ff"
           }
         ]
       }

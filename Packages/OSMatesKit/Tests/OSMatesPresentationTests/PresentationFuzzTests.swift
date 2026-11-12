@@ -64,8 +64,9 @@ enum PresentationFuzzTargets {
 }
 
 // An `osmates://` link as LibraryView.open takes it: the beta's callback, which it drops, a question's, a paired Mac's
-// question's, the update's, then a machine window's; and the callback as the beta's link reads it. At most one takes a
-// link, and what one takes is the link it would make itself (ADR-0077, ADR-0079, ADR-0111, ADR-0151, ADR-0154).
+// question's, a cloud client's approval, the update's, then a machine window's; and the callback as the beta's link
+// reads it. At most one takes a link, and what one takes is the link it would make itself (ADR-0077, ADR-0079,
+// ADR-0111, ADR-0151, ADR-0154, ADR-0194).
 enum AppLinksFuzz {
     static let machine = VirtualMachineID(UUID(uuid: (0x6F, 0x1C, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)))
     static let state = "c3RhdGUtb2YtdGhlLWxpbmstMDEyMzQ1Njc4OWFiY2RlZmc"
@@ -77,7 +78,8 @@ enum AppLinksFuzz {
             "osmates://", "OSMATES://", "approval/", "apr-", "update", "machine/", "/snapshots", "/settings",
             "/activity", "/recordings", "?pane=", "#", "@", ":80", "%2F", "%00", machine.description, "mac/",
             "mac-0123456789ab", "/approval/", "beta/linked", "?", "&", "=", "code=", "state=", "error=",
-            "access_denied", "temporarily_unavailable", state, code, "~", ".", "%7E", "+",
+            "access_denied", "temporarily_unavailable", state, code, "~", ".", "%7E", "+", "cloud-client/", "cns-",
+            "cns-0123456789ab",
         ].map { Array($0.utf8) },
         seeds: seeds
     ) { bytes in
@@ -85,9 +87,11 @@ enum AppLinksFuzz {
         let beta = BetaCallback.isCallback(url)
         let approval = ApprovalID(url: url)
         let remote = RemoteApprovalLink(url: url)
+        let consent = CloudConsentID(url: url)
         let update = UpdateModel.isLink(url)
         let link = AppLink(url)
-        guard [beta, approval != nil, remote != nil, update, link != nil].count(where: \.self) <= 1 else {
+        guard [beta, approval != nil, remote != nil, consent != nil, update, link != nil].count(where: \.self) <= 1
+        else {
             fatalError("app-links: more than one reader takes \(url.absoluteString)")
         }
         if let callback = BetaCallback(url) {
@@ -102,6 +106,15 @@ enum AppLinksFuzz {
         }
         if let remote, RemoteApprovalLink(url: remote.url) != remote {
             fatalError("app-links: a paired Mac's question's link that reads back otherwise")
+        }
+        if let consent {
+            let digits = consent.rawValue.utf8.dropFirst(4)
+            guard consent.rawValue.hasPrefix("cns-"), digits.count == 12,
+                digits.allSatisfy({ (0x30...0x39).contains($0) || (0x61...0x66).contains($0) })
+            else { fatalError("app-links: a cloud client's id that is not cns- and 12 hex digits") }
+            guard CloudConsentID(url: consent.url) == consent else {
+                fatalError("app-links: a cloud client's approval link that reads back otherwise")
+            }
         }
         if let link, AppLink(link.url) != link {
             fatalError("app-links: a machine's link that reads back otherwise")
@@ -154,6 +167,9 @@ enum AppLinksFuzz {
             ("recordings", AppLink(machine: machine, destination: .recordings).url.absoluteString),
             ("approval", "osmates://approval/apr-0123456789ab"),
             ("remote-approval", "osmates://mac/mac-0123456789ab/approval/apr-0123456789ab"),
+            ("cloud-consent", "osmates://cloud-client/cns-0123456789ab"),
+            ("cloud-consent-uppercase", "osmates://cloud-client/cns-0123456789AB"),
+            ("cloud-consent-trailing", "osmates://cloud-client/cns-0123456789ab/"),
             ("update", UpdateModel.link.absoluteString),
             ("uppercase-scheme", "OSMATES://machine/\(machine)/snapshots"),
             ("port", "osmates://machine:80/\(machine)/activity"),

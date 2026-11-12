@@ -63,6 +63,38 @@ import Testing
         try Self.check(try await remote.changeRemoteSettings(RemoteSettingsChange(local: false)), "set")
     }
 
+    // The cloud clients the person allowed, and Remote's status and settings with them on (ADR-0194).
+    @Test func cloudClientsOutputsMeetTheirSchemas() async throws {
+        let site = try #require(TailnetName("studio.tail1234.ts.net"))
+        let grant = CloudGrant(
+            client: CloudClientFacts(
+                clientID: "https://claude.ai/oauth/mcp-oauth-client-metadata", name: "Claude “test” ✓",
+                redirectHost: "claude.ai", documentHost: "claude.ai", localhostOnly: false),
+            profile: .readOnly, approvedWith: "iPhone", createdAt: .now, lastUsedAt: .now,
+            expiresAt: .now.addingTimeInterval(30 * 24 * 60 * 60))
+        let store = FakeRemoteStore(
+            settings: RemoteSettings(tailnet: true, cloudClients: true),
+            cloud: CloudClientBook(
+                grants: [
+                    CloudGrantRecord(
+                        grant: grant, resource: CloudListener.resource(site), scope: "mcp",
+                        refresh: RemoteTokenDigest(of: "osr_x"))
+                ]))
+        let remote = RemoteSessions(store: store, access: Self.access(), launcher: FakeRemoteHelperLauncher())
+        try await remote.reportTailnet(.serving(site))
+        try await remote.reportCloud(.failed(.portInUse("a web server")))
+        let grants = try await remote.cloudGrants()
+        #expect(grants == [grant])
+        try Self.check(grants, "clients/list")
+        try Self.check([CloudGrant](), "clients/list")
+        let status = try await remote.remoteStatus()
+        #expect(status.settings.cloudClients && status.cloudGrants == 1)
+        try Self.check(status, "status")
+        try await remote.revokeCloudGrant(grant.id)
+        try Self.check(try await remote.cloudGrants(), "clients/revoke")
+        try Self.check(try await remote.changeRemoteSettings(RemoteSettingsChange(cloudClients: false)), "set")
+    }
+
     // A paired Mac's session and the Macs either side keeps (ADR-0151).
     @Test func pairedMacsOutputsMeetTheirSchemas() async throws {
         let laptop = PairedMac(

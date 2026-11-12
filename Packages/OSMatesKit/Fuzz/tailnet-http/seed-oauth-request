@@ -1,0 +1,6 @@
+POST /v1/web/oauth/request
+Host: studio.tail1234.ts.net:7332
+Origin: https://studio.tail1234.ts.net:7332
+Content-Type: application/json
+
+{"query":"response_type=code&client_id=https%3A%2F%2Fclaude.ai%2Foauth%2Fmcp-oauth-client-metadata&redirect_uri=https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fauth_callback&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&state=st&resource=https%3A%2F%2Fstudio.tail1234.ts.net%3A8443%2Fmcp"}

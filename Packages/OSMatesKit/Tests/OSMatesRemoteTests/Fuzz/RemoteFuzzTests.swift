@@ -2,9 +2,9 @@ import Foundation
 import OSMatesTesting
 import Testing
 
-// ADR-0103, ADR-0174.
+// ADR-0103, ADR-0174, ADR-0194.
 enum RemoteFuzzTargets {
-    static let all: [FuzzTarget] = [TailnetHTTPFuzz.target]
+    static let all: [FuzzTarget] = [TailnetHTTPFuzz.target, CloudHTTPFuzz.target]
     static let names = all.map(\.name)
 
     static func named(_ name: String) -> FuzzTarget {
@@ -54,8 +54,8 @@ enum RemoteFuzzTargets {
         }
     }
 
-    // A signed-in seed reaches osmatesd as its passkey, and a view's upgrade is taken, so the target's checks of a
-    // session run.
+    // A signed-in seed reaches osmatesd as its passkey, a view's upgrade is taken and a Continue asks the Mac, so the
+    // target's checks of a session run.
     @Test(.timeLimit(.minutes(1))) func tailnetSeedsReachWhatTheyAimAt() async throws {
         func seed(_ label: String) throws -> [UInt8] {
             try #require(TailnetHTTPFuzz.seeds.first { $0.label == label }).bytes
@@ -83,6 +83,29 @@ enum RemoteFuzzTargets {
         for label in ["control-no-session", "control-cross-site", "power-no-machine"] {
             #expect(try #require(await TailnetHTTPFuzz.run(try seed(label))).helper.machineRequests == 0, "\(label)")
         }
+        let continued = try #require(await TailnetHTTPFuzz.run(try seed("oauth-continue")))
+        #expect(continued.clients.calls.consents.map(\.profile) == [.full] && continued.status == 200)
+        let asked = try #require(await TailnetHTTPFuzz.run(try seed("oauth-request")))
+        #expect(asked.status == 200)
+        for label in ["oauth-request", "oauth-continue-no-session", "oauth-deny", "oauth-poll"] {
+            let run = try #require(await TailnetHTTPFuzz.run(try seed(label)))
+            #expect(run.clients.calls.consents.isEmpty, "\(label)")
+        }
+    }
+
+    // A seed with the grant's access token opens its session; one without opens none, and the token endpoint is asked.
+    @Test(.timeLimit(.minutes(1))) func cloudSeedsReachWhatTheyAimAt() async throws {
+        func seed(_ label: String) throws -> [UInt8] {
+            try #require(CloudHTTPFuzz.seeds.first { $0.label == label }).bytes
+        }
+        let session = try #require(await CloudHTTPFuzz.run(try seed("mcp-token")))
+        #expect(session.opener.opened.count == 1 && session.status == 200)
+        let refused = try #require(await CloudHTTPFuzz.run(try seed("mcp-no-token")))
+        #expect(refused.opener.opened.isEmpty && refused.status == 401)
+        let token = try #require(await CloudHTTPFuzz.run(try seed("token")))
+        #expect(token.clients.calls.tokens.count == 1 && token.status == 400)
+        let registered = try #require(await CloudHTTPFuzz.run(try seed("register")))
+        #expect(registered.clients.calls.registrations.count == 1 && registered.status == 201)
     }
 
     @Test func everyCorpusHasATarget() throws {

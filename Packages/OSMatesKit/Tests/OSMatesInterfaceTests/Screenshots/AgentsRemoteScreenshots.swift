@@ -157,6 +157,21 @@ struct AgentsRemoteScreenshots {
             smallest: ConnectToMacSheet.minimumWidth)
     }
 
+    // A cloud client waiting for the person's approval on this Mac (ADR-0194).
+    @Test func cloudConsent() async throws {
+        for (state, localhost, others) in [("asks", false, 0), ("localhost-others", true, 2)] {
+            let consent = CloudConsent(
+                client: CloudClientFacts(
+                    clientID: "https://claude.ai/oauth/mcp-oauth-client-metadata", name: "Claude",
+                    redirectHost: localhost ? "localhost:3000" : "claude.ai", documentHost: "claude.ai",
+                    localhostOnly: localhost),
+                profile: .operator, passkey: "My iPhone", requestedAt: .now, expiresAt: .now.addingTimeInterval(300))
+            try await shootSheet(
+                CloudConsentView(consent, others: others) { _ in }, "cloud-consent", state,
+                ideal: CloudConsentView.idealSize.width, smallest: CloudConsentView.minimumSize.width)
+        }
+    }
+
     // MARK: - Shots
 
     // A Settings pane at the window's ideal and smallest widths, as tall as its form.
