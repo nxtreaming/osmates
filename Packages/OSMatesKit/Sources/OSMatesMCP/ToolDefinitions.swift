@@ -59,6 +59,9 @@ extension VirtualMachineToolbox {
         "display: pixels of what the display shows now (default). screenshot: pixels of a scaled screenshot "
             + "screenshot_width wide. normalized_1000: 0 to 999 across each side.", CoordinateSpace.Kind.names)
     private static let screenshotWidth = integer("The width of the screenshot the coordinates are in.", 1...8192)
+    private static let display = integer(
+        "Which display, from 0 (default). A Windows machine can have up to 4; input goes to display 0.",
+        0...(DisplaySpec.counts.upperBound - 1))
     private static let maxLongEdge = integer("Longest side of the image in pixels; default 1280.", 256...2576)
     private static let format = string("Default jpeg.", ["jpeg", "png"])
     private static let region: JSONValue = [
@@ -706,7 +709,7 @@ extension VirtualMachineToolbox {
             inputSchema: object(
                 [
                     "vm": vm, "max_long_edge": maxLongEdge, "format": format, "region": region,
-                    "coordinate_space": coordinateSpace, "screenshot_width": screenshotWidth,
+                    "coordinate_space": coordinateSpace, "screenshot_width": screenshotWidth, "display": display,
                 ], required: ["vm"]),
             annotations: annotations(readOnly: true)),
         MCPTool(
@@ -723,7 +726,7 @@ extension VirtualMachineToolbox {
                             + "before the machine started again, counts as changed."),
                     "quiet_ms": integer("For stable: how long without a new frame; default 500.", 50...10_000),
                     "timeout_seconds": integer("Default 10.", 0...30), "screenshot": boolean("Default true."),
-                    "max_long_edge": maxLongEdge, "format": format,
+                    "max_long_edge": maxLongEdge, "format": format, "display": display,
                 ], required: ["vm"]),
             annotations: annotations(readOnly: true)),
         MCPTool(
@@ -735,7 +738,7 @@ extension VirtualMachineToolbox {
             inputSchema: object(
                 [
                     "vm": vm, "region": region, "coordinate_space": coordinateSpace,
-                    "screenshot_width": screenshotWidth,
+                    "screenshot_width": screenshotWidth, "display": display,
                     "min_confidence": ["type": "number", "description": "From 0 to 1; default 0.3."],
                 ], required: ["vm"]),
             annotations: annotations(readOnly: true)),

@@ -44,6 +44,7 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
     public var rosetta: Bool?
     public var secureBoot: Bool?
     public var acceleratedGraphics: Bool?
+    public var displayCount: Int?
     public var imported: ImportRecord?
     public var dataDisks: [DataDisk]?
     public var diskBus: DiskBus?
@@ -93,6 +94,7 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
         rosetta = configuration.rosetta
         secureBoot = configuration.secureBoot
         acceleratedGraphics = configuration.acceleratedGraphics
+        displayCount = configuration.displayCount
         imported = configuration.imported
         dataDisks = configuration.dataDisks
         diskBus = configuration.diskBus
@@ -150,6 +152,12 @@ extension ConfiguredMachine {
 
     public var takesAcceleratedGraphics: Bool {
         operatingSystem == .linux && engine == .virtualization && display != nil
+    }
+
+    // Machine Settings offers the count only where the guest draws every display; `vm set` takes it wherever the spec
+    // does (ADR-0188).
+    public var offersDisplayCount: Bool {
+        engine == .hypervisor && display != nil && operatingSystem.displayDriverDrawsEveryScanout
     }
 
     public var takesSound: Bool {

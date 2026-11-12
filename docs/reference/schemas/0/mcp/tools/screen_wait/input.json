@@ -3,6 +3,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "display": {
+      "description": "Which display, from 0 (default). A Windows machine can have up to 4; input goes to display 0.",
+      "maximum": 3,
+      "minimum": 0,
+      "type": "integer"
+    },
     "format": {
       "description": "Default jpeg.",
       "enum": [

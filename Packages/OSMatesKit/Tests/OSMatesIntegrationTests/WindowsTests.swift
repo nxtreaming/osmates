@@ -829,9 +829,9 @@ extension IntegrationTests {
 
         // ADR-0044: the first logon gave the account 200%; the virtio GPU takes new sizes over MSI-X and Windows
         // shows them within a second, past the 16 MiB viogpudo starts with; the pointer stays where it is reported; a
-        // size waits for the user's desktop at the login screen; a scale applies at the next sign-in. A pointer
-        // action from a screenshot before a resize is refused and leaves Windows' pointer where it was; one from a
-        // screenshot after it lands (ADR-0108).
+        // scale applies at the next sign-in. At the login screen and during an elevation prompt the agent's helper on
+        // the Winlogon desktop sets the size (ADR-0190). A pointer action from a screenshot before a resize is refused
+        // and leaves Windows' pointer where it was; one from a screenshot after it lands (ADR-0108).
         func checksTheDisplay(_ name: String, in environment: IntegrationEnvironment) async throws {
             #expect(try screenProbe(name, in: environment).hasPrefix("192 "), "the first logon's scale")
             // The worker logs every boot's drivers; the newest is Windows' own.
@@ -890,16 +890,16 @@ extension IntegrationTests {
             #expect(
                 try environment.run(environment.cli, "vm", "info", name).contains("Display 2880 x 1800 at scale 2"))
 
-            // At the login screen nobody's desktop takes a mode; the change waits for the next sign-in, which sets the
-            // mode and the scale on the user's desktop. A login screen that starts after it may show the size itself.
+            // At the login screen the Winlogon desktop's helper sets the mode; the next sign-in's display/set gives the
+            // account the scale on the user's desktop.
             _ = try? environment.exec(name, ["shutdown.exe", "/l"], options: ["--desktop"])
             #expect(
                 try await environment.eventually(timeout: .seconds(120)) {
                     try environment.run(environment.cli, "vm", "info", name).contains("Screen: the login screen shows")
                 }, "the login screen")
-            let waiting = try environment.run(environment.cli, "vm", "resize", name, "2560x1600", "--scale", "2")
-            #expect(waiting.hasPrefix("Unverified") && waiting.contains("no user's desktop"), "\(waiting)")
-            #expect(waiting.contains("draws at a new scale from the sign-in after that"), "\(waiting)")
+            let atLogin = try environment.run(environment.cli, "vm", "resize", name, "2560x1600", "--scale", "2")
+            #expect(atLogin.hasPrefix("Verified: The display shows 2560 x 1600."), "\(atLogin)")
+            #expect(try shownSize(of: name, in: environment) == "2560 x 1600")
             let signingIn = Date.now
             let signedIn = try environment.run(environment.cli, "vm", "sign-in", name)
             #expect(signedIn.hasPrefix("Verified"), "\(signedIn)")
@@ -911,6 +911,29 @@ extension IntegrationTests {
                 }, "display/set on the user's desktop")
             #expect(try shownSize(of: name, in: environment) == "2560 x 1600")
             #expect(try screenProbe(name, in: environment).hasPrefix("192 "))
+
+            // An elevation prompt refuses the user's helper the mode; the Winlogon desktop's helper sets it, and the
+            // user's helper answers with the session's DPI.
+            let asking = try environment.lastEvent(of: name)
+            let prompt = try detach(
+                name, ["--desktop"],
+                ["powershell.exe", "-NoProfile", "-Command", "Start-Process winver.exe -Verb RunAs; Start-Sleep 120"],
+                in: environment)
+            let shown = try await consentShows(after: asking, in: name, environment)
+            #expect(shown != nil, "RunAs raised no consent prompt")
+            let atPrompt = try environment.run(environment.cli, "vm", "resize", name, "2880x1800", "--scale", "2")
+            #expect(
+                atPrompt.hasPrefix("Verified: The display shows 2880 x 1800. Windows draws at 200%."), "\(atPrompt)")
+            #expect(try shownSize(of: name, in: environment) == "2880 x 1800")
+            try environment.run(environment.cli, "vm", "key", name, "escape")
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    try environment.event("the system prompt closed: elevation", of: name, after: shown ?? asking)
+                        != nil
+                }, "the prompt did not close")
+            try environment.run(environment.cli, "job", "cancel", prompt)
+            #expect(
+                try environment.run(environment.cli, "vm", "info", name).contains("Display 2880 x 1800 at scale 2"))
         }
 
         // ADR-0048: the person's pause holds Windows for 30 seconds. A snapshot without memory meanwhile skips the

@@ -26,6 +26,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // False for `vm start --no-window`: the window is built, and the Dock icon or Show Window opens it (ADR-0071).
     private var opensWindow = true
     private var windowController: MachineWindowController?
+    // A Windows machine's displays after the first, each in a window of its own (ADR-0188).
+    private var displayWindows = DisplayWindowSet(count: 1)
+    private var displayControllers: [Int: DisplayWindowController] = [:]
     private let pasteboard = SystemPasteboard()
     // The worker's build, read from the app three folders above its bundle, which every message carries (ADR-0093).
     private let own = AppSignature.ownBuild(
@@ -187,7 +190,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 powerSource: HypervisorEngine.PowerSource(battery: power.battery, onChange: power.onChange),
                 diskImages: diskImages, consoleLogs: consoleLogs, serialPortID: testSerialPortID,
                 sound: SoundHosts.make(machine: id, logger: logger), makeVideo: makeVideo,
-                makeViewSource: makeEngineViews, engineRevision: build.engine),
+                makeViewSource: makeEngineViews, engineRevision: build.engine,
+                presentFurtherDisplays: { [weak self] displays in self?.present(displays) }),
         ])
         let guestAgents = Result { try GuestAgentPackages.load(from: resources) }.mapError { error in
             ServiceError.guestAgentUnavailable("The app's guest agents cannot be read: \(error)")
@@ -319,6 +323,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         await runner?.show(agentPointer: nil)
+        apply(displayWindows.machineStopped())
+        displayControllers = [:]
         windowController.showStopped()
         await model.releaseMachine()
         runner = nil
@@ -465,6 +471,34 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    // Each opens once the guest sets it up (ADR-0188).
+    private func present(_ displays: [FurtherDisplay]) {
+        guard let windowController else { return }
+        displayWindows = DisplayWindowSet(count: (displays.map(\.index).max() ?? 0) + 1)
+        for display in displays {
+            let controller = DisplayWindowController(display: display, machine: windowController)
+            controller.closed = { [weak self] index in
+                guard let self else { return }
+                apply(displayWindows.personClosed(index))
+            }
+            displayControllers[display.index] = controller
+            display.follow { [weak self, weak controller] width, height in
+                guard let self, let controller else { return }
+                controller.shows(width: width, height: height)
+                apply(displayWindows.displayShown(controller.index))
+            }
+        }
+    }
+
+    private func apply(_ changes: [DisplayWindowSet.Change]) {
+        for change in changes {
+            switch change {
+            case .show(let index): displayControllers[index]?.show()
+            case .hide(let index): displayControllers[index]?.hide()
+            }
+        }
+    }
+
     // The OSMates.app the worker sits in: links open there, never in another copy that registered the same scheme
     // (ADR-0079), and its defaults hold what a Quit does (ADR-0091).
     private static let app = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
@@ -491,6 +525,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        apply(displayWindows.personReopened())
         windowController?.personCame()
         windowController?.show(activating: true)
         return false

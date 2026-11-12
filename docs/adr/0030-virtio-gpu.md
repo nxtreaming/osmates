@@ -92,5 +92,10 @@ Manager draws through the ramfb's GOP.
 - Points 4 and 5 are amended by [ADR-0114](0114-windows-driver-updates-and-display-recovery.md): the display reports which framebuffer it shows and, for
   Windows, the engine checks it twice a second once the GPU drew in the boot, whoever looks; the app's
   drivers reach machines made before them.
+- Point 3 is amended by [ADR-0189](0189-120-hz-on-the-engine.md) (2026-11-12): where its clock fits a detailed
+  timing, the EDID adds a CTA-861 extension with the size at 120 Hz.
+- Points 2 and 4 are amended by [ADR-0188](0188-several-displays-on-the-engine.md) (2026-11-12): a Windows machine's
+  GPU has 1 to 4 scanouts, each a display with its own preferred size, EDID, resource and frames; only the first has
+  the ramfb. The signed `viogpudo` drives scanout 0 alone.
 
 Tests: `VirtioGPUTests`, `MachineDisplayTests`, `WindowsDriverTests`, `FileMachineStoreTests`.

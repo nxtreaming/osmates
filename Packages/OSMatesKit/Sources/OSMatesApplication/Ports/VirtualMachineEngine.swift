@@ -102,11 +102,13 @@ public protocol RunningMachine: Sendable {
     func detachNetwork() async
     // A new attachment of the run's kind on a detached device, on its current network.
     func attachNetwork() async
-    func screenshot(maxPixelSize: Int?) async throws -> Screenshot
-    func displayState() async throws -> DisplayState
-    // Read without a capture; nil while nothing counts frames, as on Virtualization.framework (ADR-0009).
+    // Displays count from 0, the one every machine with a display has; a Windows machine on the engine may have more,
+    // and an index past them throws `DisplayError.noSuchDisplay` (ADR-0188).
+    func screenshot(display: Int, maxPixelSize: Int?) async throws -> Screenshot
+    func displayState(display: Int) async throws -> DisplayState
+    // Display 0's, read without a capture; nil while nothing counts frames, as on Virtualization.framework (ADR-0009).
     var countedFrame: FrameID? { get async }
-    func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait
+    func waitForDisplay(_ condition: DisplayCondition, timeout: Duration, display: Int) async throws -> DisplayWait
     // Actions arrive already validated against the display; pasting is the runner's. A cancelled task stops at the next
     // key change or pointer step and leaves what is down for `releaseHeldInput` (ADR-0066, ADR-0085). With a frame,
     // pointer actions run only in its epoch while the display is not resizing, as the read whose size scales the points
@@ -156,7 +158,7 @@ public protocol RunningMachine: Sendable {
     func soundStatus() async -> SoundStatus?
     // A video of the display into a new file, held until told otherwise (ADR-0101 point 13). Throws without a display,
     // or without the Mac's hardware HEVC encoder.
-    func recordVideo(into file: URL, limits: VideoLimits) async throws -> any VideoRecording
+    func recordVideo(display: Int, into file: URL, limits: VideoLimits) async throws -> any VideoRecording
 
     // Whether a disc goes in or out while this run goes on: Virtualization.framework's only on the xHCI controller the
     // run started with (ADR-0152).
@@ -312,4 +314,23 @@ public enum DisplayDeviceResult: Sendable, Equatable {
     // The driver takes it when it starts next, for this reason.
     case pending(String)
     case failed(String)
+}
+
+// The first display's, as most callers want.
+extension RunningMachine {
+    public func screenshot(maxPixelSize: Int?) async throws -> Screenshot {
+        try await screenshot(display: 0, maxPixelSize: maxPixelSize)
+    }
+
+    public func displayState() async throws -> DisplayState {
+        try await displayState(display: 0)
+    }
+
+    public func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
+        try await waitForDisplay(condition, timeout: timeout, display: 0)
+    }
+
+    public func recordVideo(into file: URL, limits: VideoLimits) async throws -> any VideoRecording {
+        try await recordVideo(display: 0, into: file, limits: limits)
+    }
 }

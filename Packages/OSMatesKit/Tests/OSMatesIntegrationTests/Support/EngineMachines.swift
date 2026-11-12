@@ -53,7 +53,7 @@ extension IntegrationEnvironment {
         dataDisks: [DiskSpec] = [], discDrives: [DiscDrive]? = nil, suspension: URL? = nil,
         processor: ProcessorModel = .standard,
         seedFiles: [URL] = [], sound: SoundSettings? = nil, egress: EgressPolicy? = nil,
-        machine: VirtualMachineID = VirtualMachineID(), prepare: () throws -> [URL] = { [] }
+        machine: VirtualMachineID = VirtualMachineID(), displayCount: Int? = nil, prepare: () throws -> [URL] = { [] }
     ) async throws -> (VirtualMachineSpec, [URL]) {
         let image = try #require(GuestImage.catalog.first { $0.id == id })
         let base = try await ImageCache(unpacker: .inThisProcess).baseImage(of: image, limit: .max) { _ in }
@@ -86,12 +86,18 @@ extension IntegrationEnvironment {
         try run(
             URL(filePath: "/usr/bin/hdiutil"), "makehybrid", "-quiet", "-ov", "-iso", "-joliet",
             "-default-volume-name", "cidata", "-o", disc.path, seed.path)
-        let (spec, work) = try await makeFirmwareMachine(
+        let made = try await makeFirmwareMachine(
             named: name, firmware: firmware,
             disks: [DiskSpec(image: disk)] + dataDisks + [DiskSpec(image: disc, readOnly: true)],
             discDrives: discDrives, network: network,
             display: display, tpm: tpm, shares: shares, cpuCount: cpuCount, memorySize: memorySize, directory: files,
             suspension: suspension, processor: processor, sound: sound, egress: egress, id: machine)
+        var spec = made.0
+        let work = made.1
+        if let displayCount {
+            spec.displayCount = displayCount
+            try JSONEncoder().encode(spec).write(to: work.appending(path: "spec.json"))
+        }
         let prepared = try prepare()
         try run(cli, "vm", "start", work.appending(path: "spec.json").path)
         return (spec, [disk, seed, disc, work] + prepared)

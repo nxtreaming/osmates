@@ -80,6 +80,17 @@ public enum MachineWindowWords {
         String(localized: "Click in the window to type in “\(machine)”.", bundle: .module)
     }
 
+    // The title of a display's own window, numbered from 1 as Windows' Settings numbers them (ADR-0188).
+    public static func displayTitle(machine: String, display index: Int) -> String {
+        String(localized: "\(machine) (Display \(index + 1))", bundle: .module)
+    }
+
+    // A display's own window shows it only: typing and the pointer stay in the machine's window.
+    public static func displayHelp(machine: String) -> String {
+        String(
+            localized: "To type in “\(machine)” or use its pointer, use the machine’s first window.", bundle: .module)
+    }
+
     // The display's help, which names the menu while VoiceOver keeps Control-Option for itself.
     public static func displayHelp(releasesWithChord: Bool, offersCapturePointer: Bool) -> String {
         let help =

@@ -1,5 +1,13 @@
 import Foundation
 
+// Linux's virtio_gpu drives every scanout of the engine's virtio GPU. The signed viogpudo the app ships for Windows
+// drives scanout 0 alone, and with more it reads no EDID for it (ADR-0188).
+extension GuestOperatingSystem {
+    public var displayDriverDrawsEveryScanout: Bool {
+        self == .linux
+    }
+}
+
 // A virtual machine's display, measured in guest pixels, and how many of them a point of its window shows.
 public struct DisplaySpec: Codable, Hashable, Sendable {
     public var width: Int
@@ -19,6 +27,8 @@ public struct DisplaySpec: Codable, Hashable, Sendable {
     }
 
     public static let scales = 1...2
+    // The displays a machine on the engine may have, each a scanout of its virtio GPU (ADR-0188).
+    public static let counts = 1...4
     public static let pixelsPerInchRange = 50...500
 
     // The density a Mac display is made with.
@@ -230,12 +240,15 @@ public struct Screenshot: Codable, Hashable, Sendable {
     public var height: Int
     // The display's frame when the image was taken; nil for a thumbnail (ADR-0047).
     public var frame: FrameID?
+    // Which display, counted from 0; nil is display 0 (ADR-0188).
+    public var display: Int?
 
-    public init(png: Data, width: Int, height: Int, frame: FrameID? = nil) {
+    public init(png: Data, width: Int, height: Int, frame: FrameID? = nil, display: Int? = nil) {
         self.png = png
         self.width = width
         self.height = height
         self.frame = frame
+        self.display = display == 0 ? nil : display
     }
 }
 
@@ -328,6 +341,10 @@ public enum DisplayError: Error, Codable, Hashable, Sendable {
     case scaleUnavailable(Int)
     case densityNeedsMacOS
     case unsupportedDensity(Int)
+    case unsupportedCount(Int)
+    case countUnavailable
+    // Displays are counted from 0.
+    case noSuchDisplay(index: Int, count: Int)
 }
 
 extension DisplayError: CustomStringConvertible {
@@ -345,6 +362,15 @@ extension DisplayError: CustomStringConvertible {
         case .unsupportedDensity(let density):
             "A density of \(density) pixels per inch is not supported; use \(DisplaySpec.pixelsPerInchRange.lowerBound) to "
                 + "\(DisplaySpec.pixelsPerInchRange.upperBound)."
+        case .unsupportedCount(let count):
+            "\(count) displays are not supported; use \(DisplaySpec.counts.lowerBound) to "
+                + "\(DisplaySpec.counts.upperBound)."
+        case .countUnavailable:
+            "Only a machine on OSMates' engine with a display, as a Windows machine, has more than one display."
+        case .noSuchDisplay(let index, let count):
+            count == 1
+                ? "The machine has one display, display 0; there is no display \(index)."
+                : "The machine has \(count) displays, 0 to \(count - 1); there is no display \(index)."
         }
     }
 }

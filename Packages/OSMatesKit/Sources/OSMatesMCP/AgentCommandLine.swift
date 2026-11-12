@@ -64,10 +64,11 @@ public enum AgentCommandLine {
         }
     }
 
-    public static func screenshot(_ vm: String, region: [Double], coordinates: Coordinates, image: Image) throws
-        -> [String: JSONValue]
-    {
+    public static func screenshot(
+        _ vm: String, region: [Double], coordinates: Coordinates, image: Image, display: Int? = nil
+    ) throws -> [String: JSONValue] {
         var arguments = machine(vm)
+        arguments["display"] = display.map { .number(Double($0)) }
         arguments["region"] = try corners(region)
         coordinates.add(to: &arguments)
         image.add(to: &arguments)
@@ -77,9 +78,10 @@ public enum AgentCommandLine {
     // A screenshot nobody asked for costs a file, so it is the one default that differs from the tool's.
     public static func wait(
         _ vm: String, until: String?, sinceFrame: String?, quietMS: Int?, timeoutSeconds: Int?, screenshot: Bool,
-        image: Image
+        image: Image, display: Int? = nil
     ) -> [String: JSONValue] {
         var arguments = machine(vm)
+        arguments["display"] = display.map { .number(Double($0)) }
         arguments["until"] = until.map(JSONValue.string)
         arguments["since_frame"] = sinceFrame.map(JSONValue.string)
         arguments["quiet_ms"] = quietMS.map { .number(Double($0)) }
@@ -91,10 +93,11 @@ public enum AgentCommandLine {
         return arguments
     }
 
-    public static func text(_ vm: String, region: [Double], coordinates: Coordinates, minConfidence: Double?) throws
-        -> [String: JSONValue]
-    {
+    public static func text(
+        _ vm: String, region: [Double], coordinates: Coordinates, minConfidence: Double?, display: Int? = nil
+    ) throws -> [String: JSONValue] {
         var arguments = machine(vm)
+        arguments["display"] = display.map { .number(Double($0)) }
         arguments["region"] = try corners(region)
         coordinates.add(to: &arguments)
         arguments["min_confidence"] = minConfidence.map(JSONValue.number)

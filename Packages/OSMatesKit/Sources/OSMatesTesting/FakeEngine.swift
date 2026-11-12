@@ -941,17 +941,21 @@ public final class FakeMachine: RunningMachine {
         state.withLock { $0.screenshotSizes }
     }
 
-    public func screenshot(maxPixelSize: Int?) async throws -> Screenshot {
+    // Every display shows what the first does.
+    public func screenshot(display index: Int, maxPixelSize: Int?) async throws -> Screenshot {
+        try spec.checkDisplay(index)
         state.withLock { $0.screenshotSizes.append(maxPixelSize) }
         let display = try currentDisplay()
         let size: (width: Int, height: Int) =
             maxPixelSize.map { MachineThumbnail.fitted(width: display.width, height: display.height, maxPixelSize: $0) }
             ?? (display.width, display.height)
         return Screenshot(
-            png: Data(), width: size.width, height: size.height, frame: maxPixelSize == nil ? display.frame : nil)
+            png: Data(), width: size.width, height: size.height, frame: maxPixelSize == nil ? display.frame : nil,
+            display: index)
     }
 
-    public func displayState() async throws -> DisplayState {
+    public func displayState(display index: Int) async throws -> DisplayState {
+        try spec.checkDisplay(index)
         let shown = try currentDisplay()
         await pass(\.displayStateHold)
         return shown
@@ -1086,7 +1090,10 @@ public final class FakeMachine: RunningMachine {
     }
 
     // The screen changes with every input and at no other time.
-    public func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
+    public func waitForDisplay(_ condition: DisplayCondition, timeout: Duration, display index: Int) async throws
+        -> DisplayWait
+    {
+        try spec.checkDisplay(index)
         let current = try currentDisplay()
         switch condition {
         case .changed(let frame): return DisplayWait(state: current, isSatisfied: current.frame.changed(since: frame))
@@ -1489,8 +1496,11 @@ extension FakeMachine {
         state.withLock { $0.heldVideoStarts }
     }
 
-    public func recordVideo(into file: URL, limits: VideoLimits) async throws -> any VideoRecording {
+    public func recordVideo(display index: Int, into file: URL, limits: VideoLimits) async throws
+        -> any VideoRecording
+    {
         guard spec.display != nil else { throw FakeMachineError.noDisplay }
+        try spec.checkDisplay(index)
         if state.withLock({ $0.holdsVideoStarts }) {
             state.withLock { $0.heldVideoStarts += 1 }
             while state.withLock({ $0.holdsVideoStarts }) {

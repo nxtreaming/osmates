@@ -28,7 +28,8 @@ struct MachineState: Codable, Equatable, Sendable {
         var shape: Shape
         // The memory bus's, in its order: the PCI host holds its functions, and the USB controller its devices.
         var devices: [DeviceState]
-        var display: MachineDisplay.SavedState?
+        // One a display, in order (ADR-0188).
+        var displays: [MachineDisplay.SavedState] = []
         var generation: GenerationCounter.SavedState?
 
         var tpmVolatileState: Data? {
@@ -54,7 +55,8 @@ struct MachineState: Codable, Equatable, Sendable {
         var disks: [Disk]
         // DVD drives, whose discs a restore reconciles (ADR-0152).
         var discDrives: Int
-        var hasDisplay: Bool
+        // A Windows machine on the engine may have more than one (ADR-0188).
+        var displays: Int
         var macAddress: String?
         var hasTPM: Bool
         var hasGenerationCounter: Bool
@@ -74,7 +76,11 @@ struct MachineState: Codable, Equatable, Sendable {
                 disks.isEmpty ? "no" : disks.map { $0.isReadOnly ? "a read-only one" : "one" }.joined(separator: ", ")
             }
             differs("DVD drives", discDrives, machine.discDrives) { $0 == 0 ? "no" : "\($0)" }
-            differs("display", hasDisplay, machine.hasDisplay) { $0 ? "a" : "no" }
+            if displays != machine.displays {
+                let text = { (count: Int) in count == 0 ? "no display" : count == 1 ? "a display" : "\(count) displays"
+                }
+                problems.append("it was saved with \(text(displays)), and the machine has \(text(machine.displays))")
+            }
             differs("MAC address", macAddress, machine.macAddress) { $0.map { "the \($0)" } ?? "no" }
             differs("TPM", hasTPM, machine.hasTPM) { $0 ? "a" : "no" }
             differs("VM generation counter", hasGenerationCounter, machine.hasGenerationCounter) { $0 ? "a" : "no" }

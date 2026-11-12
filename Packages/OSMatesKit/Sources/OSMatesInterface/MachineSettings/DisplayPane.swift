@@ -2,8 +2,9 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// A size the running guest did not show says why (ADR-0044); 3D acceleration changes only when shut down (ADR-0157).
-// Custom… takes any size the machine's engine and system take, as `osmates vm resize` does.
+// A size the running guest did not show says why (ADR-0044); 3D acceleration changes only when shut down (ADR-0157),
+// and so does the number of displays (ADR-0188). Custom… takes any size the machine's engine and system take, as
+// `osmates vm resize` does.
 struct DisplayPane: View {
     let model: MachineSettingsModel
     let screen: MachineSettingsHost.Screen?
@@ -74,6 +75,9 @@ struct DisplayPane: View {
                     .foregroundStyle(.primary)
                 }
                 .disabled(model.applying.contains(.display) || model.isSuspended)
+                if model.offersDisplayCount {
+                    displaysSection
+                }
                 if model.hasAcceleratedGraphics {
                     accelerationSection
                 }
@@ -95,6 +99,32 @@ struct DisplayPane: View {
                 Text("This machine has no display. Reach it with SSH.", bundle: .module)
             }
             .accessibilityIdentifier("settings.noDisplay")
+        }
+    }
+
+    private var displaysSection: some View {
+        Section {
+            Picker(
+                selection: Binding(
+                    get: { model.displayCount },
+                    set: { count in Task { await model.setDisplayCount(count) } })
+            ) {
+                ForEach(Array(MachineSettingsModel.displayCounts), id: \.self) { count in
+                    Text(verbatim: count.formatted()).tag(count)
+                }
+            } label: {
+                Text("Displays", bundle: .module)
+            }
+            .disabled(!model.isHardwareEditable || model.applying.contains(.displayCount))
+            .accessibilityIdentifier("settings.displayCount")
+            SettingProblem(model.error(of: .displayCount))
+        } footer: {
+            Text(
+                "Each display opens in a window of its own once the guest shows something on it. Shut the machine down to change this.",
+                bundle: .module
+            )
+            .foregroundStyle(.primary)
+            .accessibilityIdentifier("settings.displayCountFooter")
         }
     }
 

@@ -129,7 +129,7 @@ public enum ToolOutputs {
             root = .object(
                 [
                     "coordinateSpace": Self.coordinateSpace, "lines": Self.guestData(.array(line)),
-                    "frameId": .string, "truncated": .enumeration(["budget"]),
+                    "frameId": .string, "display": .unsigned, "truncated": .enumeration(["budget"]),
                 ], required: ["coordinateSpace", "lines"])
         case "type_text":
             root = .object(
@@ -240,6 +240,7 @@ public enum ToolOutputs {
             [
                 "frameId": .string, "width": .unsigned, "height": .unsigned, "displayWidth": .unsigned,
                 "displayHeight": .unsigned, "scale": .number, "format": imageFormat, "region": box,
+                "display": .unsigned,
             ], required: ["width", "height", "displayWidth", "displayHeight", "scale", "format"])
     }
 

@@ -239,6 +239,16 @@ pub fn read() -> Result<State, RpcError> {
     Ok(state)
 }
 
+// The login screen as session/state reports it, for a display change there (ADR-0190).
+#[cfg(windows)]
+pub fn login_screen_shows(session: u32) -> Result<bool, RpcError> {
+    let (user, locked, attached) = session_user(session)
+        .map_err(|error| RpcError::system("cannot read the console session", &error))?;
+    let [logon_ui] = running_in(["LogonUI.exe"], session)
+        .map_err(|error| RpcError::system("cannot list the processes", &error))?;
+    Ok(on_screen(user, locked, logon_ui && attached, false).login_screen)
+}
+
 // LogonUI draws the login and lock screens. Before it runs, as while Windows sets up a clone's new devices and
 // restarts, nobody is signed in and no login screen shows either, so nothing typed would reach one. A sign-out leaves
 // its session's LogonUI drawing "Signing out" without a user, unlocked, for a moment before the console moves to a new

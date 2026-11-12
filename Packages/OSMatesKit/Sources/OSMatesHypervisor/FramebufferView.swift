@@ -5,7 +5,8 @@ import QuartzCore
 import UniformTypeIdentifiers
 import os
 
-// Draws only when something new waits, and not at all while nobody sees it (ADR-0048).
+// Draws only when something new waits, at the screen's rate while the guest draws (ADR-0189), and not at all while
+// nobody sees it (ADR-0048).
 @MainActor
 final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDelegate, HypervisorDisplayView {
     private let display: MachineDisplay
@@ -19,6 +20,8 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     private var link: CADisplayLink?
     private var sampler: Timer?
     private var schedule = RedrawSchedule()
+    private var pacing = FramePacing(clock: ContinuousClock())
+    private var loggedRange: FramePacing<ContinuousClock>.Range?
     private var shownFrame: FrameID?
     private var shownFramebuffer: (width: Int, height: Int, isGPU: Bool)?
     private var occlusion: (any NSObjectProtocol)?
@@ -91,6 +94,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
             link?.invalidate()
             link = nil
             schedule.isVisible = false
+            pacing.forget()
             apply()
             return
         }
@@ -107,6 +111,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
             MainActor.assumeIsolated { self?.followVisibility() }
         }
         observeGeometry(of: window)
+        followScreen()
         followVisibility()
     }
 
@@ -132,6 +137,25 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
                     MainActor.assumeIsolated { self?.recentrePointer() }
                 })
         }
+        let screens: [(Notification.Name, AnyObject?)] = [
+            (NSWindow.didChangeScreenNotification, window), (NSApplication.didChangeScreenParametersNotification, nil),
+        ]
+        for (name, object) in screens {
+            windowObservers.append(
+                center.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.followScreen() }
+                })
+        }
+    }
+
+    private func followScreen() {
+        pacing.follow(screenRate: window?.screen?.maximumFramesPerSecond)
+        let range = pacing.range
+        if range != loggedRange {
+            loggedRange = range
+            Self.drawing.notice("Drawing at up to \(range.preferred) frames a second on a \(range.maximum) Hz screen")
+        }
+        apply()
     }
 
     private func followVisibility() {
@@ -154,9 +178,11 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
 
     // Draws the newest frame once it is another, and takes the wake it answers.
     private func refresh() {
-        schedule.isWoken = display.takeWake()
+        let isWoken = display.takeWake()
         followFramebuffer()
         let frame = display.frame
+        pacing.saw(newFrame: isWoken || frame != shownFrame)
+        schedule.isWoken = pacing.isDrawing
         guard frame != shownFrame || layer?.contents == nil else { return }
         layer?.contents = display.image()
         shownFrame = frame
@@ -167,7 +193,9 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         case .paused:
             link?.isPaused = true
         case .everyFrame:
-            link?.preferredFrameRateRange = .default
+            let range = pacing.range
+            link?.preferredFrameRateRange = CAFrameRateRange(
+                minimum: Float(range.minimum), maximum: Float(range.maximum), preferred: Float(range.preferred))
             link?.isPaused = false
         case .steady(let rate):
             let rate = Float(rate)
@@ -402,6 +430,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     // MARK: - Capture Pointer (ADR-0113)
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "input")
+    private static let drawing = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
 
     func holdPointer(_ holds: Bool) -> Bool {
         guard holds != holdsPointer else { return true }

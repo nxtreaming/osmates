@@ -9,6 +9,7 @@ These limits can affect a plan. For problems in features that exist, see [Fix a 
 - Linux 3D needs [3D acceleration](linux-use.md#use-3d-acceleration). It gives OpenGL ES 3.0, OpenGL 2.1 and, on Linux 7.2 or later, Vulkan 1.4.
 - A Linux machine with 3D acceleration on can't be suspended or keep memory in a snapshot.
 - Windows draws 3D in software. See [Use 3D graphics](windows-use.md#use-3d-graphics).
+- Windows draws only its first display. Its display driver from virtio-win drives one.
 - Linux shares only plain text with your Mac's clipboard. See [Share the clipboard](files.md#share-the-clipboard).
 - You can't drag files onto or out of a Linux machine's window. Use a [shared folder](files.md#share-a-folder-of-your-mac).
 - Xfce keeps its own scale. With [Retina](linux-use.md#draw-sharp-on-a-retina-screen) off it looks twice as large and soft in a Retina window. With Retina on it looks small.

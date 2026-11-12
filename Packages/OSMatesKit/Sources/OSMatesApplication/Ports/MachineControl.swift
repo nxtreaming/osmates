@@ -3,10 +3,10 @@ import OSMatesDomain
 
 public protocol MachineControl: Sendable {
     // With a size, a picture at most that many pixels on its long side, taken without starting the display's frame
-    // stream (ADR-0047); without, one image pixel per guest pixel.
-    func screenshot(maxPixelSize: Int?) async throws -> Screenshot
-    func displayState() async throws -> DisplayState
-    func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait
+    // stream (ADR-0047); without, one image pixel per guest pixel. Displays count from 0 (ADR-0188).
+    func screenshot(display: Int, maxPixelSize: Int?) async throws -> Screenshot
+    func displayState(display: Int) async throws -> DisplayState
+    func waitForDisplay(_ condition: DisplayCondition, timeout: Duration, display: Int) async throws -> DisplayWait
     // Points are guest pixels of what the display shows when the actions run. What the actions leave down is the
     // caller's until it lets go or ends (ADR-0074). An agent's input stops at the person's (ADR-0077 point 9). A frame
     // keeps pointer actions to its epoch (ADR-0108).
@@ -108,5 +108,20 @@ extension MachineControl {
 
     public func perform(_ actions: [InputAction], by caller: InputCaller, origin: InputOrigin) async throws {
         try await perform(actions, by: caller, origin: origin, frame: nil)
+    }
+}
+
+// The first display's, as most callers want.
+extension MachineControl {
+    public func screenshot(maxPixelSize: Int?) async throws -> Screenshot {
+        try await screenshot(display: 0, maxPixelSize: maxPixelSize)
+    }
+
+    public func displayState() async throws -> DisplayState {
+        try await displayState(display: 0)
+    }
+
+    public func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
+        try await waitForDisplay(condition, timeout: timeout, display: 0)
     }
 }

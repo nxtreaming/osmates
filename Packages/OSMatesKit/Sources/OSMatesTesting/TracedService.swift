@@ -144,17 +144,17 @@ public final class TracedService: VirtualMachineService {
     public func remountShares(of machine: String) async throws -> ShareMount {
         try await current("remountShares").remountShares(of: machine)
     }
-    public func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
-        try await current("screenshot").screenshot(of: id)
+    public func screenshot(of id: VirtualMachineID, display: Int) async throws -> Screenshot {
+        try await current("screenshot").screenshot(of: id, display: display)
     }
-    public func displayState(of id: VirtualMachineID) async throws -> DisplayState {
-        try await current("displayState").displayState(of: id)
+    public func displayState(of id: VirtualMachineID, display: Int) async throws -> DisplayState {
+        try await current("displayState").displayState(of: id, display: display)
     }
-    public func waitForDisplay(of id: VirtualMachineID, until condition: DisplayCondition, timeout: Duration)
-        async throws
-        -> DisplayWait
-    {
-        try await current("waitForDisplay").waitForDisplay(of: id, until: condition, timeout: timeout)
+    public func waitForDisplay(
+        of id: VirtualMachineID, display: Int, until condition: DisplayCondition, timeout: Duration
+    ) async throws -> DisplayWait {
+        try await current("waitForDisplay").waitForDisplay(
+            of: id, display: display, until: condition, timeout: timeout)
     }
     public func perform(_ actions: [InputAction], on id: VirtualMachineID, frame: FrameID?) async throws {
         state.withLock { $0.frames.append(frame) }

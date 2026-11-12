@@ -170,5 +170,15 @@ and give a temporary profile.
   EDID gives a Linux display's size at 127 points an inch; the engine's EDID still gives none, as Alternatives says.
 - The custom size above is back on 2026-11-10 by [ADR-0155](0155-library-window-and-shared-engine.md) point 17's amendment: Size ends with Custom…, a
   sheet of width and height in the machine's pixels at its scale, within the engine's limits for its system.
+- Points 5 and 6 and the consequence on the login screen and the elevation prompt are amended by
+  [ADR-0190](0190-display-modes-on-the-winlogon-desktop.md) (2026-11-12): at the login screen, and where Windows refuses
+  the user's helper the mode because the Winlogon desktop has the input, ADR-0145's LocalSystem helper on that desktop
+  sets the mode; the user's desktop still writes the scale, and the lock screen keeps the user's helper.
+- Point 4 is amended by [ADR-0189](0189-120-hz-on-the-engine.md) (2026-11-12): a CTA-861 extension gives the size
+  at 120 Hz where its clock fits a detailed timing, the preferred timing stays at 60 Hz, and CVT's blanking lines
+  and sync lines follow the standard exactly.
+- Points 2, 10 and 11 are amended by [ADR-0188](0188-several-displays-on-the-engine.md) (2026-11-12): each scanout
+  has its own preferred size and change, one display event announces them all, and only display 0's size is recorded
+  and takes input.
 
 Tests: `EDIDTests`, `VirtioGPUTests`, `MachineDisplayTests`, `USBInputTests`, `DisplayWindowSizingTests`, `DisplayTests`, `InputActionTests`, `MachineConfigurationTests`, `WindowsAnswerFileTests`, `MachineLibraryTests`, `VirtualMachineRunnerDisplayTests`, `VirtualMachineSupervisorTests`, `GuestAgentClientTests`, `MessageEnvelopeTests`, `VirtualMachineToolboxTests`, `ToolSchemaTests`, `set_mode_reads_back_the_source_mode`, `IntegrationTests.HypervisorEngine`, `aResizeInTheFirmwareWaitsForADriver`, `IntegrationTests.DisplayControl`, `resizeIsNotAvailableAndInputFollowsTheShownSize`, `IntegrationTests.Windows`, `osmates-agent tests`, `MachineSettingsModelTests`, `offersTheScreenAndTheMachinesOwnSize`, `showsWhyTheRunningGuestDidNotShowTheSize`, `aStoppedMachineTakesTheSizeForItsNextStart`, `aResizeFromElsewhereEndsAPendingOne`, `MachineSettingsUITests.testDisplayPaneOffersSizesAndCustom`, `CustomDisplaySizeTests`, `MachineSettingsModelTests.aCustomSizeChangesTheDisplay`.

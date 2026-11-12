@@ -31,8 +31,10 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     private var displayTakesFocusBack = false
     private var isStopped = false
     private let toolbarDelegate: MachineToolbar
-    private var clipboardItem: ClipboardToolbarItem?
-    private var soundItem: SoundToolbarItem?
+    // The toolbars of the machine's further displays' windows, whose items act through this window (ADR-0188).
+    private var furtherToolbars: [(delegate: MachineToolbar, toolbar: NSToolbar)] = []
+    private var clipboardItems: [ClipboardToolbarItem] = []
+    private var soundItems: [SoundToolbarItem] = []
     private var voiceOver: NSKeyValueObservation?
     private var toolbarShownBeforeFullScreen: Bool?
     private var dropStatus: String?
@@ -217,10 +219,14 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         capture?.capturesPointer = model.traits.capturesPointer
         container?.offersCapturePointer = model.traits.capturesPointer
         capture?.style = model.shortcuts
-        clipboardItem?.show(
-            model.clipboard, canChoose: model.commands.actions.canChooseClipboard,
-            isAgentSandbox: model.traits.isAgentSandbox)
-        soundItem?.show(model.sound, changes: model.traits.changesSound)
+        for item in clipboardItems {
+            item.show(
+                model.clipboard, canChoose: model.commands.actions.canChooseClipboard,
+                isAgentSandbox: model.traits.isAgentSandbox)
+        }
+        for item in soundItems {
+            item.show(model.sound, changes: model.traits.changesSound)
+        }
         snapshotSheet?.model.condition = model.condition
         if let display = report.display, display != shownDisplay {
             shownDisplay = display
@@ -230,6 +236,10 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             }
         }
         toolbarDelegate.update(commands: model.commands)
+        for further in furtherToolbars {
+            further.delegate.update(commands: model.commands)
+            further.toolbar.validateVisibleItems()
+        }
         followPage()
         followControl(container == nil ? nil : report.control)
         followViewers(report.viewers)
@@ -290,16 +300,40 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             item.show(
                 model.clipboard, canChoose: model.commands.actions.canChooseClipboard,
                 isAgentSandbox: model.traits.isAgentSandbox)
-            clipboardItem = item
+            clipboardItems.append(item)
             return item
         case SoundToolbarItem.identifier:
             let item = SoundToolbarItem(target: self)
             item.show(model.sound, changes: model.traits.changesSound)
-            soundItem = item
+            soundItems.append(item)
             return item
         default:
             return nil
         }
+    }
+
+    // Another window's toolbar of this machine's, as a further display's window has: the same items under the same
+    // identifier, so customizing either changes both, acting through this window (ADR-0188).
+    func makeToolbar() -> NSToolbar {
+        let traits = model.traits
+        let delegate = MachineToolbar(
+            trailing: (traits.hasClipboard ? [ClipboardToolbarItem.identifier] : [])
+                + (traits.hasSound ? [SoundToolbarItem.identifier] : []),
+            keysMenu: { MainMenu.sendKeysMenu(traits: traits, withStyles: true) })
+        delegate.target = self
+        delegate.makeItem = { [weak self] identifier in self?.toolbarItem(identifier) }
+        let toolbar = NSToolbar(identifier: traits.toolbarIdentifier)
+        toolbar.delegate = delegate
+        toolbar.allowsUserCustomization = true
+        toolbar.autosavesConfiguration = true
+        toolbar.displayMode = .iconOnly
+        delegate.update(commands: model.commands)
+        delegate.update(
+            captureHelp: MachineWindowWords.captureHelp(
+                releasesWithChord: !NSWorkspace.shared.isVoiceOverEnabled,
+                staysWithMac: systemShortcuts.policy.staysWithMac))
+        furtherToolbars.append((delegate, toolbar))
+        return toolbar
     }
 
     // MARK: - An agent's lease (ADR-0077)
@@ -532,10 +566,12 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     private func captureCueChanged() {
         updateSubtitle()
-        toolbarDelegate.update(
-            captureHelp: MachineWindowWords.captureHelp(
-                releasesWithChord: !NSWorkspace.shared.isVoiceOverEnabled,
-                staysWithMac: systemShortcuts.policy.staysWithMac))
+        let help = MachineWindowWords.captureHelp(
+            releasesWithChord: !NSWorkspace.shared.isVoiceOverEnabled, staysWithMac: systemShortcuts.policy.staysWithMac
+        )
+        for delegate in [toolbarDelegate] + furtherToolbars.map(\.delegate) {
+            delegate.update(captureHelp: help)
+        }
     }
 
     // An agent that drives leaves the keyboard the Mac's (ADR-0085).

@@ -2087,6 +2087,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.rosettaNotOnThisMachine(error.description)
         } catch let error as AcceleratedGraphicsError {
             throw ServiceError.settingOutOfRange(error.description)
+        } catch let error as DisplayError {
+            throw ServiceError.settingOutOfRange(error.description)
         } catch let error as SecureBootError {
             throw ServiceError.settingOutOfRange(error.description)
         } catch let error as ResourceLimitsError {
@@ -2369,20 +2371,32 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return EgressStatus(policy: policy, pathFollowsPolicy: engine == .virtualization)
     }
 
-    public func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
-        let control = try await machineShowingItsScreen(id)
+    public func screenshot(of id: VirtualMachineID, display: Int) async throws -> Screenshot {
+        let control = try await machineShowingItsScreen(id, display: display)
         return try await answered(by: id, call: "the screenshot", within: timing.screenshotAnswer) {
-            try await control.screenshot(maxPixelSize: nil)
+            try await control.screenshot(display: display, maxPixelSize: nil)
         }
     }
 
-    public func displayState(of id: VirtualMachineID) async throws -> DisplayState {
-        try await displayState(of: id, with: machineShowingItsScreen(id))
+    public func displayState(of id: VirtualMachineID, display: Int) async throws -> DisplayState {
+        try await displayState(of: id, with: machineShowingItsScreen(id, display: display), display: display)
     }
 
-    private func displayState(of id: VirtualMachineID, with control: any MachineControl) async throws -> DisplayState {
+    private func displayState(of id: VirtualMachineID, with control: any MachineControl, display: Int = 0)
+        async throws -> DisplayState
+    {
         try await answered(by: id, call: "the display's state", within: timing.quickAnswer) {
-            try await control.displayState()
+            try await control.displayState(display: display)
+        }
+    }
+
+    // Displays count from 0; the running machine's spec says how many it has (ADR-0188).
+    private func checkDisplay(_ display: Int, of id: VirtualMachineID) throws {
+        guard display != 0, let spec = records[id]?.spec else { return }
+        do {
+            try spec.checkDisplay(display)
+        } catch {
+            throw ServiceError.invalidInput(String(describing: error))
         }
     }
 
@@ -2469,32 +2483,37 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // A paused machine shows its screen, and so does one whose stop waits for Windows, as Windows' update screen says
     // how far it is (ADR-0060).
-    private func machineShowingItsScreen(_ id: VirtualMachineID) async throws -> any MachineControl {
+    private func machineShowingItsScreen(_ id: VirtualMachineID, display: Int = 0) async throws -> any MachineControl {
         reapExitedWorkers()
         if let record = records[id], record.status.state == .stopping, record.status.shutdownWait != nil,
             let control = record.control
         {
             guard record.spec.display != nil else { throw ServiceError.displayUnavailable(id) }
+            try checkDisplay(display, of: id)
             return control
         }
-        return try await controllableMachine(id, allowingPaused: true)
+        let control = try await controllableMachine(id, allowingPaused: true)
+        try checkDisplay(display, of: id)
+        return control
     }
 
-    public func waitForDisplay(of id: VirtualMachineID, until condition: DisplayCondition, timeout: Duration)
-        async throws -> DisplayWait
-    {
+    public func waitForDisplay(
+        of id: VirtualMachineID, display: Int, until condition: DisplayCondition, timeout: Duration
+    ) async throws -> DisplayWait {
         guard timeout >= .zero, timeout <= Self.maximumDisplayWait else {
             throw ServiceError.invalidInput("A wait for the display lasts at most \(Self.maximumDisplayWait).")
         }
-        return try await waitForDisplay(of: id, with: controllableMachine(id), until: condition, timeout: timeout)
+        let control = try await controllableMachine(id)
+        try checkDisplay(display, of: id)
+        return try await waitForDisplay(of: id, with: control, until: condition, timeout: timeout, display: display)
     }
 
     private func waitForDisplay(
         of id: VirtualMachineID, with control: any MachineControl, until condition: DisplayCondition,
-        timeout: Duration
+        timeout: Duration, display: Int = 0
     ) async throws -> DisplayWait {
         try await answered(by: id, call: "the wait for the display", within: timeout + timing.quickAnswer) {
-            try await control.waitForDisplay(condition, timeout: timeout)
+            try await control.waitForDisplay(condition, timeout: timeout, display: display)
         }
     }
 

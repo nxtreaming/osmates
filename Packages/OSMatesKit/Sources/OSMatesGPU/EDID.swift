@@ -1,7 +1,8 @@
 import Foundation
 import OSMatesDomain
 
-// A VESA E-EDID 1.4 base block preferring `width` by `height` at CVT 1.2 reduced blanking, 60 Hz or else 30 Hz.
+// A VESA E-EDID 1.4 base block preferring `width` by `height` at CVT 1.2 reduced blanking, 60 Hz or else 30 Hz, and,
+// when offered and a detailed timing holds it, a CTA-861 extension with the size at 120 Hz (ADR-0189).
 public struct EDID: Equatable, Sendable {
     // The image's size in millimetres (3.6.2, 3.10.2).
     public struct ImageSize: Equatable, Sendable {
@@ -17,6 +18,8 @@ public struct EDID: Equatable, Sendable {
     public let width: Int
     public let height: Int
     public let refreshRate: Int
+    // The extension's rate, nil without one.
+    public let highRefreshRate: Int?
     // Nil leaves the size unknown, and with it the density a guest could pick its scale from.
     public let imageSize: ImageSize?
 
@@ -31,6 +34,7 @@ public struct EDID: Equatable, Sendable {
     // The base block gives each side a byte of whole centimetres, which is 0 only for an unknown size.
     static let imageSides = 5...2554
     static let refreshRates = [60, 30]
+    public static let offeredHighRefreshRate = 120
 
     // Standard timings (3.9): the modes besides the preferred one, at 60 Hz.
     static let standardModes: [(width: Int, height: Int)] = [
@@ -42,8 +46,11 @@ public struct EDID: Equatable, Sendable {
     ]
 
     // Nil for a size outside the engine's display rule, `limits`, one a detailed timing cannot hold, or an image size
-    // the base block cannot.
-    public init?(width: Int, height: Int, limits: DisplaySpec.Limits, imageSize: ImageSize? = nil) {
+    // the base block cannot. `offersHighRefresh` adds the 120 Hz timing where its clock fits.
+    public init?(
+        width: Int, height: Int, limits: DisplaySpec.Limits, imageSize: ImageSize? = nil,
+        offersHighRefresh: Bool = false
+    ) {
         guard limits.contains(width: width, height: height), width <= Self.largestSide, height <= Self.largestSide,
             let refreshRate = Self.refreshRates.first(where: {
                 Self.timing(width: width, height: height, refreshRate: $0).clock <= Self.fastestClock
@@ -57,6 +64,10 @@ public struct EDID: Equatable, Sendable {
         self.width = width
         self.height = height
         self.refreshRate = refreshRate
+        let high = Self.offeredHighRefreshRate
+        highRefreshRate =
+            offersHighRefresh && Self.timing(width: width, height: height, refreshRate: high).clock <= Self.fastestClock
+            ? high : nil
         self.imageSize = imageSize
     }
 
@@ -86,14 +97,27 @@ public struct EDID: Equatable, Sendable {
             let mode = standard[index]
             block += [UInt8(mode.width / 8 - 31), Self.aspect(mode) << 6]
         }
-        block += detailedTiming
+        block += detailedTiming(at: refreshRate)
         block += Self.descriptor(0xFC, Array(Self.name.utf8) + [0x0A])
         block += Self.descriptor(0x10, [])
         block += Self.descriptor(0x10, [])
-        // No extension blocks, then the checksum.
-        block.append(0)
-        block.append(0 &- block.reduce(0, &+))
+        block.append(highRefreshRate == nil ? 0 : 1)
+        block.append(Self.checksum(block))
+        return highRefreshRate.map { block + ctaExtension(at: $0) } ?? block
+    }
+
+    // A CTA-861 extension of version 3 (7.5) whose detailed timings start at byte 4, as it has no data blocks, and whose
+    // flags count the E-EDID's two timings as native. viogpudo 0.1.302 reads every byte of the data block collection
+    // as a VIC, so an empty one gives it no wrong modes (ADR-0189).
+    private func ctaExtension(at refreshRate: Int) -> [UInt8] {
+        var block: [UInt8] = [0x02, 0x03, 0x04, 0x02] + detailedTiming(at: refreshRate)
+        block += [UInt8](repeating: 0, count: 127 - block.count)
+        block.append(Self.checksum(block))
         return block
+    }
+
+    private static func checksum(_ block: [UInt8]) -> UInt8 {
+        0 &- block.reduce(0, &+)
     }
 
     private func fits(_ mode: (width: Int, height: Int)) -> Bool {
@@ -128,23 +152,21 @@ public struct EDID: Equatable, Sendable {
     static func timing(width: Int, height: Int, refreshRate: Int)
         -> (clock: Double, blankingLines: Int, verticalSync: Int)
     {
-        let verticalSync: Int
-        switch width * 10 / height {
-        case 13: verticalSync = 4
-        case 17: verticalSync = 5
-        case 16: verticalSync = 6
-        case 12: verticalSync = 7
-        default: verticalSync = 10
-        }
+        // CVT's sync lines by exact aspect ratio: 4:3, 16:9, 16:10, 5:4 and 15:9, and 10 for any other.
+        let verticalSync =
+            [(4, 3, 4), (16, 9, 5), (16, 10, 6), (5, 4, 7), (15, 9, 7)].first {
+                height % $0.1 == 0 && height / $0.1 * $0.0 == width
+            }?.2 ?? 10
         let rate = Double(refreshRate)
         let linePeriod = (1_000_000.0 / rate - 460) / Double(height)
-        let blankingLines = max(Int((460 / linePeriod).rounded(.up)), 3 + verticalSync + 6)
+        // VBI_LINES: whole lines of 460 µs and one more, even where 460 µs is a whole number of lines.
+        let blankingLines = max(Int((460 / linePeriod).rounded(.down)) + 1, 3 + verticalSync + 6)
         let clock =
             (rate * Double(height + blankingLines) * Double(width + 160) / 1_000_000 / 0.25).rounded(.down) * 0.25
         return (clock, blankingLines, verticalSync)
     }
 
-    var detailedTiming: [UInt8] {
+    func detailedTiming(at refreshRate: Int) -> [UInt8] {
         let (clock, blankingLines, verticalSync) = Self.timing(width: width, height: height, refreshRate: refreshRate)
         let horizontalBlank = 160
         let horizontalFront = 48

@@ -11,7 +11,8 @@ public final class MachineSettingsModel {
     // Where an error shows: under its control, or for a share under its row.
     public enum Field: Hashable, Sendable {
         case processors, memory, processorName, display, network, clipboard, policy, recording, mute, microphone
-        case keepsMacAwake, startsAtLogin, watchdog, rosetta, acceleratedGraphics, secureBoot, egress, restart
+        case keepsMacAwake, startsAtLogin, watchdog, rosetta, acceleratedGraphics, displayCount, secureBoot, egress
+        case restart
         case shutDown, disk
         case share(String)
         case newShare
@@ -912,6 +913,23 @@ public final class MachineSettingsModel {
 
     public func setAcceleratedGraphics(_ on: Bool) async {
         await enqueue(.setting(.acceleratedGraphics(on)), field: .acceleratedGraphics)
+    }
+
+    // MARK: - Displays (ADR-0188)
+
+    public var offersDisplayCount: Bool {
+        configuration?.offersDisplayCount == true
+    }
+
+    public var displayCount: Int {
+        configuration?.displayCount ?? 1
+    }
+
+    public static let displayCounts = DisplaySpec.counts
+
+    public func setDisplayCount(_ count: Int) async {
+        guard count != displayCount else { return }
+        await enqueue(.setting(.displayCount(count)), field: .displayCount)
     }
 
     // MARK: - Sound (ADR-0099, ADR-0144)

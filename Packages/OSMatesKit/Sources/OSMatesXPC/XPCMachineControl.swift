@@ -11,18 +11,20 @@ struct XPCMachineControl: MachineControl {
     // osmatesd's, which every request carries.
     let build: String
 
-    func screenshot(maxPixelSize: Int?) async throws -> Screenshot {
-        try await send(.screenshot(maxPixelSize: maxPixelSize)) {
+    func screenshot(display: Int, maxPixelSize: Int?) async throws -> Screenshot {
+        try await send(.screenshot(maxPixelSize: maxPixelSize, display: display)) {
             if case .screenshot(let image) = $0 { image } else { nil }
         }
     }
 
-    func displayState() async throws -> DisplayState {
-        try await send(.displayState) { if case .displayState(let state) = $0 { state } else { nil } }
+    func displayState(display: Int) async throws -> DisplayState {
+        try await send(.displayState(display: display)) {
+            if case .displayState(let state) = $0 { state } else { nil }
+        }
     }
 
-    func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
-        try await send(.waitForDisplay(condition, timeout: timeout)) {
+    func waitForDisplay(_ condition: DisplayCondition, timeout: Duration, display: Int) async throws -> DisplayWait {
+        try await send(.waitForDisplay(condition, timeout: timeout, display: display)) {
             if case .displayWait(let wait) = $0 { wait } else { nil }
         }
     }

@@ -10,6 +10,10 @@
     },
     "screenshot": {
       "properties": {
+        "display": {
+          "minimum": 0,
+          "type": "integer"
+        },
         "displayHeight": {
           "minimum": 0,
           "type": "integer"

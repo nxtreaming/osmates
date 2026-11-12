@@ -873,7 +873,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     // The display stream's newest frame, or a capture of a window the stream does not draw. A thumbnail scales the
     // frame of a stream that runs for someone else, and otherwise is one capture, which neither starts the stream nor
     // keeps it running (ADR-0047). A window macOS draws nothing of fails within a capture's deadline (ADR-0071).
-    func screenshot(maxPixelSize: Int?) async throws -> Screenshot {
+    func screenshot(display index: Int, maxPixelSize: Int?) async throws -> Screenshot {
+        try Self.checkDisplay(index)
         guard let displayStream else { throw VirtualizationError.displayUnavailable }
         if let maxPixelSize {
             return try await displayStream.thumbnail(maxPixelSize: maxPixelSize)
@@ -884,7 +885,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
 
     // At once once macOS was found to draw nothing of the window, with why (ADR-0071). The size, the frame and the
     // resize come from the stream's one read (ADR-0108).
-    func displayState() async throws -> DisplayState {
+    func displayState(display index: Int) async throws -> DisplayState {
+        try Self.checkDisplay(index)
         guard let displayStream else { throw VirtualizationError.displayUnavailable }
         let (shown, undrawn) = await displayStream.state()
         return state(of: shown, undrawn: undrawn)
@@ -893,10 +895,18 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     // Frames count only while a stream or captures run for a request (ADR-0071).
     var countedFrame: FrameID? { displayStream?.countedFrame() }
 
-    func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
+    func waitForDisplay(_ condition: DisplayCondition, timeout: Duration, display index: Int) async throws
+        -> DisplayWait
+    {
+        try Self.checkDisplay(index)
         guard let displayStream else { throw VirtualizationError.displayUnavailable }
         let (shown, isSatisfied, undrawn) = await displayStream.wait(for: condition, timeout: timeout)
         return DisplayWait(state: state(of: shown, undrawn: undrawn), isSatisfied: isSatisfied)
+    }
+
+    // A machine on Virtualization.framework has one display (ADR-0188).
+    private static func checkDisplay(_ index: Int) throws {
+        guard index == 0 else { throw DisplayError.noSuchDisplay(index: index, count: 1) }
     }
 
     private func state(of shown: FrameCounter.Shown, undrawn: String?) -> DisplayState {
@@ -1310,7 +1320,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     }
 
     // From the display stream of the worker's window, and while it gives none, a capture a second (ADR-0101 point 13).
-    func recordVideo(into file: URL, limits: VideoLimits) async throws -> any VideoRecording {
+    func recordVideo(display index: Int, into file: URL, limits: VideoLimits) async throws -> any VideoRecording {
+        try Self.checkDisplay(index)
         guard let display, let displayStream else { throw VirtualizationError.displayUnavailable }
         guard let makeVideo else { throw VirtualizationError.captureFailed("this process writes no video") }
         return try makeVideo(file, display.width, display.height, limits) { @MainActor [weak displayStream] last in

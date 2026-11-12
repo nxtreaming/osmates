@@ -2,6 +2,10 @@
   "$id": "https://osmates.com/schemas/0/mcp/tools/screen_capture/output.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
+    "display": {
+      "minimum": 0,
+      "type": "integer"
+    },
     "displayHeight": {
       "minimum": 0,
       "type": "integer"

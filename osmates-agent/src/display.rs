@@ -3,7 +3,8 @@
 // through the Connecting and Configuring Displays API and the DPI settings Microsoft documents. The first logon's
 // `display` command does the same with the monitor's preferred mode. The machine also has the framebuffer its firmware
 // drew on, which Windows' basic display driver keeps as a monitor of its own. The API takes a change only from a
-// program on the user's desktop, not from a service, so the session helper makes it.
+// program on the input desktop, not from a service, so the session helper makes it, or the Winlogon helper where that
+// desktop has the input (ADR-0190).
 //
 // In Linux the kernel gives the connector the new size as its preferred mode, which an X11 desktop such as Xfce does
 // not take by itself: `display/set` applies it with xrandr as the session's user and answers with the mode the
@@ -20,9 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::protocol::RpcError;
 
 #[cfg(any(not(target_os = "linux"), test))]
-pub const WIDTHS: RangeInclusive<u32> = 640..=8192;
-#[cfg(any(not(target_os = "linux"), test))]
-pub const HEIGHTS: RangeInclusive<u32> = 480..=8192;
+pub use osmates_agent::logon_wire::{HEIGHTS, WIDTHS};
 #[cfg(any(not(target_os = "linux"), test))]
 pub const SCALES: RangeInclusive<u32> = 1..=2;
 #[cfg(any(target_os = "linux", all(test, unix)))]
@@ -72,10 +71,9 @@ pub struct Shown {
 
 #[cfg(any(windows, test))]
 impl Shown {
-    // 100% to 500%, what LogPixels can ask for.
     pub fn answers(&self, params: &Params) -> bool {
         (self.width, self.height, self.scale) == (params.width, params.height, params.scale)
-            && (96..=480).contains(&self.dpi)
+            && osmates_agent::logon_wire::DPIS.contains(&self.dpi)
     }
 }
 
@@ -359,12 +357,14 @@ fn mode_size(word: &str) -> Option<(u32, u32)> {
     Some((width.parse().ok()?, height.parse().ok()?))
 }
 
-// Nobody signed in at the screen is -32008, and so is a secure desktop that refuses the change.
+#[cfg(any(windows, test))]
+pub mod winlogon;
+
+// The user's helper on their desktop, the Winlogon helper where that desktop has the input; nobody at the console,
+// or a desktop that refuses both, is -32008 (ADR-0190).
 #[cfg(windows)]
 pub fn set(params: Params) -> Result<Shown, RpcError> {
-    let params = params.checked()?;
-    let (token, _screen) = crate::session::screen(None)?;
-    crate::helper::Helper::start(&token)?.display(params)
+    winlogon::set(params.checked()?)
 }
 
 #[cfg(windows)]
@@ -484,10 +484,7 @@ mod windows {
             if let Err(error) = &result
                 && error.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32)
             {
-                return Err(RpcError::new(
-                    RpcError::NOT_SIGNED_IN,
-                    "no user's desktop is on the screen: a secure desktop shows",
-                ));
+                return Err(super::winlogon::secure_desktop());
             }
             let shown = gpu_alone().ok().flatten();
             if result.is_ok() && shown == Some((width, height)) {
@@ -506,7 +503,7 @@ mod windows {
         }
     }
 
-    fn try_set_mode(width: u32, height: u32) -> io::Result<()> {
+    pub(super) fn try_set_mode(width: u32, height: u32) -> io::Result<()> {
         let mut path = gpu_path()?.ok_or_else(|| {
             io::Error::new(io::ErrorKind::NotFound, "the virtio GPU has no display")
         })?;
@@ -535,7 +532,7 @@ mod windows {
     }
 
     // The size of the GPU's source mode while its path is the only active one.
-    fn gpu_alone() -> io::Result<Option<(u32, u32)>> {
+    pub(super) fn gpu_alone() -> io::Result<Option<(u32, u32)>> {
         let (paths, modes) = query(QDC_ONLY_ACTIVE_PATHS)?;
         let [path] = paths.as_slice() else {
             return Ok(None);
@@ -696,7 +693,7 @@ mod windows {
     }
 
     // A thread unaware of DPI reads 96; a system-aware one reads the DPI the session started with.
-    fn system_dpi() -> u32 {
+    pub(super) fn system_dpi() -> u32 {
         // SAFETY: no memory requirements; the thread gets its own awareness back.
         unsafe {
             let previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);

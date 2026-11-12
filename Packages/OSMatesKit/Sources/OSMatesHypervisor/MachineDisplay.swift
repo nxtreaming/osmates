@@ -28,14 +28,21 @@ extension VirtioGPU: PresentedDisplay {}
 // second, as when Windows stops with an error. While the driver replaces the scanout, for a new mode, until the guest
 // draws on the new one, the GPU's last frame stays for up to a second (ADR-0044). The display is in one epoch while it
 // shows one size, and a guest restart starts one too (ADR-0108). The GPU's first drawn frame in a boot is reported, then
-// the ramfb shown for `fallbackDelay` as Windows' basic display, and the GPU drawn again after it (ADR-0114).
+// the ramfb shown for `fallbackDelay` as Windows' basic display, and the GPU drawn again after it (ADR-0114). A display
+// after the first has no ramfb: it shows its scanout once the guest's driver sets it up, and nothing before (ADR-0188).
 final class MachineDisplay: Sendable {
-    let ramfb: Ramfb
+    let ramfb: Ramfb?
     private let now: @Sendable () -> ContinuousClock.Instant
     private let state: Mutex<State>
     // A frame the view has not drawn yet, which wakes it once.
     private let woken = Atomic(false)
     private let wake = Mutex<Callback?>(nil)
+    private let sizeWatcher = Mutex<SizeWatcher?>(nil)
+
+    // Held in a struct for the reason `Callback` is (ADR-0048).
+    private struct SizeWatcher: Sendable {
+        let run: @Sendable (_ width: Int, _ height: Int) -> Void
+    }
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
 
@@ -112,15 +119,15 @@ final class MachineDisplay: Sendable {
     static let frameInterval = Duration.milliseconds(10)
 
     init(
-        ramfb: Ramfb, scale: Int = 1, epoch: DisplayEpoch = .random(),
+        ramfb: Ramfb?, scale: Int = 1, epoch: DisplayEpoch = .random(),
         now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
     ) {
         self.ramfb = ramfb
         self.now = now
         state = Mutex(State(scale: scale, epoch: epoch))
-        ramfb.onConfigure { [weak self] in
+        ramfb?.onConfigure { [weak self] in
             guard let self else { return }
-            let mode = self.ramfb.mode
+            let mode = self.ramfb?.mode
             state.withLock { state in
                 state.showsGPU = false
                 // Only the firmware sets the ramfb up, which starts its display over: no fall back.
@@ -147,6 +154,16 @@ final class MachineDisplay: Sendable {
         set { state.withLock { $0.scale = newValue } }
     }
 
+    // What the window of a display after the first follows: each new size of the engine's display rule the GPU's
+    // scanout takes, the first when the guest sets it up, and at once the size it has; on the GPU's thread (ADR-0188).
+    func watchSize(_ handler: (@Sendable (_ width: Int, _ height: Int) -> Void)?) {
+        sizeWatcher.withLock { $0 = handler.map(SizeWatcher.init) }
+        guard let handler, let size = state.withLock({ $0.reportedSize }),
+            DisplaySpec.limits(engine: .hypervisor, system: nil).contains(width: size.width, height: size.height)
+        else { return }
+        handler(size.width, size.height)
+    }
+
     // MARK: - Saved state (ADR-0064)
 
     // Which framebuffer it shows, the ramfb's mode and the scale: the saved display wins over the machine's
@@ -159,14 +176,18 @@ final class MachineDisplay: Sendable {
 
     var saved: SavedState {
         let (showsGPU, scale) = state.withLock { ($0.showsGPU, $0.scale) }
-        return SavedState(showsGPU: showsGPU, scale: scale, ramfb: ramfb.mode)
+        return SavedState(showsGPU: showsGPU, scale: scale, ramfb: ramfb?.mode)
     }
 
     func restore(_ saved: SavedState) throws {
         guard DisplaySpec.scales.contains(saved.scale) else {
             throw DeviceState.invalid("the display", "has a scale of \(saved.scale)")
         }
-        try ramfb.restore(saved.ramfb)
+        if let ramfb {
+            try ramfb.restore(saved.ramfb)
+        } else if saved.ramfb != nil {
+            throw DeviceState.invalid("the display", "has a firmware framebuffer, which only the first display has")
+        }
         let drew = state.withLock { $0.gpu }?.isDrawn ?? false
         state.withLock { state in
             state.showsGPU = saved.showsGPU
@@ -234,6 +255,7 @@ final class MachineDisplay: Sendable {
             return
         }
         handler?(width, height)
+        sizeWatcher.withLock { $0 }?.run(width, height)
     }
 
     // The guest restarted inside the worker: its frames so far are of another run of it (ADR-0108).
@@ -294,7 +316,7 @@ final class MachineDisplay: Sendable {
         let gpu = state.withLock { $0.gpu }
         let drawn = gpu?.drawnSize
         let scanout = gpu?.size
-        let ramfbSize = ramfb.mode.map { (width: $0.width, height: $0.height) }
+        let ramfbSize = ramfb?.mode.map { (width: $0.width, height: $0.height) }
         return state.withLock { state in
             sampleRamfb(&state, at: time)
             let choice: (source: Source, size: (width: Int, height: Int), isResizing: Bool)?
@@ -333,7 +355,7 @@ final class MachineDisplay: Sendable {
     private func compareRamfb(_ state: inout State, at time: ContinuousClock.Instant) {
         guard state.compared.map({ time - $0 >= Self.frameInterval }) ?? true else { return }
         state.compared = time
-        if ramfb.withPixels({ state.ramfbFrame.update($0) }) == true {
+        if ramfb?.withPixels({ state.ramfbFrame.update($0) }) == true {
             state.ramfbChanges += 1
         }
     }
@@ -348,7 +370,7 @@ final class MachineDisplay: Sendable {
     private func image(of source: Source) -> CGImage? {
         switch source {
         case .ramfb:
-            return ramfb.image()
+            return ramfb?.image()
         case .drawnScanout:
             let gpu = state.withLock { $0.gpu }
             guard let image = gpu?.image() else { return nil }
@@ -371,7 +393,7 @@ final class MachineDisplay: Sendable {
         if let decision = decide(), let image = image(of: decision.source) {
             return image
         }
-        return state.withLock { $0.gpu }?.image() ?? ramfb.image()
+        return state.withLock { $0.gpu }?.image() ?? ramfb?.image()
     }
 
     // The size of what it shows, in the guest's pixels.

@@ -36,11 +36,11 @@ import Testing
         let signals = signals
         gpu = VirtioGPU(
             memory: memory, width: 1920, height: 1200,
-            presented: { _, _, isDrawn in
+            presented: { _, _, _, isDrawn in
                 signals.presents.withLock { $0 += 1 }
                 signals.drawn.withLock { $0.append(isDrawn) }
             },
-            changed: { signals.changes.withLock { $0 += 1 } },
+            changed: { _ in signals.changes.withLock { $0 += 1 } },
             interruptLine: { level in signals.line.withLock { $0 = level } },
             sendMessage: { address, data in signals.messages.withLock { $0.append((address, data)) } })
         gpu.writeConfiguration(0b110, at: 0x04, width: 2)
@@ -261,11 +261,14 @@ import Testing
 
         let reply = send(Self.header(0x010A) + Self.words(0, 0), responseLength: 1056)
         #expect(type(of: reply) == 0x1104)
-        #expect(reply.le(UInt32.self, at: 24) == 128)
+        #expect(reply.le(UInt32.self, at: 24) == 256, "the base block and a CTA-861 extension (ADR-0189)")
         let edid = [UInt8](reply.dropFirst(32).prefix(128))
         #expect(Array(edid[0..<8]) == [0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00])
         #expect(Array(edid[8..<12]) == [0x3E, 0x6D, 0x01, 0x00], "OSM, product 1 (ADR-0057)")
-        #expect(edid.reduce(0, &+) == 0, "the checksum")
+        #expect(edid.reduce(0, &+) == 0 && edid[126] == 1, "the checksum, and one extension")
+        let cta = [UInt8](reply.dropFirst(160).prefix(128))
+        #expect(Array(cta[0..<4]) == [0x02, 0x03, 0x04, 0x02] && cta.reduce(0, &+) == 0, "CTA-861 version 3")
+        #expect(Array(cta[4..<6]) == [0xD4, 0x7B], "1920 by 1200 at 120 Hz, 317.00 MHz")
         #expect(Array(edid[18..<20]) == [1, 4], "EDID 1.4")
         // The preferred mode: 1920 by 1200 with 160 pixels of blanking, CVT's reduced blanking at 154 MHz.
         #expect(Array(edid[54..<56]) == [0x28, 0x3C], "154.00 MHz")
@@ -691,7 +694,7 @@ extension VirtioGPUTests {
         let threads = Mutex<[mach_port_t]>([])
         let gpu = VirtioGPU(
             memory: driver.memory, width: 1920, height: 1200,
-            presented: { _, _, _ in threads.withLock { $0.append(pthread_mach_thread_np(pthread_self())) } },
+            presented: { _, _, _, _ in threads.withLock { $0.append(pthread_mach_thread_np(pthread_self())) } },
             interruptLine: sender.line, sendMessage: sender.message)
         driver.attach(gpu)
         driver.start(features: VirtioPCIFunction.version1, queueSizes: [16, 16], vectors: true)
