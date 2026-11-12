@@ -40,6 +40,40 @@ Hermes Agent uses the profile selected by `hermes profile use`. To connect anoth
 HERMES_HOME=~/.hermes/profiles/<name> osmates mcp install hermes
 ```
 
+## Run Hermes Agent's commands in a clone
+
+Hermes Agent's OSMates backend runs each task's terminal, file and code tools in a new clone of a machine. The clone is deleted when the task ends, fails or you stop it.
+
+1. In Terminal, open the folder of your copy of the OSMates repository.
+2. Install the plugin:
+
+```sh
+python3 -m pip wheel --no-deps -w ~/.cache/osmates-wheels ./sdk/python
+UV_FIND_LINKS=~/.cache/osmates-wheels hermes plugins install "file://$PWD#integrations/hermes" --enable --yes-deps
+```
+
+3. Choose the backend and the machine each task clones:
+
+```sh
+hermes config set terminal.backend osmates
+hermes config set terminal.container_persistent false
+hermes config set plugins.entries.osmates.settings.machine <machine>
+```
+
+Without a machine, tasks clone the [template for agents](templates.md#the-template-for-agents). Keep the repository folder, and set `UV_FIND_LINKS` the same way for `hermes update`.
+
+Hermes still asks before a dangerous command, as with its local backend. In `hermes chat -q`, its `approvals.single_query_mode` setting decides.
+
+The first task opens OSMates' question window for the Python that Hermes runs on. Before an unattended run, allow it ahead:
+
+```sh
+osmates agents list
+osmates agents allow <key> --new-machines --scope lifecycle --for 24h
+osmates agents allow <key> --vm <machine> --scope observe,lifecycle,exec_admin --for 24h
+```
+
+A clone keeps its source's processor, memory and network access. Hermes' `container_cpu`, `container_memory` and `container_disk` settings don't apply.
+
 ## Pick a profile
 
 A profile sets which tools the agent can call. Choose it when you connect, or pass `--profile` to `osmates mcp install`.

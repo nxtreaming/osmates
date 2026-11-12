@@ -1,8 +1,8 @@
 # OSMates architecture
 
 OSMates runs macOS, Linux and Windows virtual machines on Apple silicon Macs. People use the app or command line. AI
-agents use MCP or `osmates agent`. All clients reach the same machine services through `osmatesd`, and each running
-machine has its own worker process.
+agents use MCP or `osmates agent`, directly or through the SDKs. All clients reach the same machine services through
+`osmatesd`, and each running machine has its own worker process.
 
 This page explains where code belongs and how a request crosses the system. The [ADRs](adr/README.md) record each
 subsystem's decisions and contracts. The [threat model](threat-model.md) identifies untrusted inputs and their controls.
@@ -127,6 +127,8 @@ case:
 - [`UseCases`](../Packages/OSMatesKit/Sources/OSMatesApplication/UseCases): supervisor, runner, library, jobs and
   access.
 - [`osmates-agent/src`](../osmates-agent/src): Rust guest services and session helpers.
+- [`sdk`](../sdk) and [`integrations`](../integrations): SDKs and other tools' plugins, which drive the command line
+  from outside the app.
 - [`OSMatesSBOMTool`](../OSMatesSBOMTool): build-time dependency notices.
 
 Package sources and tests are grouped by module under [`Sources`](../Packages/OSMatesKit/Sources) and
@@ -660,6 +662,24 @@ API versioning separate from the private host build check and the guest protocol
 ([ADR-0012](adr/0012-mcp-server.md), [ADR-0130](adr/0130-api-versioning-and-published-json-schemas.md),
 [ADR-0150](adr/0150-local-mcp-over-authenticated-http.md),
 [ADR-0151](adr/0151-mac-pairing-and-remote-machine-control.md)).
+
+## SDKs and integrations
+
+`sdk/` and `integrations/` hold programs outside OSMates that drive machines through the public command line. They
+link no OSMates module, ship apart from the app and rely only on the API that ADR-0130 promises
+([ADR-0182](adr/0182-outside-programs-drive-the-command-line.md)).
+
+| Folder | What it is | Reaches OSMates as |
+|---|---|---|
+| `sdk/python` | The `osmates` package: machines, programs, screenshots and input, drivers for Anthropic's and OpenAI's computer-use tools, an OSWorld provider and a Harbor environment | An agent, with `osmates agent call` |
+| `sdk/typescript` | `@osmates/sdk`: the same core and drivers for Node | An agent, with `osmates agent call` |
+| `integrations/hermes` | A terminal backend for Hermes Agent that runs each task's commands in a throwaway clone | An agent, through the Python SDK |
+| `integrations/vagrant` | `vagrant-osmates`, a Vagrant provider that makes machines as clones of a template | The person, with `osmates` commands and `--json` |
+
+Each call is one `osmates` process. An agent's calls share the session of the program above `osmates`, so `osmatesd`
+applies the profile, grants, questions, lease and audit trail as for MCP. Nothing in these folders answers a question.
+Each package reaches `osmates` through one transport with a fake beside it, so its tests start no machine;
+[Testing](development/testing.md#sdks-and-integrations) gives each suite's command.
 
 ## Guest agent
 

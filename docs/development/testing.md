@@ -39,6 +39,7 @@ It also runs `cargo test --locked` and these script checks:
 - `scripts/test/test-announce.sh`
 - `scripts/test/test-check-interface.sh`
 - `scripts/test/test-benchmark.sh`
+- `scripts/test/test-sdk-python.sh`, the Python SDK's unittest suite against its fake transport
 
 In Xcode, `OSMates` is the only scheme. Product > Test, and the test tools of Xcode's MCP server, run the package's
 unit tests through the scheme's test plan, `UnitTests.xctestplan`. Run `make libtpms` before the first test on a
@@ -220,6 +221,26 @@ Delete it when the check ends ([ADR-0133](../adr/0133-macos-snapshots-before-os-
 Linux at each start, and deletes it at its end. Its x86_64 program is bytes the test writes; nothing x86_64 is
 downloaded, and `runsTheFixtureOnFedoraWithSELinux` installs podman, an arm64 package, in a guest that lacks it
 ([ADR-0134](../adr/0134-optional-rosetta-for-linux-programs.md)).
+
+## SDKs and integrations
+
+Each package in `sdk/` and `integrations/` has its own tests. They run against a fake of `osmates`, with no machine
+and no build of the app ([ADR-0182](../adr/0182-outside-programs-drive-the-command-line.md)). Run each command in the
+package's folder.
+
+| Folder | Command | Needs |
+|---|---|---|
+| `sdk/python` | `python3 -m unittest discover -s tests` | Python 3.9 |
+| `sdk/typescript` | `npm ci`, then `npm run typecheck`, `npm test` and `npm run lint` | Node 22.18 |
+| `integrations/vagrant` | `rake test`, or `ruby -Ilib -Itest test/<name>_test.rb` for one file | Ruby 2.6, without Vagrant |
+| `integrations/hermes` | `python3 -m unittest discover -s tests` | Python 3.11; the provider and environment tests need `HERMES_AGENT_REPO` naming a Hermes Agent v0.23.1 checkout, and skip otherwise |
+
+`make test` runs only the Python SDK's suite. Its Anthropic, OpenAI and Harbor tests run when those SDKs are installed
+at the versions `pyproject.toml` pins, and skip otherwise. The TypeScript suite type-checks against the vendor SDKs
+that `package-lock.json` pins.
+
+The examples in `sdk/python/examples` and `sdk/typescript/examples` run a task on a real clone. Run them by hand after a
+change to a driver, as each README says.
 
 ## Screenshots
 

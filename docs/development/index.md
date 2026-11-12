@@ -8,7 +8,7 @@ Use these pages to build OSMates, check a change and prepare a release. Start wi
 |---|---|
 | Install tools and configure signing | [Setup](setup.md) |
 | Build the app and find make targets | [Building](building.md) |
-| Run unit, UI, screenshot and fuzz checks | [Testing](testing.md) |
+| Run unit, UI, screenshot and fuzz checks, and the SDKs' and integrations' tests | [Testing](testing.md) |
 | Run integration tests, prepare bases and soak a release | [Guest tests](guest-tests.md) |
 | Build the Rust agents and run tests inside a guest | [Guest agent development](guest-agent.md) |
 | Sign, notarize and publish a release | [Releasing](releasing.md) |

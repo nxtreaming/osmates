@@ -23,6 +23,10 @@ tools:
 brew install meson ninja cmake pkgconf python@3.14 llvm spirv-llvm-translator spirv-tools
 ```
 
+The [SDKs and integrations](testing.md#sdks-and-integrations) need their own tools: Python 3.9 or later for
+`sdk/python`, Python 3.11 or later for `integrations/hermes`, Node 22.18 or later for `sdk/typescript`, and Ruby 2.6
+or later for `integrations/vagrant`. `make test` runs the Python SDK's tests with the `python3` on your PATH.
+
 ## Signing
 
 Signing uses the development team in `Configs/Shared.xcconfig`. To build without signing, run

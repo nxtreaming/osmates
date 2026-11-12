@@ -14,3 +14,4 @@ scripts/test/test-release.sh
 scripts/test/test-announce.sh
 scripts/test/test-check-interface.sh
 scripts/test/test-benchmark.sh
+scripts/test/test-sdk-python.sh
