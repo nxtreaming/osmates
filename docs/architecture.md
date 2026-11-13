@@ -55,7 +55,7 @@ source dependencies explicit ([ADR-0004](adr/0004-layered-architecture.md)).
 | Ports and use cases | `OSMatesApplication` |
 | Process messages and transport | `OSMatesContracts`, `OSMatesXPC` |
 | Engines | `OSMatesVirtualization`, `OSMatesHypervisor`, `OSMatesScanout` |
-| Device support | `OSMatesTPM`, `OSMatesFUSE`, `OSMatesAccessories` |
+| Device support | `OSMatesTPM`, `OSMatesFUSE`, `OSMatesAccessories`, `OSMatesSecurityKey` |
 | Networking | `OSMatesVmnet`, `OSMatesEgress`, `OSMatesCredentialProxy` |
 | Bundles and images | `OSMatesStorage`, `OSMatesImages` |
 | Host and guest services | `OSMatesPlatform`, `OSMatesGuestAgent`, `OSMatesSSH` |
@@ -374,9 +374,11 @@ and saved state. It depends on Application, Domain, GPU, Scanout and TPM. A Linu
 `VirtioSocket`, a virtio socket device whose connections' host ends are socket pairs, and Windows' on `USBSerialPort`
 ([ADR-0187](adr/0187-linux-on-the-engine.md)). A run with 3D acceleration has `AcceleratedVirtioGPU`, GPU's virgl device
 on the engine's PCI transport, whose blobs reach the guest through a BAR in a 64-bit window above RAM
-([ADR-0193](adr/0193-accelerated-gpu-on-the-engine.md)). The worker supplies networking, file service, host sound,
-display connections, the GPU's renderer and the Mac's USB devices, keeping those adapters out of the engine's
-dependency graph. Device registers and guest memory are untrusted parser inputs, not ordinary application values
+([ADR-0193](adr/0193-accelerated-gpu-on-the-engine.md)). `USBVideoDevice` is a machine's camera on root hub port 11
+while its setting is on, and `MachineCamera` feeds it the Mac's camera by `CameraPolicy`
+([ADR-0198](adr/0198-usb-camera-on-the-engine.md)). The worker supplies networking, file service, host sound, the
+Mac's cameras, display connections, the GPU's renderer and the Mac's USB devices, keeping those adapters out of the
+engine's dependency graph. Device registers and guest memory are untrusted parser inputs, not ordinary application values
 ([ADR-0018](adr/0018-hypervisor-engine.md), [ADR-0020](adr/0020-hypervisor-devices.md),
 [ADR-0064](adr/0064-hypervisor-memory-and-suspend.md)).
 
@@ -446,6 +448,17 @@ IOUSBHost adapter whose requests, interfaces and pipes the engine's xHCI passes 
 an attach osmatesd sent, a refusal by the machine's policy
 ([ADR-0191](adr/0191-usb-devices-of-the-mac-in-virtualization-machines.md)).
 
+### `OSMatesSecurityKey`
+
+SecurityKey is a machine's FIDO2 security key: `CTAPHIDDevice` frames CTAPHID over the engine's HID reports, and
+`SecurityKeyAuthenticator` answers CTAP 2.1 with the canonical CBOR of `CBORDecoder` and `CBOREncoder`. It depends on
+Application and Domain and only the worker links it. Each use asks the person through the `SecurityKeyConsent` port,
+which the worker's sheet and LocalAuthentication implement. Credentials are Secure Enclave keys behind
+`SecureEnclaveKeys`, which Platform's `SystemSecureEnclave` implements with CryptoKit; their records are sealed by a
+Secure Enclave key agreement key in the bundle's `security-key.json`, which Storage's `FileSecurityKeyStorage` reads
+and writes. The engine's `USBSecurityKey` reaches it through the `SecurityKeyLink` port
+([ADR-0199](adr/0199-fido-security-key-on-the-engine.md)).
+
 ### `OSMatesTPM`
 
 TPM wraps libtpms in `TPM` and validates persisted state with `TPMStateFile`. Its only package dependency is the
@@ -484,7 +497,11 @@ canvas a machine (`ViewCanvasBuffer`), filled from the guest's capture connectio
 maker, so neither engine nor this module imports the other's adapter. On the viewing Mac, `RendererFrames` serves
 Application's `FrameDecoding` port with a display layer's renderer as a render synchronizer's receiver, and
 `ViewReceiver` hands it the view's frames in order and acknowledges each once it was admitted; the app links this
-module for the remote window ([ADR-0174](adr/0174-remote-view-and-control.md)).
+module for the remote window ([ADR-0174](adr/0174-remote-view-and-control.md)). `AVFoundationCamera` runs one of the
+Mac's cameras on an `AVCaptureSession` for an engine machine's camera, and `CameraFrameConverter` turns its frames
+into the guest's stream, YUY2 through `VTPixelTransferSession` or MJPEG through the JPEG encoder; the worker's
+composition root hands them to the engine as its camera host, and the app lists the cameras through
+`AVFoundationCameraList`, Application's `MacCameraList` port ([ADR-0198](adr/0198-usb-camera-on-the-engine.md)).
 
 ### `OSMatesGuestAgent`
 
