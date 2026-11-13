@@ -31,20 +31,24 @@ public struct MachineRequirements: Codable, Hashable, Sendable {
 }
 
 // The processors and memory a machine may have on this Mac: within the host's, its engine's and its system's
-// (ADR-0079). Memory goes in whole MiB.
+// (ADR-0079). Memory goes in whole MiB. Nested virtualization where its engine offers it here (ADR-0205).
 public struct ResourceLimits: Codable, Hashable, Sendable {
     public var cpuCounts: ClosedRange<Int>
     public var memorySizes: ClosedRange<UInt64>
     // This Mac's, for the person.
     public var hostProcessors: Int
     public var hostMemory: UInt64
+    public var nestedVirtualization: Bool
 
-    public init(cpuCounts: ClosedRange<Int>, memorySizes: ClosedRange<UInt64>, hostProcessors: Int, hostMemory: UInt64)
-    {
+    public init(
+        cpuCounts: ClosedRange<Int>, memorySizes: ClosedRange<UInt64>, hostProcessors: Int, hostMemory: UInt64,
+        nestedVirtualization: Bool = false
+    ) {
         self.cpuCounts = cpuCounts
         self.memorySizes = memorySizes
         self.hostProcessors = hostProcessors
         self.hostMemory = hostMemory
+        self.nestedVirtualization = nestedVirtualization
     }
 
     public static let mebibyte: UInt64 = 1 << 20
@@ -62,7 +66,7 @@ public struct ResourceLimits: Codable, Hashable, Sendable {
             mostMemory)
         self.init(
             cpuCounts: leastCPUs...mostCPUs, memorySizes: leastMemory...mostMemory, hostProcessors: host.processorCount,
-            hostMemory: host.memorySize)
+            hostMemory: host.memorySize, nestedVirtualization: limits.nestedVirtualization)
     }
 
     public init(of machine: MachineConfiguration, host: HostCapacity) {

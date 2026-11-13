@@ -105,6 +105,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private let firmwareDigest = Mutex<Data?>(nil)
     // A suspend saved the machine, whose events then end with `suspended` (ADR-0064).
     private let isSuspended = Atomic(false)
+    // Whether this Mac gives a VM EL2; nil gives no machine nested virtualization (ADR-0205).
+    private let nestedVirtualization: (any NestedVirtualizationSupport)?
 
     // The link the machine's network device is on, and how to get another for a join.
     struct Network {
@@ -120,10 +122,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         makeVideo: HypervisorEngine.VideoMaker? = nil, makeViewSource: HypervisorEngine.ViewSourceMaker? = nil,
         makeGPURenderer: HypervisorEngine.GPURendererMaker? = nil, consoleLogs: any ConsoleLogs,
         engineRevision: String?, discs: [OpenedDisc?] = [], openUSB: MachineUSBPassthrough.Opener? = nil,
-        camera: HypervisorEngine.CameraHost? = nil, makeSecurityKey: HypervisorEngine.SecurityKeyMaker? = nil
+        camera: HypervisorEngine.CameraHost? = nil, makeSecurityKey: HypervisorEngine.SecurityKeyMaker? = nil,
+        nestedVirtualization: (any NestedVirtualizationSupport)? = nil
     ) throws {
         self.spec = spec
         self.makeSecurityKey = makeSecurityKey
+        self.nestedVirtualization = nestedVirtualization
         self.makeGPURenderer = makeGPURenderer
         self.openUSB = openUSB
         self.makeVideo = makeVideo
@@ -246,10 +250,17 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         }
         let addressBits = try limits.addressBits(
             cpuCount: spec.cpuCount, memorySize: spec.memorySize, highWindow: graphics?.highWindow)
-        let addressSpace = hv_vm_config_create()
-        try check(hv_vm_config_set_ipa_size(addressSpace, addressBits), "hv_vm_config_set_ipa_size")
+        let hasEL2 = spec.nestedVirtualization == true
+        let addressSpace = try VirtualMachineConfiguration(addressBits: addressBits, nestedVirtualization: hasEL2)
+            .make(support: nestedVirtualization)
         try check(hv_vm_create(addressSpace), "hv_vm_create")
         let interruptController = try InterruptController()
+        let el2 = hasEL2 ? try GuestEL2.host() : nil
+        if let el2 {
+            Self.logger.notice(
+                "\(self.spec.name, privacy: .public) runs at EL2: the GIC's maintenance interrupt is INTID \(el2.maintenanceInterrupt), the EL2 physical timer's \(el2.physicalTimerInterrupt) (ADR-0205)"
+            )
+        }
         self.interruptController = interruptController
         let tpmInterrupt = interruptController.firstSPI + MemoryMap.tpmInterrupt
         let tpm = trustedPlatformModule.map {
@@ -275,7 +286,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let tables = ACPITables(
             cpuCount: spec.cpuCount, caches: caches, interruptController: interruptController, tpm: tpm?.kind,
             batterySerial: identity.serial(of: "battery/0"), hasGenerationCounter: spec.generation != nil,
-            highPCIMemory: graphics?.highWindow)
+            highPCIMemory: graphics?.highWindow, el2: el2)
         let generationCounter = spec.generation.map { GenerationCounter(memory: ram, generation: $0) }
         self.generationCounter = generationCounter
         let firstSPI = interruptController.firstSPI
@@ -406,10 +417,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         // Written where vCPU 0 enters the firmware, by `start` and each reset, never by a restore.
         deviceTree = MachineDescription(
             cpuCount: spec.cpuCount, memorySize: spec.memorySize, interruptController: interruptController,
-            tpm: tpm?.kind, highPCIMemory: graphics?.highWindow
+            tpm: tpm?.kind, highPCIMemory: graphics?.highWindow, el2: el2
         ).deviceTree().encoded()
 
-        cpus = (0..<spec.cpuCount).map { VirtualCPU(index: $0, processorID: processor.midr, machine: self) }
+        cpus = (0..<spec.cpuCount).map {
+            VirtualCPU(index: $0, processorID: processor.midr, machine: self, hasEL2: hasEL2)
+        }
         running.withLock { $0 = true }
         try await startThreads()
         // Nothing below throws: the vCPUs wait for vCPU 0 to power on.
@@ -870,11 +883,14 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         guard let processors, let interruptController else {
             throw HypervisorError.savedStateUnusable("the machine has no processors to restore")
         }
+        // A vCPU with EL2 has no SME (ADR-0205).
         let host = MachineState.Host(
             processor: try ProcessorIdentity.host(midr: cpus[0].midr, features: try processors.features()),
             cpuCount: cpus.count, interrupts: interruptController.layout,
-            streamingVectorLength: VirtualCPU.streamingVectorLength,
-            systemRegisters: Set(cpus[0].acceptedRegisters.map { UInt32($0.rawValue) }), engineRevision: engineRevision)
+            streamingVectorLength: cpus[0].hasEL2 ? nil : VirtualCPU.streamingVectorLength,
+            systemRegisters: Set(cpus[0].acceptedRegisters.map { UInt32($0.rawValue) }),
+            hypervisorInterfaceRegisters: Set(cpus[0].acceptedHypervisorInterface.map(\.id)),
+            engineRevision: engineRevision)
         let offset = gate.continueCounter(from: state.guestCounter)
         return try processors.restore(state, on: host, counterOffset: offset)
     }
@@ -926,7 +942,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             disks: spec.disks.map { MachineState.Disk(isReadOnly: $0.readOnly) },
             discDrives: spec.discDrives?.count ?? 0,
             displays: displays.count, macAddress: spec.network?.macAddress.description,
-            hasTPM: boot.tpmState != nil, hasGenerationCounter: spec.generation != nil, firmware: try firmware())
+            hasTPM: boot.tpmState != nil, hasGenerationCounter: spec.generation != nil, firmware: try firmware(),
+            nestedVirtualization: spec.nestedVirtualization == true ? true : nil)
     }
 
     // Read once a run: the firmware does not change while it runs.

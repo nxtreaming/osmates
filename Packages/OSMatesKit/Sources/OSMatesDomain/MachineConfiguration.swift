@@ -86,6 +86,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
     public var acceleratedGraphics: Bool?
     // A Windows machine's displays from its next start, each a window of its own; absent is one (ADR-0188).
     public var displayCount: Int?
+    // The guest runs its own hypervisor from its next start, on a Mac that offers it; absent is off (ADR-0205).
+    public var nestedVirtualization: Bool?
     // The latest revert and the latest restart programs in the guest asked for, which the guest agent hears of;
     // absent is none (ADR-0131).
     public var guestNotice: GuestNotice?
@@ -161,6 +163,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         secureBoot: Bool? = nil,
         acceleratedGraphics: Bool? = nil,
         displayCount: Int? = nil,
+        nestedVirtualization: Bool? = nil,
         guestNotice: GuestNotice? = nil,
         imported: ImportRecord? = nil,
         dataDisks: [DataDisk]? = nil,
@@ -219,6 +222,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         self.secureBoot = secureBoot
         self.acceleratedGraphics = acceleratedGraphics
         self.displayCount = displayCount
+        self.nestedVirtualization = nestedVirtualization
         self.guestNotice = guestNotice
         self.imported = imported
         self.dataDisks = dataDisks
@@ -245,7 +249,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
     public var hardware: MachineHardware {
         get {
             MachineHardware(
-                cpuCount: cpuCount, memorySize: memorySize, diskSize: diskSize, display: display, processor: processor)
+                cpuCount: cpuCount, memorySize: memorySize, diskSize: diskSize, display: display, processor: processor,
+                nestedVirtualization: nestedVirtualization)
         }
         set {
             cpuCount = newValue.cpuCount
@@ -253,6 +258,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
             diskSize = newValue.diskSize
             display = newValue.display
             processor = newValue.processor
+            nestedVirtualization = newValue.nestedVirtualization
         }
     }
 
@@ -270,6 +276,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         spec.rosetta = rosetta
         spec.acceleratedGraphics = acceleratedGraphics
         spec.displayCount = displayCount
+        spec.nestedVirtualization = nestedVirtualization
         spec.egress = egress
         spec.usbDevices = usbDevices.flatMap { $0.isEmpty ? nil : $0 }
         spec.isSandbox = preset == .agentSandbox ? true : nil

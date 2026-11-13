@@ -48,6 +48,7 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
     public var secureBoot: Bool?
     public var acceleratedGraphics: Bool?
     public var displayCount: Int?
+    public var nestedVirtualization: Bool?
     public var imported: ImportRecord?
     public var dataDisks: [DataDisk]?
     public var diskBus: DiskBus?
@@ -103,6 +104,7 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
         secureBoot = configuration.secureBoot
         acceleratedGraphics = configuration.acceleratedGraphics
         displayCount = configuration.displayCount
+        nestedVirtualization = configuration.nestedVirtualization
         imported = configuration.imported
         dataDisks = configuration.dataDisks
         diskBus = configuration.diskBus
@@ -127,6 +129,7 @@ public protocol ConfiguredMachine {
     var network: NetworkAttachment? { get }
     var display: DisplaySpec? { get }
     var acceleratedGraphics: Bool? { get }
+    var nestedVirtualization: Bool? { get }
     var source: ImageSource? { get }
     var engine: VirtualMachineEngineKind { get }
     var isEphemeral: Bool { get }
@@ -160,6 +163,11 @@ extension ConfiguredMachine {
 
     public var hasAcceleratedGraphics: Bool {
         acceleratedGraphics == true && takesAcceleratedGraphics
+    }
+
+    // Whether this Mac offers it is the engine's, in `ResourceLimits` (ADR-0205).
+    public var takesNestedVirtualization: Bool {
+        engine.takesNestedVirtualization(operatingSystem)
     }
 
     // Settings have lines of their own in `vm info`, so they stay out, and so do the memory snapshots 3D rules out.
@@ -212,7 +220,8 @@ extension ConfiguredMachine {
     // What a snapshot records and a memory snapshot's revert puts back (ADR-0079, ADR-0096).
     public var hardware: MachineHardware {
         MachineHardware(
-            cpuCount: cpuCount, memorySize: memorySize, diskSize: diskSize, display: display, processor: processor)
+            cpuCount: cpuCount, memorySize: memorySize, diskSize: diskSize, display: display, processor: processor,
+            nestedVirtualization: nestedVirtualization)
     }
 
     // A request smaller than its image's disk takes the image's size (ADR-0090).

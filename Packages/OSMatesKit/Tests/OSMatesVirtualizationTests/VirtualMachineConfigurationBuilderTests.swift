@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 import Virtualization
 
@@ -164,6 +165,65 @@ import Virtualization
         #expect(devices.last?.tag == RosettaShare.tag)
         let share = try #require(devices.last?.share as? VZLinuxRosettaDirectoryShare)
         #expect(share.cachingOptions == nil, "no caching options")
+    }
+
+    static func nestedBuilder(supported: Bool) -> VirtualMachineConfigurationBuilder {
+        VirtualMachineConfigurationBuilder(
+            nestedVirtualization: FakeNestedVirtualizationSupport(isSupported: supported))
+    }
+
+    static func platform(of configuration: VZVirtualMachineConfiguration) throws -> VZGenericPlatformConfiguration {
+        try #require(configuration.platform as? VZGenericPlatformConfiguration)
+    }
+
+    @Test(arguments: [nil, false, true] as [Bool?])
+    func nestedVirtualizationFollowsTheSetting(_ setting: Bool?) throws {
+        var spec = Self.debian
+        spec.nestedVirtualization = setting
+
+        let configuration = try Self.nestedBuilder(supported: true).assemble(for: spec, networkAttachment: nil)
+
+        #expect(try Self.platform(of: configuration).isNestedVirtualizationEnabled == (setting == true))
+    }
+
+    // A resume's platform takes its saved identifier, and the setting it was saved with, which osmatesd keeps.
+    @Test func aResumeKeepsNestedVirtualization() throws {
+        let folder = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try VZGenericMachineIdentifier().dataRepresentation.write(to: SavedStateFiles(url: folder).machineIdentifier)
+        var spec = Self.linuxSpec(savedState: .snapshot(folder))
+        spec.nestedVirtualization = true
+
+        let configuration = try Self.nestedBuilder(supported: true).assemble(for: spec, networkAttachment: nil)
+
+        #expect(try Self.platform(of: configuration).isNestedVirtualizationEnabled)
+    }
+
+    // Only a Mac that lost it since osmatesd's check gets here, as a policy can turn it off.
+    @Test func aMacWithoutNestedVirtualizationRefusesTheSetting() throws {
+        var spec = Self.debian
+        spec.nestedVirtualization = true
+        let builder = Self.nestedBuilder(supported: false)
+
+        #expect(throws: VirtualizationError.nestedVirtualizationUnsupported) {
+            try builder.assemble(for: spec, networkAttachment: nil)
+        }
+        spec.nestedVirtualization = nil
+        let configuration = try builder.assemble(for: spec, networkAttachment: nil)
+        #expect(try !Self.platform(of: configuration).isNestedVirtualizationEnabled)
+    }
+
+    @Test func aMacOSMachineHasNoNestedVirtualization() throws {
+        var spec = VirtualMachineSpec(
+            name: "mac", cpuCount: 4, memorySize: 8 << 30,
+            boot: .macOS(
+                MacOSBoot(hardwareModel: URL(filePath: "/vm/model"), auxiliaryStorage: URL(filePath: "/vm/aux"))),
+            display: DisplaySpec(width: 1920, height: 1200), guestSystem: .macOS)
+        spec.nestedVirtualization = true
+
+        #expect(throws: NestedVirtualizationError.notOnMacOS) {
+            try Self.nestedBuilder(supported: true).assemble(for: spec, networkAttachment: nil)
+        }
     }
 
     // ADR-0079: a Linux display's keyboard and pointer are USB devices, whose controller the guest must drive for its

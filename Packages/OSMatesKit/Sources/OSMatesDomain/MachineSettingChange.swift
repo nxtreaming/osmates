@@ -11,8 +11,9 @@ import Foundation
 // changes its GPU (ADR-0157), whether its watchdog restarts it at any time (ADR-0158), a library machine's
 // credential grants at any time, which only osmatesd makes (ADR-0160), and a Linux machine's Secure Boot while it is
 // stopped, as the worker sets its variable store at a cold start (ADR-0167). An engine machine's camera, and the Mac's
-// camera that feeds it, at any time, which a running machine's worker applies first (ADR-0198), and an engine
-// machine's security key while it is stopped, as the worker opens its passkeys at a start (ADR-0199).
+// camera that feeds it, at any time, which a running machine's worker applies first (ADR-0198), an engine machine's
+// security key while it is stopped, as the worker opens its passkeys at a start (ADR-0199), and nested
+// virtualization while it is stopped, on a Mac whose engine offers it (ADR-0205).
 public enum MachineSettingChange: Codable, Hashable, Sendable {
     case clipboard(ClipboardSharing)
     // Adds a share, or replaces the one of its name (ADR-0043).
@@ -48,6 +49,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     case displayCount(Int)
     case secureBoot(Bool)
     case securityKey(Bool)
+    case nestedVirtualization(Bool)
     case egress(EgressEdit)
     case disc(DiscChange)
     // Adds a grant, or renews the credential's one in its place.
@@ -70,7 +72,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             .camera, .cameraDevice, .keepsMacAwake, .egress, .disc:
             .live
         case .cpuCount, .memorySize, .network, .processorName, .rosetta, .acceleratedGraphics, .displayCount,
-            .secureBoot, .securityKey:
+            .secureBoot, .securityKey, .nestedVirtualization:
             .whileStopped
         case .snapshotPolicy, .recording, .startsAtLogin, .watchdog, .grantCredential, .revokeCredential,
             .endCredential:
@@ -140,6 +142,10 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             guard case .uefi = spec.boot else { throw SecureBootError.notOnThisMachine }
         case .securityKey:
             guard spec.takesSecurityKey else { throw SecurityKeyError.notOnThisMachine }
+        case .nestedVirtualization(let on):
+            guard spec.takesNestedVirtualization else { throw NestedVirtualizationError.notOnMacOS }
+            // Turning it off needs no check, as on a Mac the bundle moved to.
+            if on, limits?.nestedVirtualization == false { throw NestedVirtualizationError.notOnThisMac }
         case .egress(let edit):
             try edit.applied(to: spec.egress ?? .open).validate()
         case .disc(let change):
@@ -178,6 +184,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .displayCount(let count): configuration.displayCount = count == 1 ? nil : count
         case .secureBoot(let on): configuration.secureBoot = on
         case .securityKey(let on): configuration.securityKey = on ? true : nil
+        case .nestedVirtualization(let on): configuration.nestedVirtualization = on ? true : nil
         case .egress(let edit): configuration.egress = Self.recorded(edit.applied(to: configuration.egress ?? .open))
         // A library machine's one drive is drive 1.
         case .disc(let change): if change.drive == 1 { configuration.disc = change.disc }
@@ -228,8 +235,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
                 spec.discDrives?[index].disc = change.disc
             }
         case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .watchdog,
-            .rosetta, .acceleratedGraphics, .displayCount, .secureBoot, .securityKey, .grantCredential,
-            .revokeCredential, .endCredential:
+            .rosetta, .acceleratedGraphics, .displayCount, .secureBoot, .securityKey, .nestedVirtualization,
+            .grantCredential, .revokeCredential, .endCredential:
             break
         }
     }
@@ -350,6 +357,7 @@ extension MachineSettingChange: CustomStringConvertible {
         case .displayCount(let count): count == 1 ? "1 display" : "\(count) displays"
         case .secureBoot(let on): "Secure Boot \(on ? "on" : "off")"
         case .securityKey(let on): "security key \(on ? "on" : "off")"
+        case .nestedVirtualization(let on): "nested virtualization \(on ? "on" : "off")"
         case .egress(let edit): edit.description
         case .disc(let change): change.description
         case .grantCredential(let grant): "grant credential \(grant.credential) \(grant.expiry)"
@@ -441,6 +449,7 @@ public protocol ConfigurableMachine: ConfiguredMachine {
     var secureBoot: Bool? { get set }
     var securityKey: Bool? { get set }
     var acceleratedGraphics: Bool? { get set }
+    var nestedVirtualization: Bool? { get set }
     var displayCount: Int? { get set }
     var egress: EgressPolicy? { get set }
     var disc: URL? { get set }

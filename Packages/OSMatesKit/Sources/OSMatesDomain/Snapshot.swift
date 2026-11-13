@@ -248,15 +248,19 @@ public struct MachineHardware: Codable, Hashable, Sendable {
     public var diskSize: UInt64
     public var display: DisplaySpec?
     public var processor: ProcessorModel?
+    // Saved memory holds the processors' state with or without it (ADR-0205).
+    public var nestedVirtualization: Bool?
 
     public init(
-        cpuCount: Int, memorySize: UInt64, diskSize: UInt64, display: DisplaySpec?, processor: ProcessorModel? = nil
+        cpuCount: Int, memorySize: UInt64, diskSize: UInt64, display: DisplaySpec?, processor: ProcessorModel? = nil,
+        nestedVirtualization: Bool? = nil
     ) {
         self.cpuCount = cpuCount
         self.memorySize = memorySize
         self.diskSize = diskSize
         self.display = display
         self.processor = processor
+        self.nestedVirtualization = nestedVirtualization
     }
 }
 

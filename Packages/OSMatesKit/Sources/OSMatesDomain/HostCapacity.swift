@@ -3,10 +3,13 @@ import Foundation
 public struct EngineLimits: Codable, Hashable, Sendable {
     public var cpuCounts: ClosedRange<Int>
     public var memorySizes: ClosedRange<UInt64>
+    // Whether its machines may run their own hypervisor on this Mac (ADR-0205).
+    public var nestedVirtualization: Bool
 
-    public init(cpuCounts: ClosedRange<Int>, memorySizes: ClosedRange<UInt64>) {
+    public init(cpuCounts: ClosedRange<Int>, memorySizes: ClosedRange<UInt64>, nestedVirtualization: Bool = false) {
         self.cpuCounts = cpuCounts
         self.memorySizes = memorySizes
+        self.nestedVirtualization = nestedVirtualization
     }
 }
 
@@ -21,9 +24,11 @@ public struct HostCapacity: Codable, Hashable, Sendable {
     // VZVirtualMachine.isSupported, false inside a virtual machine; only the welcome gates on it (ADR-0106).
     public var virtualizationIsSupported: Bool
 
+    // Without `hypervisor`, the engine has the Mac's processors and memory, and nested virtualization where
+    // `engineNestedVirtualization` says.
     public init(
         processorCount: Int, memorySize: UInt64, virtualization: EngineLimits, hypervisor: EngineLimits? = nil,
-        virtualizationIsSupported: Bool = true
+        engineNestedVirtualization: Bool = false, virtualizationIsSupported: Bool = true
     ) {
         self.processorCount = processorCount
         self.memorySize = memorySize
@@ -31,7 +36,9 @@ public struct HostCapacity: Codable, Hashable, Sendable {
         let least = VirtualMachineSpec.minimumMemorySize
         self.hypervisor =
             hypervisor
-            ?? EngineLimits(cpuCounts: 1...max(processorCount, 1), memorySizes: least...max(memorySize, least))
+            ?? EngineLimits(
+                cpuCounts: 1...max(processorCount, 1), memorySizes: least...max(memorySize, least),
+                nestedVirtualization: engineNestedVirtualization)
         self.virtualizationIsSupported = virtualizationIsSupported
     }
 

@@ -22,9 +22,12 @@ import Testing
         #expect(
             engine == [
                 .battery, .fiveMouseButtons, .sound, .memorySnapshots, .acceleratedGraphics, .camera, .securityKey,
+                .nestedVirtualization,
             ])
-        #expect(framework == [.memorySnapshots, .rosetta, .secureBoot, .acceleratedGraphics])
-        #expect(engine.intersection(framework) == [.memorySnapshots, .acceleratedGraphics], "both have these")
+        #expect(framework == [.memorySnapshots, .rosetta, .secureBoot, .acceleratedGraphics, .nestedVirtualization])
+        #expect(
+            engine.intersection(framework) == [.memorySnapshots, .acceleratedGraphics, .nestedVirtualization],
+            "both have these")
     }
 
     @Test func windowsAndMacOSHaveOneEngine() {
@@ -52,13 +55,14 @@ import Testing
         #expect(
             engine.has == [
                 .battery, .fiveMouseButtons, .sound, .memorySnapshots, .acceleratedGraphics, .camera, .securityKey,
+                .nestedVirtualization,
             ])
         #expect(engine.lacks == [.rosetta, .secureBoot])
         #expect(
             engine.summary
                 == "It runs on OSMates' own engine, with the Mac's battery, back and forward mouse buttons, sound, "
-                + "snapshots with memory and suspend, 3D acceleration, a camera and a security key; without Rosetta "
-                + "and Secure Boot.")
+                + "snapshots with memory and suspend, 3D acceleration, a camera, a security key and nested "
+                + "virtualization; without Rosetta and Secure Boot.")
         let offered = EngineFacts(engine: .virtualization, system: .linux)
         #expect(offered.lacks == [.battery, .fiveMouseButtons, .sound, .camera, .securityKey])
         // A desktop on Virtualization.framework has sound by its settings.
