@@ -55,4 +55,6 @@ public enum AuditNote: Hashable, Sendable {
     // A snapshot osmatesd took by itself, and those its retention deleted.
     case snapshot(machine: AuditMachine, snapshot: SnapshotRecord)
     case snapshotsPruned(machine: AuditMachine, snapshots: [SnapshotRecord])
+    // A daily export osmatesd ran, refused or could not write (ADR-0196).
+    case auditExport(AuditExportRun)
 }

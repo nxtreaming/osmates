@@ -62,6 +62,7 @@ struct OSMatesApp: App {
     @State private var cloudConsents: CloudConsentsModel
     @State private var betaConnection: BetaModel?
     @State private var account: AccountModel
+    @State private var managedPolicy: ManagedPolicyModel
     private let daemon: DaemonServices
     // A paired Mac's view comes through this Mac's osmates-remoted (ADR-0174).
     private let remoteConnector: any RemoteMacConnector
@@ -93,7 +94,8 @@ struct OSMatesApp: App {
                 isActive: { NSApp.isActive }, bringForward: { WorkerActivation.show(worker: $0.worker) },
                 askForAttention: { _ = NSApp.requestUserAttention(.informationalRequest) }),
             hostLocale: SystemHostLocale(),
-            importSources: BookmarkedImportSources(), discChoice: HostDiscImages.chosen)
+            importSources: BookmarkedImportSources(), discChoice: HostDiscImages.chosen,
+            organizationImages: service, registryLogins: Self.registryLogins)
         library.rowWords = LibraryWords.rowWords
         _library = State(initialValue: library)
         let navigation = LibraryNavigation(library: library)
@@ -105,6 +107,8 @@ struct OSMatesApp: App {
         // check that finds none reads it again (ADR-0164 point 19).
         let account = AccountModel(source: Self.editionSource(service), updater: Self.updater)
         _account = State(initialValue: account)
+        // The organization's keys as osmatesd reads them, for the controls they manage (ADR-0195).
+        _managedPolicy = State(initialValue: ManagedPolicyModel(source: service))
         if !Self.runsCommand {
             Task { await account.refresh() }
         }
@@ -219,6 +223,15 @@ struct OSMatesApp: App {
                     showsMenuBarExtra = shown
                 }
             })
+    }
+
+    // The person's Docker logins for the creator's organization images. An app opened from the Finder has launchd's
+    // PATH, so the folders Docker's credential helpers install in are added (ADR-0197).
+    private static let registryLogins: MachineCreatorModel.Logins = { repositories in
+        var environment = ProcessInfo.processInfo.environment
+        let path = environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
+        environment["PATH"] = [path, "/opt/homebrew/bin", "/usr/local/bin"].joined(separator: ":")
+        return await DockerCredentials(environment: environment).credentials(forRepositories: repositories).credentials
     }
 
     private static func libraryService(_ service: XPCVirtualMachineService) -> any VirtualMachineService {
@@ -495,6 +508,7 @@ struct OSMatesApp: App {
                     .environment(requests)
                     .environment(registration)
                     .environment(account)
+                    .environment(managedPolicy)
                     .environment(\.daemon, daemon)
             }
         }
@@ -562,6 +576,7 @@ struct OSMatesApp: App {
                 .environment(agentApps)
                 .environment(betaConnection)
                 .environment(account)
+                .environment(managedPolicy)
         }
     }
 }

@@ -19,7 +19,7 @@ struct CreatorScreenshots {
 
     func model(
         importing survey: ImportSurvey = .sample(), refusing: ImportProblem? = nil, taken: Set<String> = [],
-        templateMachines: [TemplateMachine] = []
+        templateMachines: [TemplateMachine] = [], organizationImages: FakeOrganizationImages? = nil
     ) async throws -> MachineCreatorModel {
         let importer = FakeMachineImporter(survey)
         if let refusing { importer.refuse(refusing) }
@@ -33,7 +33,7 @@ struct CreatorScreenshots {
             takenNames: taken, defaultUser: "alex",
             availableKeys: [FakeSSHKeys.line(1, comment: "alex@studio"), FakeSSHKeys.line(2, comment: "alex@laptop")],
             timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(1)), hostLocaleSource: FakeHostLocale(),
-            templateMachines: templateMachines)
+            templateMachines: templateMachines, organizationImages: organizationImages)
         await model.load()
         return model
     }
@@ -102,6 +102,35 @@ struct CreatorScreenshots {
         try await shoot(model, "creator-systems", "templates", full: 900)
         model.choose(template)
         try await shoot(model, "creator-template", "default")
+    }
+
+    // The organization's images after the templates, with their publisher, digest and signature; one not signed is
+    // dimmed, and the chosen one's form says it is checked before the machine appears (ADR-0197).
+    @Test func fromAnOrganizationImage() async throws {
+        let digest = "sha256:" + String(repeating: "3f", count: 32)
+        let signed = OrganizationImage(
+            repository: "ghcr.io/acme/templates", tag: "2026.11", digest: digest, operatingSystem: .linux,
+            size: 2_400_000_000, created: Date(timeIntervalSince1970: 1_794_528_000), publisher: "Platform team",
+            signature: ImageSignatureStatus(state: .verified, key: String(repeating: "a", count: 64)))
+        var unsigned = signed
+        unsigned.tag = "nightly"
+        unsigned.digest = "sha256:" + String(repeating: "9c", count: 32)
+        unsigned.signature = .unsigned
+        let images = FakeOrganizationImages(
+            list: ImageRepositoryList(
+                repositories: ["ghcr.io/acme/templates", "ghcr.io/acme/windows"], managed: true,
+                signingKeys: [String(repeating: "a", count: 64)]),
+            images: [signed, unsigned],
+            problems: [
+                ImageRepositoryProblem(
+                    repository: "ghcr.io/acme/windows",
+                    problem:
+                        "ghcr.io asks for a user name and password, and Docker's credential helpers have none for it.")
+            ])
+        let model = try await model(organizationImages: images)
+        try await shoot(model, "creator-systems", "organization-images", full: 1000)
+        model.choose(signed)
+        try await shoot(model, "creator-image", "default")
     }
 
     // A macOS template's form asks whether the machine keeps the template's identifier (ADR-0176).

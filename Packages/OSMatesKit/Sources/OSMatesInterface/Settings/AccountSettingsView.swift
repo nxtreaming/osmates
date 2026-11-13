@@ -77,7 +77,7 @@ public struct AccountSettingsView: View {
                     .accessibilityIdentifier("settings.account.feature.\(row.feature.rawValue)")
                 }
             } header: {
-                Text("What Pro Adds", bundle: .module)
+                Text("What Pro and Team Add", bundle: .module)
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(

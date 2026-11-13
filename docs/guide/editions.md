@@ -31,13 +31,16 @@ Free includes machines for Windows, Linux and macOS, snapshots, clones, shared f
 - [Agent trajectories](trajectories.md), one task in throwaway clones, packed for training.
 
 Team gives each named seat everything in Pro.
+Team also covers [settings your organization sets from its MDM](organization-policy.md), which apply in every edition.
+Team also adds [audit export](audit-export.md), the audit trail each day in a folder your log collector reads.
+Team also lists [your team's images](registries.md#make-a-machine-from-your-teams-image) when you make a machine.
 
 ## See your edition
 
 1. Choose **OSMates > Settings…**.
 2. Click **Account**.
 
-The pane shows your edition, why your Mac runs it, and what Pro adds.
+The pane shows your edition, why your Mac runs it, and what Pro and Team add.
 
 In Terminal:
 
@@ -45,7 +48,7 @@ In Terminal:
 osmates account
 ```
 
-It shows the edition, how many machines can run at once and the Pro features. Add `--json` for a script.
+It shows the edition, how many machines can run at once, and the Pro and Team features. Add `--json` for a script.
 
 ## When a setting needs Pro
 

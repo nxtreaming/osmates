@@ -71,6 +71,17 @@ struct AgentsRemoteScreenshots {
         try await shootPane(failed.pane(), "settings-remote", "load-failed")
     }
 
+    // A managed Mac: each part the organization turned off is off and dimmed, with its footer (ADR-0195).
+    @Test func remoteManaged() async throws {
+        let fixture = try await RemoteFixtures(local: true, network: true, tokens: true)
+        let policy = ManagedPolicyModel(
+            source: FakeManagedPolicySource(
+                ManagedPolicy(remoteLocal: false, remoteNetwork: false, remoteTailnet: false)))
+        await policy.refresh()
+        await fixture.settings.reload()
+        try await shootPane(fixture.pane().environment(policy), "settings-remote", "managed")
+    }
+
     // The before images are main's sheet, 440 points wide at both sizes, its form without a name.
     @Test func newTokenSheet() async throws {
         let fixture = try await RemoteFixtures(local: true)

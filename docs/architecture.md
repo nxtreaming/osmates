@@ -304,6 +304,20 @@ pulls templates as jobs: it reaches a registry through the `ImageRegistry` and `
 `OCIRegistries` implements, and a template's files through `MachineImageFiles`, which Storage's
 `FileMachineImageFiles` implements; the command line reads the person's registry login through
 `RegistryCredentialSource`, Platform's `DockerCredentials` ([ADR-0186](adr/0186-templates-through-oci-registries.md)).
+`OrganizationPolicy` reads the `ManagedPolicySource` port at each check: osmatesd's and the worker's source is
+Platform's `ManagedPreferences`, the forced values of the app's preference domain an MDM's profile sets, and the
+app's, the command line's and MCP's ask osmatesd. The supervisor applies the keys at every start and refuses a change
+they forbid, Remote serves within them, the runner refuses a drop they forbid, and osmatesd hands a changed policy to
+running machines ([ADR-0195](adr/0195-organization-policy-through-managed-preferences.md)).
+`AuditExporter` writes a range of the trail, read through `AuditService` as `audit show` reads it, into an export
+through the `AuditExportFiles` port, which Platform's `FileAuditExportFiles` implements, with Domain's
+`AuditChainCheck` checking the range's chain as it reads; the command line runs it for `audit export`, and osmatesd's
+`AuditExportScheduler` each day into the folder the person or a managed key names, keeping its progress through
+`AuditExportSettings` ([ADR-0196](adr/0196-audit-export-for-organizations.md)).
+`MachineImages` also lists an organization's images for the creator and `template list --remote` through the same
+ports, with the person's repositories through `ImageRepositorySettings`, and Domain's `CosignSignature` checks an
+image's cosign bundle against the organization's keys before a pull writes anything
+([ADR-0197](adr/0197-organization-images-and-their-signatures.md)).
 
 ### `OSMatesEdition`
 

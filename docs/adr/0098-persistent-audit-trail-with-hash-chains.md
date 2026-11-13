@@ -357,6 +357,10 @@ date: 2026-10-28
 - Points 2 and 3 are amended by [ADR-0194](0194-cloud-clients-through-tailscale-funnel.md) on 2026-11-12: a cloud
   client's session record says listener `funnel`, and its client is its grant; a cloud client's request to the Mac,
   the app's answer and a revocation are changes, recorded without a code, token or secret.
+- Points 2 and 10 are amended by [ADR-0196](0196-audit-export-for-organizations.md) on 2026-11-13: `osmates audit
+  export` writes a range of the trail's lines as stored between a header and an end that says what the chain check of
+  the range found, and osmatesd exports it each day into a folder; each daily run is its `event` record
+  `auditExported`, and a change of the schedule is a recorded change. `audit verify --against` reads exports too.
 - Point 2 is amended by [ADR-0198](0198-usb-camera-on-the-engine.md) on 2026-11-13: settled camera states are recorded
   events, and `camera` and `cameraDevice` changes record what the person named.
 

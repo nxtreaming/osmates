@@ -320,6 +320,16 @@
     "%@, copied first. OSMates checks that this Mac can run it before it installs." : {
 
     },
+    "%@, digest %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, digest %2$@"
+          }
+        }
+      }
+    },
     "%@, from Pro" : {
 
     },
@@ -328,6 +338,16 @@
     },
     "%@, on the command line" : {
 
+    },
+    "%@, published by %@, digest %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, published by %2$@, digest %3$@"
+          }
+        }
+      }
     },
     "%@, to the Mac, %@" : {
       "localizations" : {
@@ -1115,6 +1135,12 @@
         }
       }
     },
+    "Audit export" : {
+
+    },
+    "Audit trail exported" : {
+
+    },
     "Automatic" : {
 
     },
@@ -1344,6 +1370,12 @@
 
     },
     "Change the credential authority’s trust" : {
+
+    },
+    "Change the daily audit export" : {
+
+    },
+    "Change the image repositories" : {
 
     },
     "Change the machine’s settings" : {
@@ -2011,6 +2043,9 @@
     "Didn’t Work" : {
 
     },
+    "Digest" : {
+
+    },
     "Discard its saved memory and start it from its disk" : {
 
     },
@@ -2381,6 +2416,9 @@
 
     },
     "From Homebrew, which removes it with OSMates:" : {
+
+    },
+    "From Organization Image “%@”" : {
 
     },
     "From Template “%@”" : {
@@ -3365,6 +3403,9 @@
     "Manage the passkeys on the security key?" : {
 
     },
+    "Managed by your organization." : {
+
+    },
     "Manual" : {
 
     },
@@ -4171,6 +4212,15 @@
     "Organization" : {
 
     },
+    "Organization Images" : {
+
+    },
+    "Organization images" : {
+
+    },
+    "Organization policy" : {
+
+    },
     "Origin" : {
 
     },
@@ -4408,6 +4458,9 @@
 
     },
     "Public Keys" : {
+
+    },
+    "Published By" : {
 
     },
     "Pull a template" : {
@@ -5368,6 +5421,12 @@
     "Signature" : {
 
     },
+    "Signature not valid" : {
+
+    },
+    "Signed" : {
+
+    },
     "Signed By" : {
 
     },
@@ -5902,6 +5961,9 @@
     "The image has no locale for this Mac's language, so it keeps its own." : {
 
     },
+    "The image is downloaded and checked against its digest before the machine appears." : {
+
+    },
     "The image's" : {
 
     },
@@ -6332,6 +6394,9 @@
 
     },
     "This image has %@ locales only." : {
+
+    },
+    "This image is in the library already, so the machine is made at once." : {
 
     },
     "This image runs on Virtualization.framework only." : {
@@ -6941,7 +7006,7 @@
     "What It May Do" : {
 
     },
-    "What Pro Adds" : {
+    "What Pro and Team Add" : {
 
     },
     "What Stays Behind" : {
@@ -7531,6 +7596,16 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "“%1$@” by %2$@"
+          }
+        }
+      }
+    },
+    "“%@” can’t be listed: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” can’t be listed: %2$@"
           }
         }
       }

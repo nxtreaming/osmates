@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>PayloadContent</key>
+    <array>
+        <dict>
+            <key>PayloadContent</key>
+            <dict>
+                <key>com.osmates.OSMates</key>
+                <dict>
+                    <key>Forced</key>
+                    <array>
+                        <dict>
+                            <key>mcx_preference_settings</key>
+                            <dict>
+                                <key>AllowShares</key>
+                                <false/>
+                                <key>AllowClipboard</key>
+                                <false/>
+                                <key>AllowDragAndDrop</key>
+                                <false/>
+                                <key>AllowRemoteLocal</key>
+                                <true/>
+                                <key>AllowRemoteNetwork</key>
+                                <false/>
+                                <key>AllowRemoteTailnet</key>
+                                <false/>
+                                <key>AllowRemoteCloudClients</key>
+                                <false/>
+                                <key>RequiredEgress</key>
+                                <string>allowlist</string>
+                                <key>EgressRules</key>
+                                <array>
+                                    <string>preset:packages</string>
+                                    <string>preset:github</string>
+                                </array>
+                                <key>AuditExportFolder</key>
+                                <string>~/Library/Logs/OSMates Audit</string>
+                                <key>AuditExportKeep</key>
+                                <integer>30</integer>
+                                <key>ImageRepositories</key>
+                                <array>
+                                    <string>ghcr.io/acme/templates</string>
+                                </array>
+                                <key>AllowOtherMachineSources</key>
+                                <true/>
+                                <key>ImageSigningKeys</key>
+                                <array>
+                                    <string>-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEOaYm0u7HbmElysXyhgRM7/ohkEaY
+i39nnerRXuxy80uYJQGyl23jgTDSne+IqFT/trzDoGgFKeRPSuxPLZQWuQ==
+-----END PUBLIC KEY-----</string>
+                                </array>
+                            </dict>
+                        </dict>
+                    </array>
+                </dict>
+            </dict>
+            <key>PayloadDisplayName</key>
+            <string>OSMates</string>
+            <key>PayloadIdentifier</key>
+            <string>com.example.osmates.policy.preferences</string>
+            <key>PayloadType</key>
+            <string>com.apple.ManagedClient.preferences</string>
+            <key>PayloadUUID</key>
+            <string>0A55B87D-B75D-4C92-A8D3-EEA923D06787</string>
+            <key>PayloadVersion</key>
+            <integer>1</integer>
+        </dict>
+    </array>
+    <key>PayloadDescription</key>
+    <string>Turns off shared folders, the clipboard, drag and drop and Remote except MCP on this Mac, keeps machines to package archives and GitHub, exports the audit trail each day, and names the organization's image repository and the key its images are signed with.</string>
+    <key>PayloadDisplayName</key>
+    <string>OSMates Policy</string>
+    <key>PayloadIdentifier</key>
+    <string>com.example.osmates.policy</string>
+    <key>PayloadType</key>
+    <string>Configuration</string>
+    <key>PayloadUUID</key>
+    <string>FAE6D71F-E01F-45B7-882B-38F3CD89D192</string>
+    <key>PayloadVersion</key>
+    <integer>1</integer>
+</dict>
+</plist>

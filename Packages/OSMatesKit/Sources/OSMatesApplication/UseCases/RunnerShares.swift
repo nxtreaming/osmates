@@ -192,6 +192,7 @@ extension VirtualMachineRunner {
             throw ServiceError.guestFeatureUnavailable("only Windows and macOS guests take files dropped on the window")
         }
         guard !files.isEmpty else { throw ServiceError.invalidInput("Nothing was dropped.") }
+        try await policy.require(.allowDragAndDrop)
         return try await withInputTurnWhileRunning {
             let shown = try await withRunningMachine { try await $0.displayState() }
             guard (0..<shown.width).contains(point.x), (0..<shown.height).contains(point.y) else {
@@ -266,6 +267,7 @@ extension VirtualMachineRunner {
         guard let host = clipboardHost?.files, let system = dragSystem else {
             throw ServiceError.guestFeatureUnavailable("only Windows and macOS guests give files dragged out")
         }
+        try await policy.require(.allowDragAndDrop)
         guard pauseReason == nil else { return [] }
         return try await withInputTurn {
             guard pauseReason == nil else { return [] }
@@ -320,6 +322,7 @@ extension VirtualMachineRunner {
         guard let host = clipboardHost?.files, let system = dragSystem else {
             throw ServiceError.guestFeatureUnavailable("only Windows and macOS guests give files dragged out")
         }
+        try await policy.require(.allowDragAndDrop)
         try refuseWhilePaused()
         let folder = URL(filePath: destination).deletingLastPathComponent()
             .appending(path: ".\(ClipboardFiles.folderName()).partial").path

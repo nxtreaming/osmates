@@ -241,6 +241,9 @@ public enum ServiceErrorSamples {
             ]
         case .discNotNow: DiscNotNow.allCases.map { .discNotNow(machine: machine, $0) }
         case .agentSandbox: SandboxRefusal.allCases.map { .agentSandbox(machine: machine, refused: $0) }
+        case .managedByOrganization:
+            ManagedKey.allCases.map { .managedByOrganization(ManagedRefusal($0, requiredEgress: .allowlist)) }
+                + [.managedByOrganization(ManagedRefusal(.egressRules, egressRules: []))]
         case .machineOffline: [.machineOffline(machine: machine, volume: "Samsung T7")]
         case .volumeRefused:
             [
@@ -341,6 +344,11 @@ public enum ServiceErrorSamples {
                         reference: "docker.io/library/ubuntu:24.04", reason: "it is not an OSMates machine")),
                 .imageTransfer(.digestMismatch(reference: "ghcr.io/acme/ubuntu:24.04", digest: "sha256:" + digest)),
                 .imageTransfer(.tooLarge(template: machine, bytes: 1 << 40)),
+                .imageTransfer(.unsigned(reference: "ghcr.io/acme/templates@sha256:" + digest)),
+                .imageTransfer(
+                    .badSignature(
+                        reference: "ghcr.io/acme/templates@sha256:" + digest,
+                        reason: "no signature is by a key your organization names")),
             ]
         case .noDiscDrive:
             [

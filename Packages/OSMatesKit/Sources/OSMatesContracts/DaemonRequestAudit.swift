@@ -28,7 +28,7 @@ extension DaemonRequest {
             .allowDeviceKey, .renewDeviceKey, .addCredential, .changeCredential, .removeCredential, .grantCredential,
             .revokeCredential, .trustCredentialAuthority, .invitePasskey, .registerPasskey, .addPushSubscription,
             .removePushSubscription, .openRemoteView, .addCIRunner, .removeCIRunner, .requestCloudConsent,
-            .answerCloudConsent, .revokeCloudGrant:
+            .answerCloudConsent, .revokeCloudGrant, .changeAuditExportSchedule, .setImageRepositories:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log, .usbDevices:
             .read
@@ -47,14 +47,14 @@ extension DaemonRequest {
             .reportProgress, .reportStep, .reportSetUp, .record, .guestAsks, .credentialRoutes, .admitCredentialFlow,
             .openAgentSession, .machineAccess, .approvals,
             .waitForApproval,
-            .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex,
-            .daemonLog, .notices, .handleNotice, .remoteHello, .remoteHelperState,
+            .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .auditExportSchedule,
+            .recordings, .recordingIndex, .daemonLog, .notices, .handleNotice, .remoteHello, .remoteHelperState,
             .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus, .remoteTokens,
             .remoteConnections, .remoteDevices, .pairingStatus, .reportRemoteNetwork, .askPairing, .pairingAskEnded,
-            .remoteDialed, .deviceConnection, .deviceKeyDone, .credentials, .edition, .reportTailnet,
+            .remoteDialed, .deviceConnection, .deviceKeyDone, .credentials, .edition, .managedPolicy, .reportTailnet,
             .passkeySignedIn, .remoteViewEnded, .sessionUndo, .remoteViewers, .ciRunners, .reportCloud,
             .recordFunnel, .registerCloudClient, .cloudClient, .cloudToken, .checkCloudToken, .cloudGrants,
-            .cloudConsents:
+            .cloudConsents, .imageRepositories, .organizationImages:
             .none
         // The router records a paired Mac's request as its own, by the Mac (ADR-0151 point 7).
         case .asDevice:
@@ -132,18 +132,20 @@ extension DaemonRequest {
             .inspectDiskImage, .surveyImport, .writePreparationDisc, .offeredChecksum, .storageEstimate, .job,
             .jobOutput, .cancelJob, .listJobs,
             .openAgentSession, .machineAccess, .approvals, .answerApproval, .waitForApproval, .permissions,
-            .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog,
-            .notices, .handleNotice, .setMachineBackups, .startAtLogin, .setClientProfile, .remoteHello,
+            .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .auditExportSchedule,
+            .changeAuditExportSchedule, .recordings, .recordingIndex, .daemonLog, .notices, .handleNotice,
+            .setMachineBackups, .startAtLogin, .setClientProfile, .remoteHello,
             .remoteHelperState, .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus,
             .changeRemoteSettings, .remoteTokens, .createRemoteToken, .revokeRemoteToken, .remoteConnections,
             .reportRemoteNetwork, .askPairing, .pairingAskEnded, .forgetPairedMac, .rememberRemoteMac, .remoteDialed,
             .deviceConnection, .asDevice, .remoteDevices, .unpairDevice, .openPairingWindow, .pairingStatus,
             .typePairingCode, .closePairingWindow, .connectRemoteMac, .deviceKeyDone, .allowDeviceKey,
             .renewDeviceKey, .credentials, .addCredential, .changeCredential, .removeCredential,
-            .revokeCredential(_, .all), .edition, .reportTailnet, .registerPasskey, .passkeySignedIn,
+            .revokeCredential(_, .all), .edition, .managedPolicy, .reportTailnet, .registerPasskey, .passkeySignedIn,
             .addPushSubscription, .removePushSubscription, .invitePasskey, .remoteViewers, .ciRunners, .addCIRunner,
             .removeCIRunner, .reportCloud, .recordFunnel, .registerCloudClient, .cloudClient, .requestCloudConsent,
-            .cloudToken, .checkCloudToken, .cloudGrants, .revokeCloudGrant, .cloudConsents, .answerCloudConsent:
+            .cloudToken, .checkCloudToken, .cloudGrants, .revokeCloudGrant, .cloudConsents, .answerCloudConsent,
+            .imageRepositories, .setImageRepositories, .organizationImages:
             nil
         }
     }
@@ -267,6 +269,13 @@ extension DaemonRequest {
                 "credential": AuditValue(pool.credential),
             ]
         case .removeCIRunner(let name): ["runner": AuditValue(name)]
+        case .changeAuditExportSchedule(let change):
+            Dictionary(
+                uniqueKeysWithValues: [
+                    change.folder.map { ("folder", AuditValue($0)) }, change.keep.map { ("keep", AuditValue($0)) },
+                    change.off ? ("off", AuditValue(true)) : nil,
+                ].compactMap(\.self))
+        case .setImageRepositories(let repositories): ["repositories": .texts(repositories.map(\.description))]
         case .suspendMachine, .pause, .resume, .listVirtualMachines, .info, .remountShares, .usbDevices, .screenshot,
             .displayState, .waitForDisplay, .showWindow, .waitForGuestAgent, .setPassword, .listTemplates,
             .latestRestoreImage, .library, .thumbnail, .inspectInstallationFile, .inspectDiskImage, .surveyImport,
@@ -278,15 +287,17 @@ extension DaemonRequest {
             .credentialRoutes, .admitCredentialFlow, .openAgentSession,
             .machineAccess, .releaseControl, .approvals, .waitForApproval, .permissions,
             .bringBackStatus,
-            .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog, .status, .notices,
+            .auditRecords, .auditMachines, .verifyAudit, .auditExportSchedule, .recordings, .recordingIndex, .daemonLog,
+            .status, .notices,
             .handleNotice, .startAtLogin, .remoteHello, .remoteHelperState, .endRemoteSession, .checkRemoteToken,
             .openRemoteAgentSession, .remoteStatus, .remoteTokens, .remoteConnections, .reportRemoteNetwork,
             .askPairing, .pairingAskEnded, .remoteDialed, .deviceConnection, .asDevice, .remoteDevices,
             .openPairingWindow, .pairingStatus, .typePairingCode, .closePairingWindow, .deviceKeyDone,
-            .allowDeviceKey, .renewDeviceKey, .credentials, .edition, .reportTailnet, .passkeySignedIn, .invitePasskey,
+            .allowDeviceKey, .renewDeviceKey, .credentials, .edition, .managedPolicy, .reportTailnet, .passkeySignedIn,
+            .invitePasskey,
             .openRemoteView, .remoteViewEnded, .sessionUndo, .remoteViewers, .ciRunners, .reportCloud,
             .recordFunnel, .registerCloudClient, .cloudClient, .cloudToken, .checkCloudToken, .cloudGrants,
-            .cloudConsents:
+            .cloudConsents, .imageRepositories, .organizationImages:
             [:]
         }
     }

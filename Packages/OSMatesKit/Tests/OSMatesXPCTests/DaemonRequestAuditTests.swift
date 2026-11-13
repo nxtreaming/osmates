@@ -112,8 +112,11 @@ import Testing
         .changeCredential(name: "gh", CredentialChange(uses: [use], value: true), value: Data(secret.utf8)),
         .removeCredential(name: "gh"), .grantCredential(CredentialGrantRequest(credential: "gh", machine: "dev")),
         .revokeCredential(name: "gh", from: .machine("dev")),
-        .trustCredentialAuthority(machine: "dev", remove: true), .edition,
+        .trustCredentialAuthority(machine: "dev", remove: true), .edition, .managedPolicy,
         .ciRunners, .addCIRunner(runnerPool), .removeCIRunner(name: "linux-ci"),
+        .auditExportSchedule, .changeAuditExportSchedule(AuditExportChange(folder: "/Users/dat/Audit", keep: 7)),
+        .imageRepositories, .setImageRepositories([RegistryReference(registry: "ghcr.io", repository: "acme/base")]),
+        .organizationImages(credentials: ["ghcr.io": RegistryCredential(username: "dat", secret: secret)]),
         .reportTailnet(.serving(site)), .invitePasskey,
         .registerPasskey(
             PasskeyRegistration(
@@ -183,7 +186,7 @@ import Testing
             .allowDeviceKey, .renewDeviceKey, .addCredential, .changeCredential, .removeCredential, .grantCredential,
             .revokeCredential, .trustCredentialAuthority, .invitePasskey, .registerPasskey, .addPushSubscription,
             .removePushSubscription, .openRemoteView, .addCIRunner, .removeCIRunner, .requestCloudConsent,
-            .answerCloudConsent, .revokeCloudGrant:
+            .answerCloudConsent, .revokeCloudGrant, .changeAuditExportSchedule, .setImageRepositories:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log, .usbDevices:
             .read
@@ -205,10 +208,12 @@ import Testing
             .recordingIndex, .daemonLog, .notices, .handleNotice, .remoteHello, .remoteHelperState,
             .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus, .remoteTokens,
             .remoteConnections, .remoteDevices, .pairingStatus, .reportRemoteNetwork, .askPairing, .pairingAskEnded,
-            .remoteDialed, .deviceConnection, .deviceKeyDone, .asDevice, .credentials, .edition, .reportTailnet,
-            .passkeySignedIn, .remoteViewEnded, .sessionUndo, .remoteViewers, .ciRunners, .reportCloud,
+            .remoteDialed, .deviceConnection, .deviceKeyDone, .asDevice, .credentials, .edition, .managedPolicy,
+            .reportTailnet,
+            .passkeySignedIn, .remoteViewEnded, .sessionUndo, .remoteViewers, .ciRunners, .auditExportSchedule,
+            .reportCloud,
             .recordFunnel, .registerCloudClient, .cloudClient, .cloudToken, .checkCloudToken, .cloudGrants,
-            .cloudConsents:
+            .cloudConsents, .imageRepositories, .organizationImages:
             .none
         }
     }
@@ -219,7 +224,7 @@ import Testing
 
     @Test func coversEveryRequest() {
         let names = Set(Self.samples.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
-        #expect(names.count == Self.samples.count && Self.samples.count == 151, "every request but guest, once")
+        #expect(names.count == Self.samples.count && Self.samples.count == 157, "every request but guest, once")
         #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 19)
     }
 
@@ -269,6 +274,34 @@ import Testing
             #expect(request.allowedCallers == [.app, .person], "\(name)")
         }
         #expect(Self.samples.first { $0.caseName == "ciRunners" }?.isReadOnly == true)
+    }
+
+    // The daily export's change is the person's, recorded with its folder and count; reading it is not (ADR-0196).
+    @Test func recordsAChangeOfTheDailyExport() throws {
+        let change = try #require(Self.samples.first { $0.caseName == "changeAuditExportSchedule" })
+        let call = try #require(change.auditCall(by: .person))
+        #expect(call.machine == nil && call.detail == ["folder": AuditValue("/Users/dat/Audit"), "keep": 7])
+        let off = DaemonRequest.changeAuditExportSchedule(AuditExportChange(off: true))
+        #expect(off.auditCall(by: .app)?.detail == ["off": true])
+        for name in ["auditExportSchedule", "changeAuditExportSchedule"] {
+            let request = try #require(Self.samples.first { $0.caseName == name })
+            #expect(request.allowedCallers == [.app, .person], "\(name)")
+        }
+        let read = DaemonRequest.auditExportSchedule
+        #expect(read.isReadOnly && read.auditCall(by: .app) == nil)
+    }
+
+    // The person's repositories are recorded by name; a listing, which carries the person's logins, is not, and no agent's
+    // session reaches any of them (ADR-0197).
+    @Test func recordsTheImageRepositoriesAndNeverALogin() throws {
+        let change = try #require(Self.samples.first { $0.caseName == "setImageRepositories" })
+        #expect(change.auditCall(by: .person)?.detail == ["repositories": .texts(["ghcr.io/acme/base"])])
+        for name in ["imageRepositories", "setImageRepositories", "organizationImages"] {
+            let request = try #require(Self.samples.first { $0.caseName == name })
+            #expect(request.allowedCallers == [.app, .person], "\(name)")
+        }
+        let listing = try #require(Self.samples.first { $0.caseName == "organizationImages" })
+        #expect(listing.isReadOnly && listing.auditCall(by: .person) == nil && listing.auditCall(by: .app) == nil)
     }
 
     // A credential's requests name it, its hosts and its machine, and never carry its value into the trail or a

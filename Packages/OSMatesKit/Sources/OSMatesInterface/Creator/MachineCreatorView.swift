@@ -83,11 +83,17 @@ public struct MachineCreatorView: View {
     private var buttons: some View {
         HStack {
             // While Create waits for osmatesd, its job may still start: the sheet stays until it answers.
-            Button(role: .cancel, action: cancel) {
+            Button(role: .cancel) {
+                if creator.pullProgress != nil {
+                    Task { await creator.cancelPull() }
+                } else {
+                    cancel()
+                }
+            } label: {
                 Text("Cancel", bundle: .module)
             }
             .keyboardShortcut(.cancelAction)
-            .disabled(creator.isCreating)
+            .disabled(creator.isCreating && creator.pullProgress == nil)
             .accessibilityIdentifier("creator.cancel")
             Spacer()
             if creator.isCreating {
@@ -115,6 +121,10 @@ public struct MachineCreatorView: View {
                     Task {
                         if creator.chosenTemplate != nil {
                             if let machine = await creator.createFromTemplate() {
+                                madeFromTemplate(machine)
+                            }
+                        } else if creator.chosenImage != nil {
+                            if let machine = await creator.createFromImage() {
                                 madeFromTemplate(machine)
                             }
                         } else if let job = await creator.create() {

@@ -11,6 +11,7 @@ public struct RemoteSettingsView: View {
     @Environment(RemoteSettingsModel.self) private var model
     @Environment(PairingModel.self) private var pairing
     @Environment(LibraryModel.self) private var library
+    @Environment(ManagedPolicyModel.self) private var policy: ManagedPolicyModel?
     @State private var isMakingToken = false
     @State private var isPairing = false
     @State private var isConnecting = false
@@ -157,6 +158,12 @@ public struct RemoteSettingsView: View {
             Text(verbatim: failure.recoverySuggestion ?? "")
         }
         .task { await model.follow() }
+        .task { await policy?.refresh() }
+    }
+
+    // A switch the organization turned off: osmatesd serves none of it and refuses turning it on (ADR-0195).
+    private func manages(_ key: ManagedKey) -> Bool {
+        policy?.manages(key) == true
     }
 
     private var thisMac: some View {
@@ -169,6 +176,7 @@ public struct RemoteSettingsView: View {
                 )
                 .foregroundStyle(.primary)
             }
+            .disabled(manages(.allowRemoteLocal))
             .accessibilityIdentifier("settings.remote.local")
             CopyableRow(label: Text("URL", bundle: .module), text: model.url, identifier: "settings.remote.url")
                 .disabled(!model.isLocalOn)
@@ -186,6 +194,9 @@ public struct RemoteSettingsView: View {
         } header: {
             Text("This Mac", bundle: .module)
         } footer: {
+            if manages(.allowRemoteLocal) {
+                ManagedFooter(identifier: "settings.remote.local")
+            }
             Text(
                 "A client sends its token as “Authorization: Bearer” and the token. Each client asks you before it uses a machine.",
                 bundle: .module
@@ -204,6 +215,7 @@ public struct RemoteSettingsView: View {
                 )
                 .foregroundStyle(.primary)
             }
+            .disabled(manages(.allowRemoteNetwork))
             .accessibilityIdentifier("settings.remote.network")
             if model.isNetworkOn {
                 ValueRow(RemoteWords.networkState(of: model), identifier: "settings.remote.networkState") {
@@ -254,6 +266,9 @@ public struct RemoteSettingsView: View {
         } header: {
             Text("This Network", bundle: .module)
         } footer: {
+            if manages(.allowRemoteNetwork) {
+                ManagedFooter(identifier: "settings.remote.network")
+            }
             Text("macOS asks once whether OSMates may use the local network.", bundle: .module)
                 .foregroundStyle(.primary)
         }
@@ -317,6 +332,7 @@ public struct RemoteSettingsView: View {
                 )
                 .foregroundStyle(.primary)
             }
+            .disabled(manages(.allowRemoteTailnet))
             .accessibilityIdentifier("settings.remote.tailnet")
             if model.isTailnetOn {
                 ValueRow(RemoteWords.tailnetState(model.tailnet), identifier: "settings.remote.tailnetState") {
@@ -360,6 +376,9 @@ public struct RemoteSettingsView: View {
         } header: {
             Text("Tailnet Browser", bundle: .module)
         } footer: {
+            if manages(.allowRemoteTailnet) {
+                ManagedFooter(identifier: "settings.remote.tailnet")
+            }
             Text(
                 "Turning this on gets a certificate from Tailscale for this Mac’s tailnet name, which puts the name in public certificate logs.",
                 bundle: .module
@@ -378,7 +397,7 @@ public struct RemoteSettingsView: View {
                 )
                 .foregroundStyle(.primary)
             }
-            .disabled(!model.isCloudOn && !model.canTurnCloudOn)
+            .disabled((!model.isCloudOn && !model.canTurnCloudOn) || manages(.allowRemoteCloudClients))
             .accessibilityIdentifier("settings.remote.cloudClients")
             if model.isCloudOn {
                 ValueRow(RemoteWords.cloudState(model.cloud), identifier: "settings.remote.cloudState") {
@@ -410,6 +429,9 @@ public struct RemoteSettingsView: View {
         } header: {
             Text("Cloud Clients", bundle: .module)
         } footer: {
+            if manages(.allowRemoteCloudClients) || manages(.allowRemoteTailnet) {
+                ManagedFooter(identifier: "settings.remote.cloudClients")
+            }
             Text(
                 "Turning this on adds a funnel from port \(String(CloudListener.funnelPort)) of this Mac’s tailnet name to OSMates, which anyone on the internet can reach. Turning it off removes that funnel. It needs the tailnet browser and Funnel in your tailnet’s access controls.",
                 bundle: .module

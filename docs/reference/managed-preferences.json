@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OSMates (com.osmates.OSMates)",
+  "description": "The managed preferences an organization sets for OSMates through its MDM. A managed key wins over the person's settings in every edition. Leave a key out to let the person decide.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "AllowShares": {
+      "title": "Allow shared folders",
+      "description": "False: machines run without shared folders, and adding one is refused, as is making the template for Xcode work.",
+      "type": "boolean"
+    },
+    "AllowClipboard": {
+      "title": "Allow the clipboard",
+      "description": "False: machines run with the clipboard off, and turning it on is refused.",
+      "type": "boolean"
+    },
+    "AllowDragAndDrop": {
+      "title": "Allow drag and drop",
+      "description": "False: files dropped on a machine's window, or dragged off it, are refused.",
+      "type": "boolean"
+    },
+    "AllowRemoteLocal": {
+      "title": "Allow MCP over HTTP on this Mac",
+      "description": "False: OSMates serves no MCP over HTTP on 127.0.0.1, and turning it on is refused.",
+      "type": "boolean"
+    },
+    "AllowRemoteNetwork": {
+      "title": "Allow the person's other Macs",
+      "description": "False: no paired Mac connects to this one, and turning This Network on is refused.",
+      "type": "boolean"
+    },
+    "AllowRemoteTailnet": {
+      "title": "Allow the browser at the tailnet name",
+      "description": "False: no browser signs in at this Mac's tailnet name, and cloud clients are off too.",
+      "type": "boolean"
+    },
+    "AllowRemoteCloudClients": {
+      "title": "Allow cloud clients",
+      "description": "False: no MCP client connects through Tailscale Funnel.",
+      "type": "boolean"
+    },
+    "RequiredEgress": {
+      "title": "Required network access",
+      "description": "The widest network access a machine may have. New machines get it, every start narrows a wider machine to it, and a change past it is refused.",
+      "type": "string",
+      "enum": ["allowlist", "blocked"]
+    },
+    "EgressRules": {
+      "title": "Allowed destinations",
+      "description": "The only rules a machine's allowlist may hold, such as example.com, tcp 10.0.0.0/8:443 or preset:packages. Set alone, it requires an allowlist.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "AuditExportFolder": {
+      "title": "Audit export folder",
+      "description": "The folder the audit trail is exported to each day, as an absolute path or one that starts with ~/ for the person's home folder. The person can't change it or turn the export off. It needs OSMates Team.",
+      "type": "string"
+    },
+    "AuditExportKeep": {
+      "title": "Audit exports kept",
+      "description": "How many exports the folder keeps; OSMates removes its older ones. 30 when left out.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3650
+    },
+    "ImageRepositories": {
+      "title": "Image repositories",
+      "description": "The OCI repositories of the organization's templates, each as registry/repository without a tag, such as ghcr.io/acme/templates. People see their images when they make a machine, and can't name their own. It needs OSMates Team.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "AllowOtherMachineSources": {
+      "title": "Allow other machine sources",
+      "description": "False: new machines come only from templates pulled from ImageRepositories. Installing, importing, pulling from elsewhere and cloning any other machine are refused.",
+      "type": "boolean"
+    },
+    "ImageSigningKeys": {
+      "title": "Image signing keys",
+      "description": "ECDSA P-256 public keys in PEM, as cosign generate-key-pair writes cosign.pub. Set, every pull needs a cosign signature by one of them, checked before anything is written.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

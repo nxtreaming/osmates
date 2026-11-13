@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 // share's folder, so macOS may ask the person about OSMatesWorker. An agent sandbox offers neither (ADR-0082 point 12).
 struct SharingPane: View {
     @Bindable var model: MachineSettingsModel
+    @Environment(ManagedPolicyModel.self) private var policy: ManagedPolicyModel?
     @State private var showsImporter = false
 
     var body: some View {
@@ -15,7 +16,7 @@ struct SharingPane: View {
                 if model.offersClipboard, let machine = model.configuration {
                     Picker(
                         selection: Binding(
-                            get: { machine.clipboard },
+                            get: { clipboardManaged ? .off : machine.clipboard },
                             set: { sharing in Task { await model.setClipboard(sharing) } })
                     ) {
                         ForEach(ClipboardSharing.allCases, id: \.self) { sharing in
@@ -24,7 +25,7 @@ struct SharingPane: View {
                     } label: {
                         Text("Clipboard", bundle: .module)
                     }
-                    .disabled(model.isAgentSandbox)
+                    .disabled(model.isAgentSandbox || clipboardManaged)
                     .accessibilityIdentifier("settings.clipboard")
                     SettingProblem(model.error(of: .clipboard))
                 } else {
@@ -32,6 +33,10 @@ struct SharingPane: View {
                 }
             } header: {
                 Text("Clipboard", bundle: .module)
+            } footer: {
+                if clipboardManaged {
+                    ManagedFooter(identifier: "settings.clipboard")
+                }
             }
             Section {
                 if model.offersShares {
@@ -61,7 +66,7 @@ struct SharingPane: View {
                         } label: {
                             Image(systemName: "plus")
                         }
-                        .disabled(model.isAgentSandbox)
+                        .disabled(model.isAgentSandbox || sharesManaged)
                         .accessibilityLabel(Text("Add Shared Folder", bundle: .module))
                         Button {
                             Task { await model.removeSelectedShare() }
@@ -81,6 +86,9 @@ struct SharingPane: View {
                 Text("Shared Folders", bundle: .module)
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
+                    if sharesManaged {
+                        ManagedFooter(identifier: "settings.sharing")
+                    }
                     if model.isAgentSandbox {
                         Text("An agent sandbox shares no folders or clipboard with this Mac.", bundle: .module)
                             .accessibilityIdentifier("settings.sharing.sandbox")
@@ -100,6 +108,16 @@ struct SharingPane: View {
             guard case .success(let folder) = result else { return }
             Task { await model.addShare(folder: folder) }
         }
+        .task { await policy?.refresh() }
+    }
+
+    // The machine runs with the clipboard off and no share while the organization's keys say so (ADR-0195).
+    private var clipboardManaged: Bool {
+        policy?.manages(.allowClipboard) == true
+    }
+
+    private var sharesManaged: Bool {
+        policy?.manages(.allowShares) == true
     }
 }
 

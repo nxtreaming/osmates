@@ -1,0 +1,122 @@
+{
+  "$defs": {
+    "AuditChainSummary": {
+      "properties": {
+        "checked": {
+          "type": "integer"
+        },
+        "first": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hash": {
+          "type": "string"
+        },
+        "last": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "prev": {
+          "type": "string"
+        },
+        "problem": {
+          "$ref": "#/$defs/AuditProblem"
+        },
+        "problems": {
+          "type": "integer"
+        },
+        "pruned": {
+          "items": {
+            "$ref": "#/$defs/AuditSeqRange"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "checked",
+        "problems"
+      ],
+      "type": "object"
+    },
+    "AuditProblem": {
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/AuditProblem.Kind"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "seq": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "detail",
+        "file",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "AuditProblem.Kind": {
+      "enum": [
+        "changed",
+        "rewritten",
+        "missing",
+        "repeated",
+        "moved",
+        "incomplete",
+        "fileMissing",
+        "notInChain",
+        "headMismatch",
+        "unnamedWriter",
+        "prunedTooEarly",
+        "differsFromTrail",
+        "missingFromTrail"
+      ],
+      "type": "string"
+    },
+    "AuditSeqRange": {
+      "properties": {
+        "first": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "last": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "first",
+        "last"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/audit/export.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "chain": {
+      "$ref": "#/$defs/AuditChainSummary"
+    },
+    "file": {
+      "type": "string"
+    },
+    "records": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "chain",
+    "file",
+    "records"
+  ],
+  "type": "object"
+}

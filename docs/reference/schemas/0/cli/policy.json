@@ -1,0 +1,116 @@
+{
+  "$defs": {
+    "EgressMode": {
+      "enum": [
+        "open",
+        "allowlist",
+        "blocked"
+      ],
+      "type": "string"
+    },
+    "ManagedEntry": {
+      "properties": {
+        "allowed": {
+          "type": "boolean"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "egress": {
+          "$ref": "#/$defs/EgressMode"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "key": {
+          "$ref": "#/$defs/ManagedKey"
+        },
+        "keys": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "repositories": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "rules": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "setting": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "setting"
+      ],
+      "type": "object"
+    },
+    "ManagedKey": {
+      "enum": [
+        "AllowShares",
+        "AllowClipboard",
+        "AllowDragAndDrop",
+        "AllowRemoteLocal",
+        "AllowRemoteNetwork",
+        "AllowRemoteTailnet",
+        "AllowRemoteCloudClients",
+        "RequiredEgress",
+        "EgressRules",
+        "AuditExportFolder",
+        "AuditExportKeep",
+        "ImageRepositories",
+        "AllowOtherMachineSources",
+        "ImageSigningKeys"
+      ],
+      "type": "string"
+    },
+    "ManagedProblem": {
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/ManagedKey"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "reason"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/policy.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "domain": {
+      "type": "string"
+    },
+    "managed": {
+      "items": {
+        "$ref": "#/$defs/ManagedEntry"
+      },
+      "type": "array"
+    },
+    "problems": {
+      "items": {
+        "$ref": "#/$defs/ManagedProblem"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "domain",
+    "managed",
+    "problems"
+  ],
+  "type": "object"
+}

@@ -15,8 +15,9 @@ import Testing
 // (ADR-0162); what a helper reads of another Mac and the app of its helper (ADR-0151); a macOS guest's
 // `softwareupdate --list` (ADR-0133); a Windows machine's variable store before a firmware update (ADR-0172); a
 // view's messages between two Macs; a browser's passkey at the tailnet name (ADR-0174); Windows PowerShell's
-// standard error from a guest's command; a registry's manifest and config for a pulled template (ADR-0186); and a USB
-// device's descriptors and strings (ADR-0191).
+// standard error from a guest's command; a registry's manifest and config for a pulled template (ADR-0186); a USB
+// device's descriptors and strings (ADR-0191); an audit export read back from a collector's folder (ADR-0196); and a
+// registry's cosign signature of an organization's image (ADR-0197).
 enum DomainFuzzTargets {
     static let all: [FuzzTarget] = [
         WorkspaceStreamFuzz.target, SSHHostKeyFuzz.target, GPTFuzz.target, AsciicastTextFuzz.target, UDFFuzz.target,
@@ -25,6 +26,7 @@ enum DomainFuzzTargets {
         PairingMessageFuzz.target, DeviceMessageFuzz.target, TemplateSealConsoleFuzz.target,
         SoftwareUpdateListingFuzz.target, VariableStoreLayoutFuzz.target, ViewMessageFuzz.target, WebAuthnFuzz.target,
         PowerShellStandardErrorFuzz.target, MachineImageFuzz.target, OAuthFormsFuzz.target, USBDescriptorsFuzz.target,
+        AuditExportFuzz.target, ImageSignatureFuzz.target,
     ]
     static let names = all.map(\.name)
 

@@ -183,6 +183,97 @@ actor OCIRegistryClient: ImageRegistry {
         return data
     }
 
+    // MARK: - Tags and referrers (ADR-0197)
+
+    static let tagListLimit = 1 << 20
+    static let indexLimit = MachineImageFormat.largestManifest
+    static let mostPages = 16
+
+    // end-8b, `?n=` with the `Link` header's next page, as long as it stays on the registry.
+    func tags(limit: Int) async throws -> [String] {
+        struct Page: Decodable {
+            var tags: [String]?
+        }
+        var tags: [String] = []
+        var next: URL? = url("tags", "list")
+        var pages = 0
+        while let page = next, tags.count < limit, pages < Self.mostPages {
+            pages += 1
+            var components = URLComponents(url: page, resolvingAgainstBaseURL: true)
+            let items = components?.queryItems ?? []
+            if !items.contains(where: { $0.name == "n" }) {
+                components?.queryItems = items + [URLQueryItem(name: "n", value: String(limit - tags.count))]
+            }
+            let (data, response) = try await send(
+                "GET", components?.url ?? page, limit: Self.tagListLimit, idempotent: true)
+            guard response.statusCode == 200 else {
+                throw failure(data, response, notFound: .notFound(reference: reference.description))
+            }
+            guard let decoded = try? JSONDecoder().decode(Page.self, from: data) else {
+                throw ServiceError.imageTransfer(
+                    .registryFailed(registry: registry, status: 200, message: "its tag list cannot be read"))
+            }
+            tags += (decoded.tags ?? []).filter(RegistryReference.isTag)
+            next = nextPage(of: response, from: page)
+        }
+        return Array(tags.prefix(limit))
+    }
+
+    // end-12a with its `artifactType` filter; on a registry without the API, the referrers tag schema's index.
+    func referrers(of digest: OCIDigest, artifactType: String) async throws -> [OCIDescriptor] {
+        var components = URLComponents(url: url("referrers", digest.description), resolvingAgainstBaseURL: true)
+        components?.queryItems = [URLQueryItem(name: "artifactType", value: artifactType)]
+        var next = components?.url
+        var found: [OCIDescriptor] = []
+        var pages = 0
+        while let page = next, pages < Self.mostPages {
+            pages += 1
+            let (data, response) = try await send(
+                "GET", page, headers: ["Accept": OCIMediaType.imageIndex], limit: Self.indexLimit, idempotent: true)
+            if pages == 1, [404, 405].contains(response.statusCode) {
+                return try await taggedReferrers(of: digest).filter { $0.artifactType == artifactType }
+            }
+            guard response.statusCode == 200 else { throw failure(data, response) }
+            found += try index(data).manifests
+            next = nextPage(of: response, from: page)
+        }
+        return found.filter { $0.artifactType == artifactType }
+    }
+
+    // The referrers tag schema: an index tagged `sha256-<hex>`, which a client keeps where the registry has no API.
+    private func taggedReferrers(of digest: OCIDigest) async throws -> [OCIDescriptor] {
+        let (data, response) = try await send(
+            "GET", url("manifests", "sha256-\(digest.hex)"),
+            headers: ["Accept": [OCIMediaType.imageIndex, OCIMediaType.imageManifest].joined(separator: ", ")],
+            limit: Self.indexLimit, idempotent: true)
+        if response.statusCode == 404 { return [] }
+        guard response.statusCode == 200 else { throw failure(data, response) }
+        return try index(data).manifests
+    }
+
+    private func index(_ data: Data) throws -> OCIIndex {
+        guard let index = try? OCIIndex.decode(data) else {
+            throw ServiceError.imageTransfer(
+                .registryFailed(registry: registry, status: 200, message: "its index of referrers cannot be read"))
+        }
+        return index
+    }
+
+    // RFC 8288's `<...>; rel="next"`, resolved against the page and kept on the registry's origin.
+    private func nextPage(of response: HTTPURLResponse, from page: URL) -> URL? {
+        guard let link = response.value(forHTTPHeaderField: "Link") else { return nil }
+        for value in link.split(separator: ",") {
+            let parts = value.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }
+            guard let target = parts.first, target.hasPrefix("<"), target.hasSuffix(">"),
+                parts.dropFirst().contains(where: { $0.replacingOccurrences(of: "\"", with: "") == "rel=next" }),
+                let url = URL(string: String(target.dropFirst().dropLast()), relativeTo: page)?.absoluteURL,
+                Self.sameOrigin(url, base)
+            else { continue }
+            return url
+        }
+        return nil
+    }
+
     // MARK: - Requests
 
     // Idempotent requests are tried again after a connection that failed, a 429 or a 5xx.

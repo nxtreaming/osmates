@@ -38,6 +38,7 @@ extension ServiceError: EncodedCases {
         case usbNotNow
         case sessionSnapshotChanged
         case agentSandbox
+        case managedByOrganization
         case machineOffline, volumeRefused, machineBeingMoved, imageCacheRefused
         case noSuchCredential, credentialExists, invalidCredential, credentialNotGranted, credentialKeychainFailed
         case credentialNeedsAllowlist, credentialHostNotAllowed, credentialsStillGranted, credentialTrustUnavailable
@@ -194,6 +195,7 @@ extension ServiceError: EncodedCases {
         case .usbNotNow: .usbNotNow
         case .sessionSnapshotChanged: .sessionSnapshotChanged
         case .agentSandbox: .agentSandbox
+        case .managedByOrganization: .managedByOrganization
         case .machineOffline: .machineOffline
         case .volumeRefused: .volumeRefused
         case .machineBeingMoved: .machineBeingMoved

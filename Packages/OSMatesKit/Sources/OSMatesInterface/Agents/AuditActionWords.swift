@@ -121,6 +121,8 @@ public enum AuditActionWords {
         case "trustCredentialAuthority": String(localized: "Change the credential authority’s trust", bundle: .module)
         case "addCIRunner": String(localized: "Add a runner pool", bundle: .module)
         case "removeCIRunner": String(localized: "Remove a runner pool", bundle: .module)
+        case "changeAuditExportSchedule": String(localized: "Change the daily audit export", bundle: .module)
+        case "setImageRepositories": String(localized: "Change the image repositories", bundle: .module)
         case "info": String(localized: "Read its details", bundle: .module)
         case "screenshot", "thumbnail": String(localized: "Capture the screen", bundle: .module)
         case "listSnapshots": String(localized: "List snapshots", bundle: .module)
@@ -231,6 +233,7 @@ public enum AuditActionWords {
         case "snapshotsPruned": String(localized: "Old snapshots deleted", bundle: .module)
         case "macOSChanged": String(localized: "macOS version changed", bundle: .module)
         case "firmwareUpdated": String(localized: "Firmware updated", bundle: .module)
+        case "auditExported": String(localized: "Audit trail exported", bundle: .module)
         default: nil
         }
     }

@@ -78,6 +78,7 @@ import Testing
                 "This Mac runs OSMates Free: this copy is built from source.",
                 "Machines at once: 2",
                 "Pro features: none",
+                "Team features: none",
                 "A build from source has no account. OSMates Pro and Team come with the app from osmates.com.",
             ])
         #expect(
@@ -89,6 +90,7 @@ import Testing
                     + "Recording export, Start at Login, Pushing templates, Making templates, Test matrix, "
                     + "Trajectories, Updates finished without the app, "
                     + "Watchdog restarts",
+                "Team features: Audit export, Organization policy, Organization images",
                 "This copy has no account sign-in, and needs none before 1.0.",
             ])
         let pro = Entitlement(
@@ -99,6 +101,7 @@ import Testing
                 "This Mac runs OSMates Pro.",
                 "Machines at once: any number",
                 "Pro features: More than two machines at once",
+                "Team features: none",
                 "Pro on releases through: 2026-12-01",
                 "Account confirmed through: 2026-12-01",
                 "OSMates Pro and Team come with an OSMates account, which the app from osmates.com signs in to.",

@@ -1,0 +1,3 @@
+{"after":1,"exported":"2026-09-22T18:00:00.000Z","machine":"dev","schema":"https://osmates.com/schemas/0/files/audit-export.json","since":"2026-09-22T18:00:00.000Z","type":"export","until":"2026-09-22T18:00:00.000Z","version":"0.9.0"}
+{"by":{"kind":"osmatesd"},"detail":{},"op":"call","prev":"fd0114f50d9af77698a8014811151d66b7e80314ee2453f0428210c22d658937","seq":2,"time":"2026-09-22T18:00:00.000Z","type":"call","hash":"a14385552913a469c5fbca450a20d96216a8c6086d5b6b919288d2949cc731c0"}
+{"chain":{"checked":4,"first":1,"hash":"d3486c1f9a360138b3a22701feb9b3ea0c63e64e275e10b3fcdff8037602810b","last":4,"prev":"0000000000000000000000000000000000000000000000000000000000000000","problems":0},"records":4,"type":"exportEnd"}

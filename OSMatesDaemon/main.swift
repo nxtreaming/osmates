@@ -261,6 +261,25 @@ Task {
     let entitlement = await editions.entitlement()
     logger.notice("osmatesd decides the edition: \(entitlement.description, privacy: .public)")
 }
+// What the organization set through its MDM: the managed preferences of the app's domain, read at each check and
+// followed for running machines and Remote. A Debug osmatesd whose default TestManagedProfile names a profile's file
+// reads that file instead, so tests need no installed profile (ADR-0195).
+#if DEBUG
+    let managedPreferences = ManagedPreferences(
+        profile: UserDefaults.standard.string(forKey: "TestManagedProfile").map { URL(filePath: $0) })
+#else
+    let managedPreferences = ManagedPreferences()
+#endif
+let policy = OrganizationPolicy(source: managedPreferences)
+let firstPolicy = managedPreferences.managedPolicy()
+if !firstPolicy.isEmpty || !firstPolicy.problems.isEmpty {
+    logger.notice(
+        "osmatesd follows the organization's keys: \(firstPolicy.managedKeys.map(\.rawValue).joined(separator: ", "), privacy: .public)"
+    )
+}
+for problem in firstPolicy.problems {
+    logger.error("A managed key reads as its narrowest: \(problem.description, privacy: .public)")
+}
 let credentialBroker = CredentialBroker(
     proxy: NetworkCredentialProxy(authority: KeychainAuthority(folder: authorityFolder, key: authorityKey)),
     credentials: credentialLibrary)
@@ -286,6 +305,7 @@ let supervisor = VirtualMachineSupervisor(
     rosettaAvailability: rosettaAvailability,
     credentials: credentialLibrary,
     editions: editions,
+    policy: policy,
     networkRecords: FileNetworkRecordStore()
 )
 // A recording copies its machine's egress log lines from the folder the workers write them to (ADR-0101 point 17).
@@ -296,7 +316,20 @@ let recorder = SessionRecorder(
 let remote = RemoteSessions(
     store: FileRemoteStore(), access: access, launcher: XPCRemoteHelperLauncher(),
     machineNetworks: { networks.ranges() }, sessionEnded: { await supervisor.agentSessionEnded($0) },
-    presentConsent: { await presenter.openApp() })
+    presentConsent: { await presenter.openApp() }, managed: firstPolicy)
+// A profile installed or removed later reaches Remote and the running machines at once (ADR-0195).
+let policyLogger = Logger(subsystem: "com.osmates.OSMates", category: "policy")
+Task {
+    await policy.follow(from: firstPolicy) { changed in
+        policyLogger.notice(
+            "The organization's keys changed: \(changed.managedKeys.map(\.rawValue).joined(separator: ", "), privacy: .public)"
+        )
+        await remote.followManagedPolicy(changed)
+        for failure in await supervisor.followManagedPolicy(changed) {
+            policyLogger.error("\(failure, privacy: .public)")
+        }
+    }
+}
 // A network a machine is about to join is closed out on port 7331 before the machine gets its lease (ADR-0151 point 2).
 networks.whenCreated { try await remote.machineNetworksChanged() }
 // What the person is told: osmatesd decides, and only the app posts (ADR-0110).
@@ -349,10 +382,11 @@ let macOSUpdateLogger = Logger(subsystem: "com.osmates.OSMates", category: "maco
 let macOSUpdates = MacOSUpdates(
     supervisor: supervisor, library: library, gate: gate,
     log: { macOSUpdateLogger.notice("\($0, privacy: .public)") }, simulatedListing: simulatedListing)
-// Templates through OCI registries, over URLSession with the Mac's proxies and trust (ADR-0186).
+// Templates through OCI registries, over URLSession with the Mac's proxies and trust (ADR-0186), and the organization's
+// images with the person's repositories in osmatesd's defaults (ADR-0197).
 let machineImages = MachineImages(
     supervisor: supervisor, files: FileMachineImageFiles(store: store),
-    registries: OCIRegistries(userAgent: "OSMates/\(version)"))
+    registries: OCIRegistries(userAgent: "OSMates/\(version)"), repositories: librarySettings)
 let jobs = JobQueue(
     service: supervisor, output: FileJobOutputStore(), host: hostFiles, gate: gate, audit: trail, recording: recorder,
     macOSUpdates: macOSUpdates, images: machineImages)
@@ -442,6 +476,17 @@ if installed.own != .replaced {
         await ciRunners.start()
     }
 }
+// The daily export of the trail into the folder the person or the organization names, read beside the writer as
+// `audit show` reads it; the trail's own folders take none (ADR-0196).
+let exportLogger = Logger(subsystem: "com.osmates.OSMates", category: "audit-export")
+let auditExports = AuditExportScheduler(
+    exporter: AuditExporter(audit: reader, version: version), files: FileAuditExportFiles(),
+    settings: librarySettings, policy: policy, home: NSHomeDirectory(), editions: editions, recorder: trail,
+    forbidden: [FileAuditStore.defaultFolder.deletingLastPathComponent().path(percentEncoded: false)],
+    log: { exportLogger.notice("\($0, privacy: .public)") })
+if installed.own != .replaced {
+    Task { await auditExports.start() }
+}
 // The machines set to start at login, after the start above, when the login job asks (ADR-0123 point 8).
 let loginStarts = LoginStarts(
     supervisor: supervisor, library: library, host: host, gate: gate, afterStartup: { await startup.value })
@@ -518,7 +563,10 @@ do {
             views: supervisor, cloud: remote, cloudHelper: remote),
         credentials: supervisor,
         editions: editions,
+        policy: policy,
         ciRunners: ciRunners,
+        auditExports: auditExports,
+        images: machineImages,
         exit: closeAndExit
     )
     // A build replaced in place runs under the job definition it was registered with until it is registered again.

@@ -39,6 +39,41 @@ public enum CreatorWords {
                 bundle: .module)
     }
 
+    // An organization's image by its repository's last part and its tag, as a registry names it (ADR-0197).
+    static func title(of image: OrganizationImage) -> String {
+        let repository = image.repository.split(separator: "/").last.map(String.init) ?? image.repository
+        return "\(repository):\(image.tag)"
+    }
+
+    static func detail(of image: OrganizationImage) -> String {
+        let system = LibraryWords.system(image.operatingSystem)
+        let digest = image.shortDigest
+        return if let publisher = image.publisher {
+            String(localized: "\(system), published by \(publisher), digest \(digest)", bundle: .module)
+        } else {
+            String(localized: "\(system), digest \(digest)", bundle: .module)
+        }
+    }
+
+    // Nil when the organization names no signing key.
+    static func signature(of image: OrganizationImage) -> String? {
+        switch image.signature?.state {
+        case .verified: String(localized: "Signed", bundle: .module)
+        case .unsigned: String(localized: "Not signed", bundle: .module)
+        case .invalid: String(localized: "Signature not valid", bundle: .module)
+        case nil: nil
+        }
+    }
+
+    // osmatesd's words for why, as it gives them.
+    static func problem(_ problem: ImageRepositoryProblem) -> String {
+        String(localized: "“\(problem.repository)” can’t be listed: \(problem.problem)", bundle: .module)
+    }
+
+    static func formTitle(of image: OrganizationImage) -> String {
+        String(localized: "From Organization Image “\(title(of: image))”", bundle: .module)
+    }
+
     static func formTitle(of template: TemplateMachine) -> String {
         String(localized: "From Template “\(template.name)”", bundle: .module)
     }

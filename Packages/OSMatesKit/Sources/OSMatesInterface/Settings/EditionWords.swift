@@ -27,6 +27,9 @@ enum EditionWords {
         case .testMatrix: String(localized: "Test matrix", bundle: .module)
         case .ciRunners: String(localized: "CI runners", bundle: .module)
         case .trajectories: String(localized: "Trajectories", bundle: .module)
+        case .managedPolicy: String(localized: "Organization policy", bundle: .module)
+        case .auditExport: String(localized: "Audit export", bundle: .module)
+        case .sharedImages: String(localized: "Organization images", bundle: .module)
         }
     }
 

@@ -28,6 +28,7 @@ struct OSMatesCommand: AsyncParsableCommand {
             DiagnosticsCommand.self, BackupsCommand.self, AppSettingsCommand.self, RemoteCommand.self,
             CredentialCommand.self,
             AccountCommand.self,
+            PolicyCommand.self,
             APIReferenceCommand.self,
         ]
     )

@@ -79,6 +79,27 @@ public struct DockerCredentials: RegistryCredentialSource {
             ? ["docker.io", "index.docker.io", "registry-1.docker.io"] : [registry.lowercased()]
     }
 
+    // The logins for each registry of a listing, by `host[:port]`; a registry whose login can't be read gets none, and
+    // the registry's own answer says so (ADR-0197).
+    public func credentials(forRepositories repositories: [String]) async -> (
+        credentials: [String: RegistryCredential], problems: [String]
+    ) {
+        var credentials: [String: RegistryCredential] = [:]
+        var problems: [String] = []
+        var asked: Set<String> = []
+        let references = repositories.compactMap { try? RegistryReference(parsing: $0) }
+        for reference in references where asked.insert(reference.registry).inserted {
+            do {
+                credentials[reference.registry] = try await credential(for: reference)
+            } catch let error as DockerCredentialError {
+                problems.append(error.description)
+            } catch {
+                problems.append(String(describing: error))
+            }
+        }
+        return (credentials, problems)
+    }
+
     static func hostname(of key: String) -> String {
         var text = Substring(key.lowercased())
         for scheme in ["https://", "http://"] where text.hasPrefix(scheme) {

@@ -460,7 +460,10 @@ import Testing
 
     @Test func refusesAuditRequestsFromAnAgentsSession() async throws {
         let peer = try await agentPeer()
-        for request in [DaemonRequest.auditRecords(AuditQuery()), .auditMachines, .verifyAudit] {
+        for request in [
+            DaemonRequest.auditRecords(AuditQuery()), .auditMachines, .verifyAudit, .auditExportSchedule,
+            .changeAuditExportSchedule(AuditExportChange(off: true)),
+        ] {
             guard case .failure(.notPermitted(let denial)) = await send(request, from: peer) else {
                 Issue.record("\(request) reached an agent's session.")
                 continue

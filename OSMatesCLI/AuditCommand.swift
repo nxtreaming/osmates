@@ -11,14 +11,14 @@ import OSMatesXPC
 struct AuditCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "audit",
-        abstract: "Show and check the audit trail of what agents and you did with machines.",
+        abstract: "Show, check and export the audit trail of what agents and you did with machines.",
         discussion: """
             osmatesd records each agent's call, with its program, tool and machine, and what you change from the app \
             and the command line. The trail keeps no passwords, typed text, clipboard or command arguments. It \
             outlives deleted machines and throwaway clones, and no agent can read or change it through OSMates' MCP \
             tools. It keeps records 90 days; past 1 GiB, the oldest files older than 14 days go.
             """,
-        subcommands: [Show.self, Machines.self, Verify.self],
+        subcommands: [Show.self, Machines.self, Verify.self, Export.self, Schedule.self],
         defaultSubcommand: Show.self)
 
     struct Show: AsyncParsableCommand, JSONCommand {
@@ -144,13 +144,13 @@ struct AuditCommand: AsyncParsableCommand {
             abstract: "Check the trail's chain, its heads in the system log and copies kept elsewhere.",
             discussion: """
                 Names the file and line of each record that was changed, rewritten, deleted or moved. With --against, \
-                also checks a kept copy of the trail's files, such as Time Machine's, and each of its lines against the \
-                trail. Exits 1 when it finds a problem.
+                also checks a kept copy of the trail's files, such as Time Machine's, or exports `audit export` wrote, \
+                and each of their lines against the trail. Exits 1 when it finds a problem.
                 """)
 
         @Option(
             name: .customLong("against"),
-            help: "A kept copy of the trail: a .jsonl file or a folder of them. Repeat it for more.")
+            help: "A kept copy of the trail or an export: a .jsonl file or a folder of them. Repeat it for more.")
         var copies: [String] = []
 
         @OptionGroup var output: OutputOptions<Report>
@@ -172,8 +172,13 @@ struct AuditCommand: AsyncParsableCommand {
             let trail = try await service.verifyAudit()
             var copies: [CopyReport] = []
             for path in self.copies {
-                let files = try Self.read(path)
-                var problems = AuditChain.verify(files, heads: [], now: .now, startsAnywhere: true).problems
+                let (kept, exports) = try Self.read(path)
+                var problems =
+                    kept.isEmpty ? [] : AuditChain.verify(kept, heads: [], now: .now, startsAnywhere: true).problems
+                for export in exports {
+                    problems += AuditExportReading.read(export.data, name: export.name).problems
+                }
+                let files = kept + exports
                 let seqs = files.flatMap { AuditLine.lines(of: $0.data).lines }.compactMap { line -> UInt64? in
                     if case .success(let parsed) = AuditLine.parse(line) { parsed.record.seq } else { nil }
                 }
@@ -227,18 +232,26 @@ struct AuditCommand: AsyncParsableCommand {
             }
         }
 
-        // The copy's own files; a backup the terminal may not read says what it needs.
-        static func read(_ path: String) throws -> [AuditFile] {
+        // The copy's own files, and the exports apart, which begin with their header; a backup the terminal may not read
+        // says what it needs.
+        static func read(_ path: String) throws -> (files: [AuditFile], exports: [AuditFile]) {
             let url = URL(filePath: (path as NSString).expandingTildeInPath)
             do {
                 var isFolder: ObjCBool = false
                 guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isFolder)
                 else { throw ValidationError("\(path) does not exist.") }
-                let files =
+                let urls =
                     isFolder.boolValue
                     ? try FileManager.default.contentsOfDirectory(atPath: url.path(percentEncoded: false))
-                        .filter { AuditFile.firstSeq(of: $0) != nil }.map { url.appending(path: $0) } : [url]
-                return try files.map { AuditFile(name: $0.lastPathComponent, data: try Data(contentsOf: $0)) }
+                        .filter { AuditFile.firstSeq(of: $0) != nil || AuditExport.isExport($0) }
+                        .map { url.appending(path: $0) } : [url]
+                let read = try urls.map { AuditFile(name: $0.lastPathComponent, data: try Data(contentsOf: $0)) }
+                let isExport = { (file: AuditFile) in
+                    AuditLine.lines(of: file.data).lines.first.map {
+                        (try? JSONDecoder().decode(AuditExportHeader.self, from: $0)) != nil
+                    } ?? false
+                }
+                return (read.filter { !isExport($0) }, read.filter(isExport))
             } catch let error as CocoaError where error.code == .fileReadNoPermission {
                 throw ValidationError(
                     "\(path) cannot be read: macOS keeps backups from programs without Full Disk Access. Give the "

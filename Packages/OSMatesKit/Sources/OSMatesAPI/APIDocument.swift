@@ -147,6 +147,13 @@ public struct APIDocument: Codable, Hashable, Sendable {
                     schema: try TypeSchema.document(for: TrajectoryManifest.self, context: context)),
             ]
         }
+
+        // `audit export` and the daily export write it; `audit verify --against` reads it back (ADR-0196).
+        public static func auditExport(in context: SchemaContext) throws -> File {
+            File(
+                name: "audit-export", path: "<folder>/osmates-audit-<UTC time>.jsonl", form: .lines,
+                schema: try TypeSchema.document(for: AuditExportLine.self, context: context))
+        }
     }
 
     public var major: Int

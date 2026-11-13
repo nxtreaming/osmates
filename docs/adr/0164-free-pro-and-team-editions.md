@@ -271,6 +271,18 @@ Some facts shape the seam:
 - Point 2 is amended by [ADR-0194](0194-cloud-clients-through-tailscale-funnel.md) on 2026-11-12: MCP from cloud
   clients through the person's own Tailscale Funnel comes before the beta, and in every edition, as every remote path
   is.
+- Points 2 and 9 are amended by [ADR-0195](0195-organization-policy-through-managed-preferences.md) on 2026-11-13: an
+  organization's managed preferences land as `managedPolicy`, "Organization policy", a Team feature that Settings >
+  Account lists. It is a protection (`keepsWhatIsSet`), and no gate reads it: the organization's keys apply in every
+  edition.
+- Points 2, 12 and 13 are amended by [ADR-0196](0196-audit-export-for-organizations.md) on 2026-11-13: audit export
+  lands as `auditExport`, "Audit export", a Team feature. `audit export` and setting the daily export are `add`, each
+  daily run `keep`. `EditionFeature.edition` names the edition that adds a feature, and the refusal of a Team feature
+  says it needs OSMates Team, with "OSMates Team adds it." for its suggestion.
+- Point 2 is amended by [ADR-0197](0197-organization-images-and-their-signatures.md) on 2026-11-13: the organization's
+  images land as `sharedImages`, "Organization images", a Team feature: listing them and setting the person's
+  repositories are `add`. The image keys of the organization's profile apply in every edition, and pulling stays in
+  every edition.
 - Point 2 is amended by [ADR-0203](0203-agent-trajectories-for-training.md) (2026-11-13): Pro adds `trajectories`,
   `osmates trajectory run`, `capture` and `export`.
 

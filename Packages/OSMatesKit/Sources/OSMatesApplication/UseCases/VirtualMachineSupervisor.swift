@@ -392,6 +392,8 @@ public actor VirtualMachineSupervisor {
     private var startLine = StartLine()
     // What this Mac may run, read at each check (ADR-0164).
     public nonisolated let editions: Editions
+    // What the organization set through its MDM, read at each check and above the person's settings (ADR-0195).
+    public nonisolated let policy: OrganizationPolicy
     // A start or an installation that took a place, until its worker's record holds it.
     private var reservedPlaces: [VirtualMachineID: Place] = [:]
     // A revert, a restart, or a start from the disk after memory that did not load, keeps the place of the run it ends.
@@ -437,10 +439,12 @@ public actor VirtualMachineSupervisor {
         rosettaAvailability: @escaping @Sendable () -> RosettaAvailability = { .installed },
         credentials: CredentialLibrary? = nil,
         editions: Editions = .everything,
+        policy: OrganizationPolicy = .unmanaged,
         networkRecords: (any NetworkRecordStore)? = nil
     ) {
         self.networkRecords = networkRecords
         self.editions = editions
+        self.policy = policy
         self.credentials = credentials
         self.systems = systems
         self.rosettaAvailability = rosettaAvailability
@@ -988,6 +992,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if spec.keepsMacAwake == true, await !editions.entitlement().allows(.keepMacAwake, .keep) {
             spec.keepsMacAwake = nil
             startNote = [startNote, Self.awakeNeedsPro].compactMap(\.self).joined(separator: " ")
+        }
+        // Every run takes the organization's keys over the machine's settings, which stay as the person set them.
+        if let note = ManagedPolicy.startNote(try await policy.managedPolicy().apply(to: &spec)) {
+            startNote = [startNote, note].compactMap(\.self).joined(separator: " ")
         }
         do {
             try spec.validate()
@@ -1975,6 +1983,82 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return configuration.egressPolicy
     }
 
+    // A policy that changed while machines run reaches them at once, in each machine's turn for settings: its worker
+    // takes the clipboard off, the shares away and the network access narrowed. Configurations keep the person's
+    // settings (ADR-0195). What a worker did not take, for osmatesd's log; its next start takes it.
+    @discardableResult
+    public func followManagedPolicy(_ managed: ManagedPolicy) async -> [String] {
+        var failures: [String] = []
+        for id in records.keys {
+            let turn = Turn(machine: id, kind: .settings)
+            await waitForTurn(turn)
+            failures += await applyManagedPolicy(managed, to: id)
+            endTurn(turn)
+        }
+        return failures
+    }
+
+    private func applyManagedPolicy(_ managed: ManagedPolicy, to id: VirtualMachineID) async -> [String] {
+        guard let record = records[id], record.status.state == .running || record.status.state == .paused,
+            let control = record.control
+        else { return [] }
+        var narrowed = record.spec
+        guard !managed.apply(to: &narrowed).isEmpty else { return [] }
+        var failures: [String] = []
+        let name = record.status.name
+        var changes: [MachineSettingChange] = []
+        if narrowed.clipboard != record.spec.clipboard {
+            changes.append(.clipboard(.off))
+        }
+        if narrowed.shares == nil {
+            changes += (record.spec.shares ?? []).map { .unshare(name: $0.name) }
+        }
+        for change in changes {
+            do {
+                try await answered(by: id, call: "the organization's policy", within: timing.quickAnswer) {
+                    try await control.apply(change)
+                }
+                if var spec = records[id]?.spec {
+                    change.apply(to: &spec)
+                    records[id]?.spec = spec
+                }
+            } catch {
+                failures.append("\(name) did not take \(change): \(error)")
+            }
+        }
+        if narrowed.egressPolicy != record.spec.egressPolicy {
+            failures += await applyManagedEgress(narrowed.egress, to: id, control: control, name: name)
+        }
+        append(.settingsChanged, for: id, name: name)
+        return failures
+    }
+
+    // As the person's change reaches a running machine, unrecorded; one that waits on a lost answer takes it at its
+    // next start.
+    private func applyManagedEgress(
+        _ egress: EgressPolicy?, to id: VirtualMachineID, control: any MachineControl, name: String
+    ) async -> [String] {
+        guard let revision = records[id]?.egressRevision else {
+            return ["\(name)'s network access is changing, so it takes the organization's at its next start"]
+        }
+        let policy = egress ?? .open
+        // Until its answer comes, the change may or may not have reached the worker.
+        records[id]?.egressRevision = nil
+        do {
+            let applied = try await answered(by: id, call: "the organization's policy", within: timing.quickAnswer) {
+                try await control.applyEgress(policy, over: revision)
+            }
+            records[id]?.egressRevision = revision + 1
+            records[id]?.spec.egress = egress
+            append(
+                .egressChanged(EgressChange(mode: policy.mode, restartNeeded: applied.restartNeeded)), for: id,
+                name: name)
+            return []
+        } catch {
+            return ["\(name) did not take the organization's network access: \(error)"]
+        }
+    }
+
     // `narrowingOnly`: an agent's edit, which may not let out anything the policy now does not. Grants come only
     // through the credential requests, whose placeholders osmatesd makes (ADR-0160).
     public func change(_ change: MachineSettingChange, of name: String, narrowingOnly: Bool) async throws
@@ -2102,6 +2186,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         if let refused = configuration?.preset?.refusal(of: change, policy: current.egressPolicy) {
             throw ServiceError.agentSandbox(machine: current.name, refused: refused)
+        }
+        let managed = try await policy.managedPolicy()
+        if let key = managed.refusal(of: change, current: current.egressPolicy) {
+            throw ServiceError.managed(key, managed)
         }
         let isDeveloperSwitch = developerSwitch(change, of: configuration)
         do {
@@ -3295,13 +3383,30 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.imageCacheRefused(.moving)
         }
         // Making a template needs the edition; agent-linux is OSMates' own, which every edition makes (ADR-0179).
-        if (try? library.template(named: request.image))?.setsUpXcode == true {
+        let setsUpXcode = (try? library.template(named: request.image))?.setsUpXcode == true
+        if setsUpXcode {
             do {
                 try await editions.require(.templates, .add)
             } catch {
                 media?.closeAll()
                 throw error
             }
+        }
+        // A new machine records network access within the organization's from its first start (ADR-0195).
+        var request = request
+        do {
+            let managed = try await policy.managedPolicy()
+            if let key = managed.refusal(of: request, sharesXcode: setsUpXcode) {
+                throw ServiceError.managed(key, managed)
+            }
+            // A creation or an import is never one of the organization's images (ADR-0197).
+            if let key = managed.refusal(ofMachineFrom: nil) {
+                throw ServiceError.managed(key, managed)
+            }
+            request.egress = managed.egress(forNew: request.egress)
+        } catch {
+            media?.closeAll()
+            throw error
         }
         let starting = UUID()
         creationsStarting[starting] = request.name
@@ -3348,6 +3453,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         if imageCacheMove != nil {
             throw ServiceError.imageCacheRefused(.moving)
+        }
+        let managed = try await policy.managedPolicy()
+        if let key = managed.refusal(ofMachineFrom: nil) {
+            throw ServiceError.managed(key, managed)
         }
         // Claimed before the first wait, so that a second resume finds it taken.
         claimedResumes[creation.id] = job
@@ -4282,6 +4391,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             source = try await agentTemplate()
             request.source = source.name
         }
+        // What the request names that the organization forbids (ADR-0195), and a source that is not one of its images
+        // (ADR-0197).
+        let managed = try await policy.managedPolicy()
+        if let key = managed.refusal(of: request) ?? managed.refusal(ofMachineFrom: source) {
+            throw ServiceError.managed(key, managed)
+        }
         // A clone's first start is from its disk, so a sandbox's filter has its policy from the first frame
         // (ADR-0086 decision 1).
         if let preset = request.preset {
@@ -4293,6 +4408,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             } catch {
                 throw ServiceError.agentSandbox(machine: request.name, refused: error)
             }
+        }
+        // A clone is a new machine: its network access, the source's or a preset's, within the organization's from its
+        // first start (ADR-0195).
+        let inherited = request.egress ?? source.egressPolicy
+        if managed.refusal(of: inherited) != nil {
+            request.egress = managed.narrowed(inherited)
         }
         try refuseWhileBusy(source.id, name: source.name)
         try await refuseHeldElsewhere(source)

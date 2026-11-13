@@ -60,6 +60,7 @@ final class XPCRemoteSessionLink: RemoteSessionLink {
     var jobs: any JobService { xpc }
     var access: (any AgentAccessService)? { xpc }
     var edition: (any EditionSource)? { xpc }
+    var policy: (any ManagedPolicySource)? { xpc }
 
     func end() async {
         try? await helper.endRemoteSession(session.id)

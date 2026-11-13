@@ -395,6 +395,16 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   byte is written, each chunk against its digest before it is written, and the template joins the library only once
   every chunk is in. A credential goes in the clear only to a registry on this Mac, and never past a redirect to
   another origin.
+- An organization's images and their signatures ([ADR-0197](adr/0197-organization-images-and-their-signatures.md)):
+  tag lists, referrer indexes, referrers' manifests and cosign bundles from the registry, in `osmatesd`, at a listing
+  and a pull. Each is read up to its limit (1 MiB for a tag page, 4 MiB for an index, 64 KiB for a referrer's
+  manifest, 256 KiB for a bundle) and checked against its digest. A signature counts only when it holds over DSSE's
+  encoding by a key the organization's profile names and its statement names the pulled manifest's digest, which names
+  every chunk; it is checked before anything is written. A publisher's name is kept to one line. No word of the
+  registry's reaches a refusal.
+- Left: the transparency log is not read, so the organization's key is the whole trust; a stolen key signs until the
+  profile drops it. A program running as the person can edit a pulled template's `config.json` to look like one of
+  the organization's images.
 
 ### Images and discs the person hands over
 
@@ -722,6 +732,31 @@ timing of the CPU's caches. OSMates does not try to close that channel.
 - Left: any process of the person's user can connect, as it can run `osmates mcp`; without a token it gets nothing,
   and a token it read from the client's settings is the client. A fault in the helper gives what it holds unsandboxed.
 
+### The organization's managed preferences
+
+- Who sets them: an organization's MDM, through a configuration profile whose `ManagedPreferences` payload, or a
+  payload of the domain, names `com.osmates.OSMates`. macOS's `mdmclient` writes them as root, under
+  `/Library/Managed Preferences`, and so does an administrator who installs a profile by hand in System Settings. The
+  person's own preferences in the domain, which any process of theirs can write, are not forced and count for
+  nothing ([ADR-0195](adr/0195-organization-policy-through-managed-preferences.md)).
+- What crosses: the forced values of the keys `ManagedKey` names, as property list values of any type.
+- Entry points: `OSMatesPlatform/ManagedPreferences.swift`, `OSMatesDomain/ManagedPolicy.swift`
+  (`ManagedValue.init(propertyList:)`, `ManagedPolicy.init(values:)`).
+- Process: `osmatesd` and each worker read them; the app, the command line and MCP ask `osmatesd`.
+- Controls: only a value `CFPreferencesAppValueIsForced` reports counts. A value of the wrong type reads as the
+  narrowest its key allows, so a broken profile closes what it names. `osmatesd` and the worker enforce the keys at
+  each start, setting change, creation, clone, Remote change and drop, and `osmatesd` follows a changed profile
+  within 30 seconds; the app's dimmed controls only show it. The keys never widen what a machine or Remote may do,
+  and no edition lifts them.
+- Left: an administrator of the Mac can install or remove a profile outside the MDM, as with any managed setting of
+  macOS. A Debug `osmatesd` reads a profile's file that its default `TestManagedProfile` names in place of the
+  installed ones; Release builds read only the managed preferences. With `RequiredEgress` `allowlist` and no
+  `EgressRules`, the person chooses the allowlist's rules.
+- The audit export's keys open nothing to a machine or an agent: `AuditExportFolder` names where `osmatesd` writes
+  the trail's exports as the person, never inside OSMates' own folder, and a value of the wrong type is left out
+  ([ADR-0196](adr/0196-audit-export-for-organizations.md)). An export in a folder the person's account can write is
+  as open to a rewrite as the trail; the organization's collector keeps it out of reach.
+
 ### Other local users and processes
 
 - What crosses: `osmates://` links any app may open, files any app may hand the app, files dropped on it, connections
@@ -959,7 +994,8 @@ output, events, the trail or a log; a line of output that holds it is left out
 | The unpacker's reading of an xz stream, within ByteSource's limits | `OSMatesImages/ByteSource.swift`, `ImageUnpacker.swift` | downloads, handed images | `osmatesd --unpack-image` | one creation | `xz` |
 | Vendors' OpenPGP signatures, detached and cleartext, against the pinned keys | `OSMatesImages/OpenPGP.swift` | downloads | `osmatesd` | the download | `openpgp` |
 | An OCI registry's manifest and a template image's config: descriptors, annotations, paths, sizes, ranges and the template's settings ([ADR-0186](adr/0186-templates-through-oci-registries.md)) | `OSMatesDomain/MachineImage.swift` (`MachineImageLayout`), `OCIManifest.swift` | an OCI registry | `osmatesd` | the pull | `machine-image` |
-| An OCI registry's challenges, token answers, error bodies, `Location` and digest headers ([ADR-0186](adr/0186-templates-through-oci-registries.md)) | `OSMatesImages/OCIRegistryClient.swift` | an OCI registry and its token server | `osmatesd` | the push or the pull | none: each body is read up to 64 KiB into Foundation's JSONDecoder or URL, the challenge scanner only drops characters it has read, and `OCIRegistryClientTests` drives each against a registry in the test process |
+| A cosign signature: a Sigstore bundle's DSSE envelope and its in-toto statement, and a referrer's manifest ([ADR-0197](adr/0197-organization-images-and-their-signatures.md)) | `OSMatesDomain/ImageSignature.swift` (`CosignSignature`), `OCIManifest.swift` | an OCI registry | `osmatesd` | the pull or the listing | `image-signature` |
+| An OCI registry's challenges, token answers, error bodies, `Location`, `Link` and digest headers, tag lists and referrer indexes ([ADR-0186](adr/0186-templates-through-oci-registries.md), [ADR-0197](adr/0197-organization-images-and-their-signatures.md)) | `OSMatesImages/OCIRegistryClient.swift` | an OCI registry and its token server | `osmatesd` | the push, the pull or the listing | none: each body is read up to its limit (64 KiB, 1 MiB for a tag page, 4 MiB for an index) into Foundation's JSONDecoder or URL, a `Link` stays on the registry's origin, the challenge scanner only drops characters it has read, and `OCIRegistryClientTests` and `OrganizationImagesTests` drive each against a registry in the test process |
 | Checksum lists of downloads, and the digests the person or an MCP client gives | `OSMatesDomain/ImageChecksum.swift`, `GuestImage.swift` (`FileDigest.find`) | downloads, the person, an MCP client | `osmatesd`, `osmates`, `osmates mcp` | the download, or the command | `image-checksums` |
 | User-data, gzip among it | `OSMatesDomain/GuestUserData.swift` | the person, an MCP client | `osmates`, `osmates mcp` | the command, or the session | `user-data` |
 | An MCP client's lines: JSON-RPC requests and notifications, their ids and cancellations, tool calls and their arguments | `OSMatesMCP/StdioTransport.swift`, `JSONRPC.swift`, `MCPServer.swift`, `MachineTools.swift`, `GuestTools.swift`, `ScreenTools.swift`, `ElementTools.swift`, `AccessTools.swift` | an MCP client | `osmates mcp` | that agent's session; a line is read whole, at the client's own cost | `mcp-messages` |
@@ -1032,6 +1068,7 @@ output, events, the trail or a log; a line of output that holds it is left out
 | Port forwards, tunnels, process output and file reads | `OSMatesMCP/GuestTools.swift`, the worker's tunnels | the guest | worker, `osmatesd` | nothing: they are not parsed | none: bytes passed on unread |
 | TPM state files and a snapshot's volatile TPM state | `OSMatesTPM/TPM.swift`, `TPMStateFile.swift` | the machine's bundle | worker | the machine's start | none: a format only libtpms writes, the guest choosing values inside it, not its layout; OSMates' header and SHA-256 are checked before libtpms reads it |
 | A snapshot's saved device state | `OSMatesHypervisor/DeviceState.swift` and each device's `restore` | the machine's bundle | worker | the restore | none: a format only OSMates writes, the guest choosing values inside it, not its layout; each device checks every value on restore |
+| An audit export read back: its header, the trail's lines, its end ([ADR-0196](adr/0196-audit-export-for-organizations.md)) | `OSMatesDomain/AuditExportReading.swift`, `AuditChainCheck.swift`, `AuditLine.swift` | whoever can write the folder the export is kept in | `osmates audit verify --against` | that check | `audit-export` |
 
 ## Not yet fuzzed
 
