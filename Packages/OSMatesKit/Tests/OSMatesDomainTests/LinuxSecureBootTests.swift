@@ -12,6 +12,17 @@ import Testing
         #expect(try LinuxSecureBoot.forNewMachine(requested: nil, signers: Self.microsoft, loader: Self.loader) == true)
         #expect(try LinuxSecureBoot.forNewMachine(requested: nil, signers: [], loader: Self.loader) == nil)
         #expect(try LinuxSecureBoot.forNewMachine(requested: nil, signers: nil, loader: nil) == nil)
+        let both = Self.microsoft + ["Microsoft UEFI CA 2023"]
+        #expect(try LinuxSecureBoot.forNewMachine(requested: nil, signers: both, loader: Self.loader) == true)
+    }
+
+    // Fedora 44's shim is signed under the 2023 CA alone, and its system did not start with Secure Boot on.
+    @Test func aLoaderSignedUnderThe2023CAAloneIsOnOnlyWhenAsked() throws {
+        let fedora = ["Microsoft UEFI CA 2023"]
+        #expect(try LinuxSecureBoot.forNewMachine(requested: nil, signers: fedora, loader: Self.loader) == nil)
+        #expect(try LinuxSecureBoot.forNewMachine(requested: true, signers: fedora, loader: Self.loader) == true)
+        #expect(LinuxSecureBoot.startedUnder == [SecureBootCertificate.microsoftUEFICA2011.name])
+        #expect(!LinuxSecureBoot.startsByDefault(fedora) && LinuxSecureBoot.startsByDefault(Self.microsoft))
     }
 
     @Test func aRequestTurnsItOffOrOnForASignedLoaderOnly() throws {

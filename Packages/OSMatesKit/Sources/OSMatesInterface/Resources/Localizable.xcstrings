@@ -1079,7 +1079,7 @@
     "Automatic snapshots use about %@. An agent’s session always begins with a snapshot of the disks, and the last 3 are kept. Keep also counts the snapshots agents take, and those taken before a machine’s first start on a new version of OSMates." : {
 
     },
-    "Automatic turns it on when the image’s boot loader is signed with Apple’s default keys, as Debian’s, Ubuntu’s and Fedora’s are. The firmware then starts only signed boot loaders, and most distributions load only signed kernel modules." : {
+    "Automatic turns it on when the image’s boot loader is signed with a key the firmware has started images with, as Debian’s and Ubuntu’s are. The firmware then starts only signed boot loaders, and most distributions load only signed kernel modules." : {
 
     },
     "Available" : {
@@ -6041,6 +6041,9 @@
 
     },
     "This image runs on Virtualization.framework only." : {
+
+    },
+    "This image’s boot loader is signed only with Microsoft’s 2023 key, which no image has started with on this firmware yet, so Automatic leaves Secure Boot off. Choose On to try it." : {
 
     },
     "This image’s boot loader is signed with Apple’s default keys, so Automatic turns Secure Boot on. The firmware then starts only signed boot loaders, and most distributions load only signed kernel modules." : {

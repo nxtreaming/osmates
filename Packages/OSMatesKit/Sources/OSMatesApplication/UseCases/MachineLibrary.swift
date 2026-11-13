@@ -1798,6 +1798,7 @@ public actor MachineLibrary {
         -> CloudInitSeed?
     {
         guard machine.operatingSystem == .linux, let macAddress = machine.network?.macAddress else { return nil }
+        let template = machine.source.flatMap { MachineTemplate.named($0.image, in: templates) }
         // The instance stays the same, so cloud-init does not set the machine up again.
         return CloudInitSeed(
             instanceID: machine.id.description.lowercased(),
@@ -1808,9 +1809,11 @@ public actor MachineLibrary {
             macAddress: macAddress,
             nameservers: hostNetwork.nameservers(),
             personsUserData: userData,
-            desktop: machine.source.flatMap { MachineTemplate.named($0.image, in: templates) }?.desktop,
+            desktop: template?.desktop,
             sealsTemplate: sealing,
             locale: machine.origin == nil ? machine.source?.linuxLocale : nil,
+            // An image with a fixed list of locales holds them in packages, as Fedora Cloud does (ADR-0165).
+            generatesLocale: template?.localeLanguages == nil,
             console: LinuxCreationPlan(engine: machine.engine).console
         )
     }

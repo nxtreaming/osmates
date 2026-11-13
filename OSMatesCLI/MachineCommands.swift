@@ -37,11 +37,13 @@ extension VirtualMachineCommand {
                 the download; it signs in by itself the same way and takes no --user-data. Both have 3D acceleration, \
                 OpenGL ES 3.0 on the Mac's GPU, unless --no-3d; --3d gives it to another Linux machine with a display. \
                 A machine with it can't be suspended or keep its memory in a snapshot. A Linux machine starts with \
-                Secure Boot on, with Apple's default keys, when its image's boot loader is signed with one of them, \
-                as Debian's, Ubuntu's and Fedora's are; --no-secure-boot leaves it off, and --secure-boot is refused \
-                for an image whose loader is not. A Linux machine from a cloud image runs on Virtualization.framework \
-                unless --engine hypervisor puts it on OSMates' own engine, which gives it the Mac's battery, back and \
-                forward mouse buttons and sound, and has no Rosetta or Secure Boot; `vm info` says which it has. \
+                Secure Boot on, with Apple's default keys, when its image's boot loader is signed under Microsoft's \
+                2011 UEFI CA, as Debian's and Ubuntu's are; --no-secure-boot leaves it off. Fedora 44's is signed \
+                under the 2023 CA alone and starts without it. --secure-boot turns it on for any signed loader and is \
+                refused for an image whose loader is not signed. A Linux machine from a cloud image runs on \
+                Virtualization.framework unless --engine hypervisor puts it on OSMates' own engine, which gives it the \
+                Mac's battery, back and forward mouse buttons and sound, and has no Rosetta or Secure Boot; `vm info` \
+                says which it has. \
                 ubuntu-26.04-server-iso and fedora-44-server-iso are Ubuntu Server \
                 and Fedora Server, installed from the official ISO by the distribution's own installer with no \
                 question; they take no --user-data, start without Secure Boot and refuse both flags. So are \
@@ -101,7 +103,7 @@ extension VirtualMachineCommand {
 
         @Flag(
             name: .customLong("secure-boot"), inversion: .prefixedNo,
-            help: "Linux: Secure Boot, on by default when the image's boot loader is signed with Apple's default keys.")
+            help: "Linux: Secure Boot, on by default for a boot loader signed under Microsoft's 2011 UEFI CA.")
         var secureBoot: Bool?
 
         @Option(

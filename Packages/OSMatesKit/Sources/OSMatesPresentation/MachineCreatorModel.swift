@@ -183,8 +183,7 @@ public final class MachineCreatorModel {
     public var linuxRegion: String? { didSet { refresh() } }
     public var linuxTimeZone: String? { didSet { refresh() } }
     public var linuxKeyboard: String? { didSet { refresh() } }
-    // A Linux machine's Secure Boot; nil turns it on when the image's loader is signed with Apple's default keys
-    // (ADR-0167).
+    // A Linux machine's Secure Boot; nil leaves it to osmatesd's rule for the image's loader (ADR-0167).
     public var secureBoot: Bool? { didSet { refresh() } }
     // A Linux server's engine; nil is the template's own, Virtualization.framework (ADR-0187).
     public var engine: VirtualMachineEngineKind? { didSet { refresh() } }
@@ -867,6 +866,11 @@ public final class MachineCreatorModel {
             return nil
         }
         return !signers.isEmpty
+    }
+
+    // A signed loader may still be one Automatic leaves off, as Fedora 44's shim under the 2023 CA alone.
+    public var automaticTurnsSecureBootOn: Bool {
+        LinuxSecureBoot.startsByDefault(imageInfo?.loaderSigners)
     }
 
     public var hasErrors: Bool {

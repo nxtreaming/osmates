@@ -3,8 +3,12 @@ import Foundation
 // A Linux machine's Secure Boot on Virtualization.framework, with the framework's default keys; OSMates holds none of
 // its own (ADR-0167). Absent, OSMates leaves the machine's variable store as the firmware makes it.
 public enum LinuxSecureBoot {
-    // A new machine's setting from its request and the db certificates its loader's signatures reach: on for a signed
-    // loader, absent for another, off when the request says so. On for another loader is refused, with its location.
+    // A loader signed under the 2023 CA alone, as Fedora 44's shim, has not started its system on Apple's firmware.
+    public static let startedUnder: Set<String> = [SecureBootCertificate.microsoftUEFICA2011.name]
+
+    // A new machine's setting from its request and the db certificates its loader's signatures reach: on for a loader
+    // signed under a CA of `startedUnder`, absent for another, off when the request says so. On for an unsigned loader
+    // is refused, with its location.
     public static func forNewMachine(requested: Bool?, signers: [String]?, loader: String?) throws(SecureBootError)
         -> Bool?
     {
@@ -14,8 +18,12 @@ public enum LinuxSecureBoot {
         case true?:
             guard signed else { throw .unsignedLoader(loader) }
             return true
-        case nil: return signed ? true : nil
+        case nil: return startsByDefault(signers) ? true : nil
         }
+    }
+
+    public static func startsByDefault(_ signers: [String]?) -> Bool {
+        !startedUnder.isDisjoint(with: signers ?? [])
     }
 }
 

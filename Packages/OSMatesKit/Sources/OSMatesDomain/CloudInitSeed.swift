@@ -19,6 +19,8 @@ public struct CloudInitSeed: Hashable, Sendable {
     public var sealsTemplate: Bool
     // Set by cloud-init's locale, timezone and keyboard modules once per instance; nil leaves the image's (ADR-0165).
     public var locale: LinuxLocale?
+    // The image generates locales with locale-gen, as Debian and Ubuntu do; Fedora's come in packages.
+    public var generatesLocale: Bool
     // The serial console of the machine's engine, where the kernel writes from the second boot (ADR-0187).
     public var console: LinuxConsole
 
@@ -34,9 +36,11 @@ public struct CloudInitSeed: Hashable, Sendable {
         desktop: LinuxDesktop? = nil,
         sealsTemplate: Bool = false,
         locale: LinuxLocale? = nil,
+        generatesLocale: Bool = true,
         console: LinuxConsole = .virtio
     ) {
         self.locale = locale
+        self.generatesLocale = generatesLocale
         self.console = console
         self.desktop = desktop
         self.sealsTemplate = sealsTemplate
@@ -151,16 +155,29 @@ public struct CloudInitSeed: Hashable, Sendable {
             (
                 "write_files",
                 .list(
-                    files.map { file in
+                    files.map { file -> YAML in
                         .map([
                             ("path", .string(file.path)),
                             ("permissions", .string(file.permissions)),
                             ("content", .string(file.content)),
                         ])
-                    })
+                    } + localeToGenerate)
             ),
         ] + (sealsTemplate ? Self.sealing : [])
     }
+
+    // Debian's locale-gen ignores the locale Debian 13's cloud-init names and builds the ones /etc/locale.gen lists.
+    private var localeToGenerate: [YAML] {
+        guard generatesLocale, let locale = locale?.locale else { return [] }
+        return [
+            .map([
+                ("path", .string(Self.localeGenPath)), ("content", .string("\(locale) UTF-8\n")),
+                ("append", .bool(true)),
+            ])
+        ]
+    }
+
+    static let localeGenPath = "/etc/locale.gen"
 
     // runcmd runs in cloud-final after the per-boot scripts, the agent's installer among them, and power_state turns
     // the guest off once cloud-init has ended, whatever the seal said.

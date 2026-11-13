@@ -213,7 +213,8 @@ extension VirtualMachineCommand {
                 Microsoft's UEFI CAs in db, which sign the shims of Debian, Ubuntu, Fedora and most distributions. The \
                 firmware then starts only a signed boot loader, and most distributions load only signed kernel \
                 modules. --no-secure-boot turns it off and keeps the keys. A Linux machine has it from its creation \
-                when its image's loader is signed with one of those keys. Clones keep it.
+                when its image's loader is signed under Microsoft's 2011 UEFI CA, as Debian's and Ubuntu's are; \
+                Fedora 44's starts without it. Clones keep it.
 
                 --displays gives a machine on OSMates' engine 1 to 4 displays from its next start. Linux draws each \
                 in a window of its own. Windows' display driver draws only the first, and with more than one, that \

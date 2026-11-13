@@ -243,6 +243,35 @@ import Testing
         )
     }
 
+    // Debian 13's cloud-init asks locale-gen for the locale by argument, which Debian's ignores: the locale goes into
+    // /etc/locale.gen first, in OSMates' part, so a person's write_files keeps it. Fedora generates none.
+    @Test func listsTheLocaleForLocaleGen() throws {
+        var seed = seed
+        seed.locale = LinuxLocale(locale: "de_DE.UTF-8", timeZone: "Europe/Berlin", keyboards: ["de"])
+        let entry = """
+              - path: "/etc/locale.gen"
+                content: "de_DE.UTF-8 UTF-8\\n"
+                append: true
+
+            """
+        #expect(seed.userData.contains("\nwrite_files:\n") && seed.userData.contains(entry), "\(seed.userData)")
+
+        seed.personsUserData = try GuestUserData(
+            Data("#cloud-config\nwrite_files:\n  - path: /etc/motd\n    content: hi\n".utf8))
+        let boundary = "==osmates-6f9619ff-8b86-d011-b42d-00c04fc964ff=="
+        let parts = seed.userData.components(separatedBy: "--\(boundary)")
+        let localePart = try decoded(parts[1])
+        #expect(!localePart.contains("locale.gen"), "not in the part the person's replaces")
+        let ours = try decoded(parts[3])
+        #expect(ours.contains(entry), "\(ours)")
+
+        seed.generatesLocale = false
+        #expect(!seed.userData.contains("locale.gen"))
+        seed.generatesLocale = true
+        seed.locale?.locale = nil
+        #expect(!seed.userData.contains("locale.gen"), "the image's locale stays")
+    }
+
     // The locale comes before the person's part, whose default dict(replace) replaces each key it sets, the keyboard
     // whole; OSMates' account and agent still come last.
     @Test func thePersonsUserDataWinsOverTheLocale() throws {
