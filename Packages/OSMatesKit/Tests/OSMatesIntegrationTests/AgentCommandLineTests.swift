@@ -63,8 +63,23 @@ extension IntegrationTests {
         // What an MCP result and a command's --json share: the same keys, and the same values of the fields that say
         // what happened rather than when.
         static let stable = [
-            "vm", "coordinateSpace", "method", "satisfied", "outcome", "performed", "width", "height",
+            "vm", "coordinateSpace", "method", "outcome", "performed", "width", "height",
         ]
+
+        // Whether a live screen settled depends on the moment each side waited: the same JSON type, not the same value.
+        static let momentary = ["satisfied"]
+
+        static func jsonType(_ value: Any?) -> String {
+            guard let value else { return "none" }
+            if CFGetTypeID(value as CFTypeRef) == CFBooleanGetTypeID() { return "boolean" }
+            return switch value {
+            case is NSNumber: "number"
+            case is String: "string"
+            case is [Any]: "array"
+            case is [String: Any]: "object"
+            default: "\(type(of: value))"
+            }
+        }
 
         func expectSame(
             _ command: IntegrationEnvironment.Finished, _ mcp: [String: Any], _ what: String,
@@ -78,6 +93,11 @@ extension IntegrationTests {
             for key in Self.stable where structured[key] != nil {
                 #expect(
                     "\(printed[key] ?? "none")" == "\(structured[key] ?? "none")", "\(what): \(key)",
+                    sourceLocation: sourceLocation)
+            }
+            for key in Self.momentary where structured[key] != nil {
+                #expect(
+                    Self.jsonType(printed[key]) == Self.jsonType(structured[key]), "\(what): \(key)",
                     sourceLocation: sourceLocation)
             }
         }

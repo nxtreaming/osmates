@@ -50,8 +50,10 @@ struct ShareWatchCheck {
     func shares() throws {
         let path = writable.path(percentEncoded: false)
         let said = try environment.run(environment.cli, "vm", "set", name, "--share", "repo=\(path)")
+        // --share names the folder without the directory URL's trailing slash.
+        let folder = path.hasSuffix("/") ? String(path.dropLast()) : path
         #expect(
-            said.contains("Programs in \(name) can change files in \(path) that this Mac runs later"),
+            said.contains("Programs in \(name) can change files in \(folder) that this Mac runs later"),
             "vm set --share said: \(said)")
         let quiet = try environment.run(
             environment.cli, "vm", "set", name, "--share", "docs=\(readOnly.path(percentEncoded: false))",

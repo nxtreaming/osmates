@@ -513,6 +513,7 @@ class Bench:
         self.server = None
         self.server_log = None
         self.made_clone = False
+        self.failures = []
         with open(self.samples, "w", newline="") as file:
             csv.writer(file, lineterminator="\n").writerow(COLUMNS)
         self.commands.write_text("")
@@ -595,6 +596,8 @@ class Bench:
     def run(self):
         try:
             self.measure()
+            if self.failures:
+                raise Failure("; ".join(self.failures))
         except (Failure, OSError, subprocess.SubprocessError, ValueError, KeyError) as failure:
             self.facts["failure"] = str(failure)
             self.save()
@@ -622,14 +625,25 @@ class Bench:
         self.save()
         # The Mac's own numbers first, with no machine running.
         if "metal" in groups:
-            self.measure_mac_metal()
+            self.attempt("metal", self.measure_mac_metal)
         try:
             if set(groups) - {"run"}:
-                self.in_clone(groups)
+                self.attempt("clone", lambda: self.in_clone(groups))
         finally:
             self.clean_up()
         if "run" in groups:
-            self.first_commands()
+            self.attempt("run", self.first_commands)
+
+    # A group that fails keeps its samples so far and the next group runs; the run then ends failed, naming each one.
+    def attempt(self, group, measure):
+        try:
+            measure()
+        except (Failure, OSError, subprocess.SubprocessError, ValueError, KeyError) as failure:
+            self.stop_server()
+            self.failures.append(f"{group}: {failure}")
+            self.facts["failures"] = self.failures
+            self.save()
+            print(f"benchmark: {group}: {failure}", file=sys.stderr)
 
     def in_clone(self, groups):
         self.osmates(["vm", "clone", self.machine, self.clone, "--egress", "open", "--owner-pid", str(os.getpid())])
@@ -651,16 +665,15 @@ class Bench:
         if set(groups) & {"metal", "fio", "iperf3", "screenshot", "snapshot"} and self.options.settle:
             self.say(f"Waiting {self.options.settle} seconds for the guest to settle after its boot.")
             time.sleep(self.options.settle)
-        if "metal" in groups:
-            self.measure_guest_metal()
-        if "fio" in groups:
-            self.measure_disk()
-        if "iperf3" in groups:
-            self.measure_network()
-        if "screenshot" in groups:
-            self.measure_screenshots()
-        if "snapshot" in groups:
-            self.measure_snapshots()
+        for group, measure in (
+            ("metal", self.measure_guest_metal),
+            ("fio", self.measure_disk),
+            ("iperf3", self.measure_network),
+            ("screenshot", self.measure_screenshots),
+            ("snapshot", self.measure_snapshots),
+        ):
+            if group in groups:
+                self.attempt(group, measure)
 
     def stop_server(self):
         if self.server:
@@ -844,6 +857,9 @@ class Bench:
         self.stop_server()
 
     def measure_screenshots(self):
+        if not self.info(self.clone).get("configuration", {}).get("display"):
+            self.record("screenshot", 0, None, [], f"not measured: {self.machine} has no display")
+            return
         image = self.output / "screenshot.png"
         for sample in range(1, self.options.screenshots + 1):
             arguments = ["vm", "screenshot", self.clone, "-o", image.name]

@@ -4,7 +4,8 @@ import Testing
 
 // ADR-0162: the template for agents, which the first run that names no machine makes; then one command per run,
 // timed from the command to its exit, each clone's identity, the worker's footprint against ADR-0149's budget, and
-// three runs at once without the Mac swapping. One guest at a time but the last step.
+// three runs at once without the Mac swapping. One guest at a time but the last step, which runs only with
+// OSMATES_TWO_GUESTS=1 (ADR-0055 point 11).
 extension IntegrationTests {
     @Suite(.serialized) struct TemplateForAgents {
         let environment = IntegrationEnvironment.current
@@ -130,6 +131,10 @@ extension IntegrationTests {
                     + "\(memory.budget.bytes)-byte budget.")
 
             // Three at once, without a page swapped out.
+            guard IntegrationEnvironment.allowsTwoGuests else {
+                print("Three clones at once: not run; OSMATES_TWO_GUESTS=1 adds that step.")
+                return
+            }
             let before = try Self.swapouts()
             let together = (1...Self.together).map { _ in
                 Task.detached {

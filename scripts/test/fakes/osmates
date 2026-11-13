@@ -4,7 +4,8 @@ set -euo pipefail
 # Answers benchmark.py's commands from scripts/test/benchmark-fixtures and keeps each call in FAKE_OSMATES_FOLDER.
 # FAKE_SYSTEM is the source's system, FAKE_RUNNING names a running machine, FAKE_NO_TOOLS leaves fio and iperf3 out of
 # a Linux guest, FAKE_GATEWAY is the guest's default gateway, FAKE_FAIL names a command that fails, FAKE_SILENT_RUN
-# has `run` print nothing, and FAKE_METAL_GUEST is the file the guest's Metal probe prints.
+# has `run` print nothing, FAKE_METAL_GUEST is the file the guest's Metal probe prints, and FAKE_NO_DISPLAY makes
+# a machine without a display.
 
 folder="${FAKE_OSMATES_FOLDER:?set FAKE_OSMATES_FOLDER}"
 fixtures="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../benchmark-fixtures" && pwd)"
@@ -88,6 +89,7 @@ case "$1 ${2:-}" in
     state="$(state_of "$3")"
     echo "{\"status\":{\"name\":\"$3\",\"state\":\"$state\"},\"configuration\":{\"operatingSystem\":\"$system\","
     echo "\"cpuCount\":4,\"memorySize\":8589934592,\"diskSize\":68719476736,\"diskBus\":\"nvme\","
+    [[ -n "${FAKE_NO_DISPLAY:-}" ]] || echo "\"display\":{\"width\":1280,\"height\":800},"
     echo "\"network\":{\"nat\":{\"macAddress\":\"5a:94:ef:00:00:01\"}},"
     echo "\"origin\":{\"machine\":\"9F5A0C1E-0000-4000-8000-000000000001\",\"name\":\"debian-base\"},"
     echo "\"source\":{\"image\":\"debian-13\",\"version\":\"13.2\",\"digest\":\"sha512:4f1c\","

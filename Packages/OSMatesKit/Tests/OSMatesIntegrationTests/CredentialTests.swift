@@ -105,12 +105,13 @@ extension IntegrationTests {
                 name, ["/bin/sh", "-c", "curl -s -H \"Authorization: Bearer $ECHO_TOKEN\" https://example.org/"])
             #expect(refused.exitCode != 0)
 
-            // An ended grant's placeholder is refused with Proxy-Status, and its end is an event.
+            // An ended grant's placeholder is refused with Proxy-Status, and its end is an event. A new process no
+            // longer has the ended grant's variable, so the request carries the placeholder itself.
             _ = try credential(["grant", "echo-token", name, "--for", "1m"], in: environment)
             try await Task.sleep(for: .seconds(70))
             let ended = try request(
                 name,
-                "curl -s -D - -o /dev/null -H \"Authorization: Bearer $ECHO_TOKEN\" https://postman-echo.com/headers",
+                "curl -s -D - -o /dev/null -H 'Authorization: Bearer \(placeholder)' https://postman-echo.com/headers",
                 in: environment)
             #expect(ended.contains(" 403") && ended.lowercased().contains("proxy-status"), "\(ended)")
             #expect(try environment.run(environment.cli, "vm", "events", name).contains("echo-token"))

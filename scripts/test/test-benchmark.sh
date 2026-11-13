@@ -202,7 +202,8 @@ fi
 grep -q "one guest at a time: stop windows-dev first" "$WORK/busy.out" || fail "the refusal is $(cat "$WORK/busy.out")"
 ! grep -q "vm clone" "$WORK/busy/fake/calls" || fail "it cloned beside a running machine"
 
-# A failure deletes the clone and stops the Mac's iperf3, the samples so far stay, and run.json says why.
+# A failed group deletes the clone and stops the Mac's iperf3, the samples so far stay, the other groups still run,
+# and the run ends failed with run.json saying why.
 if bench failed FAKE_FAIL=screenshot >"$WORK/failed.out" 2>&1; then
     fail "a failed screenshot passed"
 fi
@@ -211,9 +212,13 @@ grep -q "vm screenshot bench-20261110t120000z -o .* exited 1: fake osmates: scre
 [[ "$(cat "$WORK/failed/fake/deleted" 2>/dev/null)" == bench-20261110t120000z ]] || fail "a failed run kept its clone"
 [[ "$(column "$WORK/failed/samples.csv" fio-random-read value | grep -c .)" == 2 ]] ||
     fail "a failed run lost the samples it had"
-! grep -q "^run debian" "$WORK/failed/fake/calls" || fail "a failed run went on to its runs"
-[[ "$(field "$WORK/failed/run.json" '[d["ended"], "screenshot fails" in d["failure"]]')" == '[null, true]' ]] ||
-    fail "the failed run's run.json is $(cat "$WORK/failed/run.json")"
+[[ "$(column "$WORK/failed/samples.csv" screenshot value | grep -c .)" == 0 ]] || fail "a failed screenshot has a value"
+[[ "$(column "$WORK/failed/samples.csv" snapshot value | grep -c .)" == 2 ]] ||
+    fail "the snapshots after the failed screenshot did not run"
+[[ "$(column "$WORK/failed/samples.csv" run-to-exit value | grep -c .)" == 3 ]] ||
+    fail "the runs after the failed screenshot did not run"
+[[ "$(field "$WORK/failed/run.json" '[d["ended"], "screenshot fails" in d["failure"], d["failures"][0][:12]]')" == \
+    '[null, true, "screenshot: "]' ]] || fail "the failed run's run.json is $(cat "$WORK/failed/run.json")"
 [[ ! -e "$WORK/failed/summary.json" ]] || fail "a failed run wrote a summary"
 if python3 -I "$SCRIPTS/benchmark.py" summary "$WORK/failed" >"$WORK/failed-summary.out" 2>&1; then
     fail "summary joined a run that did not finish"
@@ -224,6 +229,17 @@ if bench network FAKE_FAIL=iperf3 --only iperf3 >"$WORK/network.out" 2>&1; then
 fi
 ! kill -0 "$(cat "$WORK/network/fake/iperf3.pid")" 2>/dev/null || fail "a failed run left the Mac's iperf3"
 [[ "$(cat "$WORK/network/fake/deleted" 2>/dev/null)" == bench-20261110t120000z ]] || fail "the iperf3 failure kept its clone"
+
+# A machine without a display measures no screenshot, and its row says why; the run still ends.
+bench headless FAKE_NO_DISPLAY=1 --only screenshot,snapshot >"$WORK/headless.out" 2>&1 ||
+    fail "the run without a display failed: $(cat "$WORK/headless.out")"
+! grep -q "vm screenshot" "$WORK/headless/fake/calls" || fail "it took a screenshot of a machine without a display"
+[[ "$(column "$WORK/headless/samples.csv" screenshot value)" == "" ]] || fail "a machine without a display has a value"
+[[ "$(column "$WORK/headless/samples.csv" screenshot note)" == "not measured: debian has no display" ]] ||
+    fail "the note without a display is $(column "$WORK/headless/samples.csv" screenshot note)"
+[[ "$(column "$WORK/headless/samples.csv" snapshot value | grep -c .)" == 2 ]] || fail "the headless run lost its snapshots"
+[[ "$(field "$WORK/headless/summary.json" '[[m["samples"], m["note"]] for m in d["runs"][2]["metrics"] if m["metric"] == "screenshot"]')" == \
+    '[[0, "not measured: debian has no display"]]' ]] || fail "the summary hides the unmeasured screenshot"
 
 # A run whose program prints nothing has no first output to time.
 if bench silent FAKE_SILENT_RUN=1 --only run >"$WORK/silent.out" 2>&1; then
