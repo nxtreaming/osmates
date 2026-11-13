@@ -849,6 +849,34 @@ public final class GuestAgentClient: GuestAgent {
         return String(repeating: "0", count: 16 - digits.count) + digits
     }
 
+    // MARK: - An app's windows (ADR-0202)
+
+    // The helper may hold the call 2 seconds past `wait`.
+    public func watchWindows(of app: AppWindowApp, after generation: UInt64?, waiting wait: Duration) async throws
+        -> AppWindowList
+    {
+        guard app.isValid, wait <= .seconds(10) else {
+            throw ServiceError.invalidGuestRequest(
+                "A watch of windows takes an image name without a folder, or a process, and waits 10 seconds at most."
+            )
+        }
+        let params: WindowsWatchParams =
+            switch app {
+            case .image(let name):
+                WindowsWatchParams(process: name, pid: nil, after: generation, waitMs: Self.milliseconds(wait))
+            case .process(let pid):
+                WindowsWatchParams(process: nil, pid: pid, after: generation, waitMs: Self.milliseconds(wait))
+            }
+        let list: AppWindowList = try await channel.call(
+            "windows/watch", params, timeout: wait + GuestRequest.waitMargin * 2)
+        do {
+            try list.validate()
+        } catch {
+            throw channel.violation(error.description)
+        }
+        return list
+    }
+
     // MARK: - Tunnels (ADR-0084)
 
     // How long a send, which the agent answers at once, and a close may take to answer.
@@ -959,6 +987,13 @@ public final class GuestAgentClient: GuestAgent {
 }
 
 // MARK: - Messages
+
+private struct WindowsWatchParams: Encodable {
+    let process: String?
+    let pid: UInt32?
+    let after: UInt64?
+    let waitMs: Int64
+}
 
 private struct TunnelOpenParams: Encodable {
     let id: String

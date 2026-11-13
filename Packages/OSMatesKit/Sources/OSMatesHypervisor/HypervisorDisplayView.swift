@@ -11,4 +11,6 @@ public protocol HypervisorDisplayView: NSView {
     var holdsPointer: Bool { get }
     func holdPointer(_ holds: Bool) -> Bool
     func recentrePointer()
+    // Another view of the same display, for the Debug worker's app window spike (ADR-0202).
+    func companion(_ cut: DisplayCut) -> any DisplayCompanionView
 }

@@ -154,8 +154,7 @@ fn start_reply(json: &[u8]) -> Result<StartReply, RpcError> {
         .checked()
 }
 
-// The resident helper ends this long after its last call with no clipboard watch parked and no accessibility request
-// waiting, and while it holds refs 10 minutes after its last accessibility request (ADR-0045, ADR-0058).
+// Counted from the last call while nothing is parked; held refs keep the helper 10 minutes (ADR-0058).
 const IDLE: Duration = Duration::from_secs(60);
 
 fn idles(
@@ -246,6 +245,8 @@ mod pipe {
     use crate::accessibility::queue::Queue;
     use crate::accessibility::walk::{Accessibility, Job};
     use crate::accessibility::{ActParams, TreeParams};
+    use crate::app_windows::windows::Watcher;
+    use crate::app_windows::{Answer as WindowsAnswer, WatchParams as WindowsParams, Woke};
     use crate::clipboard::windows::Service;
     use crate::clipboard::{ReadParams, SetParams, WatchParams};
     use crate::display;
@@ -267,6 +268,9 @@ mod pipe {
     // fails while the helper reads. A watch hears of a change once the clipboard has been still this long.
     const SETTLE: Duration = Duration::from_millis(300);
     const MAX_PARKED: usize = 64;
+    // An app's windows: at most this many long polls, each read again this often, beside the hooks.
+    const MAX_PARKED_WINDOWS: usize = 8;
+    const REREAD: Duration = Duration::from_millis(100);
     const PIPE_BUFFER: u32 = 64 * 1024;
     const STILL_ACTIVE: u32 = 259;
 
@@ -1385,6 +1389,21 @@ mod pipe {
         until: Instant,
     }
 
+    // A watch of an app's windows, answered once they differ from `last`, or at `until`.
+    struct ParkedWindows {
+        id: u64,
+        params: WindowsParams,
+        after: u64,
+        until: Instant,
+        last: WindowsAnswer,
+    }
+
+    fn windows_result(
+        outcome: Result<WindowsAnswer, RpcError>,
+    ) -> Result<(Value, Vec<u8>), RpcError> {
+        Ok((serde_json::to_value(outcome?)?, Vec::new()))
+    }
+
     // One thread waits on the pipe, the window's messages and the UIA thread's answers together, so a parked watch or a
     // slow tree does not hold up the rest.
     pub fn serve_resident(name: &str) -> io::Result<()> {
@@ -1425,6 +1444,10 @@ mod pipe {
         // Started at the first accessibility request, so the clipboard alone does not start UI Automation.
         let mut accessibility: Option<Accessible> = None;
         let mut last_accessibility: Option<Instant> = None;
+        // Hooked at the first watch of an app's windows, and unhooked as the helper ends.
+        let mut windows: Option<Watcher> = None;
+        let mut parked_windows: Vec<ParkedWindows> = Vec::new();
+        let mut next_read = Instant::now();
         let mut reader = Reader::new(&pipe, &reading);
         if !reader.start()? {
             return Ok(());
@@ -1448,6 +1471,8 @@ mod pipe {
                         .and_then(|uia| uia.queue.next_deadline()),
                 )
                 .chain(last_accessibility.map(|last| last + crate::accessibility::walk::KEEP))
+                .chain(parked_windows.iter().map(|parked| parked.until))
+                .chain((!parked_windows.is_empty()).then_some(next_read))
                 .min()
                 .unwrap_or(now);
             let milliseconds = until.saturating_duration_since(now).as_millis().min(60_000) as u32;
@@ -1523,6 +1548,38 @@ mod pipe {
                                         Ok((serde_json::to_value(layout)?, Vec::new()))
                                     });
                             answer(call.id, outcome)?;
+                        }
+                        "windows" => {
+                            let checked = serde_json::from_value::<WindowsParams>(call.params)
+                                .map_err(RpcError::from)
+                                .and_then(|params| params.check().map(|()| params));
+                            match checked {
+                                Ok(params) => {
+                                    let watcher = windows.get_or_insert_with(Watcher::start);
+                                    let generation = watcher.generation();
+                                    let read = watcher.read(&params, Woke::Now);
+                                    let waits = params.after == Some(generation)
+                                        && params.wait_ms > 0
+                                        && parked_windows.len() < MAX_PARKED_WINDOWS;
+                                    match read {
+                                        Ok(last) if waits => {
+                                            if parked_windows.is_empty() {
+                                                next_read = Instant::now() + REREAD;
+                                            }
+                                            parked_windows.push(ParkedWindows {
+                                                id: call.id,
+                                                until: Instant::now()
+                                                    + Duration::from_millis(params.wait_ms),
+                                                params,
+                                                after: generation,
+                                                last,
+                                            });
+                                        }
+                                        read => answer(call.id, windows_result(read))?,
+                                    }
+                                }
+                                Err(error) => answer(call.id, Err(error))?,
+                            }
                         }
                         "tree" | "act" => {
                             let arrived = Instant::now();
@@ -1617,13 +1674,55 @@ mod pipe {
                     answer(id, state.clone().map(|state| (state, Vec::new())))?;
                 }
             }
+            if let Some(watcher) = &windows
+                && !parked_windows.is_empty()
+            {
+                let now = Instant::now();
+                let generation = watcher.generation();
+                let reread = now >= next_read;
+                if reread {
+                    next_read = now + REREAD;
+                }
+                let mut due = Vec::new();
+                let mut waiting = Vec::new();
+                for mut parked in parked_windows.drain(..) {
+                    let woke = if generation != parked.after {
+                        Some(Woke::Hook)
+                    } else if reread {
+                        Some(Woke::Poll)
+                    } else {
+                        None
+                    };
+                    let read = woke.map(|woke| watcher.read(&parked.params, woke));
+                    match read {
+                        Some(Ok(mut read)) if read.same_windows(&parked.last) => {
+                            if now < parked.until {
+                                parked.after = generation;
+                                waiting.push(parked);
+                            } else {
+                                read.woke = Woke::Time;
+                                due.push((parked.id, Ok(read)));
+                            }
+                        }
+                        Some(read) => due.push((parked.id, read)),
+                        None if now >= parked.until => {
+                            due.push((parked.id, watcher.read(&parked.params, Woke::Time)));
+                        }
+                        None => waiting.push(parked),
+                    }
+                }
+                parked_windows = waiting;
+                for (id, read) in due {
+                    answer(id, windows_result(read))?;
+                }
+            }
             let holds_refs = accessibility.as_ref().is_some_and(Accessible::holds_refs);
             let busy = accessibility.as_ref().is_some_and(|uia| uia.queue.busy());
             // A call that came as the time ran out is served rather than lost.
             if !calls.is_open()
                 && idles(
                     last_call.elapsed(),
-                    !parked.is_empty(),
+                    !parked.is_empty() || !parked_windows.is_empty(),
                     busy,
                     holds_refs,
                     last_accessibility.map(|last| last.elapsed()),

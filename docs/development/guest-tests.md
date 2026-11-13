@@ -396,6 +396,11 @@ a library machine ask for its snapshots, reverts and restarts with `osmates-agen
 `OSMATES_GUEST_REQUESTS_IMAGE=fedora-44` through `osmates ssh`; it waits out the rate's minute three times. The Windows
 suite's `guest-requests` step and the macOS suite do the same as the account at the screen, and revert and restart
 their machine ([ADR-0131](../adr/0131-guest-initiated-snapshots-reverts-and-restarts.md)).
+The `app-window` step, only when `OSMATES_WINDOWS_STEPS` names it and in a Debug build, drives the worker's app window
+spike through its `SpikeAppWindow` default: Notepad in a Mac window of its own and then the keyed display, typed,
+clicked, moved, minimised and dragged in the guest, and prints the spike's latency report. Its windows show on the
+Mac's screen for about 25 minutes; touch nothing while it runs, as a real event voids the trial it reaches
+([ADR-0202](../adr/0202-app-window-spike.md)).
 The `trim` step writes 5 GiB on C: and frees it, 4
 GiB with Windows' delete notifications off and then a retrim, 1 GiB with them on and then another retrim; it needs that
 room in the guest and on the Mac while it runs, and turns the notifications back on whether it passes or fails
@@ -606,6 +611,7 @@ The run writes one folder, `.build/benchmark/<run>`:
   disk bus, network kind, 3D, the machine it was cloned from and its image), the `make` line, the counts and the
   tools' versions.
 - `summary.json`: p50 and p95 a metric, linear between the closest ranks, with the sample count and the extremes.
+- `metal-mac.json` and `metal-guest.json`, on macOS only: the Metal probe's reports from the Mac and the guest.
 
 `BENCH_OPTIONS` passes the script's options, such as `--runs 5` or `--only fio,iperf3`.
 `python3 -I scripts/test/benchmark.py summary --output <file> <run folder>...` joins one run per system into the JSON
@@ -623,6 +629,35 @@ Each system gets its tools in its own way:
 
 fio writes a 4 GiB file in the guest. If the Mac's firewall asks whether iperf3 may accept incoming connections, allow
 it. A Linux run takes about an hour; a Windows run takes longer.
+
+### Metal
+
+A macOS run also measures Metal (`--only metal` alone) with `osmates-metal-probe`. `make benchmark` builds it from
+`scripts/test/metal-probe` into `.build/metal-probe`. It uses public Metal API, so the guest needs nothing installed.
+It runs on the Mac first, with no machine running. Then the run copies it into the guest and runs it with
+`osmates vm exec` after the settle.
+
+The probe prints one JSON report:
+
+- `operatingSystem`: `version` and `build`.
+- `device`: the default device's `name`, `families` (the `MTLGPUFamily` Apple, Mac, Common and Metal cases it supports,
+  such as `apple9` or `metal4`), `argumentBuffersTier`, `raytracing`, `maxBufferLength`, `maxThreadgroupMemoryLength`,
+  `hasUnifiedMemory` and `recommendedMaxWorkingSetSize`; sizes in bytes.
+- `compute`: `threads`, `floatOperations` and 20 `samples` of fused multiply-adds on float4 values.
+- `render`: `width`, `height`, `layers` and 20 `samples` of a pass that blends its layers into an RGBA8 target.
+
+Each sample has `wallMilliseconds`, from commit to completion, and `gpuMilliseconds`, null when the device gives no
+GPU timestamps. Two runs of each benchmark come first and are left out. The probe checks what the GPU computed and
+exits 1 on a wrong result. benchmark.py checks each field of a report before it keeps one.
+
+`summary.json` adds `metalBenchmarks`, each benchmark's `label`, `unit` (ms), `rateUnit` and `method`. Each run adds
+`metal`, null for Windows and Linux. For macOS it holds:
+
+| Key | Value |
+|---|---|
+| `note` | Empty, or why Metal was not measured |
+| `files` | `metal-guest.json` and `metal-mac.json` with their SHA-256 |
+| `guest`, `mac` | `operatingSystem` and `device` as reported, and `benchmarks`: `samples`, `work`, `p50`, `p95`, `min`, `max` and `gpuP50` of each, and `rate`, the work over the p50 time |
 
 ## MCP conformance
 

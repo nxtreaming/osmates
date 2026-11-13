@@ -3,14 +3,16 @@
 #        python3 -I scripts/test/benchmark.py summary --placeholder [--output <file>]
 # `run` measures one guest at a time on clones of a stopped machine and writes one folder: samples.csv (a row a
 # sample), commands.txt (every command it ran), benchmark.fio (the disk jobs), run.json (the Mac, its macOS build, the
-# OSMates build and the measured machine's configuration) and summary.json. `summary` joins the folders of one run per
-# system into the JSON the site reads.
+# OSMates build and the measured machine's configuration) and summary.json; a macOS run adds metal-guest.json and
+# metal-mac.json, the Metal probe's reports. `summary` joins the folders of one run per system into the JSON the site
+# reads.
 
 import argparse
 import base64
 import csv
 import hashlib
 import json
+import math
 import os
 import plistlib
 import re
@@ -32,7 +34,7 @@ COLUMNS = [
     "run", "machine", "system", "guest", "metric", "unit", "sample", "value", "time", "command", "mac", "macos",
     "osmates", "note",
 ]
-GROUPS = ["run", "boot", "fio", "iperf3", "screenshot", "snapshot"]
+GROUPS = ["run", "boot", "fio", "iperf3", "screenshot", "snapshot", "metal"]
 SYSTEMS = ["windows", "macOS", "linux"]
 BUSY = {"starting", "running", "paused", "stopping"}
 FILES = ["samples.csv", "commands.txt", "benchmark.fio"]
@@ -70,6 +72,21 @@ METRICS = [
 UNITS = {metric: unit for metric, _, unit, _, _ in METRICS}
 GROUP_OF = {metric: group for metric, group, _, _, _ in METRICS}
 
+# scripts/test/metal-probe's benchmarks, in a macOS guest and on the Mac; the rate is the work over the p50 time.
+METAL_BENCHMARKS = [
+    ("compute", "Metal compute", "GFLOP/s",
+     "A compute kernel of fused multiply-adds on float4 values, from commit to completion, after 2 runs left out. "
+     "The rate is its float operations over the p50 time."),
+    ("render", "Metal render", "Gpixel/s",
+     "Triangles that cover an RGBA8 texture, blended in layers, each pixel running a short shading loop, from commit "
+     "to completion, after 2 runs left out. The rate is the pixels drawn over the p50 time."),
+]
+METAL_FILES = {"guest": "metal-guest.json", "mac": "metal-mac.json"}
+# The names osmates-metal-probe gives MTLGPUFamily's Apple, Mac, Common and Metal cases.
+FAMILY = re.compile(r"(apple|mac|common|metal)[0-9]{1,2}")
+METAL_LIMIT = 1 << 20
+METAL_SAMPLES = 1000
+
 MARKER = "osmates-bench"
 FIRST = {"linux": ["/bin/echo", MARKER], "macOS": ["/bin/echo", MARKER], "windows": ["cmd.exe", "/c", f"echo {MARKER}"]}
 NOOP = {"linux": ["/usr/bin/true"], "macOS": ["/usr/bin/true"], "windows": ["cmd.exe", "/c", "exit 0"]}
@@ -88,6 +105,12 @@ FIO_PLACES = {
 WINDOWS_FIO = "C:\\Program Files\\fio\\fio.exe"
 WINDOWS_TOOLS = "C:\\Users\\Public\\osmates-bench"
 MACOS_TOOLS = "/private/var/tmp/osmates-bench"
+METAL_PROBE_GUEST = f"{MACOS_TOOLS}-metal-probe"
+METAL_WORK = {"compute": ["threads", "floatOperations"], "render": ["width", "height", "layers"]}
+DEVICE_KEYS = [
+    "name", "families", "argumentBuffersTier", "raytracing", "maxBufferLength", "maxThreadgroupMemoryLength",
+    "hasUnifiedMemory", "recommendedMaxWorkingSetSize",
+]
 WINDOWS_GATEWAY = (
     "(Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1).NextHop"
 )
@@ -170,6 +193,85 @@ def gateway(system, text):
     raise Failure(f"no default gateway in {text!r}")
 
 
+def unique_keys(pairs):
+    keys = [key for key, _ in pairs]
+    if len(set(keys)) != len(keys):
+        raise Failure(f"a key appears twice among {keys}")
+    return dict(pairs)
+
+
+def no_constant(name):
+    raise Failure(f"{name} is no JSON number")
+
+
+def is_count(value, low):
+    return type(value) is int and low <= value <= 2**53
+
+
+def is_milliseconds(value):
+    return type(value) in (int, float) and math.isfinite(value) and 0 < value <= 600000
+
+
+def keys_of(value, where, keys):
+    if not isinstance(value, dict) or sorted(value) != sorted(keys):
+        found = sorted(value) if isinstance(value, dict) else type(value).__name__
+        raise Failure(f"{where} has {found}, not {sorted(keys)}")
+    return value
+
+
+def check(condition, where, value):
+    if not condition:
+        raise Failure(f"{where} is {json.dumps(value)[:80]}")
+
+
+# The guest prints this report, so each field is checked before the run keeps or shows it.
+def metal_report(text, where):
+    if len(text) > METAL_LIMIT:
+        raise Failure(f"{where} printed more than {METAL_LIMIT} characters")
+    try:
+        report = json.loads(text, object_pairs_hook=unique_keys, parse_constant=no_constant)
+    except (ValueError, RecursionError, Failure) as error:
+        raise Failure(f"{where} printed no report: {error}")
+    keys_of(report, where, ["operatingSystem", "device", "compute", "render"])
+    system = keys_of(report["operatingSystem"], f"{where}: operatingSystem", ["version", "build"])
+    for key, pattern in (("version", r"[0-9]{1,3}(\.[0-9]{1,3}){2}"), ("build", r"[0-9A-Za-z]{1,16}")):
+        check(isinstance(system[key], str) and re.fullmatch(pattern, system[key]), f"{where}: operatingSystem.{key}",
+              system[key])
+    device = keys_of(report["device"], f"{where}: device", DEVICE_KEYS)
+    name = device["name"]
+    check(isinstance(name, str) and 0 < len(name) <= 128 and name.isprintable(), f"{where}: device.name", name)
+    families = device["families"]
+    check(isinstance(families, list) and len(families) <= 32
+          and all(isinstance(family, str) and FAMILY.fullmatch(family) for family in families)
+          and len(set(families)) == len(families), f"{where}: device.families", families)
+    tier = device["argumentBuffersTier"]
+    check(type(tier) is int and tier in (1, 2), f"{where}: device.argumentBuffersTier", tier)
+    for key in ("raytracing", "hasUnifiedMemory"):
+        check(type(device[key]) is bool, f"{where}: device.{key}", device[key])
+    for key, low in (("maxBufferLength", 1), ("maxThreadgroupMemoryLength", 1), ("recommendedMaxWorkingSetSize", 0)):
+        check(is_count(device[key], low), f"{where}: device.{key}", device[key])
+    for benchmark, sizes in METAL_WORK.items():
+        part = keys_of(report[benchmark], f"{where}: {benchmark}", sizes + ["samples"])
+        for size in sizes:
+            check(is_count(part[size], 1), f"{where}: {benchmark}.{size}", part[size])
+        samples = part["samples"]
+        check(isinstance(samples, list) and 0 < len(samples) <= METAL_SAMPLES, f"{where}: {benchmark}.samples",
+              len(samples) if isinstance(samples, list) else samples)
+        for index, sample in enumerate(samples):
+            at = f"{where}: {benchmark}.samples[{index}]"
+            keys_of(sample, at, ["wallMilliseconds", "gpuMilliseconds"])
+            check(is_milliseconds(sample["wallMilliseconds"]), f"{at}.wallMilliseconds", sample["wallMilliseconds"])
+            gpu = sample["gpuMilliseconds"]
+            check(gpu is None or is_milliseconds(gpu), f"{at}.gpuMilliseconds", gpu)
+    return report
+
+
+def metal_work(benchmark, part):
+    if benchmark == "compute":
+        return part["floatOperations"]
+    return part["width"] * part["height"] * part["layers"]
+
+
 def read_samples(path):
     with open(path, newline="") as file:
         reader = csv.DictReader(file)
@@ -202,6 +304,49 @@ def file_hash(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def metal_side(report):
+    lines = []
+    for benchmark, _, _, _ in METAL_BENCHMARKS:
+        part = report[benchmark]
+        wall = [sample["wallMilliseconds"] for sample in part["samples"]]
+        gpu = [sample["gpuMilliseconds"] for sample in part["samples"]]
+        p50, p95 = percentiles(wall)
+        work = metal_work(benchmark, part)
+        lines.append({
+            "benchmark": benchmark, "samples": len(wall), "work": work, "p50": rounded(p50), "p95": rounded(p95),
+            "min": rounded(min(wall)), "max": rounded(max(wall)),
+            "gpuP50": None if None in gpu else rounded(percentiles(gpu)[0]),
+            # Work a millisecond, in billions a second.
+            "rate": rounded(work / p50 / 1e6),
+        })
+    return {"operatingSystem": report["operatingSystem"], "device": report["device"], "benchmarks": lines}
+
+
+def metal_unmeasured(note):
+    return {"note": note, "files": [], "guest": None, "mac": None}
+
+
+# Metal exists on macOS only: the other systems' runs have none.
+def metal_summary(folder, facts, groups):
+    if facts.get("system") != "macOS":
+        return None
+    if "metal" not in groups:
+        return metal_unmeasured("not measured: left out of this run with --only")
+    reports = {}
+    for side, name in METAL_FILES.items():
+        path = folder / name
+        if not path.is_file():
+            raise Failure(f"{folder} has no {name}, which its run measured")
+        reports[side] = metal_report(path.read_text(), f"{folder}/{name}")
+    for benchmark, sizes in METAL_WORK.items():
+        if any(reports["guest"][benchmark][size] != reports["mac"][benchmark][size] for size in sizes):
+            raise Failure(f"{folder}: the guest's and the Mac's {benchmark} benchmarks did different work")
+    return {
+        "note": "", "files": [{"name": name, "sha256": file_hash(folder / name)} for name in METAL_FILES.values()],
+        "guest": metal_side(reports["guest"]), "mac": metal_side(reports["mac"]),
+    }
+
+
 def run_summary(folder):
     folder = Path(folder)
     try:
@@ -226,6 +371,7 @@ def run_summary(folder):
         {"name": name, "sha256": file_hash(folder / name)} for name in FILES if (folder / name).is_file()
     ]
     summary["metrics"] = [metric_summary(metric, rows, groups) for metric, _, _, _, _ in METRICS]
+    summary["metal"] = metal_summary(folder, facts, groups)
     return summary
 
 
@@ -236,13 +382,20 @@ def definitions():
     ]
 
 
+def metal_definitions():
+    return [
+        {"benchmark": benchmark, "label": label, "unit": "ms", "rateUnit": rate, "method": method}
+        for benchmark, label, rate, method in METAL_BENCHMARKS
+    ]
+
+
 def unmeasured(system):
     run = {key: None for key in FACTS}
     run.update(system=system, files=[], metrics=[
         {"metric": metric, "samples": 0, "p50": None, "p95": None, "min": None, "max": None, "command": None,
          "note": "not measured yet"}
         for metric, _, _, _, _ in METRICS
-    ])
+    ], metal=metal_unmeasured("not measured yet") if system == "macOS" else None)
     return run
 
 
@@ -257,12 +410,13 @@ def joined(folders):
             other = runs[run["system"]]["run"]
             raise Failure(f"runs {other} and {run['run']} are both of {run['system']}: join one run a system")
         runs[run["system"]] = run
-    return {"placeholder": False, "metrics": definitions(),
+    return {"placeholder": False, "metrics": definitions(), "metalBenchmarks": metal_definitions(),
             "runs": [runs.get(system) or unmeasured(system) for system in SYSTEMS]}
 
 
 def placeholder():
-    return {"placeholder": True, "metrics": definitions(), "runs": [unmeasured(system) for system in SYSTEMS]}
+    return {"placeholder": True, "metrics": definitions(), "metalBenchmarks": metal_definitions(),
+            "runs": [unmeasured(system) for system in SYSTEMS]}
 
 
 def write_json(document, output):
@@ -452,7 +606,6 @@ class Bench:
         self.say(f"Wrote {self.samples}, {self.commands} and {self.output / 'summary.json'}.")
 
     def measure(self):
-        groups = self.options.only
         self.check_alone()
         source = self.info(self.machine)
         self.system = source.get("configuration", {}).get("operatingSystem")
@@ -460,9 +613,16 @@ class Bench:
             raise Failure(f"{self.machine} names no system OSMates knows: {self.system}")
         if source["status"]["state"] != "stopped":
             raise Failure(f"{self.machine} is {source['status']['state']}: the benchmark clones a stopped machine")
+        groups = [group for group in self.options.only if group != "metal" or self.system == "macOS"]
+        if not groups:
+            raise Failure(f"{self.machine} is a {self.system} machine: Metal is measured in macOS guests only")
         self.facts["system"] = self.system
+        self.facts["groups"] = groups
         self.facts["machineConfiguration"] = machine_configuration(source["configuration"])
         self.save()
+        # The Mac's own numbers first, with no machine running.
+        if "metal" in groups:
+            self.measure_mac_metal()
         try:
             if set(groups) - {"run"}:
                 self.in_clone(groups)
@@ -488,9 +648,11 @@ class Bench:
             if sample < boots:
                 self.osmates(["vm", "stop", self.clone])
                 self.wait_for_state(self.clone, "stopped", self.options.stop_limit)
-        if set(groups) & {"fio", "iperf3", "screenshot", "snapshot"} and self.options.settle:
+        if set(groups) & {"metal", "fio", "iperf3", "screenshot", "snapshot"} and self.options.settle:
             self.say(f"Waiting {self.options.settle} seconds for the guest to settle after its boot.")
             time.sleep(self.options.settle)
+        if "metal" in groups:
+            self.measure_guest_metal()
         if "fio" in groups:
             self.measure_disk()
         if "iperf3" in groups:
@@ -545,14 +707,37 @@ class Bench:
         self.linux_tools()
         return "fio"
 
-    def macos_tool(self, name):
-        local = self.tools() / "macos" / name
+    def macos_tool(self, name, local=None):
+        local = local or self.tools() / "macos" / name
         if not local.is_file():
             raise Failure(f"no {name} for macOS at {local}: make builds it")
         target = f"{MACOS_TOOLS}-{name}"
         self.osmates(["vm", "copy", str(local), f"{self.clone}:{target}"])
         self.guest_command(["/bin/chmod", "755", target])
         return target
+
+    def keep_metal(self, side, text, where):
+        report = metal_report(text, where)
+        (self.output / METAL_FILES[side]).write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+        self.say(f"{where}: {report['device']['name']}, {', '.join(report['device']['families'])}")
+
+    def measure_mac_metal(self):
+        probe = Path(self.options.metal_probe)
+        if not probe.is_file():
+            raise Failure(f"no Metal probe at {probe}: make builds it")
+        self.log([str(probe)])
+        try:
+            done = subprocess.run([str(probe)], capture_output=True, text=True, timeout=600)
+        except subprocess.TimeoutExpired:
+            raise Failure("the Metal probe did not end on the Mac within 600 seconds")
+        if done.returncode != 0:
+            raise Failure(f"the Metal probe exited {done.returncode} on the Mac: {done.stderr.strip()}")
+        self.keep_metal("mac", done.stdout, "the Mac's Metal probe")
+
+    def measure_guest_metal(self):
+        program = self.macos_tool("metal-probe", Path(self.options.metal_probe))
+        _, output = self.guest_command([program], timeout=600)
+        self.keep_metal("guest", output, "the guest's Metal probe")
 
     def linux_tools(self):
         _, found = self.guest_command(["/bin/sh", "-c", "command -v fio; command -v iperf3"], check=False)
@@ -759,6 +944,7 @@ def main(arguments):
     run.add_argument("--guest-tools", default=str(ROOT / ".cache/test-tools/bench"))
     run.add_argument("--iperf3")
     run.add_argument("--fio-msi", default=str(ROOT / ".cache/test-tools/fio-3.43-x64.msi"))
+    run.add_argument("--metal-probe", default=str(ROOT / ".build/metal-probe/osmates-metal-probe"))
     run.add_argument("--stop-limit", type=int, default=600)
     run.add_argument("--poll", type=float, default=2)
     summary = commands.add_parser("summary")
@@ -780,7 +966,7 @@ def main(arguments):
         options.output = options.output or str(ROOT / ".build/benchmark" / options.run)
         options.iperf3 = options.iperf3 or str(Path(options.guest_tools) / "macos/iperf3")
         # The osmates calls run in the output folder, so a relative path would name a file there.
-        for name in ("app", "guest_tools", "fio_msi", "output", "iperf3"):
+        for name in ("app", "guest_tools", "fio_msi", "output", "iperf3", "metal_probe"):
             setattr(options, name, os.path.abspath(getattr(options, name)))
         options.invocation = options.invocation or shlex.join(
             ["python3", "-I", "scripts/test/benchmark.py"] + [shown(word) for word in arguments])

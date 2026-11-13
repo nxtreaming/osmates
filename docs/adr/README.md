@@ -196,3 +196,4 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0192 | [The engine plugs a USB device of the Mac into a port of its own and passes its transfers through IOUSBHost](0192-usb-devices-of-the-mac-on-the-engine.md) | proposed |
 | 0193 | [A machine with 3D acceleration on the engine has the virgl GPU in its display's PCI slot, with its host-visible region behind a 64-bit BAR above RAM](0193-accelerated-gpu-on-the-engine.md) | proposed |
 | 0194 | [Cloud MCP clients reach this Mac through the person's Tailscale Funnel, with OAuth on the Mac](0194-cloud-clients-through-tailscale-funnel.md) | proposed |
+| 0202 | [A Debug worker shows one Windows app in a Mac window of its own, cut from the display by the frames its agent sends, to decide on seamless app windows](0202-app-window-spike.md) | proposed |

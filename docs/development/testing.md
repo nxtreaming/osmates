@@ -31,7 +31,8 @@ For other targets, see [Building](building.md#make-targets) or run `make help`.
 Besides the table's steps, the timing tests open Activity over 1,500 deleted clones, page to the 100,000-record cap
 with a filter that keeps nothing, and answer `auditMachines` over more than 100 files. Each writes its figures beside
 `.build/activity-timing.txt`.
-It also runs `cargo test --locked` and these script checks:
+It also runs `cargo test --locked`, the Metal probe's tests in `scripts/test/metal-probe` (one runs on the Mac's GPU,
+skipped without a Metal device) and these script checks:
 
 - `scripts/test/test-appcast.sh`
 - `scripts/test/test-cask.sh`

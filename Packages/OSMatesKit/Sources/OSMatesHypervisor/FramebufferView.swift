@@ -10,7 +10,7 @@ import os
 // nobody sees it (ADR-0048). An accelerated GPU's scanout shows on a Metal layer over the frame, which its presenter
 // draws at the same pace; the ramfb and the 2D GPU's scanout are images (ADR-0157).
 @MainActor
-final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDelegate, HypervisorDisplayView {
+final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDelegate, DisplayCompanionView {
     private let display: MachineDisplay
     let input: @Sendable (WindowInput) -> Void
     // The tablet's wheel resolution, or with true the mouse's.
@@ -49,6 +49,19 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     // Each drag off the view asks anew; an answer to one before is let go.
     private var asked = 0
     nonisolated private let promises = OperationQueue()
+    // A companion of the window's view, for the app window spike (ADR-0202).
+    private let isCompanion: Bool
+    private var companionToken: Int?
+    private var keyer: KeyColour?
+    // How far ahead of the step the display link's frame shows.
+    private var target = Duration.zero
+    var cut = DisplayCut.whole {
+        didSet {
+            guard cut != oldValue else { return }
+            applyCut()
+        }
+    }
+    var onShown: ((ShownFrame) -> Void)?
 
     private enum Leaving {
         case inside, asking, declined, dragging
@@ -58,9 +71,10 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         display: MachineDisplay, input: @escaping @Sendable (WindowInput) -> Void,
         wheelResolution: @escaping @Sendable (_ ofMouse: Bool) -> USBInput.WheelResolution = { _ in .whole },
         guestCursor: @escaping @Sendable () -> DisplayPoint? = { nil }, macPointer: MacPointer = .system,
-        dropFiles: FileDropHandler? = nil, dragOut: FileDragOut? = nil
+        dropFiles: FileDropHandler? = nil, dragOut: FileDragOut? = nil, isCompanion: Bool = false
     ) {
         self.display = display
+        self.isCompanion = isCompanion
         self.input = input
         self.wheelResolution = wheelResolution
         self.guestCursor = guestCursor
@@ -94,7 +108,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         guard let window else {
             endPinch()
             _ = holdPointer(false)
-            display.onChange(nil)
+            stopWaking()
             link?.invalidate()
             link = nil
             schedule.isVisible = false
@@ -106,9 +120,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         link.isPaused = true
         link.add(to: .main, forMode: .common)
         self.link = link
-        display.onChange { [weak self] in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.woke() } }
-        }
+        startWaking()
         occlusion = NotificationCenter.default.addObserver(
             forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
         ) { [weak self] _ in
@@ -152,6 +164,22 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         }
     }
 
+    private func startWaking() {
+        let wake: @Sendable () -> Void = { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.woke() } }
+        }
+        guard isCompanion else { return display.onChange(wake) }
+        if companionToken == nil {
+            companionToken = display.addCompanion(wake)
+        }
+    }
+
+    private func stopWaking() {
+        guard isCompanion else { return display.onChange(nil) }
+        companionToken.map(display.removeCompanion)
+        companionToken = nil
+    }
+
     private func followScreen() {
         pacing.follow(screenRate: window?.screen?.maximumFramesPerSecond)
         let range = pacing.range
@@ -176,6 +204,8 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     }
 
     @objc private func step(_ link: CADisplayLink) {
+        target = .seconds(max(0, link.targetTimestamp - CACurrentMediaTime()))
+        defer { target = .zero }
         refresh()
         apply()
     }
@@ -183,10 +213,11 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     // Draws the newest frame once it is another, and takes the wake it answers. The link runs on while a scanout's
     // present waits or is on its way.
     func refresh() {
-        let isWoken = display.takeWake()
+        let isWoken = isCompanion ? companionToken.map(display.takeWake(of:)) ?? false : display.takeWake()
         followFramebuffer()
         let frame = display.frame
-        let presenting = presentScanout()
+        // A companion cuts the frame's image, which an accelerated scanout's layer has not.
+        let presenting = isCompanion ? nil : presentScanout()
         pacing.saw(newFrame: isWoken || frame != shownFrame || presenting == true)
         schedule.isWoken = pacing.isDrawing
         guard presenting == nil else {
@@ -194,8 +225,28 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
             return
         }
         guard frame != shownFrame || layer?.contents == nil else { return }
-        layer?.contents = display.image()
+        show(frame)
+    }
+
+    private func show(_ frame: FrameID) {
+        let started = ContinuousClock.now
+        let image = display.image(of: frame)
+        let made = ContinuousClock.now
+        var keying: Duration?
+        if cut == .keyed, let image {
+            let keyer = keyer ?? KeyColour()
+            self.keyer = keyer
+            layer?.contents = keyer.key(image)
+            keying = made.duration(to: .now)
+        } else {
+            layer?.contents = image
+        }
         shownFrame = frame
+        guard let onShown, let image else { return }
+        onShown(
+            ShownFrame(
+                frame: frame, image: image, shownAt: .now + target, imageTime: started.duration(to: made),
+                keyingTime: keying, isVisible: window?.occlusionState.contains(.visible) == true))
     }
 
     // Nil while the window draws an image; else whether the presenter has a frame still to present. The layer keeps
@@ -280,6 +331,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         schedule.showsGPU = shown.isGPU
         guard shownFramebuffer.map({ $0 != shown }) ?? true else { return }
         shownFramebuffer = shown
+        applyCut()
         placeScanout()
         window?.invalidateCursorRects(for: self)
         recentrePointer()
@@ -303,6 +355,54 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         recentrePointer()
     }
 
+    // MARK: - A companion's cut (ADR-0202)
+
+    // How the view maps its points to the display's pixels.
+    private var mapping: DisplayMapping? {
+        guard let size = display.size else { return nil }
+        guard case .crop(let rect) = cut else { return .whole(width: size.width, height: size.height) }
+        return .crop(rect)
+    }
+
+    private func applyCut() {
+        guard let layer else { return }
+        switch cut {
+        case .whole:
+            layer.contentsGravity = .resizeAspect
+            layer.backgroundColor = NSColor.black.cgColor
+        case .crop:
+            layer.contentsGravity = .resize
+            layer.backgroundColor = NSColor.black.cgColor
+        case .keyed:
+            layer.contentsGravity = .resize
+            layer.backgroundColor = nil
+        }
+        let size = display.size ?? (0, 0)
+        layer.contentsRect =
+            mapping?.contentsRect(width: size.width, height: size.height) ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+        window?.invalidateCursorRects(for: self)
+    }
+
+    func companion(_ cut: DisplayCut) -> any DisplayCompanionView {
+        let view = FramebufferView(
+            display: display, input: input, wheelResolution: wheelResolution, guestCursor: guestCursor,
+            macPointer: macPointer, isCompanion: true)
+        view.cut = cut
+        return view
+    }
+
+    var displaySize: (width: Int, height: Int)? {
+        display.size
+    }
+
+    func point(of pixel: DisplayPoint) -> CGPoint? {
+        mapping?.point(of: pixel, in: bounds)
+    }
+
+    func pixel(at point: CGPoint) -> DisplayPoint? {
+        mapping?.pixel(at: point, in: bounds)
+    }
+
     // MARK: - The person's keys
 
     // Keys reach the guest only through the window's router, which lets go of what it pressed when capture ends: a key
@@ -324,7 +424,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
 
     // The Mac's pointer hides over the frame, where the guest draws its own, unless an agent drives the guest's.
     override func resetCursorRects() {
-        guard let size = display.size, let frame = Self.frame(of: size.width, size.height, in: bounds) else { return }
+        guard let frame = mapping?.frame(in: bounds) else { return }
         addCursorRect(frame, cursor: showsMacPointer ? .arrow : Self.hidden)
     }
 
@@ -465,21 +565,16 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     }
 
     private func pixel(of event: NSEvent) -> DisplayPoint? {
-        guard let size = display.size else { return nil }
-        return Self.pixel(
-            at: convert(event.locationInWindow, from: nil), in: bounds, width: size.width, height: size.height)
+        mapping?.pixel(at: convert(event.locationInWindow, from: nil), in: bounds)
     }
 
     private func nearestPixel(of event: NSEvent) -> DisplayPoint? {
-        guard let size = display.size else { return nil }
-        return Self.nearestPixel(
-            at: convert(event.locationInWindow, from: nil), in: bounds, width: size.width, height: size.height)
+        mapping?.nearestPixel(at: convert(event.locationInWindow, from: nil), in: bounds)
     }
 
     // Guest pixels per point of the view, as the image is shown.
     private var pixelsPerPoint: Double {
-        guard let size = display.size, let frame = Self.frame(of: size.width, size.height, in: bounds) else { return 1 }
-        return Double(size.width) / frame.width
+        mapping?.pixelsPerPoint(in: bounds) ?? 1
     }
 
     // NSEvent's numbers: 2 is the middle button, 3 and 4 the side ones.
@@ -499,6 +594,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
 
     func holdPointer(_ holds: Bool) -> Bool {
         guard holds != holdsPointer else { return true }
+        guard !isCompanion else { return false }
         guard holds else {
             releasePointer()
             return true
@@ -560,24 +656,13 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     }
 
     private func imageCentre() -> CGPoint? {
-        guard let size = display.size, let frame = Self.frame(of: size.width, size.height, in: bounds) else {
-            return nil
-        }
+        guard let frame = mapping?.frame(in: bounds) else { return nil }
         return quartzPoint(CGPoint(x: frame.midX, y: frame.midY))
     }
 
     // The middle of the guest's pixel on screen.
     private func quartzPoint(of pixel: DisplayPoint) -> CGPoint? {
-        guard let size = display.size, let frame = Self.frame(of: size.width, size.height, in: bounds) else {
-            return nil
-        }
-        let x = min(max(pixel.x, 0), size.width - 1)
-        let y = min(max(pixel.y, 0), size.height - 1)
-        let scale = frame.width / CGFloat(size.width)
-        return quartzPoint(
-            CGPoint(
-                x: frame.minX + (CGFloat(x) + 0.5) * scale,
-                y: frame.minY + (CGFloat(size.height - y) - 0.5) * scale))
+        mapping?.point(of: pixel, in: bounds).flatMap { quartzPoint($0) }
     }
 
     // A point of the view in the global display space.
@@ -698,9 +783,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     }
 
     private func guestPoint(of drag: any NSDraggingInfo) -> DisplayPoint? {
-        guard let size = display.size else { return nil }
-        return Self.pixel(
-            at: convert(drag.draggingLocation, from: nil), in: bounds, width: size.width, height: size.height)
+        mapping?.pixel(at: convert(drag.draggingLocation, from: nil), in: bounds)
     }
 
     // The pixel of a display of `width` by `height` at a point of the view, whose frame shows it letterboxed and

@@ -33,7 +33,11 @@ import Testing
         let broken = Mutex(false)
         let shape = Mutex((width: 1920, height: 1200))
 
+        // How many images it made.
+        let images = Mutex(0)
+
         func image() -> CGImage? {
+            images.withLock { $0 += 1 }
             guard enabled.withLock({ $0 }), !broken.withLock({ $0 }) else { return nil }
             let (width, height) = shape.withLock { $0 }
             return CGContext(

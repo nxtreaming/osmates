@@ -87,3 +87,18 @@ date: 2026-11-10
   versions) and `summary.json`, in place of `summary.csv`. `benchmark.py summary <folder>...` joins one run per system
   into the JSON osmates.com/benchmarks reads, with each file's SHA-256; `--placeholder` writes the same shape with
   nothing measured.
+- 2026-11-13, Metal in macOS guests. `scripts/test/metal-probe` builds `osmates-metal-probe`, a Swift program on public
+  Metal API, with no shim in the guest. It prints JSON: the macOS version and build, the default `MTLDevice`'s name,
+  the `MTLGPUFamily` Apple, Mac, Common and Metal cases it supports, its argument buffers tier, ray tracing, maximum
+  buffer length, threadgroup memory, unified memory and recommended working set, and 20 timings, after 2 left out, of
+  a compute kernel (2^35 float operations in fused multiply-adds over 2^20 threads) and a render pass (32 blended
+  layers over a 2048 x 2048 RGBA8 target with a shading loop). Each timing runs from commit to completion, with the
+  GPU's own span when the device gives one. The probe checks what the GPU computed and fails rather than time a wrong
+  result. The group `metal`, on macOS machines only, runs it on the Mac before the clone starts, then copies it into
+  the guest and runs it through `vm exec` as root after the settle; `metal-mac.json` and `metal-guest.json` keep both
+  reports. The guest writes its report, so benchmark.py checks each field's type and range before it keeps or shows
+  one. `summary.json` gains `metalBenchmarks` (each benchmark's label, unit, rate unit and method) and a `metal`
+  section per run: null for Windows and Linux; for macOS a note, the two files with their SHA-256, and for the guest
+  and the Mac the system, the device and each benchmark's sample count, work, p50, p95, extremes, the GPU's p50 and
+  the rate at p50. `summary` refuses a macOS run whose report is missing or out of shape, or whose guest and Mac did
+  different work. osmates.com/benchmarks ignores the section until its page shows it.

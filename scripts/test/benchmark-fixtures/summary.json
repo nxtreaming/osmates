@@ -74,6 +74,22 @@
       "method": "`osmates snapshot revert` of the running clone to its snapshot with memory."
     }
   ],
+  "metalBenchmarks": [
+    {
+      "benchmark": "compute",
+      "label": "Metal compute",
+      "unit": "ms",
+      "rateUnit": "GFLOP/s",
+      "method": "A compute kernel of fused multiply-adds on float4 values, from commit to completion, after 2 runs left out. The rate is its float operations over the p50 time."
+    },
+    {
+      "benchmark": "render",
+      "label": "Metal render",
+      "unit": "ms",
+      "rateUnit": "Gpixel/s",
+      "method": "Triangles that cover an RGBA8 texture, blended in layers, each pixel running a short shading loop, from commit to completion, after 2 runs left out. The rate is the pixels drawn over the p50 time."
+    }
+  ],
   "runs": [
     {
       "run": "20261110T150000Z",
@@ -245,22 +261,59 @@
           "command": "osmates snapshot revert bench-20261110t150000z bench-memory-1",
           "note": ""
         }
-      ]
+      ],
+      "metal": null
     },
     {
-      "run": null,
+      "run": "20261110T140000Z",
       "system": "macOS",
-      "machine": null,
-      "machineConfiguration": null,
-      "guest": null,
-      "started": null,
-      "ended": null,
-      "invocation": null,
-      "mac": null,
-      "macos": null,
-      "osmates": null,
-      "tools": null,
-      "files": [],
+      "machine": "bench-macos",
+      "machineConfiguration": {
+        "cpuCount": 4,
+        "memorySize": 8589934592,
+        "diskSize": 68719476736,
+        "diskBus": null,
+        "network": "nat",
+        "acceleratedGraphics": false,
+        "origin": "macbase",
+        "source": {
+          "image": "macos",
+          "version": "27.1",
+          "build": "26B5050"
+        }
+      },
+      "guest": "macOS 27.1",
+      "started": "2026-11-10T14:00:00Z",
+      "ended": "2026-11-10T14:01:52Z",
+      "invocation": "make benchmark BENCH_MACHINE=bench-macos BENCH_OPTIONS=\"--only metal\"",
+      "mac": {
+        "name": "Mac mini",
+        "model": "Mac16,11",
+        "chip": "Apple M4 Pro",
+        "cores": 12,
+        "memoryGiB": 24
+      },
+      "macos": {
+        "version": "27.0.1",
+        "build": "27A510"
+      },
+      "osmates": {
+        "version": "0.1.0",
+        "build": "7",
+        "configuration": "Release",
+        "commit": "254b673f"
+      },
+      "tools": {},
+      "files": [
+        {
+          "name": "samples.csv",
+          "sha256": "1cbbb610700dd1d731888265c74339f7e74c62b465ed73f5105b21c9263ae661"
+        },
+        {
+          "name": "commands.txt",
+          "sha256": "4004b180ae492d5e5489ec8d74483531aeeb6081021b878219931e75c58d20e7"
+        }
+      ],
       "metrics": [
         {
           "metric": "run-first-command",
@@ -270,7 +323,7 @@
           "min": null,
           "max": null,
           "command": null,
-          "note": "not measured yet"
+          "note": "not measured: left out of this run with --only"
         },
         {
           "metric": "run-to-exit",
@@ -280,7 +333,7 @@
           "min": null,
           "max": null,
           "command": null,
-          "note": "not measured yet"
+          "note": "not measured: left out of this run with --only"
         },
         {
           "metric": "boot-to-agent",
@@ -290,7 +343,7 @@
           "min": null,
           "max": null,
           "command": null,
-          "note": "not measured yet"
+          "note": "not measured: left out of this run with --only"
         },
         {
           "metric": "fio-sequential-read",
@@ -300,7 +353,7 @@
           "min": null,
           "max": null,
           "command": null,
-          "note": "not measured yet"
+          "note": "not measured: left out of this run with --only"
         },
         {
           "metric": "fio-sequential-write",
@@ -310,7 +363,7 @@
           "min": null,
           "max": null,
           "command": null,
-          "note": "not measured yet"
+          "note": "not measured: left out of this run with --only"
         },
         {
           "metric": "fio-random-read",
@@ -320,7 +373,7 @@
           "min": null,
           "max": null,
           "command": null,
-          "note": "not measured yet"
+          "note": "not measured: left out of this run with --only"
         },
         {
           "metric": "fio-random-write",
@@ -330,7 +383,7 @@
           "min": null,
           "max": null,
           "command": null,
-          "note": "not measured yet"
+          "note": "not measured: left out of this run with --only"
         },
         {
           "metric": "iperf3-guest-to-host",
@@ -340,7 +393,7 @@
           "min": null,
           "max": null,
           "command": null,
-          "note": "not measured yet"
+          "note": "not measured: left out of this run with --only"
         },
         {
           "metric": "screenshot",
@@ -350,7 +403,7 @@
           "min": null,
           "max": null,
           "command": null,
-          "note": "not measured yet"
+          "note": "not measured: left out of this run with --only"
         },
         {
           "metric": "snapshot",
@@ -360,7 +413,7 @@
           "min": null,
           "max": null,
           "command": null,
-          "note": "not measured yet"
+          "note": "not measured: left out of this run with --only"
         },
         {
           "metric": "snapshot-with-memory",
@@ -370,7 +423,7 @@
           "min": null,
           "max": null,
           "command": null,
-          "note": "not measured yet"
+          "note": "not measured: left out of this run with --only"
         },
         {
           "metric": "revert-to-memory",
@@ -380,9 +433,133 @@
           "min": null,
           "max": null,
           "command": null,
-          "note": "not measured yet"
+          "note": "not measured: left out of this run with --only"
         }
-      ]
+      ],
+      "metal": {
+        "note": "",
+        "files": [
+          {
+            "name": "metal-guest.json",
+            "sha256": "0d55edecd7797db33467c5c1febc5c5da09ee5892914a3b0d37d34d28a655976"
+          },
+          {
+            "name": "metal-mac.json",
+            "sha256": "c042820d763447d9aa208ba7b9952882868b829e899734633e4fe86f1b9c9ab3"
+          }
+        ],
+        "guest": {
+          "operatingSystem": {
+            "build": "26B5050",
+            "version": "27.1.0"
+          },
+          "device": {
+            "argumentBuffersTier": 2,
+            "families": [
+              "apple1",
+              "apple2",
+              "apple3",
+              "apple4",
+              "apple5",
+              "apple6",
+              "apple7",
+              "mac1",
+              "mac2",
+              "common1",
+              "common2",
+              "common3",
+              "metal3"
+            ],
+            "hasUnifiedMemory": true,
+            "maxBufferLength": 4294967296,
+            "maxThreadgroupMemoryLength": 32768,
+            "name": "Apple Paravirtual device",
+            "raytracing": false,
+            "recommendedMaxWorkingSetSize": 6442450944
+          },
+          "benchmarks": [
+            {
+              "benchmark": "compute",
+              "samples": 5,
+              "work": 34359738368,
+              "p50": 13.912,
+              "p95": 14.869,
+              "min": 13.488,
+              "max": 15.034,
+              "gpuP50": null,
+              "rate": 2469.791
+            },
+            {
+              "benchmark": "render",
+              "samples": 5,
+              "work": 134217728,
+              "p50": 31.207,
+              "p95": 32.307,
+              "min": 30.884,
+              "max": 32.516,
+              "gpuP50": null,
+              "rate": 4.301
+            }
+          ]
+        },
+        "mac": {
+          "operatingSystem": {
+            "build": "26A434",
+            "version": "27.0.1"
+          },
+          "device": {
+            "argumentBuffersTier": 2,
+            "families": [
+              "apple1",
+              "apple2",
+              "apple3",
+              "apple4",
+              "apple5",
+              "apple6",
+              "apple7",
+              "apple8",
+              "apple9",
+              "mac1",
+              "mac2",
+              "common1",
+              "common2",
+              "common3",
+              "metal3",
+              "metal4"
+            ],
+            "hasUnifiedMemory": true,
+            "maxBufferLength": 14302248960,
+            "maxThreadgroupMemoryLength": 32768,
+            "name": "Apple M4 Pro",
+            "raytracing": true,
+            "recommendedMaxWorkingSetSize": 19069665280
+          },
+          "benchmarks": [
+            {
+              "benchmark": "compute",
+              "samples": 5,
+              "work": 34359738368,
+              "p50": 12.113,
+              "p95": 18.328,
+              "min": 11.089,
+              "max": 19.128,
+              "gpuP50": 11.913,
+              "rate": 2836.6
+            },
+            {
+              "benchmark": "render",
+              "samples": 5,
+              "work": 134217728,
+              "p50": 20.475,
+              "p95": 22.427,
+              "min": 19.379,
+              "max": 22.9,
+              "gpuP50": 20.257,
+              "rate": 6.555
+            }
+          ]
+        }
+      }
     },
     {
       "run": "20261110T120000Z",
@@ -560,7 +737,8 @@
           "command": null,
           "note": "not measured: left out of this run with --only"
         }
-      ]
+      ],
+      "metal": null
     }
   ]
 }

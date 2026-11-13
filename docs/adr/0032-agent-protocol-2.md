@@ -125,5 +125,8 @@ copy into the guest ran at 4 MB/s, and often stopped.
   inline on a vsock connection with nothing else in flight, one connection at a time, and with -32007 when
   systemd-resolved is not active; from its answer the connection carries DNS frames for the rest of its life. The
   macOS and Windows agents answer -32601.
+- [ADR-0202](0202-app-window-spike.md) adds `windows/watch` on 2026-11-13, which the Windows agent answers from its
+  resident session helper with one app's top-level windows, long-polled on WinEvent hooks, and the Linux and macOS
+  agents with -32007. Only a Debug worker's app window spike asks.
 
 Tests: `GuestAgentClientTests`, `XHCITests`, `USBSerialPortTests`, `HostFilesFromGuestTests.archivesAFileWithHolesWhole`, `IntegrationTests.AgentCore`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`, `osmates-agent tests`.

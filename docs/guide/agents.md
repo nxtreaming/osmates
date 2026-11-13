@@ -155,6 +155,43 @@ Screenshots are saved in `~/Library/Caches/com.osmates.OSMates/agent` and delete
 
 The shortcut commands don't take paths on your Mac. `osmates agent call` does, for tools such as `vm_pull`. Each copy asks you unless you allowed the folder.
 
+## Run an accessibility tool inside a machine
+
+An agent that knows a command-line accessibility tool can run it inside a machine. The tool works on the machine's apps, never on your Mac.
+
+1. Take a snapshot with `vm_snapshot`, or work in a clone. `vm_revert` removes the tool again.
+2. Download the tool inside the machine with `vm_exec` and `desktop`, into your home folder.
+3. Check the download against the checksum its release publishes.
+4. On macOS, allow OSMates Agent first, as below.
+5. Run the tool with `vm_exec` and `desktop`. It runs as the signed-in user and reaches the windows `screen_elements` reads.
+6. Add `background` for a tool that stays running or leaves a process behind, such as a server. Without it, the call waits for that process.
+7. Stop it with `job_cancel`.
+
+In Terminal:
+
+```sh
+osmates vm exec <machine> --desktop -- <tool> <arguments>
+osmates vm exec <machine> --desktop --detach -- <tool> <arguments>
+osmates job cancel <job>
+```
+
+### On macOS
+
+A tool run with `desktop` uses the access you gave OSMates Agent, the same access `screen_elements` needs.
+
+1. Allow OSMates Agent in the machine, as in [Let agents read the controls](macos.md#let-agents-read-the-controls).
+2. Start the tool after that. A tool that was already running, such as a server, doesn't see the change.
+
+Clones keep the access, so a clone runs the tool without asking. A tool that opens an app of its own asks for that app. Allow it the same way.
+
+### On Windows
+
+Tools that use UI Automation need no permission. Like `screen_elements`, they can't use the controls of a program that runs as administrator.
+
+### On a Linux desktop
+
+Tools that use AT-SPI get the desktop's display and session bus. They see the apps `screen_elements` sees.
+
 ## Connect over HTTP
 
 For a client that connects over the network, [turn on MCP over HTTP](remote.md#turn-it-on), [make a token](remote.md#make-a-token) and [point the client at it](remote.md#point-a-client-at-it).
