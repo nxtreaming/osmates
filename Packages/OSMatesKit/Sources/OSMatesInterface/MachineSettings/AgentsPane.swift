@@ -20,6 +20,7 @@ struct AgentsPane: View {
                     Text("Off", bundle: .module).tag(RecordingSetting.off)
                     Text("Screens and Output", bundle: .module).tag(RecordingSetting.on)
                     Text("Screens, Output and Video", bundle: .module).tag(RecordingSetting.video)
+                    Text("Trajectory", bundle: .module).tag(RecordingSetting.trajectory)
                 } label: {
                     Text("Record Agent Sessions", bundle: .module)
                 }
@@ -53,7 +54,7 @@ struct AgentsPane: View {
                 }
             } footer: {
                 Text(
-                    "OSMates keeps what agents see and do on this machine for 14 days, outside Time Machine: the screenshots they take, the screen after each of their steps, their programs’ output, the machine’s network log and, with video, the display without sound. OSMates takes screens and video of its own only while an agent holds the machine, never while you have it. Agents can’t read recordings through OSMates; programs that run as you, an agent’s shell included, can.",
+                    "OSMates keeps what agents see and do on this machine for 14 days, outside Time Machine: the screenshots they take, the screen after each of their steps, their programs’ output, the machine’s network log and, with video, the display without sound. With Trajectory, also every input the agent sends, its typed and pasted text included, and a tree after each step. OSMates takes screens and video of its own only while an agent holds the machine, never while you have it. Agents can’t read recordings through OSMates; programs that run as you, an agent’s shell included, can.",
                     bundle: .module
                 )
                 .foregroundStyle(.primary)

@@ -148,8 +148,13 @@ public actor DaemonConnection {
                     switch MessageEnvelope.peek(message, build: build) {
                     case .ours:
                         let request = Result { try MessageEnvelope.decode(WorkerRequest.self, from: message).body }
+                        let seq = MessageEnvelope.seq(of: message)
                         // At the vCPUs' QoS, or a guest that fills the Mac holds up its worker's answers (ADR-0070).
-                        Task(priority: .userInitiated) { await self?.respond(to: request, replyingTo: pending) }
+                        Task(priority: .userInitiated) {
+                            await AuditContext.$seq.withValue(seq) {
+                                await self?.respond(to: request, replyingTo: pending)
+                            }
+                        }
                     case .bootstrap(let name) where name == UpdateBootstrap.Message.end.rawValue:
                         let way = BootstrapMessages.way(from: message)
                         Task(priority: .userInitiated) { await self?.end(way, replyingTo: pending) }

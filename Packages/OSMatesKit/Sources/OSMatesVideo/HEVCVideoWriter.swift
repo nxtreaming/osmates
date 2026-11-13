@@ -141,6 +141,11 @@ public final class HEVCVideoWriter: @unchecked Sendable {
         state.withLock { $0.end }
     }
 
+    // The first frame's time, which the movie starts at; nil before one.
+    public var firstFrame: Duration? {
+        state.withLock { $0.first }
+    }
+
     // `time` is since the video began, and later than the last frame's. In real time, a frame the encoder is not ready
     // for is dropped.
     @discardableResult

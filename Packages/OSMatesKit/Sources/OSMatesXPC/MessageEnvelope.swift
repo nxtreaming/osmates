@@ -14,6 +14,8 @@ enum MessageEnvelope {
     static let toolKey = "tool"
     // Where in the app the request came from, which osmatesd takes from the app alone (ADR-0180).
     static let originKey = "origin"
+    // The trail seq of the request osmatesd serves while it asks a worker; trajectory inputs name it.
+    static let seqKey = "seq"
 
     enum Kind: Equatable {
         // Read whatever its build, as BootstrapMessages has it.
@@ -25,7 +27,7 @@ enum MessageEnvelope {
 
     static func encode(
         _ body: some Encodable, attachment: xpc_object_t? = nil, build: String, process: Int32? = nil,
-        tool: AuditToolCall? = nil, origin: AuditOrigin? = nil
+        tool: AuditToolCall? = nil, origin: AuditOrigin? = nil, seq: UInt64? = nil
     ) throws -> XPCDictionary {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
@@ -46,6 +48,9 @@ enum MessageEnvelope {
         if let origin {
             dictionary[originKey] = origin.rawValue
         }
+        if let seq = seq.flatMap({ Int64(exactly: $0) }) {
+            dictionary[seqKey] = seq
+        }
         return dictionary
     }
 
@@ -55,7 +60,12 @@ enum MessageEnvelope {
     {
         try encode(
             body, attachment: attachment, build: build, process: getpid(), tool: AuditContext.tool,
-            origin: AuditContext.origin)
+            origin: AuditContext.origin, seq: AuditContext.ticket?.seq)
+    }
+
+    static func seq(of dictionary: XPCDictionary) -> UInt64? {
+        let seq: Int64? = dictionary[seqKey]
+        return seq.flatMap { UInt64(exactly: $0) }
     }
 
     // A value this build does not know is dropped.

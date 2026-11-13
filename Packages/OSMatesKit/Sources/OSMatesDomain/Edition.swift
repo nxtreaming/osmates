@@ -36,6 +36,8 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
     case testMatrix
     // `osmates runner`, GitHub Actions and GitLab jobs each in a throwaway clone (ADR-0184).
     case ciRunners
+    // `osmates trajectory`, an agent's task in throwaway clones as trajectories, and their export (ADR-0203).
+    case trajectories
 
     // A protection keeps working once set, whatever the Mac runs later; turning it off never needs an edition
     // (ADR-0164 point 9).
@@ -43,7 +45,7 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
         switch self {
         case .proxyCredentials: true
         case .moreMachines, .startAtLogin, .keepMacAwake, .unattendedUpdate, .watchdog, .recordingExport,
-            .agentSandbox, .templates, .templatePush, .testMatrix, .ciRunners:
+            .agentSandbox, .templates, .templatePush, .testMatrix, .ciRunners, .trajectories:
             false
         }
     }
@@ -63,6 +65,7 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
         case .templatePush: "Pushing templates"
         case .testMatrix: "Test matrix"
         case .ciRunners: "CI runners"
+        case .trajectories: "Trajectories"
         }
     }
 
@@ -81,6 +84,7 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
         case .templatePush: "Pushing a template to a registry"
         case .testMatrix: "Running a test matrix"
         case .ciRunners: "Running CI jobs in throwaway clones"
+        case .trajectories: "Collecting and exporting agent trajectories"
         }
     }
 

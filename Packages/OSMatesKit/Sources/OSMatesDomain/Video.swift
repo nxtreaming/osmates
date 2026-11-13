@@ -7,11 +7,16 @@ public struct VideoLimits: Codable, Hashable, Sendable {
     public var framesPerSecond: Int
     // The worker ends the video while its volume has less free.
     public var freeRoom: UInt64
+    // A trajectory recording's: the worker times each input of the video's session on it (ADR-0203).
+    public var keepsInputs: Bool
 
-    public init(maxBytes: UInt64, framesPerSecond: Int = 5, freeRoom: UInt64 = HostRoom.toRun) {
+    public init(
+        maxBytes: UInt64, framesPerSecond: Int = 5, freeRoom: UInt64 = HostRoom.toRun, keepsInputs: Bool = false
+    ) {
         self.maxBytes = maxBytes
         self.framesPerSecond = framesPerSecond
         self.freeRoom = freeRoom
+        self.keepsInputs = keepsInputs
     }
 }
 
@@ -39,11 +44,19 @@ public struct VideoSummary: Codable, Hashable, Sendable {
     public var end: VideoEnd
     // Why a failed video failed.
     public var problem: String?
+    // When its first frame was taken, its time 0, RFC 3339 in UTC with milliseconds; nil without a frame.
+    public var began: String?
+    // With `keepsInputs`, the session's inputs on its timeline, and those past `VideoTimeline.maximumInputs`.
+    public var inputs: [TimedInput]?
+    public var inputsDropped: Int?
 
     public init(
         bytes: UInt64, frames: Int, dropped: Int = 0, duration: Double, width: Int, height: Int, end: VideoEnd,
-        problem: String? = nil
+        problem: String? = nil, began: String? = nil, inputs: [TimedInput]? = nil, inputsDropped: Int? = nil
     ) {
+        self.began = began
+        self.inputs = inputs
+        self.inputsDropped = inputsDropped
         self.bytes = bytes
         self.frames = frames
         self.dropped = dropped

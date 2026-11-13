@@ -7,4 +7,6 @@ public enum AuditContext {
     @TaskLocal public static var origin: AuditOrigin?
     // Set by osmatesd's router while it serves a request; JobQueue keeps it with the job it starts.
     @TaskLocal public static var ticket: AuditTicket?
+    // The trail seq of the osmatesd request this worker call serves; trajectory inputs name it.
+    @TaskLocal public static var seq: UInt64?
 }

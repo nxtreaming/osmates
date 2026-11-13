@@ -4301,7 +4301,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     shares: request.shares, creator: request.creator,
                     preset: request.preset, recording: request.recording, muted: request.muted,
                     egress: request.egress, keepsDisc: request.keepsDisc != false,
-                    keepsIdentifier: request.keepsIdentifier)
+                    keepsIdentifier: request.keepsIdentifier, sharesSourceAccess: request.sharesSourceAccess)
             }
         } else if isActive(source.id) {
             // A running machine's disks are cloned as for a snapshot: once its agent, if it answers, has written the
@@ -4317,7 +4317,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                         creator: request.creator,
                         preset: request.preset, recording: request.recording, muted: request.muted,
                         egress: request.egress, keepsDisc: request.keepsDisc != false,
-                        keepsIdentifier: request.keepsIdentifier,
+                        keepsIdentifier: request.keepsIdentifier, sharesSourceAccess: request.sharesSourceAccess,
                         staging: { _ = try await control.snapshot(into: files.url, includingMemory: false) })
                 }
             } catch {
@@ -4333,7 +4333,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     creator: request.creator,
                     preset: request.preset, recording: request.recording, muted: request.muted,
                     egress: request.egress, keepsDisc: request.keepsDisc != false,
-                    keepsIdentifier: request.keepsIdentifier)
+                    keepsIdentifier: request.keepsIdentifier, sharesSourceAccess: request.sharesSourceAccess)
             }
         }
         if let owner, !ownedByRun {

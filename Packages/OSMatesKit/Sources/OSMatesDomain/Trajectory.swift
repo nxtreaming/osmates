@@ -181,6 +181,13 @@ public struct TrajectoryRequest: Codable, Hashable, Sendable {
     public var seq: UInt64
     public var detail: [String: AuditValue]
     public var outcome: AuditOutcome?
+
+    public init(op: String, seq: UInt64, detail: [String: AuditValue], outcome: AuditOutcome?) {
+        self.op = op
+        self.seq = seq
+        self.detail = detail
+        self.outcome = outcome
+    }
 }
 
 public struct TrajectoryStepExtra: Codable, Hashable, Sendable {
@@ -192,6 +199,8 @@ public struct TrajectoryStepExtra: Codable, Hashable, Sendable {
     public var casts: [String]?
     // The lines of `egress.jsonl` copied at the end of its requests (ADR-0101 point 17).
     public var egress: [TrajectoryLines]?
+    // A trajectory entry's lines of `events.jsonl`, the inputs its requests sent (ADR-0203).
+    public var events: [TrajectoryLines]?
     // The step's image is the newest screen before it: the step changed nothing OSMates saw.
     public var unchanged: Bool?
     // A system step's event from the trail.
@@ -214,6 +223,8 @@ public struct TrajectoryRecordingExtra: Codable, Hashable, Sendable {
     public var trees: [String]
     // The display's videos that left a file (ADR-0101 point 13).
     public var videos: [String]?
+    // A trajectory recording's inputs, a file a video (ADR-0203).
+    public var inputs: [String]?
     // The machine's egress log while the recording was open (point 17).
     public var egress: TrajectoryEgress?
     public var problems: [String]
@@ -320,6 +331,7 @@ public enum TrajectoryBuilder {
         let attached = attach(screens.filter { $0.cause == .lease || $0.cause == .resumed }, to: events)
 
         let videos = RecordingFiles.videos(in: index).map { path($0.file) }
+        let inputs = RecordingFiles.inputs(in: index).map { path($0.file) }
         let egress = egress(of: index, machine: open?.machine, path: path)
         var steps = [opening(open, id: id, session: session, hasVideo: !videos.isEmpty, egress: egress)]
         let items = (calls.map(Item.call) + events.map(Item.event)).sorted { $0.seq < $1.seq }
@@ -358,7 +370,7 @@ public enum TrajectoryBuilder {
                 TrajectoryRecordingExtra(
                     recording: id, machine: open?.machine, firstSeq: records.first?.seq,
                     lastSeq: records.last?.seq, casts: casts, trees: trees, videos: videos.isEmpty ? nil : videos,
-                    egress: egress, problems: problems)))
+                    inputs: inputs.isEmpty ? nil : inputs, egress: egress, problems: problems)))
         return (document, problems)
     }
 

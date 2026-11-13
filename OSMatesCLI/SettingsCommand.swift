@@ -166,9 +166,10 @@ extension VirtualMachineCommand {
                 lines the machine's egress log got, for 14 days, outside Time Machine; `osmates recordings` lists, \
                 shows and exports them. --record video also \
                 keeps an HEVC video of the display while the agent holds the machine, on the Mac's hardware encoder, \
-                without sound. It applies at once, and an agent's session already going is recorded from its next \
-                call. Clones keep it; the agent-sandbox preset turns it on. Agents can't change it or read recordings \
-                through OSMates.
+                without sound. --record trajectory also keeps every input the agent sends, with its keys and text, \
+                timed on the video, and a tree after each step that changes the screen. It applies at once, and an \
+                agent's session already going is recorded from its next call. Clones keep it; the agent-sandbox \
+                preset turns it on. Agents can't change it or read recordings through OSMates.
 
                 --mute and --no-mute say whether the Mac plays the machine's sound; muted, the guest still plays. \
                 Machines on OSMates' own engine, Windows and Linux, and macOS machines have sound; on \
@@ -289,7 +290,9 @@ extension VirtualMachineCommand {
         @Option(help: "The disk's new size, such as 96G.")
         var disk: ByteCount?
 
-        @Option(help: ArgumentHelp("Record agents' sessions: off, on, or video.", valueName: "off|on|video"))
+        @Option(
+            help: ArgumentHelp(
+                "Record agents' sessions: off, on, video or trajectory.", valueName: "off|on|video|trajectory"))
         var record: RecordingArgument?
 
         @Flag(inversion: .prefixedNo, help: "Mute the machine on the Mac; --no-mute plays its sound.")

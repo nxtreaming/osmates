@@ -418,6 +418,7 @@ extension AgentGate: VirtualMachineService {
         request.shares = []
         request.clipboard = .off
         request.recording = nil
+        request.sharesSourceAccess = false
         request.muted = true
         return request
     }

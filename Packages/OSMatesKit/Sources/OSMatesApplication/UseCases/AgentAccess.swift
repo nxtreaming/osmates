@@ -438,7 +438,18 @@ public actor AgentAccess {
         if facts == nil {
             facts = await self.facts(of: id)
         }
-        guard let facts, let implied = try await implied(client: client, session: session, on: facts, depth: depth)
+        guard let facts else { return held }
+        // A clone the person made for a trajectory run lends every client its access to the source (ADR-0203).
+        if facts.sharesOriginAccess, facts.creator != client, let origin = facts.origin {
+            let source = try await self.held(
+                client: client, session: session, on: .machine(origin), facts: nil, depth: depth + 1)
+            held.scopes.formUnion(source.scopes)
+            held.folders += source.folders
+            if let end = source.until {
+                held.until = min(held.until ?? end, end)
+            }
+        }
+        guard let implied = try await implied(client: client, session: session, on: facts, depth: depth)
         else { return held }
         held.isCreator = true
         held.scopes.formUnion(implied.scopes)

@@ -189,13 +189,16 @@ public struct CloneRequest: Codable, Hashable, Sendable {
     public var keepsDisc: Bool?
     // A macOS clone with its source's machine identifier, so that Xcode's provisioning UDID stays (ADR-0176).
     public var keepsIdentifier: Bool
+    // Every agent's client may do on the clone what it may do on the source; the person's only (ADR-0203).
+    public var sharesSourceAccess: Bool
 
     public init(
         source: String?, snapshot: String? = nil, name: String, isEphemeral: Bool = false, ownerProcess: Int32? = nil,
         boundToSession: Bool = false, clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil,
         creator: String? = nil,
         preset: MachinePreset? = nil, recording: RecordingSetting? = nil, muted: Bool? = nil,
-        egress: EgressPolicy? = nil, keepsDisc: Bool? = nil, keepsIdentifier: Bool = false
+        egress: EgressPolicy? = nil, keepsDisc: Bool? = nil, keepsIdentifier: Bool = false,
+        sharesSourceAccess: Bool = false
     ) {
         self.source = source
         self.snapshot = snapshot
@@ -212,6 +215,7 @@ public struct CloneRequest: Codable, Hashable, Sendable {
         self.egress = egress
         self.keepsDisc = keepsDisc
         self.keepsIdentifier = keepsIdentifier
+        self.sharesSourceAccess = sharesSourceAccess
     }
 
     // The request as its preset leaves it.

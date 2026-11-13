@@ -70,6 +70,61 @@ public enum ChildProcess {
             status: status, output: try output.contents(), errors: try errors.contents(), timedOut: child.timedOut)
     }
 
+    public struct Ended: Sendable {
+        public var status: Int32
+        // The signal that ended it, whose number `status` then is.
+        public var signal: Int32?
+        public var timedOut: Bool
+    }
+
+    // Process makes the program lead its own process group, so its limit and a cancel end what it started too.
+    public static func run(
+        _ program: URL, _ arguments: [String], environment: [String: String]?, in folder: URL?, output: FileHandle,
+        errors: FileHandle, within limit: Duration
+    ) async throws -> Ended {
+        try Task.checkCancellation()
+        let process = Process()
+        process.executableURL = program
+        process.arguments = arguments
+        if let environment {
+            process.environment = environment
+        }
+        if let folder {
+            process.currentDirectoryURL = folder
+        }
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = output
+        process.standardError = errors
+        let child = Child(group: true)
+        let ended = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Ended, any Error>) in
+                process.terminationHandler = { ended in
+                    child.ended()
+                    let signalled = ended.terminationReason == .uncaughtSignal
+                    continuation.resume(
+                        returning: Ended(
+                            status: ended.terminationStatus, signal: signalled ? ended.terminationStatus : nil,
+                            timedOut: child.timedOut))
+                }
+                guard !child.isCancelled else {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                do {
+                    try process.run()
+                } catch {
+                    continuation.resume(throwing: error)
+                    return
+                }
+                child.started(process.processIdentifier, within: limit)
+            }
+        } onCancel: {
+            child.cancel()
+        }
+        try Task.checkCancellation()
+        return ended
+    }
+
     // A file in the user's temporary folder that loses its name once both ends are open: what a program says, a
     // credential helper's secret among it, is never on disk under a name, and an ended osmatesd leaves none behind.
     private struct UnnamedFile {
@@ -99,6 +154,13 @@ public enum ChildProcess {
 
     // The started program's pid, signalled only before its end is known, so that a pid used again is left alone.
     private final class Child: Sendable {
+        // Its process group too, which the program leads.
+        private let group: Bool
+
+        init(group: Bool = false) {
+            self.group = group
+        }
+
         private struct State {
             var pid: pid_t?
             var hasEnded = false
@@ -157,15 +219,28 @@ public enum ChildProcess {
             guard send(SIGTERM) else { return }
             Task { [self] in
                 try? await Task.sleep(for: ChildProcess.killAfter)
-                _ = send(SIGKILL)
+                forceEnd()
             }
         }
 
         private func send(_ signal: Int32) -> Bool {
             state.withLock { state in
                 guard let pid = state.pid, !state.hasEnded else { return false }
-                kill(pid, signal)
+                if !group || kill(-pid, signal) != 0 {
+                    kill(pid, signal)
+                }
                 return true
+            }
+        }
+
+        private func forceEnd() {
+            state.withLock { state in
+                guard let pid = state.pid else { return }
+                // A group outlives its leader, and its id is not given out while a member lives: ESRCH when none does.
+                if group, kill(-pid, SIGKILL) == 0 { return }
+                if !state.hasEnded {
+                    kill(pid, SIGKILL)
+                }
             }
         }
     }

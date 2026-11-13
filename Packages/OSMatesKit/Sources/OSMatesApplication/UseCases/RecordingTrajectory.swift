@@ -7,7 +7,7 @@ public struct RecordingTrajectory: Sendable {
     public enum Paths: Sendable {
         // The recording's own files, for `recordings show`.
         case absolute
-        // `images/`, `trees/`, `casts/`, `video/` and `egress.jsonl` beside `trajectory.json`, for an export.
+        // `images/`, `trees/`, `casts/`, `video/`, `inputs/` and `egress.jsonl` beside `trajectory.json`: an export.
         case relative
     }
 
@@ -159,7 +159,7 @@ public struct RecordingTrajectory: Sendable {
         return (lines, problems)
     }
 
-    // Each screen once, each tree, cast and video, and the egress log, with the SHA-256 the index gives it.
+    // Each screen once and every other file, with the SHA-256 the index gives it.
     static func files(of index: [RecordingIndexLine]) -> [RecordingFile] {
         var files: [RecordingFile] = []
         var named = Set<String>()
@@ -171,7 +171,7 @@ public struct RecordingTrajectory: Sendable {
             guard let file = line.file, line.type != .videoEnd, named.insert(file).inserted else { continue }
             let sha256: String?
             switch line.type {
-            case .screen, .tree: sha256 = line.sha256
+            case .screen, .tree, .inputs: sha256 = line.sha256
             case .cast: sha256 = line.job.flatMap { ends[$0] }?.sha256
             case .video:
                 guard let video = videos.first(where: { $0.file == file }) else { continue }

@@ -43,6 +43,7 @@ from .results import (
     TypingResult,
     Verification,
 )
+from .trajectories import TrajectoryClone, TrajectoryExport, TrajectoryRun, Trajectories
 from .transport import CommandLine, Image, ToolResult, Transport
 
 __version__ = "0.1.0"
@@ -93,6 +94,10 @@ __all__ = [
     "StopResult",
     "Template",
     "ToolResult",
+    "TrajectoryClone",
+    "TrajectoryExport",
+    "TrajectoryRun",
+    "Trajectories",
     "Transport",
     "TypingResult",
     "Verification",

@@ -213,7 +213,7 @@ struct OverviewAgent: View {
     // A machine that records agents' sessions says so while one uses it (ADR-0101).
     private var isRecorded: Bool {
         switch facts.entry.configuration?.recording {
-        case .on?, .video?: true
+        case .on?, .video?, .trajectory?: true
         case .off?, nil: false
         }
     }

@@ -388,7 +388,7 @@ public actor SessionRecorder: SessionRecording {
             }
             for key in recordings.keys where key.machine == id {
                 recordings[key]?.machine.setting = machine.setting
-                if machine.setting == .video {
+                if machine.setting.recordsVideo {
                     startVideo(key)
                 } else {
                     await stopVideo(key, .closed)
@@ -858,7 +858,7 @@ public actor SessionRecorder: SessionRecording {
     // Off the request's way: the worker records the display into the recording's next video file while the machine
     // runs, within what is left of its budget (ADR-0101 point 13).
     private func startVideo(_ key: Key) {
-        guard !closing, var recording = recordings[key], recording.machine.setting == .video, recording.video == nil,
+        guard !closing, var recording = recordings[key], recording.machine.setting.recordsVideo, recording.video == nil,
             recording.closeUnderWay == nil, !recording.videoRefused, !recording.capped.contains(.video)
         else { return }
         let spent = recording.spent[.video] ?? 0
@@ -876,7 +876,9 @@ public actor SessionRecorder: SessionRecording {
         recording.videos += 1
         let file = RecordingFiles.video(recording.videos)
         let url = store.folder(of: recording.id, machine: key.machine).appending(path: file)
-        let videoLimits = VideoLimits(maxBytes: limits.video - spent, freeRoom: limits.freeRoom)
+        let videoLimits = VideoLimits(
+            maxBytes: limits.video - spent, freeRoom: limits.freeRoom,
+            keepsInputs: recording.machine.setting.keepsInputs)
         let id = recording.id
         recording.video = Video(file: file)
         recordings[key] = recording
@@ -974,6 +976,9 @@ public actor SessionRecorder: SessionRecording {
     ) {
         let ended = summary?.end ?? end
         write(.videoEnd(at: now(), file: file, end: ended, summary: summary, bytes: bytes, sha256: sha256), key)
+        if let summary, bytes != nil {
+            keepInputs(of: file, summary, key)
+        }
         if let bytes, sha256 != nil {
             recordings[key]?.spent[.video, default: 0] += bytes
             recordings[key]?.bytes += bytes
@@ -991,6 +996,24 @@ public actor SessionRecorder: SessionRecording {
         case .closed, .machineStopped, .osmatesdLost:
             break
         }
+    }
+
+    // A trajectory recording's inputs on the video's timeline, a line each, beside it (ADR-0203).
+    private func keepInputs(of video: String, _ summary: VideoSummary, _ key: Key) {
+        let inputs = summary.inputs ?? []
+        guard !inputs.isEmpty || (summary.inputsDropped ?? 0) > 0, let number = RecordingFiles.videoNumber(of: video)
+        else { return }
+        var data = Data()
+        for input in inputs {
+            guard let line = try? input.line else { continue }
+            data.append(line)
+        }
+        let file = RecordingFiles.inputs(number)
+        guard writeMedia(data, to: file, budget: .screens, key, seq: nil) else { return }
+        write(
+            .inputs(
+                at: now(), file: file, video: video, lines: inputs.count, dropped: summary.inputsDropped ?? 0,
+                bytes: UInt64(data.count), sha256: AuditDigest.sha256Hex(data)), key)
     }
 
     // A worker's own words, without the transport's.
@@ -1094,6 +1117,23 @@ public actor SessionRecorder: SessionRecording {
             // A capture past its limit is cancelled, and the one waiting for it wrote why.
             guard !Task.isCancelled else { return }
             write(.missed(at: now(), seq: screen.seq, what: "screen", reason: String(describing: error)), key)
+            return
+        }
+        await readTree(after: screen)
+    }
+
+    // Kept at the step's seq, as the agent's own reads are; a step whose screen did not change gets none.
+    private func readTree(after screen: Screen) async {
+        let key = screen.key
+        guard screen.cause == .after, let seq = screen.seq, recordings[key]?.machine.setting.keepsInputs == true
+        else { return }
+        do {
+            let tree = try await source.accessibilityTree(of: key.machine)
+            guard recordings[key] != nil else { return }
+            keep(tree, key, seq: seq)
+        } catch {
+            guard !Task.isCancelled else { return }
+            write(.missed(at: now(), seq: seq, what: "tree", reason: String(describing: error)), key)
         }
     }
 }

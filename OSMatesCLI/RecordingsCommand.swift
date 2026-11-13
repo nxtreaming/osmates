@@ -15,7 +15,8 @@ struct RecordingsCommand: AsyncParsableCommand {
             A machine whose recording is on, with `osmates vm set <machine> --record on` or the agent-sandbox \
             preset, keeps each agent's session on it: the screenshots the agent got, a screen after each of its \
             steps while it held the machine, the accessibility trees it read, its programs' output and the lines the \
-            machine's egress log got; --record video adds a video of the display while the agent held the machine. \
+            machine's egress log got; --record video adds a video of the display while the agent held the machine, \
+            and --record trajectory every input timed on it and a tree after each step. \
             OSMates keeps a recording 14 days, outside Time Machine, at most 10 GiB for all of them. Agents can't \
             read recordings through OSMates; programs that run as you can.
 
@@ -129,11 +130,11 @@ struct RecordingsCommand: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Export a recording as an ATIF v1.6 trajectory.",
             discussion: """
-                Writes trajectory.json with images/, trees/, casts/, video/ and egress.jsonl beside it into a new or \
-                empty folder, checking each file's SHA-256 against the recording's index while it copies and the \
-                index against the audit trail. Exits 1, naming what differs or is missing, or a recording that is \
-                still open, after writing the rest. A call the trail has no result for, such as one osmatesd's exit \
-                cut, is only a note. Exporting needs OSMates Pro.
+                Writes trajectory.json with images/, trees/, casts/, video/, egress.jsonl and, at the trajectory \
+                level, inputs/ beside it into a new or empty folder, checking each file's SHA-256 against the \
+                recording's index while it copies and the index against the audit trail. Exits 1, naming what \
+                differs or is missing, or a recording that is still open, after writing the rest. A call the trail \
+                has no result for, such as one osmatesd's exit cut, is only a note. Exporting needs OSMates Pro.
                 """)
 
         @Argument(help: "The recording, such as rec-0123456789ab.", transform: RecordingsCommand.recording)

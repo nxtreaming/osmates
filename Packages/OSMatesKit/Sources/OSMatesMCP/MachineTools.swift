@@ -810,6 +810,9 @@ extension VirtualMachineToolbox {
             "Recording: screens and output, kept 14 days; agents can't read recordings through OSMates."
         case .video:
             "Recording: screens, output and video, kept 14 days; agents can't read recordings through OSMates."
+        case .trajectory:
+            "Recording: screens, output, video, every input and a tree after each step, kept 14 days; agents can't "
+                + "read recordings through OSMates."
         }
     }
 
