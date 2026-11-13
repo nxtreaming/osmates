@@ -380,7 +380,9 @@ Virtualization wraps Apple's VM framework in `VirtualizationEngine` and `Virtual
 Application, Domain, GPU and Scanout. It builds the VM configuration and implements display, input, saved state and
 guest connections through public APIs. `SecureBootStore` makes a Linux machine's variable store match its Secure Boot
 setting at each cold start, with the framework's default keys
-([ADR-0167](adr/0167-secure-boot-for-signed-linux-loaders.md)). The worker supplies networking, guest-client
+([ADR-0167](adr/0167-secure-boot-for-signed-linux-loaders.md)). A Linux machine with nested virtualization gets the
+generic platform's nested mode where `FrameworkNestedVirtualization`, its `NestedVirtualizationSupport`, says the Mac
+offers it ([ADR-0205](adr/0205-nested-virtualization-at-el2.md)). The worker supplies networking, guest-client
 construction and other adapter connections through closures. Framework machines run on the main actor, while Apple's
 service executes their virtual devices ([ADR-0011](adr/0011-display-capture-and-input.md),
 [ADR-0017](adr/0017-macos-machines.md), [ADR-0064](adr/0064-hypervisor-memory-and-suspend.md)).
@@ -394,10 +396,12 @@ and saved state. It depends on Application, Domain, GPU, Scanout and TPM. A Linu
 on the engine's PCI transport, whose blobs reach the guest through a BAR in a 64-bit window above RAM
 ([ADR-0193](adr/0193-accelerated-gpu-on-the-engine.md)). `USBVideoDevice` is a machine's camera on root hub port 11
 while its setting is on, and `MachineCamera` feeds it the Mac's camera by `CameraPolicy`
-([ADR-0198](adr/0198-usb-camera-on-the-engine.md)). The worker supplies networking, file service, host sound, the
+([ADR-0198](adr/0198-usb-camera-on-the-engine.md)). A machine with nested virtualization runs its vCPUs at EL2, and the
+worker supplies `HypervisorNestedVirtualization` as its `NestedVirtualizationSupport`
+([ADR-0205](adr/0205-nested-virtualization-at-el2.md)). The worker supplies networking, file service, host sound, the
 Mac's cameras, display connections, the GPU's renderer and the Mac's USB devices, keeping those adapters out of the
-engine's dependency graph. Device registers and guest memory are untrusted parser inputs, not ordinary application values
-([ADR-0018](adr/0018-hypervisor-engine.md), [ADR-0020](adr/0020-hypervisor-devices.md),
+engine's dependency graph. Device registers and guest memory are untrusted parser inputs, not ordinary application
+values ([ADR-0018](adr/0018-hypervisor-engine.md), [ADR-0020](adr/0020-hypervisor-devices.md),
 [ADR-0064](adr/0064-hypervisor-memory-and-suspend.md)).
 
 ### `OSMatesScanout`
@@ -420,6 +424,8 @@ supplies mechanisms to the composition roots; the supervisor and access use case
 as one generic password in the login keychain, found by its attributes and read, changed or deleted by reference
 ([ADR-0160](adr/0160-proxy-credentials.md)). `SystemHostXcode` checks that the Mac's Xcode is Apple's before the
 template for Xcode work copies it into a machine ([ADR-0179](adr/0179-macos-template-for-xcode-work.md)).
+`HypervisorNestedVirtualization` asks Hypervisor.framework whether this Mac gives a VM EL2, for osmatesd's limits and
+the worker's engine ([ADR-0205](adr/0205-nested-virtualization-at-el2.md)).
 
 ### `OSMatesStorage`
 
