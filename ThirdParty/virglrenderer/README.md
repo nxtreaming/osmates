@@ -50,6 +50,11 @@ the render server path it would fork and exec when the worker handed it none nam
     texture border clamp, such as ANGLE on Metal, refused a sampler state with `CLAMP_TO_BORDER`, which ended the
     guest's context, Xorg's and Chromium's as they started. There it now samples as `CLAMP_TO_EDGE`, and the mirror
     clamp modes as `GL_EXT_texture_mirror_clamp_to_edge` or mirrored repeat, as GLES warnings.
+  - `8474628c` vrend: render to texture only where ANGLE completes the framebuffer, on top of `2108479a` and not sent
+    upstream on its own. ANGLE completes a multisample framebuffer only when every attachment renders to texture with
+    one sample count, or none does, and a guest's depth and stencil never do, so Chromium's contexts ended on
+    `GL_FRAMEBUFFER_INCOMPLETE_MULTISAMPLE`. Where multisample textures come from `GL_ANGLE_texture_multisample`,
+    vrend no longer reports implicit MSAA, and an incomplete framebuffer logs each attachment's format and samples.
 - Merge requests not carried: !1688 (fences through a pipe where there is no eventfd) changes only a renderer without
   vrend; with vrend, virglrenderer keeps no fence thread on macOS, and the worker's polling retires Venus' fences from
   the shared memory the render server writes them to. !1696 (memory export through import) would give the guest
