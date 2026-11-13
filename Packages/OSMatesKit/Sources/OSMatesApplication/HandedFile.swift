@@ -6,10 +6,13 @@ import OSMatesDomain
 public struct HandedFile: Sendable {
     public let handle: FileHandle
     public let name: String
+    // Where the client opened it, which only Linux from an ISO sends on, for its DVD drive (ADR-0204).
+    public let url: URL?
 
-    public init(handle: FileHandle, name: String) {
+    public init(handle: FileHandle, name: String, url: URL? = nil) {
         self.handle = handle
         self.name = name
+        self.url = url
     }
 }
 

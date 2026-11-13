@@ -4,6 +4,8 @@ import Foundation
 public enum OpenedFileProblem: Hashable, Sendable {
     case notInstallationFile
     case notWindowsMedia
+    // An ISO without Windows whose firmware would find no arm64 loader, with the reading's words (ADR-0204).
+    case notBootableISO(String)
     case wrongKind(InstallationFileKind)
 
     public func explanation(file: String) -> Explanation {
@@ -18,8 +20,13 @@ public enum OpenedFileProblem: Hashable, Sendable {
             Explanation(
                 problem: "\(file) is not an ISO image of Windows: OSMates finds no Windows Setup in it.",
                 suggestion:
-                    "OSMates installs only Windows 11 for Arm from an ISO image. For Linux, choose a cloud image below, "
-                    + "or Linux from a Disk Image with your distribution's arm64 cloud image.",
+                    "OSMates installs only Windows 11 for Arm from an ISO image. For Linux, choose an arm64 ISO with "
+                    + "Linux from an ISO File, or a cloud image below.",
+                kind: .wrongInput)
+        case .notBootableISO(let reason):
+            Explanation(
+                problem: "\(file) holds no Windows Setup, and a Linux machine would not start from it: \(reason)",
+                suggestion: "Download your distribution's ISO for arm64 (aarch64), or choose a cloud image below.",
                 kind: .wrongInput)
         case .wrongKind(let kind):
             Explanation(

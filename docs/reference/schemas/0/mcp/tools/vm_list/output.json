@@ -955,8 +955,11 @@
     "LinuxInstaller": {
       "enum": [
         "omarchy",
-        "subiquity",
-        "anaconda"
+        "ubuntuServer",
+        "fedoraServer",
+        "fedoraWorkstation",
+        "centOSStream",
+        "openSUSELeap"
       ],
       "type": "string"
     },
@@ -1266,6 +1269,10 @@
           "type": "integer"
         },
         "creator": {
+          "type": "string"
+        },
+        "disc": {
+          "format": "uri",
           "type": "string"
         },
         "diskSize": {

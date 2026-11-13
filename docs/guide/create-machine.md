@@ -15,7 +15,7 @@ Create a machine from a template, an installation file or an image OSMates downl
 The form offers these systems:
 
 - **Templates:** machines you [made into templates](templates.md). They're listed first.
-- **Linux:** Debian 13, Ubuntu 26.04 LTS, Fedora 44 Cloud, Debian 13 Desktop, Omarchy, Ubuntu Server 26.04 LTS (ISO), Fedora Server 44 (ISO) or **Linux from a Disk Image…**.
+- **Linux:** Debian 13, Ubuntu 26.04 LTS, Fedora 44 Cloud, Debian 13 Desktop, Omarchy, Ubuntu Server 26.04 LTS (ISO), Fedora Server 44 (ISO), Fedora Workstation 44 (ISO), CentOS Stream 10 (ISO), openSUSE Leap 16.0 (ISO), **Linux from a Disk Image…** or **Linux from an ISO File…**.
 - **macOS:** **macOS from Apple**, or **macOS from an IPSW File…**.
 - **Windows:** **Windows 11 for Arm from an ISO File…**. The ISO must be Arm64.
 - **From Another App…:** [move a machine](import-machine.md) from another app.
@@ -30,7 +30,7 @@ In Terminal, `osmates vm images` lists the systems and defaults. With no options
 osmates vm create dev
 ```
 
-Pass the installation file with `--iso` for Windows, `--ipsw` for macOS or `--image` for a Linux disk image. The [command reference](https://osmates.com/docs/cli/vm/create) lists the other options.
+Pass the installation file with `--iso` for Windows or `linux-iso`, `--ipsw` for macOS or `--image` for a Linux disk image. The [command reference](https://osmates.com/docs/cli/vm/create) lists the other options.
 
 ## Create from a file
 
@@ -42,7 +42,7 @@ You can also:
 - Drop an ISO or IPSW onto the Dock icon.
 - Open an ISO or IPSW with Finder's **Open With**.
 
-A Windows ISO is checked before it's copied. An x64 ISO, or one that isn't Windows, is refused with a reason.
+A Windows ISO is checked before it's copied. An x64 ISO is refused with a reason. An arm64 Linux ISO opens **Linux from an ISO File**, and one for x86_64 PCs is refused.
 
 ## Follow an installation
 

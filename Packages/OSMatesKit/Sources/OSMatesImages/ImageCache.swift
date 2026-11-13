@@ -667,6 +667,22 @@ public actor ImageCache: ImageProvider {
         }
     }
 
+    // An ISO boots as a RAW disk: a hybrid one's partition table names the FAT volume with its loader.
+    public func installerDisc(of file: HandedFile) async throws -> DiskImageInfo {
+        try await using {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let folder = directory.appending(path: "inspect-\(UUID().uuidString)", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            do {
+                return try await unpacker.run(
+                    file.handle, into: folder, options: ImageUnpacker.Options(format: .iso, limit: .max, check: true))
+            } catch let error as ImageError {
+                throw serviceError(error)
+            }
+        }
+    }
+
     public func windowsMedia(of file: HandedFile) async throws -> WindowsMediaReading {
         do {
             return try await windowsMediaReader.read(file.handle)

@@ -7,7 +7,8 @@ import Testing
 // form's file row or under a creation's interruption (ADR-0122).
 @Suite struct OpenedFileProblemTests {
     static let all: [OpenedFileProblem] = [
-        .notInstallationFile, .notWindowsMedia, .wrongKind(.iso), .wrongKind(.ipsw), .wrongKind(.diskImage),
+        .notInstallationFile, .notWindowsMedia, .notBootableISO(DiskImageProblem.x86Only.description), .wrongKind(.iso),
+        .wrongKind(.ipsw), .wrongKind(.diskImage),
     ]
 
     @Test func eachNamesTheFileAndIsAWrongFileWithoutActions() {
@@ -33,7 +34,18 @@ import Testing
         #expect(
             explanation.problem.description
                 == "debian.iso is not an ISO image of Windows: OSMates finds no Windows Setup in it.")
-        #expect(explanation.suggestion?.contains("Linux from a Disk Image") == true)
+        #expect(explanation.suggestion?.contains("Linux from an ISO File") == true)
+    }
+
+    // An ISO the firmware would not start a Linux machine from says why with the reading's words (ADR-0204).
+    @Test func anISOWithoutAnArm64LoaderGivesTheReadingsReason() {
+        let explanation = OpenedFileProblem.notBootableISO(DiskImageProblem.x86Only.description)
+            .explanation(file: "ubuntu-amd64.iso")
+        #expect(
+            explanation.problem.description
+                == "ubuntu-amd64.iso holds no Windows Setup, and a Linux machine would not start from it: "
+                + DiskImageProblem.x86Only.description)
+        #expect(explanation.suggestion?.contains("arm64 (aarch64)") == true)
     }
 
     @Test func anotherKindSaysWhatTheSystemInstallsFrom() {

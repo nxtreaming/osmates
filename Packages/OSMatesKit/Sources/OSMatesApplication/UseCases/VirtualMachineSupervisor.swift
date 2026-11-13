@@ -1746,8 +1746,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             Self.isToldOfTheAgent(machine), machine.firstAgentAnswer == nil
         else { return error }
         agentWaitsEnded.insert(id)
+        // Linux installed by hand takes its agent from its OSMATES disc, as an imported machine does (ADR-0204).
         return .guestAgentNeverAnswered(
-            machine: machine.name, system: machine.operatingSystem, imported: machine.imported != nil)
+            machine: machine.name, system: machine.operatingSystem, imported: machine.takesAgentFromDisc)
     }
 
     // Its agent comes from its seed, its disc or the macOS share, which the person may need to run (ADR-0147 points 3
@@ -3502,6 +3503,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         switch template.system {
         case .linux:
+            // The person installs it in its window; the creation boots nothing (ADR-0204).
+            if template.needsDisc {
+                progress(.finishing)
+                return try await library.finishLinuxISOCreation(creation)
+            }
             if template.becomesTemplate {
                 // A worker without a window boots the staged machine once: cloud-init sets it up, the seal empties what
                 // each machine made from it takes of its own, and the guest turns itself off (ADR-0162).
@@ -3630,7 +3636,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         try await install(
             installer.title, with: spec, showing: .installingLinux(installer: installer), then: .finishing,
-            opensWindow: false, within: timing.installerSetUpTimeout, progress: progress,
+            opensWindow: false, within: installerLimit(of: installer), progress: progress,
             failure: { self.installerFailure(of: spec, installer: installer) },
             installed: { try self.installerOutcome(of: spec, installer: installer) })
     }
@@ -3687,7 +3693,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     private func desktopLimit(of template: MachineTemplate?) -> Duration {
-        template?.installer == nil ? timing.desktopSetUpTimeout : timing.installerSetUpTimeout
+        template?.installer.map(installerLimit) ?? timing.desktopSetUpTimeout
+    }
+
+    // An installer that takes its packages from the distribution's mirrors has a desktop's limit (ADR-0204).
+    private func installerLimit(of installer: LinuxInstaller) -> Duration {
+        installer.downloadsPackages ? timing.desktopSetUpTimeout : timing.installerSetUpTimeout
     }
 
     // The console's tail at most once a second: a new progress line shows, and a failed line fails the creation with
@@ -4057,7 +4068,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     installedSystemAnswered(id)
                 }
                 try await waitUntilInstalled(
-                    id, system: installer.title, within: timing.installerSetUpTimeout,
+                    id, system: installer.title, within: installerLimit(of: installer),
                     failure: { self.installerFailure(of: spec, installer: installer) },
                     installed: { try self.installerOutcome(of: spec, installer: installer) })
                 try await endWorker(of: id, name: creation.name, showing: .finishing, progress: progress)

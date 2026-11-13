@@ -80,8 +80,11 @@ struct CreatorScreenshots {
         let model = try await model()
         try await shoot(model, "creator-systems", "default", full: 820)
 
+        // Neither Windows nor an arm64 loader, so it opens no form (ADR-0204).
+        let pcISO = "ubuntu-24.04.3-live-server-amd64.iso"
         await images.setWindowsReading(.unsuitable(.noWindowsImage))
-        await model.open(try opened("debian-13.iso", .iso))
+        await images.setInstallerDiscReading(.failure(.unsupportedImage(.x86Only)), for: pcISO)
+        await model.open(try opened(pcISO, .iso))
         try #require(model.openedFile != nil)
         try await shoot(model, "creator-systems", "iso-without-windows", full: 820)
         await model.open(OpenedFile(name: "notes.txt", content: .otherKind))
@@ -131,6 +134,21 @@ struct CreatorScreenshots {
         try choose("debian-13", in: model)
         try await until { model.estimate != nil }
         try await shoot(model, "creator-linux", "no-space", full: 1000)
+    }
+
+    // Any arm64 ISO, installed by hand in the window; an ISO without Windows that has one opens it (ADR-0204).
+    @Test func linuxFromAnISO() async throws {
+        let model = try await model()
+        try choose(MachineTemplate.linuxISOID, in: model)
+        try await until { model.estimate != nil }
+        try await shoot(model, "creator-linux-iso", "no-iso", full: 1000)
+
+        model.back()
+        await images.setWindowsReading(.unsuitable(.noWindowsImage))
+        await model.open(try opened("debian-13.2.0-arm64-netinst.iso", .iso))
+        try #require(model.choice?.id == MachineTemplate.linuxISOID)
+        try await until { model.estimate != nil && !model.isInspecting }
+        try await shoot(model, "creator-linux-iso", "opened-iso", full: 1000)
     }
 
     @Test func linuxFromADiskImage() async throws {

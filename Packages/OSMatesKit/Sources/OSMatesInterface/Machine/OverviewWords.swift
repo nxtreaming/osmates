@@ -110,8 +110,8 @@ public enum OverviewWords {
     }
 
     // What installs a guest agent that never answered: Windows from its OSMATES disc (ADR-0117), macOS from My Shared
-    // Files, an imported Linux machine from its OSMATES disc (ADR-0147 point 3), another Linux machine from its seed
-    // (ADR-0090). The command, where there is one, is for root in the guest.
+    // Files, an imported Linux machine or one installed by hand from its OSMATES disc (ADR-0147 point 3, ADR-0204),
+    // another Linux machine from its seed (ADR-0090). The command, where there is one, is for root in the guest.
     public static func agentInstall(_ system: GuestOperatingSystem, imported: Bool) -> (
         explanation: String, command: String?
     ) {

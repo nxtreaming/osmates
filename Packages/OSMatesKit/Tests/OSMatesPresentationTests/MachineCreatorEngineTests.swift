@@ -19,8 +19,9 @@ extension MachineCreatorModelTests {
             #expect(model.problems(for: .engine).isEmpty, "\(id)")
         }
         for id in [
-            "debian-13-desktop", "omarchy", "ubuntu-26.04-server-iso", "fedora-44-server-iso", "linux", "macos",
-            "windows",
+            "debian-13-desktop", "omarchy", "ubuntu-26.04-server-iso", "fedora-44-server-iso",
+            "fedora-44-workstation-iso", "centos-stream-10-iso", "opensuse-leap-16.0-iso", "linux", "linux-iso",
+            "macos", "windows",
         ] {
             try choose(id, in: model)
             #expect(model.template?.takesEngineChoice == false, "\(id)")

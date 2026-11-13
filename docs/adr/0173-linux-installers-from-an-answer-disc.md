@@ -253,4 +253,12 @@ date: 2026-11-10
   of the disk unused.
 - **cloud-init in Fedora's installed system:** the DVD does not carry it.
 
+## Amendments
+
+- Points 1, 3 and 9 are amended by [ADR-0204](0204-more-linux-isos-and-installs-by-hand.md) (2026-11-13):
+  `LinuxInstaller` names what an ISO installs, `ubuntuServer` and `fedoraServer` among them, each with its program
+  and its title; `KickstartAnswers` takes a product, and Fedora Workstation and CentOS Stream install from their
+  network install ISOs with a 60-minute limit; openSUSE Leap installs through Agama. Point 2: Kali, Ubuntu Desktop,
+  Pop!_OS and Arch Linux are not in the catalog either, and every one of them installs by hand.
+
 Tests: `AutoinstallAnswersTests`, `ConsoleAnswerTests`, `ConsoleSignInTests.aSpecTakesItWithAConsoleOnly`, `ConsoleDrainTests.answersTheInstallersQuestionOnce`, `MachineTemplateTests.theUbuntuServerTemplateInstallsFromItsISO`, `MachineLibraryTests.anUbuntuServerMachineInstallsFromTheCachedISOWithItsSeedsValues`, `MachineLibraryTests.anUbuntuServerMachineStartsAtTheMacsLocale`, `MachineLibraryTests.anUbuntuServerMachineRefusesUserData`, `VirtualMachineSupervisorTests.installsUbuntuServerAndEndsItsFirstBootThroughItsAgent`, `VirtualMachineSupervisorTests.anUbuntuInstallationFailsWithTheGuestsWords`, `VirtualMachineSupervisorTests.anUbuntuGuestThatStopsBeforeItsAgentEndedFails`, `VirtualMachineSupervisorTests.anUbuntuInstallationHasTheInstallersLimit`, `VirtualMachineSupervisorTests.anAdoptedUbuntuInstallationEndsTheFirstBootOfAnAgentThatAnswered`, `MachineCreatorModelTests.ubuntuServerFromItsISOTakesTheLocaleAndNoUserData`, `RequirementsDocumentTests.listsEveryTemplatesDefaultsAndMinimums`, `IntegrationTests.LinuxInstaller`, `KickstartAnswersTests`, `MachineTemplateTests.theFedoraServerTemplateInstallsFromItsISO`, `MachineLibraryTests.aFedoraServerMachineInstallsFromTheCachedISOWithItsSeedsValues`, `MachineLibraryTests.aFedoraServerMachineRefusesUserData`, `VirtualMachineSupervisorTests.installsFedoraServerAndEndsItsFirstBootThroughItsAgent`, `VirtualMachineSupervisorTests.aFedoraInstallationFailsWithTheGuestsWords`, `VirtualMachineSupervisorTests.aFedoraGuestThatStopsBeforeItsAgentEndedFails`, `VirtualMachineSupervisorTests.aFedoraInstallationHasTheInstallersLimit`, `MachineCreatorModelTests.fedoraServerFromItsISOTakesAnyLocaleAndNoUserData`, `FileMachineStoreTests.labelsAFedoraAnswerDiscOEMDRV`, `IntegrationTests.LinuxInstaller/fedoraServer`.

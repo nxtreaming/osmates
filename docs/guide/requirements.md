@@ -23,7 +23,11 @@ Every machine runs an Arm64 system. Change the defaults in **New Machine**, down
 | Omarchy | 4 CPUs, 8 GiB memory, 64 GiB disk | 1 CPU, 4 GiB memory, 32 GiB disk |
 | Ubuntu Server 26.04 LTS (ISO) | 4 CPUs, 4 GiB memory, 32 GiB disk | 1 CPU, 2 GiB memory, 8 GiB disk |
 | Fedora Server 44 (ISO) | 4 CPUs, 4 GiB memory, 32 GiB disk | 1 CPU, 2 GiB memory, 8 GiB disk |
+| Fedora Workstation 44 (ISO) | 4 CPUs, 8 GiB memory, 64 GiB disk | 1 CPU, 4 GiB memory, 20 GiB disk |
+| CentOS Stream 10 (ISO) | 4 CPUs, 4 GiB memory, 32 GiB disk | 1 CPU, 2 GiB memory, 10 GiB disk |
+| openSUSE Leap 16.0 (ISO) | 4 CPUs, 4 GiB memory, 32 GiB disk | 1 CPU, 2 GiB memory, 16 GiB disk |
 | Linux from a Disk Image | 4 CPUs, 4 GiB memory, 32 GiB disk | 1 CPU, 512 MiB memory, 4 GiB disk |
+| Linux from an ISO | 4 CPUs, 8 GiB memory, 64 GiB disk | 1 CPU, 512 MiB memory, 4 GiB disk |
 | macOS | 4 CPUs, 8 GiB memory, 64 GiB disk | 2 CPUs, 4 GiB memory, 32 GiB disk |
 | macOS for Xcode | 4 CPUs, 8 GiB memory, 96 GiB disk | 2 CPUs, 8 GiB memory, 64 GiB disk |
 | Windows 11 for Arm | 4 CPUs, 8 GiB memory, 64 GiB disk | 2 CPUs, 4 GiB memory, 64 GiB disk |

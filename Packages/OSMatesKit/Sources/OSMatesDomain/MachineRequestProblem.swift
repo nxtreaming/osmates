@@ -56,6 +56,9 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case diskNotInBlocks
         case display(DisplayError)
         case installationFileRequired
+        // Linux from an ISO (ADR-0204).
+        case discRequired
+        case discNotForTemplate
         // A Linux machine from a disk image (ADR-0090).
         case imageRequired
         case imageNotHTTPS
@@ -195,6 +198,10 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
             error.description
         case .installationFileRequired:
             "Choose the ISO image of Windows 11 for Arm from Microsoft."
+        case .discRequired:
+            "Choose the arm64 ISO image to install Linux from."
+        case .discNotForTemplate:
+            "Only Linux from an ISO starts with a disc in its drive; any machine's drive takes one once it is made."
         case .imageRequired:
             "Give one disk image: an arm64 disk image file, or its https URL."
         case .imageNotHTTPS:
@@ -440,6 +447,10 @@ extension MachineRequest {
         }
         if template.needsInstallationFile, installationFileName == nil {
             problems.append(MachineRequestProblem(.installationFile, .installationFileRequired))
+        }
+        if template.needsDisc != (disc != nil) {
+            problems.append(
+                MachineRequestProblem(.installationFile, template.needsDisc ? .discRequired : .discNotForTemplate))
         }
         problems += importProblems(template: template)
         if secureBoot != nil, !template.takesSecureBoot {

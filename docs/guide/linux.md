@@ -1,6 +1,6 @@
 # Create a Linux machine
 
-Create a Linux server, a desktop or an Omarchy machine, install Ubuntu Server or Fedora Server from its ISO, or start one from your own arm64 disk image.
+Create a Linux server, a desktop or an Omarchy machine, install a distribution from its ISO, or start one from your own arm64 disk image. Any arm64 ISO also installs by hand in the machine window.
 
 ## Create one
 
@@ -194,6 +194,82 @@ It's a server with no display, like the cloud image. Reach it with `osmates ssh 
 - It gets every language, not only English like Fedora 44 Cloud.
 - The packages come from the DVD, so it installs without a network connection. Run `sudo dnf upgrade` for updates.
 
+## Install Fedora Workstation from its ISO
+
+Choose **Fedora Workstation 44 (ISO)** in New Machine, or run:
+
+```sh
+osmates vm create ws --image fedora-44-workstation-iso
+osmates vm start ws
+```
+
+The first machine downloads Fedora's 1.2 GB network installer for Arm and checks it against the checksum Fedora signed.
+
+Fedora's own installer runs without questions. It downloads GNOME and the rest from Fedora's mirrors, so it needs a network connection. That can take up to an hour on a slow mirror. The form shows the progress until the guest agent answers.
+
+GNOME signs in by itself at every start. The screen doesn't lock and the machine doesn't sleep. The account has no password, and SSH keys work.
+
+- The display starts at 1280 × 800.
+- It takes no user-data.
+- Secure Boot stays off.
+
+## Install CentOS Stream from its ISO
+
+Choose **CentOS Stream 10 (ISO)** in New Machine, or run:
+
+```sh
+osmates vm create cs --image centos-stream-10-iso --ssh-key ~/.ssh/id_ed25519.pub
+osmates vm start cs --wait agent
+```
+
+The first machine downloads CentOS's newest 1 GB boot ISO for Arm. CentOS signs no checksum, so the checksum file beside it is read over HTTPS.
+
+The installer takes every package from CentOS's mirrors, so it needs a network connection. It installs the Server environment, OpenSSH and your account, then restarts. The machine stops once the guest agent answers.
+
+It's a server with no display. The account works as on Fedora Server: sudo without a password, your SSH keys, no password.
+
+## Install openSUSE Leap from its ISO
+
+Choose **openSUSE Leap 16.0 (ISO)** in New Machine, or run:
+
+```sh
+osmates vm create leap --image opensuse-leap-16.0-iso --ssh-key ~/.ssh/id_ed25519.pub
+osmates vm start leap --wait agent
+```
+
+The first machine downloads openSUSE's 4.6 GB offline installer for Arm and checks it against the checksum openSUSE signed.
+
+The boot menu waits 60 seconds. Then openSUSE's installer runs without questions and installs from the ISO, with no network connection. It uses the whole disk with Btrfs snapshots and no swap. The machine stops once the guest agent answers.
+
+It's a server with no display. The account has sudo without a password and your SSH keys, and no password.
+
+- It uses only your first keyboard layout.
+- It takes no user-data.
+
+## Install any Linux from its ISO
+
+Use this for a distribution the library doesn't install by itself, such as Ubuntu Desktop, Kali or Pop!_OS.
+
+1. Download the distribution's ISO for arm64 (aarch64).
+2. In New Machine, choose **Linux from an ISO File…**, or drop the ISO on the library.
+3. Click **Create**, then **Start**.
+4. Install the system in the machine window.
+5. When the installer asks you to remove the medium, eject the disc in the window.
+6. Install the guest agent. See [Install the guest agent by hand](#install-the-guest-agent-by-hand).
+
+In Terminal:
+
+```sh
+osmates vm create mine --image linux-iso --iso ~/Downloads/distro-arm64.iso
+osmates vm start mine
+```
+
+Nothing is copied. The machine opens the ISO where it is at each start until you eject it. An ISO for x86_64 PCs is refused before the machine is made.
+
+- It takes no user-data, language or Secure Boot setting. The installer asks for those.
+- Nothing from OSMates runs in the live system or changes the installed one until you install the guest agent.
+- The guest agent's install command adds no account and no SSH keys. Make your account in the installer.
+
 ## Make one from any disk image
 
 Choose or drop an arm64 disk image in New Machine. To use an HTTPS URL:
@@ -255,11 +331,11 @@ The data runs on the first boot, next to OSMates' own setup. Your values win whe
 - On Fedora and other images that prefer a full name, set `fqdn` or `prefer_fqdn_over_hostname: false` along with `hostname`.
 - A `users` value written as a string or map removes OSMates' account. Disabling cloud-init users or per-boot scripts can remove the account or the guest agent.
 
-To install another desktop on Debian, Ubuntu or Fedora, put it in user-data. The library offers Debian 13 with Xfce and Omarchy.
+To install another desktop on Debian, Ubuntu or Fedora, put it in user-data. The library offers Debian 13 with Xfce, Omarchy and Fedora Workstation.
 
 ## Install the guest agent by hand
 
-An image without cloud-init still boots, but gets no guest agent. Create it with `--display` and answer the first-boot questions on screen. Set a root password if asked, or root stays locked.
+An image without cloud-init, or a system you installed from an ISO, still boots, but gets no guest agent. Create it with `--display` and answer the first-boot questions on screen. Set a root password if asked, or root stays locked.
 
 If the agent hasn't answered after three minutes, or `vm start --wait agent` times out:
 

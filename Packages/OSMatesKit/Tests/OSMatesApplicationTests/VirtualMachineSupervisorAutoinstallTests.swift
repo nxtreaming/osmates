@@ -44,11 +44,11 @@ extension VirtualMachineSupervisorTests {
         #expect(assignment.spec.disks.map(\.image) == [bundle.rootDisk])
         #expect(assignment.spec.discDrives?.map(\.disc) == [bundle.installationMedia, bundle.answerFile])
         #expect(assignment.spec.display == nil, "a headless server, as its cloud image")
-        #expect(await store.installerAnswers[id]?.installer == .subiquity)
-        try await until { try await installerStep(in: supervisor) == .installingLinux(installer: .subiquity) }
+        #expect(await store.installerAnswers[id]?.installer == .ubuntuServer)
+        try await until { try await installerStep(in: supervisor) == .installingLinux(installer: .ubuntuServer) }
         store.setConsole(Self.desktopConsole("progress 80", "progress 90"), of: id)
         try await Task.sleep(for: .seconds(1.2))
-        #expect(try await installerStep(in: supervisor) == .installingLinux(installer: .subiquity), "no fraction")
+        #expect(try await installerStep(in: supervisor) == .installingLinux(installer: .ubuntuServer), "no fraction")
         #expect(firstBootEnds().isEmpty, "the live system has no agent")
 
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: id)

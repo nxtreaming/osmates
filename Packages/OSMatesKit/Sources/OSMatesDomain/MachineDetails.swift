@@ -184,8 +184,13 @@ extension ConfiguredMachine {
         egress ?? .open
     }
 
+    // Imported or installed by hand: no seed, whose cloud-init would change the person's system (ADR-0147, ADR-0204).
+    public var takesAgentFromDisc: Bool {
+        imported != nil || (source?.image == MachineTemplate.linuxISOID && origin == nil)
+    }
+
     public var carriesGuestTools: Bool {
-        operatingSystem == .macOS || imported != nil
+        operatingSystem == .macOS || takesAgentFromDisc
     }
 
     public var grants: [CredentialGrant] {

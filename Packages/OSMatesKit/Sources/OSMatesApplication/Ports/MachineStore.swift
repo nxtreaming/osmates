@@ -54,6 +54,8 @@ public protocol MachineStore: Sendable {
     ) async throws
     // An empty disk and the configuration, for a system that installs into it.
     func stage(_ configuration: MachineConfiguration) async throws -> MachineBundle
+    // An empty disk, the OSMATES disc and the configuration, for Linux the person installs by hand (ADR-0204).
+    func stageInstalledByHand(_ configuration: MachineConfiguration) async throws
     // The configuration a staging bundle holds, as a resumed macOS set-up boots it (ADR-0080).
     func stagedConfiguration(of id: VirtualMachineID) async throws -> MachineConfiguration
     // Replaces it, as when the set-up says what the guest did not take (ADR-0125).
@@ -231,6 +233,9 @@ public protocol ImageProvider: Sendable {
     // What a handed Windows ISO holds, read through its descriptor in a process of its own before anything is copied
     // (ADR-0115).
     func windowsMedia(of file: HandedFile) async throws -> WindowsMediaReading
+    // Where the firmware finds an arm64 loader on a handed ISO, read as the disk Virtualization.framework shows it
+    // through its descriptor in the unpacker's process (ADR-0204).
+    func installerDisc(of file: HandedFile) async throws -> DiskImageInfo
     // The first checksum file beside the image that lists it.
     func offeredChecksum(for url: URL) async -> URL?
     func isCached(_ digest: FileDigest) async -> Bool

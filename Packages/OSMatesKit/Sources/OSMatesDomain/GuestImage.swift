@@ -152,6 +152,51 @@ extension GuestImage {
             digestAlgorithm: .sha256,
             format: .iso
         ),
+        // Fedora signs the network install ISO's CHECKSUM with the Fedora 44 key: the digest is of the ISO there, whose
+        // signature verified on 2026-11-13. Anaconda installs Workstation's environment from Fedora's mirrors, since
+        // Workstation's own ISO is a live system whose installer reads no kickstart (ADR-0204).
+        GuestImage(
+            id: "fedora-44-workstation-iso",
+            title: "Fedora Workstation 44",
+            url: webURL(
+                "https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Everything/aarch64/iso/"
+                    + "Fedora-Everything-netinst-aarch64-44-1.7.iso"),
+            digest: FileDigest(
+                algorithm: .sha256, hex: "814801fbdda7492d9ee24dab8426c72b29f1635fe98d4ba675ede7e81189d57e"),
+            digestAlgorithm: .sha256,
+            format: .iso
+        ),
+        // CentOS Stream replaces its ISO every few weeks and keeps only the newest on its mirror, under a fixed
+        // `latest` name, with an unsigned checksum file beside it: the digest comes from that file over HTTPS at each
+        // download (ADR-0204).
+        GuestImage(
+            id: "centos-stream-10-iso",
+            title: "CentOS Stream 10",
+            url: webURL(
+                "https://mirror.stream.centos.org/10-stream/BaseOS/aarch64/iso/"
+                    + "CentOS-Stream-10-latest-aarch64-boot.iso"),
+            checksums: webURL(
+                "https://mirror.stream.centos.org/10-stream/BaseOS/aarch64/iso/"
+                    + "CentOS-Stream-10-latest-aarch64-boot.iso.SHA256SUM"),
+            digestAlgorithm: .sha256,
+            format: .iso
+        ),
+        // openSUSE signs each ISO's SHA-512 file with its project key: the digest is of Leap 16.0's offline installer
+        // there, whose signature verified on 2026-11-13. It holds Leap's packages, so it installs with no network
+        // (ADR-0204).
+        GuestImage(
+            id: "opensuse-leap-16.0-iso",
+            title: "openSUSE Leap 16.0",
+            url: webURL(
+                "https://download.opensuse.org/distribution/leap/16.0/offline/"
+                    + "Leap-16.0-offline-installer-aarch64-Build178.27.install.iso"),
+            digest: FileDigest(
+                algorithm: .sha512,
+                hex: "a6328f07434875bd62ab57400829429ad0a908a0b2085a2323faf657bd7fecc6"
+                    + "e1b7852531e562302a57e861c90b92935085d8352ebfa7d33a2cda5b96e577d4"),
+            digestAlgorithm: .sha512,
+            format: .iso
+        ),
     ]
 
     // A URL written in the catalog, where a malformed one is a programming error.

@@ -23,6 +23,7 @@ public enum CreatorWords {
         case (.installationMedia, _): String(localized: "\(choice.template.title) from an ISO File…", bundle: .module)
         case (.cloudImage, _): choice.template.title
         case (.diskImage, _): String(localized: "Linux from a Disk Image…", bundle: .module)
+        case (.installerDisc, _): String(localized: "Linux from an ISO File…", bundle: .module)
         case (.otherApp, _): String(localized: "From Another App…", bundle: .module)
         }
     }
@@ -49,6 +50,7 @@ public enum CreatorWords {
         case (.installationMedia, _): String(localized: "\(choice.template.title) from an ISO File", bundle: .module)
         case (.cloudImage, _): choice.template.title
         case (.diskImage, _): String(localized: "Linux from a Disk Image", bundle: .module)
+        case (.installerDisc, _): String(localized: "Linux from an ISO File", bundle: .module)
         case (.otherApp, _): String(localized: "From Another App", bundle: .module)
         }
     }
@@ -75,6 +77,8 @@ public enum CreatorWords {
             return String(localized: "The ISO image of Windows 11 for Arm, from Microsoft", bundle: .module)
         case (.diskImage, _):
             return String(localized: "An arm64 cloud image in qcow2, RAW or ASIF", bundle: .module)
+        case (.installerDisc, _):
+            return String(localized: "Any arm64 ISO, installed by you in the machine's window", bundle: .module)
         case (.otherApp, _):
             return String(
                 localized: "A Windows, Linux or macOS machine another Mac app made, from its folder or a disk",
@@ -142,8 +146,10 @@ public enum CreatorWords {
             String(localized: "Use a whole number of 512-byte blocks.", bundle: .module)
         case .display:
             String(localized: "This system cannot show that display.", bundle: .module)
-        case .installationFileRequired:
+        case .installationFileRequired, .discRequired:
             String(localized: "Choose the installation file.", bundle: .module)
+        case .discNotForTemplate:
+            String(localized: "Only Linux from an ISO starts with a disc.", bundle: .module)
         case .imageRequired:
             String(localized: "Choose a disk image OSMates can read.", bundle: .module)
         case .imageNotHTTPS:

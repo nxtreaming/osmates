@@ -64,7 +64,7 @@ extension MachineCreatorModelTests {
     @Test func ubuntuServerFromItsISOTakesTheLocaleAndNoUserData() async throws {
         let model = try await linuxModel()
         try choose("ubuntu-26.04-server-iso", in: model)
-        #expect(model.template?.installer == .subiquity && model.template?.isDesktop == false)
+        #expect(model.template?.installer == .ubuntuServer && model.template?.isDesktop == false)
         #expect(model.display == nil && model.template?.takesUserData == false)
         model.linuxLanguage = "de"
         model.linuxKeyboard = "de"
@@ -80,7 +80,7 @@ extension MachineCreatorModelTests {
     @Test func fedoraServerFromItsISOTakesAnyLocaleAndNoUserData() async throws {
         let model = try await linuxModel()
         try choose("fedora-44-server-iso", in: model)
-        #expect(model.template?.installer == .anaconda && model.template?.isDesktop == false)
+        #expect(model.template?.installer == .fedoraServer && model.template?.isDesktop == false)
         #expect(model.display == nil && model.template?.takesUserData == false)
         #expect(model.linuxLanguageChoices.contains("de") && model.linuxLanguageChoices.contains("vi"))
         model.linuxLanguage = "de"

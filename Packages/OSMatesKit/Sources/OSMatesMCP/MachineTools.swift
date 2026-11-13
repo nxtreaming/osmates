@@ -335,7 +335,7 @@ extension VirtualMachineToolbox {
         }
         if info.agentNeverAnswered {
             let hint =
-                if let configuration = info.configuration, configuration.imported != nil {
+                if let configuration = info.configuration, configuration.takesAgentFromDisc {
                     AgentDisc.neverAnsweredHint(for: configuration.operatingSystem)
                 } else {
                     CloudInitSeed.neverAnsweredHint

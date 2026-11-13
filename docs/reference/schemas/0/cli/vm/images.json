@@ -71,8 +71,11 @@
     "LinuxInstaller": {
       "enum": [
         "omarchy",
-        "subiquity",
-        "anaconda"
+        "ubuntuServer",
+        "fedoraServer",
+        "fedoraWorkstation",
+        "centOSStream",
+        "openSUSELeap"
       ],
       "type": "string"
     },
@@ -103,7 +106,8 @@
         "restoreImage",
         "installationMedia",
         "diskImage",
-        "otherApp"
+        "otherApp",
+        "installerDisc"
       ],
       "type": "string"
     },

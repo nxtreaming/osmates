@@ -3,8 +3,8 @@ import Testing
 
 @testable import OSMatesDomain
 
-// The answer disc Fedora Server's ISO installs from with no question asked, a kickstart on a volume labeled OEMDRV
-// made from the machine's seed (ADR-0173).
+// The answer disc Fedora's and CentOS's ISOs install from with no question asked, a kickstart on a volume labeled
+// OEMDRV made from the machine's seed (ADR-0173, ADR-0204).
 @Suite struct KickstartAnswersTests {
     static let seed = AutoinstallAnswersTests.seed
     let answers = KickstartAnswers(seed: Self.seed)
@@ -18,7 +18,7 @@ import Testing
         #expect(answers.files["osmates-install"] == CloudInitSeed.installScript(user: "dat"))
         #expect(answers.files["osmates-setup"] == answers.setUpScript)
         let disc = InstallerAnswers.anaconda(answers)
-        #expect(disc.installer == .anaconda && disc.hostname == "srv" && disc.files == answers.files)
+        #expect(disc.installer == .fedoraServer && disc.hostname == "srv" && disc.files == answers.files)
         #expect(disc.volumeName == "OEMDRV", "the label Anaconda's initramfs reads ks.cfg from")
         #expect(InstallerAnswers.subiquity(AutoinstallAnswers(seed: Self.seed)).volumeName == "cidata")
         // Anaconda's initramfs also takes an OEMDRV volume for a driver disc, which a top-level ISO or rhdd3 makes.
@@ -125,6 +125,84 @@ import Testing
         #expect(KickstartAnswers.word("a\tb") == "'a b'" && KickstartAnswers.word("") == "''")
     }
 
+    // The packages' section between %packages and its %end.
+    func packages(_ answers: KickstartAnswers) throws -> [Substring] {
+        let written = try lines(answers)
+        let start = try #require(written.firstIndex(of: "%packages"))
+        let end = try #require(written[start...].firstIndex(of: "%end"))
+        return Array(written[written.index(after: start)..<end])
+    }
+
+    // Fedora's network install ISO holds no packages: Workstation's environment and its updates come from Fedora's
+    // metalinks, which carry repomd.xml's digests, without GNOME's first-login set-up. Every other line is the
+    // Server's (ADR-0204).
+    @Test func fedoraWorkstationTakesItsEnvironmentFromFedorasMirrors() throws {
+        let workstation = KickstartAnswers(seed: Self.seed, product: .fedoraWorkstation)
+        let written = try lines(workstation)
+        #expect(
+            Array(written.prefix(3))
+                == [
+                    "text --non-interactive",
+                    "url --metalink='https://mirrors.fedoraproject.org/metalink?repo=fedora-44&arch=aarch64'",
+                    "repo --name='updates' --metalink="
+                        + "'https://mirrors.fedoraproject.org/metalink?repo=updates-released-f44&arch=aarch64'",
+                ])
+        #expect(try packages(workstation) == ["@^workstation-product-environment", "-gnome-initial-setup"])
+        let server = try lines(answers)
+        #expect(
+            written.dropFirst(3).filter { !$0.hasPrefix("@^") && !$0.hasPrefix("-gnome") }
+                == server.dropFirst().filter { !$0.hasPrefix("@^") })
+        #expect(try packages(answers) == ["@^server-product-environment"])
+        let disc = InstallerAnswers.anaconda(workstation)
+        #expect(disc.installer == .fedoraWorkstation && disc.volumeName == "OEMDRV")
+    }
+
+    // CentOS Stream's boot ISO holds no packages either: BaseOS and AppStream come from CentOS's metalinks, and the
+    // environment is the Server's, as Fedora Server's (ADR-0204).
+    @Test func centOSStreamInstallsTheServerEnvironmentFromCentOSsMirrors() throws {
+        let centOS = KickstartAnswers(seed: Self.seed, product: .centOSStream)
+        let written = try lines(centOS)
+        let baseOS = "https://mirrors.centos.org/metalink?repo=centos-baseos-10-stream&arch=aarch64&protocol=https,http"
+        let appStream =
+            "https://mirrors.centos.org/metalink?repo=centos-appstream-10-stream&arch=aarch64&protocol=https,http"
+        let sources = [
+            "text --non-interactive", "url --metalink='\(baseOS)'", "repo --name='AppStream' --metalink='\(appStream)'",
+        ]
+        #expect(written.prefix(3).map(String.init) == sources)
+        #expect(Array(written.dropFirst(3)) == Array(try lines(answers).dropFirst()))
+        #expect(centOS.setUpScript == answers.setUpScript, "SELinux and sudo as on Fedora Server")
+        #expect(InstallerAnswers.anaconda(centOS).installer == .centOSStream)
+    }
+
+    // The account has no password: GDM signs it in by itself, GNOME neither locks nor sleeps, and toolkits turn on
+    // their accessibility for the agent's element tree. The files get their SELinux labels (ADR-0204).
+    @Test func theWorkstationsPostSetsGNOMEUpAfterTheAgent() {
+        let script = KickstartAnswers(seed: Self.seed, product: .fedoraWorkstation).setUpScript
+        let steps = [
+            "fail selinux $?",
+            #"printf '[daemon]\nAutomaticLoginEnable=True\nAutomaticLogin=%s\n' "$user" > "$target$gdm""#,
+            #"cat > "$target$dconf" << 'EOF'"#, "[org/gnome/desktop/screensaver]\nlock-enabled=false\n",
+            #"chroot "$target" dconf update"#,
+            #"chroot "$target" systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target"#,
+            #"chroot "$target" systemctl set-default graphical.target > "$console" 2>&1 || fail target $?"#,
+            #"chroot "$target" restorecon -RF "$gdm" /etc/dconf"#,
+            "say \"progress 90\"",
+        ]
+        let positions = steps.map { script.range(of: $0)?.lowerBound }
+        #expect(positions.allSatisfy { $0 != nil }, "\(positions)")
+        #expect(positions.compactMap(\.self) == positions.compactMap(\.self).sorted(), "in order")
+        #expect(
+            script.contains("gdm=/etc/gdm/custom.conf\n") && script.contains("dconf=/etc/dconf/db/local.d/00-osmates\n")
+        )
+        for setting in [
+            "idle-delay=uint32 0", "sleep-inactive-ac-type='nothing'", "sleep-inactive-battery-type='nothing'",
+            "[org/gnome/desktop/interface]\ntoolkit-accessibility=true",
+        ] {
+            #expect(KickstartAnswers.dconfSettings.contains(setting), "\(setting)")
+        }
+        #expect(!answers.setUpScript.contains("gdm") && !answers.setUpScript.contains("dconf"), "a server has none")
+    }
+
     // MARK: - The %post and the first boot's end
 
     @Test(.timeLimit(.minutes(1))) func scriptsAreValidShell() throws {
@@ -133,6 +211,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: folder) }
         for (name, text) in [
             ("osmates-setup", answers.setUpScript), ("finish", KickstartAnswers.finishScript),
+            ("workstation", KickstartAnswers(seed: Self.seed, product: .fedoraWorkstation).setUpScript),
             ("post", KickstartAnswers.setUpCommand), ("error", InstallerAnswers.errorCommand),
         ] {
             let script = folder.appending(path: name)
@@ -183,11 +262,17 @@ import Testing
     }
 
     @Test func theInstallerTakesTheLocaleAndEndsThroughItsAgent() {
-        #expect(LinuxInstaller.anaconda.title == "Fedora" && LinuxInstaller.anaconda.desktop == nil)
-        #expect(LinuxInstaller.anaconda.takesLocale && LinuxInstaller.subiquity.takesLocale)
+        #expect(LinuxInstaller.fedoraServer.title == "Fedora" && LinuxInstaller.fedoraServer.desktop == nil)
+        #expect(
+            LinuxInstaller.fedoraWorkstation.title == "Fedora" && LinuxInstaller.fedoraWorkstation.desktop == "GNOME")
+        for installer in [LinuxInstaller.fedoraWorkstation, .centOSStream] {
+            #expect(installer.program == .anaconda && installer.takesLocale)
+            #expect(installer.finishScript == KickstartAnswers.finishScript)
+        }
+        #expect(LinuxInstaller.fedoraServer.takesLocale && LinuxInstaller.ubuntuServer.takesLocale)
         #expect(!LinuxInstaller.omarchy.takesLocale)
-        #expect(LinuxInstaller.anaconda.finishScript == KickstartAnswers.finishScript)
-        #expect(LinuxInstaller.subiquity.finishScript == AutoinstallAnswers.finishScript)
+        #expect(LinuxInstaller.fedoraServer.finishScript == KickstartAnswers.finishScript)
+        #expect(LinuxInstaller.ubuntuServer.finishScript == AutoinstallAnswers.finishScript)
         #expect(LinuxInstaller.omarchy.finishScript == nil && !LinuxInstaller.omarchy.finishesThroughItsAgent)
     }
 }

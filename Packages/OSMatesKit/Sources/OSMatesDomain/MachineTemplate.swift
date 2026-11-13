@@ -24,6 +24,8 @@ public enum MachineSource: String, Codable, Hashable, Sendable, CaseIterable {
     case diskImage
     // A machine another Mac app made, whose folder or disk the person hands over (ADR-0117, ADR-0147).
     case otherApp
+    // An arm64 ISO the person installs from by hand in the machine's window, in its DVD drive by its path (ADR-0204).
+    case installerDisc
 }
 
 // What a machine can be made from, with what a new one gets and what it needs at least (ADR-0047).
@@ -94,6 +96,11 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         source == .installationMedia
     }
 
+    // The machine starts with the person's ISO in its DVD drive, opened by its path (ADR-0204).
+    public var needsDisc: Bool {
+        source == .installerDisc
+    }
+
     // Only Windows and macOS accounts have a password; Linux machines sign in with SSH keys.
     public var takesPassword: Bool {
         system != .linux
@@ -105,10 +112,10 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
     }
 
     // cloud-init's user-data, which every Linux machine's seed can carry (ADR-0090); an imported one has no seed
-    // (ADR-0147 point 3), an installed system has no cloud-init (ADR-0156), and a template's set-up boot ends its
-    // seed's work by turning it off (ADR-0162).
+    // (ADR-0147 point 3), an installed system has no cloud-init (ADR-0156, ADR-0204), and a template's set-up boot ends
+    // its seed's work by turning it off (ADR-0162).
     public var takesUserData: Bool {
-        system == .linux && source != .otherApp && installer == nil && !becomesTemplate
+        system == .linux && ![.otherApp, .installerDisc].contains(source) && installer == nil && !becomesTemplate
     }
 
     // Where OSMates sets the language, region, time zone and keyboard up: Windows' answer file, macOS's set-up, the
@@ -118,10 +125,11 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         source != .otherApp && (system != .linux || takesUserData || installer?.takesLocale == true)
     }
 
-    // Secure Boot, set from the loader of the disk a Linux machine is made from; an installer's system and another
-    // app's machine start with the firmware's own store (ADR-0167).
+    // Secure Boot, set from the loader of the disk a Linux machine is made from; an installer's system, one installed by
+    // hand and another app's machine start with the firmware's own store (ADR-0167, ADR-0204).
     public var takesSecureBoot: Bool {
-        system == .linux && engine.has(.secureBoot, for: system) && source != .otherApp && installer == nil
+        system == .linux && engine.has(.secureBoot, for: system) && ![.otherApp, .installerDisc].contains(source)
+            && installer == nil
     }
 
     // Every other template's set-up was made for Virtualization.framework's console and devices (ADR-0187).
@@ -159,7 +167,7 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         let cloudImages = images.filter { !$0.isInstaller }.map(cloudImage)
         return cloudImages + desktopTemplates(images: images) + agentTemplates(images: images)
             + installerTemplates(images: images) + [
-                linuxImage, macOS, macOSXcode, windows, windowsImport, linuxImport, macOSImport,
+                linuxImage, linuxISO, macOS, macOSXcode, windows, windowsImport, linuxImport, macOSImport,
             ]
     }
 
@@ -230,7 +238,9 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
     // configuration is made for screens of two pixels a point, and Hyprland picks scale 2 from the display's size
     // (ADR-0157). Ubuntu Server asks 1.5 GB of memory and 5 GB of disk for an ISO install. Fedora Server runs in about
     // 1 GiB and occupies about 2.5 GiB; its minimum memory leaves Anaconda's package transaction room. Both are
-    // headless as their cloud images are (ADR-0173).
+    // headless as their cloud images are (ADR-0173). Fedora Workstation asks 4 GB of memory and 20 GB of disk, and
+    // has Debian 13 Desktop's display; CentOS Stream follows Fedora Server; openSUSE asks 2 GB and 16 GB for Btrfs
+    // with snapshots (ADR-0204).
     static func installerTemplates(images: [GuestImage]) -> [MachineTemplate] {
         var templates: [MachineTemplate] = []
         if let omarchy = images.first(where: { $0.id == "omarchy" }) {
@@ -253,7 +263,7 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
                     minimums: MachineResources(
                         cpuCount: MachineRequirements.linux.cpuCount, memorySize: 2 << 30, diskSize: 8 << 30),
                     display: nil, downloadSize: ubuntuServerISOSize, unpackedSize: ubuntuServerISOSize,
-                    installedSize: 6 << 30, image: ubuntu.id, installer: .subiquity))
+                    installedSize: 6 << 30, image: ubuntu.id, installer: .ubuntuServer))
         }
         if let fedora = images.first(where: { $0.id == fedoraServerISOID }) {
             templates.append(
@@ -264,7 +274,41 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
                     minimums: MachineResources(
                         cpuCount: MachineRequirements.linux.cpuCount, memorySize: 2 << 30, diskSize: 8 << 30),
                     display: nil, downloadSize: fedoraServerISOSize, unpackedSize: fedoraServerISOSize,
-                    installedSize: 3 << 30, image: fedora.id, installer: .anaconda))
+                    installedSize: 3 << 30, image: fedora.id, installer: .fedoraServer))
+        }
+        if let workstation = images.first(where: { $0.id == fedoraWorkstationISOID }) {
+            templates.append(
+                MachineTemplate(
+                    id: workstation.id, title: "Fedora Workstation 44 (ISO)", system: .linux,
+                    engine: .virtualization, source: .cloudImage,
+                    defaults: MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30),
+                    minimums: MachineResources(
+                        cpuCount: MachineRequirements.linux.cpuCount, memorySize: 4 << 30, diskSize: 20 << 30),
+                    display: DisplaySpec(width: 1280, height: 800), downloadSize: fedoraWorkstationISOSize,
+                    unpackedSize: fedoraWorkstationISOSize, installedSize: 8 << 30, image: workstation.id,
+                    installer: .fedoraWorkstation, sound: true))
+        }
+        if let centOS = images.first(where: { $0.id == centOSStreamISOID }) {
+            templates.append(
+                MachineTemplate(
+                    id: centOS.id, title: "CentOS Stream 10 (ISO)", system: .linux, engine: .virtualization,
+                    source: .cloudImage,
+                    defaults: MachineResources(cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30),
+                    minimums: MachineResources(
+                        cpuCount: MachineRequirements.linux.cpuCount, memorySize: 2 << 30, diskSize: 10 << 30),
+                    display: nil, downloadSize: centOSStreamISOSize, unpackedSize: centOSStreamISOSize,
+                    installedSize: 3 << 30, image: centOS.id, installer: .centOSStream))
+        }
+        if let leap = images.first(where: { $0.id == openSUSELeapISOID }) {
+            templates.append(
+                MachineTemplate(
+                    id: leap.id, title: "openSUSE Leap 16.0 (ISO)", system: .linux, engine: .virtualization,
+                    source: .cloudImage,
+                    defaults: MachineResources(cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30),
+                    minimums: MachineResources(
+                        cpuCount: MachineRequirements.linux.cpuCount, memorySize: 2 << 30, diskSize: 16 << 30),
+                    display: nil, downloadSize: openSUSELeapISOSize, unpackedSize: openSUSELeapISOSize,
+                    installedSize: 4 << 30, image: leap.id, installer: .openSUSELeap))
         }
         return templates
     }
@@ -274,6 +318,13 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
     static let ubuntuServerISOSize: UInt64 = 3_076_861_952
     public static let fedoraServerISOID = "fedora-44-server-iso"
     static let fedoraServerISOSize: UInt64 = 3_662_544_896
+    public static let fedoraWorkstationISOID = "fedora-44-workstation-iso"
+    static let fedoraWorkstationISOSize: UInt64 = 1_247_682_560
+    // The newest ISO's size when this was written; the server's Content-Length stands in at a download.
+    public static let centOSStreamISOID = "centos-stream-10-iso"
+    static let centOSStreamISOSize: UInt64 = 1_027_641_344
+    public static let openSUSELeapISOID = "opensuse-leap-16.0-iso"
+    static let openSUSELeapISOSize: UInt64 = 4_642_045_952
 
     // Its download and unpacked sizes are the image's, known once it is inspected or the server answers (ADR-0090).
     public static let linuxImage = MachineTemplate(
@@ -283,6 +334,18 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
             cpuCount: MachineRequirements.linux.cpuCount, memorySize: MachineRequirements.linux.memorySize,
             diskSize: MachineConfiguration.minimumDiskSize),
         display: nil, downloadSize: 0, unpackedSize: 0, installedSize: 1 << 30)
+
+    public static let linuxISOID = "linux-iso"
+
+    // Any arm64 ISO the person installs by hand in the window, with Debian 13 Desktop's display; most such installs are
+    // desktops, so it has their defaults. Nothing is downloaded or copied: the ISO stays where it is (ADR-0204).
+    public static let linuxISO = MachineTemplate(
+        id: linuxISOID, title: "Linux from an ISO", system: .linux, engine: .virtualization, source: .installerDisc,
+        defaults: MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30),
+        minimums: MachineResources(
+            cpuCount: MachineRequirements.linux.cpuCount, memorySize: MachineRequirements.linux.memorySize,
+            diskSize: MachineConfiguration.minimumDiskSize),
+        display: DisplaySpec(width: 1280, height: 800), downloadSize: 0, unpackedSize: 0, installedSize: 8 << 30)
 
     // A Retina window of 1440 x 900 points at 160 pixels per inch; the restore image says the minimums (ADR-0048).
     public static let macOS = MachineTemplate(

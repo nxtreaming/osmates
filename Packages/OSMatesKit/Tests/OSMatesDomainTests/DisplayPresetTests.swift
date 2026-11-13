@@ -31,6 +31,14 @@ struct DisplayPresetTests {
         #expect(screen.display == DisplaySpec(width: 1512, height: 982))
     }
 
+    // The person installs Linux from an ISO in its window (ADR-0204).
+    @Test func linuxFromAnISOHasNoHeadlessPreset() {
+        #expect(
+            DisplayPreset.presets(for: .linuxISO).map(\.display) == [
+                DisplaySpec(width: 1280, height: 800), DisplaySpec(width: 1920, height: 1200),
+            ])
+    }
+
     // Omarchy's Retina display comes first, before the desktops' sizes (ADR-0156, ADR-0157).
     @Test func aTemplatesOwnDisplayComesFirst() throws {
         let omarchy = try #require(MachineTemplate.named("omarchy"))

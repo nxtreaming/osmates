@@ -5,6 +5,7 @@ import OSMatesApplication
 import OSMatesClients
 import OSMatesDomain
 import OSMatesMCP
+import OSMatesPlatform
 import OSMatesXPC
 
 extension VirtualMachineCommand {
@@ -43,7 +44,11 @@ extension VirtualMachineCommand {
                 forward mouse buttons and sound, and has no Rosetta or Secure Boot; `vm info` says which it has. \
                 ubuntu-26.04-server-iso and fedora-44-server-iso are Ubuntu Server \
                 and Fedora Server, installed from the official ISO by the distribution's own installer with no \
-                question; they take no --user-data, start without Secure Boot and refuse both flags. A Linux machine \
+                question; they take no --user-data, start without Secure Boot and refuse both flags. So are \
+                centos-stream-10-iso and opensuse-leap-16.0-iso, and fedora-44-workstation-iso, GNOME signed in by \
+                itself; Fedora Workstation and CentOS Stream take their packages from the mirrors. linux-iso puts the \
+                arm64 ISO that --iso names in the machine's DVD drive, without copying it, for you to install in its \
+                window; the machine then shows how to install the guest agent. A Linux machine \
                 also comes from an arm64 disk image, qcow2, RAW, \
                 RAW in xz or ASIF, that --image names by its path, or by its https URL with --checksum; one that boots \
                 without cloud-init is told how to install the guest agent. --user-data adds your cloud-init user-data \
@@ -115,7 +120,8 @@ extension VirtualMachineCommand {
         @Option(help: "macOS: a restore image (IPSW) file to install instead of the newest one.")
         var ipsw: String?
 
-        @Option(help: "Windows: the ISO image of Windows 11 for Arm, from Microsoft, to install.")
+        @Option(
+            help: "Windows: Microsoft's ISO image of Windows 11 for Arm. linux-iso: the arm64 ISO you install from.")
         var iso: String?
 
         @Flag(help: "macOS and Windows: read the account's password from standard input.")
@@ -219,6 +225,9 @@ extension VirtualMachineCommand {
             if secureBoot != nil, [RestoreImage.catalogID, WindowsInstallation.catalogID].contains(image) {
                 throw ValidationError("--secure-boot and --no-secure-boot are for Linux machines.")
             }
+            if image == MachineTemplate.linuxISOID, iso == nil {
+                throw ValidationError("\(MachineTemplate.linuxISOID) needs --iso: the arm64 ISO to install from.")
+            }
             if xcode != nil || agreeToXcodeLicense, image != MachineTemplate.macOSXcodeID {
                 throw ValidationError("--xcode and --agree-to-xcode-license are for \(MachineTemplate.macOSXcodeID).")
             }
@@ -239,8 +248,20 @@ extension VirtualMachineCommand {
             if !resume {
                 requested = try await machineRequest(from: service, reference: reference, media: media)
             }
+            // Linux from an ISO copies nothing: osmatesd reads the ISO through its descriptor, and the drive opens it
+            // by its path at each start (ADR-0204).
+            if let iso, var linux = requested, linux.image == MachineTemplate.linuxISOID, let media {
+                linux.disc = try HostDiscImages.chosen(
+                    URL(filePath: (iso as NSString).expandingTildeInPath, relativeTo: .currentDirectory())
+                        .absoluteURL.standardizedFileURL)
+                linux.installationFileName = nil
+                _ = try await service.inspectInstallationFile(media, for: MachineTemplate.linuxISOID)
+                try? media.handle.close()
+                requested = linux
+            }
             let request: JobRequest = requested.map(JobRequest.createMachine) ?? .resumeCreation(name)
-            let job = try await service.startJob(request, media: media.map(HandedSource.init))
+            let handed = requested?.disc == nil ? media : nil
+            let job = try await service.startJob(request, media: handed.map(HandedSource.init))
             // osmatesd holds its own descriptor now; this one would keep the file's volume from ejecting.
             try? media?.handle.close()
             guard case .machine(let machine) = try result(of: try await follow(job, in: service, quiet: output.json))
@@ -819,6 +840,8 @@ extension VirtualMachineCommand {
                             + OSMatesLink.windowsArm64Download.url.absoluteString
                     case .otherApp:
                         "\(template.title), with `osmates vm import`"
+                    case .installerDisc:
+                        "Linux from the arm64 ISO that --iso names, which you install in the machine's window"
                     }
                 let defaults = template.defaults
                 let display = template.display.map { ", a \($0.width)x\($0.height) display" } ?? ""

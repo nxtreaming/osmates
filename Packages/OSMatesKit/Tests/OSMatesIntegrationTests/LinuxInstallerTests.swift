@@ -33,7 +33,7 @@ extension IntegrationTests {
             #expect(machine.source?.linuxLocale?.locale == "de_DE.UTF-8")
             #expect(machine.display == nil, "headless")
             #expect(created.windows == 0, "the install worker opens no window")
-            #expect(created.steps.contains(.installingLinux(installer: .subiquity)), "\(created.steps)")
+            #expect(created.steps.contains(.installingLinux(installer: .ubuntuServer)), "\(created.steps)")
             #expect(created.steps.contains(.finishing), "\(created.steps)")
             #expect(try environment.info(of: name).status.state == .stopped)
 
@@ -95,7 +95,7 @@ extension IntegrationTests {
             #expect(machine.source?.linuxLocale?.locale == "de_DE.UTF-8")
             #expect(machine.display == nil, "headless")
             #expect(created.windows == 0, "the install worker opens no window")
-            #expect(created.steps.contains(.installingLinux(installer: .anaconda)), "\(created.steps)")
+            #expect(created.steps.contains(.installingLinux(installer: .fedoraServer)), "\(created.steps)")
             #expect(created.steps.contains(.finishing), "\(created.steps)")
             #expect(try environment.info(of: name).status.state == .stopped)
 
