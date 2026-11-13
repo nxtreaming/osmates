@@ -12,8 +12,8 @@ use crate::protocol::{self, Request, RpcError};
 use crate::tunnel::TUNNELS;
 use crate::update::{HangUp, Updates};
 use crate::{
-    accessibility, bitlocker, clipboard, clock, disks, display, dragdrop, files, grow, host, info,
-    keyboard, locale, logon, network, power, rosetta, session, share, trust, usb,
+    accessibility, app_windows, bitlocker, clipboard, clock, disks, display, dragdrop, files, grow,
+    host, info, keyboard, locale, logon, network, power, rosetta, session, share, trust, usb,
 };
 
 pub const MAX_IN_FLIGHT: usize = 64;
@@ -46,6 +46,7 @@ const METHODS: &[&str] = &[
     "drag/ready",
     "accessibility/tree",
     "accessibility/act",
+    "windows/watch",
     "tunnel/open",
     "tunnel/send",
     "tunnel/read",
@@ -448,6 +449,7 @@ fn dispatch(method: &str, params: Value, data: &[u8], connection: u64) -> Answer
         "drag/ready" => answer(dragdrop::ready(serde_json::from_value(params)?)),
         "accessibility/tree" => answer(accessibility::tree(serde_json::from_value(params)?)),
         "accessibility/act" => answer(accessibility::act(serde_json::from_value(params)?)),
+        "windows/watch" => answer(app_windows::watch(serde_json::from_value(params)?)),
         "tunnel/open" => answer(TUNNELS.open(serde_json::from_value(params)?)),
         "tunnel/send" => answer(TUNNELS.send(serde_json::from_value(params)?, data)),
         "tunnel/read" => answer_with(TUNNELS.read(serde_json::from_value(params)?)),
@@ -627,6 +629,7 @@ mod tests {
             "bitlocker/status",
             "bitlocker/suspend",
             "bitlocker/resume",
+            "windows/watch",
         ] {
             assert!(METHODS.contains(&method), "{method}");
         }
@@ -637,7 +640,7 @@ mod tests {
         assert_eq!(METHODS.contains(&"dns/open"), linux);
         assert_eq!(
             METHODS.len(),
-            48 + usize::from(captures) + 2 * usize::from(linux)
+            49 + usize::from(captures) + 2 * usize::from(linux)
         );
         for method in METHODS {
             let response = host.call(method, json!({ "process": "0123456789abcdef" }));
@@ -690,6 +693,7 @@ mod tests {
             ("drag/ready", json!({})),
             ("accessibility/tree", json!({ "scope": "window" })),
             ("accessibility/act", json!({ "ref": 1 })),
+            ("windows/watch", json!({ "pid": "one" })),
             ("tunnel/open", json!({ "id": 1 })),
             ("tunnel/send", json!({ "tunnel": 1 })),
             ("tunnel/read", json!({ "tunnel": 1 })),

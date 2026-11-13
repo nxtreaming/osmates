@@ -181,6 +181,8 @@ public enum WindowsSuitePlan {
         Step("clone", needs: [.agent]),
         Step("keyboard-bugcheck", needs: [.agent]),
         Step("moved-bundle", needs: [.bitLocker]),
+        // A Debug worker's app window spike, only when named (ADR-0202).
+        Step("app-window", needs: [.desktop], modes: []),
         // A machine of its own from OSMATES_WINDOWS_ISO with Education, en-DE, only French and the
         // Mac's zone, made while the run's machine is stopped and deleted after, only when named (ADR-0115).
         Step("install-choices", modes: []),

@@ -50,6 +50,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // The app in use before the worker, which the log names when the worker becomes active without the person.
     private var appBefore = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
     private var activations: (any NSObjectProtocol)?
+    #if DEBUG
+        private var spike: AppWindowSpike?
+    #endif
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A worker macOS relaunched at login would have no machine; a suspended one waits for its start (ADR-0064).
@@ -193,17 +196,28 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #else
             let testSerialPortID: @Sendable (VirtualMachineID) -> USBDeviceID? = { _ in nil }
         #endif
+        #if DEBUG
+            // The app window spike of ADR-0202.
+            let spikeAgent = SpikeAgent()
+        #endif
         let engine = EngineRouter([
             .virtualization: virtualization,
             .hypervisor: HypervisorEngine(
-                presentDisplay: { [weak self] view, _, keys in
+                presentDisplay: { [weak self] view, spec, keys in
                     self?.present(view, input: RoutedDisplayInput(view: view, keys: keys))
+                    #if DEBUG
+                        self?.startSpike(spec, view: view, keys: keys, agent: spikeAgent)
+                    #endif
                 },
                 bindNetwork: networks.link,
                 guestAgent: HypervisorEngine.GuestAgentEndpoint(
                     port: GuestAgentChannel.port,
                     connect: { connection, frozenTime in
-                        try await GuestAgentClient.connect(over: connection, frozenTime: frozenTime)
+                        let connected = try await GuestAgentClient.connect(over: connection, frozenTime: frozenTime)
+                        #if DEBUG
+                            spikeAgent.take(connected)
+                        #endif
+                        return connected
                     },
                     openDNS: { connection in try await GuestDNSConnection.open(over: connection) }),
                 makeFileServer: Self.makeFileServer,
@@ -492,6 +506,17 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             controller.show(activating: attentionAsked && NSApp.isActive)
         }
     }
+
+    #if DEBUG
+        private func startSpike(
+            _ spec: VirtualMachineSpec, view: any HypervisorDisplayView,
+            keys: @escaping @Sendable (KeyTransition) -> Void, agent: SpikeAgent
+        ) {
+            spike = AppWindowSpike(
+                machine: spec, view: view, keys: keys, style: model?.shortcuts, agent: agent,
+                machineWindow: { [weak self] in self?.windowController?.window })
+        }
+    #endif
 
     // Each opens once the guest sets it up (ADR-0188).
     private func present(_ displays: [FurtherDisplay]) {

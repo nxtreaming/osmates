@@ -152,7 +152,7 @@ enum AgentRepliesFuzz {
 
     enum Program: Int, CaseIterable {
         case hello, info, files, process, clipboard, tree, tunnel, shares, disk, network, controllers, session, drag
-        case keyboard, rosetta, host, locale, bitLocker
+        case keyboard, rosetta, host, locale, bitLocker, appWindows
     }
 
     // The guest's end, which answers each request with the next reply and hangs up once they run out, or once no
@@ -392,6 +392,18 @@ enum AgentRepliesFuzz {
                 Call(name: "bitlocker/suspend") { _ = try await $0.bitLocker(.suspend(reboots: 1)) },
                 Call(name: "bitlocker/resume") { _ = try await $0.bitLocker(.resume) },
             ]
+        case .appWindows:
+            [
+                // The Debug worker's app window spike, and the cut it makes of each frame (ADR-0202).
+                Call(name: "windows/watch") { agent in
+                    guard let client = agent as? GuestAgentClient else { return }
+                    let list = try await client.watchWindows(of: .image("Notepad.exe"), after: nil, waiting: .zero)
+                    for frame in list.windows.map(\.frame) + list.above.map(\.frame) {
+                        _ = list.placement(of: frame, displayWidth: 2880, displayHeight: 1800)
+                    }
+                    _ = list.main
+                }
+            ]
         }
     }
 
@@ -436,6 +448,29 @@ enum AgentRepliesFuzz {
         return bytes.bytes
     }
 
+    // Notepad's window and a console above it, as a Windows agent lists them.
+    static func appWindows(frame: [String: Int] = ["left": 412, "top": 220, "right": 2012, "bottom": 1420])
+        -> [String: Any]
+    {
+        [
+            "generation": 7, "woke": "hook",
+            "display": ["x": 0, "y": 0, "width": 2880, "height": 1800, "dpi": 192], "foreground": 66050,
+            "windows": [
+                [
+                    "handle": 66050, "process": 4120, "app": "Notepad.exe", "title": "Untitled - Notepad",
+                    "titleCut": false, "frame": frame, "z": 2, "dpi": 192, "monitor": "gpu", "state": "normal",
+                    "cloaked": false, "owner": 0, "kind": "main", "topmost": false,
+                ]
+            ],
+            "above": [
+                [
+                    "handle": 131_330, "process": 5220, "app": "powershell.exe",
+                    "frame": ["left": 300, "top": 150, "right": 1100, "bottom": 650], "z": 0,
+                ]
+            ],
+        ]
+    }
+
     static func withoutDisplay(_ tree: [String: Any], boxes: Bool) -> [String: Any] {
         var tree = tree
         tree["display"] = nil
@@ -475,6 +510,16 @@ enum AgentRepliesFuzz {
         ]
         return [
             FuzzSeed("hello", program(.hello, hello: hello, [])),
+            FuzzSeed("app-windows", program(.appWindows, [result(2, appWindows())])),
+            FuzzSeed(
+                "app-windows-inverted",
+                program(
+                    .appWindows,
+                    [
+                        result(
+                            2,
+                            appWindows(frame: ["left": 900, "top": 100, "right": 100, "bottom": 700]))
+                    ])),
             FuzzSeed(
                 "host-next",
                 program(
