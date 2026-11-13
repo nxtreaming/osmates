@@ -5,7 +5,7 @@
   },
   {
     "title": "Use machines",
-    "pages": ["window", "power", "settings", "storage", "volumes", "usb"]
+    "pages": ["window", "power", "settings", "storage", "volumes", "usb", "security-key", "camera"]
   },
   {
     "title": "Snapshots, files and network",

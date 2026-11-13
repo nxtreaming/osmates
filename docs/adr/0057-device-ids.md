@@ -108,11 +108,11 @@ What reads the IDs:
 | `00-00-00` | NVMe Identify IEEE OUI | none | none: recorded deviation, IEEE lists it as Xerox's | NVMe 1.4, Identify Controller | `DeviceIdentifiers.nvmeIEEE` |
 | `nqn.2014-08.org.nvmexpress:uuid:…` | NVMe subsystem NQN | NVM Express | needs no registration | NVMe 1.4, 7.9 | `NVMeController`, `MachineIdentity` |
 | `1af4:1041`, `1050`, `105a`, `1053` | virtio net, GPU, file system and socket ([ADR-0187](0187-linux-on-the-engine.md)) | VIRTIO | needs no registration | VIRTIO 1.3, 4.1.2.1 | `VirtioPCIFunction`, `VirtioSocket` |
-| `1209:0001`, `0002`, `0003`, `0004`, `0005`, `0006` | USB keyboard, tablet, DVD-ROM drive, audio device ([ADR-0099](0099-engine-uses-usb-audio.md), unused from [ADR-0042](0042-virtio-net.md) until then), serial port, relative mouse ([ADR-0113](0113-precise-scrolling-and-relative-pointer-capture.md)) | pid.codes' test range | unregistered; pid.codes says test IDs must not ship | pid.codes `1209` | `DeviceIdentifiers.keyboard`, `.tablet`, `.opticalDrive`, `.audio`, `.serialPort`, `.mouse` |
+| `1209:0001`, `0002`, `0003`, `0004`, `0005`, `0006`, `0007`, `0008` | USB keyboard, tablet, DVD-ROM drive, audio device ([ADR-0099](0099-engine-uses-usb-audio.md), unused from [ADR-0042](0042-virtio-net.md) until then), serial port, relative mouse ([ADR-0113](0113-precise-scrolling-and-relative-pointer-capture.md)), camera ([ADR-0198](0198-usb-camera-on-the-engine.md)), security key ([ADR-0199](0199-fido-security-key-on-the-engine.md)) | pid.codes' test range | unregistered; pid.codes says test IDs must not ship | pid.codes `1209` | `DeviceIdentifiers.keyboard`, `.tablet`, `.opticalDrive`, `.audio`, `.serialPort`, `.mouse`, `.camera`, `.securityKey` |
 | `OSMates Serial Port` | the serial port's iProduct, which the agent matches | OSMates | needs no registration; part of the bootstrap | USB 2.0, 9.6.1 and 9.6.7 | `DeviceIdentifiers.serialPortProduct`, `protocol::SERIAL_PORT_PRODUCT` |
 | `OSMates` | USB iManufacturer of every device | OSMates | needs no registration | USB 2.0, 9.6.7 | `USBDescriptor.manufacturer` |
-| `OSMates USB Keyboard`, `OSMates USB Tablet`, `OSMates USB Mouse`, `OSMates DVD-ROM Drive` | the other devices' iProduct | OSMates | free text, no registry | USB 2.0, 9.6.1 and 9.6.7 | `USBHIDDevice.Profile`, `USBMassStorage` |
-| `0100` | USB bcdDevice of every device, Windows' `REV_0100` | OSMates | free text, no registry | USB 2.0, 9.6.1 | `USBHIDDevice`, `USBMassStorage`, `USBSerialPort` |
+| `OSMates USB Keyboard`, `OSMates USB Tablet`, `OSMates USB Mouse`, `OSMates DVD-ROM Drive`, `OSMates Camera`, `OSMates Security Key` | the other devices' iProduct | OSMates | free text, no registry | USB 2.0, 9.6.1 and 9.6.7 | `USBHIDDevice.Profile`, `USBMassStorage`, `UVCDescriptors`, `USBSecurityKey` |
+| `0100` | USB bcdDevice of every device, Windows' `REV_0100` | OSMates | free text, no registry | USB 2.0, 9.6.1 | `USBHIDDevice`, `USBMassStorage`, `USBSerialPort`, `UVCDescriptors`, `USBSecurityKey` |
 | `OSMates NVMe`, `1.0` | NVMe Identify model and firmware revision, which Windows' disk IDs and Linux's `/dev/disk/by-id` names hold | OSMates | free text, no registry | NVMe 1.4, Identify Controller | `NVMeController` |
 | `DVD-ROM Drive`, `1.0` | the drive's INQUIRY product and revision | OSMates | free text, no registry | SPC-3, 6.4.2 | `OpticalDrive` |
 | `OSMates` | EDID monitor name, descriptor `FC` | OSMates | free text, no registry | VESA E-EDID 1.4, 3.10.3 | `EDID` |
@@ -210,5 +210,9 @@ What reads the IDs:
   Subsystem ID capability, as point 2 asks of every function.
 - The virtio row's `1053` and class `078000` are added by [ADR-0187](0187-linux-on-the-engine.md): the virtio socket
   device every guest on the engine but Windows gets, VIRTIO's own ID, with the subsystem `1af4:1101` as every function.
+- The USB row's `0007` is added by [ADR-0198](0198-usb-camera-on-the-engine.md): OSMates Camera, a pid.codes test ID,
+  unregistered as the others.
+- The USB row's `0008` is added by [ADR-0199](0199-fido-security-key-on-the-engine.md): OSMates Security Key, a
+  pid.codes test ID like the others.
 
 Tests: `DeviceIdentifiersTests`, `NVMeTests.becomesReadyAndIdentifiesItself`, `XHCITests`, `VirtioGPUTests`, `VirtioNetTests.answersAtTheDeviceNumbersItWasGiven`, `ACPITablesTests`, `TPMCommandResponseBufferTests.describesACRBInterfaceForTPM2`, `GuestAgentChannelTests.keepsTheBootstrap`, `MachineIdentityTests.namesEachDisksSubsystemTheSameAtEveryStart`, `USBSerialPortTests`, `WindowsDriverTests.bindsThroughTheINFsCompatibleID`, `WindowsSuitePlanTests`, `finds_the_serial_port_by_its_product_string`, `takes_no_other_port`, `keeps_the_channels`, `keeps_the_bootstrap`, `IntegrationTests.HypervisorEngine.carriesItsOwnDeviceIDs`, `IntegrationTests.Windows`, `carriesItsOwnDeviceIDs`.

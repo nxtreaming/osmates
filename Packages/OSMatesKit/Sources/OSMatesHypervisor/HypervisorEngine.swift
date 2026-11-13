@@ -196,8 +196,54 @@ public struct HypervisorEngine: VirtualMachineEngine {
         }
     }
 
+    // The Mac's cameras, which another adapter drives (ADR-0198). A capture starts on a queue of the machine's camera,
+    // never on a vCPU or with the USB controller's lock.
+    public struct CameraHost: Sendable {
+        public struct Capture: Sendable {
+            // The newest frame in the stream's format, without waiting; nil before the first.
+            public var newest: @Sendable () -> Data?
+            // The camera's name, as macOS gives it.
+            public var device: String
+            public var stop: @Sendable () -> Void
+
+            public init(newest: @escaping @Sendable () -> Data?, device: String, stop: @escaping @Sendable () -> Void) {
+                self.newest = newest
+                self.device = device
+                self.stop = stop
+            }
+        }
+
+        // The camera named by its unique ID or name, nil for the one macOS prefers, its frames converted to the
+        // stream's format and size. It may wait for the camera; it throws when the camera does not start, and
+        // `ended` tells why a running capture ended, as when the camera went away.
+        public var start:
+            @Sendable (_ device: String?, _ stream: CameraStream, _ ended: @escaping @Sendable (String) -> Void) throws
+                -> Capture
+        // A black frame in the stream's format, made without a camera.
+        public var blank: @Sendable (CameraStream) -> Data?
+        // macOS's answer for this process, read without asking.
+        public var access: @Sendable () -> CameraAccess
+        // Asks the person through macOS; the answer comes on any thread.
+        public var requestAccess: @Sendable (@escaping @Sendable (Bool) -> Void) -> Void
+
+        public init(
+            start: @escaping @Sendable (String?, CameraStream, @escaping @Sendable (String) -> Void) throws -> Capture,
+            blank: @escaping @Sendable (CameraStream) -> Data?, access: @escaping @Sendable () -> CameraAccess,
+            requestAccess: @escaping @Sendable (@escaping @Sendable (Bool) -> Void) -> Void
+        ) {
+            self.start = start
+            self.blank = blank
+            self.access = access
+            self.requestAccess = requestAccess
+        }
+    }
+
     // The accelerated GPU's renderer, which the worker makes on the GPU's thread (ADR-0193).
     public typealias GPURendererMaker = @Sendable () throws -> any GPURenderer
+
+    // The security key's CTAPHID side for a machine whose key is on, with the sealed passkeys at the URL; it throws
+    // when they cannot be opened (ADR-0199).
+    public typealias SecurityKeyMaker = @Sendable (VirtualMachineSpec, URL) throws -> any SecurityKeyLink
 
     // Supplied by the composition root: the network comes from vmnet, or from the daemon.
     public typealias NetworkBinder = @Sendable (NetworkAttachment, NetworkLease?) async throws -> NetworkBinding
@@ -233,6 +279,8 @@ public struct HypervisorEngine: VirtualMachineEngine {
     private let diskImages: any DiskImageCopier
     private let serialPortID: @Sendable (VirtualMachineID) -> USBDeviceID?
     private let sound: SoundHost?
+    private let camera: CameraHost?
+    private let makeSecurityKey: SecurityKeyMaker?
     private let openUSB: USBOpener?
     private let makeVideo: VideoMaker?
     private let makeViewSource: ViewSourceMaker?
@@ -248,7 +296,8 @@ public struct HypervisorEngine: VirtualMachineEngine {
     // `serialPortID` gives one machine's serial port other IDs, for a test of the guest agent; nil keeps the
     // engine's own. Without `sound`, machines play and record silence; without `makeVideo`, they record no video;
     // without `openUSB`, they take no USB device of the Mac's; without `makeGPURenderer`, every display is the 2D
-    // GPU's.
+    // GPU's; without `camera`, a camera that is on gives black frames where it can and says the Mac's is unavailable;
+    // without `makeSecurityKey`, a machine whose key is on does not start.
     public init(
         presentDisplay: @escaping DisplayPresenter, bindNetwork: @escaping NetworkBinder,
         guestAgent: GuestAgentEndpoint, makeFileServer: @escaping @Sendable () -> FileServer,
@@ -257,8 +306,11 @@ public struct HypervisorEngine: VirtualMachineEngine {
         serialPortID: @escaping @Sendable (VirtualMachineID) -> USBDeviceID? = { _ in nil }, sound: SoundHost? = nil,
         makeVideo: VideoMaker? = nil, makeViewSource: ViewSourceMaker? = nil, engineRevision: String?,
         presentFurtherDisplays: FurtherDisplayPresenter? = nil, openUSB: USBOpener? = nil,
-        makeGPURenderer: GPURendererMaker? = nil
+        makeGPURenderer: GPURendererMaker? = nil, camera: CameraHost? = nil,
+        makeSecurityKey: SecurityKeyMaker? = nil
     ) {
+        self.camera = camera
+        self.makeSecurityKey = makeSecurityKey
         self.presentFurtherDisplays = presentFurtherDisplays
         self.openUSB = openUSB
         self.makeGPURenderer = makeGPURenderer
@@ -297,7 +349,8 @@ public struct HypervisorEngine: VirtualMachineEngine {
             fileServer: makeFileServer(), guestAgent: guestAgent,
             serialPortID: serialPortID(spec.id) ?? DeviceIdentifiers.serialPort, sound: sound, makeVideo: makeVideo,
             makeViewSource: makeViewSource, makeGPURenderer: makeGPURenderer, consoleLogs: consoleLogs,
-            engineRevision: engineRevision, discs: discs.discs, openUSB: openUSB)
+            engineRevision: engineRevision, discs: discs.discs, openUSB: openUSB, camera: camera,
+            makeSecurityKey: makeSecurityKey)
         if let display = machine.display, spec.display != nil {
             let isWindows = spec.guestSystem == .windows
             let (dropFiles, dragOut) = (isWindows ? dropFiles : nil, isWindows ? dragOut : nil)

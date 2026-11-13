@@ -130,6 +130,13 @@ date: 2026-11-12
   name, and Docker's store is where the person's other tools already signed in.
 - An MCP tool: it would let an agent send a template off the Mac.
 
+## Amendments
+
+- Point 2 is amended by [ADR-0198](0198-usb-camera-on-the-engine.md) and
+  [ADR-0199](0199-fido-security-key-on-the-engine.md) on 2026-11-13: `forImage()` also leaves out the camera, whose
+  setting names this Mac's camera, and the security key's setting. `security-key.json` is not among the files, so a
+  pulled template has both off.
+
 Tests: `RegistryReferenceTests`, `MachineImageLayoutTests`,
 `AgentOperationTests.specFilesPasswordsSettingsAndSharesAreNeverAllowed`,
 `OCIRegistryClientTests`, `MachineImagesTests`, `FileMachineImageFilesTests`, `DockerCredentialsTests`,

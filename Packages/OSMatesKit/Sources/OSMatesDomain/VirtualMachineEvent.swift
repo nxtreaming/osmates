@@ -102,6 +102,8 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         // The machine's microphone settled in another state; the Mac's sound could not start (ADR-0099).
         case microphone(MicrophoneState)
         case soundUnavailable(reason: String)
+        // The machine's camera settled in another state (ADR-0198).
+        case camera(CameraState)
         // The worker's answer to whether it can save the machine now changed, or it rejoined (ADR-0111).
         case suspendable(Bool)
         // osmatesd left the machine out of the person's login, or it did not run after a second try (ADR-0123).
@@ -347,6 +349,7 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
                 + "change\(changes == 1 ? "" : "s"), \(returnPaths) return path\(returnPaths == 1 ? "" : "s")"
         case .microphone(let state): "the microphone is \(state.spoken)"
         case .soundUnavailable(let reason): "the Mac's sound is unavailable: \(reason)"
+        case .camera(let state): "the camera is \(state.spoken)"
         case .suspendable(let can): can ? "the machine can be suspended now" : "the machine cannot be suspended now"
         case .displayFellBack(let reason): "the display fell back to the firmware framebuffer: \(reason)"
         case .displayRecovered: "the display shows the virtio GPU again"
@@ -440,6 +443,8 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var agentNeverAnswered: Bool
     // An engine machine's: the worker's while it runs, its settings while it is stopped (ADR-0099).
     public var sound: SoundStatus?
+    // An engine machine's camera: the worker's while it runs, its settings while it is stopped (ADR-0198).
+    public var camera: CameraStatus?
     // What a library machine's bundle and snapshots take, only when the description asked (ADR-0124).
     public var space: MachineSpace?
     // Why a running Windows machine shows its basic display: a run without the virtio GPU, or a fall back its worker
@@ -598,6 +603,7 @@ extension VirtualMachineEvent.Kind {
         case .stopCodeShown(let code): ("stopCodeShown", ["code": AuditValue(code.description)])
         case .guestKernelFault(let fault): ("guestKernelFault", ["fault": AuditValue(fault.description)])
         case .microphone(let state): ("microphone", ["state": AuditValue(state.rawValue)])
+        case .camera(let state): ("camera", ["state": AuditValue(state.rawValue)])
         case .suspendable(let can): ("suspendable", ["can": AuditValue(can)])
         case .notStartedAtLogin(let explanation):
             ("notStartedAtLogin", ["reason": AuditValue(explanation.description)])
@@ -734,7 +740,7 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case controlResumed, controlEnded, personTookControl, keptCloneUnseen, networkChanged, clockChanged
         case forwardUnavailable, forwardRefused, sharesMounted, sharesNotMounted, shareReplayCollapsed, shareReplayOff
         case workspacePushed, workspaceDiffTaken, workspaceKept, workspaceForgotten, guestKernelFault, microphone
-        case soundUnavailable, suspendable, notStartedAtLogin, displayFellBack, displayRecovered
+        case soundUnavailable, suspendable, notStartedAtLogin, displayFellBack, displayRecovered, camera
         case windowsDriversInstalling, windowsDriversInstalled, windowsDriversNotInstalled, rosettaUnavailable
         case rosettaRegistered, rosettaNotRegistered, guestRequest, guestRequestsRefused, guestRequestsLimited
         case memoryOverBudget, memoryWithinBudget
@@ -811,6 +817,7 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case .guestKernelFault: .guestKernelFault
         case .microphone: .microphone
         case .soundUnavailable: .soundUnavailable
+        case .camera: .camera
         case .suspendable: .suspendable
         case .notStartedAtLogin: .notStartedAtLogin
         case .displayFellBack: .displayFellBack
@@ -926,6 +933,7 @@ extension VirtualMachineEvent.Kind {
         case .guestKernelFault: self = .guestKernelFault(try coded.value("fault"))
         case .microphone: self = .microphone(try coded.value("state"))
         case .soundUnavailable: self = .soundUnavailable(reason: try coded.value("reason"))
+        case .camera: self = .camera(try coded.value("state"))
         case .suspendable: self = .suspendable(try coded.value("canSuspend"))
         case .notStartedAtLogin: self = .notStartedAtLogin(try coded.value("error"))
         case .displayFellBack: self = .displayFellBack(reason: try coded.value("reason"))
@@ -1142,6 +1150,9 @@ extension VirtualMachineEvent.Kind {
         case .soundUnavailable(let reason):
             var values = CaseEncoder.values(encodedCase, to: encoder)
             try values.encode(reason, "reason")
+        case .camera(let state):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(state, "state")
         case .suspendable(let canSuspend):
             var values = CaseEncoder.values(encodedCase, to: encoder)
             try values.encode(canSuspend, "canSuspend")

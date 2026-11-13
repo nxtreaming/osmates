@@ -35,6 +35,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     private var furtherToolbars: [(delegate: MachineToolbar, toolbar: NSToolbar)] = []
     private var clipboardItems: [ClipboardToolbarItem] = []
     private var soundItems: [SoundToolbarItem] = []
+    private var cameraItems: [CameraToolbarItem] = []
     private var voiceOver: NSKeyValueObservation?
     private var toolbarShownBeforeFullScreen: Bool?
     private var dropStatus: String?
@@ -81,7 +82,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         let traits = model.traits
         toolbarDelegate = MachineToolbar(
             trailing: (traits.hasClipboard ? [ClipboardToolbarItem.identifier] : [])
-                + (traits.hasSound ? [SoundToolbarItem.identifier] : []),
+                + (traits.hasSound ? [SoundToolbarItem.identifier] : [])
+                + (traits.hasCamera ? [CameraToolbarItem.identifier] : []),
             keysMenu: { MainMenu.sendKeysMenu(traits: traits, withStyles: true) })
         super.init(window: window)
         window.title = spec.name
@@ -202,6 +204,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             _ = model.commands
             _ = model.clipboard
             _ = model.sound
+            _ = model.camera
             _ = model.startWait
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -226,6 +229,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
         for item in soundItems {
             item.show(model.sound, changes: model.traits.changesSound)
+        }
+        for item in cameraItems {
+            item.show(model.camera)
         }
         snapshotSheet?.model.condition = model.condition
         if let display = report.display, display != shownDisplay {
@@ -307,6 +313,11 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             item.show(model.sound, changes: model.traits.changesSound)
             soundItems.append(item)
             return item
+        case CameraToolbarItem.identifier:
+            let item = CameraToolbarItem(target: self)
+            item.show(model.camera)
+            cameraItems.append(item)
+            return item
         default:
             return nil
         }
@@ -318,7 +329,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         let traits = model.traits
         let delegate = MachineToolbar(
             trailing: (traits.hasClipboard ? [ClipboardToolbarItem.identifier] : [])
-                + (traits.hasSound ? [SoundToolbarItem.identifier] : []),
+                + (traits.hasSound ? [SoundToolbarItem.identifier] : [])
+                + (traits.hasCamera ? [CameraToolbarItem.identifier] : []),
             keysMenu: { MainMenu.sendKeysMenu(traits: traits, withStyles: true) })
         delegate.target = self
         delegate.makeItem = { [weak self] identifier in self?.toolbarItem(identifier) }
@@ -1057,6 +1069,11 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         run(failure: String(localized: "The microphone did not change")) { try await $0.setMicrophone(on) }
     }
 
+    @objc func toggleCamera(_ sender: NSMenuItem) {
+        let on = !(model.camera?.settings.on ?? false)
+        run(failure: String(localized: "The camera did not change")) { try await $0.setCamera(on) }
+    }
+
     // An attached device goes out; a device with isochronous endpoints asks first, as the USB pane does (ADR-0191).
     @objc func toggleUSBDevice(_ sender: NSMenuItem) {
         guard let registryID = MachineMenus.usbDevice(of: sender),
@@ -1239,6 +1256,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
                 isAgentSandbox: model.traits.isAgentSandbox, target: self)
         case MainMenu.soundMenu:
             MachineMenus.fillSound(menu, report: model.sound, changes: model.traits.changesSound, target: self)
+        case MainMenu.cameraMenu:
+            MachineMenus.fillCamera(menu, report: model.camera, target: self)
         case MainMenu.usbMenu:
             MachineMenus.fillUSB(menu, listing: model.usb, target: self)
         default:

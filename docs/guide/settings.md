@@ -17,6 +17,8 @@ Change a machine's hardware, display and sound, set how OSMates notifies you, an
 | Keep your Mac awake, start at login, restart when not responding | **Power** | See [Start, pause and stop machines](power.md) |
 | Change the connection, limit what the machine reaches | **Network** | See [Check and change a network](network.md) and [Limit what a machine reaches](egress.md) |
 | Share folders or the clipboard | **Sharing** | See [Copy files and share folders](files.md) |
+| Give the machine your Mac's camera | **Devices** | See [Use your Mac's camera in a machine](camera.md) |
+| Give the machine a security key for passkeys | **Devices** | Machine must be stopped. See [Use a security key in a machine](security-key.md) |
 | Attach a USB device | **USB** | Machine must be running. See [Use USB devices](usb.md) |
 | Take snapshots on a schedule | **Snapshots** | See [Save and restore a machine](snapshots.md#schedule-automatic-snapshots) |
 | Record agent sessions, grant an agent access or a credential | **Agents** | See [Review what an agent did](agent-history.md) and [Keep tokens out of your machines](credentials.md) |
@@ -30,7 +32,7 @@ osmates vm set <machine> --cpus 4 --memory 8G
 osmates vm set <machine> --disk 64G
 ```
 
-Stop the machine before you change CPUs, memory, the connection, disk size or processor name. Sound, sharing, power, recording and network access can change while it runs.
+Stop the machine before you change CPUs, memory, the connection, disk size or processor name. Sound, the camera, sharing, power, recording and network access can change while it runs.
 
 ## Change the display
 

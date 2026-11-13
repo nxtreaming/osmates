@@ -45,6 +45,8 @@ public protocol MachineControl: Sendable {
     func clipboardStatus() async throws -> ClipboardStatus
     // The machine's sound with its counters; nil on an engine without sound (ADR-0099).
     func soundStatus() async throws -> SoundStatus?
+    // The machine's camera with its counters; nil on an engine without one (ADR-0198).
+    func cameraStatus() async throws -> CameraStatus?
     // A recording's video of the display, which takes frames only while `session` holds the lease and the person has
     // not paused it; one a session (ADR-0101 point 13).
     func startVideo(into file: URL, session: AgentSessionID, limits: VideoLimits) async throws

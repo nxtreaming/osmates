@@ -274,6 +274,8 @@ public actor VirtualMachineRunner {
     var guestCalls = RunnerGuestCalls()
     // The microphone's state the events last recorded (ADR-0099).
     var lastMicrophone: MicrophoneState?
+    // The camera's state the events last recorded (ADR-0198).
+    var lastCamera: CameraState?
     // Recordings' videos by their session, and what each that ended before osmatesd asked left (ADR-0101 point 13).
     var videos: [AgentSessionID: RunnerVideo] = [:]
     var endedVideos: [AgentSessionID: Task<VideoSummary, Never>] = [:]
@@ -789,6 +791,8 @@ public actor VirtualMachineRunner {
                     await noteSound(report)
                 case .soundUnavailable(let reason):
                     await noteSoundUnavailable(reason)
+                case .camera(let report):
+                    await noteCamera(report)
                 case .displaySourceChanged(let source):
                     await noteDisplaySource(source)
                 case .discEjectedByGuest(let drive, let disc):
@@ -2855,6 +2859,8 @@ extension VirtualMachineRunner: MachineControl {
             try await applyForwards(change)
         case .mute, .microphone:
             try await applySound(change, to: current.spec)
+        case .camera, .cameraDevice:
+            try await applyCamera(change, to: current.spec)
         case .keepsMacAwake:
             break
         case .egress(let edit):
@@ -2865,8 +2871,8 @@ extension VirtualMachineRunner: MachineControl {
             try await applyDisc(change)
             return
         case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .watchdog,
-            .rosetta, .acceleratedGraphics, .displayCount, .secureBoot, .grantCredential, .revokeCredential,
-            .endCredential:
+            .rosetta, .acceleratedGraphics, .displayCount, .secureBoot, .securityKey, .grantCredential,
+            .revokeCredential, .endCredential:
             throw ServiceError.invalidInput("A running machine does not take \(change); osmatesd records it.")
         }
         if var spec = assignment?.spec {

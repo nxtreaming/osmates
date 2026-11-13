@@ -24,7 +24,7 @@ extension MachineSettingsModelTests {
         let framework = try await model(try await machine("framework"), pane: .hardware)
         #expect(framework.engine == .virtualization)
         #expect(framework.engineFacts?.has == [])
-        #expect(framework.engineFacts?.lacks == [.battery, .fiveMouseButtons, .sound])
+        #expect(framework.engineFacts?.lacks == [.battery, .fiveMouseButtons, .sound, .camera, .securityKey])
 
         let windows = try await model(try await windows("windows"), pane: .hardware)
         #expect(windows.engine == .hypervisor && windows.engineFacts == nil, "Windows has one engine")

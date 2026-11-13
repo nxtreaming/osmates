@@ -85,6 +85,19 @@ import Testing
         try template.validate()
     }
 
+    // The Mac's camera is named by this Mac, and a pulled template starts with the camera and the key off.
+    @Test func theImageCarriesNoCameraOrSecurityKey() throws {
+        var machine = Self.machine()
+        machine.camera = CameraSettings(on: true, device: "Alice’s iPhone Camera")
+        machine.securityKey = true
+        let config = try MachineImageConfig.decode(try Self.config(machine))
+        #expect(config.machine.camera == nil && config.machine.securityKey == nil)
+        let template = config.machine.pulledTemplate(
+            named: "web", from: try RegistryReference(parsing: Self.reference), digest: OCIDigest.of(Data("m".utf8)),
+            at: Date(timeIntervalSince1970: 1_800_000_000))
+        #expect(template.camera == nil && template.securityKey == nil)
+    }
+
     @Test func aManifestPushedTwiceIsTheSame() throws {
         let config = try Self.config()
         let layout = MachineImageLayout(

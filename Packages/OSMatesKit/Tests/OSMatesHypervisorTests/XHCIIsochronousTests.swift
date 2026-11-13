@@ -126,9 +126,9 @@ extension XHCITests {
     // MARK: - Ports, IST and MFINDEX
 
     @Test func reportsItsPortsAndIST() {
-        #expect(register(0x04) >> 24 == 26)
+        #expect(register(0x04) >> 24 == 28)
         #expect(register(0x04) & 0xFF == 32, "device slots")
-        #expect(register(0x28) == 0x1201)
+        #expect(register(0x28) == 0x1401)
         #expect(register(0x4C0) & 1 == 1, "the sound device on port 9")
         #expect(register(0x4C0) >> 10 & 0xF == 3, "at high speed")
         #expect(register(0x4D0) & 1 == 1, "the mouse on port 10")

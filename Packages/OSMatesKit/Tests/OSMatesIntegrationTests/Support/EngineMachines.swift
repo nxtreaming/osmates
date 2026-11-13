@@ -53,7 +53,8 @@ extension IntegrationEnvironment {
         dataDisks: [DiskSpec] = [], discDrives: [DiscDrive]? = nil, suspension: URL? = nil,
         processor: ProcessorModel = .standard,
         seedFiles: [URL] = [], sound: SoundSettings? = nil, egress: EgressPolicy? = nil,
-        machine: VirtualMachineID = VirtualMachineID(), displayCount: Int? = nil, prepare: () throws -> [URL] = { [] }
+        machine: VirtualMachineID = VirtualMachineID(), displayCount: Int? = nil, camera: CameraSettings? = nil,
+        prepare: () throws -> [URL] = { [] }
     ) async throws -> (VirtualMachineSpec, [URL]) {
         let image = try #require(GuestImage.catalog.first { $0.id == id })
         let base = try await ImageCache(unpacker: .inThisProcess).baseImage(of: image, limit: .max) { _ in }
@@ -96,6 +97,10 @@ extension IntegrationEnvironment {
         let work = made.1
         if let displayCount {
             spec.displayCount = displayCount
+            try JSONEncoder().encode(spec).write(to: work.appending(path: "spec.json"))
+        }
+        if let camera {
+            spec.camera = camera
             try JSONEncoder().encode(spec).write(to: work.appending(path: "spec.json"))
         }
         let prepared = try prepare()

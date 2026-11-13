@@ -17,6 +17,7 @@ enum MachineSettingsWords {
         case .power: String(localized: "Power", bundle: .module)
         case .network: String(localized: "Network", bundle: .module)
         case .sharing: String(localized: "Sharing", bundle: .module)
+        case .devices: String(localized: "Devices", bundle: .module)
         case .usb: String(localized: "USB", bundle: .module)
         case .snapshots: String(localized: "Snapshots", bundle: .module)
         case .agents: String(localized: "Agents", bundle: .module)
@@ -32,6 +33,7 @@ enum MachineSettingsWords {
         case .power: "powersleep"
         case .network: "network"
         case .sharing: "folder"
+        case .devices: "key.horizontal"
         case .usb: "cable.connector"
         case .snapshots: "clock.arrow.circlepath"
         case .agents: "person.badge.key"

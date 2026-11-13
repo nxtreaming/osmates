@@ -62,6 +62,17 @@ enum USBDeviceFuzz {
         device.stop()
     }
 
+    // The security key's HID side, whose reports go to a link that the input answers (ADR-0199).
+    static let securityKey = target(name: "usb-security-key", seeds: securityKeySeeds) { input in
+        let link = FakeSecurityKeyLink()
+        let device = USBSecurityKey(link: link, serial: "0123456789AB")
+        device.connect {}
+        run(device, &input) { input in
+            link.reply(Data(input.bytes(upTo: 64)))
+        }
+        device.stop()
+    }
+
     private static func target(
         name: String, seeds: [FuzzSeed], body: @escaping @Sendable (inout FuzzInput) -> Void
     ) -> FuzzTarget {
@@ -94,7 +105,8 @@ enum USBDeviceFuzz {
                 // Bulk-Only's data and CSW fit what the host asks, as does what a device of the Mac's sent; an
                 // interrupt endpoint's report or notification goes whole, and the controller keeps what the TD holds.
                 if case .completed(let data) = device.transferIn(endpoint: endpoint, length: length),
-                    data.count > length, device is USBMassStorage || device is USBPassthroughDevice
+                    data.count > length,
+                    device is USBMassStorage || device is USBPassthroughDevice || device is USBVideoDevice
                 {
                     fatalError("\(type(of: device)): an IN transfer longer than asked")
                 }
@@ -224,6 +236,23 @@ enum USBDeviceFuzz {
         features.control(USBSetup(requestType: 0xA1, request: 0x01, value: 0x0302, length: 2))
         seeds.append(FuzzSeed("feature-reports", features.program.bytes))
         return seeds
+    }
+
+    // A platform's CTAPHID_INIT through the OUT endpoint and SET_REPORT, and the key's answer read back.
+    static var securityKeySeeds: [FuzzSeed] {
+        var key = Program()
+        key.describe(configurationLength: 41)
+        key.control(USBSetup(requestType: 0x81, request: 0x06, value: 0x2200, length: 34))
+        let initialize: [UInt8] = [0xFF, 0xFF, 0xFF, 0xFF, 0x86, 0, 8, 1, 2, 3, 4, 5, 6, 7, 8]
+        key.transferOut(1, initialize + [UInt8](repeating: 0, count: 64 - initialize.count))
+        key.operation(.host)
+        key.program.bytes([0xFF, 0xFF, 0xFF, 0xFF, 0x86, 0, 17] + [UInt8](repeating: 1, count: 57))
+        key.transferIn(1, 64)
+        key.control(
+            USBSetup(requestType: 0x21, request: 0x09, value: 0x0200, length: 64),
+            [0, 0, 0, 1, 0x90, 0, 1, 0x04] + [UInt8](repeating: 0, count: 56))
+        key.operation(.reset)
+        return [FuzzSeed("init", key.program.bytes)]
     }
 
     static var serialSeeds: [FuzzSeed] {

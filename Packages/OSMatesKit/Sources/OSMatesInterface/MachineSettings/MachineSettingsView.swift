@@ -85,9 +85,15 @@ private struct MachineSettingsPanes: View {
             tab(.power) { PowerPane(model: model) }
             tab(.network) { NetworkPane(model: model) }
             tab(.sharing) { SharingPane(model: model) }
-            tab(.usb) { USBPane(model: model.usb, machine: model.name) }
-            tab(.snapshots) { SnapshotPolicyPane(model: model) }
-            tab(.agents) { AgentsPane(model: model, host: host) }
+            // A builder takes ten tabs at most.
+            Group {
+                if model.hasSecurityKey || model.hasCamera {
+                    tab(.devices) { DevicesPane(model: model) }
+                }
+                tab(.usb) { USBPane(model: model.usb, machine: model.name) }
+                tab(.snapshots) { SnapshotPolicyPane(model: model) }
+                tab(.agents) { AgentsPane(model: model, host: host) }
+            }
         }
         .tabViewStyle(.sidebarAdaptable)
         .navigationTitle(MachineSettingsWords.title(of: model.name))

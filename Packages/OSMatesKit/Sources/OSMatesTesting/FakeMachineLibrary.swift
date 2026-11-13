@@ -70,6 +70,13 @@ public actor FakeMachineStore: MachineStore {
         pins[id] = nil
     }
 
+    public private(set) var removedSecurityKeys: [VirtualMachineID] = []
+
+    public func removeSecurityKey(of id: VirtualMachineID) async throws {
+        if let failure { throw failure }
+        removedSecurityKeys.append(id)
+    }
+
     public private(set) var configurationWrites = 0
 
     public func update(_ configuration: MachineConfiguration) async throws {

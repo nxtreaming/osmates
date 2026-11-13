@@ -1240,6 +1240,20 @@
               }
             ]
           },
+          "CameraSettings": {
+            "properties": {
+              "device": {
+                "type": "string"
+              },
+              "on": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "on"
+            ],
+            "type": "object"
+          },
           "ClipboardSharing": {
             "enum": [
               "off",
@@ -2309,6 +2323,9 @@
               "account": {
                 "$ref": "#/$defs/GuestAccount"
               },
+              "camera": {
+                "$ref": "#/$defs/CameraSettings"
+              },
               "clipboard": {
                 "$ref": "#/$defs/ClipboardSharing"
               },
@@ -2432,6 +2449,9 @@
                 "type": "boolean"
               },
               "secureBoot": {
+                "type": "boolean"
+              },
+              "securityKey": {
                 "type": "boolean"
               },
               "shares": {
@@ -3905,6 +3925,9 @@
               "account": {
                 "$ref": "#/$defs/GuestAccount"
               },
+              "camera": {
+                "$ref": "#/$defs/CameraSettings"
+              },
               "clipboard": {
                 "$ref": "#/$defs/ClipboardSharing"
               },
@@ -4059,6 +4082,9 @@
                 "type": "boolean"
               },
               "secureBoot": {
+                "type": "boolean"
+              },
+              "securityKey": {
                 "type": "boolean"
               },
               "shares": {
@@ -7072,6 +7098,20 @@
             ],
             "type": "object"
           },
+          "CameraSettings": {
+            "properties": {
+              "device": {
+                "type": "string"
+              },
+              "on": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "on"
+            ],
+            "type": "object"
+          },
           "ClipboardSharing": {
             "enum": [
               "off",
@@ -8295,6 +8335,9 @@
           "account": {
             "$ref": "#/$defs/GuestAccount"
           },
+          "camera": {
+            "$ref": "#/$defs/CameraSettings"
+          },
           "clipboard": {
             "$ref": "#/$defs/ClipboardSharing"
           },
@@ -8446,6 +8489,9 @@
             "type": "boolean"
           },
           "secureBoot": {
+            "type": "boolean"
+          },
+          "securityKey": {
             "type": "boolean"
           },
           "shares": {
@@ -8770,6 +8816,20 @@
             "required": [
               "signature",
               "version"
+            ],
+            "type": "object"
+          },
+          "CameraSettings": {
+            "properties": {
+              "device": {
+                "type": "string"
+              },
+              "on": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "on"
             ],
             "type": "object"
           },
@@ -10017,6 +10077,9 @@
               "account": {
                 "$ref": "#/$defs/GuestAccount"
               },
+              "camera": {
+                "$ref": "#/$defs/CameraSettings"
+              },
               "clipboard": {
                 "$ref": "#/$defs/ClipboardSharing"
               },
@@ -10171,6 +10234,9 @@
                 "type": "boolean"
               },
               "secureBoot": {
+                "type": "boolean"
+              },
+              "securityKey": {
                 "type": "boolean"
               },
               "shares": {
@@ -10703,6 +10769,18 @@
                 "type": "string"
               }
             ]
+          },
+          "CameraState": {
+            "enum": [
+              "off",
+              "idle",
+              "asking",
+              "denied",
+              "live",
+              "heldForAgent",
+              "unavailable"
+            ],
+            "type": "string"
           },
           "CreationInterruption": {
             "oneOf": [
@@ -12646,6 +12724,25 @@
                     },
                     {
                       "properties": {
+                        "camera": {
+                          "properties": {
+                            "state": {
+                              "$ref": "#/$defs/CameraState"
+                            }
+                          },
+                          "required": [
+                            "state"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "camera"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
                         "windowsDriversInstalling": {
                           "properties": {
                             "set": {
@@ -14162,6 +14259,20 @@
             ],
             "type": "object"
           },
+          "CameraSettings": {
+            "properties": {
+              "device": {
+                "type": "string"
+              },
+              "on": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "on"
+            ],
+            "type": "object"
+          },
           "ClipboardSharing": {
             "enum": [
               "off",
@@ -15633,6 +15744,9 @@
               "account": {
                 "$ref": "#/$defs/GuestAccount"
               },
+              "camera": {
+                "$ref": "#/$defs/CameraSettings"
+              },
               "clipboard": {
                 "$ref": "#/$defs/ClipboardSharing"
               },
@@ -15787,6 +15901,9 @@
                 "type": "boolean"
               },
               "secureBoot": {
+                "type": "boolean"
+              },
+              "securityKey": {
                 "type": "boolean"
               },
               "shares": {
@@ -16017,7 +16134,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Describes a machine: its state, system, resources, origin, display and frame, its guest agent with the guest's system and addresses and, in macOS, whether OSMates Agent may use accessibility features, who is signed in at its screen and any prompt there, its clipboard, the Mac's folders it shares with the guest's drive for each, the Mac's ports it forwards, its snapshots, the space its disk takes on the Mac, a grown disk its guest has yet to fill, and a disk image in so many pieces that snapshots and clones hold it longer. Sound gives the mute, the microphone's state and macOS's answer, for Windows while it runs each stream's frames, peak and latency, without naming the Mac's devices, and for the others, running or suspended, thisRun, which holds until it stops; while it runs unpaused, activity gives the guest's CPU over the last 5 seconds and its process's CPU and power on the Mac.",
+      "description": "Describes a machine: its state, system, resources, origin, display and frame, its guest agent with the guest's system and addresses and, in macOS, whether OSMates Agent may use accessibility features, who is signed in at its screen and any prompt there, its clipboard, the Mac's folders it shares with the guest's drive for each, the Mac's ports it forwards, its snapshots, the space its disk takes on the Mac, a grown disk its guest has yet to fill, and a disk image in so many pieces that snapshots and clones hold it longer. Sound gives the mute, the microphone's state and macOS's answer, for Windows while it runs each stream's frames, peak and latency, without naming the Mac's devices, and for the others, running or suspended, thisRun, which holds until it stops; camera gives its state, which only the person turns on; while it runs unpaused, activity gives the guest's CPU over the last 5 seconds and its process's CPU and power on the Mac.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -16102,6 +16219,99 @@
             "enum": [
               "startedWithoutGPU",
               "fellBack"
+            ],
+            "type": "string"
+          },
+          "CameraAccess": {
+            "enum": [
+              "undetermined",
+              "granted",
+              "denied"
+            ],
+            "type": "string"
+          },
+          "CameraSettings": {
+            "properties": {
+              "device": {
+                "type": "string"
+              },
+              "on": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "on"
+            ],
+            "type": "object"
+          },
+          "CameraState": {
+            "enum": [
+              "off",
+              "idle",
+              "asking",
+              "denied",
+              "live",
+              "heldForAgent",
+              "unavailable"
+            ],
+            "type": "string"
+          },
+          "CameraStatus": {
+            "properties": {
+              "access": {
+                "$ref": "#/$defs/CameraAccess"
+              },
+              "device": {
+                "type": "string"
+              },
+              "frames": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "settings": {
+                "$ref": "#/$defs/CameraSettings"
+              },
+              "state": {
+                "$ref": "#/$defs/CameraState"
+              },
+              "stream": {
+                "$ref": "#/$defs/CameraStream"
+              }
+            },
+            "required": [
+              "frames",
+              "settings",
+              "state"
+            ],
+            "type": "object"
+          },
+          "CameraStream": {
+            "properties": {
+              "format": {
+                "$ref": "#/$defs/CameraStream.Format"
+              },
+              "framesPerSecond": {
+                "type": "integer"
+              },
+              "height": {
+                "type": "integer"
+              },
+              "width": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "format",
+              "framesPerSecond",
+              "height",
+              "width"
+            ],
+            "type": "object"
+          },
+          "CameraStream.Format": {
+            "enum": [
+              "mjpeg",
+              "yuy2"
             ],
             "type": "string"
           },
@@ -17679,7 +17889,9 @@
               "memorySnapshots",
               "rosetta",
               "secureBoot",
-              "acceleratedGraphics"
+              "acceleratedGraphics",
+              "camera",
+              "securityKey"
             ],
             "type": "string"
           },
@@ -19569,6 +19781,9 @@
           "bundle": {
             "type": "string"
           },
+          "camera": {
+            "$ref": "#/$defs/CameraStatus"
+          },
           "clipboard": {
             "properties": {
               "channel": {
@@ -19799,6 +20014,9 @@
               "account": {
                 "$ref": "#/$defs/GuestAccount"
               },
+              "camera": {
+                "$ref": "#/$defs/CameraSettings"
+              },
               "clipboard": {
                 "$ref": "#/$defs/ClipboardSharing"
               },
@@ -19950,6 +20168,9 @@
                 "type": "boolean"
               },
               "secureBoot": {
+                "type": "boolean"
+              },
+              "securityKey": {
                 "type": "boolean"
               },
               "shares": {

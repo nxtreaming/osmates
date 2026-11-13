@@ -12,6 +12,8 @@ public final class MachineSettingsModel {
     public enum Field: Hashable, Sendable {
         case processors, memory, processorName, display, network, clipboard, policy, recording, mute, microphone
         case keepsMacAwake, startsAtLogin, watchdog, rosetta, acceleratedGraphics, displayCount, secureBoot, egress
+        case securityKey
+        case camera, cameraDevice
         case restart
         case shutDown, disk
         case share(String)
@@ -116,6 +118,13 @@ public final class MachineSettingsModel {
             }
         }
 
+        var changesCamera: Bool {
+            switch request {
+            case .setting(.camera), .setting(.cameraDevice): true
+            default: false
+            }
+        }
+
         // The share it adds, changes or removes, by its lowercased name.
         var share: String? {
             switch request {
@@ -194,6 +203,8 @@ public final class MachineSettingsModel {
     private let recordings: (any RecordingService)?
     // osmatesd's LaunchAgent and the login job, which Start at Login needs (ADR-0123 point 2).
     private let registration: ServiceRegistration?
+    // The Mac's cameras for the Devices pane's picker; none without it (ADR-0198).
+    @ObservationIgnored private let cameras: (any MacCameraList)?
     private let memory: MachineSettingsMemory
     private let timing: Timing
     private let queue = SerialQueue()
@@ -213,8 +224,10 @@ public final class MachineSettingsModel {
         machine: VirtualMachineID, service: any VirtualMachineService, jobs: any JobService,
         memory: MachineSettingsMemory, requestedPane: MachineSettingsPane? = nil, timing: Timing = Timing(),
         recordings: (any RecordingService)? = nil, access: (any AgentAccessService)? = nil,
-        credentials: (any CredentialService)? = nil, registration: ServiceRegistration? = nil
+        credentials: (any CredentialService)? = nil, registration: ServiceRegistration? = nil,
+        cameras: (any MacCameraList)? = nil
     ) {
+        self.cameras = cameras
         self.machine = machine
         agents = access.map { PermissionsModel(access: $0) }
         self.credentials = credentials.map { CredentialsModel(service: $0) }
@@ -916,6 +929,21 @@ public final class MachineSettingsModel {
         await enqueue(.setting(.secureBoot(on)), field: .secureBoot)
     }
 
+    // MARK: - Security key (ADR-0199)
+
+    public var hasSecurityKey: Bool {
+        configuration?.takesSecurityKey == true
+    }
+
+    public var securityKey: Bool {
+        configuration?.securityKey == true
+    }
+
+    // Turned off, the key's passkeys are erased.
+    public func setSecurityKey(_ on: Bool) async {
+        await enqueue(.setting(.securityKey(on)), field: .securityKey)
+    }
+
     // MARK: - 3D acceleration (ADR-0157)
 
     public var hasAcceleratedGraphics: Bool {
@@ -976,6 +1004,48 @@ public final class MachineSettingsModel {
 
     public func setMicrophone(_ on: Bool) async {
         await enqueue(.setting(.microphone(on)), field: .microphone)
+    }
+
+    // MARK: - Camera (ADR-0198)
+
+    public var hasCamera: Bool {
+        configuration?.takesCamera == true
+    }
+
+    // The worker's while the machine runs, else the configuration's, with a change on its way.
+    public var camera: CameraStatus? {
+        guard hasCamera else { return nil }
+        let settings = configuration?.camera ?? .off
+        guard var status = info?.camera else { return CameraStatus(settings: settings) }
+        if (taken + pending).contains(where: \.changesCamera) {
+            status.settings = settings
+        }
+        return status
+    }
+
+    // The Mac's cameras now, the one the setting names first when it is not among them.
+    public var macCameras: [MacCameraChoice] {
+        var listed = cameras?.cameras() ?? []
+        if let chosen = camera?.settings.device, !listed.contains(where: { $0.id == chosen || $0.name == chosen }) {
+            listed.insert(MacCameraChoice(id: chosen, name: chosen), at: 0)
+        }
+        return listed
+    }
+
+    // The picker's choice among `macCameras`: the setting may name a camera by its name, as `vm set --camera-device`
+    // takes one.
+    public func macCameraSelection(among listed: [MacCameraChoice]) -> String? {
+        guard let chosen = camera?.settings.device else { return nil }
+        return (listed.first { $0.id == chosen } ?? listed.first { $0.name == chosen })?.id ?? chosen
+    }
+
+    public func setCamera(_ on: Bool) async {
+        await enqueue(.setting(.camera(on)), field: .camera)
+    }
+
+    // Nil follows the camera macOS prefers.
+    public func setCameraDevice(_ device: String?) async {
+        await enqueue(.setting(.cameraDevice(device)), field: .cameraDevice)
     }
 
     // MARK: - Power (ADR-0109)

@@ -104,5 +104,8 @@ EDK2's ArmVirtQemu firmware and Windows already have drivers for QEMU's virt dev
 - Point 3 is amended by [ADR-0193](0193-accelerated-gpu-on-the-engine.md): a run with the accelerated GPU also has a
   64-bit memory window of 8 GiB after RAM, in the device tree's `ranges` and the root bridge's `_CRS`, where the
   firmware puts every 64-bit BAR; a BAR may be prefetchable.
+- Point 5 is amended by [ADR-0198](0198-usb-camera-on-the-engine.md) on 2026-11-13: the root hub has 28 ports; port 11
+  takes the camera and port 12 the security key while their settings are on, and the Mac's devices take 13 to 20 and 21
+  to 28.
 
 Tests: `IntegrationTests.HypervisorEngine`, `XHCITests`, `NVMeTests`, `FirmwareConfigurationTests`.

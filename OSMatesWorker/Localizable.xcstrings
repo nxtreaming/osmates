@@ -56,6 +56,9 @@
     "Bring All to Front" : {
 
     },
+    "Camera" : {
+
+    },
     "Cancel" : {
 
     },
@@ -281,6 +284,9 @@
     "The agent’s session was not undone" : {
 
     },
+    "The camera did not change" : {
+
+    },
     "The clipboard setting did not change" : {
 
     },
@@ -336,6 +342,9 @@
 
     },
     "Whether the Mac plays this machine’s sound, and whether it hears your microphone" : {
+
+    },
+    "Whether this machine has a camera, and whether it sees the Mac’s camera now" : {
 
     },
     "Window" : {

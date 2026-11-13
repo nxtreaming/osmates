@@ -110,6 +110,12 @@ public final class MachineWindowModel {
             access: recorded.access, output: recorded.output?.device, input: recorded.input?.device)
     }
 
+    // The machine's camera: the run's, then osmatesd's record once the run ended (ADR-0198).
+    public var camera: CameraReport? {
+        guard report.state.isFinal, let recorded = recorded?.camera else { return report.camera }
+        return CameraReport(settings: recorded.settings, state: recorded.state, access: recorded.access)
+    }
+
     // Choosing Allowed Destinations Only for a run on the direct path takes its network off until OSMates restarts it,
     // which the person is asked about first (ADR-0086 decision 6).
     public func asksBeforeLimiting(to mode: EgressMode) -> Bool {
@@ -278,6 +284,11 @@ public final class MachineWindowModel {
 
     public func setMicrophone(_ on: Bool) async throws {
         _ = try await change(.microphone(on))
+    }
+
+    // The machine's camera, as from the Devices pane (ADR-0198).
+    public func setCamera(_ on: Bool) async throws {
+        _ = try await change(.camera(on))
     }
 
     // How Command reaches a Windows or Linux guest from the window; the runner's report tells the window (ADR-0054).

@@ -156,6 +156,9 @@ USB 2.0 port.
   10 of 26.
 - [ADR-0191](0191-usb-devices-of-the-mac-in-virtualization-machines.md) point 12: the engine passes devices through;
   point 5: the engine refuses isochronous devices.
+- Point 1 is amended by [ADR-0198](0198-usb-camera-on-the-engine.md) on 2026-11-13: ports 11 and 12 are OSMates' own
+  devices that come and go with a setting, the camera and the security key; the Mac's devices take ports 13 to 20 (USB
+  2.0) and 21 to 28 (USB 3.0), of 28.
 
 Tests: `XHCIHotPlugTests`, `USBPassthroughDeviceTests`, `IOUSBHostStatusTests`, `XHCITests.describesItselfAndItsPorts`,
 `XHCITests.reportsItsPortsAndIST`, `HypervisorFuzzTests` (`usb-passthrough`, `xhci`), `DeviceIdentifiersTests`,

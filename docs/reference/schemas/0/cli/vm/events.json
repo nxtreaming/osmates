@@ -68,6 +68,18 @@
         }
       ]
     },
+    "CameraState": {
+      "enum": [
+        "off",
+        "idle",
+        "asking",
+        "denied",
+        "live",
+        "heldForAgent",
+        "unavailable"
+      ],
+      "type": "string"
+    },
     "CommandLineError.Action": {
       "properties": {
         "command": {
@@ -1850,6 +1862,25 @@
             "displayRecovered"
           ],
           "type": "string"
+        },
+        {
+          "properties": {
+            "camera": {
+              "properties": {
+                "state": {
+                  "$ref": "#/$defs/CameraState"
+                }
+              },
+              "required": [
+                "state"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "camera"
+          ],
+          "type": "object"
         },
         {
           "properties": {

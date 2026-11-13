@@ -29,12 +29,14 @@ public enum FuzzCorpus {
     // target cannot see another's registry, and a folder no suite names would run nowhere.
     public static let suites: [String: [String]] = [
         "HypervisorFuzzTests": [
-            "virtqueue", "xhci", "usb-hid", "usb-serial", "usb-storage", "usb-audio", "usb-passthrough", "nvme-prp",
-            "nvme-commands", "tpm-crb", "tpm-fifo", "virtio-pci", "virtio-net", "virtio-gpu", "virtio-vsock", "mmio",
-            "fw-cfg", "virtio-gpu-3d",
+            "virtqueue", "xhci", "usb-hid", "usb-serial", "usb-storage", "usb-audio", "usb-video", "usb-passthrough",
+            "nvme-prp", "nvme-commands", "tpm-crb", "tpm-fifo", "virtio-pci", "virtio-net", "virtio-gpu",
+            "virtio-vsock",
+            "mmio", "fw-cfg", "virtio-gpu-3d", "usb-security-key",
         ],
         "FUSEFuzzTests": ["virtio-fs"],
         "TPMFuzzTests": ["tpm-commands"],
+        "SecurityKeyFuzzTests": ["ctaphid", "ctap-cbor", "ctap-commands"],
         "ApplicationFuzzTests": ["console-faults", "recording-index"],
         "GuestAgentFuzzTests": ["agent-frames", "agent-replies", "capture-frames", "input-lights", "dns-queries"],
         "DomainFuzzTests": [

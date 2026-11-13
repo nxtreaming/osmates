@@ -871,6 +871,12 @@ public final class FakeMachineControl: MachineControl {
         return status
     }
 
+    // The camera the changes applied so far leave an engine machine that started with it off (ADR-0198).
+    public func cameraStatus() async throws -> CameraStatus? {
+        let settings = appliedChanges.reduce(CameraSettings?.none) { $1.applied(to: $0) }
+        return CameraStatus(settings: settings ?? .off)
+    }
+
     private let videoCalls = Mutex<
         (
             starts: [(file: URL, session: AgentSessionID, limits: VideoLimits)], stops: [AgentSessionID],

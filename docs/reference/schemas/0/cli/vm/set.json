@@ -71,6 +71,99 @@
       ],
       "type": "string"
     },
+    "CameraAccess": {
+      "enum": [
+        "undetermined",
+        "granted",
+        "denied"
+      ],
+      "type": "string"
+    },
+    "CameraSettings": {
+      "properties": {
+        "device": {
+          "type": "string"
+        },
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "on"
+      ],
+      "type": "object"
+    },
+    "CameraState": {
+      "enum": [
+        "off",
+        "idle",
+        "asking",
+        "denied",
+        "live",
+        "heldForAgent",
+        "unavailable"
+      ],
+      "type": "string"
+    },
+    "CameraStatus": {
+      "properties": {
+        "access": {
+          "$ref": "#/$defs/CameraAccess"
+        },
+        "device": {
+          "type": "string"
+        },
+        "frames": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "settings": {
+          "$ref": "#/$defs/CameraSettings"
+        },
+        "state": {
+          "$ref": "#/$defs/CameraState"
+        },
+        "stream": {
+          "$ref": "#/$defs/CameraStream"
+        }
+      },
+      "required": [
+        "frames",
+        "settings",
+        "state"
+      ],
+      "type": "object"
+    },
+    "CameraStream": {
+      "properties": {
+        "format": {
+          "$ref": "#/$defs/CameraStream.Format"
+        },
+        "framesPerSecond": {
+          "type": "integer"
+        },
+        "height": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "format",
+        "framesPerSecond",
+        "height",
+        "width"
+      ],
+      "type": "object"
+    },
+    "CameraStream.Format": {
+      "enum": [
+        "mjpeg",
+        "yuy2"
+      ],
+      "type": "string"
+    },
     "ClipboardChannel": {
       "oneOf": [
         {
@@ -2217,7 +2310,9 @@
         "memorySnapshots",
         "rosetta",
         "secureBoot",
-        "acceleratedGraphics"
+        "acceleratedGraphics",
+        "camera",
+        "securityKey"
       ],
       "type": "string"
     },
@@ -2228,6 +2323,9 @@
         },
         "account": {
           "$ref": "#/$defs/GuestAccount"
+        },
+        "camera": {
+          "$ref": "#/$defs/CameraSettings"
         },
         "clipboard": {
           "$ref": "#/$defs/ClipboardSharing"
@@ -2352,6 +2450,9 @@
           "type": "boolean"
         },
         "secureBoot": {
+          "type": "boolean"
+        },
+        "securityKey": {
           "type": "boolean"
         },
         "shares": {
@@ -4081,6 +4182,9 @@
     },
     "bundle": {
       "type": "string"
+    },
+    "camera": {
+      "$ref": "#/$defs/CameraStatus"
     },
     "clipboard": {
       "$ref": "#/$defs/ClipboardStatus"

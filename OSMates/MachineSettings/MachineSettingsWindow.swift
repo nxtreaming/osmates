@@ -4,6 +4,7 @@ import OSMatesContracts
 import OSMatesDomain
 import OSMatesInterface
 import OSMatesPresentation
+import OSMatesVideo
 import SwiftUI
 
 // The app gives the window the screen it is on, the library it sends the person to, and the grant editor (ADR-0079).
@@ -34,7 +35,7 @@ struct MachineSettingsWindow: View {
                 let model = MachineSettingsModel(
                     machine: machine, service: daemon.service, jobs: daemon.jobs, memory: MachineSettingsMemory(),
                     requestedPane: requests.takePane(of: machine), recordings: daemon.recordings, access: daemon.access,
-                    credentials: daemon.credentials, registration: registration)
+                    credentials: daemon.credentials, registration: registration, cameras: AVFoundationCameraList())
                 self.model = model
                 await model.run()
                 if model.isGone {

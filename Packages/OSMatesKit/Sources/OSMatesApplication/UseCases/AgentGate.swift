@@ -119,6 +119,9 @@ extension AgentGate: VirtualMachineService {
         info.access = try await access.machineAccess(for: session, on: [facts]).first
         // An agent learns no name of the Mac's sound devices, through any tool or resource (ADR-0099 point 13).
         info.sound = info.sound?.withoutMacDevices
+        // Nor the Mac's cameras, which the setting names too (ADR-0198).
+        info.camera = info.camera?.withoutMacDevices
+        info.configuration?.camera?.device = nil
         // Nor where a bundle is on the Mac: it works through OSMates, not the bundle's files (ADR-0159).
         info.bundle = nil
         return info
@@ -278,6 +281,7 @@ extension AgentGate: VirtualMachineService {
         var listing = try await supervisor.library(includingSpace: includingSpace)
         for index in listing.machines.indices {
             listing.machines[index].bundle = nil
+            listing.machines[index].configuration?.camera?.device = nil
         }
         return listing
     }

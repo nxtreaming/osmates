@@ -52,7 +52,7 @@ In Terminal:
 osmates vm create dev --image debian-13 --engine hypervisor
 ```
 
-On OSMates' own engine, the machine sees your Mac's battery, has back and forward mouse buttons and has sound. With a display it can have [3D acceleration](linux-use.md#use-3d-acceleration). It has no Rosetta or Secure Boot.
+On OSMates' own engine, the machine sees your Mac's battery, has back and forward mouse buttons and has sound. It can also have your Mac's [camera](camera.md) and a [security key](security-key.md). With a display it can have [3D acceleration](linux-use.md#use-3d-acceleration). It has no Rosetta or Secure Boot.
 
 **Machine Settings… > Hardware** shows the engine, and so does `osmates vm info dev`.
 

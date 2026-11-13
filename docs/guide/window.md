@@ -17,7 +17,7 @@ A window opened by Terminal or an agent doesn't capture keys at first. The first
 
 ## Use the toolbar
 
-The toolbar has the buttons you use most: **Start**, **Pause**, **Shut Down**, **Take Snapshot**, **Keys** and **Clipboard**. Windows, macOS, Debian 13 Desktop and Omarchy machines add **Sound**. So do Linux servers on [OSMates' own engine](linux.md#run-a-server-on-osmates-own-engine).
+The toolbar has the buttons you use most: **Start**, **Pause**, **Shut Down**, **Take Snapshot**, **Keys** and **Clipboard**. Windows, macOS, Debian 13 Desktop and Omarchy machines add **Sound**. So do Linux servers on [OSMates' own engine](linux.md#run-a-server-on-osmates-own-engine). Windows and Linux machines on OSMates' own engine also have **Camera**, which turns green while the machine sees your Mac's camera. See [Use your Mac's camera in a machine](camera.md).
 
 To add **Force Stop**, **Restart** or **Capture Keyboard**, choose **View > Customize Toolbar…**.
 

@@ -10,6 +10,7 @@ import OSMatesPresentation
     func chooseClipboard(_ sender: NSMenuItem)
     func toggleMute(_ sender: NSMenuItem)
     func toggleMicrophone(_ sender: NSMenuItem)
+    func toggleCamera(_ sender: NSMenuItem)
     func toggleUSBDevice(_ sender: NSMenuItem)
     func openUSBSettings(_ sender: NSMenuItem)
 }
@@ -182,6 +183,26 @@ public enum MachineMenus {
         for text in SoundWords.lines(report) {
             menu.addItem(line(text))
         }
+    }
+
+    // MARK: - Camera (ADR-0198)
+
+    // Camera, checked while the machine has it, then under Status what the Mac's camera does for it.
+    public static func fillCamera(_ menu: NSMenu, report: CameraReport?, target: AnyObject?) {
+        menu.removeAllItems()
+        let camera = NSMenuItem(
+            title: String(localized: "Camera", bundle: .module),
+            action: #selector(MachineMenuActions.toggleCamera(_:)), keyEquivalent: "")
+        camera.target = target
+        camera.state = report?.settings.on == true ? .on : .off
+        camera.setAccessibilityValue(camera.state == .on ? 1 : 0)
+        camera.isEnabled = report != nil
+        camera.setAccessibilityIdentifier("machine.camera.toggle")
+        menu.addItem(camera)
+        guard let report else { return }
+        menu.addItem(.separator())
+        menu.addItem(.sectionHeader(title: String(localized: "Status", bundle: .module)))
+        menu.addItem(line(CameraWords.line(report)))
     }
 
     // A line that says something and does nothing.

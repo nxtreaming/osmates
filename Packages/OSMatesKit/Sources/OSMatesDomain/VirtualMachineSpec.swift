@@ -55,6 +55,11 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     // Virtualization.framework has the sound device only with it, since its kernel needs virtio_snd (ADR-0099,
     // ADR-0144).
     public var sound: SoundSettings?
+    // An engine machine's camera, which a spec file may leave out for off (ADR-0198).
+    public var camera: CameraSettings?
+    // An engine machine's security key while it is on: its sealed passkeys in the bundle, which only a library
+    // machine has (ADR-0199).
+    public var securityKey: URL?
     // A spec file may leave it out, which lets the Mac sleep (ADR-0109).
     public var keepsMacAwake: Bool?
     // The KLID of the keyboard Windows was installed with first (ADR-0115), the Apple layouts a macOS set-up chose
@@ -118,6 +123,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         guestTools: Bool? = nil,
         guestToolsDisc: URL? = nil,
         sound: SoundSettings? = nil,
+        camera: CameraSettings? = nil,
+        securityKey: URL? = nil,
         keepsMacAwake: Bool? = nil,
         guestKeyboards: [String]? = nil,
         basicDisplay: Bool? = nil,
@@ -155,6 +162,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.guestTools = guestTools
         self.guestToolsDisc = guestToolsDisc
         self.sound = sound
+        self.camera = camera
+        self.securityKey = securityKey
         self.keepsMacAwake = keepsMacAwake
         self.guestKeyboards = guestKeyboards
         self.basicDisplay = basicDisplay
@@ -227,6 +236,13 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         } catch let error as ClipboardError {
             throw VirtualMachineSpecError.invalidClipboard(error)
         }
+        // Only the engine has a camera, and a spec file names the Mac's as `vm set` does (ADR-0198).
+        if let camera {
+            guard takesCamera || !camera.on else { throw CameraError.notOnThisMachine }
+            if let device = camera.device {
+                try CameraSettings.validate(device: device)
+            }
+        }
         if shortcuts != nil {
             do {
                 try ShortcutProfile.validate(for: system)
@@ -253,6 +269,9 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         }
         if acceleratedGraphics == true, !takesAcceleratedGraphics {
             throw VirtualMachineSpecError.invalidAcceleratedGraphics(.notOnThisMachine)
+        }
+        if securityKey != nil, !takesSecurityKey {
+            throw VirtualMachineSpecError.invalidSecurityKey(.notOnThisMachine)
         }
         try validateWindowsDisplayAndDrivers()
         if guestToolsDisc != nil, boot.engine != .hypervisor, !isLinuxOnUEFI {
@@ -370,11 +389,21 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         boot.engine.takesSound(system) || sound != nil
     }
 
+    public var takesCamera: Bool {
+        boot.engine.takesCamera(system)
+    }
+
+    public var takesSecurityKey: Bool {
+        boot.engine.has(.securityKey, for: system)
+    }
+
     // A spec file's `vm info` has no lines for its settings, so its facts name those it turns on.
     public var engineFacts: EngineFacts {
         var on: Set<MachineCapability> = []
         if rosetta == true, takesRosetta { on.insert(.rosetta) }
         if hasAcceleratedGraphics { on.insert(.acceleratedGraphics) }
+        if camera?.on == true, takesCamera { on.insert(.camera) }
+        if securityKey != nil, takesSecurityKey { on.insert(.securityKey) }
         if case .uefi(let uefi) = boot, uefi.secureBoot == true { on.insert(.secureBoot) }
         return EngineFacts(
             engine: boot.engine, system: system ?? .linux, settingsOn: on, adding: sound != nil ? [.sound] : [],
@@ -645,6 +674,7 @@ public enum VirtualMachineSpecError: Error, Equatable, Sendable {
     case driversOnBasicDisplay
     case invalidRosetta(RosettaError)
     case invalidAcceleratedGraphics(AcceleratedGraphicsError)
+    case invalidSecurityKey(SecurityKeyError)
     case guestToolsDiscNotHere
     case nvmeNotHere
 }
@@ -700,6 +730,8 @@ extension VirtualMachineSpecError: CustomStringConvertible {
         case .invalidRosetta(let error):
             error.description
         case .invalidAcceleratedGraphics(let error):
+            error.description
+        case .invalidSecurityKey(let error):
             error.description
         case .guestToolsDiscNotHere:
             "Only a machine on OSMates' engine, or Linux on Virtualization.framework, carries the guest tools' disc."

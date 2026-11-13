@@ -41,6 +41,11 @@ import Testing
                 USBAudioDevice(sound: MachineSound(settings: .quiet, host: nil, report: { _ in }, perform: { $0() })),
                 [0x09, 0x12, 0x04, 0x00]
             ),
+            (
+                USBVideoDevice(
+                    source: USBVideoDeviceTests.Source(), serial: "1", now: { .zero }, after: { _, _ in }),
+                [0x09, 0x12, 0x07, 0x00]
+            ),
         ]
         for (device, ids) in devices {
             let descriptor = try #require(Self.deviceDescriptor(of: device))
@@ -49,9 +54,9 @@ import Testing
         }
         let ids = [
             DeviceIdentifiers.keyboard, DeviceIdentifiers.tablet, DeviceIdentifiers.opticalDrive,
-            DeviceIdentifiers.serialPort, DeviceIdentifiers.audio, DeviceIdentifiers.mouse,
+            DeviceIdentifiers.serialPort, DeviceIdentifiers.audio, DeviceIdentifiers.mouse, DeviceIdentifiers.camera,
         ]
-        #expect(Set(ids).count == 6)
+        #expect(Set(ids).count == 7)
         #expect(DeviceIdentifiers.audioProduct == "OSMates Audio")
     }
 

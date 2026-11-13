@@ -524,6 +524,7 @@ public enum WorkerRequest: Codable, Sendable {
     case egressStatus
     case clipboardStatus
     case soundStatus
+    case cameraStatus
     // A recording's video, into the file osmatesd names (ADR-0101 point 13).
     case startVideo(into: URL, session: AgentSessionID, limits: VideoLimits)
     case stopVideo(session: AgentSessionID)
@@ -569,6 +570,7 @@ public enum WorkerReply: Codable, Sendable {
     case agentStatus(GuestAgentStatus)
     case clipboardStatus(ClipboardStatus)
     case soundStatus(SoundStatus?)
+    case cameraStatus(CameraStatus?)
     case egressApplied(EgressApplied)
     case egressSettled(AppliedEgress)
     case egressStatus(EgressStatus)

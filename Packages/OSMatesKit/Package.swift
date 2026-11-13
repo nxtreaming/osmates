@@ -28,6 +28,8 @@ let package = Package(
         // AccessoryAccess, the USB devices the person gives OSMates, which only the worker follows (ADR-0191).
         .library(name: "OSMatesAccessories", targets: ["OSMatesAccessories"]),
         .library(name: "OSMatesTPM", targets: ["OSMatesTPM"]),
+        // A machine's FIDO2 security key, CTAPHID and CTAP 2.1, which only the worker links (ADR-0199).
+        .library(name: "OSMatesSecurityKey", targets: ["OSMatesSecurityKey"]),
         // The virtio GPU's protocol, and the virgl device over a renderer.
         .library(name: "OSMatesGPU", targets: ["OSMatesGPU"]),
         // virglrenderer on ANGLE's OpenGL ES on Metal, the renderer of accelerated Linux guests.
@@ -101,6 +103,7 @@ let package = Package(
         .target(name: "OSMatesFUSE", dependencies: ["OSMatesDomain"]),
         .target(name: "OSMatesAccessories", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesTPM", dependencies: ["CLibTPMS"]),
+        .target(name: "OSMatesSecurityKey", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesGPU", dependencies: ["OSMatesDomain"]),
         // An accelerated GPU's scanout on a Metal layer and its reads, which both engines show (ADR-0157).
         .target(name: "OSMatesScanout", dependencies: ["OSMatesGPU"]),
@@ -215,6 +218,9 @@ let package = Package(
             ]),
         .testTarget(name: "OSMatesFUSETests", dependencies: ["OSMatesFUSE", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(name: "OSMatesTPMTests", dependencies: ["OSMatesTPM", "OSMatesTesting"]),
+        .testTarget(
+            name: "OSMatesSecurityKeyTests",
+            dependencies: ["OSMatesSecurityKey", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(name: "OSMatesVisionTests", dependencies: ["OSMatesVision", "OSMatesDomain"]),
         .testTarget(
             name: "OSMatesPresentationTests",

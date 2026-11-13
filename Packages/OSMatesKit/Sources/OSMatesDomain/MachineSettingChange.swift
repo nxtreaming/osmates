@@ -10,7 +10,9 @@ import Foundation
 // runs or is shut down, never suspended (ADR-0152), a Linux machine's 3D acceleration while it is stopped, as it
 // changes its GPU (ADR-0157), whether its watchdog restarts it at any time (ADR-0158), a library machine's
 // credential grants at any time, which only osmatesd makes (ADR-0160), and a Linux machine's Secure Boot while it is
-// stopped, as the worker sets its variable store at a cold start (ADR-0167).
+// stopped, as the worker sets its variable store at a cold start (ADR-0167). An engine machine's camera, and the Mac's
+// camera that feeds it, at any time, which a running machine's worker applies first (ADR-0198), and an engine
+// machine's security key while it is stopped, as the worker opens its passkeys at a start (ADR-0199).
 public enum MachineSettingChange: Codable, Hashable, Sendable {
     case clipboard(ClipboardSharing)
     // Adds a share, or replaces the one of its name (ADR-0043).
@@ -34,6 +36,9 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     case recording(RecordingSetting)
     case mute(Bool)
     case microphone(Bool)
+    case camera(Bool)
+    // The Mac's camera by its unique ID or name; nil follows the one macOS prefers.
+    case cameraDevice(String?)
     case keepsMacAwake(Bool)
     case startsAtLogin(Bool)
     case watchdog(Bool)
@@ -42,6 +47,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     // A Windows machine's displays on the engine, while it is stopped (ADR-0188).
     case displayCount(Int)
     case secureBoot(Bool)
+    case securityKey(Bool)
     case egress(EgressEdit)
     case disc(DiscChange)
     // Adds a grant, or renews the credential's one in its place.
@@ -61,10 +67,10 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     public var timing: Timing {
         switch self {
         case .clipboard, .share, .unshare, .shareReadOnly, .shortcuts, .forward, .unforward, .mute, .microphone,
-            .keepsMacAwake, .egress, .disc:
+            .camera, .cameraDevice, .keepsMacAwake, .egress, .disc:
             .live
         case .cpuCount, .memorySize, .network, .processorName, .rosetta, .acceleratedGraphics, .displayCount,
-            .secureBoot:
+            .secureBoot, .securityKey:
             .whileStopped
         case .snapshotPolicy, .recording, .startsAtLogin, .watchdog, .grantCredential, .revokeCredential,
             .endCredential:
@@ -118,6 +124,11 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             break
         case .mute, .microphone:
             guard spec.takesSound else { throw SoundError.notOnThisMachine }
+        case .camera, .cameraDevice:
+            guard spec.takesCamera else { throw CameraError.notOnThisMachine }
+            if case .cameraDevice(let device?) = self {
+                try CameraSettings.validate(device: device)
+            }
         case .rosetta:
             guard spec.takesRosetta else { throw RosettaError.notOnThisMachine }
         case .acceleratedGraphics:
@@ -127,6 +138,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             guard DisplaySpec.counts.contains(count) else { throw DisplayError.unsupportedCount(count) }
         case .secureBoot:
             guard case .uefi = spec.boot else { throw SecureBootError.notOnThisMachine }
+        case .securityKey:
+            guard spec.takesSecurityKey else { throw SecurityKeyError.notOnThisMachine }
         case .egress(let edit):
             try edit.applied(to: spec.egress ?? .open).validate()
         case .disc(let change):
@@ -156,6 +169,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .forward, .unforward: configuration.forwards = Self.recorded(applied(to: configuration.forwards ?? []))
         case .recording(let setting): configuration.recording = setting == .off ? nil : setting
         case .mute, .microphone: configuration.sound = applied(to: configuration.sound)
+        case .camera, .cameraDevice: configuration.camera = Self.recorded(applied(to: configuration.camera))
         case .keepsMacAwake(let on): configuration.keepsMacAwake = on ? true : nil
         case .startsAtLogin(let on): configuration.startsAtLogin = on ? true : nil
         case .watchdog(let on): configuration.watchdog = on ? true : nil
@@ -163,6 +177,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .acceleratedGraphics(let on): configuration.acceleratedGraphics = on ? true : nil
         case .displayCount(let count): configuration.displayCount = count == 1 ? nil : count
         case .secureBoot(let on): configuration.secureBoot = on
+        case .securityKey(let on): configuration.securityKey = on ? true : nil
         case .egress(let edit): configuration.egress = Self.recorded(edit.applied(to: configuration.egress ?? .open))
         // A library machine's one drive is drive 1.
         case .disc(let change): if change.drive == 1 { configuration.disc = change.disc }
@@ -205,6 +220,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .shortcuts(let profile): spec.shortcuts = profile
         case .forward, .unforward: spec.forwards = Self.recorded(applied(to: spec.forwards ?? []))
         case .mute, .microphone: spec.sound = applied(to: spec.sound)
+        case .camera, .cameraDevice: spec.camera = applied(to: spec.camera)
         case .keepsMacAwake(let on): spec.keepsMacAwake = on ? true : nil
         case .egress(let edit): spec.egress = Self.recorded(edit.applied(to: spec.egress ?? .open))
         case .disc(let change):
@@ -212,8 +228,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
                 spec.discDrives?[index].disc = change.disc
             }
         case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .watchdog,
-            .rosetta, .acceleratedGraphics, .displayCount, .secureBoot, .grantCredential, .revokeCredential,
-            .endCredential:
+            .rosetta, .acceleratedGraphics, .displayCount, .secureBoot, .securityKey, .grantCredential,
+            .revokeCredential, .endCredential:
             break
         }
     }
@@ -245,6 +261,22 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         default: return sound
         }
         return settings
+    }
+
+    // A machine without settings has its camera off, so a change starts from there.
+    public func applied(to camera: CameraSettings?) -> CameraSettings? {
+        var settings = camera ?? .off
+        switch self {
+        case .camera(let on): settings.on = on
+        case .cameraDevice(let device): settings.device = device
+        default: return camera
+        }
+        return settings
+    }
+
+    // Nor a camera that is off and follows macOS's choice, which is what absent means.
+    private static func recorded(_ camera: CameraSettings?) -> CameraSettings? {
+        camera == .off ? nil : camera
     }
 
     // config.json and the spec carry no empty list.
@@ -308,6 +340,8 @@ extension MachineSettingChange: CustomStringConvertible {
         case .recording(let setting): "recording \(setting.rawValue)"
         case .mute(let on): "mute \(on ? "on" : "off")"
         case .microphone(let on): "microphone \(on ? "on" : "off")"
+        case .camera(let on): "camera \(on ? "on" : "off")"
+        case .cameraDevice(let device): "camera \(device.map { "“\($0)”" } ?? "macOS's preferred")"
         case .keepsMacAwake(let on): "keep the Mac awake \(on ? "on" : "off")"
         case .startsAtLogin(let on): "start at login \(on ? "on" : "off")"
         case .watchdog(let on): "watchdog \(on ? "on" : "off")"
@@ -315,6 +349,7 @@ extension MachineSettingChange: CustomStringConvertible {
         case .acceleratedGraphics(let on): "3D acceleration \(on ? "on" : "off")"
         case .displayCount(let count): count == 1 ? "1 display" : "\(count) displays"
         case .secureBoot(let on): "Secure Boot \(on ? "on" : "off")"
+        case .securityKey(let on): "security key \(on ? "on" : "off")"
         case .egress(let edit): edit.description
         case .disc(let change): change.description
         case .grantCredential(let grant): "grant credential \(grant.credential) \(grant.expiry)"
@@ -398,11 +433,13 @@ public protocol ConfigurableMachine: ConfiguredMachine {
     var forwards: [PortForward]? { get set }
     var recording: RecordingSetting? { get set }
     var sound: SoundSettings? { get set }
+    var camera: CameraSettings? { get set }
     var keepsMacAwake: Bool? { get set }
     var startsAtLogin: Bool? { get set }
     var watchdog: Bool? { get set }
     var rosetta: Bool? { get set }
     var secureBoot: Bool? { get set }
+    var securityKey: Bool? { get set }
     var acceleratedGraphics: Bool? { get set }
     var displayCount: Int? { get set }
     var egress: EgressPolicy? { get set }

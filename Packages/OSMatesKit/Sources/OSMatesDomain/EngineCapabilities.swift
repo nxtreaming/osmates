@@ -9,6 +9,10 @@ public enum MachineCapability: String, Codable, Hashable, Sendable, CaseIterable
     case rosetta
     case secureBoot
     case acceleratedGraphics
+    // OSMates' own camera, fed by the Mac's (ADR-0198).
+    case camera
+    // A FIDO2 security key whose every use the person confirms on the Mac (ADR-0199).
+    case securityKey
 }
 
 extension VirtualMachineEngineKind {
@@ -34,8 +38,10 @@ extension VirtualMachineEngineKind {
         case (.virtualization, .linux): [.memorySnapshots, .rosetta, .secureBoot, .acceleratedGraphics]
         case (.virtualization, .macOS): [.sound, .memorySnapshots]
         case (.virtualization, .windows): []
-        case (.hypervisor, .windows): [.battery, .fiveMouseButtons, .sound, .memorySnapshots, .secureBoot]
-        case (.hypervisor, .linux): [.battery, .fiveMouseButtons, .sound, .memorySnapshots, .acceleratedGraphics]
+        case (.hypervisor, .windows):
+            [.battery, .fiveMouseButtons, .sound, .memorySnapshots, .secureBoot, .camera, .securityKey]
+        case (.hypervisor, .linux):
+            [.battery, .fiveMouseButtons, .sound, .memorySnapshots, .acceleratedGraphics, .camera, .securityKey]
         case (.hypervisor, .macOS): [.battery, .fiveMouseButtons, .sound, .memorySnapshots]
         }
     }
@@ -95,7 +101,7 @@ extension EngineFacts {
 extension MachineCapability {
     public var isSetting: Bool {
         switch self {
-        case .rosetta, .secureBoot, .acceleratedGraphics: true
+        case .rosetta, .secureBoot, .acceleratedGraphics, .camera, .securityKey: true
         case .battery, .fiveMouseButtons, .sound, .memorySnapshots: false
         }
     }
@@ -109,6 +115,8 @@ extension MachineCapability {
         case .rosetta: "Rosetta"
         case .secureBoot: "Secure Boot"
         case .acceleratedGraphics: "3D acceleration"
+        case .camera: "a camera"
+        case .securityKey: "a security key"
         }
     }
 }

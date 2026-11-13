@@ -12,7 +12,7 @@ extension VirtualMachineRunner {
     // Once the machine is made, before it starts or restores, and each time an agent's lease starts driving it or
     // stops. Another change may land while one is on its way, so it goes again until the machine has the last.
     func noteSoundControl() async {
-        guard let machine, assignment?.spec.takesSound == true else { return }
+        guard let machine, let spec = assignment?.spec, spec.takesSound || spec.takesCamera else { return }
         var told: Bool?
         while told != agentDrives {
             let drives = agentDrives
