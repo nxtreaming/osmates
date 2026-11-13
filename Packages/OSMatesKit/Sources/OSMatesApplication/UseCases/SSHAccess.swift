@@ -76,7 +76,7 @@ public struct SSHAccess: Sendable {
     // The machine's key for the account ssh logs in as, added where it is missing; returns the account's home.
     public func authorize(_ line: String, as user: String) async throws -> String {
         switch system {
-        case .linux, .macOS: return try await authorizeOnUnix(line, as: user)
+        case .linux, .macOS, .freeBSD: return try await authorizeOnUnix(line, as: user)
         case .windows: return try await authorizeOnWindows(line, as: user)
         }
     }
@@ -139,7 +139,7 @@ public struct SSHAccess: Sendable {
             return printed
         }
         return switch system {
-        case .linux: user == "root" ? "/root" : "/home/\(user)"
+        case .linux, .freeBSD: user == "root" ? "/root" : "/home/\(user)"
         case .macOS: "/Users/\(user)"
         case .windows: "/C:/Users/\(user)"
         }
@@ -180,6 +180,8 @@ public struct SSHAccess: Sendable {
             "\(machine) has no SSH host keys. Install openssh-server in the guest with its package manager."
         case .macOS:
             "\(machine) has no SSH host keys, and `ssh-keygen -A` made none."
+        case .freeBSD:
+            "\(machine) has no SSH host keys. Start sshd in the guest: service sshd onestart."
         case .windows:
             "OpenSSH Server in \(machine) has made no host keys yet; restart it: "
                 + WindowsOpenSSH.restartLine(for: machine) + "."

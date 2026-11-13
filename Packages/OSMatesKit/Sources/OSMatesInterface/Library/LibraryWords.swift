@@ -45,6 +45,7 @@ public enum LibraryWords {
         case .linux: String(localized: "Linux", bundle: .module)
         case .macOS: String(localized: "macOS", bundle: .module)
         case .windows: String(localized: "Windows", bundle: .module)
+        case .freeBSD: String(localized: "FreeBSD", bundle: .module)
         case nil: String(localized: "Unknown system", bundle: .module)
         }
     }
@@ -92,7 +93,7 @@ public enum LibraryWords {
         switch entry.system {
         case .macOS: "desktopcomputer"
         case .windows: "pc"
-        case .linux: entry.hasDisplay ? "macwindow" : "terminal"
+        case .linux, .freeBSD: entry.hasDisplay ? "macwindow" : "terminal"
         case nil: "questionmark.square.dashed"
         }
     }

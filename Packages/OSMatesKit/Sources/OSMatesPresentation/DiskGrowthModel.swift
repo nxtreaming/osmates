@@ -86,7 +86,10 @@ public final class DiskGrowthModel {
     }
 
     public var guestStep: GuestStep {
-        guard let growth = info?.configuration?.partitionGrowth else { return .none }
+        guard let growth = info?.configuration?.partitionGrowth else {
+            // FreeBSD's file system grows once the person runs growfs, which its words say (ADR-0207).
+            return result != nil && info?.configuration?.operatingSystem == .freeBSD ? .atNextStart : .none
+        }
         guard growth.retries else { return .failed(reason: growth.problem ?? "") }
         return growth.problem.map { .waiting(reason: $0) } ?? .atNextStart
     }

@@ -133,7 +133,7 @@ public enum ShortcutWords {
 
 // Find Machines' System filter: one case per word the library shows.
 public enum ShortcutSystem: String, CaseIterable, Sendable {
-    case linux, macOS, windows, unknown
+    case linux, macOS, windows, freeBSD, unknown
 
     public init(_ machine: LibraryEntry) {
         self =
@@ -141,6 +141,7 @@ public enum ShortcutSystem: String, CaseIterable, Sendable {
             case .linux: .linux
             case .macOS: .macOS
             case .windows: .windows
+            case .freeBSD: .freeBSD
             case nil: .unknown
             }
     }
@@ -150,6 +151,7 @@ public enum ShortcutSystem: String, CaseIterable, Sendable {
         case .linux: LibraryWords.system(.linux)
         case .macOS: LibraryWords.system(.macOS)
         case .windows: LibraryWords.system(.windows)
+        case .freeBSD: LibraryWords.system(.freeBSD)
         case .unknown: LibraryWords.system(nil)
         }
     }

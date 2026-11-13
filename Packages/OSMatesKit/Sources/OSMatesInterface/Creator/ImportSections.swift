@@ -209,7 +209,7 @@ struct IdentitySection: View {
     private var keepTitle: Text {
         switch survey.system {
         case .windows: Text("Keep Its Identity", bundle: .module)
-        case .linux: Text("Keep Its MAC Address", bundle: .module)
+        case .linux, .freeBSD: Text("Keep Its MAC Address", bundle: .module)
         case .macOS: Text("Keep Its Identifier", bundle: .module)
         }
     }
@@ -225,7 +225,7 @@ struct IdentitySection: View {
                 ? Text(
                     "\(survey.identityLine) Windows sees the same PC, which its activation follows.", bundle: .module)
                 : Text("Windows sees the same PC, which its activation follows.", bundle: .module)
-        case .linux:
+        case .linux, .freeBSD:
             return kept
                 ? Text(verbatim: survey.identityLine)
                 : Text("It gets a new MAC address: a network set up for the old one stays down.", bundle: .module)

@@ -35,6 +35,8 @@ public enum ImportBootCheck {
             return .macOS(mac)
         case .linux:
             return .linux(try linux(size: size, read: read, file: file))
+        case .freeBSD:
+            throw .nothingStarts(file: file)
         }
     }
 

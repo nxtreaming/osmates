@@ -227,7 +227,7 @@ struct UpdateSwap {
             _ = try copy.guestOutput(
                 name, "powershell.exe", "-NoProfile", "-Command",
                 "Set-Content -Path C:\\ProgramData\\it-rl16.txt -Value '\(value)' -NoNewline; Write-VolumeCache C")
-        case .linux, .macOS:
+        case .linux, .macOS, .freeBSD:
             _ = try copy.guestOutput(name, "sh", "-c", "echo \(value) > /var/tmp/it-rl16 && sync")
         }
     }
@@ -239,7 +239,7 @@ struct UpdateSwap {
         case .windows:
             try copy.guestOutput(
                 name, "powershell.exe", "-NoProfile", "-Command", "Get-Content -Raw C:\\ProgramData\\it-rl16.txt")
-        case .linux, .macOS:
+        case .linux, .macOS, .freeBSD:
             try copy.guestOutput(name, "cat", "/var/tmp/it-rl16")
         }
     }

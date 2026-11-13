@@ -1454,12 +1454,13 @@ extension PCISlots {
     }
 }
 
-// Windows has no driver for virtio's socket device, so its agent keeps the USB serial port (ADR-0187).
+// Windows and FreeBSD have no driver for virtio's socket device; Windows' agent keeps the USB serial port, which
+// FreeBSD's umodem(4) binds (ADR-0187, ADR-0207).
 enum GuestAgentTransport: Equatable, Sendable {
     case serialPort
     case socket
 
     init(guestSystem: GuestOperatingSystem?) {
-        self = guestSystem == .windows ? .serialPort : .socket
+        self = guestSystem == .windows || guestSystem == .freeBSD ? .serialPort : .socket
     }
 }

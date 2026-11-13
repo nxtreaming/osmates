@@ -139,7 +139,8 @@ enum WIMListFuzz {
         return program.bytes
     }
 
-    // Microsoft's header and list, the list with a patched edition, an x64 evaluation, a DOCTYPE, and a list cut short.
+    // Microsoft's header and list, the list with a patched edition, an x64 evaluation, Windows Server's evaluation, a
+    // DOCTYPE, and a list cut short.
     static var seeds: [FuzzSeed] {
         var headerProgram = FuzzProgram()
         headerProgram.choice(0, of: 3)
@@ -157,6 +158,7 @@ enum WIMListFuzz {
             FuzzSeed("header", headerProgram.bytes), FuzzSeed("list", listProgram.bytes),
             FuzzSeed("patched", patched.bytes),
             FuzzSeed("x64-evaluation", text(WindowsMediaSamples.listText([evaluation]))),
+            FuzzSeed("server-evaluation", text(WindowsMediaSamples.listText(WindowsMediaSamples.server2025()))),
             FuzzSeed("doctype", text("<!DOCTYPE WIM [<!ENTITY e SYSTEM \"file:///etc/passwd\">]><WIM>&e;</WIM>")),
             FuzzSeed("cut", text(String(full.prefix(full.count / 2)))),
         ]

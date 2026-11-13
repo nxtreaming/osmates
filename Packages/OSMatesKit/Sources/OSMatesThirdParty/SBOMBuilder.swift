@@ -245,6 +245,7 @@ private struct Writer {
             case .linux: "Linux"
             case .macOS: "macOS"
             case .windows: "Windows"
+            case .freeBSD: "FreeBSD"
             }
         let identifier = OSMatesElement.agent(entry.system)
         packages.append(

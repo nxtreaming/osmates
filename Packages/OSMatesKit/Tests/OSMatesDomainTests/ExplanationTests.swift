@@ -141,12 +141,33 @@ import Testing
         let windows: [WindowsMediaProblem] = [
             .damagedVolume(.partitionMap), .splitImage, .unreadableImageList(.header),
             .architecture(9, evaluation: false), .architecture(9, evaluation: true), .build(22631), .noClientEdition,
+            .windowsServer(9, evaluation: true), .windowsServer(12, evaluation: false),
             .lacksEdition("Professional", language: "en-US"), .missingSetupFile("efi/boot/bootaa64.efi"),
             .setupDidNotStart(""),
         ]
         for problem in windows {
             #expect(problem.holdsWindows, "\(problem)")
         }
+    }
+
+    // Windows Server is named as itself, with Microsoft's x64 only or the wait for Arm, and Windows 11's page
+    // (ADR-0207).
+    @Test func windowsServerSaysWhatMicrosoftPublishes() {
+        func problem(_ server: WindowsMediaProblem) -> String {
+            server.explanation(file: "server.iso", creation: nil).problem.description
+        }
+        #expect(
+            problem(.windowsServer(9, evaluation: true))
+                == "server.iso is Windows Server's evaluation for x64 PCs. Microsoft publishes Windows Server for x64 "
+                + "only, and a Mac runs Windows for Arm.")
+        #expect(problem(.windowsServer(9, evaluation: false)).hasPrefix("server.iso is Windows Server for x64 PCs."))
+        #expect(
+            problem(.windowsServer(12, evaluation: false))
+                == "server.iso is Windows Server for Arm. OSMates installs Windows Server once Microsoft publishes it "
+                + "for Arm, and Windows 11 until then.")
+        let explanation = WindowsMediaProblem.windowsServer(12, evaluation: false).explanation(
+            file: "server.iso", creation: nil)
+        #expect(explanation.actions == [.openPage(.windowsArm64Download)] && explanation.kind == .wrongInput)
     }
 
     @Test func aSetupThatDidNotStartKeepsTheFirmwaresStatus() {

@@ -57,6 +57,21 @@ public enum WindowsMediaSamples {
             ).image
         ])
 
+    // Windows Server 2025's images as the list of Microsoft's evaluation ISO for x64, build 26100.1742, gives them:
+    // Standard and Datacenter, each as Server Core and with the Desktop Experience, which share an edition ID.
+    public static func server2025(architecture: Int = 9, build: Int = 26100, evaluation: Bool = true) -> [ListedImage] {
+        let suffix = evaluation ? "Eval" : ""
+        return [("ServerStandard", "SERVERSTANDARD"), ("ServerDatacenter", "SERVERDATACENTER")].enumerated().flatMap {
+            offset, edition in
+            [("Server Core", "CORE"), ("Server", "")].enumerated().map { second, type in
+                ListedImage(
+                    index: 2 * offset + second + 1, editionID: edition.0 + suffix, installationType: type.0,
+                    architecture: architecture, build: build, revision: 1742,
+                    name: "Windows Server 2025 \(edition.1)\(type.1)")
+            }
+        }
+    }
+
     // The list as the WIM holds it: a WIM element of IMAGE elements, as install-26300.xml lays it out.
     public static func listText(_ images: [ListedImage]) -> String {
         var text = "<WIM><TOTALBYTES>7612933485</TOTALBYTES>"

@@ -13,7 +13,7 @@
   },
   {
     "title": "Windows, Linux and macOS",
-    "pages": ["windows", "windows-use", "windows-guest-agent", "linux", "linux-use", "macos", "nested-virtualization"]
+    "pages": ["windows", "windows-use", "windows-guest-agent", "linux", "linux-use", "macos", "freebsd", "nested-virtualization"]
   },
   {
     "title": "Agents",

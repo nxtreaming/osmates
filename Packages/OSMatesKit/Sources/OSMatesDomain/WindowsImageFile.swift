@@ -69,6 +69,11 @@ public enum WindowsImageFile {
             }
     }
 
+    // Installation types are plain too, but for Windows Server's Server Core (ADR-0207).
+    public static func isInstallationType(_ text: String) -> Bool {
+        isPlain(text) || text == "Server Core"
+    }
+
     static func number(_ text: String) -> Int? {
         guard (1...9).contains(text.utf8.count), text.utf8.allSatisfy({ (0x30...0x39).contains($0) }) else {
             return nil
@@ -133,7 +138,7 @@ private final class ImageListReader: NSObject, XMLParserDelegate {
             guard WindowsImageFile.isPlain(value) else { return stop(parser, .invalidField) }
             images[last].editionID = value
         case ["INSTALLATIONTYPE"]:
-            guard WindowsImageFile.isPlain(value) else { return stop(parser, .invalidField) }
+            guard WindowsImageFile.isInstallationType(value) else { return stop(parser, .invalidField) }
             images[last].installationType = value
         case ["VERSION", "BUILD"]:
             guard let number = WindowsImageFile.number(value) else { return stop(parser, .invalidField) }
@@ -203,6 +208,13 @@ public struct WindowsImage: Codable, Hashable, Sendable {
         installationType?.caseInsensitiveCompare("Client") == .orderedSame
     }
 
+    // Microsoft's Windows Server edition IDs start with Server, as ServerStandard and ServerDatacenterEval do, for
+    // Server Core and the Desktop Experience alike. Windows Enterprise multi-session's ServerRdsh is a client
+    // (ADR-0207).
+    public var isServer: Bool {
+        editionID.lowercased().hasPrefix("server") && !isClient
+    }
+
     public var isInstallable: Bool {
         isClient && architecture == Self.arm64 && build >= WindowsInstallation.minimumBuild
             && WindowsEdition.names[editionID] != nil && !languages.isEmpty
@@ -241,7 +253,7 @@ public struct WindowsImage: Codable, Hashable, Sendable {
         let numbers = 0...999_999_999
         guard numbers.contains(index), index > 0, numbers.contains(architecture), numbers.contains(build),
             revision.map(numbers.contains) ?? true, WindowsImageFile.isPlain(editionID),
-            installationType.map(WindowsImageFile.isPlain) ?? true,
+            installationType.map(WindowsImageFile.isInstallationType) ?? true,
             languages.count <= WindowsImageFile.maximumLanguages, languages.allSatisfy(Self.isListed),
             defaultLanguage.map(Self.isListed) ?? true
         else {

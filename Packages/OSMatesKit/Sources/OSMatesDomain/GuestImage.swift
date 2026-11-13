@@ -6,7 +6,7 @@ public struct GuestImage: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     public var title: String
     public var url: URL
-    // The vendor's checksum file that lists `url`, from the same host; nil when the catalog pins `digest`.
+    // The vendor's checksum file that lists `url`; nil when the catalog pins `digest`.
     public var checksums: URL?
     // The file's digest, pinned in the catalog for a vendor that signs the image itself rather than a checksum file.
     public var digest: FileDigest?
@@ -16,6 +16,8 @@ public struct GuestImage: Codable, Hashable, Sendable, Identifiable {
     public var signature: ChecksumSignature?
     // The keys the signature must come from.
     public var signingKeys: [VendorKey]
+    // The system the image holds, which names its template's (ADR-0207).
+    public var system: GuestOperatingSystem
 
     public init(
         id: String,
@@ -26,9 +28,11 @@ public struct GuestImage: Codable, Hashable, Sendable, Identifiable {
         digestAlgorithm: DigestAlgorithm,
         format: ImageFormat,
         signature: ChecksumSignature? = nil,
-        signingKeys: [VendorKey] = []
+        signingKeys: [VendorKey] = [],
+        system: GuestOperatingSystem = .linux
     ) {
         self.id = id
+        self.system = system
         self.title = title
         self.url = url
         self.checksums = checksums
@@ -70,6 +74,8 @@ public enum ImageFormat: Codable, Hashable, Sendable {
     case raw
     // An xz-compressed tar archive with a RAW disk image named `member`.
     case tarXZ(member: String)
+    // A RAW disk image compressed with xz.
+    case xz
     case qcow2
     // An ISO 9660 installer, kept as downloaded (ADR-0156).
     case iso
@@ -197,7 +203,26 @@ extension GuestImage {
             digestAlgorithm: .sha512,
             format: .iso
         ),
+        // FreeBSD's release engineer signs one checksum file for the release's arm64 VM images; the BASIC-CLOUDINIT
+        // image runs nuageinit at its first boot, which reads the seed (ADR-0207).
+        GuestImage(
+            id: freeBSDID,
+            title: "FreeBSD 15.1",
+            url: webURL(
+                "https://download.freebsd.org/releases/VM-IMAGES/15.1-RELEASE/aarch64/Latest/"
+                    + "FreeBSD-15.1-RELEASE-arm64-aarch64-BASIC-CLOUDINIT-ufs.raw.xz"),
+            checksums: webURL(
+                "https://www.freebsd.org/releases/15.1R/checksums/"
+                    + "CHECKSUM.SHA512-FreeBSD-15.1-RELEASE-arm64-aarch64-vm.asc"),
+            digestAlgorithm: .sha512,
+            format: .xz,
+            signature: .cleartext,
+            signingKeys: [.freeBSD15],
+            system: .freeBSD
+        ),
     ]
+
+    public static let freeBSDID = "freebsd-15.1"
 
     // A URL written in the catalog, where a malformed one is a programming error.
     private static func webURL(_ text: String) -> URL {

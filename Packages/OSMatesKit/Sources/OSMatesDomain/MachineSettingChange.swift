@@ -95,6 +95,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .clipboard(let sharing):
             try sharing.validate(for: spec.guestSystem)
         case .share:
+            guard spec.guestSystem?.hasGuestAgent != false else { throw NoGuestAgentError("Shared folders") }
             try SharedFolder.validate(applied(to: spec.shares ?? []))
         case .unshare(let name), .shareReadOnly(let name, _):
             guard (spec.shares ?? []).contains(where: { $0.name.lowercased() == name.lowercased() }) else {
@@ -117,11 +118,14 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .snapshotPolicy(let edit):
             try edit.validate()
         case .forward:
+            guard spec.guestSystem?.hasGuestAgent != false else { throw NoGuestAgentError("Port forwards") }
             try PortForward.validate(applied(to: spec.forwards ?? []))
         case .unforward(let key):
             guard (spec.forwards ?? []).contains(where: { $0.key == key }) else {
                 throw PortForwardError.noSuchForward(key, machine: spec.name)
             }
+        case .watchdog(true):
+            guard spec.guestSystem?.hasGuestAgent != false else { throw NoGuestAgentError("The watchdog's restarts") }
         case .recording, .keepsMacAwake, .startsAtLogin, .watchdog:
             break
         case .mute, .microphone:

@@ -1,6 +1,6 @@
 import Foundation
 
-// What a system needs at least: Windows' own minimums, OSMates' floor for its Linux cloud images, or the restore image
+// What a system needs at least: Windows' own minimums, OSMates' floor for its cloud images, or the restore image
 // a macOS machine was installed from (ADR-0079). Apple calls running macOS below its image's minimums undefined
 // behaviour.
 public struct MachineRequirements: Codable, Hashable, Sendable {
@@ -25,7 +25,7 @@ public struct MachineRequirements: Codable, Hashable, Sendable {
         switch system {
         case .windows: .windows
         case .macOS: recorded
-        case .linux: .linux
+        case .linux, .freeBSD: .linux
         }
     }
 }

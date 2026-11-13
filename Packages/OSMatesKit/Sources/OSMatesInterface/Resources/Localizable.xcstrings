@@ -1252,6 +1252,9 @@
     "Built into OSMates" : {
 
     },
+    "Built into the guest agent for FreeBSD" : {
+
+    },
     "Built into the guest agent for Linux" : {
 
     },
@@ -2401,6 +2404,18 @@
 
     },
     "Found “%@” beside the image" : {
+
+    },
+    "FreeBSD" : {
+
+    },
+    "FreeBSD grows its root file system once “service growfs onestart” runs as root in the machine." : {
+
+    },
+    "FreeBSD has no OSMates guest agent: use ssh with the address in the machine’s console log." : {
+
+    },
+    "FreeBSD machines run without OSMates' guest agent: reach them with ssh, their screen and their keyboard." : {
 
     },
     "From" : {

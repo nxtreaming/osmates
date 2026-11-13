@@ -117,8 +117,10 @@ extension IntegrationTests {
                 list: WindowsMediaSamples.list([
                     Listed(index: 1, editionID: "Professional", build: 22631, name: "Windows 11 Pro")
                 ]))
+            let server = WindowsMediaSamples.wim(list: WindowsMediaSamples.list(WindowsMediaSamples.server2025()))
             let cases: [(String, [String: Data], [String], String)] = [
                 ("x64", ["sources/install.wim": Data(x64)], ["-udf"], "x64 PCs"),
+                ("server", ["sources/install.wim": Data(server)], ["-udf"], "is Windows Server's evaluation"),
                 ("22631", ["sources/install.wim": Data(old)], ["-udf"], "build 22631"),
                 ("nowim", ["setup.exe": Data("MZ".utf8)], ["-udf"], "install.wim"),
                 (

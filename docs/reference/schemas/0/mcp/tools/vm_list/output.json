@@ -475,7 +475,8 @@
       "enum": [
         "linux",
         "macOS",
-        "windows"
+        "windows",
+        "freeBSD"
       ],
       "type": "string"
     },

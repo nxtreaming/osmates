@@ -99,6 +99,7 @@ public struct ImageUnpacker: Sendable {
         case .raw, .iso: arguments += ["--format", "raw"]
         case .qcow2: arguments += ["--format", "qcow2"]
         case .tarXZ(let member): arguments += ["--format", "tar-xz:\(member)"]
+        case .xz: arguments += ["--format", "xz"]
         case nil: break
         }
         if options.check {
@@ -198,8 +199,9 @@ public struct ImageUnpacker: Sendable {
                 switch rest.popFirst() {
                 case "raw": format = .raw
                 case "qcow2": format = .qcow2
+                case "xz": format = .xz
                 case let value? where value.hasPrefix("tar-xz:"): format = .tarXZ(member: String(value.dropFirst(7)))
-                default: throw ImageError.unpackerFailed("--format takes raw, qcow2 or tar-xz:<member>")
+                default: throw ImageError.unpackerFailed("--format takes raw, qcow2, xz or tar-xz:<member>")
                 }
             case "--check":
                 check = true
@@ -223,7 +225,7 @@ public struct ImageUnpacker: Sendable {
         switch options.format {
         case .raw, .iso: format = .raw
         case .qcow2: format = .qcow2
-        case .tarXZ: format = .xz
+        case .tarXZ, .xz: format = .xz
         case nil:
             let head = try input.read(at: 0, count: DiskImageFormat.headLength)
             let tail =

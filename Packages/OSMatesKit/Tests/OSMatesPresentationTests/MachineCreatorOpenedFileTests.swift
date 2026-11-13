@@ -70,9 +70,14 @@ import Testing
         try await creator.jobs.cancelJob(job.id)
     }
 
-    @Test func showsAWrongWindowsISOOnTheWindowsForm() async throws {
+    // Windows Server's ISO too, whose reason says what Microsoft publishes (ADR-0207).
+    @Test(arguments: [
+        WindowsMediaProblem.architecture(9, evaluation: false), .windowsServer(9, evaluation: true),
+        .windowsServer(12, evaluation: false),
+    ])
+    func showsAWrongWindowsISOOnTheWindowsForm(_ problem: WindowsMediaProblem) async throws {
         let model = try await creator.makeModel()
-        await images.setWindowsReading(.unsuitable(.architecture(9, evaluation: false)))
+        await images.setWindowsReading(.unsuitable(problem))
 
         await model.open(try opened("Win11_x64.iso", .iso))
 
@@ -80,7 +85,7 @@ import Testing
         #expect(model.installationFile?.name == "Win11_x64.iso" && model.failure == nil)
         #expect(
             model.problems(for: .installationFile) == [
-                MachineRequestProblem(.installationFile, .unsuitableMedia(.architecture(9, evaluation: false)))
+                MachineRequestProblem(.installationFile, .unsuitableMedia(problem))
             ])
         #expect(!model.canCreate)
     }

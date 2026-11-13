@@ -12,7 +12,7 @@ struct SystemChoiceList: View {
     @FocusState private var isFocused: Bool
 
     private enum Group: CaseIterable {
-        case linux, macOS, windows, otherApp
+        case linux, macOS, windows, freeBSD, otherApp
 
         init(_ choice: MachineCreatorModel.Choice) {
             if choice.isImport {
@@ -24,6 +24,7 @@ struct SystemChoiceList: View {
                 case .linux: .linux
                 case .macOS: .macOS
                 case .windows: .windows
+                case .freeBSD: .freeBSD
                 }
         }
 
@@ -32,6 +33,7 @@ struct SystemChoiceList: View {
             case .linux: Text("Linux", bundle: .module)
             case .macOS: Text("macOS", bundle: .module)
             case .windows: Text("Windows", bundle: .module)
+            case .freeBSD: Text("FreeBSD", bundle: .module)
             case .otherApp: Text("From Another App", bundle: .module)
             }
         }

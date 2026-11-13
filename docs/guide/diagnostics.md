@@ -62,7 +62,7 @@ Only events after you turn a switch on are reported. Turning a switch off delete
 
 A crash report names the OSMates program that crashed and where it stopped. A usage report covers the previous day:
 
-- Your Mac's memory and the number of Linux, macOS and Windows machines.
+- Your Mac's memory and the number of Linux, macOS, Windows and FreeBSD machines.
 - Whether each Linux machine came from Debian, Ubuntu, Fedora or another image.
 - Counts of starts, failed starts and crashes.
 

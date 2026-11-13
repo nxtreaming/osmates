@@ -176,6 +176,8 @@ extension VirtualMachineToolbox {
         in a few minutes, signed in by itself, never locked or asleep; a clone of one takes seconds. Image `omarchy` \
         is Arch Linux with Hyprland on Wayland, installed from its 6 GB ISO in a minute or two after the download, \
         signed in and never locked or asleep the same way; its controls have no screen positions.
+        - Image `freebsd-15.1` is FreeBSD on OSMates' own engine, without a guest agent: `vm_exec`, files and the \
+        clipboard refuse it, so drive its console with the screen and input tools.
         - A creation that was interrupted goes on with `vm_create` and `resume`, or goes with `vm_delete`.
         - `vm_import` brings in a Windows 11 for Arm, Linux for Arm or macOS machine another Mac app made, which asks \
         the person for its path; `check` first says what stays behind and the preparation the person runs in the old \

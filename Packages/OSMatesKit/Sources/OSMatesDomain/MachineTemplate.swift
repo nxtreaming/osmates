@@ -101,9 +101,14 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         source == .installerDisc
     }
 
-    // Only Windows and macOS accounts have a password; Linux machines sign in with SSH keys.
+    // Only Windows and macOS accounts have a password; Linux and FreeBSD machines sign in with SSH keys.
     public var takesPassword: Bool {
-        system != .linux
+        system == .windows || system == .macOS
+    }
+
+    // The person's SSH keys go to the account its seed makes (ADR-0090, ADR-0207).
+    public var takesAuthorizedKeys: Bool {
+        system == .linux || system == .freeBSD
     }
 
     // An imported machine keeps its account, whose password OSMates may know for signing in.
@@ -120,9 +125,14 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
 
     // Where OSMates sets the language, region, time zone and keyboard up: Windows' answer file, macOS's set-up, the
     // cloud-init of a Linux machine that takes user-data, and an installer that takes them (ADR-0115, ADR-0125,
-    // ADR-0165, ADR-0173).
+    // ADR-0165, ADR-0173). FreeBSD keeps its image's (ADR-0207).
     public var takesLocale: Bool {
-        source != .otherApp && (system != .linux || takesUserData || installer?.takesLocale == true)
+        guard source != .otherApp else { return false }
+        return switch system {
+        case .windows, .macOS: true
+        case .linux: takesUserData || installer?.takesLocale == true
+        case .freeBSD: false
+        }
     }
 
     // Secure Boot, set from the loader of the disk a Linux machine is made from; an installer's system, one installed by
@@ -164,9 +174,9 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
     }
 
     public static func catalog(images: [GuestImage] = GuestImage.catalog) -> [MachineTemplate] {
-        let cloudImages = images.filter { !$0.isInstaller }.map(cloudImage)
+        let cloudImages = images.filter { !$0.isInstaller && $0.system == .linux }.map(cloudImage)
         return cloudImages + desktopTemplates(images: images) + agentTemplates(images: images)
-            + installerTemplates(images: images) + [
+            + installerTemplates(images: images) + freeBSDTemplates(images: images) + [
                 linuxImage, linuxISO, macOS, macOSXcode, windows, windowsImport, linuxImport, macOSImport,
             ]
     }
@@ -326,6 +336,25 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
     public static let openSUSELeapISOID = "opensuse-leap-16.0-iso"
     static let openSUSELeapISOSize: UInt64 = 4_642_045_952
 
+    // FreeBSD's cloud image on the engine, the one engine with its devices and a console FreeBSD writes to, with a
+    // display for its console. Its sizes are the 15.1 image's: the download, the allocated blocks of its 6.03 GiB
+    // RAW disk, and that disk, which a root disk cannot be smaller than (ADR-0207).
+    static func freeBSDTemplates(images: [GuestImage]) -> [MachineTemplate] {
+        guard let image = images.first(where: { $0.id == GuestImage.freeBSDID }) else { return [] }
+        return [
+            MachineTemplate(
+                id: image.id, title: image.title, system: .freeBSD, engine: .hypervisor, source: .cloudImage,
+                defaults: MachineResources(cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30),
+                minimums: MachineResources(
+                    cpuCount: MachineRequirements.linux.cpuCount, memorySize: MachineRequirements.linux.memorySize,
+                    diskSize: 7 << 30),
+                display: DisplaySpec(width: 1280, height: 800), downloadSize: freeBSDImageSize,
+                unpackedSize: 2_296_492_032, installedSize: 1 << 30)
+        ]
+    }
+
+    static let freeBSDImageSize: UInt64 = 595_324_072
+
     // Its download and unpacked sizes are the image's, known once it is inspected or the server answers (ADR-0090).
     public static let linuxImage = MachineTemplate(
         id: "linux", title: "Linux from a Disk Image", system: .linux, engine: .virtualization, source: .diskImage,
@@ -388,11 +417,13 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         id == importID || imports.contains { $0.id == id }
     }
 
-    public static func imported(for system: GuestOperatingSystem) -> MachineTemplate {
+    // Nil for FreeBSD, which no survey finds.
+    public static func imported(for system: GuestOperatingSystem) -> MachineTemplate? {
         switch system {
         case .windows: windowsImport
         case .linux: linuxImport
         case .macOS: macOSImport
+        case .freeBSD: nil
         }
     }
 

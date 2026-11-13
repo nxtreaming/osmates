@@ -7,6 +7,7 @@ import Synchronization
 public actor FakeMachineStore: MachineStore {
     public private(set) var configurations: [VirtualMachineID: MachineConfiguration] = [:]
     public private(set) var seeds: [VirtualMachineID: CloudInitSeed] = [:]
+    public private(set) var nuageinitSeeds: [VirtualMachineID: NuageinitSeed] = [:]
     public private(set) var baseImages: [VirtualMachineID: URL] = [:]
     public private(set) var stagedFirmware: [VirtualMachineID: UEFIFirmware] = [:]
     public var failure: (any Error)?
@@ -89,7 +90,7 @@ public actor FakeMachineStore: MachineStore {
 
     public func clone(
         _ configuration: MachineConfiguration, from source: VirtualMachineID, files: SnapshotFiles?,
-        seed: CloudInitSeed?, outOfBackups: Bool
+        seed: MachineSeed?, outOfBackups: Bool
     ) async throws -> MachineBundle {
         if heldClones != nil {
             await withCheckedContinuation { heldClones?.append($0) }
@@ -98,7 +99,11 @@ public actor FakeMachineStore: MachineStore {
         stagedOutOfBackups[configuration.id] = outOfBackups
         backupEvents.append(.staged(configuration.id, outOfBackups: outOfBackups))
         configurations[configuration.id] = configuration
-        seeds[configuration.id] = seed
+        switch seed {
+        case .cloudInit(let seed): seeds[configuration.id] = seed
+        case .nuageinit(let seed): nuageinitSeeds[configuration.id] = seed
+        case nil: seeds[configuration.id] = nil
+        }
         clones.append((configuration.id, source, files))
         if configuration.origin?.keptIdentifier == true {
             identifiers.withLock { $0[configuration.id] = $0[source] }
@@ -201,11 +206,14 @@ public actor FakeMachineStore: MachineStore {
     }
 
     public func stage(
-        _ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed, firmware: UEFIFirmware?
+        _ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: MachineSeed, firmware: UEFIFirmware?
     ) async throws {
         if let failure { throw failure }
         staged[configuration.id] = configuration
-        seeds[configuration.id] = seed
+        switch seed {
+        case .cloudInit(let seed): seeds[configuration.id] = seed
+        case .nuageinit(let seed): nuageinitSeeds[configuration.id] = seed
+        }
         baseImages[configuration.id] = baseImage
         stagedFirmware[configuration.id] = firmware
     }

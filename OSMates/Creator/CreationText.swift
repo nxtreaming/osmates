@@ -21,6 +21,7 @@ enum CreationText {
         case .linux: String(localized: "Linux")
         case .macOS: String(localized: "macOS")
         case .windows: String(localized: "Windows")
+        case .freeBSD: String(localized: "FreeBSD")
         case nil: String(localized: "Unknown system")
         }
     }
@@ -28,7 +29,7 @@ enum CreationText {
     // No vendor's logo: a symbol for the kind of system.
     static func symbol(_ system: GuestOperatingSystem?) -> String {
         switch system {
-        case .linux: "terminal"
+        case .linux, .freeBSD: "terminal"
         case .macOS: "desktopcomputer"
         case .windows: "display"
         case nil: "rectangle.on.rectangle"

@@ -42,13 +42,14 @@ struct MachineEntity: AppEntity {
 // Find Machines offers a picker for each. App Intents' metadata takes only literal words, so these repeat the library's,
 // which ShortcutWordsTests pin.
 enum MachineSystem: String, AppEnum {
-    case linux, macOS, windows, unknown
+    case linux, macOS, windows, freeBSD, unknown
 
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "System")
     static let caseDisplayRepresentations: [MachineSystem: DisplayRepresentation] = [
         .linux: "Linux",
         .macOS: "macOS",
         .windows: "Windows",
+        .freeBSD: "FreeBSD",
         .unknown: "Unknown system",
     ]
 
@@ -58,6 +59,7 @@ enum MachineSystem: String, AppEnum {
             case .linux: .linux
             case .macOS: .macOS
             case .windows: .windows
+            case .freeBSD: .freeBSD
             case .unknown: .unknown
             }
     }

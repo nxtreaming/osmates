@@ -30,6 +30,7 @@ A usable ISO meets all of these:
 - It is for Arm64 and Windows 11 build 26100 or later.
 - It has one `install.wim` or `install.esd`, not a split image.
 - It isn't an x64 image, including Microsoft's x64 Enterprise evaluation.
+- It isn't Windows Server. Microsoft publishes Windows Server for x64 only.
 
 Sometimes an ISO passes the check but Setup can't start. Creation then waits for another file:
 

@@ -39,7 +39,8 @@ extension FileMachineStoreTests {
         var clone = machine
         clone.id = VirtualMachineID()
         clone.name = "copy"
-        let copied = try await store.clone(clone, from: machine.id, files: nil, seed: seed, outOfBackups: false)
+        let copied = try await store.clone(
+            clone, from: machine.id, files: nil, seed: .cloudInit(seed), outOfBackups: false)
         #expect(try Data(contentsOf: copied.dataDisk(2)) == Data(repeating: 2, count: 1 << 20))
         #expect(try Data(contentsOf: copied.dataDisk(3)) == Data(repeating: 3, count: 1 << 20))
         let usage = await store.dataDiskUsage(of: machine.id, machine.dataDisks ?? [])
@@ -62,7 +63,7 @@ extension FileMachineStoreTests {
                 MachineCreation(
                     id: machine.id,
                     request: MachineRequest(
-                        name: machine.name, image: MachineTemplate.imported(for: system).id, cpuCount: 2,
+                        name: machine.name, image: try #require(MachineTemplate.imported(for: system)).id, cpuCount: 2,
                         memorySize: 4 << 30, diskSize: 8 << 30)))
             let staging = try await store.stageImport(machine, windows: nil)
             #expect(FileManager.default.fileExists(atPath: staging.agentDisc.path) == (system == .linux))

@@ -316,8 +316,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
 
     private func bootSpec(in bundle: MachineBundle) -> VirtualMachineSpec {
         switch operatingSystem {
-        case .linux where engine == .hypervisor:
-            // No TPM, and a clock that counts UTC from each start, as Linux keeps it (ADR-0187).
+        case .linux where engine == .hypervisor, .freeBSD:
+            // No TPM, and a clock that counts UTC from each start, as Linux and FreeBSD keep it (ADR-0187, ADR-0207).
             VirtualMachineSpec(
                 id: id,
                 name: name,
@@ -513,6 +513,31 @@ public enum GuestOperatingSystem: String, Codable, Hashable, Sendable, CaseItera
     case linux
     case macOS
     case windows
+    case freeBSD
+}
+
+extension GuestOperatingSystem {
+    // FreeBSD has no virtio socket driver and no build of OSMates' guest agent: its machine is reached by ssh, its
+    // screen and its input (ADR-0207).
+    public var hasGuestAgent: Bool {
+        self != .freeBSD
+    }
+
+    public static let noGuestAgentReason =
+        "FreeBSD machines run without OSMates' guest agent: reach them with ssh, their screen and their keyboard."
+}
+
+// A setting the guest agent carries out, on a system without it (ADR-0207).
+public struct NoGuestAgentError: Error, Hashable, Sendable, CustomStringConvertible {
+    public var setting: String
+
+    public init(_ setting: String) {
+        self.setting = setting
+    }
+
+    public var description: String {
+        "\(setting) need OSMates' guest agent, which FreeBSD machines run without."
+    }
 }
 
 public struct ImageSource: Codable, Hashable, Sendable {

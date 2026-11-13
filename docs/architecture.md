@@ -39,7 +39,7 @@ OSMates.app       osmates / osmates mcp       osmates-remoted
 ```
 
 Virtualization.framework provides the normal macOS and Linux engines. The Hypervisor.framework engine implements its own
-devices and runs Windows and Linux. Both implement the same application ports, so the supervisor and clients do not need
+devices and runs Windows, Linux and FreeBSD. Both implement the same application ports, so the supervisor and clients do not need
 engine-specific request paths ([ADR-0017](adr/0017-macos-machines.md), [ADR-0018](adr/0018-hypervisor-engine.md)).
 Engine capabilities still differ: a common port does not imply that every guest supports every operation.
 
@@ -794,7 +794,9 @@ The guest service provides operations that cannot reliably be inferred from a di
 execution, files, network status, clipboard and desktop accessibility. The worker connects over vsock to a Linux or
 macOS guest, on Virtualization.framework's socket device or the engine's own, and over USB serial to Windows on the
 engine, avoiding a dependency on guest IP connectivity. A Linux machine's creation chooses its engine, and one table
-says what each engine gives it ([ADR-0187](adr/0187-linux-on-the-engine.md)). Only the bootstrap, which covers framing, greeting and update methods, works across builds. Before serving
+says what each engine gives it ([ADR-0187](adr/0187-linux-on-the-engine.md)). A FreeBSD machine has no agent: the worker
+never connects, and the person reaches it with ssh and its window
+([ADR-0207](adr/0207-windows-server-and-freebsd-on-the-engine.md)). Only the bootstrap, which covers framing, greeting and update methods, works across builds. Before serving
 normal requests, the worker updates or downgrades the guest agent to the app's exact bundled build, even if the protocol
 version matches. The host checks message sizes and reply shapes before accepting guest data
 ([ADR-0016](adr/0016-guest-agent.md), [ADR-0028](adr/0028-windows-guest-agent.md),

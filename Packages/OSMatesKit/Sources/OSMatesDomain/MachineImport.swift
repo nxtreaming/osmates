@@ -150,7 +150,7 @@ public enum LeftBehind: Codable, Hashable, Sendable {
                     lines.append(
                         "The TPM, with Windows Hello's PIN, face and fingerprint, passkeys and the keys in it, and work "
                             + "or school sign-in keys.")
-                case .linux, .macOS:
+                case .linux, .macOS, .freeBSD:
                     if known { lines.append("The TPM and the keys in it.") }
                 }
             case .firmwareVariables:
@@ -188,6 +188,7 @@ extension GuestOperatingSystem {
         case .linux: "Linux"
         case .macOS: "macOS"
         case .windows: "Windows"
+        case .freeBSD: "FreeBSD"
         }
     }
 }
@@ -376,7 +377,7 @@ public struct ImportSurvey: Codable, Hashable, Sendable {
             (try? MachineName.validate(suggestedName)) != nil, bootFits, boot.map({ $0.system == system }) ?? true,
             (boot == nil) == (disk.virtualSize == nil), (0...Self.maximumSnapshots).contains(savedStates),
             cpuCount.map({ (1...1024).contains($0) }) ?? true, memorySize.map({ $0 <= 64 << 40 }) ?? true,
-            systemUUID.map(\.isUsableSystemUUID) ?? true, systemUUID == nil || system == .windows,
+            system != .freeBSD, systemUUID.map(\.isUsableSystemUUID) ?? true, systemUUID == nil || system == .windows,
             macAddress == nil || system == .linux, macAddress?.isMulticast != true,
             (platformDigest != nil) == (system == .macOS), platformDigest.map(Self.isDigest) ?? true,
             leftBehind.count <= 16
@@ -423,6 +424,7 @@ public struct ImportSurvey: Codable, Hashable, Sendable {
         case .windows: "Windows 11 for Arm"
         case .linux: "Linux for Arm"
         case .macOS: "macOS"
+        case .freeBSD: "FreeBSD for Arm"
         }
     }
 
@@ -437,7 +439,7 @@ public struct ImportSurvey: Codable, Hashable, Sendable {
                 return "Its settings file is partly encrypted: its system UUID and resources are not read."
             }
             return "Its settings do not give its system UUID: paste the one Prepare for OSMates printed."
-        case .linux:
+        case .linux, .freeBSD:
             guard let macAddress else {
                 return "Its settings give no MAC address: it gets a new one, and a network set up for the old one "
                     + "stays down."
@@ -488,7 +490,7 @@ public struct ImportSurvey: Codable, Hashable, Sendable {
                 "As root in the guest, run: \(AgentDisc.linuxInstallCommand)",
                 "Shut Linux down, do not start the machine in its app again, then import it.",
             ]
-        case .macOS:
+        case .macOS, .freeBSD:
             []
         }
     }
@@ -522,7 +524,7 @@ public struct ImportSurvey: Codable, Hashable, Sendable {
             (disk.controller?.needsPreparation == true ? [.controller] : []) + (bitLocker ? [.bitLocker] : [])
         case .linux:
             disk.controller.flatMap { $0.needsInitramfsNote ? [.initramfs($0)] : nil } ?? []
-        case .macOS:
+        case .macOS, .freeBSD:
             []
         }
     }
@@ -584,8 +586,8 @@ public struct ImportRecord: Codable, Hashable, Sendable {
         switch (system, identity) {
         case (.windows, .kept): "Windows sees the same PC"
         case (.windows, .new): "Windows sees a new PC"
-        case (.linux, .kept): "it keeps its MAC address"
-        case (.linux, .new): "it has a new MAC address"
+        case (.linux, .kept), (.freeBSD, .kept): "it keeps its MAC address"
+        case (.linux, .new), (.freeBSD, .new): "it has a new MAC address"
         case (.macOS, .kept): "it keeps its machine identifier"
         case (.macOS, .new): "it has a new machine identifier"
         }
@@ -824,6 +826,7 @@ public enum MachineImportName {
         case .windows: "windows"
         case .linux: "linux"
         case .macOS: "macos"
+        case .freeBSD: "freebsd"
         }
     }
 

@@ -306,6 +306,7 @@ import Testing
         let problems: [WindowsMediaProblem] = [
             .notUDF, .damagedVolume(.checksum), .noWindowsImage, .splitImage, .unreadableImageList(.declaration),
             .architecture(9, evaluation: true), .architecture(9, evaluation: false), .build(22631), .noClientEdition,
+            .windowsServer(9, evaluation: true), .windowsServer(12, evaluation: false),
             .lacksEdition("Education", language: "de-DE"),
         ]
         for problem in problems {
