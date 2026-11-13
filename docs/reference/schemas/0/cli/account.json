@@ -30,7 +30,10 @@
         "templatePush",
         "testMatrix",
         "ciRunners",
-        "trajectories"
+        "trajectories",
+        "managedPolicy",
+        "auditExport",
+        "sharedImages"
       ],
       "type": "string"
     },
