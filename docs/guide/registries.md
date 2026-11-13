@@ -53,8 +53,40 @@ Add `--username`. Type the password or token when asked, or send it on standard 
 printf %s "$REGISTRY_TOKEN" | osmates template push base ghcr.io/acme/base:1.0 --username acme-bot
 ```
 
+## Make a machine from your team's image
+
+Your organization can list its images for you. Without one, name the repositories your team uses.
+
+1. Choose **File > New Machine…** (⌘N).
+2. Under **Organization Images**, choose an image and click **Continue**.
+3. Enter a name and click **Create**.
+
+The image is downloaded and checked against its digest before the machine appears. An image already in your library makes the machine at once.
+
+In Terminal:
+
+```sh
+osmates template repositories ghcr.io/acme/templates
+osmates template list --remote
+osmates template pull ghcr.io/acme/templates@sha256:<digest> base
+osmates vm clone base web
+```
+
+`template list --remote` shows each image's tag, digest and publisher. Listing your team's images needs OSMates Team.
+
+## Say who published a template
+
+Add `--publisher` when you push:
+
+```sh
+osmates template push base ghcr.io/acme/templates:1.0 --publisher "Platform team"
+```
+
+Your team sees it beside the image.
+
 ## Limits
 
 - A template's data fits in about 16,000 chunks, about 500 GiB.
 - Chunks aren't compressed.
 - Agents can't push or pull templates.
+- A listing shows the newest 30 tags of each repository.

@@ -113,6 +113,9 @@ In the code, `MachineTemplate` is a creator's image (ADR-0047). Here a template 
 - Points 7 and 9 are extended by [ADR-0186](0186-templates-through-oci-registries.md) on 2026-11-12: `template push`
   sends a template to an OCI registry, which needs `EditionFeature.templatePush`, and `template pull` makes one from
   an image there in every edition; neither is an agent's, and no tool is added.
+- Point 8 is extended by [ADR-0197](0197-organization-images-and-their-signatures.md) on 2026-11-13: the creator lists
+  the organization's images after the library's templates; choosing one pulls it by its digest when the library has
+  no template from it, and makes the machine once the pull's checks passed.
 
 Tests: `TemplateMachineTests`, `TemplateDiskTests.aTemplatesFilesStayAsTheyAreWhileItsMachineRuns`,
 `VirtualMachineSupervisorTests.aTemplateNeverStarts`,

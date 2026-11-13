@@ -56,6 +56,8 @@ osmates audit verify --against /Volumes/Backup/OSMates-Audit
 
 Exit 0 means it found no problem. Exit 1 means a check failed. Only Terminal can compare against a copy kept elsewhere, such as a Time Machine backup, with `--against`. Terminal needs Full Disk Access to read a backup.
 
+`--against` also takes [audit exports](audit-export.md), or a folder of them.
+
 ## Record what agents do
 
 Recording is off for each machine. A clone keeps its source's setting. A clone made with `--preset agent-sandbox` turns it on.

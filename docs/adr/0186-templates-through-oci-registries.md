@@ -132,6 +132,13 @@ date: 2026-11-12
 
 ## Amendments
 
+- Points 3, 4, 5 and 7 are amended by [ADR-0197](0197-organization-images-and-their-signatures.md) on 2026-11-13:
+  `template push --publisher` writes `org.opencontainers.image.authors`. A pull reads the organization's keys before
+  it asks the registry anything, refuses an image outside `ImageRepositories` while `AllowOtherMachineSources` is
+  `false`, and with `ImageSigningKeys` checks the image's cosign bundle after the manifest's digest and before anything
+  else, keeping `pulledFrom.signedBy` and `publisher`. The client also reads tags (end-8b) and referrers (end-12a, or
+  the referrers tag schema). `template list --remote` and `template repositories` list an organization's images and
+  name the person's repositories; neither is an agent's, and no tool is added.
 - Point 2 is amended by [ADR-0198](0198-usb-camera-on-the-engine.md) and
   [ADR-0199](0199-fido-security-key-on-the-engine.md) on 2026-11-13: `forImage()` also leaves out the camera, whose
   setting names this Mac's camera, and the security key's setting. `security-key.json` is not among the files, so a

@@ -196,6 +196,9 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0192 | [The engine plugs a USB device of the Mac into a port of its own and passes its transfers through IOUSBHost](0192-usb-devices-of-the-mac-on-the-engine.md) | proposed |
 | 0193 | [A machine with 3D acceleration on the engine has the virgl GPU in its display's PCI slot, with its host-visible region behind a 64-bit BAR above RAM](0193-accelerated-gpu-on-the-engine.md) | proposed |
 | 0194 | [Cloud MCP clients reach this Mac through the person's Tailscale Funnel, with OAuth on the Mac](0194-cloud-clients-through-tailscale-funnel.md) | proposed |
+| 0195 | [An organization manages OSMates through its MDM's managed preferences, which win over the person's settings](0195-organization-policy-through-managed-preferences.md) | proposed |
+| 0196 | [The audit trail exports as JSON Lines that keep each record's hash, and osmatesd exports it each day into a folder an organization names](0196-audit-export-for-organizations.md) | proposed |
+| 0197 | [An organization's templates come from repositories it names, and a pull checks their cosign signatures against its keys](0197-organization-images-and-their-signatures.md) | proposed |
 | 0198 | [A machine on the engine has a USB Video Class camera that shows the Mac's camera, while the person turns it on](0198-usb-camera-on-the-engine.md) | proposed |
 | 0199 | [A machine on the engine has a FIDO2 security key whose every use the person confirms on the Mac, with passkeys sealed by the Secure Enclave](0199-fido-security-key-on-the-engine.md) | proposed |
 | 0200 | [The app runs the person's own coding agent over ACP, and the agent drives machines through `osmates mcp`](0200-the-persons-own-agent-over-acp.md) | proposed |
