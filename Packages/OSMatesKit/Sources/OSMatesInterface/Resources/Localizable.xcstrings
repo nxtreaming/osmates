@@ -3153,6 +3153,9 @@
     "Lets ssh, scp and editors reach machines by name: makes ~/.ssh/config with two lines. Turning this off removes the file." : {
 
     },
+    "Lets the machine run its own hypervisor, such as WSL2 in Windows or KVM in Linux. Needs a Mac with an M3 chip or later." : {
+
+    },
     "License" : {
 
     },
@@ -3513,6 +3516,9 @@
 
     },
     "Needed" : {
+
+    },
+    "Nested Virtualization" : {
 
     },
     "Network" : {
@@ -6260,6 +6266,9 @@
     "This Mac connects to it at %@" : {
 
     },
+    "This Mac doesn’t offer nested virtualization. Turn it off to start the machine." : {
+
+    },
     "This Mac doesn’t support Rosetta for Linux." : {
 
     },
@@ -7438,6 +7447,9 @@
 
     },
     "manage its lifecycle" : {
+
+    },
+    "nested virtualization" : {
 
     },
     "no" : {

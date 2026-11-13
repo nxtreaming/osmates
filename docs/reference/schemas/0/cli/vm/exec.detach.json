@@ -2379,6 +2379,9 @@
         "name": {
           "type": "string"
         },
+        "nestedVirtualization": {
+          "type": "boolean"
+        },
         "network": {
           "$ref": "#/$defs/NetworkAttachment"
         },
@@ -2497,6 +2500,9 @@
         "memorySize": {
           "minimum": 0,
           "type": "integer"
+        },
+        "nestedVirtualization": {
+          "type": "boolean"
         },
         "processor": {
           "$ref": "#/$defs/ProcessorModel"

@@ -291,6 +291,9 @@ extension VirtualMachineToolbox {
             if machine.acceleratedGraphics == true {
                 lines.append(HostText(host: describe(acceleratedGraphics: true)))
             }
+            if machine.nestedVirtualization == true {
+                lines.append(HostText(host: describe(nestedVirtualization: true)))
+            }
             if let count = machine.displayCount, count > 1 {
                 lines.append(
                     HostText(host: describe(displayCount: count, guestDrawsOne: info.guestDrawsOneDisplay == true)))
@@ -530,6 +533,13 @@ extension VirtualMachineToolbox {
             ? "3D acceleration: on, OpenGL ES 3.0 on the Mac's GPU; the machine can't be suspended or keep its memory "
                 + "in a snapshot."
             : "3D acceleration: off."
+    }
+
+    // `vm info` and `vm_info` say it only when it is on; `vm set` says either (ADR-0205).
+    public static func describe(nestedVirtualization: Bool) -> String {
+        nestedVirtualization
+            ? "Nested virtualization: on; the guest can run its own hypervisor, such as KVM or Hyper-V."
+            : "Nested virtualization: off."
     }
 
     // Only while the setting is on, or while a resumed or suspended run has otherwise; the guest's reason is a guest

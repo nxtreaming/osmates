@@ -14,6 +14,7 @@ public final class MachineSettingsModel {
         case keepsMacAwake, startsAtLogin, watchdog, rosetta, acceleratedGraphics, displayCount, secureBoot, egress
         case securityKey
         case camera, cameraDevice
+        case nestedVirtualization
         case restart
         case shutDown, disk
         case share(String)
@@ -942,6 +943,27 @@ public final class MachineSettingsModel {
     // Turned off, the key's passkeys are erased.
     public func setSecurityKey(_ on: Bool) async {
         await enqueue(.setting(.securityKey(on)), field: .securityKey)
+    }
+
+    // MARK: - Nested virtualization (ADR-0205)
+
+    // Where this Mac's engine for the machine gives it, and while it is on anywhere, so that it can go off.
+    public var offersNestedVirtualization: Bool {
+        guard let configuration, configuration.takesNestedVirtualization else { return false }
+        return limits?.nestedVirtualization == true || configuration.nestedVirtualization == true
+    }
+
+    public var nestedVirtualization: Bool {
+        configuration?.nestedVirtualization == true
+    }
+
+    // On, on a Mac that does not give it: the machine starts only once it is off.
+    public var nestedVirtualizationIsUnavailable: Bool {
+        nestedVirtualization && limits?.nestedVirtualization == false
+    }
+
+    public func setNestedVirtualization(_ on: Bool) async {
+        await enqueue(.setting(.nestedVirtualization(on)), field: .nestedVirtualization)
     }
 
     // MARK: - 3D acceleration (ADR-0157)

@@ -2,8 +2,9 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// CPUs, memory, an engine machine's processor name, a Windows machine's firmware and a Linux machine's Rosetta and
-// Secure Boot, which change only while the machine is shut down (ADR-0079, ADR-0096, ADR-0134, ADR-0167, ADR-0172).
+// CPUs, memory, an engine machine's processor name, a Windows machine's firmware, a Linux machine's Rosetta and Secure
+// Boot, and nested virtualization, which change only while the machine is shut down (ADR-0079, ADR-0096, ADR-0134,
+// ADR-0167, ADR-0172, ADR-0205).
 struct HardwarePane: View {
     let model: MachineSettingsModel
 
@@ -116,8 +117,51 @@ struct HardwarePane: View {
                     .accessibilityIdentifier("settings.secureBootFooter")
                 }
             }
+            if model.offersNestedVirtualization {
+                NestedVirtualizationSection(model: model)
+            }
         }
         .formStyle(.grouped)
+    }
+}
+
+// Offered where this Mac gives it, and shown while it is on anywhere, so that it can go off (ADR-0205).
+private struct NestedVirtualizationSection: View {
+    let model: MachineSettingsModel
+
+    var body: some View {
+        Section {
+            Toggle(
+                isOn: Binding(
+                    get: { model.nestedVirtualization },
+                    set: { on in Task { await model.setNestedVirtualization(on) } })
+            ) {
+                Text("Nested Virtualization", bundle: .module)
+            }
+            .disabled(!model.isHardwareEditable || model.applying.contains(.nestedVirtualization))
+            .accessibilityIdentifier("settings.nestedVirtualization")
+            SettingProblem(model.error(of: .nestedVirtualization))
+            if model.nestedVirtualizationIsUnavailable {
+                Label {
+                    Text(
+                        "This Mac doesn’t offer nested virtualization. Turn it off to start the machine.",
+                        bundle: .module)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .symbolRenderingMode(.multicolor)
+                        .accessibilityHidden(true)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("settings.nestedVirtualizationNote")
+            }
+        } footer: {
+            Text(
+                "Lets the machine run its own hypervisor, such as WSL2 in Windows or KVM in Linux. Needs a Mac with an M3 chip or later.",
+                bundle: .module
+            )
+            .foregroundStyle(.primary)
+            .accessibilityIdentifier("settings.nestedVirtualizationFooter")
+        }
     }
 }
 

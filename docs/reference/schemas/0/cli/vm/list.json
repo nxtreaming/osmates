@@ -1718,6 +1718,9 @@
         "name": {
           "type": "string"
         },
+        "nestedVirtualization": {
+          "type": "boolean"
+        },
         "network": {
           "$ref": "#/$defs/NetworkAttachment"
         },

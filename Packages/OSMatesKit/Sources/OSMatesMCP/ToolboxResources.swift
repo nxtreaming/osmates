@@ -196,6 +196,9 @@ extension VirtualMachineToolbox {
         - A guest short of room: `vm_stop` the machine, `vm_grow_disk` it to a larger size, and `vm_start` it; the \
         guest grows its system volume at that start. Until it has, `vm_info` shows the growth and why it waits; \
         `vm_events` says when the volume grew. A disk never shrinks, and a snapshot keeps the size it was taken with.
+        - Nested virtualization, which lets a Windows or Linux machine run WSL2, Hyper-V or KVM, is the person's \
+        setting on a Mac with an M3 chip or later; no tool turns it on, and `vm_info` says when it is on. Apple offers \
+        none for macOS machines.
         - Work on a copy when you may break things: `vm_clone` (with `ephemeral` and `bind_to_session` it disappears \
         when it stops or this session ends), or `vm_run` to run one command in a throwaway clone and collect files. \
         A template `vm_list` names never starts or changes: clone it. Without `source` both clone the template for \

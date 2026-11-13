@@ -57,11 +57,15 @@
         },
         "memorySizes": {
           "$ref": "#/$defs/ClosedRange-UInt64"
+        },
+        "nestedVirtualization": {
+          "type": "boolean"
         }
       },
       "required": [
         "cpuCounts",
-        "memorySizes"
+        "memorySizes",
+        "nestedVirtualization"
       ],
       "type": "object"
     },
