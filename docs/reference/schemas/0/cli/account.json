@@ -29,7 +29,8 @@
         "templates",
         "templatePush",
         "testMatrix",
-        "ciRunners"
+        "ciRunners",
+        "trajectories"
       ],
       "type": "string"
     },

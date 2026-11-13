@@ -456,6 +456,28 @@
         "output": "schemas/0/cli/template/remove.json"
       },
       {
+        "command": "trajectory capture",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/trajectory/capture.json"
+      },
+      {
+        "command": "trajectory export",
+        "exitStatuses": [
+          "checkFailed"
+        ],
+        "form": "value",
+        "output": "schemas/0/cli/trajectory/export.json"
+      },
+      {
+        "command": "trajectory run",
+        "exitStatuses": [
+          "checkFailed"
+        ],
+        "form": "value",
+        "output": "schemas/0/cli/trajectory/run.json"
+      },
+      {
         "command": "vm act",
         "exitStatuses": [],
         "form": "value",
@@ -922,6 +944,24 @@
       "name": "egress-log",
       "path": "~/Library/Application Support/OSMates/Egress/<machine id>.jsonl",
       "schema": "schemas/0/files/egress-log.json"
+    },
+    {
+      "form": "value",
+      "name": "trajectory-entry",
+      "path": "<folder>/<entry>/entry.json",
+      "schema": "schemas/0/files/trajectory-entry.json"
+    },
+    {
+      "form": "lines",
+      "name": "trajectory-events",
+      "path": "<folder>/<entry>/events.jsonl",
+      "schema": "schemas/0/files/trajectory-events.json"
+    },
+    {
+      "form": "value",
+      "name": "trajectory-manifest",
+      "path": "<export>/manifest.json",
+      "schema": "schemas/0/files/trajectory-manifest.json"
     }
   ],
   "major": 0,

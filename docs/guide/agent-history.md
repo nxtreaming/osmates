@@ -71,7 +71,7 @@ In Terminal:
 osmates vm set dev --record on
 ```
 
-Use `--record video` to include video.
+Use `--record video` to include video. `--record trajectory` also keeps every input and a tree after each step, for [agent trajectories](trajectories.md).
 
 A recording covers one agent session on one machine. It keeps:
 
@@ -86,6 +86,8 @@ The network log records traffic only when **Network Access** is **Allowed Destin
 Video is silent and records only when the screen changes.
 
 Recordings contain visible text, including text typed on screen. They don't store the agent's input. Keys, pasted text, clipboard contents and file contents show up only as counts and sizes in the audit trail.
+
+A [trajectory](trajectories.md) recording also keeps every input the agent sends, including the text it types or pastes.
 
 Agents can't change the recording setting.
 
@@ -111,7 +113,7 @@ osmates recordings show rec-0123456789ab
 osmates recordings export rec-0123456789ab --to ~/Desktop/dev-session
 ```
 
-`recordings export` and `recordings show --json` need Pro too. Take the identifier from `recordings list`. The export is an [ATIF](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md) v1.6 trajectory with the screens, trees, casts and videos beside it. Into a new or empty folder, it writes `trajectory.json`, `egress.jsonl` and the `images/`, `trees/`, `casts/` and `video/` folders.
+`recordings export` and `recordings show --json` need Pro too. Take the identifier from `recordings list`. The export is an [ATIF](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md) v1.6 trajectory with the screens, trees, casts and videos beside it. Into a new or empty folder, it writes `trajectory.json`, `egress.jsonl` and the `images/`, `trees/`, `casts/` and `video/` folders. A trajectory recording adds `inputs/`.
 
 The export exits 1 if a file is missing or changed, the recording doesn't match the audit trail, or the recording is still in progress.
 

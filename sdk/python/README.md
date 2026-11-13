@@ -172,6 +172,20 @@ osmates agents allow <key> --vm harbor-base --scope observe,lifecycle,exec_admin
   --folder "$PWD/jobs" --folder ~/.cache/harbor --for 24h
 ```
 
+## Trajectories
+
+`osmates.Trajectories` runs `osmates trajectory run` and `export`, the person's commands that collect an agent's attempts at one task in throwaway clones. It needs OSMates Pro.
+
+```python
+from osmates import Trajectories
+
+run = Trajectories().run("ubuntu", "Make a folder named done", ["./agent.sh"], count=4, check="check.sh")
+print(run.passed, run.failed, run.entries())
+Trajectories().export([run.folder], to="dataset", outcomes=["passed"])
+```
+
+`run.complete` is false when a clone gave no entry or stayed. Entries stay in the folder the run wrote. See [Collect agent trajectories](../../docs/guide/trajectories.md).
+
 ## Test
 
 ```sh

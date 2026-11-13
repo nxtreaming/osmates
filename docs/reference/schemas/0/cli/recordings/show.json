@@ -192,7 +192,8 @@
       "enum": [
         "off",
         "on",
-        "video"
+        "video",
+        "trajectory"
       ],
       "type": "string"
     },
@@ -364,6 +365,12 @@
           "minimum": 0,
           "type": "integer"
         },
+        "inputs": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "lastSeq": {
           "minimum": 0,
           "type": "integer"
@@ -508,6 +515,12 @@
         },
         "event": {
           "type": "string"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/$defs/TrajectoryLines"
+          },
+          "type": "array"
         },
         "frames": {
           "items": {

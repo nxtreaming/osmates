@@ -1,0 +1,309 @@
+{
+  "$defs": {
+    "EgressMode": {
+      "enum": [
+        "open",
+        "allowlist",
+        "blocked"
+      ],
+      "type": "string"
+    },
+    "GuestOperatingSystem": {
+      "enum": [
+        "linux",
+        "macOS",
+        "windows"
+      ],
+      "type": "string"
+    },
+    "Milliseconds": {
+      "type": "integer"
+    },
+    "RecordedMachine": {
+      "properties": {
+        "egress": {
+          "$ref": "#/$defs/EgressMode"
+        },
+        "engine": {
+          "$ref": "#/$defs/VirtualMachineEngineKind"
+        },
+        "height": {
+          "type": "integer"
+        },
+        "id": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
+        "name": {
+          "type": "string"
+        },
+        "setting": {
+          "$ref": "#/$defs/RecordingSetting"
+        },
+        "system": {
+          "$ref": "#/$defs/GuestOperatingSystem"
+        },
+        "width": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "engine",
+        "id",
+        "name",
+        "setting",
+        "system"
+      ],
+      "type": "object"
+    },
+    "RecordingID": {
+      "type": "string"
+    },
+    "RecordingSetting": {
+      "enum": [
+        "off",
+        "on",
+        "video",
+        "trajectory"
+      ],
+      "type": "string"
+    },
+    "TrajectoryAgentRun": {
+      "properties": {
+        "command": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "elapsed": {
+          "$ref": "#/$defs/Milliseconds"
+        },
+        "errors": {
+          "type": "string"
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "output": {
+          "type": "string"
+        },
+        "signal": {
+          "type": "integer"
+        },
+        "timedOut": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "command",
+        "elapsed",
+        "errors",
+        "output",
+        "timedOut"
+      ],
+      "type": "object"
+    },
+    "TrajectoryEntryFile": {
+      "properties": {
+        "bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bytes",
+        "path",
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "TrajectoryEntryVideo": {
+      "properties": {
+        "began": {
+          "type": "string"
+        },
+        "duration": {
+          "$ref": "#/$defs/Milliseconds"
+        },
+        "file": {
+          "type": "string"
+        },
+        "frames": {
+          "type": "integer"
+        },
+        "height": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "type": "object"
+    },
+    "TrajectoryOutcome": {
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "judge": {
+          "$ref": "#/$defs/TrajectoryOutcome.Judge"
+        },
+        "result": {
+          "$ref": "#/$defs/TrajectoryVerdict"
+        },
+        "score": {
+          "type": "number"
+        },
+        "signal": {
+          "type": "integer"
+        },
+        "timedOut": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "type": "object"
+    },
+    "TrajectoryOutcome.Judge": {
+      "enum": [
+        "check",
+        "agent"
+      ],
+      "type": "string"
+    },
+    "TrajectoryTask": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "instruction": {
+          "type": "string"
+        },
+        "machine": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "instruction"
+      ],
+      "type": "object"
+    },
+    "TrajectoryVerdict": {
+      "enum": [
+        "passed",
+        "failed",
+        "error",
+        "cancelled"
+      ],
+      "type": "string"
+    },
+    "VirtualMachineEngineKind": {
+      "enum": [
+        "virtualization",
+        "hypervisor"
+      ],
+      "type": "string"
+    },
+    "VirtualMachineID": {
+      "format": "uuid",
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/files/trajectory-entry.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "agent": {
+      "$ref": "#/$defs/TrajectoryAgentRun"
+    },
+    "ended": {
+      "type": "string"
+    },
+    "eventCount": {
+      "type": "integer"
+    },
+    "events": {
+      "type": "string"
+    },
+    "files": {
+      "items": {
+        "$ref": "#/$defs/TrajectoryEntryFile"
+      },
+      "type": "array"
+    },
+    "id": {
+      "type": "string"
+    },
+    "machine": {
+      "$ref": "#/$defs/RecordedMachine"
+    },
+    "outcome": {
+      "$ref": "#/$defs/TrajectoryOutcome"
+    },
+    "problems": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "recording": {
+      "$ref": "#/$defs/RecordingID"
+    },
+    "schemaVersion": {
+      "type": "string"
+    },
+    "session": {
+      "type": "string"
+    },
+    "started": {
+      "type": "string"
+    },
+    "steps": {
+      "type": "integer"
+    },
+    "task": {
+      "$ref": "#/$defs/TrajectoryTask"
+    },
+    "trajectory": {
+      "type": "string"
+    },
+    "trajectoryVersion": {
+      "type": "string"
+    },
+    "videos": {
+      "items": {
+        "$ref": "#/$defs/TrajectoryEntryVideo"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "eventCount",
+    "events",
+    "files",
+    "id",
+    "outcome",
+    "problems",
+    "schemaVersion",
+    "steps",
+    "task",
+    "trajectory",
+    "trajectoryVersion",
+    "videos"
+  ],
+  "type": "object"
+}

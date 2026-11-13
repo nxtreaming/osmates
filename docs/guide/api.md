@@ -96,6 +96,9 @@ The [API index](../reference/api.json) lists every output schema, exit status an
 | An MCP tool's result | `mcp/tools/vm_exec/output.json` |
 | An MCP error | `mcp/error.json` |
 | A network access log line | `files/egress-log.json` |
+| A trajectory's `entry.json` | `files/trajectory-entry.json` |
+| A line of a trajectory's `events.jsonl` | `files/trajectory-events.json` |
+| A trajectory export's `manifest.json` | `files/trajectory-manifest.json` |
 
 A JSON Lines schema describes one line. Each schema is self-contained.
 
