@@ -61,6 +61,14 @@ public enum CodingAgent: String, Codable, Hashable, Sendable, CaseIterable {
         signInHosts.compactMap { try? EgressRule($0) }
     }
 
+    // Beside its API, what the harness's first start checks whatever the sign-in; it exits without them.
+    public var startHosts: [String] {
+        switch self {
+        case .claude: ["platform.claude.com"]
+        case .codex: []
+        }
+    }
+
     // As root: Debian's Node.js, npm and git, when one of them is missing; waiting for apt's lock, which the guest's own
     // daily upgrade may hold right after a boot.
     public static let systemScript = """

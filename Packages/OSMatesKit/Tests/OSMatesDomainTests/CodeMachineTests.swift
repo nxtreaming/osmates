@@ -87,7 +87,8 @@ import Testing
         #expect(clone.shares == [] && clone.clipboard == .off && clone.preset == nil)
         #expect(
             Array(opening.steps.dropFirst()) == [
-                .size, .start, .pushWorkspace(WorkspaceRequest(folder: Self.folder)), .installHarness(.claude),
+                .size, .start, .pushWorkspace(WorkspaceRequest(folder: Self.folder)),
+                .allowStartHosts([try EgressRule("platform.claude.com")]), .installHarness(.claude),
                 .snapshot(.claude),
             ])
     }
@@ -307,7 +308,8 @@ import Testing
         #expect(
             Array(opening.steps.dropFirst()) == [
                 .size, .start, .pushWorkspace(WorkspaceRequest(folder: Self.folder)),
-                .grantCredential(request, allowing: []), .installHarness(.claude), .snapshot(.claude),
+                .allowStartHosts([try EgressRule("platform.claude.com")]), .grantCredential(request, allowing: []),
+                .installHarness(.claude), .snapshot(.claude),
             ])
 
         let machine = Self.configuration(
@@ -469,7 +471,49 @@ import Testing
         let opening = try Self.plan(
             CodeRequest(folder: Self.folder, machine: "dev"), [Self.listed(machine, .running)],
             credentials: [Self.granted(anthropic, expiry: .machineStop)])
-        #expect(opening.steps == [.waitForAgent, .installHarness(.claude), .snapshot(.claude)])
+        #expect(
+            opening.steps == [
+                .waitForAgent, .allowStartHosts([try EgressRule("platform.claude.com")]), .installHarness(.claude),
+                .snapshot(.claude),
+            ])
+    }
+
+    // Claude Code's first start checks platform.claude.com and exits without it, also with an API key: an open adds it
+    // to an allowlist that lacks it, before the grant's plan, and leaves other networks and Codex CLI's alone.
+    @Test func anOpenAllowsWhatTheHarnessReachesAtItsStart() throws {
+        let platform = try EgressRule("platform.claude.com")
+        let machine = Self.configuration("dev", image: GuestImage.defaultID, egress: Self.sandbox)
+        let claude = try Self.plan(CodeRequest(folder: Self.folder, machine: "dev"), [Self.listed(machine, .running)])
+        #expect(claude.steps.contains(.allowStartHosts([platform])))
+        let codex = try Self.plan(
+            CodeRequest(folder: Self.folder, machine: "dev", agent: .codex), [Self.listed(machine, .running)])
+        #expect(!codex.steps.contains { if case .allowStartHosts = $0 { true } else { false } })
+
+        var signedIn = Self.sandbox
+        signedIn.rules += CodingAgent.claude.signInRules
+        let wildcard = try EgressPolicy(mode: .allowlist, rules: Self.sandbox.rules + [EgressRule("*.claude.com")])
+        for policy in [EgressPolicy.open, .blocked, signedIn, wildcard] {
+            let other = Self.configuration("dev", image: GuestImage.defaultID, egress: policy)
+            let opening = try Self.plan(
+                CodeRequest(folder: Self.folder, machine: "dev"), [Self.listed(other, .running)])
+            #expect(!opening.steps.contains { if case .allowStartHosts = $0 { true } else { false } }, "\(policy)")
+        }
+
+        // The grant's plan sees the allowlist with them, and still adds only the API's host.
+        let narrow = try EgressPolicy(mode: .allowlist, rules: [EgressRule("pypi.org")])
+        let anthropic = Self.credential("anthropic", variable: "ANTHROPIC_API_KEY")
+        let narrowed = Self.configuration("dev", image: GuestImage.defaultID, egress: narrow)
+        let opening = try Self.plan(
+            CodeRequest(folder: Self.folder, machine: "dev"), [Self.listed(narrowed, .running)],
+            credentials: [anthropic])
+        #expect(
+            opening.steps == [
+                .waitForAgent, .pushWorkspace(WorkspaceRequest(folder: Self.folder)), .allowStartHosts([platform]),
+                .grantCredential(
+                    CredentialGrantRequest(credential: "anthropic", machine: "dev"),
+                    allowing: [try EgressRule("api.anthropic.com")]),
+                .installHarness(.claude), .snapshot(.claude),
+            ])
     }
 
     @Test func aCredentialGrantedOnTheMachineComesBeforeAnotherWithTheVariable() throws {

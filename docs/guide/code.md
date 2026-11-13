@@ -23,6 +23,8 @@ Edits you make on the Mac after the first open don't reach the machine.
 
 The network allowlist is the [agent sandbox's](agent-sandbox.md#network-access): package registries such as npm and PyPI, the Debian archive, GitHub, and the Anthropic, OpenAI and Gemini APIs. The machine can't reach your Mac or local network.
 
+Claude Code also needs `platform.claude.com` when it first starts, even with an API key. `osmates code` allows it.
+
 To allow another host:
 
 ```sh
@@ -75,7 +77,7 @@ Use `OPENAI_API_KEY` for Codex CLI.
 To sign in with a Claude or ChatGPT subscription, allow its sign-in hosts first. `osmates code` prints the command:
 
 ```sh
-osmates vm egress shop-code --allow claude.ai --allow platform.claude.com
+osmates vm egress shop-code --allow claude.ai
 ```
 
 Codex CLI needs `auth.openai.com` and `chatgpt.com`. Then run `codex login --device-auth` in the machine and enter the code in your Mac's browser. Turn on device code sign-in in ChatGPT's security settings first.

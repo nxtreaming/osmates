@@ -169,8 +169,16 @@ date: 2026-11-10
   `vm egress --allow` line stays. With a credential, the key is in no file, environment or process of the machine;
   anything there can still use it against the vendor's API through the placeholder while the grant lasts. An undo
   keeps the grant, which the machine's configuration holds, and the authority, which the snapshot holds.
+- Points 4 and 9 and the consequence that an API key needs only the allowlist are amended on 2026-11-13. Claude
+  Code's first-run setup checks `api.anthropic.com` and `platform.claude.com` and exits when either fails, with an API
+  key too ("Unable to connect to Anthropic services"), and the sandbox's allowlist lacks the second. `CodingAgent`
+  has `startHosts`, `platform.claude.com` for Claude Code and none for Codex CLI. An open adds those an allowlist
+  lacks, through the ordinary `egress` change, after the workspace and before the grant, whose plan sees the
+  allowlist with them, and says so in its `Allowed ... in <machine>'s network access.` line. Open and blocked
+  networks are left as they are. The subscription's line then names only the sign-in hosts still missing, `claude.ai`
+  for Claude Code.
 
-Tests: `CodeMachineTests`, `CodeCommandLineTests`, `SupervisorCredentialTests`,
+Tests: `CodeMachineTests.anOpenAllowsWhatTheHarnessReachesAtItsStart`, `CodeMachineTests`, `CodeCommandLineTests`, `SupervisorCredentialTests`,
 `VirtualMachineSupervisorTests.aCodingSessionsSnapshotsAreKeptByThePolicysKeep`,
 `VirtualMachineSupervisorTests.aCodingSessionsSnapshotSavesMemoryOfARunningMachineAsThePolicySays`,
 `VirtualMachineSupervisorTests.aTemplateTakesNoCodingSessionsSnapshot`,
