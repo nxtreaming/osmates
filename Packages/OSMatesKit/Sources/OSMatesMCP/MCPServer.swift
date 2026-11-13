@@ -353,6 +353,8 @@ public actor MCPServer {
     private let instructions: String
     // The Mac's edition, read once when a client first asks for the instructions (ADR-0164).
     private let edition: (any EditionSource)?
+    // The organization's keys, read at the same time, which the instructions name (ADR-0195).
+    private let policy: (any ManagedPolicySource)?
     private var editionRead = false
     private var sessionInstructions: String?
     private let send: @Sendable (JSONValue, MCPRoute) async -> Void
@@ -384,12 +386,13 @@ public actor MCPServer {
         version: String,
         instructions: String,
         edition: (any EditionSource)? = nil,
+        policy: (any ManagedPolicySource)? = nil,
         clientName: @escaping @Sendable (String) -> Void = { _ in },
         send: @escaping @Sendable (JSONValue) async -> Void
     ) {
         self.init(
             toolbox: toolbox, name: name, version: version, instructions: instructions, edition: edition,
-            clientName: clientName, routing: { message, _ in await send(message) })
+            policy: policy, clientName: clientName, routing: { message, _ in await send(message) })
     }
 
     // `routing` also says which exchange each message belongs to.
@@ -399,6 +402,7 @@ public actor MCPServer {
         version: String,
         instructions: String,
         edition: (any EditionSource)? = nil,
+        policy: (any ManagedPolicySource)? = nil,
         clientName: @escaping @Sendable (String) -> Void = { _ in },
         routing send: @escaping @Sendable (JSONValue, MCPRoute) async -> Void
     ) {
@@ -406,6 +410,7 @@ public actor MCPServer {
         serverInfo = ["name": .string(name), "version": .string(version)]
         self.instructions = instructions
         self.edition = edition
+        self.policy = policy
         reportClient = clientName
         self.send = send
     }
@@ -1028,15 +1033,20 @@ public actor MCPServer {
         ]
     }
 
-    // A source that cannot be read adds nothing, as no edition limits a build from source's reference run.
+    // A source that cannot be read adds nothing, as no edition limits a build from source's reference run, and no
+    // organization manages it.
     private func sessionsInstructions() async -> String {
-        guard let edition else { return instructions }
+        guard edition != nil || policy != nil else { return instructions }
         if !editionRead {
             editionRead = true
-            let entitlement = try? await edition.entitlement()
-            if entitlement?.machineLimit != nil {
-                sessionInstructions = instructions + " " + VirtualMachineToolbox.limitSentence
+            var sentences = [instructions]
+            if let entitlement = try? await edition?.entitlement(), entitlement.machineLimit != nil {
+                sentences.append(VirtualMachineToolbox.limitSentence)
             }
+            if let summary = (try? await policy?.managedPolicy())?.summary {
+                sentences.append(summary + " " + VirtualMachineToolbox.managedSentence)
+            }
+            sessionInstructions = sentences.joined(separator: " ")
         }
         return sessionInstructions ?? instructions
     }

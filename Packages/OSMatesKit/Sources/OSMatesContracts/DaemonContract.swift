@@ -191,6 +191,9 @@ public indirect enum DaemonRequest: Codable, Sendable {
     case auditRecords(AuditQuery)
     case auditMachines
     case verifyAudit
+    // The daily export of the trail into a folder, the person's or the organization's (ADR-0196).
+    case auditExportSchedule
+    case changeAuditExportSchedule(AuditExportChange)
 
     // Agents' sessions' recordings, for the app and the command line only (ADR-0101 point 14).
     case recordings(machine: String?)
@@ -292,11 +295,18 @@ public indirect enum DaemonRequest: Codable, Sendable {
 
     // What this Mac may run, as osmatesd decides it (ADR-0164 point 3).
     case edition
+    // What the organization set through its MDM, as osmatesd reads it (ADR-0195).
+    case managedPolicy
 
     // The person's GitHub Actions runner pools, for the app and the command line only (ADR-0184).
     case ciRunners
     case addCIRunner(CIRunnerPool)
     case removeCIRunner(name: String)
+
+    // The organization's image repositories, or the person's, and their images with the person's logins (ADR-0197).
+    case imageRepositories
+    case setImageRepositories([RegistryReference])
+    case organizationImages(credentials: [String: RegistryCredential])
 
     // A client sends it again when its session was cut before the reply (ADR-0093 point 15).
     public var isReadOnly: Bool {
@@ -304,10 +314,12 @@ public indirect enum DaemonRequest: Codable, Sendable {
         case .status, .listVirtualMachines, .info, .screenshot, .displayState, .waitForDisplay, .listTemplates,
             .latestRestoreImage, .library, .thumbnail, .offeredChecksum, .storageEstimate, .listSnapshots,
             .snapshotScreen, .resourceLimits, .log, .events, .job, .jobOutput, .listJobs, .machineAccess, .approvals,
-            .waitForApproval, .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings,
-            .recordingIndex, .daemonLog, .notices, .handleNotice, .remoteHello, .remoteHelperState, .checkRemoteToken,
+            .waitForApproval, .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit,
+            .auditExportSchedule, .recordings, .recordingIndex, .daemonLog, .notices, .handleNotice, .remoteHello,
+            .remoteHelperState, .checkRemoteToken,
             .remoteStatus, .remoteTokens, .remoteConnections, .remoteDevices, .pairingStatus, .credentials, .edition,
-            .sessionUndo, .remoteViewers, .ciRunners, .cloudClient, .checkCloudToken, .cloudGrants, .cloudConsents:
+            .managedPolicy, .sessionUndo, .remoteViewers, .ciRunners, .cloudClient, .checkCloudToken, .cloudGrants,
+            .cloudConsents, .imageRepositories, .organizationImages:
             true
         default:
             false
@@ -349,7 +361,7 @@ public indirect enum DaemonRequest: Codable, Sendable {
         case .permissions, .grant, .revoke, .setClientProfile, .sshEndpoint, .openGuestStream, .editSnapshot,
             .bringBackStatus,
             .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog, .setMachineBackups,
-            .makeTemplate, .removeTemplate:
+            .makeTemplate, .removeTemplate, .auditExportSchedule, .changeAuditExportSchedule:
             [.app, .person]
         case .snapshotCodeSession:
             [.person]
@@ -393,8 +405,14 @@ public indirect enum DaemonRequest: Codable, Sendable {
         // An agent's session reads it too, for what the MCP server tells agents (ADR-0164 point 3).
         case .edition:
             [.app, .person, .agent]
+        // An agent's session reads it too, for the keys the MCP server names (ADR-0195).
+        case .managedPolicy:
+            [.app, .person, .agent]
         // A pool's credential goes to GitHub, so no agent's session, paired Mac or worker reaches them (ADR-0184).
         case .ciRunners, .addCIRunner, .removeCIRunner:
+            [.app, .person]
+        // A login goes to the registry; an agent's session lists the library's templates instead (ADR-0197).
+        case .imageRepositories, .setImageRepositories, .organizationImages:
             [.app, .person]
         }
     }
@@ -456,6 +474,7 @@ public enum DaemonReply: Codable, Sendable {
     case auditPage(AuditPage)
     case auditMachines([AuditedMachine])
     case auditVerification(AuditVerification)
+    case auditExportSchedule(AuditExportScheduleStatus)
     case recordings([RecordingSummary])
     case recordingIndex(RecordingIndexPage)
     case notices(NoticePage)
@@ -492,6 +511,9 @@ public enum DaemonReply: Codable, Sendable {
     case credentialTrust(GuestTrustState)
     case credentialRoutes(CredentialRoutes?)
     case edition(Entitlement)
+    case managedPolicy(ManagedPolicy)
+    case imageRepositories(ImageRepositoryList)
+    case organizationImages(OrganizationImageListing)
     case ciRunners([CIRunnerPoolStatus])
     case ciRunner(CIRunnerPoolStatus)
     case done

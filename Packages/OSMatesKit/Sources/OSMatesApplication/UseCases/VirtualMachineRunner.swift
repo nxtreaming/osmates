@@ -241,6 +241,8 @@ public actor VirtualMachineRunner {
     private let guestAgents: Result<[GuestAgentPackage], ServiceError>
     // The Mac's pasteboard and files, which only a worker with a window has (ADR-0045).
     let clipboardHost: ClipboardHost?
+    // The organization's keys, read at each drag and drop of the window (ADR-0195).
+    let policy: OrganizationPolicy
     let screenReader: (any TextRecognizer)?
     // The worker's own footprint, and a Debug worker's test allowance; without a reader, no watch (ADR-0149).
     let processMemory: (any ProcessMemory)?
@@ -523,8 +525,10 @@ public actor VirtualMachineRunner {
         egress: (any EgressControl)? = nil,
         egressLog: (any EgressLog)? = nil,
         discImages: (any DiscImages)? = nil,
-        usbAccessories: (any USBAccessories)? = nil
+        usbAccessories: (any USBAccessories)? = nil,
+        policy: OrganizationPolicy = .unmanaged
     ) {
+        self.policy = policy
         self.discImages = discImages
         self.usbAccessories = usbAccessories
         self.processMemory = processMemory

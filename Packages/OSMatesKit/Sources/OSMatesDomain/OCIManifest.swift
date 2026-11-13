@@ -48,6 +48,8 @@ public enum OCIMediaType {
     public static let imageIndex = "application/vnd.oci.image.index.v1+json"
     public static let dockerManifest = "application/vnd.docker.distribution.manifest.v2+json"
     public static let dockerManifestList = "application/vnd.docker.distribution.manifest.list.v2+json"
+    // The config of an artifact that has none, as a signature's referrer has (ADR-0197).
+    public static let empty = "application/vnd.oci.empty.v1+json"
 }
 
 // A content descriptor (OCI Image Spec, descriptor.md).
@@ -77,16 +79,20 @@ public struct OCIManifest: Codable, Hashable, Sendable {
     public var artifactType: String?
     public var config: OCIDescriptor
     public var layers: [OCIDescriptor]
+    // The manifest this one refers to, as a signature names its image (Image Spec 1.1).
+    public var subject: OCIDescriptor?
     public var annotations: [String: String]?
 
     public init(
-        artifactType: String?, config: OCIDescriptor, layers: [OCIDescriptor], annotations: [String: String]? = nil
+        artifactType: String?, config: OCIDescriptor, layers: [OCIDescriptor], subject: OCIDescriptor? = nil,
+        annotations: [String: String]? = nil
     ) {
         schemaVersion = 2
         mediaType = OCIMediaType.imageManifest
         self.artifactType = artifactType
         self.config = config
         self.layers = layers
+        self.subject = subject
         self.annotations = annotations
     }
 
@@ -100,6 +106,29 @@ public struct OCIManifest: Codable, Hashable, Sendable {
 
     public static func decode(_ data: Data) throws -> OCIManifest {
         try JSONDecoder().decode(OCIManifest.self, from: data)
+    }
+}
+
+// An image index (Image Spec, image-index.md), which the referrers API and its tag schema answer with.
+public struct OCIIndex: Codable, Hashable, Sendable {
+    public var schemaVersion: Int
+    public var mediaType: String?
+    public var manifests: [OCIDescriptor]
+
+    public init(manifests: [OCIDescriptor]) {
+        schemaVersion = 2
+        mediaType = OCIMediaType.imageIndex
+        self.manifests = manifests
+    }
+
+    public func encoded() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return try encoder.encode(self)
+    }
+
+    public static func decode(_ data: Data) throws -> OCIIndex {
+        try JSONDecoder().decode(OCIIndex.self, from: data)
     }
 }
 

@@ -12,6 +12,11 @@ public protocol ImageRegistry: Sendable {
     func manifest(_ reference: String, limit: Int) async throws -> FetchedManifest
     // Exactly `size` bytes, or it throws; the caller checks their digest.
     func blob(_ digest: OCIDigest, size: UInt64) async throws -> Data
+    // The repository's tags in the registry's order, at most `limit` (ADR-0197).
+    func tags(limit: Int) async throws -> [String]
+    // The manifests that name `digest` as their subject with `artifactType`: the referrers API, or its tag schema on a
+    // registry without one.
+    func referrers(of digest: OCIDigest, artifactType: String) async throws -> [OCIDescriptor]
 }
 
 public protocol ImageRegistries: Sendable {
@@ -57,4 +62,20 @@ public protocol MachineImageFiles: Sendable {
     func write(_ data: Data, as chunk: MachineImageChunk, in pull: PartialPull) async throws
     // The folder joins the startup volume's library as the template's bundle.
     func commit(_ pull: PartialPull, as template: MachineConfiguration) async throws
+}
+
+// The repositories the person names for `template list --remote` and the creator, kept by osmatesd; the organization's
+// ImageRepositories key wins over them (ADR-0197).
+public protocol ImageRepositorySettings: Sendable {
+    func repositories() async -> [RegistryReference]
+    func setRepositories(_ repositories: [RegistryReference]) async throws
+}
+
+// The organization's images, as osmatesd lists them for the app and the command line (ADR-0197).
+public protocol OrganizationImageService: Sendable {
+    func imageRepositories() async throws -> ImageRepositoryList
+    // An empty list clears the person's; the organization's is refused by its key.
+    func setImageRepositories(_ repositories: [RegistryReference]) async throws -> ImageRepositoryList
+    // `credentials` by registry, `host[:port]`, as the person's Docker logins give them.
+    func organizationImages(credentials: [String: RegistryCredential]) async throws -> OrganizationImageListing
 }

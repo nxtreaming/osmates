@@ -3,8 +3,8 @@ import OSMatesDomain
 import Synchronization
 
 // An OCI registry in the test process, reached through URLSession by a URLProtocol: the distribution spec 1.1's
-// endpoints for blobs, uploads (monolithic and chunked) and manifests, its error bodies, and Docker's token
-// authentication. Each registry answers on a host of its own, so tests run side by side (ADR-0186).
+// endpoints for blobs, uploads (monolithic and chunked), manifests, tags and referrers, its error bodies, and Docker's
+// token authentication. Each registry answers on a host of its own, so tests run side by side (ADR-0186, ADR-0197).
 public final class FakeOCIRegistry: Sendable {
     public enum Access: Sendable, Hashable {
         case open
@@ -43,6 +43,8 @@ public final class FakeOCIRegistry: Sendable {
         var tokens: [String: Set<String>] = [:]
         var blobsRedirectTo: String?
         var completedUploads = 0
+        var servesReferrers = true
+        var tagPage: Int?
     }
 
     public let host: String
@@ -82,6 +84,16 @@ public final class FakeOCIRegistry: Sendable {
     // Blob reads answer 307 to this host, which a second fake registry serves.
     public func redirectBlobs(to host: String) {
         state.withLock { $0.blobsRedirectTo = host }
+    }
+
+    // A registry without the referrers API answers 404 there, as the distribution spec says it must.
+    public func serveReferrers(_ serves: Bool) {
+        state.withLock { $0.servesReferrers = serves }
+    }
+
+    // Tag lists answer at most this many a page, with a `Link` to the next.
+    public func pageTags(by count: Int?) {
+        state.withLock { $0.tagPage = count }
     }
 
     public func putBlob(_ data: Data, in repository: String) {
@@ -152,6 +164,8 @@ public final class FakeOCIRegistry: Sendable {
             case uploads
             case upload(String)
             case manifest(String)
+            case tags
+            case referrers(String)
         }
 
         var repository: String
@@ -171,6 +185,12 @@ public final class FakeOCIRegistry: Sendable {
             } else if let range = rest.range(of: "/manifests/", options: .backwards) {
                 repository = String(rest[..<range.lowerBound])
                 kind = .manifest(String(rest[range.upperBound...]))
+            } else if rest.hasSuffix("/tags/list") {
+                repository = String(rest.dropLast("/tags/list".count))
+                kind = .tags
+            } else if let range = rest.range(of: "/referrers/", options: .backwards) {
+                repository = String(rest[..<range.lowerBound])
+                kind = .referrers(String(rest[range.upperBound...]))
             } else {
                 return nil
             }
@@ -314,6 +334,31 @@ public final class FakeOCIRegistry: Sendable {
         case (.upload(let id), "DELETE"):
             state.uploads[id] = nil
             return Response(status: 204)
+        case (.tags, "GET"):
+            return tags(state, in: repository, url: url)
+        case (.referrers(let text), "GET"):
+            guard state.servesReferrers else { return error(404, "NAME_UNKNOWN", "no such endpoint") }
+            guard let digest = OCIDigest(text) else { return error(400, "DIGEST_INVALID", "not a digest") }
+            let wanted = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+                .first { $0.name == "artifactType" }?.value
+            var seen: Set<OCIDigest> = []
+            var referrers: [OCIDescriptor] = []
+            for stored in (state.manifests[repository] ?? [:]).values {
+                guard let manifest = try? OCIManifest.decode(stored.data), manifest.subject?.digest == digest,
+                    seen.insert(OCIDigest.of(stored.data)).inserted,
+                    wanted == nil || manifest.artifactType == wanted
+                else { continue }
+                referrers.append(
+                    OCIDescriptor(
+                        mediaType: stored.mediaType, digest: OCIDigest.of(stored.data), size: UInt64(stored.data.count),
+                        annotations: manifest.annotations, artifactType: manifest.artifactType))
+            }
+            let body = (try? OCIIndex(manifests: referrers.sorted { $0.digest < $1.digest }).encoded()) ?? Data()
+            var headers = ["Content-Type": OCIMediaType.imageIndex]
+            if wanted != nil {
+                headers["OCI-Filters-Applied"] = "artifactType"
+            }
+            return Response(status: 200, headers: headers, body: body)
         case (.manifest(let reference), "GET"), (.manifest(let reference), "HEAD"):
             guard let manifest = state.manifests[repository]?[reference] else {
                 return error(404, "MANIFEST_UNKNOWN", "manifest unknown")
@@ -348,6 +393,30 @@ public final class FakeOCIRegistry: Sendable {
         default:
             return error(405, "UNSUPPORTED", "the operation is unsupported")
         }
+    }
+
+    // end-8b: lexical order, `n` and `last`, and a `Link` to the next page when the fake pages them.
+    private static func tags(_ state: State, in repository: String, url: URL) -> Response {
+        guard let manifests = state.manifests[repository] else {
+            return error(404, "NAME_UNKNOWN", "repository name not known to registry")
+        }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let asked = items.first { $0.name == "n" }?.value.flatMap(Int.init)
+        let last = items.first { $0.name == "last" }?.value
+        let all = manifests.keys.filter { !$0.hasPrefix("sha256:") }.sorted()
+        let after = last.map { last in all.filter { $0 > last } } ?? all
+        let count = [asked, state.tagPage].compactMap(\.self).min() ?? after.count
+        let page = Array(after.prefix(count))
+        var headers = ["Content-Type": "application/json"]
+        if page.count < after.count, let end = page.last {
+            headers["Link"] = "</v2/\(repository)/tags/list?n=\(count)&last=\(end)>; rel=\"next\""
+        }
+        struct Page: Encodable {
+            var name: String
+            var tags: [String]
+        }
+        let body = (try? JSONEncoder().encode(Page(name: repository, tags: page))) ?? Data()
+        return Response(status: 200, headers: headers, body: body)
     }
 
     static func basic(_ user: String, _ password: String) -> String {

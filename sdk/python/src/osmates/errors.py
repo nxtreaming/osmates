@@ -109,6 +109,7 @@ ERROR_CODES: frozenset[str] = frozenset(
         "machineRunning",
         "machineStopping",
         "machineSuspended",
+        "managedByOrganization",
         "mediaUnreadable",
         "memoryNotSaved",
         "networkNameTaken",

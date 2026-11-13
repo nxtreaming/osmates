@@ -21,6 +21,9 @@ struct MachineForm: View {
                 if creator.offersTemplateIdentity {
                     TemplateIdentitySection(creator: creator)
                 }
+            } else if let image = creator.chosenImage {
+                NameSection(creator: creator, isFocused: $focusesName)
+                ImageSection(image: image, progress: creator.pullProgress)
             } else if creator.isImport {
                 importSections
             } else {
@@ -64,7 +67,9 @@ struct MachineForm: View {
         .disabled(creator.isCreating)
         // Asked here once, since a grouped Form runs a row's onAppear again as it scrolls back in.
         .onAppear {
-            if creator.chosenTemplate != nil || !creator.isImport || creator.importSurvey != nil {
+            if creator.chosenTemplate != nil || creator.chosenImage != nil || !creator.isImport
+                || creator.importSurvey != nil
+            {
                 focusesName = true
             }
         }
@@ -131,6 +136,8 @@ private struct NameSection: View {
         } header: {
             if let template = creator.chosenTemplate {
                 Text(verbatim: CreatorWords.formTitle(of: template))
+            } else if let image = creator.chosenImage {
+                Text(verbatim: CreatorWords.formTitle(of: image))
             } else if let choice = creator.choice {
                 Text(verbatim: CreatorWords.formTitle(of: choice))
             }
@@ -169,6 +176,78 @@ private struct TemplateSection: View {
                 bundle: .module
             )
             .foregroundStyle(.primary)
+        }
+    }
+}
+
+// What the organization's image is, by its digest; the machine is made once its pull is checked (ADR-0197).
+private struct ImageSection: View {
+    let image: OrganizationImage
+    let progress: JobProgress?
+
+    var body: some View {
+        Section {
+            LabeledContent {
+                Text(verbatim: image.repository + ":" + image.tag)
+                    .foregroundStyle(.primary)
+            } label: {
+                Text("Image", bundle: .module)
+            }
+            LabeledContent {
+                Text(verbatim: image.digest)
+                    .monospaced()
+                    .textSelection(.enabled)
+                    .foregroundStyle(.primary)
+            } label: {
+                Text("Digest", bundle: .module)
+            }
+            if let publisher = image.publisher {
+                LabeledContent {
+                    Text(verbatim: publisher)
+                        .foregroundStyle(.primary)
+                } label: {
+                    Text("Published By", bundle: .module)
+                }
+            }
+            if let signature = CreatorWords.signature(of: image) {
+                LabeledContent {
+                    Text(verbatim: signature)
+                        .foregroundStyle(.primary)
+                } label: {
+                    Text("Signature", bundle: .module)
+                }
+            }
+            LabeledContent {
+                Text(verbatim: LibraryWords.system(image.operatingSystem))
+                    .foregroundStyle(.primary)
+            } label: {
+                Text("System", bundle: .module)
+            }
+            if image.template == nil {
+                LabeledContent {
+                    Text(verbatim: Formats.size(image.size))
+                        .foregroundStyle(.primary)
+                } label: {
+                    Text("Download", bundle: .module)
+                }
+            }
+            if let progress {
+                ProgressView(value: progress.fraction ?? 0) {
+                    Text(verbatim: progress.message.description)
+                }
+                .accessibilityIdentifier("creator.image.progress")
+            }
+        } footer: {
+            if image.template == nil {
+                Text(
+                    "The image is downloaded and checked against its digest before the machine appears.",
+                    bundle: .module
+                )
+                .foregroundStyle(.primary)
+            } else {
+                Text("This image is in the library already, so the machine is made at once.", bundle: .module)
+                    .foregroundStyle(.primary)
+            }
         }
     }
 }

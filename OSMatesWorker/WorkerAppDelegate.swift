@@ -274,7 +274,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             windowsDriverFiles: WindowsDriverFolder(
                 url: resources.appending(path: "WindowsDrivers", directoryHint: .isDirectory)),
             hostLocale: SystemHostLocale(), processMemory: SystemProcessMemory(), memoryAllowance: memoryAllowance,
-            egress: egress, egressLog: FileEgressLog(), discImages: discImages, usbAccessories: usbDevices)
+            egress: egress, egressLog: FileEgressLog(), discImages: discImages, usbAccessories: usbDevices,
+            policy: Self.policy)
         activations = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] notification in
@@ -406,6 +407,17 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             )
         }
     }
+
+    // The organization's keys, which the worker reads itself at each drag and drop of its window; a Debug worker
+    // takes the profile osmatesd's TestManagedProfile names, in the daemon's defaults (ADR-0195).
+    private static let policy: OrganizationPolicy = {
+        #if DEBUG
+            let test = UserDefaults(suiteName: "com.osmates.OSMates.Daemon")?.string(forKey: "TestManagedProfile")
+            return OrganizationPolicy(source: ManagedPreferences(profile: test.map { URL(filePath: $0) }))
+        #else
+            return OrganizationPolicy(source: ManagedPreferences())
+        #endif
+    }()
 
     private static let makeFileServer: @Sendable () -> HypervisorEngine.FileServer = {
         let server = FUSEServer()

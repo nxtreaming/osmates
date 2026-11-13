@@ -129,6 +129,17 @@ public final class MachineCreatorModel {
     public private(set) var step = Step.chooseSystem
     public private(set) var choice: Choice?
     public private(set) var chosenTemplate: TemplateMachine?
+    // The organization's images, which the first step offers after the library's templates; one not pulled yet is
+    // pulled by its digest, and its machine made once the pull is checked (ADR-0197).
+    public private(set) var organizationImages: [OrganizationImage] = []
+    public private(set) var organizationImageProblems: [ImageRepositoryProblem] = []
+    public private(set) var organizationImagesFailure: (any Error)?
+    public private(set) var chosenImage: OrganizationImage?
+    // The pull Create waits for, and how far it is.
+    public private(set) var pullProgress: JobProgress?
+    private var pullJob: JobID?
+    private let images: (any OrganizationImageService)?
+    private let logins: Logins?
     // The newest macOS from Apple, or why Apple did not answer.
     public private(set) var latestRestoreImage: RestoreImage?
     public private(set) var latestRestoreImageProblem: (any Error)?
@@ -284,9 +295,12 @@ public final class MachineCreatorModel {
         takenNames: Set<String>, defaultUser: String, availableKeys: [String] = [], timing: Timing = Timing(),
         hostLocaleSource: (any HostLocaleSource)? = nil, templateMachines: [TemplateMachine] = [],
         templateSources: [VirtualMachineID: ImageSource] = [:],
+        organizationImages: (any OrganizationImageService)? = nil, logins: Logins? = nil,
         discChoice: @escaping @Sendable (URL) throws -> URL = { $0 }
     ) {
         self.discChoice = discChoice
+        images = organizationImages
+        self.logins = logins
         self.templateMachines = templateMachines
         self.templateSources = templateSources
         self.service = service
@@ -320,6 +334,8 @@ public final class MachineCreatorModel {
 
     // What the first step shows beside each system, and the Mac's locale the macOS form starts at.
     public func load() async {
+        // The registries answer while the rest loads.
+        async let organization: Void = loadOrganizationImages()
         if let hostLocaleSource {
             hostLocale = await hostLocaleSource.current()
             installedLayouts = await hostLocaleSource.installedKeyboardLayouts()
@@ -337,6 +353,7 @@ public final class MachineCreatorModel {
                     template: template.id, diskSize: template.defaults.diskSize, file: nil
                 ).download
         }
+        await organization
     }
 
     public var template: MachineTemplate? { choice?.template }
@@ -390,6 +407,8 @@ public final class MachineCreatorModel {
     public func choose(id: String) {
         if let template = templateMachines.first(where: { Self.id(of: $0) == id }) {
             choose(template)
+        } else if let image = organizationImages.first(where: { Self.id(of: $0) == id }) {
+            choose(image)
         } else if let choice = choices.first(where: { $0.id == id }) {
             choose(choice)
         }
@@ -398,6 +417,7 @@ public final class MachineCreatorModel {
     public func choose(_ template: TemplateMachine) {
         guard !isCreating else { return }
         choice = nil
+        chosenImage = nil
         chosenTemplate = template
         templateIdentity = .new
         draft = nil
@@ -412,6 +432,100 @@ public final class MachineCreatorModel {
         name = Self.numbered(template.name, avoiding: takenNames)
         step = .configure
         refresh()
+    }
+
+    // MARK: - The organization's images (ADR-0197)
+
+    // The person's registry logins for the repositories named, read where the app runs.
+    public typealias Logins = @Sendable ([String]) async -> [String: RegistryCredential]
+
+    public static func id(of image: OrganizationImage) -> String {
+        "image:\(image.id)"
+    }
+
+    public var hasOrganizationSection: Bool {
+        !organizationImages.isEmpty || !organizationImageProblems.isEmpty || organizationImagesFailure != nil
+    }
+
+    // Nothing shows without a repository; a listing refused, as on an edition without it, shows why.
+    public func loadOrganizationImages() async {
+        guard let images else { return }
+        do {
+            let list = try await images.imageRepositories()
+            guard !list.repositories.isEmpty else { return }
+            let listing = try await images.organizationImages(credentials: await logins?(list.repositories) ?? [:])
+            organizationImages = listing.images
+            organizationImageProblems = listing.problems
+            organizationImagesFailure = nil
+        } catch {
+            organizationImagesFailure = error
+        }
+    }
+
+    // An image whose signature doesn't hold can't be pulled, so it isn't chosen.
+    public func choose(_ image: OrganizationImage) {
+        guard !isCreating, image.isPullable else { return }
+        choice = nil
+        chosenTemplate = nil
+        chosenImage = image
+        inspections += 1
+        isInspecting = false
+        openedFile = nil
+        installationFile = nil
+        forgetImport()
+        estimating?.cancel()
+        estimate = nil
+        estimateFailure = nil
+        name = Self.numbered(image.suggestedName, avoiding: takenNames)
+        step = .configure
+        refresh()
+    }
+
+    // The image's template, pulled by its digest when the library has none, then the machine cloned from it: nothing
+    // appears before the pull's checks pass. Nil after a failure or a cancel, which `failure` holds.
+    public func createFromImage() async -> MachineDetails? {
+        guard canCreate, let image = chosenImage else { return nil }
+        isCreating = true
+        defer {
+            pullJob = nil
+            pullProgress = nil
+        }
+        do {
+            let template: String
+            if let pulled = image.template {
+                template = pulled
+            } else {
+                template = try await pull(image)
+            }
+            return try await service.cloneMachine(CloneRequest(source: template, name: name))
+        } catch {
+            isCreating = false
+            failure = error
+            return nil
+        }
+    }
+
+    private func pull(_ image: OrganizationImage) async throws -> String {
+        let reference = try RegistryReference(parsing: image.reference)
+        let template = Self.numbered(image.suggestedName, avoiding: takenNames.union([name]))
+        let credential = await logins?([image.repository])[reference.registry]
+        var status = try await jobs.startJob(
+            .pullTemplate(ImagePullRequest(reference: reference, name: template, credential: credential)), media: nil)
+        pullJob = status.id
+        pullProgress = status.progress
+        while !status.state.isFinal {
+            status = try await jobs.job(status.id, waiting: .seconds(1))
+            pullProgress = status.progress
+        }
+        if let failure = status.failure { throw failure }
+        guard case .pulled(let result) = status.result else { throw CancellationError() }
+        return result.template.name
+    }
+
+    // A pull under way stops, and keeps what it received for the next one.
+    public func cancelPull() async {
+        guard let pullJob else { return }
+        try? await jobs.cancelJob(pullJob)
     }
 
     // Made at once from the template, as `vm clone` makes it; nil after a failure, which `failure` holds.
@@ -434,6 +548,7 @@ public final class MachineCreatorModel {
     public func choose(_ choice: Choice) {
         guard !isCreating else { return }
         chosenTemplate = nil
+        chosenImage = nil
         self.choice = choice
         let template = choice.template
         // A check of an earlier file that ends later changes nothing.
@@ -491,6 +606,7 @@ public final class MachineCreatorModel {
         guard !isCreating else { return }
         step = .chooseSystem
         chosenTemplate = nil
+        chosenImage = nil
         estimating?.cancel()
         offering?.cancel()
     }
@@ -997,7 +1113,7 @@ public final class MachineCreatorModel {
     }
 
     public var canCreate: Bool {
-        if chosenTemplate != nil {
+        if chosenTemplate != nil || chosenImage != nil {
             return step == .configure && !hasErrors && !isCreating
         }
         if isImport {
@@ -1019,7 +1135,7 @@ public final class MachineCreatorModel {
     }
 
     private func refreshProblems() {
-        if chosenTemplate != nil {
+        if chosenTemplate != nil || chosenImage != nil {
             problems = Self.nameProblems(name, taken: takenNames)
             return
         }

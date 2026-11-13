@@ -35,6 +35,11 @@ public struct VirtualMachineToolbox: MCPToolbox {
     public static let limitSentence =
         "This Mac runs OSMates Free: at most two machines run at once, and a start past that waits for one to stop."
 
+    // What follows the organization's keys in a session's instructions on a managed Mac (ADR-0195).
+    public static let managedSentence =
+        "A request against one fails with the code managedByOrganization and the key's name; only the organization "
+        + "changes it."
+
     // What sees and drives a screen, each of which `osmates agent` has a command for (ADR-0143).
     public static let computerUseTools = [
         "screen_capture", "screen_wait", "screen_text", "screen_elements", "vm_read_clipboard", "input_actions",

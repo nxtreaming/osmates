@@ -237,3 +237,17 @@ extension ClosedRange: SchemaDescribed where Bound: BinaryInteger & Decodable {
 
     public static var schemaPlaceholder: ClosedRange<Bound> { 0...0 }
 }
+
+// An audit export's line: its header, a line of the trail as stored, or its end (ADR-0196).
+extension AuditExportLine: SchemaDescribed {
+    public static func schema(in types: TypeSchema) throws -> JSONSchema {
+        .oneOf([
+            try types.schema(for: AuditExportHeader.self), try types.schema(for: AuditTrailLine.self),
+            try types.schema(for: AuditExportEnd.self),
+        ])
+    }
+
+    public static var schemaPlaceholder: AuditExportLine {
+        .end(AuditExportEnd(records: 0, chain: AuditChainSummary()))
+    }
+}

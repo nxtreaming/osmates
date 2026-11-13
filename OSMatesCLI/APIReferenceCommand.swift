@@ -33,7 +33,8 @@ struct APIReferenceCommand: ParsableCommand {
                 commonExitStatuses: ExitStatus.common.map(\.rawValue),
                 error: try TypeSchema.document(for: CommandLineError.self, context: .commandLine)),
             mcp: try ToolOutputs.reference(),
-            files: [try .egressLog(in: .commandLine)] + (try APIDocument.File.trajectoryFiles(in: .commandLine)))
+            files: [try .egressLog(in: .commandLine), try .auditExport(in: .commandLine)]
+                + (try APIDocument.File.trajectoryFiles(in: .commandLine)))
         FileHandle.standardOutput.write(try CommandLineJSON.document(document) + Data("\n".utf8))
     }
 

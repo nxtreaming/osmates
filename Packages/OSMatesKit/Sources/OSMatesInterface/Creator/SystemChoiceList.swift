@@ -66,6 +66,9 @@ struct SystemChoiceList: View {
                     Text("Templates", bundle: .module)
                 }
             }
+            if creator.hasOrganizationSection {
+                organizationSection
+            }
             ForEach(Group.allCases, id: \.self) { group in
                 let choices = creator.choices.filter { Group($0) == group }
                 if !choices.isEmpty {
@@ -160,6 +163,61 @@ struct SystemChoiceList: View {
         .accessibilityLabel(Text(verbatim: template.name))
         .accessibilityValue(Text(verbatim: CreatorWords.detail(of: template)))
         .accessibilityIdentifier("creator.template.\(template.name)")
+    }
+
+    // The organization's images; one whose signature doesn't hold shows why and can't be chosen (ADR-0197).
+    private var organizationSection: some View {
+        Section {
+            ForEach(creator.organizationImages) { image in
+                imageRow(image)
+                    .tag(MachineCreatorModel.id(of: image))
+                    .selectionDisabled(!image.isPullable)
+            }
+            ForEach(creator.organizationImageProblems, id: \.repository) { problem in
+                Label {
+                    Text(verbatim: CreatorWords.problem(problem))
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .symbolRenderingMode(.multicolor)
+                }
+                .accessibilityIdentifier("creator.organizationProblem")
+            }
+            if let failure = creator.organizationImagesFailure {
+                ExplanationView(Explanation(failure))
+                    .accessibilityIdentifier("creator.organizationFailure")
+            }
+        } header: {
+            Text("Organization Images", bundle: .module)
+        }
+    }
+
+    private func imageRow(_ image: OrganizationImage) -> some View {
+        HStack {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: CreatorWords.title(of: image))
+                    Text(verbatim: CreatorWords.detail(of: image))
+                        .font(.subheadline)
+                }
+            } icon: {
+                Image(systemName: "shippingbox")
+                    .accessibilityHidden(true)
+            }
+            Spacer()
+            if let signature = CreatorWords.signature(of: image) {
+                Text(verbatim: signature)
+                    .font(.subheadline)
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(verbatim: CreatorWords.title(of: image)))
+        .accessibilityValue(
+            Text(
+                verbatim: [CreatorWords.detail(of: image), CreatorWords.signature(of: image)].compactMap(\.self)
+                    .joined(separator: ", "))
+        )
+        .accessibilityIdentifier("creator.image.\(image.id)")
     }
 
     private func accessibilityValue(of choice: MachineCreatorModel.Choice) -> String {

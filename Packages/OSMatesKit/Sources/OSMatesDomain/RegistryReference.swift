@@ -128,7 +128,7 @@ public struct RegistryReference: Codable, Hashable, Sendable, CustomStringConver
     }
 
     // `[\w][\w.-]{0,127}`.
-    static func isTag(_ tag: String) -> Bool {
+    public static func isTag(_ tag: String) -> Bool {
         guard let first = tag.utf8.first, isWord(first), tag.utf8.count <= 128 else { return false }
         return tag.utf8.allSatisfy { isWord($0) || $0 == UInt8(ascii: ".") || $0 == UInt8(ascii: "-") }
     }

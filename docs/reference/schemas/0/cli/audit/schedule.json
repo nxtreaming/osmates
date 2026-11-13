@@ -1,0 +1,196 @@
+{
+  "$defs": {
+    "AuditChainSummary": {
+      "properties": {
+        "checked": {
+          "type": "integer"
+        },
+        "first": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hash": {
+          "type": "string"
+        },
+        "last": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "prev": {
+          "type": "string"
+        },
+        "problem": {
+          "$ref": "#/$defs/AuditProblem"
+        },
+        "problems": {
+          "type": "integer"
+        },
+        "pruned": {
+          "items": {
+            "$ref": "#/$defs/AuditSeqRange"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "checked",
+        "problems"
+      ],
+      "type": "object"
+    },
+    "AuditExportRun": {
+      "properties": {
+        "chain": {
+          "$ref": "#/$defs/AuditChainSummary"
+        },
+        "file": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/AuditExportRun.Outcome"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "records": {
+          "type": "integer"
+        },
+        "removed": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "time": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "folder",
+        "outcome",
+        "time"
+      ],
+      "type": "object"
+    },
+    "AuditExportRun.Outcome": {
+      "enum": [
+        "exported",
+        "refused",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "AuditProblem": {
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/AuditProblem.Kind"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "seq": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "detail",
+        "file",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "AuditProblem.Kind": {
+      "enum": [
+        "changed",
+        "rewritten",
+        "missing",
+        "repeated",
+        "moved",
+        "incomplete",
+        "fileMissing",
+        "notInChain",
+        "headMismatch",
+        "unnamedWriter",
+        "prunedTooEarly",
+        "differsFromTrail",
+        "missingFromTrail"
+      ],
+      "type": "string"
+    },
+    "AuditSeqRange": {
+      "properties": {
+        "first": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "last": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "first",
+        "last"
+      ],
+      "type": "object"
+    },
+    "ManagedKey": {
+      "enum": [
+        "AllowShares",
+        "AllowClipboard",
+        "AllowDragAndDrop",
+        "AllowRemoteLocal",
+        "AllowRemoteNetwork",
+        "AllowRemoteTailnet",
+        "AllowRemoteCloudClients",
+        "RequiredEgress",
+        "EgressRules",
+        "AuditExportFolder",
+        "AuditExportKeep",
+        "ImageRepositories",
+        "AllowOtherMachineSources",
+        "ImageSigningKeys"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/audit/schedule.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "folder": {
+      "type": "string"
+    },
+    "keep": {
+      "type": "integer"
+    },
+    "last": {
+      "$ref": "#/$defs/AuditExportRun"
+    },
+    "managed": {
+      "items": {
+        "$ref": "#/$defs/ManagedKey"
+      },
+      "type": "array"
+    },
+    "next": {
+      "format": "date-time",
+      "type": "string"
+    }
+  },
+  "required": [
+    "keep",
+    "managed"
+  ],
+  "type": "object"
+}

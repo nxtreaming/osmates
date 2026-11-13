@@ -2997,11 +2997,17 @@
         "digest": {
           "type": "string"
         },
+        "publisher": {
+          "type": "string"
+        },
         "pulledAt": {
           "format": "date-time",
           "type": "string"
         },
         "reference": {
+          "type": "string"
+        },
+        "signedBy": {
           "type": "string"
         }
       },

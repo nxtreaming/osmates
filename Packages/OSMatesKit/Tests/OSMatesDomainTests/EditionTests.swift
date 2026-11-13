@@ -62,13 +62,18 @@ import Testing
         #expect(lapsed.admitsStart(whileHolding: 1))
     }
 
-    // The egress allowlist is no feature: it is Free (answer 3). There is no trial (answer 5).
+    // The egress allowlist is no feature: it is Free (answer 3). There is no trial (answer 5). Team adds its own to
+    // Pro's (ADR-0195, ADR-0196, ADR-0197).
     @Test func proAddsTheDecidedFeaturesOnly() {
         #expect(
-            Set(EditionFeature.allCases) == [
+            Set(EditionFeature.allCases.filter { $0.edition == .pro }) == [
                 .moreMachines, .startAtLogin, .keepMacAwake, .unattendedUpdate, .watchdog, .recordingExport,
                 .proxyCredentials, .agentSandbox, .templates, .ciRunners,
                 .testMatrix, .templatePush, .trajectories,
+            ])
+        #expect(
+            Set(EditionFeature.allCases.filter { $0.edition == .team }) == [
+                .managedPolicy, .auditExport, .sharedImages,
             ])
         #expect(!EditionBasis.allCases.map(\.rawValue).contains("trial"))
         #expect(Entitlement.free(.account).features.isEmpty)
@@ -84,16 +89,17 @@ import Testing
         }
     }
 
-    // A credential already granted keeps serving after a lapse; keep-awake, Start at Login and the watchdog stop at
-    // their next use, with their settings kept (answer 9).
+    // A credential already granted keeps serving after a lapse, as an organization's policy does (ADR-0195);
+    // keep-awake, Start at Login and the watchdog stop at their next use, with their settings kept (answer 9).
     @Test func aLapseKeepsTheProtectionsSetAndStopsTheRestAtTheirNextUse() {
         let lapsed = Self.pro.inForce(at: Self.now.addingTimeInterval(15 * Self.day), released: nil)
         #expect(lapsed.allows(.proxyCredentials, .keep))
         #expect(!lapsed.allows(.proxyCredentials, .add))
-        for feature in EditionFeature.allCases where feature != .proxyCredentials {
+        #expect(lapsed.allows(.managedPolicy, .keep))
+        for feature in EditionFeature.allCases where !feature.keepsWhatIsSet {
             #expect(!lapsed.allows(feature, .keep), "\(feature)")
         }
-        #expect(EditionFeature.allCases.filter(\.keepsWhatIsSet) == [.proxyCredentials])
+        #expect(EditionFeature.allCases.filter(\.keepsWhatIsSet) == [.proxyCredentials, .managedPolicy])
     }
 
     @Test func theAccountsWordHoldsUntilItsDateThenTheMacRunsFree() {

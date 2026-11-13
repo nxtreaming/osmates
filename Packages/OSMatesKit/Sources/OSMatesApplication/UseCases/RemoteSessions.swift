@@ -119,7 +119,9 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
     private let ended: @Sendable (AgentSessionID) async -> Void
     // osmatesd's own networks, which the Device listener closes out with vmnet's (ADR-0151 point 2).
     let machineNetworks: @Sendable () -> [IPRange]
+    // The person's switches as stored; what Remote serves is them within the organization's keys (ADR-0195).
     private var settings: RemoteSettings?
+    private var managed: ManagedPolicy
     private var book: RemoteTokenBook?
     private var sessions: [RemoteSessionID: Entry] = [:]
     private var sequence: UInt64 = 1
@@ -171,8 +173,9 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
         clock: any Clock<Duration> = ContinuousClock(), now: @escaping @Sendable () -> Date = { .now },
         machineNetworks: @escaping @Sendable () -> [IPRange] = { [] },
         sessionEnded: @escaping @Sendable (AgentSessionID) async -> Void = { _ in },
-        presentConsent: @escaping @Sendable () async -> Void = {}
+        presentConsent: @escaping @Sendable () async -> Void = {}, managed: ManagedPolicy = .unmanaged
     ) {
+        self.managed = managed
         self.store = store
         self.access = access
         self.launcher = launcher
@@ -190,7 +193,12 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
         }
     }
 
+    // What Remote serves: the person's switches within the organization's.
     func currentSettings() throws -> RemoteSettings {
+        managed.apply(to: try storedSettings())
+    }
+
+    private func storedSettings() throws -> RemoteSettings {
         if let settings { return settings }
         do {
             let loaded = try store.loadSettings()
@@ -251,21 +259,41 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
             cloudGrants: try cloudClients().grants.count)
     }
 
-    // Applied before any await, so two clients' changes of different switches both stay.
-    // Turning Local or This Network off ends its sessions, so that no lease waits for a client that can't come back.
+    // Applied before any await, so two clients' changes of different switches both stay. Turning on what the
+    // organization turned off is refused, and its key named.
     public func changeRemoteSettings(_ change: RemoteSettingsChange) async throws -> RemoteStatus {
-        let old = try currentSettings()
-        let new = change.applied(to: old)
-        if change.cloudClients == true, !new.tailnet {
+        if let key = managed.refusal(of: change) {
+            throw ServiceError.managed(key, managed)
+        }
+        let stored = change.applied(to: try storedSettings())
+        if change.cloudClients == true, !stored.tailnet {
             throw ServiceError.remoteUnavailable(
                 "cloud clients sign in on the tailnet page: turn the browser at the tailnet name on first")
         }
         do {
-            try store.saveSettings(new)
+            try store.saveSettings(stored)
         } catch {
             throw ServiceError.storageFailed("Remote's settings cannot be saved: \(error)")
         }
-        settings = new
+        let old = try currentSettings()
+        settings = stored
+        return try await serve(old: old, new: try currentSettings())
+    }
+
+    // The organization's keys changed: what they turned off stops at once, and what they gave back serves again
+    // (ADR-0195).
+    public func followManagedPolicy(_ policy: ManagedPolicy) async {
+        guard let old = try? currentSettings() else {
+            managed = policy
+            return
+        }
+        managed = policy
+        guard let new = try? currentSettings() else { return }
+        _ = try? await serve(old: old, new: new)
+    }
+
+    // Turning Local or This Network off ends its sessions, so that no lease waits for a client that can't come back.
+    private func serve(old: RemoteSettings, new: RemoteSettings) async throws -> RemoteStatus {
         if !new.network {
             network = .off
             pairing?.close()

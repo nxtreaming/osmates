@@ -1,0 +1,30 @@
+{
+  "$id": "https://osmates.com/schemas/0/cli/template/repositories.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "managed": {
+      "type": "boolean"
+    },
+    "otherSourcesAllowed": {
+      "type": "boolean"
+    },
+    "repositories": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "signingKeys": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "managed",
+    "otherSourcesAllowed",
+    "repositories"
+  ],
+  "type": "object"
+}

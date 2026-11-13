@@ -38,14 +38,22 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
     case ciRunners
     // `osmates trajectory`, an agent's task in throwaway clones as trajectories, and their export (ADR-0203).
     case trajectories
+    // An organization's policy through its MDM, a Team feature; its keys apply in every edition (ADR-0195).
+    case managedPolicy
+    // `audit export` and the daily export to a folder, a Team feature (ADR-0196).
+    case auditExport
+    // The organization's images listed for new machines, a Team feature; their keys and signatures apply in every
+    // edition (ADR-0197).
+    case sharedImages
 
     // A protection keeps working once set, whatever the Mac runs later; turning it off never needs an edition
     // (ADR-0164 point 9).
     public var keepsWhatIsSet: Bool {
         switch self {
-        case .proxyCredentials: true
+        case .proxyCredentials, .managedPolicy: true
         case .moreMachines, .startAtLogin, .keepMacAwake, .unattendedUpdate, .watchdog, .recordingExport,
-            .agentSandbox, .templates, .templatePush, .testMatrix, .ciRunners, .trajectories:
+            .agentSandbox, .templates, .templatePush, .testMatrix, .ciRunners, .trajectories, .auditExport,
+            .sharedImages:
             false
         }
     }
@@ -66,6 +74,9 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
         case .testMatrix: "Test matrix"
         case .ciRunners: "CI runners"
         case .trajectories: "Trajectories"
+        case .managedPolicy: "Organization policy"
+        case .auditExport: "Audit export"
+        case .sharedImages: "Organization images"
         }
     }
 
@@ -85,6 +96,19 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
         case .testMatrix: "Running a test matrix"
         case .ciRunners: "Running CI jobs in throwaway clones"
         case .trajectories: "Collecting and exporting agent trajectories"
+        case .managedPolicy: "Applying an organization's policy"
+        case .auditExport: "Exporting the audit trail"
+        case .sharedImages: "Listing your organization's images"
+        }
+    }
+
+    // The edition that adds it: Team's own, or Pro's, which Team includes.
+    public var edition: Edition {
+        switch self {
+        case .managedPolicy, .auditExport, .sharedImages: .team
+        case .moreMachines, .startAtLogin, .keepMacAwake, .unattendedUpdate, .watchdog, .recordingExport,
+            .proxyCredentials, .agentSandbox, .templates, .templatePush, .testMatrix, .ciRunners, .trajectories:
+            .pro
         }
     }
 

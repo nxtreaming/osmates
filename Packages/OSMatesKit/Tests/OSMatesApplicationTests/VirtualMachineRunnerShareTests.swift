@@ -13,7 +13,7 @@ extension VirtualMachineRunnerTests {
 
     func shareMachine(
         shares: [SharedFolder] = [], files: FakeHostFileSystem = FakeHostFileSystem(),
-        system: GuestOperatingSystem = .windows
+        system: GuestOperatingSystem = .windows, policy: OrganizationPolicy = .unmanaged
     ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
         var spec = spec
         if system == .windows {
@@ -33,7 +33,8 @@ extension VirtualMachineRunnerTests {
             timing: VirtualMachineRunner.Timing(heartbeatInterval: .milliseconds(20)),
             guestAgents: .success(FakeGuestAgent.packages),
             clipboardHost: ClipboardHost(
-                pasteboard: FakeHostPasteboard(), files: files, folder: "/tmp/OSMates Clipboard/\(spec.id)"))
+                pasteboard: FakeHostPasteboard(), files: files, folder: "/tmp/OSMates Clipboard/\(spec.id)"),
+            policy: policy)
         engine.prepareGuest = { guest in
             guest.identity = FakeGuestAgent.identity(system: system)
             guest.sharesRoot = system == .windows ? "Z:\\" : SharePaths.macOSRoot

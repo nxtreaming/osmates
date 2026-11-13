@@ -114,6 +114,23 @@ struct MachineSettingsScreenshots {
         }
     }
 
+    // A managed Mac's Sharing and Network panes: the clipboard and shares dimmed, Open not offered, each with the
+    // organization's footer (ADR-0195).
+    @Test func sharingAndNetworkManaged() async throws {
+        let policy = ManagedPolicyModel(
+            source: FakeManagedPolicySource(ManagedPolicy(shares: false, clipboard: false, requiredEgress: .allowlist)))
+        await policy.refresh()
+        let machine = try await debian()
+        for pane in [MachineSettingsPane.sharing, .network] {
+            let view = window(try await model(machine, pane: pane)).environment(policy)
+            for (size, small) in [(Self.ideal, false), (Self.smallest, true)] {
+                try expectDrawn(
+                    await screenshots.shoot(
+                        view, surface: "machine-settings-\(pane.rawValue)", state: "managed", size: size, small: small))
+            }
+        }
+    }
+
     // A shut-down machine's remembered device, then the devices given to OSMates as the running machine sees them: one
     // attached, one to attach, a camera with its warning and a network adapter its limited network refuses (ADR-0191).
     @Test func usbPane() async throws {

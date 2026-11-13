@@ -182,7 +182,9 @@ import Testing
                     switch problem {
                     case .tooManyRequests, .unreachable: .temporary
                     case .registryFailed(_, let status, _): status >= 500 ? .temporary : .failed
-                    case .unauthorized, .denied, .notFound, .insecure, .notAMachineImage, .tooLarge: .wrongInput
+                    case .unauthorized, .denied, .notFound, .insecure, .notAMachineImage, .tooLarge, .unsigned,
+                        .badSignature:
+                        .wrongInput
                     case .blobMissing, .digestMismatch: .failed
                     }
                 #expect(error.explanation.kind == kind, "\(problem)")

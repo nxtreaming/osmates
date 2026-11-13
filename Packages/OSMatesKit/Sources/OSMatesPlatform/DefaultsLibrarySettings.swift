@@ -12,7 +12,7 @@ public struct DefaultsLibrarySettings: LibrarySettings {
         self.suite = suite
     }
 
-    private var defaults: UserDefaults? {
+    var defaults: UserDefaults? {
         guard let suite else { return .standard }
         return UserDefaults(suiteName: suite)
     }

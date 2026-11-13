@@ -105,6 +105,7 @@ export const ERROR_CODES: ReadonlySet<string> = new Set([
     'machineRunning',
     'machineStopping',
     'machineSuspended',
+    'managedByOrganization',
     'mediaUnreadable',
     'memoryNotSaved',
     'networkNameTaken',

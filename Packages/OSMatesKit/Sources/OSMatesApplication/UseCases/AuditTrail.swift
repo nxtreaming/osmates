@@ -443,6 +443,16 @@ public actor AuditTrail: AuditRecorder {
                     record: record(
                         .event, by: .osmatesd, machine: machine, op: "snapshotsPruned",
                         detail: ["snapshots": .texts(snapshots.map(\.id.uuidString))])))
+        case .auditExport(let run):
+            var pending = Pending(
+                record: record(.event, by: .osmatesd, op: "auditExported", detail: AuditDetail.export(run)))
+            pending.record.outcome =
+                switch run.outcome {
+                case .exported: .ok
+                case .refused: AuditOutcome(.refused, error: "editionRequired", reason: run.reason)
+                case .failed: AuditOutcome(.failed, text: run.reason)
+                }
+            submit(pending)
         }
     }
 

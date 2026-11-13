@@ -5537,8 +5537,27 @@
             ]
           },
           {
-            "abstract": "List the templates, each with the machines made from it.",
+            "abstract": "List the templates, each with the machines made from it, or your organization's images.",
             "arguments": [
+              {
+                "abstract": "List the images in your organization's repositories.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "remote"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "remote"
+                },
+                "shouldDisplay": true,
+                "valueName": "remote"
+              },
               {
                 "abstract": "Print machine-readable JSON.",
                 "isOptional": true,
@@ -5560,7 +5579,7 @@
               }
             ],
             "commandName": "list",
-            "discussion": "A machine made before the template last changed, as when it was turned back into a machine, run and made a template again, is listed apart: its disk is of the template as it was then.",
+            "discussion": "A machine made before the template last changed, as when it was turned back into a machine, run and made a template again, is listed apart: its disk is of the template as it was then. --remote lists the images in your organization's repositories instead, or in yours when it names none: each tag with its digest, who published it and, when your organization names signing keys, whether its signature holds. The login is Docker's, as for `template pull`. Listing them needs OSMates Team.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -5646,6 +5665,25 @@
                 },
                 "shouldDisplay": true,
                 "valueName": "username"
+              },
+              {
+                "abstract": "Who the image says published it, as `template list --remote` shows; none by default.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "publisher"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "publisher"
+                },
+                "shouldDisplay": true,
+                "valueName": "publisher"
               },
               {
                 "abstract": "Print machine-readable JSON.",
@@ -5736,7 +5774,66 @@
               }
             ],
             "commandName": "pull",
-            "discussion": "The image's manifest and settings are checked before anything is written, and each chunk against its SHA-256 as it comes. The template appears in the library once every chunk is in. A pull that stopped keeps what it received, and the next pull of the same image goes on from there. The new template has its own identity and MAC address, and no password: set one with `osmates vm password` if you use `vm sign-in`. Name the image by tag, or by digest to get exactly one push. The login is Docker's, as for `template push`; a public image needs none. Pulling works in every edition.",
+            "discussion": "The image's manifest and settings are checked before anything is written, and each chunk against its SHA-256 as it comes. The template appears in the library once every chunk is in. A pull that stopped keeps what it received, and the next pull of the same image goes on from there. The new template has its own identity and MAC address, and no password: set one with `osmates vm password` if you use `vm sign-in`. Name the image by tag, or by digest to get exactly one push. The login is Docker's, as for `template push`; a public image needs none. When your organization names signing keys, the image's cosign signature is checked before anything is written, and an image without one is refused. Pulling works in every edition.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "template"
+            ]
+          },
+          {
+            "abstract": "Show or set the repositories your team's images come from.",
+            "arguments": [
+              {
+                "abstract": "Each repository, as ghcr.io/acme/base.",
+                "isOptional": true,
+                "isRepeating": true,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "repositories"
+              },
+              {
+                "abstract": "Remove your repositories.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "clear"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "clear"
+                },
+                "shouldDisplay": true,
+                "valueName": "clear"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "repositories",
+            "discussion": "With repositories, they replace yours; with --clear, yours are removed; with neither, the command shows them. Give each as registry/repository, without a tag. When your organization names its repositories, they are shown and yours can't be set. Setting them needs OSMates Team.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -10332,7 +10429,7 @@
         ]
       },
       {
-        "abstract": "Show and check the audit trail of what agents and you did with machines.",
+        "abstract": "Show, check and export the audit trail of what agents and you did with machines.",
         "arguments": [],
         "commandName": "audit",
         "defaultSubcommand": "show",
@@ -10489,7 +10586,7 @@
             "abstract": "Check the trail's chain, its heads in the system log and copies kept elsewhere.",
             "arguments": [
               {
-                "abstract": "A kept copy of the trail: a .jsonl file or a folder of them. Repeat it for more.",
+                "abstract": "A kept copy of the trail or an export: a .jsonl file or a folder of them. Repeat it for more.",
                 "isOptional": true,
                 "isRepeating": true,
                 "kind": "option",
@@ -10528,7 +10625,214 @@
               }
             ],
             "commandName": "verify",
-            "discussion": "Names the file and line of each record that was changed, rewritten, deleted or moved. With --against, also checks a kept copy of the trail's files, such as Time Machine's, and each of its lines against the trail. Exits 1 when it finds a problem.",
+            "discussion": "Names the file and line of each record that was changed, rewritten, deleted or moved. With --against, also checks a kept copy of the trail's files, such as Time Machine's, or exports `audit export` wrote, and each of their lines against the trail. Exits 1 when it finds a problem.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "audit"
+            ]
+          },
+          {
+            "abstract": "Export the trail, or a time range of it, as JSON Lines with each record's hash.",
+            "arguments": [
+              {
+                "abstract": "From the first record at or after this time, such as 2026-10-28 or 2026-10-28T07:03:12Z.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "since"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "since"
+                },
+                "shouldDisplay": true,
+                "valueName": "since"
+              },
+              {
+                "abstract": "Up to this time, the export's own start by default.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "until"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "until"
+                },
+                "shouldDisplay": true,
+                "valueName": "until"
+              },
+              {
+                "abstract": "Only the records of this machine, by its name or identifier, also once it is deleted.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "machine"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "machine"
+                },
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Only the records of this agent client, by its name as `audit show` prints it.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "client"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "client"
+                },
+                "shouldDisplay": true,
+                "valueName": "client"
+              },
+              {
+                "abstract": "A new file, or a folder for osmates-audit-<time>.jsonl; the current folder by default, - for standard output.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "to"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "to"
+                },
+                "shouldDisplay": true,
+                "valueName": "file"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "export",
+            "discussion": "Writes a header line, then the trail's lines as they are stored, each with its hash and the hash of the record before it, then an end line with what the check of the range's chain found. Its schema is files/audit-export.json in the API reference. The range runs from the first record at or after --since, or the trail's first, to the first record past --until, or the export's own start. Exits 1, naming the first bad record, when the range's chain is broken, after writing the export. Exporting needs OSMates Team.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "audit"
+            ]
+          },
+          {
+            "abstract": "Show, set or turn off the daily export of the trail into a folder.",
+            "arguments": [
+              {
+                "abstract": "The folder the exports go to; it is made when it doesn't exist.",
+                "completionKind": {
+                  "directory": {}
+                },
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "folder"
+              },
+              {
+                "abstract": "How many exports the folder keeps, 30 by default.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "keep"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "keep"
+                },
+                "shouldDisplay": true,
+                "valueName": "keep"
+              },
+              {
+                "abstract": "Turn the daily export off.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "off"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "off"
+                },
+                "shouldDisplay": true,
+                "valueName": "off"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "schedule",
+            "discussion": "Each day osmatesd exports the records written since the last export into the folder, as `audit export` does, and removes the oldest of its exports past --keep. Each export goes on from the last record of the one before, so a folder's exports chain to each other. The first export to a folder holds the whole trail. A folder or count your organization sets in a configuration profile wins and can't be changed here. Exporting needs OSMates Team.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -12309,6 +12613,36 @@
         ],
         "commandName": "account",
         "discussion": "osmatesd decides the edition at each check. The app from osmates.com with account sign-in follows its account on every version, betas included. A copy without account sign-in, such as a build from source, has no account: it runs everything before 1.0 and OSMates Free from 1.0. OSMates Free runs two machines at once; Pro and Team add more machines, Start at Login, keeping the Mac awake, updates finished without the app, watchdog restarts, recording export, credentials and agent sandboxes. Nothing that runs stops when a license ends: its settings stay, and what needs Pro is refused from then on.",
+        "shouldDisplay": true,
+        "superCommands": [
+          "osmates"
+        ]
+      },
+      {
+        "abstract": "Show the keys your organization manages through its MDM.",
+        "arguments": [
+          {
+            "abstract": "Print machine-readable JSON.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "flag",
+            "names": [
+              {
+                "kind": "long",
+                "name": "json"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "json"
+            },
+            "shouldDisplay": true,
+            "valueName": "json"
+          }
+        ],
+        "commandName": "policy",
+        "discussion": "An organization sets keys of the com.osmates.OSMates domain in a configuration profile. A managed key wins over your settings in every edition, and a request it forbids fails with the key's name.",
         "shouldDisplay": true,
         "superCommands": [
           "osmates"

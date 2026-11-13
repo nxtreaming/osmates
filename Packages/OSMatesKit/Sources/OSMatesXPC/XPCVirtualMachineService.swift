@@ -490,6 +490,38 @@ extension XPCVirtualMachineService: EditionSource {
     }
 }
 
+// What the organization set, as osmatesd reads it, for the app, the command line and MCP (ADR-0195).
+extension XPCVirtualMachineService: ManagedPolicySource {
+    public func managedPolicy() async throws -> ManagedPolicy {
+        try await send(.managedPolicy, "managedPolicy") {
+            if case .managedPolicy(let policy) = $0 { policy } else { nil }
+        }
+    }
+}
+
+// The organization's images, which osmatesd lists with the logins the client read (ADR-0197).
+extension XPCVirtualMachineService: OrganizationImageService {
+    public func imageRepositories() async throws -> ImageRepositoryList {
+        try await send(.imageRepositories, "imageRepositories") {
+            if case .imageRepositories(let list) = $0 { list } else { nil }
+        }
+    }
+
+    public func setImageRepositories(_ repositories: [RegistryReference]) async throws -> ImageRepositoryList {
+        try await send(.setImageRepositories(repositories), "setImageRepositories") {
+            if case .imageRepositories(let list) = $0 { list } else { nil }
+        }
+    }
+
+    public func organizationImages(credentials: [String: RegistryCredential]) async throws
+        -> OrganizationImageListing
+    {
+        try await send(.organizationImages(credentials: credentials), "organizationImages") {
+            if case .organizationImages(let listing) = $0 { listing } else { nil }
+        }
+    }
+}
+
 // The person's runner pools, which osmatesd keeps filled (ADR-0184).
 extension XPCVirtualMachineService: CIRunnerService {
     public func ciRunners() async throws -> [CIRunnerPoolStatus] {
@@ -521,6 +553,20 @@ extension XPCVirtualMachineService: AuditService {
     public func verifyAudit() async throws -> AuditVerification {
         try await send(.verifyAudit, "verifyAudit") {
             if case .auditVerification(let verification) = $0 { verification } else { nil }
+        }
+    }
+}
+
+extension XPCVirtualMachineService: AuditExportService {
+    public func auditExportSchedule() async throws -> AuditExportScheduleStatus {
+        try await send(.auditExportSchedule, "auditExportSchedule") {
+            if case .auditExportSchedule(let status) = $0 { status } else { nil }
+        }
+    }
+
+    public func changeAuditExportSchedule(_ change: AuditExportChange) async throws -> AuditExportScheduleStatus {
+        try await send(.changeAuditExportSchedule(change), "changeAuditExportSchedule") {
+            if case .auditExportSchedule(let status) = $0 { status } else { nil }
         }
     }
 }

@@ -17,7 +17,7 @@ struct TemplateCommand: AsyncParsableCommand {
             writes, and a machine like any other, whose writes never reach the template. It takes the template's \
             settings, and --snapshot starts it from one of the template's snapshots.
             """,
-        subcommands: [Make.self, List.self, Remove.self, Push.self, Pull.self]
+        subcommands: [Make.self, List.self, Remove.self, Push.self, Pull.self, Repositories.self]
     )
 
     struct Make: AsyncParsableCommand, JSONCommand {
@@ -51,16 +51,28 @@ struct TemplateCommand: AsyncParsableCommand {
     }
 
     struct List: AsyncParsableCommand, JSONCommand {
+        static let alternativeFlag: String? = "remote"
+
         static let configuration = CommandConfiguration(
-            abstract: "List the templates, each with the machines made from it.",
+            abstract: "List the templates, each with the machines made from it, or your organization's images.",
             discussion: """
                 A machine made before the template last changed, as when it was turned back into a machine, run and \
-                made a template again, is listed apart: its disk is of the template as it was then.
+                made a template again, is listed apart: its disk is of the template as it was then. --remote lists \
+                the images in your organization's repositories instead, or in yours when it names none: each tag \
+                with its digest, who published it and, when your organization names signing keys, whether its \
+                signature holds. The login is Docker's, as for `template pull`. Listing them needs OSMates Team.
                 """)
 
-        @OptionGroup var output: OutputOptions<[TemplateMachine]>
+        @Flag(help: "List the images in your organization's repositories.")
+        var remote = false
+
+        @OptionGroup var output: JSONOutput<[TemplateMachine], OrganizationImageListing>
 
         func run() async throws {
+            if remote {
+                try await listRemote()
+                return
+            }
             let templates = try await makeService().library().templates
             if output.json {
                 try output.printJSON(templates)
@@ -68,6 +80,66 @@ struct TemplateCommand: AsyncParsableCommand {
             }
             for template in templates {
                 print(VirtualMachineToolbox.describe(template, cloneWith: "`osmates vm clone`"))
+            }
+        }
+
+        private func listRemote() async throws {
+            let service = makeService()
+            let list = try await service.imageRepositories()
+            let logins = await DockerCredentials().credentials(forRepositories: list.repositories)
+            let listing = try await service.organizationImages(credentials: logins.credentials)
+            if output.json {
+                try output.printJSON(alternative: listing)
+                return
+            }
+            for line in logins.problems + TemplateText.lines(listing) {
+                print(line)
+            }
+        }
+    }
+
+    // The repositories `template list --remote` and the creator read (ADR-0197).
+    struct Repositories: AsyncParsableCommand, JSONCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Show or set the repositories your team's images come from.",
+            discussion: """
+                With repositories, they replace yours; with --clear, yours are removed; with neither, the command \
+                shows them. Give each as registry/repository, without a tag. When your organization names its \
+                repositories, they are shown and yours can't be set. Setting them needs OSMates Team.
+                """)
+
+        @Argument(help: "Each repository, as ghcr.io/acme/base.")
+        var repositories: [String] = []
+
+        @Flag(help: "Remove your repositories.")
+        var clear = false
+
+        @OptionGroup var output: OutputOptions<ImageRepositoryList>
+
+        func validate() throws {
+            guard !(clear && !repositories.isEmpty) else { throw ValidationError("Give repositories or --clear.") }
+            for repository in repositories {
+                if case .failure(let error) = ImageRepository.parse(repository) {
+                    throw ValidationError(error.description)
+                }
+            }
+        }
+
+        func run() async throws {
+            let service = makeService()
+            let list: ImageRepositoryList
+            if clear || !repositories.isEmpty {
+                list = try await service.setImageRepositories(
+                    repositories.compactMap { try? ImageRepository.parse($0).get() })
+            } else {
+                list = try await service.imageRepositories()
+            }
+            if output.json {
+                try output.printJSON(list)
+                return
+            }
+            for line in TemplateText.lines(list) {
+                print(line)
             }
         }
     }
@@ -119,11 +191,17 @@ struct TemplateCommand: AsyncParsableCommand {
         @Option(help: "The registry's user name; the password or token comes from standard input.")
         var username: String?
 
+        @Option(help: "Who the image says published it, as `template list --remote` shows; none by default.")
+        var publisher: String?
+
         @OptionGroup var output: OutputOptions<ImagePushResult>
 
         func validate() throws {
             let parsed = try RegistryLogin.reference(reference)
             guard parsed.digest == nil else { throw ValidationError("A push gives a tag, not a digest.") }
+            if let publisher, ImagePushRequest.checkedPublisher(publisher) == nil {
+                throw ValidationError("A publisher is one line of at most 256 characters.")
+            }
         }
 
         func run() async throws {
@@ -132,7 +210,8 @@ struct TemplateCommand: AsyncParsableCommand {
             let service = makeService()
             let interrupt = JobInterrupt(service)
             defer { interrupt.end() }
-            let request = ImagePushRequest(template: template, reference: reference, credential: credential)
+            let request = ImagePushRequest(
+                template: template, reference: reference, credential: credential, publisher: publisher)
             let job = try await service.startJob(.pushTemplate(request))
             let status = try await follow(job, in: service, quiet: output.json, interrupt: interrupt)
             guard case .pushed(let result) = try result(of: status) else { return }
@@ -153,7 +232,9 @@ struct TemplateCommand: AsyncParsableCommand {
                 keeps what it received, and the next pull of the same image goes on from there. The new template has \
                 its own identity and MAC address, and no password: set one with `osmates vm password` if you use \
                 `vm sign-in`. Name the image by tag, or by digest to get exactly one push. The login is Docker's, \
-                as for `template push`; a public image needs none. Pulling works in every edition.
+                as for `template push`; a public image needs none. When your organization names signing keys, the \
+                image's cosign signature is checked before anything is written, and an image without one is \
+                refused. Pulling works in every edition.
                 """)
 
         @Argument(help: "The image: registry/repository:tag or registry/repository@sha256:<digest>.")

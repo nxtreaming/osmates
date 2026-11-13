@@ -8,8 +8,11 @@ public enum AccountText {
         let day = { (date: Date) in date.formatted(.iso8601.year().month().day()) }
         var lines = [entitlement.standing]
         lines.append("Machines at once: " + (entitlement.machineLimit.map(String.init) ?? "any number"))
-        let features = entitlement.features.map(\.title)
-        lines.append("Pro features: " + (features.isEmpty ? "none" : features.joined(separator: ", ")))
+        for edition in [Edition.pro, .team] {
+            let features = entitlement.features.filter { $0.edition == edition }.map(\.title)
+            lines.append(
+                "\(edition.title) features: " + (features.isEmpty ? "none" : features.joined(separator: ", ")))
+        }
         if let updatesThrough = entitlement.updatesThrough {
             lines.append("Pro on releases through: \(day(updatesThrough))")
         }

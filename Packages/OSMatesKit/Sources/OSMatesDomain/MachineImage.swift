@@ -11,6 +11,9 @@ public enum MachineImageFormat {
     public static let titleAnnotation = "org.opencontainers.image.title"
     public static let offsetAnnotation = "com.osmates.chunk.offset"
     public static let createdAnnotation = "org.opencontainers.image.created"
+    // Who pushed it, as the person gave it (ADR-0197).
+    public static let authorsAnnotation = "org.opencontainers.image.authors"
+    static let longestPublisher = 256
     public static let chunkSize: UInt64 = 32 << 20
     public static let chunkSizes: ClosedRange<UInt64> = (1 << 20)...(256 << 20)
     // The distribution spec's size a registry should take at least.
@@ -166,10 +169,12 @@ public struct MachineImageLayout: Hashable, Sendable {
         self.chunks = chunks
     }
 
-    public func manifest(config descriptor: OCIDescriptor, created: Date) -> OCIManifest {
-        OCIManifest(
+    public func manifest(config descriptor: OCIDescriptor, created: Date, publisher: String? = nil) -> OCIManifest {
+        var annotations = [MachineImageFormat.createdAnnotation: created.formatted(.iso8601)]
+        annotations[MachineImageFormat.authorsAnnotation] = publisher
+        return OCIManifest(
             artifactType: MachineImageFormat.artifactType, config: descriptor, layers: chunks.map(\.descriptor),
-            annotations: [MachineImageFormat.createdAnnotation: created.formatted(.iso8601)])
+            annotations: annotations)
     }
 
     private static func check(_ config: MachineImageConfig, refused: (String) -> ImageTransferProblem)
@@ -250,11 +255,19 @@ public struct PulledImage: Codable, Hashable, Sendable {
     public var reference: String
     public var digest: String
     public var pulledAt: Date
+    // The ID of the organization's key whose signature the pull verified (ADR-0197).
+    public var signedBy: String?
+    // Who the image says pushed it.
+    public var publisher: String?
 
-    public init(reference: String, digest: String, pulledAt: Date) {
+    public init(
+        reference: String, digest: String, pulledAt: Date, signedBy: String? = nil, publisher: String? = nil
+    ) {
         self.reference = reference
         self.digest = digest
         self.pulledAt = MachineConfiguration.wholeSeconds(pulledAt)
+        self.signedBy = signedBy
+        self.publisher = publisher
     }
 }
 
@@ -291,9 +304,10 @@ extension MachineConfiguration {
 
     // A pulled image as a template of this library: a new identifier and MAC address, the microphone off, and the
     // image it came from.
-    public func pulledTemplate(named name: String, from reference: RegistryReference, digest: OCIDigest, at date: Date)
-        -> MachineConfiguration
-    {
+    public func pulledTemplate(
+        named name: String, from reference: RegistryReference, digest: OCIDigest, at date: Date,
+        signedBy: ImageSigningKey? = nil, publisher: String? = nil
+    ) -> MachineConfiguration {
         var template = forImage()
         template.id = VirtualMachineID()
         template.name = name
@@ -302,7 +316,8 @@ extension MachineConfiguration {
         template.createdAt = Self.wholeSeconds(date)
         template.templateSince = Self.wholeSeconds(date)
         template.pulledFrom = PulledImage(
-            reference: reference.description, digest: digest.description, pulledAt: date)
+            reference: reference.description, digest: digest.description, pulledAt: date, signedBy: signedBy?.id,
+            publisher: publisher)
         return template
     }
 }
@@ -334,11 +349,26 @@ public struct ImagePushRequest: Codable, Hashable, Sendable {
     public var template: String
     public var reference: RegistryReference
     public var credential: RegistryCredential?
+    // Who the image says pushed it, which a listing shows; nil leaves it out (ADR-0197).
+    public var publisher: String?
 
-    public init(template: String, reference: RegistryReference, credential: RegistryCredential? = nil) {
+    public init(
+        template: String, reference: RegistryReference, credential: RegistryCredential? = nil,
+        publisher: String? = nil
+    ) {
         self.template = template
         self.reference = reference
         self.credential = credential
+        self.publisher = publisher
+    }
+
+    // One line of at most 256 characters, without control characters.
+    public static func checkedPublisher(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= MachineImageFormat.longestPublisher,
+            !trimmed.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+        else { return nil }
+        return trimmed
     }
 }
 
@@ -444,6 +474,10 @@ public enum ImageTransferProblem: Error, Codable, Hashable, Sendable, CustomStri
     case digestMismatch(reference: String, digest: String)
     // More ranges than one manifest takes; `bytes` is the size of the template's files.
     case tooLarge(template: String, bytes: UInt64)
+    // The organization names signing keys, and no cosign signature is attached to the image (ADR-0197).
+    case unsigned(reference: String)
+    // Signatures are attached, and none is of this image by a key the organization names.
+    case badSignature(reference: String, reason: String)
 
     public var explanation: Explanation {
         switch self {
@@ -502,6 +536,16 @@ public enum ImageTransferProblem: Error, Codable, Hashable, Sendable, CustomStri
                 problem: "\(template)'s files, \(bytes.formatted(.byteCount(style: .file))) in all, hold more "
                     + "chunks than one image's manifest can list.",
                 suggestion: "Push a template with less data on its disks.", kind: .wrongInput)
+        case .unsigned(let reference):
+            Explanation(
+                problem: "\(reference) has no signature, and your organization allows only images signed with its "
+                    + "keys (managed key ImageSigningKeys).",
+                suggestion: "Ask whoever publishes it to sign it with your organization's key.", kind: .wrongInput)
+        case .badSignature(let reference, let reason):
+            Explanation(
+                problem: "\(reference)'s signature doesn't hold: \(reason). Your organization allows only images "
+                    + "signed with its keys (managed key ImageSigningKeys).",
+                suggestion: "Ask whoever publishes it to sign it with your organization's key.", kind: .wrongInput)
         }
     }
 

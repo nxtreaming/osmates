@@ -131,7 +131,10 @@ public final class DaemonListener: Sendable {
         remote: Remote? = nil,
         credentials: (any CredentialService)? = nil,
         editions: (any EditionSource)? = nil,
+        policy: (any ManagedPolicySource)? = nil,
         ciRunners: (any CIRunnerService)? = nil,
+        auditExports: (any AuditExportService)? = nil,
+        images: (any OrganizationImageService)? = nil,
         exit: @escaping @Sendable () -> Void
     ) throws {
         let restart = Restart(exit: exit)
@@ -141,7 +144,7 @@ public final class DaemonListener: Sendable {
             build: build, host: host, restart: restart, audit: audit, auditing: auditing,
             commandLineClient: commandLineClient, recording: recording, recordings: recordings, notices: notices,
             daemonLog: daemonLog, startAtLogin: startAtLogin, remote: remote, credentials: credentials,
-            editions: editions, ciRunners: ciRunners)
+            editions: editions, policy: policy, ciRunners: ciRunners, auditExports: auditExports, images: images)
         // A session ends with its process, not with a connection (ADR-0143).
         whenAgentSessionsEnd { await router.agentSessionEnded($0) }
         func listen(_ role: PeerRole) throws -> XPCListener {
@@ -423,8 +426,14 @@ struct Router: Sendable {
     var credentials: (any CredentialService)? = nil
     // What this Mac may run, which osmatesd decides (ADR-0164).
     var editions: (any EditionSource)? = nil
+    // What the organization set through its MDM (ADR-0195).
+    var policy: (any ManagedPolicySource)? = nil
     // The person's GitHub Actions runner pools (ADR-0184).
     var ciRunners: (any CIRunnerService)? = nil
+    // The daily export of the trail (ADR-0196).
+    var auditExports: (any AuditExportService)? = nil
+    // The organization's images (ADR-0197).
+    var images: (any OrganizationImageService)? = nil
     let agentInputs = AgentInputs()
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "xpc")
@@ -1027,6 +1036,10 @@ struct Router: Sendable {
                 return (.auditMachines(try await reading().auditMachines()), nil)
             case .verifyAudit:
                 return (.auditVerification(try await reading().verifyAudit()), nil)
+            case .auditExportSchedule:
+                return (.auditExportSchedule(try await exporting().auditExportSchedule()), nil)
+            case .changeAuditExportSchedule(let change):
+                return (.auditExportSchedule(try await exporting().changeAuditExportSchedule(change)), nil)
             case .recordings(let machine):
                 return (.recordings(try await recorded().recordings(machine: machine)), nil)
             case .recordingIndex(let query):
@@ -1064,12 +1077,21 @@ struct Router: Sendable {
             case .edition:
                 guard let editions else { throw ServiceError.invalidInput("This osmatesd decides no edition.") }
                 return (.edition(try await editions.entitlement()), nil)
+            case .managedPolicy:
+                return (.managedPolicy(try await policy?.managedPolicy() ?? .unmanaged), nil)
             case .ciRunners:
                 return (.ciRunners(try await runners().ciRunners()), nil)
             case .addCIRunner(let pool):
                 return (.ciRunner(try await runners().addCIRunner(pool)), nil)
             case .removeCIRunner(let name):
                 return (.ciRunner(try await runners().removeCIRunner(named: name)), nil)
+            case .imageRepositories:
+                return (.imageRepositories(try await organizationImages().imageRepositories()), nil)
+            case .setImageRepositories(let repositories):
+                return (.imageRepositories(try await organizationImages().setImageRepositories(repositories)), nil)
+            case .organizationImages(let credentials):
+                let listing = try await organizationImages().organizationImages(credentials: credentials)
+                return (.organizationImages(listing), nil)
             case .startAtLogin:
                 guard let startAtLogin else {
                     throw ServiceError.invalidInput("This osmatesd starts no machine at login.")
@@ -1294,6 +1316,16 @@ extension Router {
     private func runners() throws -> any CIRunnerService {
         guard let ciRunners else { throw ServiceError.invalidInput("This osmatesd runs no CI runners.") }
         return ciRunners
+    }
+
+    private func organizationImages() throws -> any OrganizationImageService {
+        guard let images else { throw ServiceError.invalidInput("This osmatesd lists no images.") }
+        return images
+    }
+
+    private func exporting() throws -> any AuditExportService {
+        guard let auditExports else { throw ServiceError.invalidInput("This osmatesd exports no audit trail.") }
+        return auditExports
     }
 
     private func reading() throws -> any AuditService {

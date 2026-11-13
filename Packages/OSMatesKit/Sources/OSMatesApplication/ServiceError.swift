@@ -262,6 +262,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case usbNotNow(machine: String, USBAvailability)
     // An agent sandbox takes no clipboard, share or open network, from anyone (ADR-0082 point 12).
     case agentSandbox(machine: String, refused: SandboxRefusal)
+    // What the organization turned off or narrowed through its MDM, by its managed key (ADR-0195).
+    case managedByOrganization(ManagedRefusal)
     // A library machine whose volume is not attached; a machine that cannot go to a volume; one a move holds
     // (ADR-0159).
     case machineOffline(machine: String, volume: String)
@@ -1022,6 +1024,10 @@ extension ServiceError: CustomStringConvertible {
                 problem: "\(machine) is an agent sandbox, which never \(refused).",
                 suggestion: "Clone the machine it came from without the agent-sandbox preset for a machine that can.",
                 kind: .wrongInput)
+        case .managedByOrganization(let refusal):
+            Explanation(
+                problem: refusal.description,
+                suggestion: "Ask your organization's administrator, who sets it in a configuration profile.")
         case .noSuchCredential(let name):
             Explanation(problem: "There is no credential named \"\(name)\".", kind: .wrongInput)
         case .credentialExists(let name):
@@ -1240,8 +1246,8 @@ extension ServiceError: CustomStringConvertible {
             Self.macOSLimit(machine, running: running, othersHoldSlots: othersHoldSlots, canWait: canWait)
         case .editionRequired(let feature, let entitlement):
             Explanation(
-                problem: "\(feature.activity) needs OSMates Pro. \(entitlement.standing)",
-                suggestion: Self.toGetPro(entitlement), actions: Self.editionActions(entitlement))
+                problem: "\(feature.activity) needs OSMates \(feature.edition.title). \(entitlement.standing)",
+                suggestion: Self.toGetPro(entitlement, for: feature.edition), actions: Self.editionActions(entitlement))
         case .editionMachineLimit(let machine, let running, let entitlement, let canWait):
             Self.editionLimit(machine, running: running, entitlement, canWait: canWait)
         case .installationMediaRefused(let creation, let file, let problem):
@@ -1414,15 +1420,15 @@ extension ServiceError: CustomStringConvertible {
     }
 
     // What turns the feature on, without a word about price; the settings stay meanwhile (ADR-0164 point 9).
-    static func toGetPro(_ entitlement: Entitlement) -> String {
+    static func toGetPro(_ entitlement: Entitlement, for edition: Edition = .pro) -> String {
         switch (entitlement.lapse, entitlement.basis) {
-        case (.ended?, _): "Its settings stay, and renewing Pro turns it on again."
+        case (.ended?, _): "Its settings stay, and renewing \(edition.title) turns it on again."
         case (.unconfirmed?, _), (.unreadable?, _):
             "Its settings stay, and it works again once OSMates confirms the Mac's account."
         case (.releaseAfterUpdates?, _):
             "Its settings stay. Renew Pro's updates, or install a release from before that date."
-        case (nil, .builtFromSource): "OSMates Pro comes with the app from osmates.com."
-        case (nil, _): "OSMates Pro and Team add it."
+        case (nil, .builtFromSource): "OSMates \(edition.title) comes with the app from osmates.com."
+        case (nil, _): edition == .team ? "OSMates Team adds it." : "OSMates Pro and Team add it."
         }
     }
 

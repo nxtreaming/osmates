@@ -6,20 +6,24 @@ import OSMatesDomain
 // library only once every chunk is in. A pull that stops keeps what it wrote for the next pull of the same manifest
 // (ADR-0186).
 public struct MachineImages: Sendable {
-    private let supervisor: VirtualMachineSupervisor
+    let supervisor: VirtualMachineSupervisor
     private let files: any MachineImageFiles
-    private let registries: any ImageRegistries
+    let registries: any ImageRegistries
+    // The person's repositories for listing; the organization's key wins over them (ADR-0197).
+    let repositories: (any ImageRepositorySettings)?
     private let now: @Sendable () -> Date
     // The size of the ranges a push sends; a pull takes the one its image's config gives.
     private let chunkSize: UInt64
 
     public init(
         supervisor: VirtualMachineSupervisor, files: any MachineImageFiles, registries: any ImageRegistries,
-        now: @escaping @Sendable () -> Date = { .now }, chunkSize: UInt64 = MachineImageFormat.chunkSize
+        repositories: (any ImageRepositorySettings)? = nil, now: @escaping @Sendable () -> Date = { .now },
+        chunkSize: UInt64 = MachineImageFormat.chunkSize
     ) {
         self.supervisor = supervisor
         self.files = files
         self.registries = registries
+        self.repositories = repositories
         self.now = now
         self.chunkSize = chunkSize
     }
@@ -85,7 +89,8 @@ public struct MachineImages: Sendable {
         let manifest = try layout.manifest(
             config: OCIDescriptor(
                 mediaType: MachineImageFormat.configMediaType, digest: configDigest, size: UInt64(config.count)),
-            created: template.templateSince ?? template.createdAt
+            created: template.templateSince ?? template.createdAt,
+            publisher: request.publisher.flatMap(ImagePushRequest.checkedPublisher)
         ).encoded()
         guard manifest.count <= MachineImageFormat.largestManifest else {
             throw ServiceError.imageTransfer(.tooLarge(template: template.name, bytes: total))
@@ -105,6 +110,11 @@ public struct MachineImages: Sendable {
         let started = clock.now
         let reference = try Self.checked(request.reference)
         let shown = reference.description
+        // The organization's keys apply in every edition, before anything is asked of the registry (ADR-0197).
+        let managed = try await supervisor.policy.managedPolicy()
+        if let key = managed.refusal(ofPull: reference) {
+            throw ServiceError.managed(key, managed)
+        }
         await progress(JobProgress(message: "Reading \(host: shown)"))
         let registry = registries.repository(reference, credential: request.credential)
         let fetched = try await registry.manifest(
@@ -113,6 +123,12 @@ public struct MachineImages: Sendable {
             throw ServiceError.imageTransfer(.digestMismatch(reference: shown, digest: pinned.description))
         }
         let manifest = try Self.manifest(of: fetched, reference: shown)
+        // The signature names the manifest's digest, which names every chunk's, so nothing is written before it holds.
+        var signer: ImageSigningKey?
+        if let keys = managed.imageSigningKeys {
+            await progress(JobProgress(message: "Checking \(host: shown)'s signature"))
+            signer = try await Self.requireSignature(of: fetched.digest, in: registry, keys: keys, reference: shown)
+        }
         guard manifest.config.size <= UInt64(MachineImageFormat.largestConfig) else {
             throw ServiceError.imageTransfer(.notAMachineImage(reference: shown, reason: "its config is too large"))
         }
@@ -132,7 +148,8 @@ public struct MachineImages: Sendable {
             throw ServiceError.invalidSpecification(String(describing: error))
         }
         let template = layout.config.machine.pulledTemplate(
-            named: name, from: reference, digest: fetched.digest, at: now())
+            named: name, from: reference, digest: fetched.digest, at: now(), signedBy: signer,
+            publisher: Self.publisher(of: manifest))
         do {
             try template.validate()
         } catch {
@@ -205,8 +222,13 @@ public struct MachineImages: Sendable {
         return reference
     }
 
+    // Who the image says pushed it: a registry's words, kept to one short line.
+    static func publisher(of manifest: OCIManifest) -> String? {
+        manifest.annotations?[MachineImageFormat.authorsAnnotation].flatMap(ImagePushRequest.checkedPublisher)
+    }
+
     // An index lists images for several platforms, which no machine is.
-    private static func manifest(of fetched: FetchedManifest, reference: String) throws -> OCIManifest {
+    static func manifest(of fetched: FetchedManifest, reference: String) throws -> OCIManifest {
         let type = fetched.mediaType?.split(separator: ";").first.map {
             $0.trimmingCharacters(in: .whitespaces).lowercased()
         }

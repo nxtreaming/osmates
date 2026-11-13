@@ -252,6 +252,9 @@ public final class LibraryModel {
     @ObservationIgnored private var listingsAsked = 0
     @ObservationIgnored private var listingShown = 0
     private let discChoice: @Sendable (URL) throws -> URL
+    // The organization's images the creator offers, with the person's registry logins (ADR-0197).
+    private let organizationImages: (any OrganizationImageService)?
+    private let registryLogins: MachineCreatorModel.Logins?
 
     // `reconnections` yields when the connection to osmatesd ended, as `DaemonConnection.interruptions` does.
     public init(
@@ -259,9 +262,12 @@ public final class LibraryModel {
         timing: Timing = Timing(), activation: AppActivation = AppActivation(),
         hostLocale: (any HostLocaleSource)? = nil,
         importSources: (any ImportSources)? = nil,
-        discChoice: @escaping @Sendable (URL) throws -> URL = { $0 }
+        discChoice: @escaping @Sendable (URL) throws -> URL = { $0 },
+        organizationImages: (any OrganizationImageService)? = nil, registryLogins: MachineCreatorModel.Logins? = nil
     ) {
         self.discChoice = discChoice
+        self.organizationImages = organizationImages
+        self.registryLogins = registryLogins
         self.service = service
         self.jobs = jobs
         self.reconnections = reconnections
@@ -1373,7 +1379,8 @@ public final class LibraryModel {
         return MachineCreatorModel(
             service: service, jobs: jobs, templates: templates, host: host, takenNames: takenNames,
             defaultUser: defaultUser, availableKeys: availableKeys, hostLocaleSource: hostLocale,
-            templateMachines: templateMachines, templateSources: templateSources, discChoice: discChoice)
+            templateMachines: templateMachines, templateSources: templateSources,
+            organizationImages: organizationImages, logins: registryLogins, discChoice: discChoice)
     }
 
     // This Mac's names for Apple's layouts, which a macOS machine's detail shows its layouts by (ADR-0125).

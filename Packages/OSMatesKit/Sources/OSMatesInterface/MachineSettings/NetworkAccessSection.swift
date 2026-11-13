@@ -7,6 +7,7 @@ import SwiftUI
 // (ADR-0086 decisions 6 and 15). What the relay costs is the picker's help tag.
 struct NetworkAccessSection: View {
     @Bindable var model: MachineSettingsModel
+    @Environment(ManagedPolicyModel.self) private var policy: ManagedPolicyModel?
     @State private var addsDestination = false
 
     var body: some View {
@@ -23,8 +24,9 @@ struct NetworkAccessSection: View {
                     })
             ) {
                 Text("Open", bundle: .module).tag(EgressMode.open)
-                    .disabled(model.isAgentSandbox)
+                    .disabled(model.isAgentSandbox || policy?.allows(.open) == false)
                 Text("Allowed Destinations Only", bundle: .module).tag(EgressMode.allowlist)
+                    .disabled(policy?.allows(.allowlist) == false)
                 Text("Blocked", bundle: .module).tag(EgressMode.blocked)
             } label: {
                 Text("Network Access", bundle: .module)
@@ -67,6 +69,9 @@ struct NetworkAccessSection: View {
             SettingProblem(model.error(of: .restart))
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
+                if policy?.manages(.requiredEgress) == true {
+                    ManagedFooter(identifier: "settings.egress")
+                }
                 if model.isAgentSandbox {
                     Text("An agent sandbox’s network access is never open.", bundle: .module)
                         .accessibilityIdentifier("settings.egress.sandbox")
@@ -90,6 +95,7 @@ struct NetworkAccessSection: View {
         .sheet(isPresented: $addsDestination) {
             AddDestinationSheet(model: model)
         }
+        .task { await policy?.refresh() }
     }
 
     // On the Settings window, which the person changed the mode in.
