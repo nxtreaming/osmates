@@ -207,3 +207,4 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0203 | [An agent's task runs on throwaway clones as trajectory entries: ATIF steps, inputs timed on the video, a manifest with checksums](0203-agent-trajectories-for-training.md) | proposed |
 | 0204 | [Fedora Workstation, CentOS Stream and openSUSE Leap install from their official ISOs with an answer disc, and any arm64 ISO installs by hand in the machine's window](0204-more-linux-isos-and-installs-by-hand.md) | proposed |
 | 0205 | [A machine runs its own hypervisor where the Mac offers it: at EL2 on the engine, in Virtualization.framework's nested mode for Linux](0205-nested-virtualization-at-el2.md) | proposed |
+| 0207 | [A Windows Server ISO is refused as Windows Server until Microsoft publishes Windows Server for Arm, and FreeBSD runs on the engine from its cloud image without the guest agent](0207-windows-server-and-freebsd-on-the-engine.md) | proposed |

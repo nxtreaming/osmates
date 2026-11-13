@@ -18,11 +18,12 @@ The form offers these systems:
 - **Linux:** Debian 13, Ubuntu 26.04 LTS, Fedora 44 Cloud, Debian 13 Desktop, Omarchy, Ubuntu Server 26.04 LTS (ISO), Fedora Server 44 (ISO), Fedora Workstation 44 (ISO), CentOS Stream 10 (ISO), openSUSE Leap 16.0 (ISO), **Linux from a Disk Image…** or **Linux from an ISO File…**.
 - **macOS:** **macOS from Apple**, or **macOS from an IPSW File…**.
 - **Windows:** **Windows 11 for Arm from an ISO File…**. The ISO must be Arm64.
+- **FreeBSD:** FreeBSD 15.1.
 - **From Another App…:** [move a machine](import-machine.md) from another app.
 
-Windows and macOS machines take a password for the account. Linux machines use the keys under **Public Keys**.
+Windows and macOS machines take a password for the account. Linux and FreeBSD machines use the keys under **Public Keys**.
 
-System-specific steps are in [Install Windows](windows.md), [Create a Linux machine](linux.md) and [Install and use macOS](macos.md). For Linux, that page covers language and region, an image URL and your own user-data.
+System-specific steps are in [Install Windows](windows.md), [Create a Linux machine](linux.md), [Install and use macOS](macos.md) and [Create a FreeBSD machine](freebsd.md). For Linux, that page covers language and region, an image URL and your own user-data.
 
 In Terminal, `osmates vm images` lists the systems and defaults. With no options, `vm create` makes the default Linux machine:
 
