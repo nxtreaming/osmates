@@ -123,5 +123,8 @@ Redistributor placement:
   [ADR-0064](0064-hypervisor-memory-and-suspend.md).
 - Decision 1 is amended by [ADR-0187](0187-linux-on-the-engine.md): a Linux machine whose creation chose the engine
   boots EDK2 without Secure Boot from a copy in its bundle, and its agent answers on a virtio socket device.
+- Point 3 is amended by [ADR-0205](0205-nested-virtualization-at-el2.md) for a machine with nested virtualization: its
+  VM has EL2, its vCPUs start and power on at EL2, PSCI comes through SMC, and its warm reset gives back the EL2
+  registers and the GIC's hypervisor interface too.
 
 Tests: `IntegrationTests.HypervisorEngine`, `OSMatesHypervisorTests`, `DebianArchiveTests`, `DebianFirmwareTests`, `IntegrationTests.Windows`, `IntegrationTests.HypervisorEngine.clearsTheActivePrioritiesAResetKeeps`, `WindowsSuitePlanTests.listsTheSuitesSteps`, `HypervisorLimitsTests`, `MemoryMapTests`, `MachineStateTests.refusesAnotherRedistributorRegion`, `MachineProcessorsTests.savesTheGICBothWaysAndEveryVCPU`, `ACPITablesTests`, `IntegrationTests.HypervisorEngine.bringsEveryVCPUOnlineThroughTheRedistributors`, `restoresEveryRegisterAndTheGIC`, `timesStartsAndRestores`, `keyboard-bugcheck`, `restarts`.

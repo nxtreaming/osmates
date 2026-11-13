@@ -13,6 +13,7 @@ public enum MachineCapability: String, Codable, Hashable, Sendable, CaseIterable
     case camera
     // A FIDO2 security key whose every use the person confirms on the Mac (ADR-0199).
     case securityKey
+    case nestedVirtualization
 }
 
 extension VirtualMachineEngineKind {
@@ -35,13 +36,20 @@ extension VirtualMachineEngineKind {
     // A spec file's machine without a system boots as Linux on either engine, so nil reads as Linux.
     public func capabilities(for system: GuestOperatingSystem?) -> Set<MachineCapability> {
         switch (self, system ?? .linux) {
-        case (.virtualization, .linux): [.memorySnapshots, .rosetta, .secureBoot, .acceleratedGraphics]
+        case (.virtualization, .linux):
+            [.memorySnapshots, .rosetta, .secureBoot, .acceleratedGraphics, .nestedVirtualization]
         case (.virtualization, .macOS): [.sound, .memorySnapshots]
         case (.virtualization, .windows): []
         case (.hypervisor, .windows):
-            [.battery, .fiveMouseButtons, .sound, .memorySnapshots, .secureBoot, .camera, .securityKey]
+            [
+                .battery, .fiveMouseButtons, .sound, .memorySnapshots, .secureBoot, .camera, .securityKey,
+                .nestedVirtualization,
+            ]
         case (.hypervisor, .linux):
-            [.battery, .fiveMouseButtons, .sound, .memorySnapshots, .acceleratedGraphics, .camera, .securityKey]
+            [
+                .battery, .fiveMouseButtons, .sound, .memorySnapshots, .acceleratedGraphics, .camera, .securityKey,
+                .nestedVirtualization,
+            ]
         case (.hypervisor, .macOS): [.battery, .fiveMouseButtons, .sound, .memorySnapshots]
         }
     }
@@ -101,7 +109,7 @@ extension EngineFacts {
 extension MachineCapability {
     public var isSetting: Bool {
         switch self {
-        case .rosetta, .secureBoot, .acceleratedGraphics, .camera, .securityKey: true
+        case .rosetta, .secureBoot, .acceleratedGraphics, .camera, .securityKey, .nestedVirtualization: true
         case .battery, .fiveMouseButtons, .sound, .memorySnapshots: false
         }
     }
@@ -117,6 +125,7 @@ extension MachineCapability {
         case .acceleratedGraphics: "3D acceleration"
         case .camera: "a camera"
         case .securityKey: "a security key"
+        case .nestedVirtualization: "nested virtualization"
         }
     }
 }

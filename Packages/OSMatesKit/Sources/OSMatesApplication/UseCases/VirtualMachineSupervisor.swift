@@ -2216,6 +2216,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.settingOutOfRange(error.description)
         } catch let error as SecurityKeyError {
             throw ServiceError.settingOutOfRange(error.description)
+        } catch let error as NestedVirtualizationError {
+            throw ServiceError.settingOutOfRange(error.description)
         } catch let error as ResourceLimitsError {
             throw ServiceError.settingOutOfRange(error.description)
         } catch let error as ProcessorModelError {
@@ -4978,6 +4980,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             hardware.cpuCount = spec.cpuCount
             hardware.memorySize = spec.memorySize
             hardware.display = spec.display
+            hardware.nestedVirtualization = spec.nestedVirtualization
             if case .firmware(let boot) = spec.boot {
                 hardware.processor = boot.processor
             }

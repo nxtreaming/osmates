@@ -138,10 +138,24 @@
         "output": "schemas/0/cli/agents/list.json"
       },
       {
+        "command": "audit export",
+        "exitStatuses": [
+          "checkFailed"
+        ],
+        "form": "value",
+        "output": "schemas/0/cli/audit/export.json"
+      },
+      {
         "command": "audit machines",
         "exitStatuses": [],
         "form": "value",
         "output": "schemas/0/cli/audit/machines.json"
+      },
+      {
+        "command": "audit schedule",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/audit/schedule.json"
       },
       {
         "command": "audit show",
@@ -246,6 +260,12 @@
         "exitStatuses": [],
         "form": "value",
         "output": "schemas/0/cli/mcp/clients.json"
+      },
+      {
+        "command": "policy",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/policy.json"
       },
       {
         "command": "recordings export",
@@ -426,6 +446,10 @@
         "output": "schemas/0/cli/status.json"
       },
       {
+        "alternative": {
+          "flag": "remote",
+          "output": "schemas/0/cli/template/list.remote.json"
+        },
         "command": "template list",
         "exitStatuses": [],
         "form": "value",
@@ -454,6 +478,12 @@
         "exitStatuses": [],
         "form": "value",
         "output": "schemas/0/cli/template/remove.json"
+      },
+      {
+        "command": "template repositories",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/template/repositories.json"
       },
       {
         "command": "trajectory capture",
@@ -867,6 +897,7 @@
     "machineRunning",
     "machineStopping",
     "machineSuspended",
+    "managedByOrganization",
     "mediaUnreadable",
     "memoryNotSaved",
     "networkNameTaken",
@@ -939,6 +970,12 @@
     "wrongInput"
   ],
   "files": [
+    {
+      "form": "lines",
+      "name": "audit-export",
+      "path": "<folder>/osmates-audit-<UTC time>.jsonl",
+      "schema": "schemas/0/files/audit-export.json"
+    },
     {
       "form": "lines",
       "name": "egress-log",

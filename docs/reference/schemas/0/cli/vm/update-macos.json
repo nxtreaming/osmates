@@ -198,6 +198,9 @@
           "minimum": 0,
           "type": "integer"
         },
+        "nestedVirtualization": {
+          "type": "boolean"
+        },
         "processor": {
           "$ref": "#/$defs/ProcessorModel"
         }

@@ -1,5 +1,6 @@
 import DiskImageKit
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
 import Virtualization
 
@@ -7,6 +8,7 @@ struct VirtualMachineConfigurationBuilder {
     var macGuestTools: URL?
     // Throws where Rosetta is not available, which osmatesd checks before the start (ADR-0134).
     var rosettaShare: () throws -> VZDirectoryShare = { try VZLinuxRosettaDirectoryShare() }
+    var nestedVirtualization: any NestedVirtualizationSupport = FrameworkNestedVirtualization()
 
     // `console` is the write end of the pipe the worker drains into the console log (ADR-0073); nil makes no console.
     // `consoleInput` is the read end of the pipe a console sign-in types into (ADR-0156).
@@ -64,6 +66,7 @@ struct VirtualMachineConfigurationBuilder {
             bootLoader.variableStore = try makeVariableStore(at: boot.variableStore)
             configuration.bootLoader = bootLoader
         case .macOS(let boot):
+            guard spec.nestedVirtualization != true else { throw NestedVirtualizationError.notOnMacOS }
             configuration.platform = try makeMacPlatform(boot, for: spec)
             configuration.bootLoader = VZMacOSBootLoader()
         case .firmware:
@@ -285,6 +288,10 @@ struct VirtualMachineConfigurationBuilder {
 
     private func makePlatform(for spec: VirtualMachineSpec) throws -> VZGenericPlatformConfiguration {
         let platform = VZGenericPlatformConfiguration()
+        if spec.nestedVirtualization == true {
+            guard nestedVirtualization.isSupported else { throw VirtualizationError.nestedVirtualizationUnsupported }
+            platform.isNestedVirtualizationEnabled = true
+        }
         if let saved = try Self.savedIdentifier(of: spec) {
             guard let identifier = VZGenericMachineIdentifier(dataRepresentation: saved.data) else {
                 throw VirtualizationError.machineIdentifierUnavailable(saved.file.path, "the file is not an identifier")

@@ -15,6 +15,8 @@ final class VirtualCPU: @unchecked Sendable {
     private(set) var midr: UInt64 = 0
     // The machine's MIDR_EL1; nil keeps the framework's (ADR-0096).
     private let processorID: UInt32?
+    // The vCPU starts at EL2, in a VM created with it (ADR-0205).
+    let hasEL2: Bool
     // The machine holds its vCPUs, and the vCPU's thread holds the machine while it runs.
     private unowned let machine: MachineContext
     private let condition = NSCondition()
@@ -24,8 +26,14 @@ final class VirtualCPU: @unchecked Sendable {
     private var generation = 0
     private var initialRegisters: [(hv_sys_reg_t, UInt64)] = []
     private var initialInterfaceRegisters: [(hv_gic_icc_reg_t, UInt64)] = []
-    // The system registers of `savedRegisters` that Hypervisor.framework reads and writes for this vCPU.
+    private var initialHypervisorInterface: [(GuestEL2.InterfaceRegister, UInt64)] = []
+    // The system registers of `savedRegisters`, and with EL2 of `GuestEL2.registers`, that Hypervisor.framework reads
+    // and writes for this vCPU.
     private(set) var acceptedRegisters: [hv_sys_reg_t] = []
+    // With EL2, the registers of the GIC's hypervisor interface it reads and writes.
+    private(set) var acceptedHypervisorInterface: [GuestEL2.InterfaceRegister] = []
+    private var lateTimer: LateTimerWatch?
+    private var loggedHypervisorCall = false
     private var kicked = false
     private var timerInjected = false
     // The machine's counter offset this vCPU's vtimer has caught up with.
@@ -55,11 +63,12 @@ final class VirtualCPU: @unchecked Sendable {
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
 
     init(
-        index: Int, processorID: UInt32?, machine: MachineContext,
+        index: Int, processorID: UInt32?, machine: MachineContext, hasEL2: Bool = false,
         readWaitTime: @escaping WaitTimeReader = hv_vcpu_get_wait_for_interrupt_time
     ) {
         self.index = index
         self.processorID = processorID
+        self.hasEL2 = hasEL2
         self.machine = machine
         self.readWaitTime = readWaitTime
     }
@@ -122,7 +131,8 @@ final class VirtualCPU: @unchecked Sendable {
         try check(
             hv_vcpu_set_sys_reg(handle, HV_SYS_REG_ID_AA64DFR0_EL1, debugFeatures & ~(0xF << 8) | 1 << 8),
             "hv_vcpu_set_sys_reg")
-        initialRegisters = Self.resetRegisters.compactMap { register in
+        let hypervisorRegisters = hasEL2 ? GuestEL2.registers.map(\.register) : []
+        initialRegisters = (Self.resetRegisters + hypervisorRegisters).compactMap { register in
             var value: UInt64 = 0
             return hv_vcpu_get_sys_reg(handle, register, &value) == HV_SUCCESS ? (register, value) : nil
         }
@@ -130,10 +140,56 @@ final class VirtualCPU: @unchecked Sendable {
             var value: UInt64 = 0
             return hv_gic_get_icc_reg(handle, register, &value) == HV_SUCCESS ? (register, value) : nil
         }
-        acceptedRegisters = Self.savedRegisters.map(\.register).filter { register in
+        acceptedRegisters = (Self.savedRegisters.map(\.register) + hypervisorRegisters).filter { register in
             var value: UInt64 = 0
             return hv_vcpu_get_sys_reg(handle, register, &value) == HV_SUCCESS
                 && hv_vcpu_set_sys_reg(handle, register, value) == HV_SUCCESS
+        }
+        if hasEL2 {
+            try createEL2()
+        }
+    }
+
+    // The ID registers without SME, the GIC's hypervisor interface as created, and the watch on the virtual timer
+    // (ADR-0205).
+    private func createEL2() throws {
+        for hidden in GuestEL2.hiddenFeatures {
+            var value: UInt64 = 0
+            guard hv_vcpu_get_sys_reg(handle, hidden.register, &value) == HV_SUCCESS, value & hidden.mask != 0 else {
+                continue
+            }
+            let result = hv_vcpu_set_sys_reg(handle, hidden.register, value & ~hidden.mask)
+            if result != HV_SUCCESS, index == 0 {
+                Self.logger.error(
+                    "Hypervisor.framework keeps \(hidden.name, privacy: .public) at \(ProcessorIdentity.hex(value), privacy: .public) beside EL2 (\(String(UInt32(bitPattern: result), radix: 16), privacy: .public))"
+                )
+            }
+        }
+        // Without it the guest has no virtual CPU interface to drive, which the run's log shows.
+        var typeRegister: UInt64 = 0
+        let typeResult = hv_gic_get_ich_reg(handle, HV_GIC_ICH_REG_VTR_EL2, &typeRegister)
+        if typeResult != HV_SUCCESS {
+            Self.logger.error(
+                "vCPU \(self.index) cannot read ICH_VTR_EL2 (\(String(UInt32(bitPattern: typeResult), radix: 16), privacy: .public))"
+            )
+        }
+        let interface =
+            typeResult == HV_SUCCESS
+            ? GuestEL2.interfaceRegisters(listRegisters: GuestEL2.listRegisters(fromTypeRegister: typeRegister)) : []
+        initialHypervisorInterface = interface.compactMap { register in register.read(handle).map { (register, $0) } }
+        acceptedHypervisorInterface = initialHypervisorInterface.compactMap { register, value in
+            (try? register.write(value, to: handle)) == nil ? nil : register
+        }
+        var memoryFeatures: UInt64 = 0
+        if index == 0, hv_vcpu_get_sys_reg(handle, HV_SYS_REG_ID_AA64MMFR1_EL1, &memoryFeatures) == HV_SUCCESS {
+            Self.logger.notice(
+                "EL2 for the guest: ID_AA64MMFR1_EL1.VH \((memoryFeatures >> 8) & 0xF), ICH_VTR_EL2 \(ProcessorIdentity.hex(typeRegister), privacy: .public), \(self.acceptedRegisters.count) system registers saved"
+            )
+        }
+        let cpu = handle
+        lateTimer = LateTimerWatch {
+            var handles = [cpu]
+            hv_vcpus_exit(&handles, 1)
         }
     }
 
@@ -211,6 +267,9 @@ final class VirtualCPU: @unchecked Sendable {
         for (register, value) in initialInterfaceRegisters {
             try check(hv_gic_set_icc_reg(handle, register, value), "hv_gic_set_icc_reg")
         }
+        for (register, value) in initialHypervisorInterface {
+            try register.write(value, to: handle)
+        }
         for index in 0..<31 {
             try set(.x(index), 0)
         }
@@ -225,6 +284,8 @@ final class VirtualCPU: @unchecked Sendable {
     func run() {
         withExtendedLifetime(machine) {
             defer {
+                lateTimer?.stop()
+                logLateTimer()
                 closeMail()
                 hv_vcpu_destroy(handle)
             }
@@ -234,10 +295,11 @@ final class VirtualCPU: @unchecked Sendable {
                         try restoreRegisters()
                         try set(.pc, entry)
                         try set(.x(0), context)
-                        // EL1 with SP_EL1, and every exception masked, as after a reset.
-                        try set(.cpsr, 0x3C5)
+                        // EL1 with SP_EL1, or EL2 with SP_EL2, and every exception masked, as after a reset.
+                        try set(.cpsr, hasEL2 ? GuestEL2.startState : 0x3C5)
                     }
                     try execute()
+                    lateTimer?.arm(at: nil)
                     powerOff()
                 }
             } catch {
@@ -290,6 +352,7 @@ final class VirtualCPU: @unchecked Sendable {
             defer { machine.gate.leave() }
             try followCounter(to: offset)
             try updateTimer()
+            try watchLateTimer()
             try check(hv_vcpu_run(handle), "hv_vcpu_run")
             if sampleRequested.load(ordering: .acquiring), sampleRequested.exchange(false, ordering: .acquiring) {
                 recordActivity()
@@ -301,6 +364,9 @@ final class VirtualCPU: @unchecked Sendable {
                     return
                 }
             case HV_EXIT_REASON_VTIMER_ACTIVATED:
+                if let lateTimer, GuestEL2.isAtEL2(cpsr: try get(.cpsr)) {
+                    lateTimer.reported.add(1, ordering: .relaxed)
+                }
                 try injectTimer()
             case HV_EXIT_REASON_CANCELED:
                 continue
@@ -322,6 +388,7 @@ final class VirtualCPU: @unchecked Sendable {
             try accessDevice(syndrome: syndrome, address: exception.physical_address)
             try advance()
         case 0x16:
+            if hasEL2 { try noteHypervisorCall() }
             // The return address of an HVC is already the next instruction.
             return try callFirmware()
         case 0x17:
@@ -379,6 +446,18 @@ final class VirtualCPU: @unchecked Sendable {
         Self.logger.debug("\(Self.trappedRegister(syndrome: syndrome), privacy: .public)")
         let isRead = syndrome & 1 != 0
         let register = Int((syndrome >> 5) & 0x1F)
+        // A machine with EL2 reads and writes the registers Hypervisor.framework keeps for it (ADR-0205).
+        if hasEL2, let kept = GuestEL2.passedThrough[GuestEL2.encoding(ofSyndrome: syndrome)] {
+            if isRead {
+                var value: UInt64 = 0
+                try check(hv_vcpu_get_sys_reg(handle, kept.register, &value), "hv_vcpu_get_sys_reg(\(kept.name))")
+                if register != 31 { try set(.x(register), value) }
+            } else {
+                let value = register == 31 ? 0 : try get(.x(register))
+                try check(hv_vcpu_set_sys_reg(handle, kept.register, value), "hv_vcpu_set_sys_reg(\(kept.name))")
+            }
+            return
+        }
         if isRead, register != 31 {
             try set(.x(register), 0)
         }
@@ -472,6 +551,65 @@ final class VirtualCPU: @unchecked Sendable {
             hv_gic_set_redistributor_reg(handle, HV_GIC_REDISTRIBUTOR_REG_GICR_ISPENDR0, 1 << Self.timerInterrupt),
             "hv_gic_set_redistributor_reg")
         timerInjected = true
+    }
+
+    // At EL2 the GIC may not deliver the virtual timer (ADR-0205): once the vCPU is at EL2 with its timer due, it
+    // comes out of the guest after the deadline's grace, and raises the interrupt when the GIC has it neither pending
+    // nor active. A vCPU below EL2, or without a timer due, arms nothing.
+    private func watchLateTimer() throws {
+        guard let lateTimer else { return }
+        guard GuestEL2.isAtEL2(cpsr: try get(.cpsr)), let deadline = try timerDeadline() else {
+            lateTimer.arm(at: nil)
+            return
+        }
+        var offset: UInt64 = 0
+        try check(hv_vcpu_get_vtimer_offset(handle, &offset), "hv_vcpu_get_vtimer_offset")
+        let now = mach_absolute_time() &- offset
+        if LateTimerWatch.isLate(deadline: deadline, now: now), try !isTimerInterruptHeld() {
+            try check(
+                hv_gic_set_redistributor_reg(handle, HV_GIC_REDISTRIBUTOR_REG_GICR_ISPENDR0, 1 << Self.timerInterrupt),
+                "hv_gic_set_redistributor_reg")
+            let raised = lateTimer.raised.add(1, ordering: .relaxed).newValue
+            if raised == 1 {
+                Self.logger.notice(
+                    "vCPU \(self.index) raised its virtual timer at EL2 itself, \(Self.seconds(ticks: now - deadline) * 1000, format: .fixed(precision: 1)) ms after its deadline: the GIC had not (ADR-0205)"
+                )
+            }
+        }
+        lateTimer.arm(at: LateTimerWatch.nextCheck(deadline: deadline, now: now).map { $0 &+ offset })
+    }
+
+    private func isTimerInterruptHeld() throws -> Bool {
+        var pending: UInt64 = 0
+        var active: UInt64 = 0
+        try check(
+            hv_gic_get_redistributor_reg(handle, HV_GIC_REDISTRIBUTOR_REG_GICR_ISPENDR0, &pending),
+            "hv_gic_get_redistributor_reg")
+        try check(
+            hv_gic_get_redistributor_reg(handle, HV_GIC_REDISTRIBUTOR_REG_GICR_ISACTIVER0, &active),
+            "hv_gic_get_redistributor_reg")
+        return (pending | active) & 1 << Self.timerInterrupt != 0
+    }
+
+    // What the run measures: how often the engine raised the timer at EL2, and how often the framework reported it.
+    private func logLateTimer() {
+        guard let lateTimer else { return }
+        let raised = lateTimer.raised.load(ordering: .relaxed)
+        let reported = lateTimer.reported.load(ordering: .relaxed)
+        Self.logger.notice(
+            "vCPU \(self.index) at EL2: the engine raised the virtual timer \(raised) times, Hypervisor.framework reported it \(reported) times (ADR-0205)"
+        )
+    }
+
+    // Once a run: PSCI comes through SMC on a machine with EL2, so an HVC that leaves the guest is the run's to see.
+    private func noteHypervisorCall() throws {
+        guard !loggedHypervisorCall else { return }
+        loggedHypervisorCall = true
+        let state = ProcessorIdentity.hex(try get(.cpsr))
+        let function = ProcessorIdentity.hex(try get(.x(0)))
+        Self.logger.notice(
+            "vCPU \(self.index) left the guest with an HVC at CPSR \(state, privacy: .public), function \(function, privacy: .public) (ADR-0205)"
+        )
     }
 
     private func updateTimer() throws {
@@ -629,6 +767,9 @@ extension VirtualCPU {
         var isTimerMasked: Bool
         var isTimerInjected: Bool
         var power: Power
+        // With EL2, ICC_SRE_EL2 and the ICH registers, in the order a restore writes them; absent without it, so a
+        // machine without EL2 saves what it did before (ADR-0205).
+        var hypervisorInterface: [RegisterValue]? = nil
 
         func problems(at index: Int, on host: MachineState.Host) -> [String] {
             var problems: [String] = []
@@ -642,6 +783,9 @@ extension VirtualCPU {
                 problems.append(
                     "vCPU \(index) holds \(refused.map(VirtualCPU.name(of:)).joined(separator: ", ")), which a vCPU here "
                         + "does not take")
+            }
+            if (hypervisorInterface ?? []).contains(where: { !host.hypervisorInterfaceRegisters.contains($0.id) }) {
+                problems.append("vCPU \(index) holds GIC hypervisor registers, which a vCPU here does not take")
             }
             switch (matrix, host.streamingVectorLength) {
             case (nil, _):
@@ -743,7 +887,7 @@ extension VirtualCPU {
     }
 
     static func name(of id: UInt32) -> String {
-        savedRegisters.first { UInt32($0.register.rawValue) == id }?.name
+        (savedRegisters + GuestEL2.registers).first { UInt32($0.register.rawValue) == id }?.name
             ?? "system register 0x\(String(id, radix: 16))"
     }
 
@@ -804,7 +948,20 @@ extension VirtualCPU {
                 RegisterValue(id: UInt32($0.rawValue), value: try interfaceRegister($0))
             },
             runningPriority: try interfaceRegister(HV_GIC_ICC_REG_RPR_EL1), hasPendingError: hasPendingError,
-            matrix: try capturedSME(), isTimerMasked: isTimerMasked, isTimerInjected: timerInjected, power: power)
+            matrix: try capturedSME(), isTimerMasked: isTimerMasked, isTimerInjected: timerInjected, power: power,
+            hypervisorInterface: try capturedHypervisorInterface())
+    }
+
+    // Nil without EL2, so that such a machine saves what it did before (ADR-0205).
+    private func capturedHypervisorInterface() throws -> [RegisterValue]? {
+        guard hasEL2 else { return nil }
+        return try acceptedHypervisorInterface.map { register in
+            guard let value = register.read(handle) else {
+                throw HypervisorError.call(
+                    "hv_gic_get_ich_reg(\(register.id))", hv_return_t(truncatingIfNeeded: HV_ERROR))
+            }
+            return RegisterValue(id: register.id, value: value)
+        }
     }
 
     // On the vCPU's thread, after its ID registers and the GIC, and before any vCPU runs. Every vCPU gets the same
@@ -839,6 +996,13 @@ extension VirtualCPU {
             let register = hv_gic_icc_reg_t(rawValue: UInt16(truncatingIfNeeded: entry.id))
             guard try interfaceRegister(register) != entry.value else { continue }
             try check(hv_gic_set_icc_reg(handle, register, entry.value), "hv_gic_set_icc_reg(\(entry.id))")
+        }
+        for entry in saved.hypervisorInterface ?? [] {
+            guard let register = acceptedHypervisorInterface.first(where: { $0.id == entry.id }) else {
+                throw HypervisorError.savedStateUnusable("vCPU \(index) does not take GIC register \(entry.id)")
+            }
+            guard register.read(handle) != entry.value else { continue }
+            try register.write(entry.value, to: handle)
         }
         try check(hv_vcpu_set_serror(handle, saved.hasPendingError), "hv_vcpu_set_serror")
         try check(hv_vcpu_set_vtimer_offset(handle, counterOffset), "hv_vcpu_set_vtimer_offset")
@@ -891,8 +1055,9 @@ extension VirtualCPU {
         }
     }
 
+    // A vCPU with EL2 has no SME (ADR-0205).
     private func capturedSME() throws -> SMEState? {
-        guard let length = Self.streamingVectorLength else { return nil }
+        guard !hasEL2, let length = Self.streamingVectorLength else { return nil }
         var state = hv_vcpu_sme_state_t()
         try check(hv_vcpu_get_sme_state(handle, &state), "hv_vcpu_get_sme_state")
         var matrix = SMEState(

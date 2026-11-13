@@ -15,23 +15,27 @@ struct ACPITables {
     let caches: [ProcessorCache]
     // The 64-bit PCI window of a machine with the accelerated GPU (ADR-0193).
     let highPCIMemory: Range<UInt64>?
+    // A machine whose vCPUs start at EL2 (ADR-0205).
+    let el2: GuestEL2?
 
     init(
         cpuCount: Int, caches: [ProcessorCache], interruptController: InterruptController, tpm: TPMInterfaceKind?,
-        batterySerial: String, hasGenerationCounter: Bool = false, highPCIMemory: Range<UInt64>? = nil
+        batterySerial: String, hasGenerationCounter: Bool = false, highPCIMemory: Range<UInt64>? = nil,
+        el2: GuestEL2? = nil
     ) {
         self.init(
             cpuCount: cpuCount, caches: caches, redistributorRegion: interruptController.layout.redistributorRegion,
             messageFrameSize: interruptController.messageFrameSize,
             messageInterrupts: interruptController.messageInterrupts, tpm: tpm, batterySerial: batterySerial,
-            hasGenerationCounter: hasGenerationCounter, highPCIMemory: highPCIMemory)
+            hasGenerationCounter: hasGenerationCounter, highPCIMemory: highPCIMemory, el2: el2)
     }
 
     init(
         cpuCount: Int, caches: [ProcessorCache], redistributorRegion: InterruptController.RedistributorRegion,
         messageFrameSize: UInt64, messageInterrupts: Range<UInt32>, tpm: TPMInterfaceKind?, batterySerial: String,
-        hasGenerationCounter: Bool = false, highPCIMemory: Range<UInt64>? = nil
+        hasGenerationCounter: Bool = false, highPCIMemory: Range<UInt64>? = nil, el2: GuestEL2? = nil
     ) {
+        self.el2 = el2
         self.highPCIMemory = highPCIMemory
         self.cpuCount = cpuCount
         self.caches = caches
@@ -131,14 +135,15 @@ struct ACPITables {
         return table
     }
 
-    // FADT 6.3 of a hardware-reduced platform whose CPUs start through PSCI over HVC (5.2.9).
+    // FADT 6.3 of a hardware-reduced platform whose CPUs start through PSCI over HVC, or over SMC with EL2 (5.2.9).
     private func fixedDescription(dsdt: Int) -> Data {
         var body = Data(count: 276 - 36)
         func put<T: FixedWidthInteger>(_ value: T, at offset: Int) {
             body.replaceSubrange(offset - 36..<offset - 36 + MemoryLayout<T>.size, with: AML.bytes(value))
         }
         put(UInt32(1 << 20), at: 112)
-        put(UInt16(0b11), at: 129)
+        // PSCI_COMPLIANT, and PSCI_USE_HVC without EL2.
+        put(UInt16(el2 == nil ? 0b11 : 0b01), at: 129)
         put(UInt8(3), at: 131)
         put(UInt64(dsdt), at: 140)
         return Self.table("FACP", revision: 6, body)
@@ -152,6 +157,9 @@ struct ACPITables {
             cpu.append(contentsOf: AML.bytes(UInt32(index)) + AML.bytes(UInt32(index)) + AML.bytes(UInt32(1)))
             // No parking protocol; the PMU's level-triggered interrupt.
             cpu.append(contentsOf: AML.bytes(UInt32(0)) + AML.bytes(UInt32(HV_GIC_INT_PERFORMANCE_MONITOR.rawValue)))
+            // GICv3 has no GICV or GICH frame to give; the VGIC maintenance interrupt with EL2.
+            cpu.append(Data(count: 56 - cpu.count))
+            cpu.append(contentsOf: AML.bytes(el2?.maintenanceInterrupt ?? 0))
             cpu.append(Data(count: 68 - cpu.count))
             cpu.append(contentsOf: AML.bytes(UInt64(VirtualCPU.affinity(ofIndex: index))))
             cpu.append(Data(count: 80 - cpu.count))
@@ -227,10 +235,11 @@ struct ACPITables {
             + [fitsAssociativity ? UInt8(cache.ways) : 0, attributes] + AML.bytes(cache.lineSize)
     }
 
-    // GTDT: the architected timers' private interrupts, level-triggered, active high and always on (5.2.25).
+    // GTDT: the architected timers' private interrupts, level-triggered, active high and always on (5.2.25). The
+    // non-secure EL2 timer's is the framework's with EL2.
     private func genericTimer() -> Data {
         var body = Data(AML.bytes(UInt64.max) + AML.bytes(UInt32(0)))
-        for interrupt in [29, 30, 27, 26] as [UInt32] {
+        for interrupt in [29, 30, 27, el2?.physicalTimerInterrupt ?? 26] as [UInt32] {
             body.append(contentsOf: AML.bytes(interrupt) + AML.bytes(UInt32(1 << 2)))
         }
         body.append(contentsOf: AML.bytes(UInt64.max) + AML.bytes(UInt32(0)) + AML.bytes(UInt32(0)))

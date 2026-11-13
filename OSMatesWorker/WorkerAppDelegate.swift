@@ -233,7 +233,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 presentFurtherDisplays: { [weak self] displays in self?.present(displays) },
                 openUSB: { try await usbDevices.open($0) }, makeGPURenderer: makeGPURenderer,
                 camera: CameraHosts.make(machine: id, logger: logger),
-                makeSecurityKey: SecurityKeys.maker(questions: securityKeyQuestions)),
+                makeSecurityKey: SecurityKeys.maker(questions: securityKeyQuestions),
+                nestedVirtualization: HypervisorNestedVirtualization()),
         ])
         let guestAgents = Result { try GuestAgentPackages.load(from: resources) }.mapError { error in
             ServiceError.guestAgentUnavailable("The app's guest agents cannot be read: \(error)")

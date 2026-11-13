@@ -145,9 +145,8 @@ extension VirtualMachineCommand {
                 that starts later on the same port loses its localhost clients to the forward until --unforward \
                 removes it. Clones and `osmates run` get none.
 
-                --cpus, --memory, --processor-name, --network, --rosetta, --3d, --secure-boot, --security-key and \
-                --displays change \
-                only while the machine is shut down. --cpus and --memory stay within what the machine may have on this Mac: the Mac's processors and memory, its \
+                --cpus, --memory, --processor-name, --network, --rosetta, --3d, --secure-boot, --security-key, \
+                --displays and --nested-virtualization change only while the machine is shut down. --cpus and --memory stay within what the machine may have on this Mac: the Mac's processors and memory, its \
                 engine's limits and its system's minimums. --network is nat, shared:<name> or host-only:<name>. \
                 Machines on a shared network reach each other, this Mac and the internet; on a host-only network, \
                 each other and this Mac only. A name is one kind: one another machine uses with the other kind is \
@@ -229,6 +228,11 @@ extension VirtualMachineCommand {
                 start, for passkeys and security keys in the guest. Each time a site uses it, the machine's window \
                 asks you, and Touch ID or your Mac's password confirms it; agents can't. Its passkeys stay in this \
                 machine on this Mac. --no-security-key takes it away and erases them. Clones start without one.
+
+                --nested-virtualization lets a Windows or Linux machine run its own hypervisor from its next start, \
+                such as WSL2 and Hyper-V in Windows or KVM in Linux, on a Mac with an M3 chip or later. It's off on \
+                new machines; --no-nested-virtualization turns it off. A snapshot with memory keeps it, and a revert \
+                to one puts it back.
 
                 --displays gives a machine on OSMates' engine 1 to 4 displays from its next start. Linux draws each \
                 in a window of its own. Windows' display driver draws only the first, and with more than one, that \
@@ -367,6 +371,11 @@ extension VirtualMachineCommand {
                 valueName: "count"))
         var displays: Int?
 
+        @Flag(
+            inversion: .prefixedNo,
+            help: "Let the machine run its own hypervisor, such as WSL2 or KVM, from its next start; M3 and later.")
+        var nestedVirtualization: Bool?
+
         @OptionGroup var output: OutputOptions<MachineInfo>
 
         func validate() throws {
@@ -377,6 +386,7 @@ extension VirtualMachineCommand {
                     || camera != nil || cameraDevice != nil
                     || keepAwake != nil || startAtLogin != nil || watchdog != nil || rosetta != nil
                     || graphics3D != nil || secureBoot != nil || securityKey != nil || displays != nil
+                    || nestedVirtualization != nil
             else { throw ValidationError("Name a setting to change, such as --cpus, --clipboard or --forward.") }
             guard !readOnly || !share.isEmpty else { throw ValidationError("--read-only goes with --share.") }
             if address != nil, network?.choice.network == nil {
@@ -411,6 +421,7 @@ extension VirtualMachineCommand {
                     secureBoot.map { MachineSettingChange.secureBoot($0) },
                     securityKey.map { MachineSettingChange.securityKey($0) },
                     displays.map { MachineSettingChange.displayCount($0) },
+                    nestedVirtualization.map { MachineSettingChange.nestedVirtualization($0) },
                 ].compactMap(\.self)
             let service = makeService()
             if let disk {
@@ -521,6 +532,10 @@ extension VirtualMachineCommand {
                 lines.append(
                     VirtualMachineToolbox.describe(
                         displayCount: count, guestDrawsOne: info.guestDrawsOneDisplay == true, fromNextStart: true))
+            }
+            if nestedVirtualization != nil {
+                let on = info.configuration.map { $0.nestedVirtualization == true } ?? (nestedVirtualization == true)
+                lines.append(VirtualMachineToolbox.describe(nestedVirtualization: on))
             }
             print(lines.isEmpty ? "Changed \(machine)." : lines.joined(separator: "\n"))
         }

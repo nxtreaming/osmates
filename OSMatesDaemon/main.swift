@@ -100,13 +100,15 @@ for driver in WindowsDriver.all.map(\.folder) + [WindowsInstaller.winFsp.folder]
 }
 
 // Virtualization.framework says what it allows and whether it runs here; the engine has the Mac's processors and
-// memory (ADR-0047, ADR-0106).
+// memory (ADR-0047, ADR-0106). Each framework says whether its machines may run their own hypervisor (ADR-0205).
 let allowed = VZVirtualMachineConfiguration.self
 let host = HostCapacity(
     processorCount: ProcessInfo.processInfo.processorCount, memorySize: ProcessInfo.processInfo.physicalMemory,
     virtualization: EngineLimits(
         cpuCounts: allowed.minimumAllowedCPUCount...allowed.maximumAllowedCPUCount,
-        memorySizes: allowed.minimumAllowedMemorySize...allowed.maximumAllowedMemorySize),
+        memorySizes: allowed.minimumAllowedMemorySize...allowed.maximumAllowedMemorySize,
+        nestedVirtualization: VZGenericPlatformConfiguration.isNestedVirtualizationSupported),
+    engineNestedVirtualization: HypervisorNestedVirtualization().isSupported,
     virtualizationIsSupported: VZVirtualMachine.isSupported)
 // The audit trail beside the library, which osmatesd alone writes and which outlives every machine (ADR-0098).
 let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"

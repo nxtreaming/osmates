@@ -14,6 +14,8 @@ public enum HypervisorError: Error, Equatable, Sendable {
     case overLimit(String)
     // This Mac's GIC redistributor region and the room the memory map has for it, in bytes (ADR-0018).
     case redistributorRegionTooLarge(size: UInt64, room: UInt64)
+    // The machine has nested virtualization, and this Mac's Hypervisor.framework gives no EL2 (ADR-0205).
+    case nestedVirtualizationUnsupported
 }
 
 extension HypervisorError: CustomStringConvertible {
@@ -43,6 +45,9 @@ extension HypervisorError: CustomStringConvertible {
         case .redistributorRegionTooLarge(let size, let room):
             "This Mac's Hypervisor.framework gives the GIC a redistributor region of \(binarySize(size)), and the "
                 + "engine's memory map has room for \(binarySize(room)), so the engine runs no machine."
+        case .nestedVirtualizationUnsupported:
+            "This Mac doesn't offer nested virtualization, which needs an M3 chip or later. Turn it off in the "
+                + "machine's settings to start the machine."
         }
     }
 }

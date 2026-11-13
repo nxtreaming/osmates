@@ -62,6 +62,8 @@ struct MachineState: Codable, Equatable, Sendable {
         var hasGenerationCounter: Bool
         // The SHA-256 of the firmware, which the guest's memory holds parts of.
         var firmware: Data
+        // Its vCPUs ran at EL2, whose registers it holds; absent without it (ADR-0205).
+        var nestedVirtualization: Bool? = nil
 
         func problems(on machine: Shape) -> [String] {
             var problems: [String] = []
@@ -84,6 +86,12 @@ struct MachineState: Codable, Equatable, Sendable {
             differs("MAC address", macAddress, machine.macAddress) { $0.map { "the \($0)" } ?? "no" }
             differs("TPM", hasTPM, machine.hasTPM) { $0 ? "a" : "no" }
             differs("VM generation counter", hasGenerationCounter, machine.hasGenerationCounter) { $0 ? "a" : "no" }
+            let saved = nestedVirtualization ?? false
+            let here = machine.nestedVirtualization ?? false
+            if saved != here {
+                let text = { (on: Bool) in on ? "nested virtualization on" : "nested virtualization off" }
+                problems.append("it was saved with \(text(saved)), and the machine has \(text(here))")
+            }
             if firmware != machine.firmware {
                 problems.append("it was saved with other firmware than the machine has")
             }
@@ -100,6 +108,8 @@ struct MachineState: Codable, Equatable, Sendable {
         var streamingVectorLength: Int?
         // The system registers a new vCPU of the machine reads and takes back, by Hypervisor.framework's numbers.
         var systemRegisters: Set<UInt32>
+        // With EL2, the registers of the GIC's hypervisor interface it reads and takes back (ADR-0205).
+        var hypervisorInterfaceRegisters: Set<UInt32> = []
         // The engine's revision of this build.
         var engineRevision: String? = nil
     }

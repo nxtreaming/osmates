@@ -24,6 +24,7 @@ A machine is a virtual computer. The system inside it is the guest. The guest ag
 - Write scripts: [Write scripts](api.md).
 - Drive machines from a program: [Drive machines from Python or TypeScript](sdk.md).
 - Run Vagrant projects: [Run Vagrant machines](vagrant.md).
+- Run WSL2, KVM or Docker with KVM in a machine: [Run a hypervisor inside a machine](nested-virtualization.md).
 
 ## Get help
 

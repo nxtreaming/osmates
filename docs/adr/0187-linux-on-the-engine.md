@@ -133,6 +133,9 @@ buffers posted.
   `camera`, a setting that is off until the person turns it on.
 - The table is amended by [ADR-0199](0199-fido-security-key-on-the-engine.md) on 2026-11-13: the engine gives Windows
   and Linux a FIDO2 security key, `securityKey`, a setting that is off until the person turns it on.
+- Point 1 is amended by [ADR-0205](0205-nested-virtualization-at-el2.md) on 2026-11-13: the table gains nested
+  virtualization, for Windows and Linux on the engine and Linux on Virtualization.framework, and
+  `takesNestedVirtualization` reads it. Whether this Mac offers it is each engine's `EngineLimits`, outside the table.
 
 Tests: `EngineChoiceTests`, `MachineLibraryEngineTests`, `VirtioSocketTests`, `SocketConnectionsTests`,
 `FileMachineStoreTests.stagesAMachinesOwnFirmware`, `FileMachineStoreTests.leavesNoFirmwareBehindWhenStagingFails`,

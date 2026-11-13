@@ -29,6 +29,7 @@ public enum VirtualizationError: Error, Sendable, Equatable {
     case rosettaUnavailable(String)
     // The store did not take Secure Boot on (ADR-0167).
     case secureBootUnavailable(String, String)
+    case nestedVirtualizationUnsupported
 }
 
 extension VirtualizationError: CustomStringConvertible {
@@ -86,6 +87,9 @@ extension VirtualizationError: CustomStringConvertible {
             "Virtualization.framework keeps the machine's real-time clock, which OSMates does not set."
         case .rosettaUnavailable(let reason):
             "Rosetta for Linux is not available: \(reason)"
+        case .nestedVirtualizationUnsupported:
+            "This Mac doesn't offer nested virtualization, which needs an M3 chip or later. Turn it off in the "
+                + "machine's settings to start the machine."
         }
     }
 }

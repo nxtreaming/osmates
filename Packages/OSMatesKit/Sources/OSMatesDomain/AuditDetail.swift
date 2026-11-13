@@ -262,6 +262,7 @@ public enum AuditDetail {
         case .displayCount(let count): ["displayCount": AuditValue(count)]
         case .secureBoot(let on): ["secureBoot": AuditValue(on)]
         case .securityKey(let on): ["securityKey": AuditValue(on)]
+        case .nestedVirtualization(let on): ["nestedVirtualization": AuditValue(on)]
         case .egress(let edit): ["egress": AuditValue(edit.description)]
         // By the disc's name, not its path (ADR-0152).
         case .disc(let change): ["disc": .object(disc(change))]

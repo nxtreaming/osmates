@@ -95,6 +95,9 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     // An agent sandbox's run, which takes no USB device that could reach a network around its filter; a spec file may
     // leave it out (ADR-0086 decision 17, ADR-0191).
     public var isSandbox: Bool?
+    // The guest runs its own hypervisor, on a Mac that offers it; a spec file may leave it out, which is off
+    // (ADR-0205).
+    public var nestedVirtualization: Bool?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -134,7 +137,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         egress: EgressPolicy? = nil,
         egressLog: URL? = nil,
         savedNetworkPath: SavedNetworkPath? = nil,
-        acceleratedGraphics: Bool? = nil
+        acceleratedGraphics: Bool? = nil,
+        nestedVirtualization: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -174,6 +178,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.egressLog = egressLog
         self.savedNetworkPath = savedNetworkPath
         self.acceleratedGraphics = acceleratedGraphics
+        self.nestedVirtualization = nestedVirtualization
     }
 
     public func validate() throws {
@@ -272,6 +277,9 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         }
         if securityKey != nil, !takesSecurityKey {
             throw VirtualMachineSpecError.invalidSecurityKey(.notOnThisMachine)
+        }
+        if nestedVirtualization == true, !takesNestedVirtualization {
+            throw VirtualMachineSpecError.invalidNestedVirtualization(.notOnMacOS)
         }
         try validateWindowsDisplayAndDrivers()
         if guestToolsDisc != nil, boot.engine != .hypervisor, !isLinuxOnUEFI {
@@ -385,6 +393,11 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         acceleratedGraphics == true && takesAcceleratedGraphics
     }
 
+    // Whether the Mac offers it, each engine checks as it makes the machine (ADR-0205).
+    public var takesNestedVirtualization: Bool {
+        boot.engine.takesNestedVirtualization(system)
+    }
+
     public var takesSound: Bool {
         boot.engine.takesSound(system) || sound != nil
     }
@@ -405,6 +418,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         if camera?.on == true, takesCamera { on.insert(.camera) }
         if securityKey != nil, takesSecurityKey { on.insert(.securityKey) }
         if case .uefi(let uefi) = boot, uefi.secureBoot == true { on.insert(.secureBoot) }
+        if nestedVirtualization == true, takesNestedVirtualization { on.insert(.nestedVirtualization) }
         return EngineFacts(
             engine: boot.engine, system: system ?? .linux, settingsOn: on, adding: sound != nil ? [.sound] : [],
             removing: hasAcceleratedGraphics ? [.memorySnapshots] : [])
@@ -675,6 +689,7 @@ public enum VirtualMachineSpecError: Error, Equatable, Sendable {
     case invalidRosetta(RosettaError)
     case invalidAcceleratedGraphics(AcceleratedGraphicsError)
     case invalidSecurityKey(SecurityKeyError)
+    case invalidNestedVirtualization(NestedVirtualizationError)
     case guestToolsDiscNotHere
     case nvmeNotHere
 }
@@ -732,6 +747,8 @@ extension VirtualMachineSpecError: CustomStringConvertible {
         case .invalidAcceleratedGraphics(let error):
             error.description
         case .invalidSecurityKey(let error):
+            error.description
+        case .invalidNestedVirtualization(let error):
             error.description
         case .guestToolsDiscNotHere:
             "Only a machine on OSMates' engine, or Linux on Virtualization.framework, carries the guest tools' disc."

@@ -11,23 +11,27 @@ struct MachineDescription {
     let tpm: TPMInterfaceKind?
     // The 64-bit PCI window of a machine with the accelerated GPU (ADR-0193).
     let highPCIMemory: Range<UInt64>?
+    // A machine whose vCPUs start at EL2 (ADR-0205).
+    let el2: GuestEL2?
 
     init(
         cpuCount: Int, memorySize: UInt64, interruptController: InterruptController, tpm: TPMInterfaceKind?,
-        highPCIMemory: Range<UInt64>? = nil
+        highPCIMemory: Range<UInt64>? = nil, el2: GuestEL2? = nil
     ) {
         self.init(
             cpuCount: cpuCount, memorySize: memorySize, distributorSize: interruptController.distributorSize,
             redistributorRegion: interruptController.layout.redistributorRegion,
             messageFrameSize: interruptController.messageFrameSize,
-            messageInterrupts: interruptController.messageInterrupts, tpm: tpm, highPCIMemory: highPCIMemory)
+            messageInterrupts: interruptController.messageInterrupts, tpm: tpm, highPCIMemory: highPCIMemory, el2: el2)
     }
 
     init(
         cpuCount: Int, memorySize: UInt64, distributorSize: UInt64,
         redistributorRegion: InterruptController.RedistributorRegion, messageFrameSize: UInt64,
-        messageInterrupts: Range<UInt32>, tpm: TPMInterfaceKind?, highPCIMemory: Range<UInt64>? = nil
+        messageInterrupts: Range<UInt32>, tpm: TPMInterfaceKind?, highPCIMemory: Range<UInt64>? = nil,
+        el2: GuestEL2? = nil
     ) {
+        self.el2 = el2
         self.highPCIMemory = highPCIMemory
         self.cpuCount = cpuCount
         self.memorySize = memorySize
@@ -73,7 +77,7 @@ struct MachineDescription {
 
         let psci = root.child("psci")
         psci.set("compatible", strings: ["arm,psci-1.0", "arm,psci-0.2"])
-        psci.set("method", string: "hvc")
+        psci.set("method", string: el2 == nil ? "hvc" : GuestEL2.psciMethod)
 
         let gic = root.child("intc@8000000")
         gic.set("compatible", string: "arm,gic-v3")
@@ -90,6 +94,10 @@ struct MachineDescription {
         gic.set("#size-cells", cells: [2])
         gic.set("ranges")
         gic.set("phandle", cells: [Self.gicHandle])
+        // The maintenance interrupt, a level-triggered PPI, which a guest hypervisor's virtual GIC needs.
+        if let el2 {
+            gic.set("interrupts", cells: [1, el2.maintenanceInterrupt - 16, 4])
+        }
 
         let messageFrame = gic.child("v2m@8020000")
         messageFrame.set("compatible", string: "arm,gic-v2m-frame")
@@ -102,7 +110,8 @@ struct MachineDescription {
         // Private interrupts of the secure, non-secure, virtual and hypervisor timers, level triggered.
         let timer = root.child("timer")
         timer.set("compatible", string: "arm,armv8-timer")
-        timer.set("interrupts", cells: [1, 13, 4, 1, 14, 4, 1, 11, 4, 1, 10, 4])
+        let hypervisorTimer = (el2?.physicalTimerInterrupt).map { $0 - 16 } ?? 10
+        timer.set("interrupts", cells: [1, 13, 4, 1, 14, 4, 1, 11, 4, 1, hypervisorTimer, 4])
         timer.set("always-on")
 
         let clock = root.child("apb-pclk")
