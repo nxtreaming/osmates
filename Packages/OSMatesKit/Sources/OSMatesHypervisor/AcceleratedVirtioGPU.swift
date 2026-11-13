@@ -20,7 +20,7 @@ protocol MachineGPU: AnyObject, Sendable {
 
 extension VirtioGPU: MachineGPU {
     func setPreferredSize(_ display: DisplaySpec, scanout: Int) -> (number: Int, state: ChangeState) {
-        setPreferredSize(width: display.width, height: display.height, scanout: scanout)
+        setPreferredSize(width: display.width, height: display.height, scale: display.scale, scanout: scanout)
     }
 }
 
@@ -64,6 +64,7 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
     // by `deviceLock`.
     private var ram: AnyObject?
     private let system: GuestOperatingSystem?
+    private let highDynamicRange: Bool
     private let work = DispatchQueue(label: "com.osmates.hypervisor.virtio-gpu-3d", qos: .userInitiated)
     private let isScheduled = Mutex(false)
     // Serializes reading BAR 2 and placing the region, so that the last of two concurrent writes places it.
@@ -76,12 +77,14 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
     // `ram` owns `memory`.
     init(
         memory: GuestMemory, ram: AnyObject, gpu: VirglGPU, display: DisplaySpec, system: GuestOperatingSystem?,
-        hostVisible: HostVisibleRegion?, interruptLine: @escaping @Sendable (Bool) -> Void,
+        highDynamicRange: Bool = false, hostVisible: HostVisibleRegion?,
+        interruptLine: @escaping @Sendable (Bool) -> Void,
         sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
     ) {
         self.gpu = gpu
         self.ram = ram
         self.system = system
+        self.highDynamicRange = highDynamicRange
         self.hostVisible = hostVisible
         scanoutCount = gpu.scanoutCount
         displays = Array(
@@ -109,21 +112,29 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
     }
 
     // What the renderer starts with: each of `count` scanouts at the machine's display, nil when no EDID holds it.
-    static func displays(_ display: DisplaySpec, count: Int, system: GuestOperatingSystem?) -> [GPUDisplay]? {
-        guard let edid = edid(of: display, system: system) else { return nil }
+    static func displays(
+        _ display: DisplaySpec, count: Int, system: GuestOperatingSystem?, highDynamicRange: Bool = false
+    ) -> [GPUDisplay]? {
+        guard let edid = edid(of: display, system: system, highDynamicRange: highDynamicRange) else { return nil }
         return Array(
             repeating: GPUDisplay(width: display.width, height: display.height, edid: edid.bytes), count: count)
     }
 
     // The display's size at its scale tells a Linux desktop which scale to pick, as on Virtualization.framework
-    // (ADR-0157); the EDID offers 120 Hz as the engine's 2D GPU's does (ADR-0189). Nil for a size no EDID holds.
-    static func edid(of display: DisplaySpec, system: GuestOperatingSystem?) -> EDID? {
-        let size = display.linuxPhysicalSize
+    // (ADR-0157), and Windows its default scale (ADR-0206); the EDID offers 120 Hz as the engine's 2D GPU's does
+    // (ADR-0189), and HDR where the machine has it. Nil for a size no EDID holds.
+    static func edid(of display: DisplaySpec, system: GuestOperatingSystem?, highDynamicRange: Bool = false) -> EDID? {
+        let size: (width: Int, height: Int)? =
+            switch system {
+            case .linux: display.linuxPhysicalSize
+            case .windows: display.windowsPhysicalSize
+            case .macOS, .freeBSD, nil: nil
+            }
         return EDID(
             width: display.width, height: display.height,
             limits: DisplaySpec.limits(engine: .hypervisor, system: system, scale: display.scale),
-            imageSize: system == .linux ? EDID.ImageSize(width: size.width, height: size.height) : nil,
-            offersHighRefresh: true)
+            imageSize: size.map { EDID.ImageSize(width: $0.width, height: $0.height) }, offersHighRefresh: true,
+            highDynamicRange: highDynamicRange ? .standard : nil)
     }
 
     // MARK: - Configuration (5.7.4)
@@ -204,7 +215,7 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
             guard displays.indices.contains(index) else {
                 return (number, .failed("the GPU has no scanout \(index)"))
             }
-            guard let edid = Self.edid(of: display, system: system) else {
+            guard let edid = Self.edid(of: display, system: system, highDynamicRange: highDynamicRange) else {
                 return (number, .failed("no EDID describes \(display.width) x \(display.height)"))
             }
             if displays[index].preferred.sameSize(as: display),

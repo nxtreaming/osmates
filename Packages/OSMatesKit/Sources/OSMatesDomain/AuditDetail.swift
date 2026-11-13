@@ -260,6 +260,7 @@ public enum AuditDetail {
         case .rosetta(let on): ["rosetta": AuditValue(on)]
         case .acceleratedGraphics(let on): ["acceleratedGraphics": AuditValue(on)]
         case .displayCount(let count): ["displayCount": AuditValue(count)]
+        case .highDynamicRange(let on): ["highDynamicRange": AuditValue(on)]
         case .secureBoot(let on): ["secureBoot": AuditValue(on)]
         case .securityKey(let on): ["securityKey": AuditValue(on)]
         case .nestedVirtualization(let on): ["nestedVirtualization": AuditValue(on)]

@@ -324,9 +324,11 @@ import Testing
         var machine = configuration(system: .windows)
         machine.display = DisplaySpec(width: 1601, height: 1000)
         #expect(throws: VirtualMachineSpecError.self) { try machine.validate() }
-        machine.display = DisplaySpec(width: 4096, height: 2160)
+        machine.display = DisplaySpec(width: 4092, height: 2160)
         #expect(throws: VirtualMachineSpecError.self) { try machine.validate() }
-        machine.display = DisplaySpec(width: 4088, height: 2160)
+        machine.display = DisplaySpec(width: 6016, height: 3384)
+        #expect(throws: VirtualMachineSpecError.self, "past viogpudo's 64 MiB") { try machine.validate() }
+        machine.display = DisplaySpec(width: 5120, height: 2880)
         try machine.validate()
         // A Linux machine runs on Virtualization.framework, whose virtio GPU gives the guest no EDID, so its widths
         // go in steps of 8 (ADR-0136); a macOS display takes any size of its range.

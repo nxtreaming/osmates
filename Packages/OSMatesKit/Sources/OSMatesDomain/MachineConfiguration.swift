@@ -88,6 +88,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
     public var displayCount: Int?
     // The guest runs its own hypervisor from its next start, on a Mac that offers it; absent is off (ADR-0205).
     public var nestedVirtualization: Bool?
+    // HDR from its next start, for a machine whose GPU gives an EDID; absent is off (ADR-0206).
+    public var highDynamicRange: Bool?
     // The latest revert and the latest restart programs in the guest asked for, which the guest agent hears of;
     // absent is none (ADR-0131).
     public var guestNotice: GuestNotice?
@@ -164,6 +166,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         acceleratedGraphics: Bool? = nil,
         displayCount: Int? = nil,
         nestedVirtualization: Bool? = nil,
+        highDynamicRange: Bool? = nil,
         guestNotice: GuestNotice? = nil,
         imported: ImportRecord? = nil,
         dataDisks: [DataDisk]? = nil,
@@ -223,6 +226,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         self.acceleratedGraphics = acceleratedGraphics
         self.displayCount = displayCount
         self.nestedVirtualization = nestedVirtualization
+        self.highDynamicRange = highDynamicRange
         self.guestNotice = guestNotice
         self.imported = imported
         self.dataDisks = dataDisks
@@ -277,6 +281,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         spec.acceleratedGraphics = acceleratedGraphics
         spec.displayCount = displayCount
         spec.nestedVirtualization = nestedVirtualization
+        // A Linux machine whose 3D acceleration went off keeps the setting for when it is back.
+        spec.highDynamicRange = highDynamicRange == true && takesHighDynamicRange ? true : nil
         spec.egress = egress
         spec.usbDevices = usbDevices.flatMap { $0.isEmpty ? nil : $0 }
         spec.isSandbox = preset == .agentSandbox ? true : nil

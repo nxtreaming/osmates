@@ -100,5 +100,8 @@ detailed timings to the connector's modes.
 
 - Point 4 is amended by [ADR-0157](0157-accelerated-linux-graphics.md) (2026-11-12): the link also ticks the presenter
   of an accelerated GPU's scanout, and runs on while a present waits or is on its way.
+- Point 1 is amended by [ADR-0206](0206-retina-and-hdr-displays-for-windows.md) (2026-11-13): a machine with HDR has
+  the extension too, with CTA-861.3's HDR static metadata and the colorimetry data blocks before the 120 Hz timing,
+  the colorimetry block last so that the byte `viogpudo` 0.1.302 skips is its 0; without HDR the bytes stay.
 
 Tests: `EDIDRefreshTests`, `EDIDTests`, `VirtioGPUTests.tellsItsDisplayAndEDID`, `FramePacingTests`, `RedrawScheduleTests`, `IntegrationTests.HypervisorEngine.ubuntuListsTheSizeAt120Hz`.

@@ -49,6 +49,7 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
     public var acceleratedGraphics: Bool?
     public var displayCount: Int?
     public var nestedVirtualization: Bool?
+    public var highDynamicRange: Bool?
     public var imported: ImportRecord?
     public var dataDisks: [DataDisk]?
     public var diskBus: DiskBus?
@@ -105,6 +106,7 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
         acceleratedGraphics = configuration.acceleratedGraphics
         displayCount = configuration.displayCount
         nestedVirtualization = configuration.nestedVirtualization
+        highDynamicRange = configuration.highDynamicRange
         imported = configuration.imported
         dataDisks = configuration.dataDisks
         diskBus = configuration.diskBus
@@ -170,6 +172,12 @@ extension ConfiguredMachine {
         engine.takesNestedVirtualization(operatingSystem)
     }
 
+    // As `VirtualMachineSpec.takesHighDynamicRange`: the engine's GPUs and Virtualization.framework's accelerated one
+    // give an EDID.
+    public var takesHighDynamicRange: Bool {
+        display != nil && (engine == .hypervisor || hasAcceleratedGraphics)
+    }
+
     // Settings have lines of their own in `vm info`, so they stay out, and so do the memory snapshots 3D rules out.
     public var engineFacts: EngineFacts {
         EngineFacts(
@@ -186,6 +194,12 @@ extension ConfiguredMachine {
     // does (ADR-0188).
     public var offersDisplayCount: Bool {
         engine == .hypervisor && display != nil && operatingSystem.displayDriverDrawsEveryScanout
+    }
+
+    // Machine Settings offers HDR only where the guest's driver draws it and the Mac's screen shows EDR; `vm set` takes
+    // it wherever the spec does (ADR-0206).
+    public func offersHighDynamicRange(screenShowsExtendedRange: Bool) -> Bool {
+        takesHighDynamicRange && screenShowsExtendedRange && operatingSystem.displayDriverDrawsHighDynamicRange
     }
 
     public var takesSound: Bool {

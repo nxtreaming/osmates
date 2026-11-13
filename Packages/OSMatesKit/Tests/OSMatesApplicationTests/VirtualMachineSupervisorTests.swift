@@ -1694,7 +1694,7 @@ extension VirtualMachineSupervisorTests {
 
         for display in [
             DisplaySpec(width: 1601, height: 1000), DisplaySpec(width: 1920, height: 1200, scale: 2),
-            DisplaySpec(width: 4096, height: 2160), DisplaySpec(width: 1920, height: 1200, scale: 3),
+            DisplaySpec(width: 6016, height: 3384), DisplaySpec(width: 1920, height: 1200, scale: 3),
         ] {
             await #expect(throws: ServiceError.self) {
                 try await resize(supervisor, to: display.width, display.height, scale: display.scale)

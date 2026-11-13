@@ -68,7 +68,9 @@ import Testing
         #expect(condition())
     }
 
-    static let scanout = GPUScanout(resource: 1, rectangle: GPURectangle(x: 0, y: 0, width: 64, height: 48))
+    // B8G8R8X8, as `show` makes it.
+    static let scanout = GPUScanout(
+        resource: 1, rectangle: GPURectangle(x: 0, y: 0, width: 64, height: 48), format: 2)
 
     @Test func streamsTheScanoutAtTheStreamsSize() async throws {
         defer { gpu.stop() }

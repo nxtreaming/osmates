@@ -299,6 +299,12 @@ extension VirtualMachineToolbox {
                 lines.append(
                     HostText(host: describe(displayCount: count, guestDrawsOne: info.guestDrawsOneDisplay == true)))
             }
+            if machine.highDynamicRange == true, machine.takesHighDynamicRange {
+                lines.append(
+                    HostText(
+                        host: describe(
+                            highDynamicRange: true, guestDrawsNone: info.guestDrawsNoHighDynamicRange == true)))
+            }
             if machine.takesSecureBoot {
                 lines.append(HostText(host: describe(secureBoot: machine.secureBoot)))
             }
@@ -526,6 +532,14 @@ extension VirtualMachineToolbox {
         }
         return "Displays: \(displayCount)\(start), each in a window of its own; screenshots name them 0 to "
             + "\(displayCount - 1)."
+    }
+
+    // `vm info` and `vm_info` say it only when it is on; `vm set` says either (ADR-0206).
+    public static func describe(highDynamicRange: Bool, guestDrawsNone: Bool, fromNextStart: Bool = false) -> String {
+        let start = fromNextStart ? " from the machine's next start" : ""
+        guard highDynamicRange else { return "HDR: off\(start)." }
+        let shown = "HDR: on\(start); the EDID says HDR10, and a 3D scanout of 16-bit floating point shows in EDR."
+        return guestDrawsNone ? shown + " The guest's display driver draws no HDR yet, so it stays SDR." : shown
     }
 
     // `vm info` and `vm_info` say it only when it is on; `vm set` says either (ADR-0157).

@@ -115,7 +115,7 @@ import Testing
     }
 
     // Only what the display can read whole: a known format, the rectangle inside the framebuffer, rows of at least
-    // its width, the last shown byte inside the blob, and a side the copy holds.
+    // its width, and the last shown byte inside the blob.
     @Test func refusesALayoutTheBlobDoesNotHold() {
         let device = makeDevice()
         guestBlob(device)
@@ -140,6 +140,32 @@ import Testing
             "a resource that is not a blob")
         #expect(type(device, Self.setScanoutBlob(0, resource: 1, rectangle: [0, 0, 64, 64])) == 0x1100, "the whole")
         #expect(device.scanouts.compactMap(\.self).count == 1)
+    }
+
+    // A copy holds a display of 64 MiB at 4 bytes a pixel, up to 8192 a side: a Windows 5K display's 5120 by 2880 and
+    // 8192 by 2048, not 8192 by 2049, 8193 by 1 or 1 by 8193, though each blob holds its rectangle (ADR-0206).
+    @Test func copiesA5KDisplayAndNoMore() throws {
+        let device = makeDevice()
+        #expect(type(device, R.contextCreate(1, contextInit: 2)) == 0x1100)
+        func show(_ id: UInt32, width: UInt32, height: UInt32) -> UInt32? {
+            let stride = width * 4
+            let size = (UInt64(stride) * UInt64(height) + 16383) / 16384 * 16384
+            #expect(type(device, R.createBlob(id, flags: 0, blob: UInt64(id), size: size)) == 0x1100)
+            renderer.update { $0.displayable.insert(id) }
+            return type(
+                device,
+                Self.setScanoutBlob(
+                    0, resource: id, rectangle: [0, 0, width, height], width: width, height: height, stride: stride))
+        }
+        #expect(show(2, width: 5120, height: 2880) == 0x1100)
+        let copy = try #require(renderer.current.copies[0])
+        #expect(copy.width == 5120 && copy.height == 2880 && copy.pixels.count == 5120 * 2880 * 4)
+        #expect(show(3, width: 8192, height: 2049) == 0x1205, "past 16777216 pixels")
+        #expect(show(4, width: 8193, height: 1) == 0x1205, "past 8192 a side")
+        #expect(show(5, width: 1, height: 8193) == 0x1205, "past 8192 a side")
+        #expect(device.scanouts[0]?.resource == 2, "a refusal leaves the scanout")
+        #expect(show(6, width: 8192, height: 2048) == 0x1100)
+        #expect(renderer.current.copies[0]?.width == 8192 && renderer.current.violations.isEmpty)
     }
 
     // The copy goes with the scanout: turned off, set to a resource, its blob unreferenced, or a reset.

@@ -121,7 +121,7 @@ import Testing
         send(device, R.request(R.header(0x0300) + R.words(0, 5, 6, 0, 2, 0, 0, 0)), on: .cursor)
         send(device, R.request(R.header(0x0301) + R.words(0, 7, 8, 0, 0, 0, 0, 0)), on: .cursor)
         #expect(changes == 4)
-        let scanout = GPUScanout(resource: 1, rectangle: GPURectangle(x: 0, y: 0, width: 64, height: 32))
+        let scanout = GPUScanout(resource: 1, rectangle: GPURectangle(x: 0, y: 0, width: 64, height: 32), format: 2)
         #expect(
             device.frame
                 == GPUFrame(scanout: scanout, cursor: GPUFrame.Cursor(resource: 2, x: 7, y: 8, width: 32, height: 32)))
@@ -154,7 +154,9 @@ import Testing
         #expect(type(device, R.attach(1, [(TestRAM.base, 4096), (TestRAM.base + 8192, 4096)])) == 0x1100)
         #expect(renderer.current.backings[1] == [4096, 4096])
         #expect(type(device, R.request(R.header(0x0103) + R.words(0, 0, 64, 32, 0, 1))) == 0x1100)
-        #expect(device.scanout == GPUScanout(resource: 1, rectangle: GPURectangle(x: 0, y: 0, width: 64, height: 32)))
+        #expect(
+            device.scanout
+                == GPUScanout(resource: 1, rectangle: GPURectangle(x: 0, y: 0, width: 64, height: 32), format: 2))
         let transfer = R.request(R.header(0x0105) + R.words(0, 0, 64, 32) + R.bytes(UInt64(0)) + R.words(1, 0))
         #expect(type(device, transfer) == 0x1100)
         let done = try #require(renderer.current.transfers.last)

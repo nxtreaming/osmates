@@ -47,6 +47,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     case acceleratedGraphics(Bool)
     // A Windows machine's displays on the engine, while it is stopped (ADR-0188).
     case displayCount(Int)
+    // HDR from the machine's next start, as its EDID says it (ADR-0206).
+    case highDynamicRange(Bool)
     case secureBoot(Bool)
     case securityKey(Bool)
     case nestedVirtualization(Bool)
@@ -72,7 +74,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             .camera, .cameraDevice, .keepsMacAwake, .egress, .disc:
             .live
         case .cpuCount, .memorySize, .network, .processorName, .rosetta, .acceleratedGraphics, .displayCount,
-            .secureBoot, .securityKey, .nestedVirtualization:
+            .highDynamicRange, .secureBoot, .securityKey, .nestedVirtualization:
             .whileStopped
         case .snapshotPolicy, .recording, .startsAtLogin, .watchdog, .grantCredential, .revokeCredential,
             .endCredential:
@@ -142,6 +144,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .displayCount(let count):
             guard spec.takesDisplayCount else { throw DisplayError.countUnavailable }
             guard DisplaySpec.counts.contains(count) else { throw DisplayError.unsupportedCount(count) }
+        case .highDynamicRange(let on):
+            guard !on || spec.takesHighDynamicRange else { throw DisplayError.highDynamicRangeUnavailable }
         case .secureBoot:
             guard case .uefi = spec.boot else { throw SecureBootError.notOnThisMachine }
         case .securityKey:
@@ -186,6 +190,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .rosetta(let on): configuration.rosetta = on ? true : nil
         case .acceleratedGraphics(let on): configuration.acceleratedGraphics = on ? true : nil
         case .displayCount(let count): configuration.displayCount = count == 1 ? nil : count
+        case .highDynamicRange(let on): configuration.highDynamicRange = on ? true : nil
         case .secureBoot(let on): configuration.secureBoot = on
         case .securityKey(let on): configuration.securityKey = on ? true : nil
         case .nestedVirtualization(let on): configuration.nestedVirtualization = on ? true : nil
@@ -239,8 +244,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
                 spec.discDrives?[index].disc = change.disc
             }
         case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .watchdog,
-            .rosetta, .acceleratedGraphics, .displayCount, .secureBoot, .securityKey, .nestedVirtualization,
-            .grantCredential, .revokeCredential, .endCredential:
+            .rosetta, .acceleratedGraphics, .displayCount, .highDynamicRange, .secureBoot, .securityKey,
+            .nestedVirtualization, .grantCredential, .revokeCredential, .endCredential:
             break
         }
     }
@@ -359,6 +364,7 @@ extension MachineSettingChange: CustomStringConvertible {
         case .rosetta(let on): "Rosetta \(on ? "on" : "off")"
         case .acceleratedGraphics(let on): "3D acceleration \(on ? "on" : "off")"
         case .displayCount(let count): count == 1 ? "1 display" : "\(count) displays"
+        case .highDynamicRange(let on): "HDR \(on ? "on" : "off")"
         case .secureBoot(let on): "Secure Boot \(on ? "on" : "off")"
         case .securityKey(let on): "security key \(on ? "on" : "off")"
         case .nestedVirtualization(let on): "nested virtualization \(on ? "on" : "off")"
@@ -455,6 +461,7 @@ public protocol ConfigurableMachine: ConfiguredMachine {
     var acceleratedGraphics: Bool? { get set }
     var nestedVirtualization: Bool? { get set }
     var displayCount: Int? { get set }
+    var highDynamicRange: Bool? { get set }
     var egress: EgressPolicy? { get set }
     var disc: URL? { get set }
     var credentials: [CredentialGrant]? { get set }
@@ -469,5 +476,10 @@ extension ConfigurableMachine {
     public var guestDrawsOneDisplay: Bool {
         engine == .hypervisor && display != nil && (displayCount ?? 1) > 1
             && !operatingSystem.displayDriverDrawsEveryScanout
+    }
+
+    // HDR the guest's display driver does not draw: the window shows its 8-bit picture as before (ADR-0206).
+    public var guestDrawsNoHighDynamicRange: Bool {
+        highDynamicRange == true && takesHighDynamicRange && !operatingSystem.displayDriverDrawsHighDynamicRange
     }
 }

@@ -11,6 +11,8 @@ public final class VirglGPU: @unchecked Sendable {
     private let displays: [GPUDisplay]
     private let limits: GPULimits
     private let hostVisible: Bool
+    // The machine's EDID says HDR, so its windows show a floating-point scanout in EDR (ADR-0206).
+    public let highDynamicRange: Bool
     // Counts what the display showed, which the device bumps on the renderer's thread and the window reads on its own.
     private let frames = Atomic<UInt64>(0)
     // Each scanout's count, what each shows and the cursor, as the device last had them on the renderer's thread.
@@ -30,18 +32,24 @@ public final class VirglGPU: @unchecked Sendable {
 
     // The scanout's preferred size, which GET_DISPLAY_INFO tells, and its EDID, if any.
     public convenience init(
-        width: Int, height: Int, edid: [UInt8]?, limits: GPULimits = .standard, hostVisible: Bool = false
+        width: Int, height: Int, edid: [UInt8]?, limits: GPULimits = .standard, hostVisible: Bool = false,
+        highDynamicRange: Bool = false
     ) {
         self.init(
-            displays: [GPUDisplay(width: width, height: height, edid: edid)], limits: limits, hostVisible: hostVisible)
+            displays: [GPUDisplay(width: width, height: height, edid: edid)], limits: limits, hostVisible: hostVisible,
+            highDynamicRange: highDynamicRange)
     }
 
     // A scanout for each display, 1 to 16 (ADR-0188).
-    public init(displays: [GPUDisplay], limits: GPULimits = .standard, hostVisible: Bool = false) {
+    public init(
+        displays: [GPUDisplay], limits: GPULimits = .standard, hostVisible: Bool = false,
+        highDynamicRange: Bool = false
+    ) {
         precondition((1...GPUProtocol.scanoutSlots).contains(displays.count), "a GPU of \(displays.count) scanouts")
         self.displays = displays
         self.limits = limits
         self.hostVisible = hostVisible
+        self.highDynamicRange = highDynamicRange
         shown = Mutex(
             Shown(
                 frames: Array(repeating: 0, count: displays.count),
@@ -193,6 +201,11 @@ public final class VirglGPU: @unchecked Sendable {
         shown.withLock { $0.frames.indices.contains(index) ? $0.frames[index] : 0 }
     }
 
+    // The virgl format of what scanout 0 shows, nil while it shows nothing; without waiting for the renderer.
+    public var scanoutFormat: UInt32? {
+        shown(onScanout: 0)?.format
+    }
+
     // What the scanout shows, as the device last had it; without waiting for the renderer.
     public func shown(onScanout index: Int) -> GPUScanout? {
         shown.withLock { $0.scanouts.indices.contains(index) ? $0.scanouts[index] : nil }
@@ -304,6 +317,10 @@ public final class VirglScanout: Sendable {
     public var metalDevice: (any MTLDevice)? { gpu.metalDevice }
 
     public var generation: UInt64 { gpu.generation(ofScanout: index) }
+
+    public var scanoutFormat: UInt32? { gpu.shown(onScanout: index)?.format }
+
+    public var highDynamicRange: Bool { gpu.highDynamicRange }
 
     public func present(
         into texture: any MTLTexture, signal event: any MTLSharedEvent, value: UInt64,

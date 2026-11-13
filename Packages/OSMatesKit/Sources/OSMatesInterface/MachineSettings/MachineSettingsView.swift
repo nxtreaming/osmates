@@ -39,18 +39,21 @@ public struct MachineSettingsView: View {
 
 // What the window takes from the Mac it runs on.
 public struct MachineSettingsHost {
-    // In points: the whole screen, and what a window can have of it.
+    // In points: the whole screen, and what a window can have of it; and whether it shows EDR, which
+    // `NSScreen.maximumPotentialExtendedDynamicRangeColorComponentValue` above 1 says.
     public struct Screen: Hashable, Sendable {
         public var width: Int
         public var height: Int
         public var visibleWidth: Int
         public var visibleHeight: Int
+        public var showsExtendedRange: Bool
 
-        public init(width: Int, height: Int, visibleWidth: Int, visibleHeight: Int) {
+        public init(width: Int, height: Int, visibleWidth: Int, visibleHeight: Int, showsExtendedRange: Bool = false) {
             self.width = width
             self.height = height
             self.visibleWidth = visibleWidth
             self.visibleHeight = visibleHeight
+            self.showsExtendedRange = showsExtendedRange
         }
     }
 

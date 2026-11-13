@@ -334,7 +334,7 @@ typealias V = VirglRequests
         #expect(throws: HypervisorError.self) { try harness.device.restore(.stateless) }
     }
 
-    // A Linux desktop picks its scale from the EDID's size; Windows' display keeps its EDID without one (ADR-0157).
+    // A Linux desktop picks its scale from the EDID's size (ADR-0157), and Windows its default scale (ADR-0206).
     @Test func describesALinuxDisplaysSize() throws {
         let retina = DisplaySpec(width: 2880, height: 1800, scale: 2)
         let linux = try #require(AcceleratedVirtioGPU.edid(of: retina, system: .linux))
@@ -342,7 +342,11 @@ typealias V = VirglRequests
         #expect(linux.imageSize == EDID.ImageSize(width: size.width, height: size.height))
         let points = try #require(AcceleratedVirtioGPU.edid(of: DisplaySpec(width: 1440, height: 900), system: .linux))
         #expect(points.highRefreshRate == EDID.offeredHighRefreshRate, "120 Hz, as the engine's 2D GPU offers")
-        #expect(try #require(AcceleratedVirtioGPU.edid(of: retina, system: .windows)).imageSize == nil)
+        let windows = retina.windowsPhysicalSize
+        #expect(
+            try #require(AcceleratedVirtioGPU.edid(of: retina, system: .windows)).imageSize
+                == EDID.ImageSize(width: windows.width, height: windows.height))
+        #expect(try #require(AcceleratedVirtioGPU.edid(of: retina, system: nil)).imageSize == nil)
         #expect(AcceleratedVirtioGPU.edid(of: DisplaySpec(width: 641, height: 480), system: .linux) == nil)
     }
 }

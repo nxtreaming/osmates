@@ -1265,6 +1265,9 @@
           },
           "type": "array"
         },
+        "highDynamicRange": {
+          "type": "boolean"
+        },
         "id": {
           "$ref": "#/$defs/VirtualMachineID"
         },
@@ -2880,6 +2883,9 @@
             "$ref": "#/$defs/PortForward"
           },
           "type": "array"
+        },
+        "highDynamicRange": {
+          "type": "boolean"
         },
         "id": {
           "$ref": "#/$defs/VirtualMachineID"

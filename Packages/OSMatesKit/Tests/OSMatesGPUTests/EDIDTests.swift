@@ -61,7 +61,8 @@ import Testing
         #expect(large[38..<52].allSatisfy { $0 != 0x01 } && Array(large[52..<54]) == [0x01, 0x01], "all seven")
     }
 
-    // Windows' per-monitor default scale comes from the image size; the host sets the scale instead.
+    // Without a size the EDID says none, as the engine's 2D GPU gives a Linux display; a Windows display's comes from
+    // its scale (ADR-0206).
     @Test func leavesTheImageSizeUnknown() throws {
         let edid = try #require(EDID(width: 2880, height: 1800, limits: Self.engine)).bytes
         #expect(edid[21] == 0 && edid[22] == 0)

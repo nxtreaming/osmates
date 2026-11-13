@@ -27,6 +27,7 @@ public final class FakeScanoutLayer: ScanoutLayer, @unchecked Sendable {
         var drawableSize = CGSize.zero
         var withholds = false
         var handed: [Drawable] = []
+        var shown: [ScanoutPresentation] = []
     }
 
     public init(device: (any MTLDevice)?) {
@@ -47,11 +48,19 @@ public final class FakeScanoutLayer: ScanoutLayer, @unchecked Sendable {
     // Every drawable handed out, in order.
     public var drawables: [Drawable] { state.withLock { $0.handed } }
 
+    // Every presentation the layer was set to, in order, and the one its drawables have.
+    public var presentations: [ScanoutPresentation] { state.withLock { $0.shown } }
+
+    public func show(_ presentation: ScanoutPresentation) {
+        state.withLock { $0.shown.append(presentation) }
+    }
+
     public func nextScanoutDrawable() -> (any ScanoutDrawable)? {
         let (size, withholds) = state.withLock { ($0.drawableSize, $0.withholds) }
         guard !withholds, size.width >= 1, size.height >= 1 else { return nil }
+        let format = state.withLock { $0.shown.last?.pixelFormat ?? .bgra8Unorm }
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .bgra8Unorm, width: Int(size.width), height: Int(size.height), mipmapped: false)
+            pixelFormat: format, width: Int(size.width), height: Int(size.height), mipmapped: false)
         descriptor.usage = [.renderTarget, .shaderRead, .shaderWrite]
         guard let texture = device?.makeTexture(descriptor: descriptor) else { return nil }
         let drawable = Drawable(texture: texture)

@@ -180,5 +180,10 @@ and give a temporary profile.
 - Points 2, 10 and 11 are amended by [ADR-0188](0188-several-displays-on-the-engine.md) (2026-11-12): each scanout
   has its own preferred size and change, one display event announces them all, and only display 0's size is recorded
   and takes input.
+- Points 1, 3 and 4, the consequence on sizes past 4088x4095, and the alternative of an EDID physical size are amended
+  by [ADR-0206](0206-retina-and-hdr-displays-for-windows.md) (2026-11-13): a Windows display on the engine goes up to
+  8184 pixels a side and 16,777,216 pixels, the 64 MiB BAR 0 still holds, so a 5K screen's 5120 x 2880 fits; past a
+  detailed timing the base block prefers the half of the size; and a Windows EDID gives its physical size at 109 points
+  an inch, which Microsoft's published default scale formula takes to the machine's scale.
 
 Tests: `EDIDTests`, `VirtioGPUTests`, `MachineDisplayTests`, `USBInputTests`, `DisplayWindowSizingTests`, `DisplayTests`, `InputActionTests`, `MachineConfigurationTests`, `WindowsAnswerFileTests`, `MachineLibraryTests`, `VirtualMachineRunnerDisplayTests`, `VirtualMachineSupervisorTests`, `GuestAgentClientTests`, `MessageEnvelopeTests`, `VirtualMachineToolboxTests`, `ToolSchemaTests`, `set_mode_reads_back_the_source_mode`, `IntegrationTests.HypervisorEngine`, `aResizeInTheFirmwareWaitsForADriver`, `IntegrationTests.DisplayControl`, `resizeIsNotAvailableAndInputFollowsTheShownSize`, `IntegrationTests.Windows`, `osmates-agent tests`, `MachineSettingsModelTests`, `offersTheScreenAndTheMachinesOwnSize`, `showsWhyTheRunningGuestDidNotShowTheSize`, `aStoppedMachineTakesTheSizeForItsNextStart`, `aResizeFromElsewhereEndsAPendingOne`, `MachineSettingsUITests.testDisplayPaneOffersSizesAndCustom`, `CustomDisplaySizeTests`, `MachineSettingsModelTests.aCustomSizeChangesTheDisplay`.

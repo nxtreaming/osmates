@@ -922,7 +922,8 @@ import Testing
     @Test func refusesADisplayOutsideTheRule() async throws {
         let (machine, _) = try await stageWindows(windowsRequest())
         try await library.commitStaged(machine)
-        for display in [DisplaySpec(width: 1600, height: 1000, scale: 2), DisplaySpec(width: 4096, height: 2160)] {
+        // A 6K screen's size is past the 64 MiB of framebuffer viogpudo takes (ADR-0206).
+        for display in [DisplaySpec(width: 1600, height: 1000, scale: 2), DisplaySpec(width: 6016, height: 3384)] {
             await #expect(throws: ServiceError.self) { try await library.setDisplay(display, of: machine) }
         }
         #expect(try await library.machine(named: "win").display == DisplaySpec(width: 2880, height: 1800, scale: 2))

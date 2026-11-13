@@ -15,6 +15,7 @@ public final class MachineSettingsModel {
         case securityKey
         case camera, cameraDevice
         case nestedVirtualization
+        case highDynamicRange
         case restart
         case shutDown, disk
         case share(String)
@@ -995,6 +996,25 @@ public final class MachineSettingsModel {
     public func setDisplayCount(_ count: Int) async {
         guard count != displayCount else { return }
         await enqueue(.setting(.displayCount(count)), field: .displayCount)
+    }
+
+    // MARK: - HDR (ADR-0206)
+
+    // Where the guest's display driver draws HDR and the screen the window is on shows EDR; a machine that has it on
+    // keeps the switch, so it can go off.
+    public func offersHighDynamicRange(screenShowsExtendedRange: Bool) -> Bool {
+        guard let configuration else { return false }
+        return configuration.offersHighDynamicRange(screenShowsExtendedRange: screenShowsExtendedRange)
+            || (highDynamicRange && configuration.takesHighDynamicRange)
+    }
+
+    public var highDynamicRange: Bool {
+        configuration?.highDynamicRange == true
+    }
+
+    public func setHighDynamicRange(_ on: Bool) async {
+        guard on != highDynamicRange else { return }
+        await enqueue(.setting(.highDynamicRange(on)), field: .highDynamicRange)
     }
 
     // MARK: - Sound (ADR-0099, ADR-0144)

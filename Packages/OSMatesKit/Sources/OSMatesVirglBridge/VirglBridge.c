@@ -31,6 +31,9 @@ struct virgl_box {
 #define OSM_SYNC_METAL_SHARED_EVENT_SIGNAL_VALUE_HI 0x34DB
 // virgl_hw.h's VIRGL_RESOURCE_Y_0_TOP: the texture holds the guest's first row at its last, as OpenGL counts rows.
 #define OSM_Y_0_TOP 1
+// virgl_hw.h's formats, which virglrenderer.h leaves out.
+#define OSM_VIRGL_FORMAT_R16G16B16A16_FLOAT 94
+#define OSM_VIRGL_FORMAT_R16G16B16X16_FLOAT 236
 
 static EGLDisplay display = EGL_NO_DISPLAY;
 static EGLConfig config;
@@ -59,6 +62,7 @@ static GLuint source_framebuffer, target_framebuffer, read_framebuffer, read_ren
 static GLuint cursor_program, cursor_sampler, cursor_vertices;
 static GLint cursor_rect, cursor_flip;
 static GLsizei read_width, read_height;
+static GLenum read_format;
 // Each scanout's copy of a blob, a texture of the display's context with its first row at its first.
 static struct {
     GLuint texture;
@@ -327,6 +331,7 @@ static void end_view(void)
     view_context = EGL_NO_CONTEXT;
     view_root = EGL_NO_CONTEXT;
     read_width = read_height = 0;
+    read_format = 0;
     memset(copies, 0, sizeof(copies));
 }
 
@@ -631,26 +636,35 @@ int osm_virgl_read(const struct osm_virgl_frame *frame, uint32_t width, uint32_t
     int result = use_view(&previous);
     if (result != 0)
         return result;
-    if (read_width != (GLsizei)width || read_height != (GLsizei)height) {
+    // A linear floating-point scanout, as HDR's scRGB, reads back sRGB-encoded, which a blit into an sRGB target
+    // does; values past 1 clip.
+    struct virgl_renderer_resource_info info;
+    bool linear = !frame->copy && frame->resource &&
+                  virgl_renderer_resource_get_info((int)frame->resource, &info) == 0 &&
+                  (info.virgl_format == OSM_VIRGL_FORMAT_R16G16B16A16_FLOAT ||
+                   info.virgl_format == OSM_VIRGL_FORMAT_R16G16B16X16_FLOAT);
+    GLenum format = linear ? GL_SRGB8_ALPHA8 : GL_RGBA8;
+    if (read_width != (GLsizei)width || read_height != (GLsizei)height || read_format != format) {
         glBindRenderbuffer(GL_RENDERBUFFER, read_renderbuffer);
-        glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, (GLsizei)width, (GLsizei)height);
+        glRenderbufferStorage(GL_RENDERBUFFER, format, (GLsizei)width, (GLsizei)height);
         glBindRenderbuffer(GL_RENDERBUFFER, 0);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, read_framebuffer);
         glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, read_renderbuffer);
         read_width = (GLsizei)width;
         read_height = (GLsizei)height;
+        read_format = format;
     }
     result = draw_frame(frame, read_framebuffer, (GLsizei)width, (GLsizei)height);
     if (result == 0) {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, read_framebuffer);
         glPixelStorei(GL_PACK_ALIGNMENT, 4);
         glPixelStorei(GL_PACK_ROW_LENGTH, 0);
-        glReadPixels(0, 0, (GLsizei)width, (GLsizei)height, reads_bgra ? GL_BGRA_EXT : GL_RGBA, GL_UNSIGNED_BYTE,
-                     pixels);
+        bool bgra = reads_bgra && !linear;
+        glReadPixels(0, 0, (GLsizei)width, (GLsizei)height, bgra ? GL_BGRA_EXT : GL_RGBA, GL_UNSIGNED_BYTE, pixels);
         GLenum error = glGetError();
         if (error != GL_NO_ERROR)
             result = fail(-50, "reading the display failed: 0x%x", error);
-        else if (!reads_bgra) {
+        else if (!bgra) {
             uint8_t *bytes = pixels;
             for (size_t offset = 0; offset < (size_t)width * height * 4; offset += 4) {
                 uint8_t red = bytes[offset];

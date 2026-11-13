@@ -2390,6 +2390,9 @@
           },
           "type": "array"
         },
+        "highDynamicRange": {
+          "type": "boolean"
+        },
         "id": {
           "$ref": "#/$defs/VirtualMachineID"
         },
@@ -4259,6 +4262,9 @@
         "$ref": "#/$defs/ForwardStatus"
       },
       "type": "array"
+    },
+    "guestDrawsNoHighDynamicRange": {
+      "type": "boolean"
     },
     "guestDrawsOneDisplay": {
       "type": "boolean"

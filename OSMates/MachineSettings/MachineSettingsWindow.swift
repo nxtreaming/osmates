@@ -107,7 +107,8 @@ private final class WindowScreenView: NSView {
         screen.map {
             MachineSettingsHost.Screen(
                 width: Int($0.frame.width), height: Int($0.frame.height), visibleWidth: Int($0.visibleFrame.width),
-                visibleHeight: Int($0.visibleFrame.height))
+                visibleHeight: Int($0.visibleFrame.height),
+                showsExtendedRange: $0.maximumPotentialExtendedDynamicRangeColorComponentValue > 1)
         }
     }
 

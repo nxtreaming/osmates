@@ -6,6 +6,12 @@ extension GuestOperatingSystem {
     public var displayDriverDrawsEveryScanout: Bool {
         self == .linux
     }
+
+    // Whether the guest's display driver scans out a 16-bit floating-point picture, which HDR needs: viogpudo is a
+    // display-only driver, to which Windows hands no HDR, and Linux's virtio_gpu offers 8-bit planes only (ADR-0206).
+    public var displayDriverDrawsHighDynamicRange: Bool {
+        false
+    }
 }
 
 // A virtual machine's display, measured in guest pixels, and how many of them a point of its window shows.
@@ -48,6 +54,19 @@ public struct DisplaySpec: Codable, Hashable, Sendable {
         )
     }
 
+    // The points an inch of a Windows display's size: 218 pixels an inch at scale 2, the density of Apple's 5K and 6K
+    // displays, which Windows' default scale formula takes to 200% at a desktop's and a laptop's viewing distance, and
+    // 109 at scale 1, which it takes to 100% (ADR-0206).
+    public static let windowsPointsPerInch = 109
+
+    // A Windows display's size in millimetres, which its EDID gives.
+    public var windowsPhysicalSize: (width: Int, height: Int) {
+        let pixelsPerMillimetre = Double(Self.windowsPointsPerInch * scale) / 25.4
+        return (
+            Int((Double(width) / pixelsPerMillimetre).rounded()), Int((Double(height) / pixelsPerMillimetre).rounded())
+        )
+    }
+
     // The same pixels at the same scale, whatever the density.
     public func sameSize(as other: DisplaySpec) -> Bool {
         width == other.width && height == other.height && scale == other.scale
@@ -61,16 +80,22 @@ public struct DisplaySpec: Codable, Hashable, Sendable {
         public var step: Int
         // Heights are multiples of it.
         public var heightStep = 1
+        // The most pixels a display has, nil for no more than its sides allow.
+        public var pixels: Int?
 
-        public init(widths: ClosedRange<Int>, heights: ClosedRange<Int>, step: Int, heightStep: Int = 1) {
+        public init(
+            widths: ClosedRange<Int>, heights: ClosedRange<Int>, step: Int, heightStep: Int = 1, pixels: Int? = nil
+        ) {
             self.widths = widths
             self.heights = heights
             self.step = step
             self.heightStep = heightStep
+            self.pixels = pixels
         }
 
         public func contains(width: Int, height: Int) -> Bool {
             widths.contains(width) && heights.contains(height) && width % step == 0 && height % heightStep == 0
+                && pixels.map { width * height <= $0 } ?? true
         }
 
         public var description: String {
@@ -82,9 +107,17 @@ public struct DisplaySpec: Codable, Hashable, Sendable {
                 heightStep == 1
                 ? "\(self.heights.lowerBound) to \(self.heights.upperBound) high"
                 : "\(self.heights.lowerBound) to \(self.heights.upperBound) high in steps of \(heightStep)"
-            return "\(widths), and \(heights)"
+            guard let pixels else { return "\(widths), and \(heights)" }
+            return "\(widths), \(heights), and \(pixels) pixels at most"
         }
     }
+
+    // viogpudo backs its framebuffers with as much memory as the GPU's BAR 0 has, 64 MiB, at each start, and refuses a
+    // later mode that needs more: 4 bytes a pixel (ADR-0044, ADR-0206).
+    public static let engineFramebufferPixels = 64 << 20 / 4
+    // A Windows display on the engine larger than a detailed timing holds gives the half of it in the EDID's base
+    // block, which holds 12 bits a side (ADR-0206).
+    public static let windowsLargestSide = 8184
 
     // The engine's EDID gives each side 12 bits, and VESA CVT counts widths in cells of 8 pixels. Windows apps expect
     // at least 720 effective lines (Microsoft); the 1024 effective columns are OSMates' own floor.
@@ -95,6 +128,11 @@ public struct DisplaySpec: Codable, Hashable, Sendable {
             switch (engine, system) {
             // Hyprland draws at scale 2 only on whole points (ADR-0157).
             case (.hypervisor, .linux): Limits(widths: 640...4088, heights: 480...4095, step: 8, heightStep: scale)
+            // A Retina screen's whole size, a 5K display's 5120 x 2880 among them, within viogpudo's framebuffer.
+            case (.hypervisor, .windows):
+                Limits(
+                    widths: 640...windowsLargestSide, heights: 480...windowsLargestSide, step: 8,
+                    pixels: engineFramebufferPixels)
             case (.hypervisor, _): Limits(widths: 640...4088, heights: 480...4095, step: 8)
             // Virtualization.framework's virtio GPU gives no EDID, so Linux takes the CVT mode of the size, whose
             // width the kernel rounds down to a multiple of 8 (ADR-0136). The accelerated GPU's EDID holds 12 bits a
@@ -136,7 +174,8 @@ public struct DisplaySpec: Codable, Hashable, Sendable {
             Double(limits.widths.lowerBound) / exact.width, Double(limits.heights.lowerBound) / exact.height, 1)
         exact = (exact.width * grow, exact.height * grow)
         let shrink = min(
-            Double(limits.widths.upperBound) / exact.width, Double(limits.heights.upperBound) / exact.height, 1)
+            Double(limits.widths.upperBound) / exact.width, Double(limits.heights.upperBound) / exact.height,
+            limits.pixels.map { (Double($0) / (exact.width * exact.height)).squareRoot() } ?? 1, 1)
         exact = (exact.width * shrink, exact.height * shrink)
         let width = Int(exact.width.rounded(.down)) / limits.step * limits.step
         let height = Int(exact.height.rounded(.down)) / limits.heightStep * limits.heightStep
@@ -342,6 +381,7 @@ public enum DisplayError: Error, Codable, Hashable, Sendable {
     case unsupportedDensity(Int)
     case unsupportedCount(Int)
     case countUnavailable
+    case highDynamicRangeUnavailable
     // Displays are counted from 0.
     case noSuchDisplay(index: Int, count: Int)
 }
@@ -365,6 +405,8 @@ extension DisplayError: CustomStringConvertible {
                 + "\(DisplaySpec.counts.upperBound)."
         case .countUnavailable:
             "Only a machine on OSMates' engine with a display, Windows or Linux, has more than one display."
+        case .highDynamicRangeUnavailable:
+            "Only a machine on OSMates' engine with a display, or a Linux machine with 3D acceleration, has HDR."
         case .noSuchDisplay(let index, let count):
             count == 1
                 ? "The machine has one display, display 0; there is no display \(index)."

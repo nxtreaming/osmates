@@ -29,7 +29,10 @@ extension HypervisorMachine {
             graphicsLogger.error("\(name, privacy: .public) runs on the 2D GPU: this process has no GPU renderer")
             return nil
         }
-        guard let initial = AcceleratedVirtioGPU.displays(display, count: displays, system: spec.guestSystem) else {
+        guard
+            let initial = AcceleratedVirtioGPU.displays(
+                display, count: displays, system: spec.guestSystem, highDynamicRange: spec.highDynamicRange == true)
+        else {
             graphicsLogger.error(
                 "\(name, privacy: .public) runs on the 2D GPU: no EDID describes \(display.width) x \(display.height)")
             return nil
@@ -41,7 +44,8 @@ extension HypervisorMachine {
                 "The GPU has no host-visible region: its window ends at \(window.upperBound >> 30) GiB, past this Mac's \(limits.maximumAddressBits)-bit guest addresses"
             )
         }
-        let gpu = VirglGPU(displays: initial, hostVisible: highWindow != nil)
+        let gpu = VirglGPU(
+            displays: initial, hostVisible: highWindow != nil, highDynamicRange: spec.highDynamicRange == true)
         do {
             try gpu.start(renderer: makeRenderer)
         } catch {

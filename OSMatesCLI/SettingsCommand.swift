@@ -146,7 +146,7 @@ extension VirtualMachineCommand {
                 removes it. Clones and `osmates run` get none.
 
                 --cpus, --memory, --processor-name, --network, --rosetta, --3d, --secure-boot, --security-key, \
-                --displays and --nested-virtualization change only while the machine is shut down. --cpus and --memory stay within what the machine may have on this Mac: the Mac's processors and memory, its \
+                --displays, --hdr and --nested-virtualization change only while the machine is shut down. --cpus and --memory stay within what the machine may have on this Mac: the Mac's processors and memory, its \
                 engine's limits and its system's minimums. --network is nat, shared:<name> or host-only:<name>. \
                 Machines on a shared network reach each other, this Mac and the internet; on a host-only network, \
                 each other and this Mac only. A name is one kind: one another machine uses with the other kind is \
@@ -237,6 +237,11 @@ extension VirtualMachineCommand {
                 --displays gives a machine on OSMates' engine 1 to 4 displays from its next start. Linux draws each \
                 in a window of its own. Windows' display driver draws only the first, and with more than one, that \
                 display loses its EDID modes, 120 Hz among them.
+
+                --hdr makes a machine's display HDR from its next start, on OSMates' engine or for a Linux machine \
+                with --3d: its EDID says HDR10, and a 3D scanout of 16-bit floating point shows in EDR, tone mapped \
+                to the Mac's screen. No display driver Windows or Linux has draws HDR yet, so the guest stays SDR. \
+                --no-hdr, the default, turns it off.
 
                 --processor-name renames the processor a machine on OSMates' engine shows its guest, which Windows \
                 reads as the processor's name, from its next start. Its maker, speed and ID stay as they were when \
@@ -376,6 +381,11 @@ extension VirtualMachineCommand {
             help: "Let the machine run its own hypervisor, such as WSL2 or KVM, from its next start; M3 and later.")
         var nestedVirtualization: Bool?
 
+        @Flag(
+            name: .customLong("hdr"), inversion: .prefixedNo,
+            help: "An HDR display from the machine's next start, on OSMates' engine or for a Linux machine with --3d.")
+        var hdr: Bool?
+
         @OptionGroup var output: OutputOptions<MachineInfo>
 
         func validate() throws {
@@ -386,7 +396,7 @@ extension VirtualMachineCommand {
                     || camera != nil || cameraDevice != nil
                     || keepAwake != nil || startAtLogin != nil || watchdog != nil || rosetta != nil
                     || graphics3D != nil || secureBoot != nil || securityKey != nil || displays != nil
-                    || nestedVirtualization != nil
+                    || nestedVirtualization != nil || hdr != nil
             else { throw ValidationError("Name a setting to change, such as --cpus, --clipboard or --forward.") }
             guard !readOnly || !share.isEmpty else { throw ValidationError("--read-only goes with --share.") }
             if address != nil, network?.choice.network == nil {
@@ -422,6 +432,7 @@ extension VirtualMachineCommand {
                     securityKey.map { MachineSettingChange.securityKey($0) },
                     displays.map { MachineSettingChange.displayCount($0) },
                     nestedVirtualization.map { MachineSettingChange.nestedVirtualization($0) },
+                    hdr.map { MachineSettingChange.highDynamicRange($0) },
                 ].compactMap(\.self)
             let service = makeService()
             if let disk {
@@ -536,6 +547,14 @@ extension VirtualMachineCommand {
             if nestedVirtualization != nil {
                 let on = info.configuration.map { $0.nestedVirtualization == true } ?? (nestedVirtualization == true)
                 lines.append(VirtualMachineToolbox.describe(nestedVirtualization: on))
+            }
+            if hdr != nil {
+                let on =
+                    info.configuration.map { $0.highDynamicRange == true && $0.takesHighDynamicRange } ?? (hdr == true)
+                lines.append(
+                    VirtualMachineToolbox.describe(
+                        highDynamicRange: on, guestDrawsNone: info.guestDrawsNoHighDynamicRange == true,
+                        fromNextStart: true))
             }
             print(lines.isEmpty ? "Changed \(machine)." : lines.joined(separator: "\n"))
         }

@@ -40,8 +40,10 @@ public struct GPULimits: Equatable, Sendable {
 
     // GL_MAX_TEXTURE_SIZE of ANGLE on Metal.
     static let largestSide: UInt32 = 1 << 14
-    // A side of a scanout's copy of a blob, which holds the largest display, 4088 by 4095, in 64 MiB.
-    static let largestCopiedSide: UInt32 = 1 << 12
+    // A side and the pixels of a scanout's copy of a blob, which hold the largest displays in 64 MiB: Linux's 4088 by
+    // 4095, and Windows' 5K and other sizes of 16777216 pixels at most, up to 8184 a side (ADR-0206).
+    static let largestCopiedSide: UInt32 = 1 << 13
+    static let largestCopiedPixels: UInt64 = 1 << 24
     static let largestDepth: UInt32 = 2048
     static let largestSamples: UInt32 = 16
     static let largestLevel: UInt32 = 14

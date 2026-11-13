@@ -253,3 +253,10 @@ date: 2026-11-09
   `GL_FRAMEBUFFER_INCOMPLETE_MULTISAMPLE`, failed their next clear and were lost. The guest renders into multisample
   textures and resolves them instead. An incomplete framebuffer also logs each attachment's format and sample counts.
   The change is the fork's commit `8474628c` on its `osmates` branch, after `06d2a7d2`, which `component.json` pins.
+- Point 5 and its amendments of 2026-11-09 and 2026-11-12 are amended by
+  [ADR-0206](0206-retina-and-hdr-displays-for-windows.md) (2026-11-13): the layer follows the format of what the
+  scanout shows. 8-bit formats stay B8G8R8A8 in sRGB. A 16-bit floating-point scanout is `rgba16Float` in extended
+  linear sRGB, in EDR with `edrMetadata` when the machine has HDR; a 10-bit one is in ITU-R 2100 PQ and EDR with HDR,
+  and in sRGB without. The accelerated GPU's EDID on Virtualization.framework carries a CTA-861 extension with the HDR
+  static metadata and colorimetry blocks when the machine has HDR, and none without. A screenshot of a floating-point
+  scanout is read sRGB-encoded and clipped at 1.0.

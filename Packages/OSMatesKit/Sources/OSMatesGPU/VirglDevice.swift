@@ -9,16 +9,19 @@ public enum GPUQueue: Int, Sendable {
 }
 
 // The scanout's resource and the rectangle of it the guest shows; for a blob, the rectangle of its framebuffer, which
-// the renderer holds a copy of from the last flush (ADR-0193).
+// the renderer holds a copy of from the last flush (ADR-0193). `format` is the resource's virgl format, which the
+// window's layer follows (ADR-0206); a blob's copy is B8G8R8A8.
 public struct GPUScanout: Equatable, Sendable {
     public var resource: UInt32
     public var rectangle: GPURectangle
     public var isCopy: Bool
+    public var format: UInt32
 
-    public init(resource: UInt32, rectangle: GPURectangle, isCopy: Bool = false) {
+    public init(resource: UInt32, rectangle: GPURectangle, isCopy: Bool = false, format: UInt32 = 1) {
         self.resource = resource
         self.rectangle = rectangle
         self.isCopy = isCopy
+        self.format = format
     }
 }
 
@@ -690,7 +693,7 @@ final class VirglDevice {
                 return reply(GPUResponse.invalidParameter)
             }
             stopCopying(onScanout: index)
-            let shown = GPUScanout(resource: id, rectangle: rectangle)
+            let shown = GPUScanout(resource: id, rectangle: rectangle, format: resource.description.format)
             scanouts[index] = shown
             changed([(index, .scanout(shown))])
             return reply(GPUResponse.noData)
@@ -1019,6 +1022,7 @@ final class VirglDevice {
         let rectangle = layout.rectangle
         guard (1...GPULimits.largestCopiedSide).contains(rectangle.width),
             (1...GPULimits.largestCopiedSide).contains(rectangle.height),
+            UInt64(rectangle.width) * UInt64(rectangle.height) <= GPULimits.largestCopiedPixels,
             rectangle.fits(width: layout.width, height: layout.height)
         else { return false }
         let stride = UInt64(layout.strides[0])
