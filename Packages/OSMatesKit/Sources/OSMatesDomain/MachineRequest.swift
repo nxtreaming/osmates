@@ -50,6 +50,8 @@ public struct MachineRequest: Codable, Hashable, Sendable {
     public var xcode: XcodeRequest?
     // The engine of a template that runs on either; nil takes the template's (ADR-0187).
     public var engine: VirtualMachineEngineKind?
+    // Linux from an ISO: the ISO's path, which the DVD drive opens at each start until it is ejected (ADR-0204).
+    public var disc: URL?
 
     public init(
         name: String,
@@ -78,7 +80,8 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         secureBoot: Bool? = nil,
         volume: String? = nil,
         xcode: XcodeRequest? = nil,
-        engine: VirtualMachineEngineKind? = nil
+        engine: VirtualMachineEngineKind? = nil,
+        disc: URL? = nil
     ) {
         self.name = name
         self.image = image
@@ -107,6 +110,7 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         self.volume = volume
         self.xcode = xcode
         self.engine = engine
+        self.disc = disc
     }
 
     // An engine the template does not run on keeps the template's, which `problems` refuses.

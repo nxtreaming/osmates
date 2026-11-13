@@ -44,13 +44,17 @@ public struct InstallationFileInfo: Codable, Hashable, Sendable {
     public var windows: WindowsMediaReading?
     // The ISO's default edition and language with the Mac's region, keyboards and time zone, for the person's session.
     public var windowsDefaults: WindowsSetup?
+    // Where the firmware finds a Linux ISO's arm64 loader (ADR-0204).
+    public var linuxLoader: String?
 
     public init(
-        name: String, size: UInt64, windows: WindowsMediaReading? = nil, windowsDefaults: WindowsSetup? = nil
+        name: String, size: UInt64, windows: WindowsMediaReading? = nil, windowsDefaults: WindowsSetup? = nil,
+        linuxLoader: String? = nil
     ) {
         self.name = name
         self.size = size
         self.windows = windows
         self.windowsDefaults = windowsDefaults
+        self.linuxLoader = linuxLoader
     }
 }

@@ -999,6 +999,9 @@
     "Answer…" : {
 
     },
+    "Any arm64 ISO, installed by you in the machine's window" : {
+
+    },
     "Any number" : {
 
     },
@@ -2999,6 +3002,12 @@
     "Linux from a Disk Image…" : {
 
     },
+    "Linux from an ISO File" : {
+
+    },
+    "Linux from an ISO File…" : {
+
+    },
     "Linux grows its root file system to fill the disk at its next start." : {
 
     },
@@ -3890,6 +3899,9 @@
 
     },
     "Only %@ would stay free after the copy. How few pieces the disk ends in depends on the free space, so it may stay fragmented." : {
+
+    },
+    "Only Linux from an ISO starts with a disc." : {
 
     },
     "Only OSMates’ entry changes." : {

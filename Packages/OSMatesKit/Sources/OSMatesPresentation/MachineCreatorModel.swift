@@ -19,7 +19,8 @@ public final class MachineCreatorModel {
 
         public var id: String {
             if isImport { return MachineTemplate.importID }
-            return takesFile && !template.needsInstallationFile ? "\(template.id)-file" : template.id
+            return takesFile && !template.needsInstallationFile && !template.needsDisc
+                ? "\(template.id)-file" : template.id
         }
 
         // Another app's machine of any system, which takes its template from the survey.
@@ -28,7 +29,7 @@ public final class MachineCreatorModel {
         public var fileKind: InstallationFileKind? {
             switch template.source {
             case .restoreImage: takesFile ? .ipsw : nil
-            case .installationMedia: .iso
+            case .installationMedia, .installerDisc: .iso
             case .diskImage: .diskImage
             case .otherApp: .machine
             case .cloudImage: nil
@@ -251,6 +252,8 @@ public final class MachineCreatorModel {
     public var takenNames: Set<String> { didSet { refreshProblems() } }
     private let defaultUser: String
     private let timing: Timing
+    // HostDiscImages.chosen in the app, as for a disc inserted from the library or the window (ADR-0152).
+    private let discChoice: @Sendable (URL) throws -> URL
     private var estimating: Task<Void, Never>?
     private var offering: Task<Void, Never>?
     // Create waits for an estimate of the form as it is.
@@ -262,8 +265,10 @@ public final class MachineCreatorModel {
         service: any VirtualMachineService, jobs: any JobService, templates: [MachineTemplate], host: HostCapacity,
         takenNames: Set<String>, defaultUser: String, availableKeys: [String] = [], timing: Timing = Timing(),
         hostLocaleSource: (any HostLocaleSource)? = nil, templateMachines: [TemplateMachine] = [],
-        templateSources: [VirtualMachineID: ImageSource] = [:]
+        templateSources: [VirtualMachineID: ImageSource] = [:],
+        discChoice: @escaping @Sendable (URL) throws -> URL = { $0 }
     ) {
+        self.discChoice = discChoice
         self.templateMachines = templateMachines
         self.templateSources = templateSources
         self.service = service
@@ -280,8 +285,8 @@ public final class MachineCreatorModel {
             // templates (ADR-0162).
             case .cloudImage where template.becomesTemplate:
                 []
-            case .cloudImage, .installationMedia, .diskImage:
-                [Choice(template: template, takesFile: template.needsInstallationFile)]
+            case .cloudImage, .installationMedia, .diskImage, .installerDisc:
+                [Choice(template: template, takesFile: template.needsInstallationFile || template.needsDisc)]
             // One choice for every system, carried by the first import template: the survey says which template the
             // import takes (ADR-0147 point 1).
             case .otherApp:
@@ -553,6 +558,11 @@ public final class MachineCreatorModel {
         request.password = template.takesPassword && !password.isEmpty ? password : nil
         request.enablesRemoteLogin = template.system == .macOS && enablesRemoteLogin
         request.installationFileName = installationFile?.name
+        // Nothing is copied: the drive opens the ISO where it is, by the path the disc check gave (ADR-0204).
+        if template.needsDisc {
+            request.installationFileName = nil
+            request.disc = installationFile?.url
+        }
         if template.source == .diskImage, imageInput == .url {
             request.installationFileName = nil
             request.imageURL = enteredURL
@@ -959,6 +969,7 @@ public final class MachineCreatorModel {
         if template.source == .diskImage, imageInput == .url {
             imageInput = .file
         }
+        guard let file = template.needsDisc ? checkedDisc(file) : file else { return }
         let inspection = beginInspection(of: file)
         guard template.source == .diskImage else {
             accept(await reading(file, for: template.id), inspection: inspection)
@@ -994,6 +1005,17 @@ public final class MachineCreatorModel {
         fileRowRefusal = nil
         isInspecting = true
         return inspections
+    }
+
+    // The worker opens this path at each start without following a link, so it is checked as a disc's (ADR-0204).
+    private func checkedDisc(_ file: HandedFile) -> HandedFile? {
+        guard let url = file.url else { return file }
+        do {
+            return HandedFile(handle: file.handle, name: file.name, url: try discChoice(url))
+        } catch {
+            fileRowRefusal = Explanation(error)
+            return nil
+        }
     }
 
     private func reading(_ file: HandedFile, for template: String) async -> Result<InstallationFileInfo, any Error> {
@@ -1066,23 +1088,26 @@ public final class MachineCreatorModel {
         openedFile = nil
         switch opened.content {
         case .installationFile(let file, let kind):
-            guard let choice = choices.first(where: { $0.fileKind == kind }) else { return }
             guard kind == .iso else {
+                guard let choice = choices.first(where: { $0.fileKind == kind }) else { return }
                 choose(choice)
                 await chooseFile(file)
                 return
             }
+            guard let windows = choices.first(where: { $0.fileKind == kind && $0.template.needsInstallationFile })
+            else { return }
             openedFile = .checking(opened.name)
-            let result = await reading(file, for: choice.template.id)
+            let result = await reading(file, for: windows.template.id)
             guard inspection == inspections else { return }
-            openedFile = nil
             switch result {
             case .success(let info) where Self.holdsNoWindows(info):
-                openedFile = .refused(OpenedFileProblem.notWindowsMedia.explanation(file: opened.name))
+                await openLinux(file, named: opened.name, inspection: inspection)
             case .success:
-                choose(choice)
+                openedFile = nil
+                choose(windows)
                 accept(result, inspection: beginInspection(of: file))
             case .failure(let error):
+                openedFile = nil
                 failure = error
             }
         case .otherKind:
@@ -1091,6 +1116,30 @@ public final class MachineCreatorModel {
             failure = error
         case .machine:
             break
+        }
+    }
+
+    // An ISO without Windows that the firmware boots on an arm64 loader opens Linux from an ISO with that reading;
+    // any other is refused with the reading's reason (ADR-0122 point 11, ADR-0204).
+    private func openLinux(_ file: HandedFile, named name: String, inspection: Int) async {
+        guard let linux = choices.first(where: { $0.template.needsDisc }) else {
+            openedFile = .refused(OpenedFileProblem.notWindowsMedia.explanation(file: name))
+            return
+        }
+        let result = await reading(file, for: linux.template.id)
+        guard inspection == inspections else { return }
+        openedFile = nil
+        switch result {
+        case .success(let info) where info.linuxLoader != nil:
+            choose(linux)
+            guard let disc = checkedDisc(file) else { return }
+            accept(result, inspection: beginInspection(of: disc))
+        case .success:
+            openedFile = .refused(OpenedFileProblem.notWindowsMedia.explanation(file: name))
+        case .failure(ServiceError.unsupportedImage(let problem)):
+            openedFile = .refused(OpenedFileProblem.notBootableISO(problem.description).explanation(file: name))
+        case .failure(let error):
+            failure = error
         }
     }
 
@@ -1247,8 +1296,8 @@ public final class MachineCreatorModel {
                 passwordConfirmation = ""
                 return job
             }
-            // osmatesd downloads an image given by its URL.
-            let media = takesDiskImage && imageInput == .url ? nil : installationFile
+            // osmatesd downloads an image given by its URL, and opens an ISO to install by hand by its path.
+            let media = (takesDiskImage && imageInput == .url) || template?.needsDisc == true ? nil : installationFile
             let job = try await jobs.startJob(.createMachine(request), media: media.map(HandedSource.init))
             password = ""
             passwordConfirmation = ""

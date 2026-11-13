@@ -28,11 +28,13 @@ import Testing
         service = ForwardingService(supervisor)
     }
 
-    func makeModel(taken: Set<String> = []) async throws -> MachineCreatorModel {
+    func makeModel(
+        taken: Set<String> = [], discChoice: @escaping @Sendable (URL) throws -> URL = { $0 }
+    ) async throws -> MachineCreatorModel {
         MachineCreatorModel(
             service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake,
             takenNames: taken, defaultUser: "dat", availableKeys: ["ssh-ed25519 AAAA dat@mac"],
-            timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(10)))
+            timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(10)), discChoice: discChoice)
     }
 
     func choose(_ id: String, in model: MachineCreatorModel) throws {
@@ -53,13 +55,15 @@ import Testing
         #expect(
             model.choices.map(\.id) == [
                 "debian-13", "ubuntu-26.04", "fedora-44", "debian-13-desktop", "omarchy", "ubuntu-26.04-server-iso",
-                "fedora-44-server-iso", "linux", "macos", "macos-file", "windows", "import",
+                "fedora-44-server-iso", "fedora-44-workstation-iso", "centos-stream-10-iso", "opensuse-leap-16.0-iso",
+                "linux", "linux-iso", "macos", "macos-file", "windows", "import",
             ])
-        #expect(model.choices.filter(\.takesFile).map(\.template.id) == ["macos", "windows"])
+        #expect(model.choices.filter(\.takesFile).map(\.template.id) == ["linux-iso", "macos", "windows"])
         #expect(model.latestRestoreImage == FakeRestoreImageCatalog.latest)
         #expect(
             model.downloadSizes.keys.sorted() == [
-                "debian-13", "debian-13-desktop", "fedora-44", "fedora-44-server-iso", "omarchy", "ubuntu-26.04",
+                "centos-stream-10-iso", "debian-13", "debian-13-desktop", "fedora-44", "fedora-44-server-iso",
+                "fedora-44-workstation-iso", "omarchy", "opensuse-leap-16.0-iso", "ubuntu-26.04",
                 "ubuntu-26.04-server-iso",
             ])
     }

@@ -13,24 +13,22 @@ struct MachineTemplateTests {
             catalog.map(\.id)
                 == GuestImage.catalog.filter { !$0.isInstaller }.map(\.id) + [
                     "debian-13-desktop", "agent-linux", "omarchy", "ubuntu-26.04-server-iso", "fedora-44-server-iso",
-                    "linux", "macos", "macos-xcode", "windows", "windows-import", "linux-import", "macos-import",
+                    "fedora-44-workstation-iso", "centos-stream-10-iso", "opensuse-leap-16.0-iso", "linux",
+                    "linux-iso", "macos", "macos-xcode", "windows", "windows-import", "linux-import", "macos-import",
                 ])
         #expect(
             catalog.map(\.system)
-                == [
-                    .linux, .linux, .linux, .linux, .linux, .linux, .linux, .linux, .linux, .macOS, .macOS, .windows,
-                    .windows, .linux, .macOS,
-                ])
+                == Array(repeating: .linux, count: 13) + [.macOS, .macOS, .windows, .windows, .linux, .macOS])
         #expect(
             catalog.map(\.source)
-                == [
-                    .cloudImage, .cloudImage, .cloudImage, .cloudImage, .cloudImage, .cloudImage, .cloudImage,
-                    .cloudImage, .diskImage, .restoreImage, .restoreImage, .installationMedia, .otherApp, .otherApp,
-                    .otherApp,
+                == Array(repeating: .cloudImage, count: 11) + [
+                    .diskImage, .installerDisc, .restoreImage, .restoreImage, .installationMedia, .otherApp,
+                    .otherApp, .otherApp,
                 ])
         #expect(
             catalog.map(\.takesUserData)
-                == [true, true, true, true, false, false, false, false, true, false, false, false, false, false, false])
+                == [true, true, true, true, false] + Array(repeating: false, count: 6) + [true]
+                + Array(repeating: false, count: 7))
         #expect(MachineTemplate.named(MachineTemplate.importID, in: catalog) == nil)
         #expect(MachineTemplate.isImport("import") && MachineTemplate.isImport("macos-import"))
         #expect(!MachineTemplate.isImport("linux"))
@@ -43,7 +41,7 @@ struct MachineTemplateTests {
     // (ADR-0162), and a desktop an installer sets up is as large as macOS and Windows (ADR-0156, ADR-0173).
     @Test func defaultsMatchTheFormerCLIAndMCPValues() {
         for template in catalog where !template.becomesTemplate {
-            let installs = template.system != .linux || template.installer?.desktop != nil
+            let installs = template.system != .linux || template.installer?.desktop != nil || template.needsDisc
             #expect(template.defaults.cpuCount == 4)
             #expect(template.defaults.memorySize == (installs ? 8 << 30 : 4 << 30))
             #expect(template.defaults.diskSize == (installs ? 64 << 30 : 32 << 30))
@@ -52,18 +50,20 @@ struct MachineTemplateTests {
         #expect(MachineTemplate.macOS.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
         #expect(MachineTemplate.macOS.display?.macPixelsPerInch == 160)
         #expect(
-            catalog.filter { $0.system == .linux && !$0.isDesktop && $0.source != .otherApp }.allSatisfy {
-                $0.display == nil
-            })
+            catalog.filter { $0.system == .linux && !$0.isDesktop && ![.otherApp, .installerDisc].contains($0.source) }
+                .allSatisfy { $0.display == nil })
         #expect(MachineTemplate.linuxImport.display == DisplaySpec(width: 1280, height: 800))
     }
 
     // Among Linux templates only the desktops whose kernel loads virtio_snd have sound: Debian 13's server, Ubuntu
     // 26.04's and the agents' template have the driver but no use for it, Fedora 44's image leaves kernel-modules out,
-    // and a disk image's or an import's kernel is unknown (ADR-0144 point 10).
+    // Fedora Workstation installs them with PipeWire, and a disk image's or an import's kernel is unknown (ADR-0144
+    // point 10, ADR-0204).
     @Test func onlyTheLinuxDesktopsHaveSound() {
         let catalog = MachineTemplate.catalog()
-        #expect(Set(catalog.filter { $0.system == .linux && $0.sound }.map(\.id)) == ["debian-13-desktop", "omarchy"])
+        #expect(
+            Set(catalog.filter { $0.system == .linux && $0.sound }.map(\.id))
+                == ["debian-13-desktop", "omarchy", "fedora-44-workstation-iso"])
         for template in catalog where template.system != .linux {
             #expect(template.sound, "\(template.id)")
         }
@@ -127,7 +127,7 @@ struct MachineTemplateTests {
     @Test func theUbuntuServerTemplateInstallsFromItsISO() throws {
         let ubuntu = try #require(MachineTemplate.named("ubuntu-26.04-server-iso"))
         #expect(ubuntu.id == MachineTemplate.ubuntuServerISOID && ubuntu.image == ubuntu.id)
-        #expect(ubuntu.title == "Ubuntu Server 26.04 LTS (ISO)" && ubuntu.installer == .subiquity)
+        #expect(ubuntu.title == "Ubuntu Server 26.04 LTS (ISO)" && ubuntu.installer == .ubuntuServer)
         #expect(!ubuntu.isDesktop && ubuntu.desktopTitle == nil && ubuntu.display == nil, "headless as its cloud image")
         #expect(ubuntu.system == .linux && ubuntu.engine == .virtualization && ubuntu.source == .cloudImage)
         #expect(ubuntu.takesLocale && !ubuntu.takesUserData && !ubuntu.takesPassword && !ubuntu.takesSecureBoot)
@@ -154,7 +154,7 @@ struct MachineTemplateTests {
     @Test func theFedoraServerTemplateInstallsFromItsISO() throws {
         let fedora = try #require(MachineTemplate.named("fedora-44-server-iso"))
         #expect(fedora.id == MachineTemplate.fedoraServerISOID && fedora.image == fedora.id)
-        #expect(fedora.title == "Fedora Server 44 (ISO)" && fedora.installer == .anaconda)
+        #expect(fedora.title == "Fedora Server 44 (ISO)" && fedora.installer == .fedoraServer)
         #expect(!fedora.isDesktop && fedora.desktopTitle == nil && fedora.display == nil, "headless as its cloud image")
         #expect(fedora.system == .linux && fedora.engine == .virtualization && fedora.source == .cloudImage)
         #expect(fedora.takesLocale && !fedora.takesUserData && !fedora.takesPassword && !fedora.takesSecureBoot)
@@ -176,6 +176,110 @@ struct MachineTemplateTests {
             image.digest?.description
                 == "sha256:ba8372682294d0d76f79427cae1273d36891b192ac9bf0f0f9de4e97a7cbe218")
         #expect(MachineTemplate.catalog().filter { $0.image == image.id }.map(\.id) == [image.id], "one template")
+    }
+
+    // Fedora's network install ISO, its digest the one Fedora's signed CHECKSUM lists, installs Workstation's
+    // environment from Fedora's mirrors with a kickstart, and signs in to GNOME by itself (ADR-0204).
+    @Test func theFedoraWorkstationTemplateInstallsFromTheNetworkISO() throws {
+        let workstation = try #require(MachineTemplate.named("fedora-44-workstation-iso"))
+        #expect(workstation.id == MachineTemplate.fedoraWorkstationISOID && workstation.image == workstation.id)
+        #expect(workstation.title == "Fedora Workstation 44 (ISO)" && workstation.installer == .fedoraWorkstation)
+        #expect(workstation.isDesktop && workstation.desktop == nil && workstation.desktopTitle == "GNOME")
+        #expect(workstation.display == DisplaySpec(width: 1280, height: 800), "Debian 13 Desktop's")
+        #expect(workstation.system == .linux && workstation.engine == .virtualization)
+        #expect(workstation.takesLocale && !workstation.takesUserData && !workstation.takesSecureBoot)
+        #expect(workstation.sound && !workstation.acceleratedGraphics && workstation.localeLanguages == nil)
+        #expect(workstation.defaults == MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30))
+        #expect(workstation.minimums == MachineResources(cpuCount: 1, memorySize: 4 << 30, diskSize: 20 << 30))
+        #expect(workstation.downloadSize == 1_247_682_560 && workstation.unpackedSize == workstation.downloadSize)
+        #expect(workstation.installedSize == 8 << 30)
+        #expect(LinuxInstaller.fedoraWorkstation.downloadsPackages && !LinuxInstaller.fedoraServer.downloadsPackages)
+
+        let image = try #require(GuestImage.catalog.first { $0.id == "fedora-44-workstation-iso" })
+        #expect(image.title == "Fedora Workstation 44" && image.isInstaller && image.checksums == nil)
+        #expect(
+            image.url.absoluteString
+                == "https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Everything/aarch64/iso/"
+                + "Fedora-Everything-netinst-aarch64-44-1.7.iso")
+        #expect(
+            image.digest?.description
+                == "sha256:814801fbdda7492d9ee24dab8426c72b29f1635fe98d4ba675ede7e81189d57e")
+    }
+
+    // CentOS Stream's newest boot ISO under its fixed name, its digest read from the checksum file beside it at each
+    // download, as CentOS signs none; Anaconda installs the Server environment from CentOS's mirrors (ADR-0204).
+    @Test func theCentOSStreamTemplateInstallsFromItsNewestISO() throws {
+        let centOS = try #require(MachineTemplate.named("centos-stream-10-iso"))
+        #expect(centOS.title == "CentOS Stream 10 (ISO)" && centOS.installer == .centOSStream)
+        #expect(!centOS.isDesktop && centOS.display == nil && !centOS.sound, "headless as the servers")
+        #expect(centOS.takesLocale && !centOS.takesUserData && !centOS.takesSecureBoot)
+        #expect(centOS.defaults == MachineResources(cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30))
+        #expect(centOS.minimums == MachineResources(cpuCount: 1, memorySize: 2 << 30, diskSize: 10 << 30))
+        #expect(centOS.installedSize == 3 << 30 && LinuxInstaller.centOSStream.downloadsPackages)
+        #expect(LinuxInstaller.centOSStream.title == "CentOS Stream")
+
+        let image = try #require(GuestImage.catalog.first { $0.id == "centos-stream-10-iso" })
+        #expect(image.isInstaller && image.digest == nil && image.signature == nil && image.digestAlgorithm == .sha256)
+        #expect(
+            image.url.absoluteString
+                == "https://mirror.stream.centos.org/10-stream/BaseOS/aarch64/iso/"
+                + "CentOS-Stream-10-latest-aarch64-boot.iso")
+        #expect(image.checksums?.absoluteString == image.url.absoluteString + ".SHA256SUM", "from the same host")
+    }
+
+    // openSUSE Leap 16.0's offline installer, its SHA-512 the one openSUSE's signed file lists, installed by Agama
+    // from a profile on an OEMDRV disc with no network (ADR-0204).
+    @Test func theOpenSUSELeapTemplateInstallsFromItsOfflineISO() throws {
+        let leap = try #require(MachineTemplate.named("opensuse-leap-16.0-iso"))
+        #expect(leap.title == "openSUSE Leap 16.0 (ISO)" && leap.installer == .openSUSELeap)
+        #expect(!leap.isDesktop && leap.display == nil && !leap.sound)
+        #expect(leap.takesLocale && !leap.takesUserData && !leap.takesSecureBoot)
+        #expect(leap.defaults == MachineResources(cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30))
+        #expect(leap.minimums == MachineResources(cpuCount: 1, memorySize: 2 << 30, diskSize: 16 << 30))
+        #expect(leap.downloadSize == 4_642_045_952 && leap.installedSize == 4 << 30)
+        #expect(LinuxInstaller.openSUSELeap.title == "openSUSE" && !LinuxInstaller.openSUSELeap.downloadsPackages)
+
+        let image = try #require(GuestImage.catalog.first { $0.id == "opensuse-leap-16.0-iso" })
+        #expect(image.isInstaller && image.checksums == nil && image.digestAlgorithm == .sha512)
+        #expect(
+            image.url.absoluteString
+                == "https://download.opensuse.org/distribution/leap/16.0/offline/"
+                + "Leap-16.0-offline-installer-aarch64-Build178.27.install.iso")
+        #expect(
+            image.digest?.description
+                == "sha512:a6328f07434875bd62ab57400829429ad0a908a0b2085a2323faf657bd7fecc6"
+                + "e1b7852531e562302a57e861c90b92935085d8352ebfa7d33a2cda5b96e577d4")
+    }
+
+    // Each installer's ISO has one template; no ISO whose installer needs a key at its boot menu or in its dialogs,
+    // or that has no arm64 build, is in the catalog (ADR-0204).
+    @Test func everyInstallerHasOneTemplateOfItsOwnISO() {
+        let installers = catalog.compactMap(\.installer)
+        #expect(installers == LinuxInstaller.allCases)
+        for template in catalog where template.installer != nil {
+            #expect(template.image == template.id && template.id.hasSuffix("-iso") || template.id == "omarchy")
+            #expect(catalog.filter { $0.image == template.image }.count == 1, "\(template.id)")
+        }
+        let isos = GuestImage.catalog.filter(\.isInstaller).map(\.id)
+        for absent in ["ubuntu-26.04-desktop-iso", "kali", "pop", "arch", "debian-13-iso"] {
+            #expect(!isos.contains { $0.hasPrefix(absent) }, "\(absent)")
+        }
+    }
+
+    // Any arm64 ISO the person installs in the window: nothing is downloaded or copied, the ISO goes in the DVD drive
+    // by its path, and the seed carries the agent for the documented step after (ADR-0204).
+    @Test func linuxFromAnISOIsInstalledByHand() throws {
+        let linux = try #require(MachineTemplate.named("linux-iso"))
+        #expect(linux == MachineTemplate.linuxISO && linux.id == MachineTemplate.linuxISOID)
+        #expect(linux.title == "Linux from an ISO" && linux.system == .linux && linux.source == .installerDisc)
+        #expect(linux.needsDisc && !linux.needsInstallationFile && linux.installer == nil && !linux.isDesktop)
+        #expect(!linux.takesUserData && !linux.takesLocale && !linux.takesSecureBoot && !linux.takesEngineChoice)
+        #expect(!linux.takesPassword && !linux.acceleratedGraphics && !linux.sound)
+        #expect(linux.display == DisplaySpec(width: 1280, height: 800), "a window to install in")
+        #expect(linux.defaults == MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30))
+        #expect(linux.downloadSize == 0 && linux.unpackedSize == 0)
+        #expect(catalog.filter(\.needsDisc).map(\.id) == ["linux-iso"])
+        #expect(!GuestImage.catalog.contains { $0.id == linux.id })
     }
 
     @Test func windowsMinimumsAreWindows11s() {

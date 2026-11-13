@@ -21,7 +21,7 @@ import Testing
         #expect(answers.files["meta-data"] == "instance-id: \"4f0c\"\n")
         #expect(answers.files["osmates-install"] == CloudInitSeed.installScript(user: "dat"))
         #expect(answers.files["osmates-setup"] == AutoinstallAnswers.setUpScript)
-        #expect(InstallerAnswers.subiquity(answers).installer == .subiquity)
+        #expect(InstallerAnswers.subiquity(answers).installer == .ubuntuServer)
         #expect(InstallerAnswers.subiquity(answers).hostname == "srv")
         #expect(InstallerAnswers.subiquity(answers).files == answers.files)
     }

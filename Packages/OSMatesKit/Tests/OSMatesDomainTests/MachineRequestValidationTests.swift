@@ -59,6 +59,25 @@ struct MachineRequestValidationTests {
         #expect(problems(request, template: .linuxImage).map(\.reason) == [.checksumInvalid])
     }
 
+    // ADR-0204: Linux from an ISO takes the ISO's path and no user-data, Secure Boot or locale; no other template
+    // starts with a disc.
+    @Test func linuxFromAnISOTakesItsDiscAlone() throws {
+        var request = MachineRequest(template: .linuxISO, name: "any")
+        #expect(problems(request, template: .linuxISO).map(\.reason) == [.discRequired])
+        request.disc = URL(filePath: "/Users/dat/Downloads/linux-arm64.iso")
+        #expect(problems(request, template: .linuxISO).isEmpty)
+        request.userData = try GuestUserData(Data("#cloud-config\n".utf8))
+        request.secureBoot = true
+        #expect(
+            Set(problems(request, template: .linuxISO).map(\.reason)) == [
+                .userDataNotForSystem, .secureBootNotForSystem,
+            ])
+        var other = linux()
+        other.disc = request.disc
+        #expect(problems(other, template: MachineTemplate.named("debian-13")!).map(\.reason) == [.discNotForTemplate])
+        #expect(MachineRequestProblem(.installationFile, .discRequired).description.contains("arm64 ISO"))
+    }
+
     @Test func refusesAURLAndUserDataWhereTheyDoNotGo() throws {
         var request = linux()
         request.imageURL = URL(string: "https://dl.example/alpine.qcow2")

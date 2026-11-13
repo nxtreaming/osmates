@@ -1,22 +1,82 @@
 import Foundation
 
-// Fedora Server's answer disc: a kickstart made from the seed, and OSMates' %post (ADR-0173).
+// The answer disc of an ISO Anaconda installs from: a kickstart made from the seed, and OSMates' %post (ADR-0173,
+// ADR-0204).
 public struct KickstartAnswers: Hashable, Sendable {
     // The host name, account, keys, network and locale every Linux machine's seed carries.
     public var seed: CloudInitSeed
+    public var product: Product
     // The root disk, the machine's only virtio disk; the ISO and the answer disc are USB drives.
     public var disk: String
 
-    public init(seed: CloudInitSeed, disk: String = "vda") {
+    public init(seed: CloudInitSeed, product: Product = .fedoraServer, disk: String = "vda") {
         self.seed = seed
+        self.product = product
         self.disk = disk
+    }
+
+    // What an ISO's Anaconda installs: Fedora Server from its DVD, Fedora Workstation and CentOS Stream from their
+    // mirrors through a network install ISO.
+    public enum Product: Hashable, Sendable {
+        case fedoraServer
+        case fedoraWorkstation
+        case centOSStream
+
+        public var installer: LinuxInstaller {
+            switch self {
+            case .fedoraServer: .fedoraServer
+            case .fedoraWorkstation: .fedoraWorkstation
+            case .centOSStream: .centOSStream
+            }
+        }
+
+        // The comps environment, from the distribution's own groups.
+        var environment: String {
+            self == .fedoraWorkstation ? "workstation-product-environment" : "server-product-environment"
+        }
+
+        // No source command installs from the ISO itself; a network install ISO names the distribution's metalinks,
+        // as its own repo files do, since a metalink carries repomd.xml's digests and Anaconda checks no package's key.
+        var sources: [String] {
+            switch self {
+            case .fedoraServer:
+                []
+            case .fedoraWorkstation:
+                [
+                    "url --metalink="
+                        + KickstartAnswers.word(
+                            "https://mirrors.fedoraproject.org/metalink?repo=fedora-44&arch=aarch64"),
+                    "repo --name='updates' --metalink="
+                        + KickstartAnswers.word(
+                            "https://mirrors.fedoraproject.org/metalink?repo=updates-released-f44&arch=aarch64"),
+                ]
+            case .centOSStream:
+                [
+                    "url --metalink="
+                        + KickstartAnswers.word(
+                            "https://mirrors.centos.org/metalink?repo=centos-baseos-10-stream&arch=aarch64"
+                                + "&protocol=https,http"),
+                    "repo --name='AppStream' --metalink="
+                        + KickstartAnswers.word(
+                            "https://mirrors.centos.org/metalink?repo=centos-appstream-10-stream&arch=aarch64"
+                                + "&protocol=https,http"),
+                ]
+            }
+        }
+
+        // GNOME's first-login set-up would ask the person for what the seed already set.
+        var excludedPackages: [String] {
+            self == .fedoraWorkstation ? ["gnome-initial-setup"] : []
+        }
+
+        var isDesktop: Bool {
+            self == .fedoraWorkstation
+        }
     }
 
     // Without inst.ks on the kernel's command line, Anaconda's initramfs reads /ks.cfg from a volume of this label.
     public static let volumeName = "OEMDRV"
     public static let kickstartName = "ks.cfg"
-    // The Server DVD's own environment, which its packages cover with no network.
-    static let environment = "server-product-environment"
     static let sudoersPath = "/etc/sudoers.d/90-osmates"
     // A seed without a locale gets Anaconda's language and keyboard, and UTC.
     static let defaultLocale = "en_US.UTF-8"
@@ -39,8 +99,7 @@ public struct KickstartAnswers: Hashable, Sendable {
 
     var commands: [String] {
         let locale = seed.locale
-        return [
-            "text --non-interactive",
+        return ["text --non-interactive"] + product.sources + [
             "lang " + Self.word(locale?.locale ?? Self.defaultLocale),
             "keyboard " + Self.keyboard(locale?.keyboards ?? [LinuxKeyboards.us]),
             "timezone " + Self.word(locale?.timeZone ?? Self.defaultTimeZone) + " --utc",
@@ -88,7 +147,9 @@ public struct KickstartAnswers: Hashable, Sendable {
 
     var sections: [String] {
         [
-            "%packages", "@^" + Self.environment, "%end",
+            "%packages", "@^" + product.environment,
+        ] + product.excludedPackages.map { "-" + $0 } + [
+            "%end",
             "",
             "%post --nochroot --erroronfail", Self.setUpCommand, "%end",
             "",
@@ -119,6 +180,7 @@ public struct KickstartAnswers: Hashable, Sendable {
     }
 
     // The installed system enforces SELinux, which the installer's only permits, so what this writes gets its labels.
+    // A desktop's GDM, dconf and targets follow the agent.
     var setUpScript: String {
         #"""
         #!/bin/sh
@@ -153,10 +215,50 @@ public struct KickstartAnswers: Hashable, Sendable {
             || fail sudo $?
         chroot "$target" restorecon -F \#(CloudInitSeed.agentPath) \#(CloudInitSeed.agentUnitPath) \
             \#(CloudInitSeed.rosettaUnitPath) "$sudoers" > "$console" 2>&1 || fail selinux $?
-        say "progress 90"
+        \#(product.isDesktop ? Self.desktopSetUp : "")say "progress 90"
 
         """#
     }
+
+    static let gdmPath = "/etc/gdm/custom.conf"
+    static let dconfPath = "/etc/dconf/db/local.d/00-osmates"
+
+    // The account has no password, so GDM signs it in by itself and GNOME never locks the screen or sleeps; toolkits
+    // turn their accessibility on for the agent's element tree, as on the other desktops (ADR-0136).
+    static let dconfSettings = """
+        [org/gnome/desktop/screensaver]
+        lock-enabled=false
+
+        [org/gnome/desktop/session]
+        idle-delay=uint32 0
+
+        [org/gnome/settings-daemon/plugins/power]
+        sleep-inactive-ac-type='nothing'
+        sleep-inactive-battery-type='nothing'
+
+        [org/gnome/desktop/interface]
+        toolkit-accessibility=true
+
+        """
+
+    static let desktopSetUp = #"""
+        gdm=\#(gdmPath)
+        dconf=\#(dconfPath)
+        printf '[daemon]\nAutomaticLoginEnable=True\nAutomaticLogin=%s\n' "$user" > "$target$gdm" || fail autologin $?
+        { mkdir -p "$target${dconf%/*}" && cat > "$target$dconf" << 'EOF'
+        \#(dconfSettings)EOF
+        } || fail settings $?
+        profile=$target/etc/dconf/profile/user
+        if [ ! -e "$profile" ]; then
+            { mkdir -p "${profile%/*}" && printf 'user-db:user\nsystem-db:local\n' > "$profile"; } || fail settings $?
+        fi
+        chroot "$target" dconf update > "$console" 2>&1 || fail settings $?
+        chroot "$target" systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target \
+            suspend-then-hibernate.target > "$console" 2>&1 || fail sleep $?
+        chroot "$target" systemctl set-default graphical.target > "$console" 2>&1 || fail target $?
+        chroot "$target" restorecon -RF "$gdm" /etc/dconf > "$console" 2>&1 || fail selinux $?
+
+        """#
 
     // Anaconda set the system up, so a unit that failed at this boot leaves it degraded, which the person can fix.
     public static let finishScript = #"""

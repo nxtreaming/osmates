@@ -85,19 +85,95 @@ import Testing
         #expect(!model.canCreate)
     }
 
+    // An ISO without Windows that the firmware boots on an arm64 loader opens Linux from an ISO with its reading, read
+    // once for each system; Create sends its path and no descriptor, as nothing is copied (ADR-0122 point 11,
+    // ADR-0204).
     @Test(arguments: [WindowsMediaProblem.notUDF, .noWindowsImage])
-    func keepsAnISOWithoutWindowsOnTheFirstStep(_ problem: WindowsMediaProblem) async throws {
+    func opensAnArm64LinuxISOOnLinuxFromAnISO(_ problem: WindowsMediaProblem) async throws {
         let model = try await creator.makeModel()
         await images.setWindowsReading(.unsuitable(problem))
+        let path = URL(filePath: "/Users/dat/Downloads/debian-13-arm64-netinst.iso")
+        let file = try FakeHandedFiles.make(Data("ISO".utf8), named: "debian.iso", opened: path)
 
-        await model.open(try opened("debian.iso", .iso))
+        await model.open(OpenedFile(name: "debian.iso", content: .installationFile(file, .iso)))
+
+        #expect(model.step == .configure && model.choice?.id == MachineTemplate.linuxISOID)
+        #expect(model.choice?.template.needsDisc == true && model.choice?.fileKind == .iso)
+        #expect(model.openedFile == nil && model.failure == nil && model.installationFile?.name == "debian.iso")
+        #expect(model.fileInfo?.linuxLoader == #"\EFI\BOOT\BOOTAA64.EFI on partition 2 (EFI system)"#)
+        #expect(await images.windowsMediaReads == ["debian.iso"])
+        #expect(await images.installerDiscReads == ["debian.iso"])
+        #expect(model.request?.disc == path && model.request?.installationFileName == nil)
+        #expect(model.problems(for: .installationFile).isEmpty)
+        #expect(await store.records.isEmpty)
+        #expect(await store.received.isEmpty)
+    }
+
+    // An ISO the firmware would not start a Linux machine from, such as one for x86_64 PCs, stays on the first step
+    // with the reading's reason.
+    @Test func keepsAnISOWithoutWindowsOrAnArm64LoaderOnTheFirstStep() async throws {
+        let model = try await creator.makeModel()
+        await images.setWindowsReading(.unsuitable(.notUDF))
+        await images.setInstallerDiscReading(.failure(.unsupportedImage(.x86Only)), for: "ubuntu-amd64.iso")
+
+        await model.open(try opened("ubuntu-amd64.iso", .iso))
 
         #expect(model.step == .chooseSystem && model.choice == nil)
-        #expect(model.openedFile == .refused(OpenedFileProblem.notWindowsMedia.explanation(file: "debian.iso")))
+        #expect(
+            model.openedFile
+                == .refused(
+                    OpenedFileProblem.notBootableISO(DiskImageProblem.x86Only.description)
+                        .explanation(file: "ubuntu-amd64.iso")))
         #expect(model.installationFile == nil && model.failure == nil)
         #expect(try await creator.jobs.jobs().isEmpty)
         #expect(creator.launcher.launched.isEmpty)
         #expect(await store.records.isEmpty)
+        #expect(await store.received.isEmpty)
+    }
+
+    // The ISO's path goes through the disc check a disc inserted from the library goes through, which resolves its
+    // folder, so that the worker's open, which follows no link, finds it at each start (ADR-0152, ADR-0204).
+    @Test func linuxFromAnISOSendsThePathTheDiscCheckGave() async throws {
+        let model = try await creator.makeModel { URL(filePath: "/private" + $0.path(percentEncoded: false)) }
+        await images.setWindowsReading(.unsuitable(.notUDF))
+        let file = try FakeHandedFiles.make(Data("ISO".utf8), named: "debian.iso", opened: URL(filePath: "/tmp/d.iso"))
+
+        await model.open(OpenedFile(name: "debian.iso", content: .installationFile(file, .iso)))
+
+        #expect(model.choice?.id == MachineTemplate.linuxISOID && model.fileRowRefusal == nil)
+        #expect(model.installationFile?.name == "debian.iso")
+        #expect(model.request?.disc == URL(filePath: "/private/tmp/d.iso"))
+    }
+
+    // A path the disc check refuses shows its reason under the file row; the file is neither taken nor read.
+    @Test func aLinuxISOTheDiscCheckRefusesIsRefusedUnderTheRow() async throws {
+        let refusal = ServiceError.discUnavailable(disc: "debian.iso", reason: .link)
+        let model = try await creator.makeModel { _ in throw refusal }
+        try creator.choose(MachineTemplate.linuxISOID, in: model)
+        let file = try FakeHandedFiles.make(
+            Data("ISO".utf8), named: "debian.iso", opened: URL(filePath: "/Users/dat/link/debian.iso"))
+
+        await model.chooseFile(file)
+
+        #expect(model.fileRowRefusal == Explanation(refusal))
+        #expect(model.installationFile == nil && model.failure == nil && !model.isInspecting)
+        #expect(await images.installerDiscReads.isEmpty)
+        #expect(model.request?.disc == nil && !model.canCreate)
+    }
+
+    // An opened ISO with an arm64 loader still opens Linux from an ISO, with the disc check's reason under its row.
+    @Test func anOpenedLinuxISOTheDiscCheckRefusesOpensTheFormWithTheReason() async throws {
+        let refusal = ServiceError.discUnavailable(disc: "debian.iso", reason: .notRegular)
+        let model = try await creator.makeModel { _ in throw refusal }
+        await images.setWindowsReading(.unsuitable(.notUDF))
+        let file = try FakeHandedFiles.make(
+            Data("ISO".utf8), named: "debian.iso", opened: URL(filePath: "/Users/dat/debian.iso"))
+
+        await model.open(OpenedFile(name: "debian.iso", content: .installationFile(file, .iso)))
+
+        #expect(model.step == .configure && model.choice?.id == MachineTemplate.linuxISOID)
+        #expect(model.fileRowRefusal == Explanation(refusal) && model.openedFile == nil && model.failure == nil)
+        #expect(model.installationFile == nil && model.fileInfo == nil && model.request?.disc == nil)
         #expect(await store.received.isEmpty)
     }
 

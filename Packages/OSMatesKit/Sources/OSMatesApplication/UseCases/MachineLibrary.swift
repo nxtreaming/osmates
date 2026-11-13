@@ -577,6 +577,27 @@ public actor MachineLibrary {
         return machine
     }
 
+    // No seed: a live system's or the installed system's cloud-init would apply it to the person's system; the agent
+    // comes from the OSMATES disc (ADR-0204).
+    public func finishLinuxISOCreation(_ creation: MachineCreation) async throws -> MachineConfiguration {
+        let template = try template(for: creation.request)
+        guard template.needsDisc, let disc = creation.request.disc else {
+            throw ServiceError.invalidSpecification("\(template.title) is not installed from an ISO by hand.")
+        }
+        try checkDisc(disc)
+        var machine = try newMachine(for: creation, template: template)
+        try await checkSpace(
+            template, diskSize: machine.diskSize, file: nil, fileIsStaged: false, volume: creation.request.volume)
+        machine.disc = disc
+        machine.source = ImageSource(image: template.id, location: DiscFile.name(of: disc))
+        // The OSMATES disc carries the bundle's guest agent.
+        try await gate.allowLaunch()
+        try await storing { try await store.stageInstalledByHand(machine) }
+        try await storing { try await store.commitStaged(machine.id) }
+        await joinedLibrary(machine)
+        return machine
+    }
+
     // A desktop machine, or a template, in its staging bundle, and the spec of its set-up boot, which installs the
     // desktop or seals the template, and turns the machine off. The machine's image is the catalog's template, so that
     // its seed has the desktop (ADR-0136); only this seed seals (ADR-0162).
@@ -628,11 +649,20 @@ public actor MachineLibrary {
                     rootPasswordHash: SHA512Crypt.hash(rootPassword),
                     userPasswordHash: SHA512Crypt.hash(OmarchyAnswers.newPassword())))
             input = .signIn(OmarchyAnswers.signIn(hostname: machine.name, rootPassword: rootPassword))
-        case .subiquity:
+        case .ubuntuServer:
             answers = .subiquity(AutoinstallAnswers(seed: seed))
             input = .answer(AutoinstallAnswers.confirmation)
-        case .anaconda:
-            answers = .anaconda(KickstartAnswers(seed: seed))
+        case .fedoraServer:
+            answers = .anaconda(KickstartAnswers(seed: seed, product: .fedoraServer))
+            input = nil
+        case .fedoraWorkstation:
+            answers = .anaconda(KickstartAnswers(seed: seed, product: .fedoraWorkstation))
+            input = nil
+        case .centOSStream:
+            answers = .anaconda(KickstartAnswers(seed: seed, product: .centOSStream))
+            input = nil
+        case .openSUSELeap:
+            answers = .agama(AgamaAnswers(seed: seed))
             input = nil
         }
         var creation = creation
@@ -1014,7 +1044,7 @@ public actor MachineLibrary {
         guard let template = try? template(named: creation.request.image) else { return nil }
         return switch template.source {
         case .diskImage: .diskImage
-        case .cloudImage: nil
+        case .cloudImage, .installerDisc: nil
         case .restoreImage: .ipsw
         case .installationMedia: .iso
         case .otherApp: .machine
@@ -1106,6 +1136,11 @@ public actor MachineLibrary {
         }
         var info = InstallationFileInfo(
             name: file.name, size: try await examining { try await store.size(of: file) })
+        if template.source == .installerDisc {
+            try await gate.allowLaunch()
+            info.linuxLoader = try await examining { try await images.installerDisc(of: file) }.bootLoader
+            return info
+        }
         guard template.system == .windows else { return info }
         try await gate.allowLaunch()
         let reading = try await examining { try await images.windowsMedia(of: file) }
@@ -1232,7 +1267,7 @@ public actor MachineLibrary {
             } else {
                 download = template.downloadSize
             }
-        case .restoreImage, .installationMedia, .otherApp:
+        case .restoreImage, .installationMedia, .otherApp, .installerDisc:
             break
         }
         guard target != nil else {
@@ -1749,8 +1784,8 @@ public actor MachineLibrary {
     // Writes the seed of a Linux machine again before a boot, with the current guest agent and name servers, and the
     // person's user-data the machine keeps.
     public func refreshSeed(of machine: MachineConfiguration) async throws {
-        // An imported machine has none: a new instance would change the person's system (ADR-0147 point 3).
-        guard machine.operatingSystem == .linux, machine.imported == nil else { return }
+        // Imported or installed by hand, it has none: a new instance would change the person's system (ADR-0204).
+        guard machine.operatingSystem == .linux, !machine.takesAgentFromDisc else { return }
         let userData = try await storing { try await store.userData(of: machine.id) }
         guard let seed = seed(for: machine, userData: userData) else { return }
         try await storing { try await store.writeSeed(seed, for: machine.id) }
@@ -2083,8 +2118,8 @@ public actor MachineLibrary {
         let grants = preset?.keepsCredentialGrants == false ? [] : source.grants.filter(\.includesClones)
         clone.credentials = grants.isEmpty ? nil : grants
         // A clone is a new PC, without the import's disc (ADR-0117); a Linux one gets a seed, whose account needs a
-        // name (ADR-0147 point 2).
-        if source.imported != nil, source.operatingSystem == .linux, clone.account.user.isEmpty {
+        // name (ADR-0147 point 2). Its origin makes a clone of Linux installed by hand a plain machine too (ADR-0204).
+        if source.takesAgentFromDisc, source.operatingSystem == .linux, clone.account.user.isEmpty {
             clone.account.user = defaultUser
         }
         clone.imported = nil

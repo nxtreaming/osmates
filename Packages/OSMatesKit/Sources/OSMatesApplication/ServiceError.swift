@@ -106,8 +106,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case imageChecksumRequired(offered: URL?)
     case unsupportedImage(DiskImageProblem)
     case imageChanged(String)
-    // A Linux machine, or an imported machine, whose agent never answered, with how to install it (ADR-0090, ADR-0117,
-    // ADR-0147).
+    // A Linux machine, or one whose agent comes from its OSMATES disc (`imported`), whose agent never answered, with
+    // how to install it (ADR-0090, ADR-0117, ADR-0147, ADR-0204).
     case guestAgentNeverAnswered(machine: String, system: GuestOperatingSystem, imported: Bool)
     // A machine whose disk a job compacts, that is being reverted, or whose delete waits for its worker, takes no
     // start, clone, snapshot, revert, compaction or delete until that ends (ADR-0053).

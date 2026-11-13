@@ -131,7 +131,8 @@ struct OverviewConnect: View {
     }
 
     @ViewBuilder private func install(_ configuration: MachineDetails) -> some View {
-        let hint = OverviewWords.agentInstall(configuration.operatingSystem, imported: configuration.imported != nil)
+        let hint = OverviewWords.agentInstall(
+            configuration.operatingSystem, imported: configuration.takesAgentFromDisc)
         LabeledContent {
         } label: {
             Text("Guest Agent Not Installed", bundle: .module)

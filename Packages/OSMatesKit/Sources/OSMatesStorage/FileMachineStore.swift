@@ -420,6 +420,22 @@ public struct FileMachineStore: MachineStore {
         }
     }
 
+    public func stageInstalledByHand(_ configuration: MachineConfiguration) async throws {
+        let staging = try prepareStaging(for: configuration)
+        let written = [staging.rootDisk, staging.agentDisc, staging.configuration]
+        do {
+            discard(written, of: staging)
+            try DiskImageFile.create(staging.rootDisk, size: configuration.diskSize)
+            try writeAgentDisc(to: staging.agentDisc)
+            try configuration.encoded().write(to: staging.configuration, options: .atomic)
+        } catch {
+            abandon(staging, written: written)
+            if let error = error as? StorageError { throw error }
+            throw StorageError.writeFailed(
+                staging.url.path, (error as? DiscImageError)?.reason ?? error.localizedDescription)
+        }
+    }
+
     public func stage(_ configuration: MachineConfiguration) async throws -> MachineBundle {
         let staging = try prepareStaging(for: configuration)
         do {

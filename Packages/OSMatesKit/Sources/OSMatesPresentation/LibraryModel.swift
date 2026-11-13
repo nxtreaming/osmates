@@ -1373,7 +1373,7 @@ public final class LibraryModel {
         return MachineCreatorModel(
             service: service, jobs: jobs, templates: templates, host: host, takenNames: takenNames,
             defaultUser: defaultUser, availableKeys: availableKeys, hostLocaleSource: hostLocale,
-            templateMachines: templateMachines, templateSources: templateSources)
+            templateMachines: templateMachines, templateSources: templateSources, discChoice: discChoice)
     }
 
     // This Mac's names for Apple's layouts, which a macOS machine's detail shows its layouts by (ADR-0125).

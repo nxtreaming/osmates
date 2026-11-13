@@ -209,6 +209,15 @@ public actor FakeMachineStore: MachineStore {
         return stagingBundle(for: configuration.id)
     }
 
+    // The machines staged with an OSMATES disc and no seed, to install by hand (ADR-0204).
+    public private(set) var stagedByHand: Set<VirtualMachineID> = []
+
+    public func stageInstalledByHand(_ configuration: MachineConfiguration) async throws {
+        if let failure { throw failure }
+        staged[configuration.id] = configuration
+        stagedByHand.insert(configuration.id)
+    }
+
     public func stagedConfiguration(of id: VirtualMachineID) async throws -> MachineConfiguration {
         if let failure { throw failure }
         guard let configuration = staged[id] else { throw FakeStoreError.noCreation }
@@ -1547,6 +1556,21 @@ public actor FakeImageProvider: ImageProvider {
         return windowsReadings[file.name] ?? windowsReading
     }
 
+    // What an ISO's reading answers, by its name; an ISO without one has an arm64 loader.
+    public private(set) var installerDiscReadings: [String: Result<DiskImageInfo, ServiceError>] = [:]
+    public private(set) var installerDiscReads: [String] = []
+
+    public func setInstallerDiscReading(_ reading: Result<DiskImageInfo, ServiceError>, for name: String) {
+        installerDiscReadings[name] = reading
+    }
+
+    public func installerDisc(of file: HandedFile) async throws -> DiskImageInfo {
+        installerDiscReads.append(file.name)
+        return try installerDiscReadings[file.name]?.get()
+            ?? DiskImageInfo(
+                format: .raw, bootLoader: #"\EFI\BOOT\BOOTAA64.EFI on partition 2 (EFI system)"#, loaderSigners: [])
+    }
+
     public func offeredChecksum(for url: URL) async -> URL? {
         offered[url]
     }
@@ -1883,11 +1907,12 @@ extension MachineLibrary {
 
 // A file a test hands over as a client does: open, and reachable through its descriptor alone.
 public enum FakeHandedFiles {
-    public static func make(_ contents: Data, named name: String) throws -> HandedFile {
+    // `opened` is where the client says it opened the file, as the app's panel and drops give it.
+    public static func make(_ contents: Data, named name: String, opened: URL? = nil) throws -> HandedFile {
         let url = FileManager.default.temporaryDirectory.appending(path: "osmates-handed-\(UUID().uuidString)")
         try contents.write(to: url)
         let handle = try FileHandle(forReadingFrom: url)
         try FileManager.default.removeItem(at: url)
-        return HandedFile(handle: handle, name: name)
+        return HandedFile(handle: handle, name: name, url: opened)
     }
 }

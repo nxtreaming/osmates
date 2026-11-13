@@ -274,9 +274,10 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         spec.discDrives = [DiscDrive(disc: disc)]
         // A throwaway clone ends when it stops, so it has nothing to suspend to (ADR-0064).
         spec.suspension = isEphemeral ? nil : bundle.suspension.url
-        // A macOS machine's agent installs from the share, an imported Windows or Linux machine's from its disc; once
-        // it answered in a run, the next cold boot is without them (ADR-0093 point 13, ADR-0117, ADR-0147).
-        if operatingSystem != .macOS, imported != nil {
+        // A macOS machine's agent installs from the share, an imported Windows or Linux machine's and one installed by
+        // hand from its disc; once it answered in a run, the next cold boot is without them (ADR-0093 point 13,
+        // ADR-0117, ADR-0147, ADR-0204).
+        if operatingSystem != .macOS, takesAgentFromDisc {
             spec.guestToolsDisc = bundle.agentDisc
         }
         spec.setGuestTools(carriesGuestTools ? agentAnsweredInLastRun != true : nil)
@@ -290,6 +291,12 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
             + (dataDisks ?? []).map { DiskSpec(image: bundle.url.appending(path: $0.file), bus: bus) }
     }
 
+    // An imported Linux machine, or one installed by hand, has no seed: a new instance would change the person's
+    // system (ADR-0147, ADR-0204).
+    private func seedDisk(in bundle: MachineBundle) -> [DiskSpec] {
+        takesAgentFromDisc ? [] : [DiskSpec(image: bundle.seed, readOnly: true)]
+    }
+
     private func bootSpec(in bundle: MachineBundle) -> VirtualMachineSpec {
         switch operatingSystem {
         case .linux where engine == .hypervisor:
@@ -301,7 +308,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
                 memorySize: memorySize,
                 boot: .firmware(
                     FirmwareBoot(code: bundle.firmwareCode, variables: bundle.variableStore, processor: processor)),
-                disks: disks(in: bundle) + (imported == nil ? [DiskSpec(image: bundle.seed, readOnly: true)] : []),
+                disks: disks(in: bundle) + seedDisk(in: bundle),
                 network: network,
                 display: display,
                 serialConsoleLog: bundle.serialLog,
@@ -315,8 +322,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
                 memorySize: memorySize,
                 boot: .uefi(UEFIBoot(variableStore: bundle.variableStore, secureBoot: secureBoot)),
                 machineIdentifierFile: bundle.machineIdentifier,
-                // An imported Linux machine has no seed: a new instance would change the person's system (ADR-0147).
-                disks: disks(in: bundle) + (imported == nil ? [DiskSpec(image: bundle.seed, readOnly: true)] : []),
+                disks: disks(in: bundle) + seedDisk(in: bundle),
                 network: network,
                 display: display,
                 serialConsoleLog: bundle.serialLog,

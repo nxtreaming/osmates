@@ -7,7 +7,7 @@ import OSMatesDomain
 // neither osmatesd nor a worker reads the person's folders by path (ADR-0047).
 public enum HandedFiles {
     public static func open(_ url: URL) throws -> HandedFile {
-        HandedFile(handle: try FileHandle(forReadingFrom: url), name: url.lastPathComponent)
+        HandedFile(handle: try FileHandle(forReadingFrom: url), name: url.lastPathComponent, url: url)
     }
 
     // The file a dropped or opened URL names: a Finder alias and a symlink are followed, as the open panel does
