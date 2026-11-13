@@ -252,5 +252,4 @@ date: 2026-11-09
   depth-stencil one, which vrend attaches without samples: Chromium's contexts got
   `GL_FRAMEBUFFER_INCOMPLETE_MULTISAMPLE`, failed their next clear and were lost. The guest renders into multisample
   textures and resolves them instead. An incomplete framebuffer also logs each attachment's format and sample counts.
-  The change is a commit of the fork's `osmates` branch after `06d2a7d2`, which `component.json` takes once it is
-  pushed; until then the pinned renderer still reports implicit MSAA.
+  The change is the fork's commit `8474628c` on its `osmates` branch, after `06d2a7d2`, which `component.json` pins.

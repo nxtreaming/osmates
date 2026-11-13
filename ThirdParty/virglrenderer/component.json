@@ -1,11 +1,11 @@
 {
   "name": "virglrenderer",
   "supplier": "Person: Ngo Quoc Dat",
-  "version": "06d2a7d2c309c8e3f2e187b89b7403416ed22355",
+  "version": "8474628cd658a80f79661af77b68194b386270e4",
   "homepage": "https://gitlab.freedesktop.org/virgl/virglrenderer",
   "source": {
-    "url": "https://github.com/osmates/virglrenderer/archive/06d2a7d2c309c8e3f2e187b89b7403416ed22355.tar.gz",
-    "sha256": "e1ab32196d5b1bfc2120ae10b75cc1fc791e4fe0dd77503358b18a54ce545266"
+    "url": "https://github.com/osmates/virglrenderer/archive/8474628cd658a80f79661af77b68194b386270e4.tar.gz",
+    "sha256": "9d9952965a5cd43127a39f32f93b50133309f31158b6794585a02630d7e7519a"
   },
   "fork": {
     "repository": "https://github.com/osmates/virglrenderer",

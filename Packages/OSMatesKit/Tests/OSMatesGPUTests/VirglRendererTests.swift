@@ -226,6 +226,8 @@ struct VirglRendererTests {
         // supported_multisample_formats: B8G8R8A8_UNORM, 1, and S8_UINT_Z24_UNORM, 20, which EGL configurations take.
         #expect(
             word(768) & 1 << 1 != 0 && word(768) & 1 << 20 != 0, "multisample formats \(String(word(768), radix: 2))")
+        // No VIRGL_CAP_V2_IMPLICIT_MSAA: ANGLE leaves a render-to-texture framebuffer incomplete.
+        #expect(word(688) & 1 << 6 == 0, "capability_bits_v2 \(String(word(688), radix: 2))")
     }
 
     // A 4-sample 32 by 16 target: the left half white through the sample mask 0b0101, the right half a triangle.
