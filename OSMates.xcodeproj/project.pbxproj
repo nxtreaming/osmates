@@ -47,6 +47,7 @@
 		1B000000000000000000001D /* OSMatesContracts in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000001D /* OSMatesContracts */; };
 		1B000000000000000000001E /* OSMatesAudio in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000001E /* OSMatesAudio */; };
 		1B0000000000000000000133 /* OSMatesAccessories in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000133 /* OSMatesAccessories */; };
+		1B0000000000000000000199 /* OSMatesSecurityKey in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000199 /* OSMatesSecurityKey */; };
 		1B000000000000000000001F /* OSMatesVideo in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000001F /* OSMatesVideo */; };
 		1B0000000000000000000021 /* OSMatesApplication in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000021 /* OSMatesApplication */; };
 		1B0000000000000000000022 /* OSMatesContracts in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000022 /* OSMatesContracts */; };
@@ -353,6 +354,7 @@
 				1B0000000000000000000128 /* OSMatesInterface in Frameworks */,
 				1B0000000000000000000129 /* OSMatesVirgl in Frameworks */,
 				1B0000000000000000000133 /* OSMatesAccessories in Frameworks */,
+				1B0000000000000000000199 /* OSMatesSecurityKey in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -586,6 +588,7 @@
 				1A0000000000000000000128 /* OSMatesInterface */,
 				1A0000000000000000000129 /* OSMatesVirgl */,
 				1A0000000000000000000133 /* OSMatesAccessories */,
+				1A0000000000000000000199 /* OSMatesSecurityKey */,
 			);
 			productName = OSMatesWorker;
 			productReference = 0D0000000000000000000031 /* OSMatesWorker.app */;
@@ -1151,6 +1154,7 @@
 				INFOPLIST_FILE = OSMatesWorker/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = OSMates;
 				INFOPLIST_KEY_LSUIElement = YES;
+				INFOPLIST_KEY_NSCameraUsageDescription = "A machine sees your Mac’s camera only when you turn its camera on.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "A machine records from your Mac’s microphone only when you turn its microphone on.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "$(OSMATES_COPYRIGHT)";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
@@ -1180,6 +1184,7 @@
 				INFOPLIST_FILE = OSMatesWorker/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = OSMates;
 				INFOPLIST_KEY_LSUIElement = YES;
+				INFOPLIST_KEY_NSCameraUsageDescription = "A machine sees your Mac’s camera only when you turn its camera on.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "A machine records from your Mac’s microphone only when you turn its microphone on.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "$(OSMATES_COPYRIGHT)";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
@@ -1554,6 +1559,10 @@
 		1A0000000000000000000133 /* OSMatesAccessories */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesAccessories;
+		};
+		1A0000000000000000000199 /* OSMatesSecurityKey */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesSecurityKey;
 		};
 		1A000000000000000000001F /* OSMatesVideo */ = {
 			isa = XCSwiftPackageProductDependency;

@@ -150,12 +150,17 @@ public protocol RunningMachine: Sendable {
     // The person's sound settings (ADR-0099); a Virtualization machine keeps them for its next start, as its streams
     // hold for the run (ADR-0144). Throws on a machine without sound.
     func setSound(_ settings: SoundSettings) async throws
-    // Whether an agent's lease drives the machine, which keeps the Mac's microphone from the guest (ADR-0099), apart
-    // from the settings so that neither change undoes the other; a Virtualization machine only shows it. Nothing on a
-    // machine without sound.
+    // Whether an agent's lease drives the machine, which keeps the Mac's microphone and camera from the guest (ADR-0099,
+    // ADR-0198), apart from the settings so that neither change undoes the other; a Virtualization machine only shows
+    // it. Nothing on a machine without sound or a camera.
     func setAgentDrives(_ drives: Bool) async
     // Nil on a machine without sound.
     func soundStatus() async -> SoundStatus?
+    // The person's camera settings, which the guest's camera follows at once (ADR-0198). Throws on a machine without
+    // one. `setAgentDrives` holds the Mac's camera from the guest too.
+    func setCamera(_ settings: CameraSettings) async throws
+    // Nil on a machine without a camera.
+    func cameraStatus() async -> CameraStatus?
     // A video of the display into a new file, held until told otherwise (ADR-0101 point 13). Throws without a display,
     // or without the Mac's hardware HEVC encoder.
     func recordVideo(display: Int, into file: URL, limits: VideoLimits) async throws -> any VideoRecording
@@ -191,6 +196,15 @@ public protocol RunningMachine: Sendable {
 extension RunningMachine {
     public func perform(_ actions: [InputAction]) async throws {
         try await perform(actions, shown: nil)
+    }
+
+    // Only OSMates' own engine has a camera (ADR-0198).
+    public func setCamera(_ settings: CameraSettings) async throws {
+        throw CameraError.notOnThisMachine
+    }
+
+    public func cameraStatus() async -> CameraStatus? {
+        nil
     }
 
     public func openGuestDNS() async throws -> any GuestDNSChannel {
@@ -336,6 +350,8 @@ public enum MachineEvent: Sendable, Equatable {
     // start, for this reason (ADR-0099).
     case sound(SoundReport)
     case soundUnavailable(String)
+    // What the window shows of the machine's camera, each time it settles in another state (ADR-0198).
+    case camera(CameraReport)
     // A Windows guest on the engine shows the firmware's framebuffer 2 seconds after its GPU drew in this boot, or the
     // GPU again; the runner judges it once the agent answers (ADR-0114).
     case displaySourceChanged(DisplaySource)

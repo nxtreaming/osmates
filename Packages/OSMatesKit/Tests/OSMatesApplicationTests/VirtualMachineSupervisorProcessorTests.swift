@@ -79,7 +79,7 @@ extension VirtualMachineSupervisorTests {
         await #expect(
             throws: ServiceError.invalidSpecification(
                 "A machine from a spec file changes only its clipboard, shares, shortcuts, forwards, its network "
-                    + "access, an engine machine's mute and microphone, and whether it keeps the Mac awake.")
+                    + "access, an engine machine's mute, microphone and camera, and whether it keeps the Mac awake.")
         ) {
             _ = try await supervisor.change(.processorName("Lab CPU"), of: "engine")
         }

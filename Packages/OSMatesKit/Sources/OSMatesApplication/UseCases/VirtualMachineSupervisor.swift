@@ -944,11 +944,16 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // A machine from a spec file is refused past the framework's two macOS machines and past the edition's machines at
     // once: no line takes it (ADR-0104, ADR-0164). Only a library machine's start installs the app's Windows drivers,
-    // after its snapshot (ADR-0114).
+    // after its snapshot (ADR-0114), and only a library machine has a security key, whose file its bundle's lock holds
+    // (ADR-0199).
     public func start(_ spec: VirtualMachineSpec) async throws -> VirtualMachineStatus {
         if spec.windowsDriverPass != nil {
             throw ServiceError.invalidInput(
                 "A spec file's machine installs no Windows drivers: a library machine's start does, after a snapshot.")
+        }
+        if spec.securityKey != nil {
+            throw ServiceError.invalidInput(
+                "A spec file's machine has no security key: turn it on for a library machine with vm set.")
         }
         if !isActive(spec.id),
             let refusal = await takePlace(for: spec.id, name: spec.name, isMacOS: spec.system == .macOS, canWait: false)
@@ -1526,11 +1531,20 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                         record.spec.sound ?? .quiet, thisRun: record.spec.frameworkSound,
                         agentDrives: leases.lease(of: id).map { !$0.isPaused } ?? false)
             }
+            if record.spec.takesCamera {
+                let status = try? await answered(by: id, call: "the camera", within: quick) {
+                    try await control.cameraStatus()
+                }
+                info.camera = status ?? CameraStatus(settings: record.spec.camera ?? .off)
+            }
         } else if let configuration {
             info.clipboard = Self.clipboard(configuration.clipboard, unavailable: "The machine is not running.")
         }
         if info.sound == nil, let configuration, configuration.takesSound {
             info.sound = Self.sound(configuration.sound ?? .quiet, thisRun: info.status.suspension?.frameworkSound)
+        }
+        if info.camera == nil, let configuration, configuration.takesCamera {
+            info.camera = CameraStatus(settings: configuration.camera ?? .off)
         }
         if info.forwards == nil {
             info.forwards = Self.stopped(configuration?.forwards ?? record?.spec.forwards)
@@ -2102,6 +2116,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.shortcutsNotOnThisGuest(error.description)
         } catch let error as SoundError {
             throw ServiceError.soundNotOnThisMachine(error.description)
+        } catch let error as CameraError {
+            throw ServiceError.settingOutOfRange(error.description)
         } catch let error as RosettaError {
             throw ServiceError.rosettaNotOnThisMachine(error.description)
         } catch let error as AcceleratedGraphicsError {
@@ -2109,6 +2125,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         } catch let error as DisplayError {
             throw ServiceError.settingOutOfRange(error.description)
         } catch let error as SecureBootError {
+            throw ServiceError.settingOutOfRange(error.description)
+        } catch let error as SecurityKeyError {
             throw ServiceError.settingOutOfRange(error.description)
         } catch let error as ResourceLimitsError {
             throw ServiceError.settingOutOfRange(error.description)
@@ -2170,7 +2188,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             guard let configuration else {
                 throw ServiceError.invalidSpecification(
                     "A machine from a spec file changes only its clipboard, shares, shortcuts, forwards, its network "
-                        + "access, an engine machine's mute and microphone, and whether it keeps the Mac awake.")
+                        + "access, an engine machine's mute, microphone and camera, and whether it keeps the Mac "
+                        + "awake.")
             }
             // A network change writes the network's record, then the configuration, in one turn, which other network
             // changes and the starts that read the record wait for (ADR-0148 point 8, amended).

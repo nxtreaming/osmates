@@ -33,6 +33,8 @@ public struct MachineReport: Hashable, Sendable {
     public var otherBuild: String?
     // An engine machine's sound settings, microphone and Mac devices, without its counters (ADR-0099).
     public var sound: SoundReport?
+    // An engine machine's camera settings, state and the Mac's camera (ADR-0198).
+    public var camera: CameraReport?
     // The engine's framebuffer once a fall back was recorded, a run without the virtio GPU, and the worker installing
     // the app's Windows drivers (ADR-0114).
     public var displaySource: DisplaySource?

@@ -65,6 +65,11 @@ public struct MachineTraits: Hashable, Sendable {
         hasSound && !(engine == .virtualization && origin == .specFile)
     }
 
+    // OSMates' own engine has a camera for Windows and Linux; a creation's runs have none on (ADR-0198).
+    public var hasCamera: Bool {
+        engine.takesCamera(system) && origin != .installation
+    }
+
     // Start's Option alternate starts a Windows machine on the engine once without its virtio GPU (ADR-0114).
     public var hasBasicDisplayStart: Bool {
         engine == .hypervisor && system == .windows

@@ -36,12 +36,12 @@ extension MachineCreatorModelTests {
         let model = try await makeModel()
         try choose("debian-13", in: model)
         #expect(model.engineFacts?.has == [.rosetta, .secureBoot])
-        #expect(model.engineFacts?.lacks == [.battery, .fiveMouseButtons, .sound])
+        #expect(model.engineFacts?.lacks == [.battery, .fiveMouseButtons, .sound, .camera, .securityKey])
         #expect(model.engineTemplate?.takesSecureBoot == true)
 
         model.engine = .hypervisor
         #expect(model.engineFacts?.engine == .hypervisor)
-        #expect(model.engineFacts?.has == [.battery, .fiveMouseButtons, .sound])
+        #expect(model.engineFacts?.has == [.battery, .fiveMouseButtons, .sound, .camera, .securityKey])
         #expect(model.engineFacts?.lacks == [.rosetta, .secureBoot])
         #expect(model.engineTemplate?.takesSecureBoot == false, "the form hides Secure Boot")
         model.secureBoot = true

@@ -35,6 +35,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private let meter: ActivityMeter
     // A snapshot's hold, which lasts as long as APFS takes to give the copies their own data (ADR-0053).
     private let snapshotQueue = DispatchQueue(label: "com.osmates.hypervisor.snapshot", qos: .userInitiated)
+    // Where the camera's wakes for its next frame come from (ADR-0198).
+    private let cameraWakes = DispatchQueue(label: "com.osmates.hypervisor.camera.wake", qos: .userInitiated)
     private let diskImages: any DiskImageCopier
     private var cpus: [VirtualCPU] = []
     private var firmwareMappings: [(pointer: UnsafeMutableRawPointer, size: Int)] = []
@@ -82,6 +84,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private let powerSource: HypervisorEngine.PowerSource
     // The sound of the audio device on port 9, for the whole run (ADR-0099).
     private let sound: MachineSound
+    // The camera on port 11 while its setting is on, for a Windows or Linux machine (ADR-0198).
+    private let camera: MachineCamera
+    private var cameraDevice: USBVideoDevice?
+    // The security key on port 12 while its setting is on, which the worker opens at each build (ADR-0199).
+    private let makeSecurityKey: HypervisorEngine.SecurityKeyMaker?
+    private var securityKey: USBSecurityKey?
     private let makeVideo: HypervisorEngine.VideoMaker?
     private let makeViewSource: HypervisorEngine.ViewSourceMaker?
     // Made at the first view, for the run (ADR-0174).
@@ -111,9 +119,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         serialPortID: USBDeviceID, sound: HypervisorEngine.SoundHost? = nil,
         makeVideo: HypervisorEngine.VideoMaker? = nil, makeViewSource: HypervisorEngine.ViewSourceMaker? = nil,
         makeGPURenderer: HypervisorEngine.GPURendererMaker? = nil, consoleLogs: any ConsoleLogs,
-        engineRevision: String?, discs: [OpenedDisc?] = [], openUSB: MachineUSBPassthrough.Opener? = nil
+        engineRevision: String?, discs: [OpenedDisc?] = [], openUSB: MachineUSBPassthrough.Opener? = nil,
+        camera: HypervisorEngine.CameraHost? = nil, makeSecurityKey: HypervisorEngine.SecurityKeyMaker? = nil
     ) throws {
         self.spec = spec
+        self.makeSecurityKey = makeSecurityKey
         self.makeGPURenderer = makeGPURenderer
         self.openUSB = openUSB
         self.makeVideo = makeVideo
@@ -133,6 +143,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         (self.events, self.continuation) = (events, continuation)
         drives = try Self.opticalDrives(of: spec, discs: discs, identity: identity, events: continuation)
         self.sound = MachineSound(settings: spec.sound ?? .quiet, host: sound) { continuation.yield($0) }
+        self.camera = MachineCamera(settings: spec.camera ?? .off, host: camera) { continuation.yield($0) }
         let faults = ConsoleFaults { continuation.yield(.guestKernelFault($0)) }
         self.faults = faults
         consoleLog = try spec.serialConsoleLog.map { log in try consoleLogs.open(log, lines: faults.read) }
@@ -185,6 +196,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         ram.write(deviceTree, at: MemoryMap.ram)
         _ = cpus[0].powerOn(entry: MemoryMap.codeFlash, context: MemoryMap.ram, generation: 0)
         sound.announce()
+        followCameraSetting()
+        plugSecurityKey()
         watchDisplaySource()
     }
 
@@ -287,9 +300,29 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let ports = try XHCIController.ports(
             fixed: [input.keyboard, input.tablet, serialPort], discs: drives,
             trailing: [USBAudioDevice(sound: sound), input.mouse])
+        // The camera comes and goes on its own port with its setting (ADR-0198).
+        let cameraDevice =
+            spec.takesCamera
+            ? USBVideoDevice(
+                source: camera, serial: identity.serial(of: "camera/0"),
+                now: { [weak self] in self?.gate.guestTime ?? .zero },
+                after: { [wakes = cameraWakes] delay, work in
+                    wakes.asyncAfter(deadline: .now() + .nanoseconds(Int(delay / .nanoseconds(1))), execute: work)
+                }) : nil
+        self.cameraDevice = cameraDevice
+        // The security key, while its setting is on, with the passkeys its file holds (ADR-0199).
+        let securityKey = try spec.securityKey.map { file in
+            guard let makeSecurityKey else { throw HypervisorError.unsupported("a security key in this process") }
+            return USBSecurityKey(
+                link: try makeSecurityKey(spec, file), serial: identity.serial(of: "security-key/0"))
+        }
+        self.securityKey = securityKey
+        var switched: [Int: any USBDevice] = [:]
+        switched[XHCIController.cameraPort] = cameraDevice
+        switched[XHCIController.securityKeyPort] = securityKey
         // A remote wakeup waits by the guest's counter, which a hold stops (ADR-0059).
         let usb = XHCIController(
-            memory: ram, devices: ports,
+            memory: ram, devices: ports, switched: switched,
             interruptLine: interruptLine(forSlot: PCISlots.usb, below: usbBelowRootPort), sendMessage: sendMessage,
             guestClock: { [weak self] in self?.gate.guestTime ?? .zero }, expressEndpoint: usbBelowRootPort)
         self.usb = usb
@@ -673,6 +706,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         usbPassthrough?.stop()
         usb?.stop()
         sound.stop()
+        camera.stop()
+        securityKey?.stop()
         networkDevice?.stop()
         fileSystem?.stop()
         socket?.stop()
@@ -752,6 +787,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                 display.announceRestoredScanout()
             }
             sound.announce()
+            followCameraSetting()
+            plugSecurityKey()
             watchDisplaySource()
             if notifies { genericEvents?.raise(.generation) }
             Self.logger.notice(
@@ -1262,10 +1299,55 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
 
     public func setAgentDrives(_ drives: Bool) async {
         sound.setAgentDrives(drives)
+        camera.setAgentDrives(drives)
     }
 
     public func soundStatus() async -> SoundStatus? {
         sound.status()
+    }
+
+    // MARK: - Security key (ADR-0199)
+
+    // In the guest for the whole run once the controller runs; a restore has it where the save had it.
+    private func plugSecurityKey() {
+        guard let usb, securityKey != nil else { return }
+        do {
+            try usb.plug(switchedPort: XHCIController.securityKeyPort)
+        } catch {
+            Self.logger.notice("The security key was not plugged in: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    // MARK: - Camera (ADR-0198)
+
+    public func setCamera(_ settings: CameraSettings) async throws {
+        guard spec.takesCamera else { throw CameraError.notOnThisMachine }
+        camera.set(settings)
+        followCameraSetting()
+    }
+
+    public func cameraStatus() async -> CameraStatus? {
+        spec.takesCamera ? camera.status() : nil
+    }
+
+    // The camera is in the guest while its setting is on: plugged in once the controller runs or restored, taken out
+    // when it goes off. A saved or stopped controller takes no plug, and the next start or restore follows again.
+    private func followCameraSetting() {
+        guard let usb, let cameraDevice else {
+            camera.announce()
+            return
+        }
+        let port = XHCIController.cameraPort
+        if camera.isOn {
+            do {
+                try usb.plug(switchedPort: port)
+            } catch {
+                Self.logger.notice("The camera was not plugged in: \(String(describing: error), privacy: .public)")
+            }
+        } else if usb.unplug(port: port) != nil {
+            cameraDevice.stop()
+        }
+        camera.announce()
     }
 
     // From the framebuffer the window and screenshots show (ADR-0101 point 13), of one display (ADR-0188).

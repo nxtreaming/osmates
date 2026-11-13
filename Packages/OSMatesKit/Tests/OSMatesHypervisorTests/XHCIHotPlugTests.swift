@@ -97,45 +97,84 @@ import Testing
         let fixture = XHCITests()
         fixture.start()
         let device = Scripted(speed: 1)
-        #expect(try fixture.controller.plug(device, superSpeed: false) == 11)
-        #expect(fixture.events().map { $0.kind == .portStatusChange ? $0.parameter >> 24 : 0 } == [11])
-        let status = fixture.register(fixture.portRegister(11))
+        #expect(try fixture.controller.plug(device, superSpeed: false) == 13)
+        #expect(fixture.events().map { $0.kind == .portStatusChange ? $0.parameter >> 24 : 0 } == [13])
+        let status = fixture.register(fixture.portRegister(13))
         #expect(status & 1 == 1, "connected")
         #expect(status & Self.connect != 0, "connect change")
         #expect(status & 0b10 == 0, "disabled until reset")
         #expect(status >> 5 & 0xF == 7, "polling")
         #expect(status >> 10 & 0xF == 1, "full speed")
         // The guest resets the port and addresses the device, as at boot.
-        set(fixture, port: 11, Self.connect)
-        let slot = try fixture.address(port: 11, speed: 1, packetSize: 64)
+        set(fixture, port: 13, Self.connect)
+        let slot = try fixture.address(port: 13, speed: 1, packetSize: 64)
         #expect(slot == 1)
     }
 
     @Test func aSuperSpeedDeviceGoesOnAUSB3PortEnabledAtOnce() throws {
         let fixture = XHCITests()
         fixture.start()
-        #expect(try fixture.controller.plug(Scripted(speed: 4), superSpeed: true) == 19)
-        let status = fixture.register(fixture.portRegister(19))
+        #expect(try fixture.controller.plug(Scripted(speed: 4), superSpeed: true) == 21)
+        let status = fixture.register(fixture.portRegister(21))
         #expect(status & 0b11 == 0b11, "connected and enabled")
         #expect(status >> 5 & 0xF == 0, "U0")
         #expect(status >> 10 & 0xF == 4, "SuperSpeed")
-        #expect(fixture.events().map { $0.parameter >> 24 } == [19])
+        #expect(fixture.events().map { $0.parameter >> 24 } == [21])
         // A warm reset sets its own change bit beside the reset's.
-        fixture.set(fixture.portRegister(19), 1 << 31 | 1 << 9)
-        #expect(fixture.register(fixture.portRegister(19)) & (1 << 19 | 1 << 21) == 1 << 19 | 1 << 21)
+        fixture.set(fixture.portRegister(21), 1 << 31 | 1 << 9)
+        #expect(fixture.register(fixture.portRegister(21)) & (1 << 19 | 1 << 21) == 1 << 19 | 1 << 21)
     }
 
     @Test func neverTakesThePortsOfOSMatesOwnDevices() throws {
         let fixture = XHCITests()
         let ports = try (0..<8).map { _ in try fixture.controller.plug(Scripted(), superSpeed: false) }
-        #expect(ports == Array(11...18))
+        #expect(ports == Array(13...20))
         #expect(throws: XHCIController.PlugRefusal.full) { try fixture.controller.plug(Scripted(), superSpeed: false) }
         #expect(fixture.register(fixture.portRegister(9)) >> 10 & 0xF == 3, "sound keeps port 9")
         #expect(fixture.register(fixture.portRegister(10)) >> 10 & 0xF == 1, "the mouse keeps port 10")
         #expect(fixture.controller.unplug(port: 9) == nil)
         #expect(fixture.controller.unplug(port: 10) == nil)
-        #expect(fixture.controller.unplug(port: 14) != nil)
-        #expect(try fixture.controller.plug(Scripted(), superSpeed: false) == 14, "a freed port takes the next device")
+        #expect(fixture.controller.unplug(port: 16) != nil)
+        #expect(try fixture.controller.plug(Scripted(), superSpeed: false) == 16, "a freed port takes the next device")
+    }
+
+    // MARK: - OSMates' own devices that come and go with a setting (ADR-0198)
+
+    @Test func aSwitchedDeviceComesAndGoesOnItsOwnPort() throws {
+        let camera = XHCITests.Loopback()
+        let fixture = XHCITests(onItsOwnQueue: false, switched: [XHCIController.cameraPort: camera])
+        fixture.start()
+        #expect(fixture.register(fixture.portRegister(11)) & 1 == 0, "empty until its setting is on")
+        try fixture.controller.plug(switchedPort: 11)
+        #expect(fixture.controller.isPlugged(port: 11))
+        #expect(fixture.events().map { $0.parameter >> 24 } == [11])
+        #expect(fixture.register(fixture.portRegister(11)) >> 10 & 0xF == 3, "high speed")
+        try fixture.controller.plug(switchedPort: 11)
+        #expect(fixture.events().isEmpty, "a second plug changes nothing")
+        // The driver clears the change it handled, so that the unplug raises an event of its own (4.19.2).
+        set(fixture, port: 11, Self.connect)
+        #expect(fixture.controller.unplug(port: 11) === camera)
+        #expect(fixture.events().map { $0.parameter >> 24 } == [11])
+        #expect(try fixture.controller.plug(Scripted(), superSpeed: false) == 13, "the Mac's devices start at 13")
+        try fixture.controller.plug(switchedPort: XHCIController.securityKeyPort)
+        #expect(!fixture.controller.isPlugged(port: XHCIController.securityKeyPort), "no device of its own")
+    }
+
+    @Test func aRestoreTakesTheSwitchedDeviceAsTheSaveHadIt() throws {
+        let camera = XHCITests.Loopback()
+        let fixture = XHCITests(onItsOwnQueue: false, switched: [XHCIController.cameraPort: camera])
+        fixture.start()
+        try fixture.controller.plug(switchedPort: 11)
+        _ = fixture.events()
+        let plugged = try fixture.controller.capture()
+        _ = fixture.controller.unplug(port: 11)
+        let empty = try fixture.controller.capture()
+        try fixture.controller.restore(plugged)
+        fixture.controller.resume()
+        #expect(fixture.controller.isPlugged(port: 11))
+        try fixture.controller.restore(empty)
+        fixture.controller.resume()
+        #expect(!fixture.controller.isPlugged(port: 11))
     }
 
     @Test func plugsNothingWhileSavedOrOnceStopped() throws {
@@ -143,7 +182,7 @@ import Testing
         fixture.controller.quiesce()
         #expect(throws: XHCIController.PlugRefusal.notNow) { try fixture.controller.plug(Scripted(), superSpeed: true) }
         fixture.controller.resume()
-        #expect(try fixture.controller.plug(Scripted(), superSpeed: true) == 19)
+        #expect(try fixture.controller.plug(Scripted(), superSpeed: true) == 21)
         let device = Scripted()
         let port = try fixture.controller.plug(device, superSpeed: false)
         fixture.controller.stop()
@@ -156,8 +195,8 @@ import Testing
 
     @Test func aDevicePluggedWhileHaltedIsAnnouncedOnceTheControllerRuns() throws {
         let fixture = XHCITests()
-        #expect(try fixture.controller.plug(Scripted(), superSpeed: false) == 11)
-        // `start` expects the events of the ports with a device, which now include 11.
+        #expect(try fixture.controller.plug(Scripted(), superSpeed: false) == 13)
+        // `start` expects the events of the ports with a device, which now include 13.
         fixture.set(0x40 + 0x38, 16)
         fixture.set(0x40 + 0x30, XHCITests.contexts, width: 8)
         fixture.set(0x40 + 0x18, XHCITests.commands | 1, width: 8)
@@ -168,7 +207,7 @@ import Testing
         fixture.set(0x1030, XHCITests.segmentTable, width: 8)
         fixture.set(0x1020, 0b10)
         fixture.set(0x40, 0b101)
-        #expect(fixture.events().map { $0.parameter >> 24 } == fixture.connected + [11])
+        #expect(fixture.events().map { $0.parameter >> 24 } == fixture.connected + [13])
     }
 
     @Test func anUnpluggedDeviceLeavesAnEmptyPortAndItsSlotReachesNothing() throws {
@@ -283,12 +322,12 @@ import Testing
         let machine = passthrough(fixture, opener)
         try await machine.attach(Self.device(2, key))
         #expect(machine.attached == [2])
-        #expect(fixture.register(fixture.portRegister(11)) >> 10 & 0xF == 1, "full speed on port 11")
-        #expect(fixture.events().map { $0.parameter >> 24 } == [11])
+        #expect(fixture.register(fixture.portRegister(13)) >> 10 & 0xF == 1, "full speed on port 13")
+        #expect(fixture.events().map { $0.parameter >> 24 } == [13])
         await #expect(throws: USBAttachFailure.alreadyAttached) { try await machine.attach(Self.device(2, key)) }
         machine.detach(2)
         #expect(machine.attached.isEmpty)
-        #expect(fixture.register(fixture.portRegister(11)) & 1 == 0)
+        #expect(fixture.register(fixture.portRegister(13)) & 1 == 0)
         #expect(try await Self.eventually { key.closes == 1 })
         machine.detach(2)
         #expect(opener.opens.withLock { $0 } == [2], "the second attach opened nothing")
@@ -300,8 +339,8 @@ import Testing
         let drive = FakeUSBHostDevices.flashDrive()
         let machine = passthrough(fixture, Opener([1: drive]))
         try await machine.attach(Self.device(1, drive))
-        #expect(fixture.events().map { $0.parameter >> 24 } == [19])
-        _ = try fixture.address(port: 19, speed: 4, packetSize: 512)
+        #expect(fixture.events().map { $0.parameter >> 24 } == [21])
+        _ = try fixture.address(port: 21, speed: 4, packetSize: 512)
         fixture.controlTransfer(USBSetup(requestType: 0x80, request: 0x06, value: 0x0100, length: 18), length: 18)
         #expect(fixture.nextEventWithin().map { $0.status >> 24 } == 1)
         #expect(fixture.memory.read(XHCITests.buffer, count: 18) == drive.deviceDescriptor)
@@ -319,12 +358,12 @@ import Testing
         let machine = passthrough(fixture, Opener([2: key]), left: left)
         try await machine.attach(Self.device(2, key))
         _ = fixture.events()
-        set(fixture, port: 11, Self.connect)
+        set(fixture, port: 13, Self.connect)
         key.remove()
         #expect(try await Self.eventually { left.devices.withLock { $0 } == [2] })
         #expect(machine.attached.isEmpty)
-        #expect(fixture.nextEvent().map { $0.parameter >> 24 } == 11)
-        #expect(fixture.register(fixture.portRegister(11)) & 1 == 0)
+        #expect(fixture.nextEvent().map { $0.parameter >> 24 } == 13)
+        #expect(fixture.register(fixture.portRegister(13)) & 1 == 0)
         #expect(try await Self.eventually { key.closes == 1 })
     }
 
@@ -362,7 +401,7 @@ import Testing
         release.yield()
         await #expect(throws: USBAttachFailure.self) { try await attach.value }
         #expect(try await Self.eventually { key.closes == 1 })
-        #expect(fixture.register(fixture.portRegister(11)) & 1 == 0)
+        #expect(fixture.register(fixture.portRegister(13)) & 1 == 0)
     }
 
     @Test func anAttachWithEveryPortTakenGivesItsDeviceBack() async throws {
@@ -392,7 +431,7 @@ import Testing
             try await machine.attach(device)
         }
         #expect(machine.attached.isEmpty)
-        #expect(fixture.register(fixture.portRegister(11)) & 1 == 0)
+        #expect(fixture.register(fixture.portRegister(13)) & 1 == 0)
         #expect(try await Self.eventually { modem.closes == 1 })
     }
 
@@ -430,7 +469,7 @@ import Testing
         let machine = passthrough(fixture, Opener([:]))
         await #expect(throws: USBAttachFailure.gone) { try await machine.attach(FakeUSBDevices.securityKey()) }
         #expect(machine.attached.isEmpty)
-        #expect(fixture.register(fixture.portRegister(11)) & 1 == 0)
+        #expect(fixture.register(fixture.portRegister(13)) & 1 == 0)
     }
 
     // MARK: - Helpers

@@ -9,7 +9,7 @@ import Synchronization
 // segments, doorbells, the devices' input and the guest's counter. Work the controller schedules, the isochronous
 // scheduler's wakes among it, runs on a scripted clock, and the DVD drive's reads end before the next operation, so an
 // input runs the same each time. OSMates Audio is on port 9, as in a machine, without a Mac (ADR-0099), and the
-// relative mouse on port 10 (ADR-0113). Devices of the Mac's come and go on ports 11 to 26 and answer as the input says:
+// relative mouse on port 10 (ADR-0113). Devices of the Mac's come and go on ports 13 to 28 and answer as the input says:
 // at once, later with a wake of their port, with a stall or with the bus's failure (ADR-0192).
 enum XHCIFuzz {
     static let ramSize = 0x4_0000
@@ -835,53 +835,53 @@ enum XHCIFuzz {
         bounds.clock(microseconds: 5008)
         bounds.events()
 
-        // A device of the Mac's on port 11: the guest's reset and enumeration, with a request that waits for the device's
+        // A device of the Mac's on port 13: the guest's reset and enumeration, with a request that waits for the device's
         // wake, a TD the bus fails, which halts its endpoint, Reset Endpoint, and an unplug with a TD under way. Then a
-        // SuperSpeed one on port 19: a warm reset, a request it stalls, and a wake from U3.
+        // SuperSpeed one on port 21: a warm reset, a request it stalls, and a wake from U3.
         var hotPlug = Program()
         hotPlug.start()
         hotPlug.events()
         hotPlug.plug(speed: 3)
         hotPlug.events()
-        hotPlug.port(11, 1 << 17 | 1 << 9)
+        hotPlug.port(13, 1 << 17 | 1 << 9)
         hotPlug.command(9)
-        hotPlug.address(port: 11, slot: 1, speed: 3, packetSize: 64)
+        hotPlug.address(port: 13, slot: 1, speed: 3, packetSize: 64)
         hotPlug.events()
         hotPlug.control(slot: 1, USBSetup(requestType: 0x80, request: 0x06, value: 0x0100, length: 18))
         let descriptor = FakeUSBHostDevices.device(vendor: 0x0781, product: 0x5581, usb: 0x0200, packetSize: 64)
-        hotPlug.answer(port: 11, .completed([UInt8](descriptor)))
+        hotPlug.answer(port: 13, .completed([UInt8](descriptor)))
         hotPlug.events()
         hotPlug.control(slot: 1, USBSetup(requestType: 0x00, request: 0x09, value: 1))
-        hotPlug.answer(port: 11, .completed([]))
+        hotPlug.answer(port: 13, .completed([]))
         hotPlug.configure(slot: 1, [(3, 6, 512, 0), (4, 2, 512, 0)])
         hotPlug.events()
         hotPlug.transfer(slot: 1, endpoint: 3, length: 512)
-        hotPlug.answer(port: 11, .transaction)
+        hotPlug.answer(port: 13, .transaction)
         hotPlug.events()
         hotPlug.command(14, slot: 1, endpoint: 3)
-        hotPlug.answer(port: 11, .completed([]), wake: false)
+        hotPlug.answer(port: 13, .completed([]), wake: false)
         hotPlug.transfer(slot: 1, endpoint: 4, length: 31, data: [UInt8](repeating: 0x55, count: 31))
         hotPlug.transfer(slot: 1, endpoint: 3, length: 512)
-        hotPlug.answer(port: 11, .babble)
+        hotPlug.answer(port: 13, .babble)
         hotPlug.events()
         hotPlug.command(14, slot: 1, endpoint: 3)
         hotPlug.transfer(slot: 1, endpoint: 3, length: 512)
-        hotPlug.unplug(port: 11)
+        hotPlug.unplug(port: 13)
         hotPlug.events()
         hotPlug.command(15, slot: 1, endpoint: 3)
         hotPlug.command(10, slot: 1)
         hotPlug.events()
         hotPlug.plug(speed: 4, remoteWakeup: true)
         hotPlug.events()
-        hotPlug.port(19, 1 << 31 | 1 << 17 | 1 << 9)
+        hotPlug.port(21, 1 << 31 | 1 << 17 | 1 << 9)
         hotPlug.events()
         hotPlug.command(9)
-        hotPlug.address(port: 19, slot: 2, speed: 4, packetSize: 512)
+        hotPlug.address(port: 21, slot: 2, speed: 4, packetSize: 512)
         hotPlug.control(slot: 2, USBSetup(requestType: 0x80, request: 0x06, value: 0x0200, length: 9))
-        hotPlug.answer(port: 19, .stalled)
+        hotPlug.answer(port: 21, .stalled)
         hotPlug.events()
-        hotPlug.port(19, 1 << 16 | 3 << 5 | 1 << 9)
-        hotPlug.answer(port: 19, .completed([1, 2, 3]))
+        hotPlug.port(21, 1 << 16 | 3 << 5 | 1 << 9)
+        hotPlug.answer(port: 21, .completed([1, 2, 3]))
         hotPlug.clock(microseconds: 10_000)
         hotPlug.events()
 

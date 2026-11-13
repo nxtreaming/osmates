@@ -200,6 +200,10 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // The app window spike of ADR-0202.
             let spikeAgent = SpikeAgent()
         #endif
+        // The security key asks on the machine's window, which comes forward for it (ADR-0199).
+        let securityKeyQuestions = SecurityKeyQuestions { [weak self] in
+            self?.windowController?.prepareForQuestion(activating: true)
+        }
         let engine = EngineRouter([
             .virtualization: virtualization,
             .hypervisor: HypervisorEngine(
@@ -227,7 +231,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 sound: SoundHosts.make(machine: id, logger: logger), makeVideo: makeVideo,
                 makeViewSource: makeEngineViews, engineRevision: build.engine,
                 presentFurtherDisplays: { [weak self] displays in self?.present(displays) },
-                openUSB: { try await usbDevices.open($0) }, makeGPURenderer: makeGPURenderer),
+                openUSB: { try await usbDevices.open($0) }, makeGPURenderer: makeGPURenderer,
+                camera: CameraHosts.make(machine: id, logger: logger),
+                makeSecurityKey: SecurityKeys.maker(questions: securityKeyQuestions)),
         ])
         let guestAgents = Result { try GuestAgentPackages.load(from: resources) }.mapError { error in
             ServiceError.guestAgentUnavailable("The app's guest agents cannot be read: \(error)")

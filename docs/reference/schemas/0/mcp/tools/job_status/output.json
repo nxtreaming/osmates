@@ -117,6 +117,20 @@
         }
       ]
     },
+    "CameraSettings": {
+      "properties": {
+        "device": {
+          "type": "string"
+        },
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "on"
+      ],
+      "type": "object"
+    },
     "ClipboardSharing": {
       "enum": [
         "off",
@@ -1186,6 +1200,9 @@
         "account": {
           "$ref": "#/$defs/GuestAccount"
         },
+        "camera": {
+          "$ref": "#/$defs/CameraSettings"
+        },
         "clipboard": {
           "$ref": "#/$defs/ClipboardSharing"
         },
@@ -1309,6 +1326,9 @@
           "type": "boolean"
         },
         "secureBoot": {
+          "type": "boolean"
+        },
+        "securityKey": {
           "type": "boolean"
         },
         "shares": {
@@ -2784,6 +2804,9 @@
         "account": {
           "$ref": "#/$defs/GuestAccount"
         },
+        "camera": {
+          "$ref": "#/$defs/CameraSettings"
+        },
         "clipboard": {
           "$ref": "#/$defs/ClipboardSharing"
         },
@@ -2938,6 +2961,9 @@
           "type": "boolean"
         },
         "secureBoot": {
+          "type": "boolean"
+        },
+        "securityKey": {
           "type": "boolean"
         },
         "shares": {

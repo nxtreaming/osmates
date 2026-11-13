@@ -37,6 +37,8 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
     public var lastBuild: AppBuild?
     public var recording: RecordingSetting?
     public var sound: SoundSettings?
+    public var camera: CameraSettings?
+    public var securityKey: Bool?
     public var keepsMacAwake: Bool?
     public var startsAtLogin: Bool?
     public var watchdog: Bool?
@@ -90,6 +92,8 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
         lastBuild = configuration.lastBuild
         recording = configuration.recording
         sound = configuration.sound
+        camera = configuration.camera
+        securityKey = configuration.securityKey
         keepsMacAwake = configuration.keepsMacAwake
         startsAtLogin = configuration.startsAtLogin
         watchdog = configuration.watchdog
@@ -178,6 +182,14 @@ extension ConfiguredMachine {
 
     public var takesSound: Bool {
         engine.takesSound(operatingSystem) || sound != nil
+    }
+
+    public var takesCamera: Bool {
+        engine.takesCamera(operatingSystem)
+    }
+
+    public var takesSecurityKey: Bool {
+        engine.has(.securityKey, for: operatingSystem)
     }
 
     public var egressPolicy: EgressPolicy {

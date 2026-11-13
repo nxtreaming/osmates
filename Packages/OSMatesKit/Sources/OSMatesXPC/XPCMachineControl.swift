@@ -109,6 +109,10 @@ struct XPCMachineControl: MachineControl {
         try await send(.soundStatus) { if case .soundStatus(let status) = $0 { .some(status) } else { nil } }
     }
 
+    func cameraStatus() async throws -> CameraStatus? {
+        try await send(.cameraStatus) { if case .cameraStatus(let status) = $0 { .some(status) } else { nil } }
+    }
+
     func startVideo(into file: URL, session: AgentSessionID, limits: VideoLimits) async throws {
         try await send(.startVideo(into: file, session: session, limits: limits)) {
             if case .done = $0 { () } else { nil }

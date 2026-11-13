@@ -206,15 +206,26 @@ public struct FileMachineStore: MachineStore {
         let bundle = bundle(for: id)
         guard FileManager.default.fileExists(atPath: bundle.url.path) else { throw StorageError.noBundle(id) }
         defer { folders.forget(id) }
-        // The machine's key and pin go when the delete returns, not when the trash empties (ADR-0056).
-        if exists(bundle.sshFolder) {
+        // The machine's key and pin go when the delete returns, not when the trash empties (ADR-0056), and so do its
+        // security key's passkeys (ADR-0199).
+        for secret in [bundle.sshFolder, bundle.securityKey] where exists(secret) {
             do {
-                try FileManager.default.removeItem(at: bundle.sshFolder)
+                try FileManager.default.removeItem(at: secret)
             } catch {
-                throw StorageError.writeFailed(bundle.sshFolder.path, error.localizedDescription)
+                throw StorageError.writeFailed(secret.path, error.localizedDescription)
             }
         }
         try trash.discard(bundle.url)
+    }
+
+    public func removeSecurityKey(of id: VirtualMachineID) async throws {
+        let file = bundle(for: id).securityKey
+        guard exists(file) else { return }
+        do {
+            try FileManager.default.removeItem(at: file)
+        } catch {
+            throw StorageError.writeFailed(file.path, error.localizedDescription)
+        }
     }
 
     public func bundle(for id: VirtualMachineID) -> MachineBundle {

@@ -66,6 +66,8 @@ public enum LibraryWords {
         case .rosetta: String(localized: "Rosetta", bundle: .module)
         case .secureBoot: String(localized: "Secure Boot", bundle: .module)
         case .acceleratedGraphics: String(localized: "3D acceleration", bundle: .module)
+        case .camera: String(localized: "a camera", bundle: .module)
+        case .securityKey: String(localized: "a security key", bundle: .module)
         }
     }
 

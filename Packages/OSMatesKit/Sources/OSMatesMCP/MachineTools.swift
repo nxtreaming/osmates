@@ -78,10 +78,13 @@ extension VirtualMachineToolbox {
         try Self.infoResult(try await agentInfo(of: try Self.string(arguments, "vm"), includingSpace: true))
     }
 
-    // An agent learns no name of the Mac's sound devices, from vm_info or the info resource (ADR-0099 point 13).
+    // An agent learns no name of the Mac's sound devices or cameras, from vm_info or the info resource (ADR-0099 point
+    // 13, ADR-0198).
     func agentInfo(of name: String, includingSpace: Bool = false) async throws -> MachineInfo {
         var info = try await service.info(of: name, includingSpace: includingSpace)
         info.sound = info.sound?.withoutMacDevices
+        info.camera = info.camera?.withoutMacDevices
+        info.configuration?.camera?.device = nil
         return info
     }
 
@@ -295,6 +298,9 @@ extension VirtualMachineToolbox {
             if machine.takesSecureBoot {
                 lines.append(HostText(host: describe(secureBoot: machine.secureBoot)))
             }
+            if machine.securityKey == true {
+                lines.append(HostText(host: describe(securityKey: true)))
+            }
         }
         if let engine = info.engine {
             lines.append(HostText(host: engine.summary))
@@ -371,6 +377,9 @@ extension VirtualMachineToolbox {
         }
         if let sound = info.sound {
             lines.append(HostText(host: describe(sound, namesMacDevices: namesMacDevices)))
+        }
+        if let camera = info.camera {
+            lines.append(HostText(host: describe(camera, namesMacDevices: namesMacDevices)))
         }
         lines.append(
             info.snapshots.isEmpty
@@ -483,6 +492,15 @@ extension VirtualMachineToolbox {
             : "Doesn't restart when its guest agent stops answering."
     }
 
+    // `vm info` and `vm_info` say it only when it is on; `vm set` says either. Only the person turns it on or answers
+    // it (ADR-0199).
+    public static func describe(securityKey: Bool) -> String {
+        securityKey
+            ? "Security key: on, a FIDO2 key in the guest; the person confirms each use on the Mac, which an agent "
+                + "can't do."
+            : "Security key: off; its passkeys are erased."
+    }
+
     // A Linux machine on Virtualization.framework has the line either way; absent reads as off (ADR-0167).
     public static func describe(secureBoot: Bool?) -> String {
         secureBoot == true
@@ -553,6 +571,34 @@ extension VirtualMachineToolbox {
             case .failed(let reason): return "Rosetta: on, but the guest did not set it up: \(guest: reason)."
             }
         }
+    }
+
+    // The machine's camera: its state, what the guest streams and, for the person, the Mac's camera (ADR-0198).
+    public static func describe(_ camera: CameraStatus, namesMacDevices: Bool) -> String {
+        guard camera.settings.on else { return "Camera: off." }
+        var parts = ["on, \(camera.state.spoken)"]
+        if namesMacDevices {
+            parts.append("from " + (camera.settings.device.map { "“\($0)”" } ?? "the camera macOS prefers"))
+            if let device = camera.device {
+                parts.append("streaming \(device)")
+            }
+        }
+        if let stream = camera.stream {
+            parts.append("the guest streams \(stream)")
+        }
+        if camera.frames > 0 {
+            parts.append("\(camera.frames) frames sent")
+        }
+        if let access = camera.access {
+            let answer =
+                switch access {
+                case .granted: "macOS allows OSMates the camera"
+                case .denied: "macOS denied OSMates the camera"
+                case .undetermined: "macOS has not asked for the camera"
+                }
+            parts.append(answer)
+        }
+        return "Camera: " + parts.joined(separator: "; ") + "."
     }
 
     // The settings, then what the Mac does with each stream, while the machine runs (ADR-0099); on

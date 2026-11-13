@@ -145,7 +145,8 @@ extension VirtualMachineCommand {
                 that starts later on the same port loses its localhost clients to the forward until --unforward \
                 removes it. Clones and `osmates run` get none.
 
-                --cpus, --memory, --processor-name, --network, --rosetta, --3d, --secure-boot and --displays change \
+                --cpus, --memory, --processor-name, --network, --rosetta, --3d, --secure-boot, --security-key and \
+                --displays change \
                 only while the machine is shut down. --cpus and --memory stay within what the machine may have on this Mac: the Mac's processors and memory, its \
                 engine's limits and its system's minimums. --network is nat, shared:<name> or host-only:<name>. \
                 Machines on a shared network reach each other, this Mac and the internet; on a host-only network, \
@@ -183,6 +184,13 @@ extension VirtualMachineCommand {
                 agent's session holds the machine records silence. Machines that agents make or clone, and throwaway \
                 runs, start muted.
 
+                --camera gives a Windows or Linux machine on OSMates' own engine a USB camera that shows the Mac's \
+                camera, at once; --no-camera, the default, takes it out. macOS asks once whether OSMates may use the \
+                camera, and the Mac's camera light is on while the guest streams. While an agent drives the machine, \
+                the guest sees black. --camera-device picks the Mac's camera by its name, such as "FaceTime HD \
+                Camera", or its unique ID; default follows the camera macOS prefers. Agents can't change either. \
+                Clones start with the camera off.
+
                 --keep-awake keeps the Mac from sleeping on its own while the machine starts, runs or stops, on \
                 either engine; --no-keep-awake, the default, lets it sleep. Closing a laptop's lid, the Apple menu's \
                 Sleep and a low battery still sleep the Mac; the machine pauses then and continues when the Mac \
@@ -217,6 +225,11 @@ extension VirtualMachineCommand {
                 when its image's loader is signed under Microsoft's 2011 UEFI CA, as Debian's and Ubuntu's are; \
                 Fedora 44's starts without it. Clones keep it.
 
+                --security-key gives a Windows or Linux machine on OSMates' engine a FIDO2 security key from its next \
+                start, for passkeys and security keys in the guest. Each time a site uses it, the machine's window \
+                asks you, and Touch ID or your Mac's password confirms it; agents can't. Its passkeys stay in this \
+                machine on this Mac. --no-security-key takes it away and erases them. Clones start without one.
+
                 --displays gives a machine on OSMates' engine 1 to 4 displays from its next start. Linux draws each \
                 in a window of its own. Windows' display driver draws only the first, and with more than one, that \
                 display loses its EDID modes, 120 Hz among them.
@@ -232,7 +245,7 @@ extension VirtualMachineCommand {
                 revert to it or a clone of it gives back. The other options apply once the disk has grown.
 
                 A machine from a spec file changes while it runs only, and only its clipboard, shortcuts, shares, \
-                forwards, --keep-awake and, on OSMates' engine, mute and microphone.
+                forwards, --keep-awake and, on OSMates' engine, mute, microphone and camera.
 
                 A clone made with --preset agent-sandbox takes no clipboard and no share.
                 """)
@@ -301,6 +314,15 @@ extension VirtualMachineCommand {
         @Flag(inversion: .prefixedNo, help: "Whether the guest hears the Mac's microphone.")
         var microphone: Bool?
 
+        @Flag(inversion: .prefixedNo, help: "A USB camera in the guest that shows the Mac's camera.")
+        var camera: Bool?
+
+        @Option(
+            help: ArgumentHelp(
+                "The Mac's camera by its name or unique ID, or default for the one macOS prefers.",
+                valueName: "camera"))
+        var cameraDevice: String?
+
         @Flag(
             inversion: .prefixedNo,
             help: "Keep the Mac from sleeping on its own while the machine runs; its lid still sleeps the Mac.")
@@ -330,6 +352,14 @@ extension VirtualMachineCommand {
                 """)
         var secureBoot: Bool?
 
+        @Flag(
+            name: .customLong("security-key"), inversion: .prefixedNo,
+            help: """
+                A FIDO2 security key whose every use you confirm on the Mac, from the machine's next start; \
+                --no-security-key erases its passkeys.
+                """)
+        var securityKey: Bool?
+
         @Option(
             help: ArgumentHelp(
                 "The displays of a machine on OSMates' engine, 1 to 4, from its next start; Windows draws only the "
@@ -344,8 +374,9 @@ extension VirtualMachineCommand {
                 clipboard != nil || shortcuts != nil || !share.isEmpty || !unshare.isEmpty || cpus != nil
                     || memory != nil || network != nil || processorName != nil || !forward.isEmpty
                     || !unforward.isEmpty || disk != nil || record != nil || mute != nil || microphone != nil
+                    || camera != nil || cameraDevice != nil
                     || keepAwake != nil || startAtLogin != nil || watchdog != nil || rosetta != nil
-                    || graphics3D != nil || secureBoot != nil || displays != nil
+                    || graphics3D != nil || secureBoot != nil || securityKey != nil || displays != nil
             else { throw ValidationError("Name a setting to change, such as --cpus, --clipboard or --forward.") }
             guard !readOnly || !share.isEmpty else { throw ValidationError("--read-only goes with --share.") }
             if address != nil, network?.choice.network == nil {
@@ -370,12 +401,15 @@ extension VirtualMachineCommand {
                     record.map { MachineSettingChange.recording($0.setting) },
                     mute.map { MachineSettingChange.mute($0) },
                     microphone.map { MachineSettingChange.microphone($0) },
+                    cameraDevice.map { MachineSettingChange.cameraDevice($0 == "default" ? nil : $0) },
+                    camera.map { MachineSettingChange.camera($0) },
                     keepAwake.map { MachineSettingChange.keepsMacAwake($0) },
                     startAtLogin.map { MachineSettingChange.startsAtLogin($0) },
                     watchdog.map { MachineSettingChange.watchdog($0) },
                     rosetta.map { MachineSettingChange.rosetta($0) },
                     graphics3D.map { MachineSettingChange.acceleratedGraphics($0) },
                     secureBoot.map { MachineSettingChange.secureBoot($0) },
+                    securityKey.map { MachineSettingChange.securityKey($0) },
                     displays.map { MachineSettingChange.displayCount($0) },
                 ].compactMap(\.self)
             let service = makeService()
@@ -450,6 +484,9 @@ extension VirtualMachineCommand {
             if mute != nil || microphone != nil, let sound = info.sound {
                 lines.append(VirtualMachineToolbox.describe(sound, namesMacDevices: true))
             }
+            if camera != nil || cameraDevice != nil, let status = info.camera {
+                lines.append(VirtualMachineToolbox.describe(status, namesMacDevices: true))
+            }
             if keepAwake != nil {
                 let keeps = info.configuration.map { $0.keepsMacAwake == true } ?? (keepAwake == true)
                 lines.append(VirtualMachineToolbox.describe(keepsMacAwake: keeps))
@@ -474,6 +511,10 @@ extension VirtualMachineCommand {
             if secureBoot != nil {
                 lines.append(
                     Self.describe(secureBoot: info.configuration?.secureBoot ?? secureBoot, of: info.configuration))
+            }
+            if securityKey != nil {
+                let on = info.configuration.map { $0.securityKey == true } ?? (securityKey == true)
+                lines.append(VirtualMachineToolbox.describe(securityKey: on))
             }
             if displays != nil {
                 let count = info.configuration.map { $0.displayCount ?? 1 } ?? displays ?? 1

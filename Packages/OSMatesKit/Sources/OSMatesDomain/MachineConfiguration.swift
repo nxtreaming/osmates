@@ -63,6 +63,10 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
     // An engine or a macOS machine's, absent there muted with the microphone off; a Linux machine on
     // Virtualization.framework has the sound device only with it (ADR-0099, ADR-0144).
     public var sound: SoundSettings?
+    // An engine machine's camera; absent is off (ADR-0198).
+    public var camera: CameraSettings?
+    // An engine machine's security key; absent is off, and a clone starts without it (ADR-0199).
+    public var securityKey: Bool?
     // Its worker keeps the Mac from idle sleep while it runs; absent is off (ADR-0109).
     public var keepsMacAwake: Bool?
     // osmatesd starts it without a window when the person logs in to the Mac; absent is off (ADR-0123).
@@ -146,6 +150,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         lastBuild: AppBuild? = nil,
         recording: RecordingSetting? = nil,
         sound: SoundSettings? = nil,
+        camera: CameraSettings? = nil,
+        securityKey: Bool? = nil,
         keepsMacAwake: Bool? = nil,
         startsAtLogin: Bool? = nil,
         watchdog: Bool? = nil,
@@ -202,6 +208,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         self.lastBuild = lastBuild
         self.recording = recording
         self.sound = sound
+        self.camera = camera
+        self.securityKey = securityKey
         self.keepsMacAwake = keepsMacAwake
         self.startsAtLogin = startsAtLogin
         self.watchdog = watchdog
@@ -256,6 +264,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
         spec.generation = generation
         spec.forwards = forwards.flatMap { $0.isEmpty ? nil : $0 }
         spec.sound = takesSound ? sound ?? .quiet : nil
+        spec.camera = takesCamera ? camera ?? .off : nil
+        spec.securityKey = securityKey == true && takesSecurityKey ? bundle.securityKey : nil
         spec.keepsMacAwake = keepsMacAwake
         spec.rosetta = rosetta
         spec.acceleratedGraphics = acceleratedGraphics
@@ -592,6 +602,9 @@ public struct MachineBundle: Hashable, Sendable {
     public var afterUpdate: URL { url.appending(path: "after-update.json") }
     // The newest picture of the machine's screen, which a stopped machine shows.
     public var thumbnail: URL { url.appending(path: "thumbnail.png") }
+    // The security key's passkeys, sealed by this Mac's Secure Enclave: no snapshot, clone or template takes them, and
+    // a delete removes them at once (ADR-0199).
+    public var securityKey: URL { url.appending(path: "security-key.json") }
     // The machine's own SSH key, which never leaves the Mac, and the guest's host keys pinned at the first connection
     // (ADR-0056). A clone gets neither.
     public var sshFolder: URL { url.appending(path: "ssh", directoryHint: .isDirectory) }

@@ -149,7 +149,7 @@ import Testing
     // isochronous data itself, through `serviceIsochronous`.
     init(
         onItsOwnQueue: Bool, keyInterval: Duration = .zero, memorySize: Int = 1 << 20, fourth: (any USBDevice)? = nil,
-        isochronousThread: Bool = false, expressEndpoint: Bool = false
+        isochronousThread: Bool = false, expressEndpoint: Bool = false, switched: [Int: any USBDevice] = [:]
     ) {
         input = USBInput(keyInterval: keyInterval)
         let pointer = UnsafeMutableRawPointer.allocate(byteCount: memorySize, alignment: 4096)
@@ -170,7 +170,7 @@ import Testing
         ]
         connected = devices.indices.filter { devices[$0] != nil }.map { UInt64($0 + 1) }
         controller = XHCIController(
-            memory: memory, devices: devices,
+            memory: memory, devices: devices, switched: switched,
             interruptLine: { level in line.level.withLock { $0 = level } }, sendMessage: { _, _ in },
             guestClock: guestClock, after: onItsOwnQueue ? nil : after,
             notice: { line in notices.lines.withLock { $0.append(line) } }, isochronousThread: isochronousThread,
@@ -435,11 +435,11 @@ import Testing
     @Test func describesItselfAndItsPorts() {
         #expect(controller.readBAR(0, at: 0, width: 1) == 0x40)
         #expect(controller.readBAR(0, at: 2, width: 2) == 0x0100)
-        // The Supported Protocol capabilities name USB 2.0 for ports 1 to 18, then USB 3.0 for ports 19 to 26.
+        // The Supported Protocol capabilities name USB 2.0 for ports 1 to 20, then USB 3.0 for ports 21 to 28.
         #expect(register(0x20) == 0x0200_0402)
-        #expect(register(0x28) == 0x1201)
+        #expect(register(0x28) == 0x1401)
         #expect(register(0x30) == 0x0300_0002)
-        #expect(register(0x38) == 0x0813)
+        #expect(register(0x38) == 0x0815)
 
         let keyboard = register(0x440)
         #expect(keyboard & 1 == 1, "connected")

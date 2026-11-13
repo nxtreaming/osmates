@@ -251,6 +251,9 @@ public enum AuditDetail {
         case .recording(let setting): ["recording": AuditValue(setting.rawValue)]
         case .mute(let on): ["mute": AuditValue(on)]
         case .microphone(let on): ["microphone": AuditValue(on)]
+        case .camera(let on): ["camera": AuditValue(on)]
+        // The Mac's camera by what the person named, which is no secret of the guest's.
+        case .cameraDevice(let device): ["cameraDevice": AuditValue(device ?? "default")]
         case .keepsMacAwake(let on): ["keepsMacAwake": AuditValue(on)]
         case .startsAtLogin(let on): ["startsAtLogin": AuditValue(on)]
         case .watchdog(let on): ["watchdog": AuditValue(on)]
@@ -258,6 +261,7 @@ public enum AuditDetail {
         case .acceleratedGraphics(let on): ["acceleratedGraphics": AuditValue(on)]
         case .displayCount(let count): ["displayCount": AuditValue(count)]
         case .secureBoot(let on): ["secureBoot": AuditValue(on)]
+        case .securityKey(let on): ["securityKey": AuditValue(on)]
         case .egress(let edit): ["egress": AuditValue(edit.description)]
         // By the disc's name, not its path (ADR-0152).
         case .disc(let change): ["disc": .object(disc(change))]

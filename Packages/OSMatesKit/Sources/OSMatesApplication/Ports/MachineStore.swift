@@ -25,6 +25,8 @@ public protocol MachineStore: Sendable {
     // Replaces the seed of a stopped machine, so that it carries the current guest agent.
     func writeSeed(_ seed: CloudInitSeed, for id: VirtualMachineID) async throws
     func delete(_ id: VirtualMachineID) async throws
+    // The security key's sealed passkeys go at once, as when the person turns the key off (ADR-0199).
+    func removeSecurityKey(of id: VirtualMachineID) async throws
     func bundle(for id: VirtualMachineID) -> MachineBundle
     // The bytes of a bundle's machine identifier: a regular file of at most 4 KiB, read without following a link; nil
     // when it has none, as before a first start. Read at once, so that osmatesd compares it in the turn it takes a

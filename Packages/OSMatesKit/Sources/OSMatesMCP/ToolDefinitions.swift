@@ -104,9 +104,9 @@ extension VirtualMachineToolbox {
                 disk takes on the Mac, a grown disk its guest has yet to fill, and a disk image in so many pieces \
                 that snapshots and clones hold it longer. Sound gives the mute, the microphone's state and macOS's \
                 answer, for Windows while it runs each stream's frames, peak and latency, without naming the Mac's \
-                devices, and for the others, running or suspended, thisRun, which holds until it stops; while it \
-                runs unpaused, activity gives the guest's CPU over the last 5 seconds and its process's CPU and power \
-                on the Mac.
+                devices, and for the others, running or suspended, thisRun, which holds until it stops; camera gives \
+                its state, which only the person turns on; while it runs unpaused, activity gives the guest's CPU \
+                over the last 5 seconds and its process's CPU and power on the Mac.
                 """,
             inputSchema: object(["vm": vm], required: ["vm"]), annotations: annotations(readOnly: true)),
         MCPTool(

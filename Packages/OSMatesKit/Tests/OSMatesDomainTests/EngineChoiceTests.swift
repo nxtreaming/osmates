@@ -19,7 +19,10 @@ import Testing
     @Test func eachEngineGivesLinuxItsCapabilities() {
         let engine = VirtualMachineEngineKind.hypervisor.capabilities(for: .linux)
         let framework = VirtualMachineEngineKind.virtualization.capabilities(for: .linux)
-        #expect(engine == [.battery, .fiveMouseButtons, .sound, .memorySnapshots, .acceleratedGraphics])
+        #expect(
+            engine == [
+                .battery, .fiveMouseButtons, .sound, .memorySnapshots, .acceleratedGraphics, .camera, .securityKey,
+            ])
         #expect(framework == [.memorySnapshots, .rosetta, .secureBoot, .acceleratedGraphics])
         #expect(engine.intersection(framework) == [.memorySnapshots, .acceleratedGraphics], "both have these")
     }
@@ -46,24 +49,28 @@ import Testing
 
     @Test func factsSayWhatTheOtherEngineWouldGive() {
         let engine = EngineFacts(engine: .hypervisor, system: .linux)
-        #expect(engine.has == [.battery, .fiveMouseButtons, .sound, .memorySnapshots, .acceleratedGraphics])
+        #expect(
+            engine.has == [
+                .battery, .fiveMouseButtons, .sound, .memorySnapshots, .acceleratedGraphics, .camera, .securityKey,
+            ])
         #expect(engine.lacks == [.rosetta, .secureBoot])
         #expect(
             engine.summary
                 == "It runs on OSMates' own engine, with the Mac's battery, back and forward mouse buttons, sound, "
-                + "snapshots with memory and suspend and 3D acceleration; without Rosetta and Secure Boot.")
+                + "snapshots with memory and suspend, 3D acceleration, a camera and a security key; without Rosetta "
+                + "and Secure Boot.")
         let offered = EngineFacts(engine: .virtualization, system: .linux)
-        #expect(offered.lacks == [.battery, .fiveMouseButtons, .sound])
+        #expect(offered.lacks == [.battery, .fiveMouseButtons, .sound, .camera, .securityKey])
         // A desktop on Virtualization.framework has sound by its settings.
         let machine = EngineFacts(engine: .virtualization, system: .linux, settingsOn: [.secureBoot], adding: [.sound])
         #expect(machine.has == [.sound, .memorySnapshots, .secureBoot])
-        #expect(machine.lacks == [.battery, .fiveMouseButtons])
+        #expect(machine.lacks == [.battery, .fiveMouseButtons, .camera, .securityKey])
         #expect(EngineFacts(engine: .hypervisor, system: .windows).lacks.isEmpty)
         // A machine's facts leave its settings to their own lines.
         var framework = linux(engine: nil)
         framework.rosetta = true
         #expect(framework.engineFacts.has == [.memorySnapshots])
-        #expect(framework.engineFacts.lacks == [.battery, .fiveMouseButtons, .sound])
+        #expect(framework.engineFacts.lacks == [.battery, .fiveMouseButtons, .sound, .camera, .securityKey])
         #expect(linux(engine: .hypervisor).engineFacts.lacks == [.rosetta, .secureBoot])
         #expect(
             EngineFacts(engine: .virtualization, system: .macOS).summary
@@ -77,7 +84,7 @@ import Testing
         desktop.sound = .standard
         desktop.acceleratedGraphics = true
         #expect(desktop.engineFacts.has == [.sound])
-        #expect(desktop.engineFacts.lacks == [.battery, .fiveMouseButtons])
+        #expect(desktop.engineFacts.lacks == [.battery, .fiveMouseButtons, .camera, .securityKey])
         #expect(!desktop.engineFacts.summary.contains("snapshots"))
         #expect(MachineDetails(desktop).engineFacts == desktop.engineFacts)
         desktop.acceleratedGraphics = nil
@@ -108,7 +115,7 @@ import Testing
         spec.sound = nil
         spec.boot = .uefi(UEFIBoot(variableStore: URL(filePath: "/Machines/nvram.bin")))
         #expect(spec.engineFacts.has == [.memorySnapshots])
-        #expect(spec.engineFacts.lacks == [.battery, .fiveMouseButtons, .sound])
+        #expect(spec.engineFacts.lacks == [.battery, .fiveMouseButtons, .sound, .camera, .securityKey])
 
         spec.rosetta = true
         spec.boot = .uefi(UEFIBoot(variableStore: URL(filePath: "/Machines/nvram.bin"), secureBoot: true))
@@ -128,11 +135,11 @@ import Testing
     // Memory snapshots are on both engines, so choosing one changes the rest; a system of one engine has no choice.
     @Test func distinguishingFactsLeaveOutWhatBothEnginesHave() {
         let engine = EngineFacts(engine: .hypervisor, system: .linux).distinguishing(for: .linux)
-        #expect(engine.has == [.battery, .fiveMouseButtons, .sound])
+        #expect(engine.has == [.battery, .fiveMouseButtons, .sound, .camera, .securityKey])
         #expect(engine.lacks == [.rosetta, .secureBoot])
         let framework = EngineFacts(engine: .virtualization, system: .linux).distinguishing(for: .linux)
         #expect(framework.has == [.rosetta, .secureBoot])
-        #expect(framework.lacks == [.battery, .fiveMouseButtons, .sound])
+        #expect(framework.lacks == [.battery, .fiveMouseButtons, .sound, .camera, .securityKey])
         #expect(linux(engine: nil).engineFacts.distinguishing(for: .linux).has.isEmpty)
         let desktop = EngineFacts(engine: .virtualization, system: .linux, settingsOn: [], adding: [.sound])
         #expect(desktop.distinguishing(for: .linux).has == [.sound])
@@ -142,7 +149,8 @@ import Testing
         }
 
         #expect(linux(engine: .hypervisor).chosenEngineFacts?.has == [.battery, .fiveMouseButtons, .sound])
-        #expect(linux(engine: nil).chosenEngineFacts?.lacks == [.battery, .fiveMouseButtons, .sound])
+        #expect(
+            linux(engine: nil).chosenEngineFacts?.lacks == [.battery, .fiveMouseButtons, .sound, .camera, .securityKey])
         var windows = linux(engine: nil)
         windows.operatingSystem = .windows
         #expect(windows.chosenEngineFacts == nil)

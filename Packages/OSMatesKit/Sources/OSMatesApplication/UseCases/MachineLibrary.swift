@@ -2017,6 +2017,10 @@ public actor MachineLibrary {
         } catch {
             throw ServiceError.invalidSpecification(String(describing: error))
         }
+        // A key turned off is erased, so that one turned on again is a new key (ADR-0199).
+        if case .securityKey(false) = change {
+            try await storing { [id = current.id] in try await store.removeSecurityKey(of: id) }
+        }
         try await storing { [current] in try await store.update(current) }
         return current
     }
@@ -2101,6 +2105,8 @@ public actor MachineLibrary {
         clone.egress = (egress ?? source.egress).flatMap { $0 == .open ? nil : $0 }
         // A device goes to one machine at a time, so a clone remembers none of its source's (ADR-0191).
         clone.usbDevices = nil
+        // The camera is the person's choice for one machine, so a clone has none on (ADR-0198).
+        clone.camera = nil
         // The microphone is off on every clone, and an agent's clone is muted (ADR-0099, ADR-0144).
         if source.takesSound {
             let quiet = muted ?? (creator != nil || (source.sound ?? .quiet).muted)
@@ -2115,6 +2121,8 @@ public actor MachineLibrary {
         clone.guestNotice = nil
         // The watchdog is the person's choice for one machine too (ADR-0158).
         clone.watchdog = nil
+        // A copy of a security key would sign in as it does, so a clone starts with none, its setting off (ADR-0199).
+        clone.securityKey = nil
         // A workspace belongs to the machine it was pushed to (ADR-0082).
         clone.workspace = nil
         // Only the grants made for clones too, whoever clones, with their placeholders and ends (ADR-0160).

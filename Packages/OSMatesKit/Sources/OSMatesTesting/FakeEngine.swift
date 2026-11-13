@@ -298,6 +298,7 @@ public final class FakeMachine: RunningMachine {
         var agentDrives: [Bool] = []
         var soundStatus: SoundStatus?
         var builtSound: FrameworkSound?
+        var cameraSettings: [CameraSettings] = []
         // Passthrough USB devices (ADR-0191): why the run takes none, what an attach throws, what is in, in order.
         var usbRefusal: USBRefusal?
         var usbAttachFailure: (any Error)?
@@ -1348,6 +1349,27 @@ extension FakeMachine {
             let microphone = thisRun.microphone(
                 setting: settings.microphone, agentDrives: state.agentDrives.last ?? false, access: .undetermined)
             return SoundStatus(settings: settings, thisRun: thisRun, microphone: microphone, access: .undetermined)
+        }
+    }
+
+    // MARK: - Camera (ADR-0198)
+
+    public var cameraSettings: [CameraSettings] {
+        state.withLock { $0.cameraSettings }
+    }
+
+    public func setCamera(_ settings: CameraSettings) async throws {
+        guard spec.takesCamera else { throw CameraError.notOnThisMachine }
+        state.withLock { $0.cameraSettings.append(settings) }
+    }
+
+    // The last settings, with the state an agent's lease leaves them.
+    public func cameraStatus() async -> CameraStatus? {
+        guard spec.takesCamera else { return nil }
+        return state.withLock { state in
+            let settings = state.cameraSettings.last ?? spec.camera ?? .off
+            let held = settings.on && state.agentDrives.last == true
+            return CameraStatus(settings: settings, state: held ? .heldForAgent : nil)
         }
     }
 

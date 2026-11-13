@@ -525,6 +525,9 @@
     "8 Hours" : {
 
     },
+    "A FIDO2 security key for passkeys in Windows and Linux. Each time a site uses it, OSMates asks you on this Mac, with Touch ID or your password." : {
+
+    },
     "A Jinja template" : {
 
     },
@@ -532,6 +535,9 @@
 
     },
     "A URL and a checksum are for a disk image's URL." : {
+
+    },
+    "A USB camera in Windows and Linux that shows what the Mac’s camera sees. macOS asks once whether OSMates may use the camera." : {
 
     },
     "A Windows machine's name has at most %lld characters." : {
@@ -1199,6 +1205,9 @@
     "Call" : {
 
     },
+    "Camera" : {
+
+    },
     "Can suspend changed" : {
 
     },
@@ -1760,6 +1769,9 @@
     "Create Debian Machine" : {
 
     },
+    "Create Passkey" : {
+
+    },
     "Create a machine" : {
 
     },
@@ -1768,6 +1780,9 @@
     },
     "Create a machine, or drop an ISO or IPSW file here." : {
 
+    },
+    "Create a passkey for “%@”?" : {
+      "comment" : "The site, as the guest names it"
     },
     "Create machines" : {
 
@@ -1891,6 +1906,9 @@
 
     },
     "Details From" : {
+
+    },
+    "Devices" : {
 
     },
     "Devices Given to OSMates" : {
@@ -2078,6 +2096,12 @@
 
     },
     "Enter the product key you have for this edition." : {
+
+    },
+    "Erase" : {
+
+    },
+    "Erase the security key?" : {
 
     },
     "Error" : {
@@ -2430,6 +2454,9 @@
     "Held while an agent drives the machine" : {
 
     },
+    "Held while an agent drives the machine: the machine sees black" : {
+
+    },
     "Hide personal details" : {
 
     },
@@ -2757,6 +2784,12 @@
 
     },
     "Its network is off until OSMates restarts it. Programs in it quit." : {
+
+    },
+    "Its passkeys are erased, and sites can’t sign in with them anymore." : {
+
+    },
+    "Its passkeys stay in this machine on this Mac: a clone gets none, and turning the key off or deleting the machine erases them. Shut the machine down to change this." : {
 
     },
     "Its saved memory holds the drive: start it, or start it from its disk." : {
@@ -3125,6 +3158,9 @@
     "Mac CPU" : {
 
     },
+    "Mac Camera" : {
+
+    },
     "Mac to Machine" : {
 
     },
@@ -3201,6 +3237,9 @@
 
     },
     "Making the token" : {
+
+    },
+    "Manage the passkeys on the security key?" : {
 
     },
     "Manual" : {
@@ -4136,6 +4175,9 @@
     "Power the machine’s process draws on the Mac." : {
 
     },
+    "Preferred by macOS" : {
+
+    },
     "Prepare the Old Machine" : {
 
     },
@@ -4909,6 +4951,9 @@
     "Secure Boot is set for Linux machines made from a disk image on Virtualization.framework." : {
 
     },
+    "Security Key" : {
+
+    },
     "See Plans" : {
 
     },
@@ -5148,6 +5193,9 @@
     },
     "Sign in to macOS, open My Shared Files and run OSMates Agent.pkg." : {
 
+    },
+    "Sign in to “%@”?" : {
+      "comment" : "The site, as the guest names it"
     },
     "Signal a program" : {
 
@@ -5477,6 +5525,9 @@
     "The Mac plays nothing from this machine" : {
 
     },
+    "The Mac’s camera did not start" : {
+
+    },
     "The Mac’s disk is full." : {
 
     },
@@ -5541,6 +5592,9 @@
 
     },
     "The browser couldn’t sign in: %@" : {
+
+    },
+    "The camera light comes on while the machine uses the camera. While an agent drives the machine, the machine sees black. Clones start with the camera off." : {
 
     },
     "The client it is for" : {
@@ -5686,6 +5740,9 @@
     "The machine didn’t take the password. Sign in at the machine’s window on its own Mac." : {
 
     },
+    "The machine has no camera" : {
+
+    },
     "The machine hasn’t mounted it: %@" : {
 
     },
@@ -5723,6 +5780,15 @@
 
     },
     "The machine resumes where it was then." : {
+
+    },
+    "The machine sees %@" : {
+
+    },
+    "The machine sees the Mac’s camera" : {
+
+    },
+    "The machine sees the Mac’s camera when it uses its camera" : {
 
     },
     "The machine sent from an address that is not its own" : {
@@ -5804,6 +5870,9 @@
           }
         }
       }
+    },
+    "The security key of “%@” makes no second passkey for this site." : {
+
     },
     "The service could not be reached safely" : {
 
@@ -6186,6 +6255,9 @@
     "Total on This Mac" : {
 
     },
+    "Touch ID or your Mac’s password confirms it." : {
+
+    },
     "Traffic Not Shown" : {
 
     },
@@ -6210,6 +6282,9 @@
     "Turn Back into Machine" : {
 
     },
+    "Turn Off and Erase" : {
+
+    },
     "Turn On…" : {
 
     },
@@ -6218,6 +6293,9 @@
     },
     "Turn off a browser’s notifications" : {
 
+    },
+    "Turn off the security key of “%@”?" : {
+      "comment" : "The machine's name"
     },
     "Turn on Add %@ to the PATH too, unless your shell already looks there." : {
 
@@ -6323,6 +6401,9 @@
 
     },
     "Unmuted, the Mac plays the machine on its default output; OSMates shows no levels for it. With the microphone on, the machine hears the Mac’s default input, and macOS asks once for OSMates. No agent drives the machine while its run hears the microphone, and a run started while an agent’s session holds the machine records silence. Machines that agents make or clone, and throwaway runs, start muted, and every machine starts with its microphone off." : {
+
+    },
+    "Unnamed account" : {
 
     },
     "Unpacking" : {
@@ -6457,6 +6538,9 @@
     "Use the keyboard and pointer" : {
 
     },
+    "Use this security key?" : {
+
+    },
     "Use user-data of at most %@." : {
 
     },
@@ -6554,6 +6638,9 @@
 
     },
     "Waiting for %@ to unlock the screen" : {
+
+    },
+    "Waiting for Touch ID or your password" : {
 
     },
     "Waiting for You" : {
@@ -6898,7 +6985,13 @@
     "^[%lld session](inflect: true) now" : {
 
     },
+    "a camera" : {
+
+    },
     "a machine’s Virtualization service" : {
+
+    },
+    "a security key" : {
 
     },
     "an unidentified program" : {
@@ -6924,6 +7017,20 @@
     },
     "copy files with this Mac" : {
 
+    },
+    "create a passkey for %@ on the security key of “%@”" : {
+      "comment" : "Follows “OSMates is trying to”; the site, then the machine",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "create a passkey for %1$@ on the security key of “%2$@”"
+          }
+        }
+      }
+    },
+    "erase the security key of “%@”" : {
+      "comment" : "Follows “OSMates is trying to”"
     },
     "example.com, *.example.com, 10.0.0.0/8 or tcp host:8080" : {
 
@@ -6969,6 +7076,9 @@
 
     },
     "macOS can use only %@ of this machine’s %@ of memory. This is Apple’s bug after a macOS update inside the machine. Revert to a snapshot from before the update, or make a new machine from a restore image." : {
+
+    },
+    "macOS denied the camera: allow OSMates in System Settings > Privacy & Security > Camera" : {
 
     },
     "macOS denied the microphone: allow OSMates in System Settings > Privacy & Security > Microphone" : {
@@ -7043,6 +7153,17 @@
     "sha256:… or the URL of the checksum file" : {
 
     },
+    "sign in to %@ with the security key of “%@”" : {
+      "comment" : "Follows “OSMates is trying to”; the site, then the machine",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "sign in to %1$@ with the security key of “%2$@”"
+          }
+        }
+      }
+    },
     "snapshots with memory and suspend" : {
 
     },
@@ -7079,6 +7200,9 @@
     "type and click" : {
 
     },
+    "use the security key of “%@”" : {
+      "comment" : "Follows “OSMates is trying to”"
+    },
     "yes" : {
 
     },
@@ -7100,7 +7224,50 @@
     "“%@” Stopped" : {
 
     },
+    "“%@” already has a passkey on this security key" : {
+      "comment" : "The site, as the guest names it"
+    },
     "“%@” and its disk are deleted. This cannot be undone." : {
+
+    },
+    "“%@” asks its security key for a passkey for the account “%@”." : {
+      "comment" : "The machine, and the account as the guest names it",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” asks its security key for a passkey for the account “%2$@”."
+          }
+        }
+      }
+    },
+    "“%@” asks its security key for a passkey." : {
+
+    },
+    "“%@” asks its security key to sign in as “%@”." : {
+      "comment" : "The machine, and the account as the guest names it",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” asks its security key to sign in as “%2$@”."
+          }
+        }
+      }
+    },
+    "“%@” asks its security key to sign in." : {
+
+    },
+    "“%@” asks its security key to sign in. Choose the account." : {
+
+    },
+    "“%@” asks to erase its security key. Sites can’t sign in with its passkeys after that." : {
+
+    },
+    "“%@” asks to list, change or delete the passkeys on its security key." : {
+
+    },
+    "“%@” asks whether you mean its security key." : {
 
     },
     "“%@” by %@" : {

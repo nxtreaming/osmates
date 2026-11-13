@@ -6,13 +6,18 @@ import os
 // specification's.
 final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
     // `state`, `devices`, `stopped`, `checks` and `linkLines` are guarded by `registers`.
-    // The ports of OSMates' own devices: the keyboard 1, the tablet 2, the serial port 3, discs 4 to 8, sound 9
-    // (ADR-0099) and the mouse 10 (ADR-0113).
+    // The ports of OSMates' own devices for the machine's life: the keyboard 1, the tablet 2, the serial port 3, discs 4
+    // to 8, sound 9 (ADR-0099) and the mouse 10 (ADR-0113).
     static let builtInPortCount = 10
+    // OSMates' own devices that come and go with a setting, each on a USB 2.0 port of its own: the camera 11
+    // (ADR-0198) and the security key 12.
+    static let cameraPort = 11
+    static let securityKeyPort = 12
+    static let switchedPorts = cameraPort...securityKeyPort
     // The Mac's devices come and go on ports of their own: low, full and high speed ones on USB 2.0 ports, SuperSpeed
     // ones on USB 3.0 ports (ADR-0192).
-    static let passthroughPorts = 11...18
-    static let superSpeedPorts = 19...26
+    static let passthroughPorts = 13...20
+    static let superSpeedPorts = 21...28
     static let portCount = superSpeedPorts.upperBound
     static let slotCount = 32
     private static let operational: UInt64 = 0x40
@@ -39,6 +44,8 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
     private let memory: GuestMemory
     // What each port has: OSMates' own devices for the machine's life, the Mac's while they are plugged in.
     private var devices: [(any USBDevice)?]
+    // The device each switched port takes while its setting is on.
+    private let switchedDevices: [Int: any USBDevice]
     private let isochronousDevices: [any USBIsochronousDevice]
     // Set once in `init`; nil where a test moves isochronous data itself.
     private var scheduler: IsochronousScheduler?
@@ -56,15 +63,19 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
     private var deferredWakes: Set<Int> = []
     private var deferredChecks: Set<Check> = []
 
-    // OSMates' own `devices` by port from 1, nil for an empty one; an `expressEndpoint` has D3hot and PME (ADR-0178).
+    // OSMates' own `devices` by port from 1, nil for an empty one, and by port those that come and go on the switched
+    // ports, which start out empty; an `expressEndpoint` has D3hot and PME (ADR-0178).
     init(
-        memory: GuestMemory, devices: [(any USBDevice)?], interruptLine: @escaping @Sendable (Bool) -> Void,
+        memory: GuestMemory, devices: [(any USBDevice)?], switched: [Int: any USBDevice] = [:],
+        interruptLine: @escaping @Sendable (Bool) -> Void,
         sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void,
         guestClock: @escaping @Sendable () -> Duration,
         after: (@Sendable (Duration, @escaping @Sendable () -> Void) -> Void)? = nil,
         notice: (@Sendable (String) -> Void)? = nil, isochronousThread: Bool = true, expressEndpoint: Bool = false
     ) {
         precondition(devices.count <= Self.builtInPortCount)
+        precondition(switched.keys.allSatisfy(Self.switchedPorts.contains))
+        switchedDevices = switched
         self.memory = memory
         self.devices = devices + Array(repeating: nil, count: Self.portCount - devices.count)
         isochronousDevices = devices.compactMap { $0 as? any USBIsochronousDevice }
@@ -147,10 +158,33 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         return try plugged.get()
     }
 
+    // Puts the device of a switched port on it, as a device plugged in, when it is not there already.
+    func plug(switchedPort port: Int) throws(PlugRefusal) {
+        guard let device = switchedDevices[port] else { return }
+        let plugged = registers.withLock { () -> Result<Void, PlugRefusal> in
+            guard !stopped, !isQuiesced else { return .failure(.notNow) }
+            guard devices[port - 1] == nil else { return .success(()) }
+            devices[port - 1] = device
+            device.reset()
+            device.connect { [weak self] in self?.wake(port: port) }
+            state.ports[port - 1] =
+                state.ports[port - 1] & (PortStatus.wakeEnables | PortStatus.changes)
+                | Self.connected(port: port, speed: device.speed)
+            connectionChanged(port, wakeEnable: PortStatus.wakeOnConnect)
+            updateInterrupt()
+            return .success(())
+        }
+        try plugged.get()
+    }
+
+    func isPlugged(port: Int) -> Bool {
+        registers.withLock { devices.indices.contains(port - 1) && devices[port - 1] != nil }
+    }
+
     // Takes the device off its port, as a device unplugged, and returns it for the caller to stop. The slot that
     // addressed it stays until software disables it, and its transfers reach nothing.
     func unplug(port: Int) -> (any USBDevice)? {
-        guard Self.passthroughPorts.contains(port) || Self.superSpeedPorts.contains(port) else { return nil }
+        guard Self.comesAndGoes(port) else { return nil }
         return registers.withLock {
             guard let device = devices[port - 1] else { return nil }
             devices[port - 1] = nil
@@ -165,6 +199,11 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
             updateInterrupt()
             return device
         }
+    }
+
+    // A port whose device may leave while the machine runs.
+    static func comesAndGoes(_ port: Int) -> Bool {
+        switchedPorts.contains(port) || passthroughPorts.contains(port) || superSpeedPorts.contains(port)
     }
 
     // With `registers` held: CSC and its event, and a PME for a guest that sleeps and asked to wake on it (4.15.2.3).
@@ -330,7 +369,18 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
     // quiesced until `resume`, which looks at every port as a device's wake does.
     func restore(_ saved: DeviceState) throws {
         guard case .xhci(let saved) = saved else { throw DeviceState.mismatch("the USB controller", saved) }
-        let devices = registers.withLock { self.devices }
+        // A switched port has its device as the save had it; the machine then follows its setting.
+        let devices = registers.withLock { () -> [(any USBDevice)?] in
+            guard saved.devices.count == Self.portCount else { return self.devices }
+            for (port, device) in switchedDevices {
+                let isSaved = saved.devices[port - 1] != nil
+                self.devices[port - 1] = isSaved ? device : nil
+                if isSaved {
+                    device.connect { [weak self] in self?.wake(port: port) }
+                }
+            }
+            return self.devices
+        }
         let name = "the USB controller"
         func check(_ condition: Bool, _ problem: String) throws {
             if !condition { throw DeviceState.invalid(name, problem) }
@@ -366,9 +416,9 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         interrupter.backlog = saving.backlog.map {
             (TRB(parameter: $0.parameter, status: $0.status, control: $0.control), $0.interrupt)
         }
-        // A slot whose device of the Mac's was unplugged stays until software disables it, and owns nothing.
+        // A slot whose device was unplugged stays until software disables it, and owns nothing.
         func emptied(_ port: Int) -> Bool {
-            (Self.passthroughPorts.contains(port) || Self.superSpeedPorts.contains(port)) && devices[port - 1] == nil
+            Self.comesAndGoes(port) && devices[port - 1] == nil
         }
         var slots: [Int: Slot] = [:]
         for slot in saved.slots {

@@ -13,7 +13,7 @@ import Testing
         "Guest to the worker's device models", "The render server to the worker", "Guest agent to the host",
         "Guest files and disks on the Mac",
         "Network to the worker", "Downloaded images and signatures", "Images and discs the person hands over",
-        "USB devices the person gives OSMates",
+        "The machine's security key", "USB devices the person gives OSMates",
         "MCP clients and agents' commands to osmatesd", "Other computers to `osmates-remoted` on This Network",
         "Browsers in the tailnet to `osmates-remoted`", "The internet to `osmates-remoted` through the Funnel",
         "`osmates-remoted` to the app and the command line",

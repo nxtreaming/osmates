@@ -23,6 +23,7 @@ document against the fuzz corpus.
 - A guest's own integrity against its unprivileged programs, where the agent runs as root or LocalSystem.
 - The Mac's microphone, which one grant gives every worker
   ([ADR-0099](adr/0099-engine-uses-usb-audio.md)).
+- The Mac's camera, which one grant gives every worker too ([ADR-0198](adr/0198-usb-camera-on-the-engine.md)).
 
 ## Scope
 
@@ -108,7 +109,7 @@ timing of the CPU's caches. OSMates does not try to close that channel.
 | `osmatesd --import-machine` | the person | as `osmatesd`; no sandbox; only the handed descriptors from 3 on and its pipes, through posix_spawn with `POSIX_SPAWN_CLOEXEC_DEFAULT` ([ADR-0117](adr/0117-imported-windows-machines-keep-system-uuid.md)), and `diskutil` for an ASIF disk, on a copy in the staging bundle ([ADR-0147](adr/0147-importing-machines-and-exporting-disks.md)) | another app's Windows, Linux or macOS machine folder: VMDK descriptors, extents and grains, expanding images and their DiskDescriptor.xml, qcow2, RAW, ASIF, a VMX file, config.plist, a macOS machine's hardware model, machine identifier and auxiliary storage, and the disks' EFI boot files and GPTs | one import | the person's account |
 | `osmatesd --latest-restore-image` | the person | as `osmatesd` | Apple's restore image catalog, read by Virtualization.framework ([ADR-0068](adr/0068-restore-image-lookup-process.md)) | one lookup | the person's account |
 | `osmatesd --login`, the login job | the person | as `osmatesd` | no guest bytes: its own session record and the library's `config.json` files, which `osmatesd` wrote ([ADR-0123](adr/0123-machine-start-at-login.md)) | that login's start of the machines set to start at login | the person's account |
-| `OSMatesWorker.app` | the person | hardened runtime, Enhanced Security's runtime protections, `com.apple.security.hypervisor`, `com.apple.security.virtualization`, `com.apple.security.device.audio-input` and `com.apple.developer.accessory-access.usb` ([ADR-0191](adr/0191-usb-devices-of-the-mac-in-virtualization-machines.md)); no App Sandbox ([ADR-0091](adr/0091-quitting-a-machine-asks-first.md)) | on the engine, everything the guest writes to its devices; the agent's frames and replies; frames from the network; the frames, DNS, TLS ClientHellos and HTTP requests its egress filter reads, of every engine machine and of a Virtualization.framework run that started limited ([ADR-0086](adr/0086-worker-enforces-network-egress-policy.md)); FUSE requests; an MCP client's clipboard PNG; the descriptors and strings of the USB devices the person gave OSMates and, on the engine, their answers to the guest's requests ([ADR-0192](adr/0192-usb-devices-of-the-mac-on-the-engine.md)) | its machine, stopped as a pulled plug would; `osmatesd` marks it failed; other machines go on | the person's account, with the hypervisor entitlement; exclusive access to every USB device the person gave OSMates, security keys among them |
+| `OSMatesWorker.app` | the person | hardened runtime, Enhanced Security's runtime protections, `com.apple.security.hypervisor`, `com.apple.security.virtualization`, `com.apple.security.device.audio-input`, `com.apple.security.device.camera` and `com.apple.developer.accessory-access.usb` ([ADR-0191](adr/0191-usb-devices-of-the-mac-in-virtualization-machines.md)); no App Sandbox ([ADR-0091](adr/0091-quitting-a-machine-asks-first.md)) | on the engine, everything the guest writes to its devices; the agent's frames and replies; frames from the network; the frames, DNS, TLS ClientHellos and HTTP requests its egress filter reads, of every engine machine and of a Virtualization.framework run that started limited ([ADR-0086](adr/0086-worker-enforces-network-egress-policy.md)); FUSE requests; an MCP client's clipboard PNG; the descriptors and strings of the USB devices the person gave OSMates and, on the engine, their answers to the guest's requests ([ADR-0192](adr/0192-usb-devices-of-the-mac-on-the-engine.md)) | its machine, stopped as a pulled plug would; `osmatesd` marks it failed; other machines go on | the person's account, with the hypervisor entitlement; exclusive access to every USB device the person gave OSMates, security keys among them; the Secure Enclave keys of its machine's own security key ([ADR-0199](adr/0199-fido-security-key-on-the-engine.md)) |
 | `virgl_render_server`, Venus' render server, and its contexts' processes | the person; the worker of a machine with 3D acceleration starts it ([ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)) | hardened runtime, no entitlement, no App Sandbox: virglrenderer names its shared memory after the process and starts its contexts' processes from its own program, which App Sandbox allows a program the worker starts neither; three variables of environment and its socket alone, through posix_spawn with `POSIX_SPAWN_CLOEXEC_DEFAULT`, in a process group the worker ends | a guest's Vulkan commands and shaders, which Venus decodes and KosmicKrisp compiles for Metal, and the worker's requests | that context's Vulkan programs, or with the server every Venus context until the machine starts again; the machine goes on with OpenGL | the person's account, without the worker's entitlements |
 | `com.apple.Virtualization.VirtualMachine` | the person | Apple's XPC service | a Virtualization.framework machine's device traffic | its machine | Apple's to answer |
 | `osmates`, `osmates mcp`, `osmates agent` | the person | hardened runtime, Enhanced Security's runtime protections | an MCP client's messages and user-data; an agent's `osmates agent` arguments and JSON; the person's own commands; the environment and scripts GitLab Runner gives `osmates runner gitlab`, whose job numbers alone name a clone ([ADR-0184](adr/0184-ci-jobs-in-throwaway-clones.md)); a recording's index; the logs and console text diagnostics collects | that command, or that agent's session | the person's account |
@@ -130,8 +131,10 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   `VirtioGPU.swift`, `AcceleratedVirtioGPU.swift` with `HostVisibleRegion.swift` and `OSMatesGPU/VirglDevice.swift`,
   `VirtioFileSystem.swift` with `OSMatesFUSE/FUSEServer.swift`, `VirtioSocket.swift` with
   `VirtioSocketProtocol.swift`, `XHCI.swift` with
-  `IsochronousSchedule.swift`, `USBHID.swift`, `USBSerialPort.swift`, `USBMassStorage.swift` with
-  `OpticalDrive.swift`, `USBAudio.swift` with `MachineSound.swift`, `NVMe.swift` with `NVMeQueues.swift`,
+  `IsochronousSchedule.swift`, `USBHID.swift`, `USBSecurityKey.swift` with `OSMatesSecurityKey/CTAPHID.swift`,
+  `CBOR.swift` and `SecurityKeyAuthenticator.swift`, `USBSerialPort.swift`, `USBMassStorage.swift` with
+  `OpticalDrive.swift`, `USBAudio.swift` with `MachineSound.swift`, `USBVideo.swift` and `UVC.swift` with
+  `MachineCamera.swift`, `NVMe.swift` with `NVMeQueues.swift`,
   `FirmwareConfiguration.swift` with `Ramfb.swift` and `GenerationCounter.swift`, `PL011.swift`, `PL031.swift`,
   `Flash.swift`, `GenericEventDevice.swift`, `PowerSupply.swift`, `PhysicalPresence.swift`, `TPMInterface.swift` and
   `TPMCommandResponseBuffer.swift` with `TPMInterrupt.swift` and `OSMatesTPM/TPM.swift`. A Virtualization.framework
@@ -434,6 +437,30 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   spec file's machine, its folder in OSMates' caches, never one beside the disc, so no swap between the check and the
   open reaches it ([ADR-0152](adr/0152-optical-disc-changes-while-running.md)). The guest reads the disc's
   bytes and nothing else of the file.
+
+### The machine's security key
+
+- What crosses: CTAPHID reports and the CTAP 2.1 commands in them, which a guest's platform sends for any site and
+  account it names; the sealed passkeys in the bundle, which the worker reads at the start
+  ([ADR-0199](adr/0199-fido-security-key-on-the-engine.md)).
+- Entry points: `OSMatesHypervisor/USBSecurityKey.swift`, then `OSMatesSecurityKey/CTAPHID.swift`, `CBOR.swift`,
+  `CTAPRequests.swift`, `SecurityKeyAuthenticator.swift` and its extensions, `HMACSecret.swift` and
+  `PinUvAuthProtocol.swift`; `SealedCredentials.swift` for the file.
+- Process: the machine's worker, on the key's queue and the authenticator's actor, never with the controller's lock
+  held; the sheet runs on the main thread.
+- Controls: the key is off until the person turns it on for the machine. Every presence and verification is the
+  person's answer on the Mac's sheet with Touch ID or the Mac's password; no tool, agent or guest request answers it,
+  and a question ends after 30 seconds. The sheet shows the guest's site and account names shortened, without control
+  and format characters. The decoder takes only canonical CBOR of four levels at most, and each member's type is
+  checked before use. Private keys are Secure Enclave keys in no keychain; the records are sealed by a Secure Enclave
+  key, so a copied bundle opens nothing on another Mac; clones, snapshots and templates never carry the file, and
+  turning the key off or deleting the machine removes it. A spec file names no key file, so no machine reaches
+  another's. A credential management token is granted alone, so a sign-in's sheet never grants it.
+- Residual risk: a guest gets signatures with the UP flag clear without asking, as CTAP's silent assertions require,
+  and learns which of its credential IDs the key holds. WebAuthn sites refuse such signatures, but an SSH server that
+  takes a key made with `no-touch-required`, or a PAM login with pam_u2f's `userpresence=0`, accepts them: a
+  compromised guest signs for those without the person. The worker, which runs as the person, can use the Secure
+  Enclave keys without the sheet; the confirmation is the worker's code, not the Secure Enclave's access control.
 
 ### USB devices the person gives OSMates
 
@@ -842,10 +869,15 @@ output, events, the trail or a log; a line of output that holds it is left out
 | xHCI hot plug: the USB 2.0 and USB 3.0 ports' PORTSC with warm reset, a control or data TD that waits for its device's wake, one the bus fails, which halts the endpoint, and an unplug with TDs under way | `OSMatesHypervisor/XHCI.swift` | the guest, and the answers of a device of the Mac's | worker, vCPU and the device's queue | the machine | `xhci` |
 | USB keyboard, tablet and mouse requests, feature reports among them | `OSMatesHypervisor/USBHID.swift` | the guest | worker, vCPU | the machine | `usb-hid` |
 | USB serial port requests and bulk data | `OSMatesHypervisor/USBSerialPort.swift` | the guest | worker, vCPU and the port's threads | the machine | `usb-serial` |
+| The security key's HID requests and reports | `OSMatesHypervisor/USBSecurityKey.swift` | the guest | worker, vCPU | the machine | `usb-security-key` |
+| CTAPHID packets: channels, INIT, CANCEL, sequences and lengths ([ADR-0199](adr/0199-fido-security-key-on-the-engine.md)) | `OSMatesSecurityKey/CTAPHID.swift` | the guest | worker, the key's queue | the machine | `ctaphid` |
+| CTAP 2.1 commands' CBOR, decoded in the canonical form only | `OSMatesSecurityKey/CBOR.swift`, `CTAPRequests.swift` | the guest | worker, the authenticator's actor | the machine | `ctap-cbor` |
+| CTAP 2.1 commands: credentials, tokens, extensions and credential management | `OSMatesSecurityKey/SecurityKeyAuthenticator.swift`, `HMACSecret.swift`, `PinUvAuthProtocol.swift` | the guest | worker, the authenticator's actor | the machine; never a confirmation, which only the person gives | `ctap-commands` |
 | virtio-vsock packets: headers, credit, shutdowns and resets the guest sends, payloads past the credit the device gave, packets from another context, requests the guest starts, and the event and receive buffers a restore holds ([ADR-0187](adr/0187-linux-on-the-engine.md)) | `OSMatesHypervisor/VirtioSocket.swift`, `VirtioSocketProtocol.swift` | the guest | worker, vCPU, the device's queue and each connection's threads | the machine | `virtio-vsock` |
 | Bulk-Only Transport and SCSI commands | `OSMatesHypervisor/USBMassStorage.swift`, `OpticalDrive.swift` | the guest | worker, vCPU and the drive's reader | the machine | `usb-storage` |
 | A device of the Mac's on the engine: setup packets the device answers, sends to the Mac's stack or forwards, alternate settings, bulk and interrupt transfers and their results, interfaces not ready yet | `OSMatesHypervisor/USBPassthrough.swift`, `MachineUSBPassthrough.swift` | the guest, and the device through `OSMatesAccessories/IOUSBHostConnection.swift` | worker, vCPU and the device's queue | the machine | `usb-passthrough` |
 | USB Audio Class 2 requests, alternate settings and isochronous packets | `OSMatesHypervisor/USBAudio.swift`, `MachineSound.swift`, `SoundRate.swift` | the guest | worker, vCPU and `xHCI isochronous` | the machine | `usb-audio` |
+| USB Video Class requests: probe and commit blocks of any length, the error code, every entity and selector, and bulk reads of any length ([ADR-0198](adr/0198-usb-camera-on-the-engine.md)) | `OSMatesHypervisor/USBVideo.swift`, `UVC.swift`, `MachineCamera.swift` | the guest | worker, vCPU and the camera's queue | the machine; the Mac's camera only while the person's setting, macOS's answer and no agent's lease let it | `usb-video` |
 | NVMe PRP lists and Dataset Management ranges | `OSMatesHypervisor/NVMe.swift` | the guest | worker, NVMe's queue and pool | the machine | `nvme-prp` |
 | NVMe registers, queues and commands | `OSMatesHypervisor/NVMe.swift`, `NVMeQueues.swift` | the guest | worker, NVMe's queue and pool | the machine | `nvme-commands` |
 | The virtio PCI transport: configuration space, BAR, common configuration, MSI-X table | `OSMatesHypervisor/VirtioPCI.swift`, `PCI.swift` | the guest | worker, vCPU | the machine | `virtio-pci` |
@@ -1005,6 +1037,9 @@ These input surfaces have no fuzz target. The list includes features not yet imp
   lease has no source, a run that records takes no lease, and a program's revert does not bring back memory that
   records once the microphone is off
   ([ADR-0144](adr/0144-macos-audio-configuration-at-startup.md)).
+- One camera grant serves every worker. A guest that escapes into any worker's process inherits it; the per-machine
+  setting, off by default and on no clone, and the black frames while an agent drives are the worker's code
+  ([ADR-0198](adr/0198-usb-camera-on-the-engine.md)).
 - A guest can stop its own machine with an exception the engine does not emulate (`VirtualCPU.swift`). That costs
   that machine only.
 - A guest can make its own frames stale or its own screenshots fail by changing what its display shows, its modes, its
