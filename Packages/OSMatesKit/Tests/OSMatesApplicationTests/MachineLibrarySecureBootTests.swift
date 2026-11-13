@@ -42,8 +42,21 @@ import Testing
         await images.setDiskImageInfo(
             DiskImageInfo(
                 format: .qcow2, virtualSize: 10 << 30, bootLoader: "\\EFI\\BOOT\\BOOTAA64.EFI on partition 2",
-                loaderSigners: ["Microsoft UEFI CA 2023"]))
+                loaderSigners: ["Microsoft Corporation UEFI CA 2011", "Microsoft UEFI CA 2023"]))
         #expect(try await create(image("leap")).secureBoot == true)
+    }
+
+    // Fedora 44's shim, signed under the 2023 CA alone, did not start its system with Secure Boot on: Automatic leaves
+    // the store as for an unsigned loader, and On is still taken.
+    @Test func aLoaderSignedUnderThe2023CAAloneLeavesTheStoreUnlessAsked() async throws {
+        await images.setCatalogLoaderSigners(["Microsoft UEFI CA 2023"])
+        #expect(try await create(debian("fedora-like")).secureBoot == nil)
+        #expect(try await create(debian("asked", secureBoot: true)).secureBoot == true)
+        await images.setDiskImageInfo(
+            DiskImageInfo(
+                format: .qcow2, virtualSize: 10 << 30, bootLoader: "\\EFI\\BOOT\\BOOTAA64.EFI on partition 2",
+                loaderSigners: ["Microsoft UEFI CA 2023"]))
+        #expect(try await create(image("fedora")).secureBoot == nil)
     }
 
     @Test func anUnsignedLoaderLeavesTheStoreAlone() async throws {

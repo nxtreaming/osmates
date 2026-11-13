@@ -162,11 +162,14 @@ struct CodeCommand: AsyncParsableCommand, JSONCommand, CommandExitStatuses {
                         .workspacePush(machine: name, request: workspace, replace: false))
                     _ = try result(of: try await follow(job, in: service, quiet: quiet))
                     pushed = true
+                case .allowStartHosts(let rules):
+                    _ = try await service.change(.egress(.allow(rules)), of: name)
+                    allowed += rules
                 case .grantCredential(let grant, let allowing):
                     do {
                         if !allowing.isEmpty {
                             _ = try await service.change(.egress(.allow(allowing)), of: name)
-                            allowed = allowing
+                            allowed += allowing
                         }
                         var summary = try await service.grantCredential(grant)
                         summary.grants = summary.grants.filter { $0.machine == name }

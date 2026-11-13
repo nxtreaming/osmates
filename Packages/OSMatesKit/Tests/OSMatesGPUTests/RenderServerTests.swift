@@ -114,7 +114,28 @@ struct RenderServerTests {
         defer { close(socket) }
         #expect(Self.waitUntil { process.hasEnded })
         #expect(Self.isGone(process.pid), "reaped")
+        #expect(process.endedByItself == 3 << 8, "waitpid's status of exit 3")
         process.stop()
+    }
+
+    // The renderer closes its sockets before it stops the server, which then exits as at any stop: no end of its own.
+    @Test func aServerThatExitsAsItIsStoppedDidNotEndByItself() throws {
+        let (process, socket) = try RenderServerProcess.launch(
+            try StandIn.server(script: #"/bin/cat <&"$2" > /dev/null; exit 255"#))
+        process.willStop()
+        close(socket)
+        #expect(Self.waitUntil { Self.hasExited(process.pid) }, "the server exits once its socket closes")
+        usleep(200_000)
+        #expect(process.endedByItself == nil)
+        #expect(!Self.isGone(process.pid), "left for stop to reap")
+        process.stop()
+        #expect(Self.isGone(process.pid))
+    }
+
+    // Exited and not reaped yet.
+    static func hasExited(_ pid: pid_t) -> Bool {
+        var info = siginfo_t()
+        return waitid(P_PID, id_t(pid), &info, WEXITED | WNOHANG | WNOWAIT) == 0 && info.si_pid == pid
     }
 
     @Test func refusesAMissingServer() throws {

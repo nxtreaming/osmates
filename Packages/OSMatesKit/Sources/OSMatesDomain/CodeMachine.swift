@@ -134,6 +134,8 @@ public enum CodeStep: Hashable, Sendable {
     case start
     case waitForAgent
     case pushWorkspace(WorkspaceRequest)
+    // The harness's start hosts that the machine's allowlist lacks, through the ordinary egress change.
+    case allowStartHosts([EgressRule])
     // Before the install: its program starts wait for the guest to trust the credential authority.
     case grantCredential(CredentialGrantRequest, allowing: [EgressRule])
     case installHarness(CodingAgent)
@@ -180,11 +182,13 @@ public struct CodeOpening: Hashable, Sendable {
                 name = CodeMachine.name(for: request.folder, avoiding: taken)
             }
             let clone = cloneRequest(named: name, library: library)
+            let (starting, policy) = startHosts(of: agent, allowedIn: clone.egress ?? .open)
             // A Linux library machine runs on Virtualization.framework, and the clone's network is never open.
             let credential = CodeCredential.plan(
-                for: agent, on: name, among: credentials, policy: clone.egress ?? .open, engine: .virtualization)
+                for: agent, on: name, among: credentials, policy: policy, engine: .virtualization)
             let steps: [CodeStep] =
-                [.clone(clone), .size, .start, push] + credential.steps + [.installHarness(agent), .snapshot(agent)]
+                [.clone(clone), .size, .start, push] + starting + credential.steps
+                + [.installHarness(agent), .snapshot(agent)]
             return CodeOpening(machine: name, agent: agent, steps: steps, credential: credential)
         }
         try CodeMachine.check(found, for: request)
@@ -200,11 +204,21 @@ public struct CodeOpening: Hashable, Sendable {
         if configuration.workspace == nil {
             steps.append(push)
         }
+        let (starting, policy) = startHosts(of: agent, allowedIn: configuration.egressPolicy)
         let credential = CodeCredential.plan(
-            for: agent, on: found.status.name, among: credentials, policy: configuration.egressPolicy,
-            engine: configuration.engine)
-        steps += credential.steps + [.installHarness(agent), .snapshot(agent)]
+            for: agent, on: found.status.name, among: credentials, policy: policy, engine: configuration.engine)
+        steps += starting + credential.steps + [.installHarness(agent), .snapshot(agent)]
         return CodeOpening(machine: found.status.name, agent: agent, steps: steps, credential: credential)
+    }
+
+    // Only an allowlist lacks them; the policy is the one the credential's plan then sees.
+    static func startHosts(of agent: CodingAgent, allowedIn policy: EgressPolicy) -> ([CodeStep], EgressPolicy) {
+        guard policy.mode == .allowlist else { return ([], policy) }
+        let missing = agent.startHosts.filter { !policy.allows(CredentialHost(name: $0)) }.compactMap {
+            try? EgressRule($0)
+        }
+        guard !missing.isEmpty else { return ([], policy) }
+        return ([.allowStartHosts(missing)], EgressEdit.allow(missing).applied(to: policy))
     }
 
     // Lasting, with no share and the clipboard off, and the agent sandbox's network from the first start: the

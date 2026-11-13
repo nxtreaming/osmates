@@ -760,8 +760,8 @@ private struct EngineSection: View {
     }
 }
 
-// Automatic sends nothing: osmatesd turns Secure Boot on when the image's loader is signed with Apple's default keys,
-// which it reads when it unpacks the image; a handed image's inspection reads it before (ADR-0167).
+// Automatic sends nothing: osmatesd decides from the loader's signers, which it reads when it unpacks the image; a
+// handed image's inspection reads them before (ADR-0167).
 private struct SecureBootSection: View {
     @Bindable var creator: MachineCreatorModel
 
@@ -786,9 +786,13 @@ private struct SecureBootSection: View {
 
     private var note: Text {
         switch creator.imageLoaderIsSigned {
-        case true?:
+        case true? where creator.automaticTurnsSecureBootOn:
             Text(
                 "This image’s boot loader is signed with Apple’s default keys, so Automatic turns Secure Boot on. The firmware then starts only signed boot loaders, and most distributions load only signed kernel modules.",
+                bundle: .module)
+        case true?:
+            Text(
+                "This image’s boot loader is signed only with Microsoft’s 2023 key, which no image has started with on this firmware yet, so Automatic leaves Secure Boot off. Choose On to try it.",
                 bundle: .module)
         case false?:
             Text(
@@ -796,7 +800,7 @@ private struct SecureBootSection: View {
                 bundle: .module)
         case nil:
             Text(
-                "Automatic turns it on when the image’s boot loader is signed with Apple’s default keys, as Debian’s, Ubuntu’s and Fedora’s are. The firmware then starts only signed boot loaders, and most distributions load only signed kernel modules.",
+                "Automatic turns it on when the image’s boot loader is signed with a key the firmware has started images with, as Debian’s and Ubuntu’s are. The firmware then starts only signed boot loaders, and most distributions load only signed kernel modules.",
                 bundle: .module)
         }
     }

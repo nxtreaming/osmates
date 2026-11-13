@@ -114,3 +114,7 @@ date: 2026-11-10
 - Point 3 and the consequence on patch 0007 are amended by [ADR-0183](0183-third-party-changes-in-forks.md) on
   2026-11-12: !1685 landed upstream as ec7b7cd9 with the same change, so OSMates' fork of virglrenderer has no commit
   for it, and Venus imports its shared memory as host memory as upstream does.
+- Point 2 is amended on 2026-11-13: the server exits once the renderer closes its sockets, so its exit at a stop
+  was logged as one by itself at every `vm stop`. The worker now marks the server as stopping before the renderer
+  closes them, takes no exit after that for the server's own, and reaps it in the stop. Only an exit while the server
+  is running is logged as "ended by itself". Tests: `RenderServerTests.aServerThatExitsAsItIsStoppedDidNotEndByItself`.

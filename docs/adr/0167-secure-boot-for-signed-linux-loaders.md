@@ -129,3 +129,13 @@ date: 2026-11-10
 
 - Amended by [ADR-0187](0187-linux-on-the-engine.md): a Linux machine on OSMates' own engine starts without Secure
   Boot, and a request for it there is refused.
+- Point 3 is amended on 2026-11-13: the default is `true` only for a loader whose signatures reach Microsoft Corporation
+  UEFI CA 2011 (`LinuxSecureBoot.startedUnder`), as Debian 13's and Ubuntu 26.04's do. The Fedora 44 cloud machines
+  checked from 2026-11-11 to 2026-11-13, whose shim reaches Microsoft UEFI CA 2023 alone, started with it on, wrote
+  nothing to their disks and had no agent for 2.5 minutes, while Fedora before this decision, and Fedora Server from its
+  ISO with no setting, ran. Which step of the firmware, shim, GRUB and kernel stops is not proven. Such a loader now
+  stays absent, as an unsigned one does; `--secure-boot` and On still give `true`, and the creator says Automatic leaves
+  it off for that key. A worker logs a Linux start with no write to its disks and no agent answer within the agent's
+  wait, with the machine's Secure Boot setting; its screenshot and console show where it stopped.
+
+Tests: `LinuxSecureBootTests`, `MachineLibrarySecureBootTests`, `MachineCreatorModelTests.onIsRefusedForAHandedImageWithoutASignedLoader`, `RunnerSilentStartTests`, `IntegrationTests.CloudImages.aFedoraMachineStartsWithoutSecureBoot`.

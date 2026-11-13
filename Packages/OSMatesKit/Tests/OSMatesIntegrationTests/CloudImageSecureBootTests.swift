@@ -4,7 +4,7 @@ import Testing
 import Virtualization
 
 // A library Linux machine made with no flag starts with Secure Boot on when its image's shim is signed under
-// Microsoft's UEFI CAs, as the guest's mokutil reads it, and `vm set --no-secure-boot` turns it off from the next
+// Microsoft's 2011 UEFI CA, as the guest's mokutil reads it, and `vm set --no-secure-boot` turns it off from the next
 // start; an image whose loader is not signed keeps its store, and `--secure-boot` with it is refused (ADR-0167).
 extension IntegrationTests.CloudImages {
     // mokutil reads SecureBoot and SetupMode; the catalog's cloud images may lack it.
@@ -20,12 +20,12 @@ extension IntegrationTests.CloudImages {
         (try? environment.guestOutput(name, "cat", "/sys/kernel/security/lockdown")) ?? "unreadable"
     }
 
-    @Test(.timeLimit(.minutes(60)), arguments: ["debian-13", "ubuntu-26.04", "fedora-44"])
+    @Test(.timeLimit(.minutes(60)), arguments: ["debian-13", "ubuntu-26.04"])
     func startsWithSecureBootAndTurnsItOff(from image: String) async throws {
         let environment = try #require(environment)
         let name = "it-sb-\(image.prefix { $0 != "-" })-\(UUID().uuidString.prefix(6).lowercased())"
-        let machine = try JSONDecoder().decode(
-            MachineConfiguration.self,
+        let machine = try PublishedJSON.decoder().decode(
+            MachineDetails.self,
             from: Data(
                 environment.run(
                     environment.cli, "vm", "create", name, "--image", image, "--memory", "2G", "--disk", "8G",
@@ -62,6 +62,28 @@ extension IntegrationTests.CloudImages {
     }
 }
 
+extension IntegrationTests.CloudImages {
+    // Fedora 44's shim is signed under the 2023 CA alone, and its system did not start with Secure Boot on: a machine
+    // made with no flag leaves the store, starts and answers with Secure Boot disabled (ADR-0167).
+    @Test(.timeLimit(.minutes(60)))
+    func aFedoraMachineStartsWithoutSecureBoot() async throws {
+        let environment = try #require(environment)
+        let name = "it-sb-fedora-off-\(UUID().uuidString.prefix(6).lowercased())"
+        let machine = try PublishedJSON.decoder().decode(
+            MachineDetails.self,
+            from: Data(
+                environment.run(
+                    environment.cli, "vm", "create", name, "--image", "fedora-44", "--memory", "2G", "--disk", "8G",
+                    "--json", timeout: .seconds(2700)
+                ).utf8))
+        defer { environment.remove(name) }
+        #expect(machine.secureBoot == nil, "made with no flag")
+        try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+        #expect(try secureBootState(in: name, environment: environment).contains("SecureBoot disabled"))
+        #expect(try environment.run(environment.cli, "vm", "info", name).contains("Secure Boot: off."))
+    }
+}
+
 extension IntegrationTests.CustomImages {
     // Alpine's Limine is not signed: its machine keeps its store as the firmware makes it, and asking for Secure Boot
     // is refused after the unpack, with no creation left and the image cached.
@@ -85,7 +107,7 @@ extension IntegrationTests.CustomImages {
 
         let started = ContinuousClock.now
         let machine = try Self.decoder.decode(
-            MachineConfiguration.self,
+            MachineDetails.self,
             from: Data(
                 environment.run(
                     environment.cli, "vm", "create", refused, "--image", url, "--checksum", checksum, "--json",

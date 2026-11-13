@@ -1030,7 +1030,8 @@ These input surfaces have no fuzz target. The list includes features not yet imp
 - `osmates code` grants the person's credential for the coding agent's API key when there is one: the guest holds a
   placeholder, and anything that runs there can use the key against the vendor's API while the grant lasts. Without
   one, and with a subscription's sign-in, the key or token is in the guest: anything that runs there reads it and can
-  send it to any host the machine's allowlist has, the model APIs among them. The command says which at each open
+  send it to any host the machine's allowlist has, the model APIs among them, and for Claude Code
+  `platform.claude.com`, which an open adds for the harness's first-run check. The command says which at each open
   ([ADR-0163](adr/0163-coding-agent-machines.md), [ADR-0160](adr/0160-proxy-credentials.md)).
 - A guest with a share of a volume's root reaches that volume's item replacement folder, and by swapping a folder for a
   link between the walk and the mark can make OSMates quarantine a file of the person's that it names; the mark goes by

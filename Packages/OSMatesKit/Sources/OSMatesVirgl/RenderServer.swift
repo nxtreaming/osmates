@@ -58,6 +58,8 @@ public final class RenderServerProcess: @unchecked Sendable {
     private enum Phase {
         case running
         case ended(Int32)
+        // The worker ends it: the end of its sockets or `stop` is no end of its own.
+        case stopping
         case stopped
     }
 
@@ -153,15 +155,35 @@ public final class RenderServerProcess: @unchecked Sendable {
         }
     }
 
-    // One that ended by itself was reaped: its group's number may be another's, and its contexts end with sockets.
-    public func stop() {
-        let wasRunning = phase.withLock { phase in
-            let running = if case .running = phase { true } else { false }
-            phase = .stopped
-            return running
+    // Its status when it ended before anyone stopped it, which the log names.
+    public var endedByItself: Int32? {
+        phase.withLock { phase in
+            if case .ended(let status) = phase { return status }
+            return nil
+        }
+    }
+
+    // Before the renderer closes its sockets: the server's exit after that is the stop's, and `stop` reaps it.
+    public func willStop() {
+        phase.withLock { phase in
+            if case .running = phase { phase = .stopping }
         }
         exits.cancel()
-        guard wasRunning else { return }
+    }
+
+    // One that ended by itself was reaped: its group's number may be another's, and its contexts end with sockets.
+    public func stop() {
+        let wasLive = phase.withLock { phase in
+            let live =
+                switch phase {
+                case .running, .stopping: true
+                case .ended, .stopped: false
+                }
+            phase = .stopped
+            return live
+        }
+        exits.cancel()
+        guard wasLive else { return }
         killpg(pid, SIGKILL)
         var status: Int32 = 0
         while waitpid(pid, &status, 0) < 0, errno == EINTR {}

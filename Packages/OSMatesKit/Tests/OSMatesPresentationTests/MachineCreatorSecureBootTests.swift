@@ -46,5 +46,13 @@ extension MachineCreatorModelTests {
         await model.chooseFile(try FakeHandedFiles.make(Data("qcow2".utf8), named: "rocky.qcow2"))
         model.secureBoot = true
         #expect(model.imageLoaderIsSigned == true && model.problems(for: .secureBoot).isEmpty)
+        #expect(!model.automaticTurnsSecureBootOn, "the 2023 CA alone, as Fedora 44's shim")
+
+        await images.setDiskImageInfo(
+            DiskImageInfo(
+                format: .qcow2, fileSize: 1 << 30, virtualSize: 8 << 30,
+                loaderSigners: ["Microsoft Corporation UEFI CA 2011", "Microsoft UEFI CA 2023"]))
+        await model.chooseFile(try FakeHandedFiles.make(Data("qcow2".utf8), named: "debian.qcow2"))
+        #expect(model.imageLoaderIsSigned == true && model.automaticTurnsSecureBootOn)
     }
 }

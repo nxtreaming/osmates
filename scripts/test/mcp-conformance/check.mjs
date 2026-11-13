@@ -25,6 +25,13 @@ const eras = [
   { version: '2025-11-25', era: 'legacy', negotiation: { mode: 'legacy' } },
 ];
 const results = [];
+const skipped = [];
+
+// A check that cannot apply to this machine, with the reason; it is neither a pass nor a failure.
+function skip(version, name, reason) {
+  skipped.push({ version, check: name, reason });
+  console.log(`skip ${version} ${name}: ${reason}`);
+}
 
 async function check(version, name, body) {
   const started = performance.now();
@@ -130,7 +137,18 @@ for (const { version, era, negotiation } of eras) {
   );
   if (values.machine) {
     const vm = values.machine;
-    for (const tool of ['vm_info', 'vm_snapshots', 'vm_events', 'screen_capture']) {
+    let display = true;
+    await check(version, 'tools/call vm_info', async () => {
+      const result = await client.callTool({ name: 'vm_info', arguments: { vm } });
+      const detail = structured(result, 'vm_info');
+      display = Boolean(result.structuredContent.configuration?.display);
+      return detail;
+    });
+    for (const tool of ['vm_snapshots', 'vm_events', 'screen_capture']) {
+      if (tool === 'screen_capture' && !display) {
+        skip(version, `tools/call ${tool}`, `${vm} has no display: make the source machine with --display`);
+        continue;
+      }
       await check(version, `tools/call ${tool}`, async () =>
         structured(await client.callTool({ name: tool, arguments: { vm } }), tool),
       );
@@ -150,8 +168,15 @@ const failures = results.filter((result) => !result.passed);
 if (values.output) {
   writeFileSync(
     values.output,
-    `${JSON.stringify({ sdk: `${sdk.name}@${sdk.version}`, machine: values.machine ?? null, results }, null, 2)}\n`,
+    `${JSON.stringify(
+      { sdk: `${sdk.name}@${sdk.version}`, machine: values.machine ?? null, results, skipped },
+      null,
+      2,
+    )}\n`,
   );
 }
-console.log(`${results.length - failures.length} of ${results.length} checks passed with ${sdk.name}@${sdk.version}.`);
+const skips = skipped.length > 0 ? `, ${skipped.length} skipped` : '';
+console.log(
+  `${results.length - failures.length} of ${results.length} checks passed${skips} with ${sdk.name}@${sdk.version}.`,
+);
 process.exit(failures.length === 0 ? 0 : 1);

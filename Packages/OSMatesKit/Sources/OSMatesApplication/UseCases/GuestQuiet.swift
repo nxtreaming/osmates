@@ -89,6 +89,12 @@ struct GuestQuiet {
         lastAnswer.map { $0 >= instant } ?? false
     }
 
+    // No answer and no write to its disks for `duration` since its start.
+    func showsNothing(for duration: Duration, at now: Instant) -> Bool {
+        let wrote = lastWrite.map { $0 >= startedAt } ?? false
+        return !answeredSinceStart && !wrote && span(from: startedAt, to: now) >= duration
+    }
+
     // Answering while no heartbeat has waited `window`, or the agent sent anything after the one that waits.
     func isAnswering(heartbeatSentAt sent: Instant?, window: Duration, at now: Instant) -> Bool {
         guard let sent else { return true }

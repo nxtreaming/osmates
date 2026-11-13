@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
 import Testing
 
@@ -38,7 +39,8 @@ extension IntegrationTests {
             #expect(try environment.info(of: name).status.state == .stopped)
 
             let console = try environment.run(
-                environment.cli, "vm", "logs", name, "--source", "console", "--bytes", "4194304")
+                environment.cli, "vm", "logs", name, "--source", "console", "--bytes",
+                "\(VirtualMachineSupervisor.maximumLog)")
             #expect(
                 console.components(separatedBy: AutoinstallAnswers.confirmation.prompt).count == 2,
                 "the installer asked once, and the worker answered it")
@@ -100,7 +102,8 @@ extension IntegrationTests {
             #expect(try environment.info(of: name).status.state == .stopped)
 
             let console = try environment.run(
-                environment.cli, "vm", "logs", name, "--source", "console", "--bytes", "4194304")
+                environment.cli, "vm", "logs", name, "--source", "console", "--bytes",
+                "\(VirtualMachineSupervisor.maximumLog)")
             let prefix = OSMatesDomain.LinuxDesktop.consolePrefix
             #expect(console.contains("\(prefix)progress 80"), "Anaconda read the kickstart and ran its %post")
             #expect(console.contains("\(prefix)progress 90"), "the agent went into the installed system")

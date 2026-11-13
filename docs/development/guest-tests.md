@@ -38,7 +38,8 @@ test whose check needs two guests running at once has the trait `.requiresTwoGue
 `NetworkStart.aVirtualizationMachineOnNATHasANetworkOfItsOwn`. What one guest shows of them runs without the setting:
 `DaemonRestart.aMachineOnASharedNetworkReconnectsAfterTheDaemonRestarts`,
 `MultiInstanceWorker.aMachinesNameIsOnItsServiceAndOSMatesOnItsWorker` and `.killingAWorkerFailsItsMachine`. With the
-setting, `CloudImages.holdsADebianMachineOnAFragmentedDisk` also boots each clone beside its machine while it writes.
+setting, `CloudImages.holdsADebianMachineOnAFragmentedDisk` also boots each clone beside its machine while it writes,
+and `TemplateForAgents.runsOneCommandPerCloneOfIt` runs its three clones at once.
 
 ## macOS installations and bases
 
@@ -601,6 +602,10 @@ stopped, such as a Linux library machine or a clone of the Windows or macOS base
 After the last boot the run waits 60 seconds (`--settle`) before fio. fio runs one section of the job file at a time,
 `warm-up` first, with `BENCH_FILE`, `BENCH_ENGINE` and `BENCH_THREAD` set for the guest's system.
 
+A group that fails keeps the samples it took, and the next group still runs. The run then exits 1, names each failed
+group in `run.json`'s `failures` and writes no `summary.json`. A machine without a display gets a `screenshot` row
+without a value that says so.
+
 The run writes one folder, `.build/benchmark/<run>`:
 
 - `samples.csv`: a row a sample, with its time, the command as typed, the Mac, its macOS build and the OSMates build.
@@ -674,8 +679,9 @@ The client connects pinned to 2026-07-28, then through the 2025 handshake at 202
 
 The SDK checks every result against the specification's schemas, and structured output against the tool's schema.
 `CONFORMANCE_MACHINE=<stopped machine>` also starts a clone of it and allows node to observe the clone for the run.
-The client then calls `vm_info`, `vm_snapshots`, `vm_events`, `screen_capture` and the `info` resource. The clone is
-deleted at the end. The results are in `.build/mcp-conformance/results-<time>.json`.
+The client then calls `vm_info`, `vm_snapshots`, `vm_events`, `screen_capture` and the `info` resource. A clone without
+a display skips `screen_capture`, and the results list it under `skipped` with the reason. The clone is deleted at the
+end. The results are in `.build/mcp-conformance/results-<time>.json`.
 
 The official conformance suite, `@modelcontextprotocol/conformance`, tests a server only over HTTP and sends no token.
 Most of its server scenarios also call tools of its own test server, so it does not run here.

@@ -164,7 +164,12 @@ import Testing
         // SDDM signs the account in again after a sign-out, as the account has no password to sign in with.
         #expect(
             script.contains(
-                #"printf '[Autologin]\nUser=%s\nSession=%s\nRelogin=true\n' "$user" "$session" > "$autologin""#))
+                #"printf '[Autologin]\nUser=%s\nSession=%s\nRelogin=true\n\n[Wayland]\nSessionCommand=%s\n' \"#
+                    + "\n" + #"        "$user" "$session" "$session_command" > "$autologin"; }"#))
+        #expect(script.contains("session_command=/usr/local/lib/osmates/wayland-session\n"))
+        #expect(
+            script.contains(
+                "cat > \"$session_command\" << 'EOF' || fail session $?\n\(OmarchyAnswers.sessionCommand())EOF\n"))
         #expect(script.contains("stay=\"$home/.local/state/omarchy/indicators/stay-awake\""))
         #expect(script.contains(#"as_user touch "$stay""#) && script.contains(#"runuser -u "$user" -- "$@""#))
         #expect(script.contains("sudoers=/etc/sudoers.d/90-osmates\n") && script.contains(#"chmod 0440 "$sudoers""#))
@@ -172,6 +177,60 @@ import Testing
             OmarchyAnswers(
                 hostname: "a", user: "a'b", diskSize: 64 << 30, rootPasswordHash: "", userPasswordHash: ""
             ).setUpScript.contains(#"user='a'\''b'"#))
+    }
+
+    // A sign-out by loginctl leaves the last session's units stopping when SDDM signs in again: the session waits for
+    // them, and a 1 from uwsm start, SDDM's failed sign-in, reaches SDDM as 2 so that Relogin goes on.
+    @Test(.timeLimit(.minutes(1))) func theSessionWaitsForTheLastOneAndNeverEndsAsAFailedSignIn() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-session-\(UUID().uuidString)")
+        let bin = folder.appending(path: "bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func write(_ name: String, _ body: String, in place: URL) throws {
+            try Data("#!/bin/sh\n\(body)\n".utf8).write(to: place.appending(path: name))
+            chmod(place.appending(path: name).path, 0o755)
+        }
+        let path = folder.path
+        try write(
+            "systemctl",
+            #"""
+            n=$(cat "\#(path)/calls" 2> /dev/null || echo 0); n=$((n + 1)); echo "$n" > "\#(path)/calls"
+            [ "$n" -gt "${BUSY:-0}" ] || echo "graphical-session.target loaded deactivating stop Current session"
+            """#, in: bin)
+        try write("logger", #"shift 2; echo "$*" >> "\#(path)/journal""#, in: bin)
+        try write("sleep", ":", in: bin)
+        try write("sddm-session", #"echo "$*" > "\#(path)/session"; exit "$STATUS""#, in: folder)
+        let command = folder.appending(path: "wayland-session")
+        try Data(OmarchyAnswers.sessionCommand(running: folder.appending(path: "sddm-session").path).utf8)
+            .write(to: command)
+
+        func run(status: Int32, busy: Int) throws -> (status: Int32, journal: String) {
+            try? FileManager.default.removeItem(at: folder.appending(path: "calls"))
+            try? FileManager.default.removeItem(at: folder.appending(path: "journal"))
+            let process = Process()
+            process.executableURL = URL(filePath: "/bin/sh")
+            process.arguments = [command.path, "uwsm start -g -1 -e -D Hyprland hyprland.desktop"]
+            process.environment = [
+                "PATH": "\(bin.path):/usr/bin:/bin", "XDG_RUNTIME_DIR": path, "STATUS": "\(status)", "BUSY": "\(busy)",
+            ]
+            try process.run()
+            process.waitUntilExit()
+            let journal = (try? String(contentsOf: folder.appending(path: "journal"), encoding: .utf8)) ?? ""
+            return (process.terminationStatus, journal)
+        }
+
+        let refused = try run(status: 1, busy: 2)
+        #expect(refused.status == 2)
+        #expect(refused.journal.contains("waited 2 s for the last session's units; left: \n"), "\(refused.journal)")
+        #expect(refused.journal.hasSuffix("the session ended with status 1\n"))
+        #expect(
+            (try? String(contentsOf: folder.appending(path: "session"), encoding: .utf8))
+                == "uwsm start -g -1 -e -D Hyprland hyprland.desktop\n")
+        let ended = try run(status: 0, busy: 0)
+        #expect(ended.status == 0 && ended.journal == "the session ended with status 0\n")
+        #expect(try run(status: 3, busy: 0).status == 3)
+        let stuck = try run(status: 0, busy: 100)
+        #expect(stuck.journal.hasPrefix("waited 30 s for the last session's units; left: graphical-session.target \n"))
     }
 
     // Omarchy's own switches, as its manual and shipped files have them: no lock screen, idle lock, lock key, Lock row

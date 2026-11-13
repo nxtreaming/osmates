@@ -102,3 +102,8 @@ date: 2026-11-10
   and the Mac the system, the device and each benchmark's sample count, work, p50, p95, extremes, the GPU's p50 and
   the rate at p50. `summary` refuses a macOS run whose report is missing or out of shape, or whose guest and Mac did
   different work. osmates.com/benchmarks ignores the section until its page shows it.
+- 2026-11-13, failures and machines without a display. A group that fails keeps its samples and the next group runs;
+  the run ends failed with each failure in `run.json` and no `summary.json`, so one failure no longer costs the other
+  groups' numbers. A machine without a display gets a `screenshot` row without a value, with the reason. With such a
+  clone, `make mcp-conformance` skips `screen_capture` and lists it under `skipped` with the reason, neither passed nor
+  failed. A release run of either uses a source machine with a display.

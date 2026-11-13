@@ -73,10 +73,16 @@ osmates vm create box --display 1600x900 --3d
 
 ### Add Vulkan to Omarchy
 
-Omarchy doesn't install Mesa's Venus driver. In a terminal in the guest, install it with `vulkaninfo`:
+Omarchy doesn't install Mesa's Venus driver. In a terminal in the guest, update Omarchy first. It refuses an update through `pacman -Syu`.
 
 ```sh
-sudo pacman -Syu vulkan-virtio vulkan-tools
+omarchy update
+```
+
+Then install the driver with `vulkaninfo`:
+
+```sh
+sudo pacman -S --needed vulkan-virtio vulkan-tools
 ```
 
 `vulkaninfo --summary` then names a Venus device. Vulkan programs and GTK 4 apps you start after that draw with your Mac's GPU.
@@ -158,7 +164,9 @@ osmates vm start dev
 
 ## Use Secure Boot
 
-Debian 13, Ubuntu 26.04 and Fedora 44 machines start with Secure Boot on, and so does a machine from any image whose boot loader is signed with Apple's default keys. The firmware then starts only signed boot loaders, and most distributions load only signed kernel modules, so modules you build yourself, such as DKMS modules, don't load.
+Debian 13 and Ubuntu 26.04 machines start with Secure Boot on. So does a machine from any image whose boot loader is signed with Microsoft's 2011 key. The firmware then starts only signed boot loaders, and most distributions load only signed kernel modules, so modules you build yourself, such as DKMS modules, don't load.
+
+Fedora 44 machines start with Secure Boot off. Fedora's boot loader is signed only with Microsoft's 2023 key, and its system didn't start with Secure Boot on. You can still turn it on.
 
 To check it, run `mokutil --sb-state` in the machine.
 

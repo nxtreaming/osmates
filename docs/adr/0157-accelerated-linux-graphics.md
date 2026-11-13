@@ -245,3 +245,12 @@ date: 2026-11-09
   takes `SET_SCANOUT_BLOB` for a blob in a linear layout of one plane in a 32-bit format, of guest memory or of host
   memory the renderer shares, copies the shown rectangle at the scanout's set-up and at each flush that reaches it, and
   draws the copy as it draws a resource (ADR-0193 point 10). A Linux compositor still scans out vrend's resources.
+- Point 4 is amended on 2026-11-13: on ANGLE, vrend reports no implicit MSAA (`VIRGL_CAP_V2_IMPLICIT_MSAA`), so the
+  guest's GLES has no `GL_EXT_multisampled_render_to_texture`. ANGLE completes a multisample framebuffer only when all
+  its attachments render to texture with one sample count, or none does, and a guest that renders to texture keeps
+  its depth and stencil in a multisample resource, which vrend makes a multisample texture, or in a packed
+  depth-stencil one, which vrend attaches without samples: Chromium's contexts got
+  `GL_FRAMEBUFFER_INCOMPLETE_MULTISAMPLE`, failed their next clear and were lost. The guest renders into multisample
+  textures and resolves them instead. An incomplete framebuffer also logs each attachment's format and sample counts.
+  The change is a commit of the fork's `osmates` branch after `06d2a7d2`, which `component.json` takes once it is
+  pushed; until then the pinned renderer still reports implicit MSAA.

@@ -155,6 +155,40 @@ public struct OmarchyAnswers: Hashable, Sendable {
     // MARK: - OSMates' set-up
 
     public static let autologinPath = "/etc/sddm.conf.d/autologin.conf"
+    // SDDM's Wayland session command, which runs the session's Exec through SDDM's own script.
+    public static let sessionCommandPath = "/usr/local/lib/osmates/wayland-session"
+    static let sddmSessionScript = "/usr/share/sddm/scripts/wayland-session"
+
+    // uwsm start exits 1 while the last session's units still stop, and SDDM takes 1 for a failed sign-in: no Relogin.
+    static func sessionCommand(running script: String = OmarchyAnswers.sddmSessionScript) -> String {
+        #"""
+        #!/bin/sh
+        : "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"
+        export XDG_RUNTIME_DIR
+        last_session() {
+            systemctl --user list-units --plain --no-legend --state=active,activating,deactivating,reloading \
+                graphical-session-pre.target graphical-session.target 'wayland-session@*' 'wayland-session-pre@*' \
+                'wayland-session-envelope@*' 'wayland-session-bindpid@*' 'wayland-wm@*' 'wayland-wm-env@*' 2> /dev/null
+        }
+        waited=0
+        while [ "$waited" -lt 30 ] && [ -n "$(last_session)" ]; do
+            sleep 1
+            waited=$((waited + 1))
+        done
+        if [ "$waited" -gt 0 ]; then
+            left=$(last_session | cut -d ' ' -f 1 | tr '\n' ' ')
+            logger -t osmates-session "waited $waited s for the last session's units; left: $left"
+        fi
+        \#(script) "$@"
+        status=$?
+        logger -t osmates-session "the session ended with status $status"
+        [ "$status" -eq 0 ] || sleep 2
+        [ "$status" -ne 1 ] || exit 2
+        exit "$status"
+
+        """#
+    }
+
     public static let sudoersPath = "/etc/sudoers.d/90-osmates"
     // Omarchy's switch for its idle lock and screensaver, which `omarchy-toggle-idle` writes.
     public static let stayAwakePath = ".local/state/omarchy/indicators/stay-awake"
@@ -193,6 +227,7 @@ public struct OmarchyAnswers: Hashable, Sendable {
         user=\#(CloudInitSeed.shellWord(user))
         uid=\#(uid.map(String.init) ?? "")
         autologin=\#(Self.autologinPath)
+        session_command=\#(Self.sessionCommandPath)
         sudoers=\#(Self.sudoersPath)
         marker=\#(LinuxDesktop.marker)
 
@@ -227,9 +262,14 @@ public struct OmarchyAnswers: Hashable, Sendable {
             fi
         done
         [ -n "$session" ] || fail session 1
+        mkdir -p "${session_command%/*}" || fail session $?
+        cat > "$session_command" << 'EOF' || fail session $?
+        \#(Self.sessionCommand())EOF
+        chmod 0755 "$session_command" || fail session $?
         # Relogin, or a sign-out would leave the account, which has no password, at a login screen it cannot pass.
         { mkdir -p "${autologin%/*}" \
-            && printf '[Autologin]\nUser=%s\nSession=%s\nRelogin=true\n' "$user" "$session" > "$autologin"; } \
+            && printf '[Autologin]\nUser=%s\nSession=%s\nRelogin=true\n\n[Wayland]\nSessionCommand=%s\n' \
+                "$user" "$session" "$session_command" > "$autologin"; } \
             || fail autologin $?
         say "progress 80"
         home=$(getent passwd "$user" | cut -d: -f6)
