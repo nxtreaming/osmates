@@ -13,6 +13,11 @@ public actor DisplayVideo: VideoRecording {
     private let frames: Frames
     private let interval: Duration
     private let began = ContinuousClock.now
+    // The Mac's clock as `began` was read, which the inputs' times are given on.
+    private let beganAt = Date.now
+    private let keepsInputs: Bool
+    private var marks: [VideoTimeline.Mark] = []
+    private var marksDropped = 0
     private var held = true
     private var looking: Task<Void, Never>?
     private var lastFrame: FrameID?
@@ -29,6 +34,19 @@ public actor DisplayVideo: VideoRecording {
             framesPerSecond: limits.framesPerSecond, hasHardwareEncoder: hasHardwareEncoder)
         self.frames = frames
         interval = .seconds(1) / max(limits.framesPerSecond, 1)
+        keepsInputs = limits.keepsInputs
+    }
+
+    // On the clock that times the frames, so that an input's time on the movie is its distance from the first frame.
+    public func note(
+        _ input: TrajectoryInput, seq: UInt64?, from start: ContinuousClock.Instant, to end: ContinuousClock.Instant
+    ) {
+        guard keepsInputs, finishing == nil else { return }
+        guard marks.count < VideoTimeline.maximumInputs else {
+            marksDropped += 1
+            return
+        }
+        marks.append(VideoTimeline.Mark(input: input, seq: seq, start: start - began, end: end - began))
     }
 
     public func hold(_ held: Bool) {
@@ -56,8 +74,18 @@ public actor DisplayVideo: VideoRecording {
         looking?.cancel()
         looking = nil
         // A look still waiting for its frame finds the writer finished.
-        let (writer, until) = (writer, activeUntil)
-        let finishing = Task { await writer.finish(end, until: until) }
+        let (writer, until, beganAt) = (writer, activeUntil, beganAt)
+        let (marks, dropped, keepsInputs) = (marks, marksDropped, keepsInputs)
+        let finishing = Task {
+            var summary = await writer.finish(end, until: until)
+            let first = writer.firstFrame
+            summary.began = VideoTimeline.firstFrame(began: beganAt, first: first)
+            if keepsInputs {
+                summary.inputs = VideoTimeline.timed(marks, first: first, began: beganAt)
+                summary.inputsDropped = dropped > 0 ? dropped : nil
+            }
+            return summary
+        }
         self.finishing = finishing
         return await finishing.value
     }

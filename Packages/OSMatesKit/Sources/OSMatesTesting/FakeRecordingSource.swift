@@ -45,6 +45,8 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
         var videoSummary: VideoSummary? = VideoSummary(
             bytes: 4, frames: 5, duration: 1, width: 1280, height: 800, end: .closed)
         var workerGone = false
+        var tree: AccessibilityTree?
+        var treeReads: [VirtualMachineID] = []
     }
 
     public struct Failure: Error, CustomStringConvertible {
@@ -173,6 +175,23 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
             guard !state.workerGone, state.videoStarts.contains(where: { $0.machine == id && $0.session == session })
             else { return nil }
             return state.videoSummary
+        }
+    }
+
+    // The tree a trajectory recording reads after a step; none fails the read.
+    public func setTree(_ tree: AccessibilityTree?) {
+        state.withLock { $0.tree = tree }
+    }
+
+    public var treeReads: [VirtualMachineID] {
+        state.withLock { $0.treeReads }
+    }
+
+    public func accessibilityTree(of id: VirtualMachineID) async throws -> AccessibilityTree {
+        try state.withLock { state in
+            state.treeReads.append(id)
+            guard let tree = state.tree else { throw Failure(description: "no tree") }
+            return tree
         }
     }
 

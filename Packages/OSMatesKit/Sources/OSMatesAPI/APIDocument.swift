@@ -132,6 +132,21 @@ public struct APIDocument: Codable, Hashable, Sendable {
                 name: "egress-log", path: "~/Library/Application Support/OSMates/Egress/<machine id>.jsonl",
                 form: .lines, schema: try TypeSchema.document(for: EgressRecord.self, context: context))
         }
+
+        // A trajectory entry, its inputs and an export's manifest, the format ADR-0203 versions.
+        public static func trajectoryFiles(in context: SchemaContext) throws -> [File] {
+            [
+                File(
+                    name: "trajectory-entry", path: "<folder>/<entry>/entry.json", form: .value,
+                    schema: try TypeSchema.document(for: TrajectoryEntry.self, context: context)),
+                File(
+                    name: "trajectory-events", path: "<folder>/<entry>/events.jsonl", form: .lines,
+                    schema: try TypeSchema.document(for: TrajectoryEvent.self, context: context)),
+                File(
+                    name: "trajectory-manifest", path: "<export>/manifest.json", form: .value,
+                    schema: try TypeSchema.document(for: TrajectoryManifest.self, context: context)),
+            ]
+        }
     }
 
     public var major: Int

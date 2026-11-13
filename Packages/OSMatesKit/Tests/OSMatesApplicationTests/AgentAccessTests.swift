@@ -211,6 +211,25 @@ import Testing
         _ = try await world.ticket { try await access.authorize(.input(facts), for: session, on: facts) }
     }
 
+    // A trajectory run's clone lends every client what it holds on the source, as it holds it now (ADR-0203).
+    @Test func aRunsCloneLendsTheSourcesAccess() async throws {
+        let session = try await world.session()
+        _ = try await world.machine()
+        let plain = try await world.facts(world.supervisor.clone(CloneRequest(source: "dev", name: "plain")))
+        let lent = try await world.facts(
+            world.supervisor.clone(CloneRequest(source: "dev", name: "run-1", sharesSourceAccess: true)))
+        #expect(lent.sharesOriginAccess && !plain.sharesOriginAccess)
+        _ = try await world.ticket { try await access.authorize(.input(lent), for: session, on: lent) }
+
+        try await world.grant([.observe, .input], on: .machine("dev"))
+        try await access.authorize(.input(lent), for: session, on: lent)
+        _ = try await world.ticket { try await access.authorize(.input(plain), for: session, on: plain) }
+        #expect(try await access.permissions(machines: [lent]).creatorAccess.isEmpty)
+
+        _ = try await world.person.revoke(RevokeRequest(client: "claude-code", target: .machine("dev")))
+        _ = try await world.ticket { try await access.authorize(.input(lent), for: session, on: lent) }
+    }
+
     @Test func revokingEndsAccessAtOnce() async throws {
         let session = try await world.session()
         let dev = try await world.facts(world.machine())

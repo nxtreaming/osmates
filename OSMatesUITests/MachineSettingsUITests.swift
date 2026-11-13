@@ -435,6 +435,14 @@ final class MachineSettingsUITests: UITestCase {
             UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.recording == .video })
         XCTAssertTrue(try UITestSupport.osmates("vm", "info", name).contains("Recording: screens, output and video,"))
 
+        UITestSupport.reveal(picker, in: window)
+        picker.click()
+        app.menuItems["Trajectory"].click()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.recording == .trajectory })
+        XCTAssertTrue(
+            try UITestSupport.osmates("vm", "info", name).contains("Recording: screens, output, video, every input"))
+
         let recordings = window.buttons["settings.showRecordings"]
         XCTAssertTrue(recordings.isEnabled, "no recording yet is no reason to turn it off")
         UITestSupport.reveal(recordings, in: window)

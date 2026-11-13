@@ -1,0 +1,288 @@
+{
+  "$defs": {
+    "CommandLineError.Action": {
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "destructive": {
+          "type": "boolean"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "destructive",
+        "purpose"
+      ],
+      "type": "object"
+    },
+    "CommandLineError.Body": {
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/CommandLineError.Action"
+          },
+          "type": "array"
+        },
+        "code": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ProblemKind"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "actions",
+        "kind",
+        "message"
+      ],
+      "type": "object"
+    },
+    "Explanation": {
+      "$ref": "#/$defs/CommandLineError.Body"
+    },
+    "GuestProcessState": {
+      "properties": {
+        "exitCode": {
+          "type": "integer"
+        },
+        "isRunning": {
+          "type": "boolean"
+        },
+        "signal": {
+          "type": "integer"
+        },
+        "timedOut": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "isRunning",
+        "timedOut"
+      ],
+      "type": "object"
+    },
+    "Milliseconds": {
+      "type": "integer"
+    },
+    "ProblemKind": {
+      "enum": [
+        "failed",
+        "temporary",
+        "wrongInput"
+      ],
+      "type": "string"
+    },
+    "ServiceFailure": {
+      "$ref": "#/$defs/Explanation"
+    },
+    "TrajectoryAgentRun": {
+      "properties": {
+        "command": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "elapsed": {
+          "$ref": "#/$defs/Milliseconds"
+        },
+        "errors": {
+          "type": "string"
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "output": {
+          "type": "string"
+        },
+        "signal": {
+          "type": "integer"
+        },
+        "timedOut": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "command",
+        "elapsed",
+        "errors",
+        "output",
+        "timedOut"
+      ],
+      "type": "object"
+    },
+    "TrajectoryCloneResult": {
+      "properties": {
+        "agent": {
+          "$ref": "#/$defs/TrajectoryAgentRun"
+        },
+        "check": {
+          "$ref": "#/$defs/GuestProcessState"
+        },
+        "clone": {
+          "type": "string"
+        },
+        "deleted": {
+          "type": "boolean"
+        },
+        "elapsed": {
+          "$ref": "#/$defs/Milliseconds"
+        },
+        "entries": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "failure": {
+          "$ref": "#/$defs/ServiceFailure"
+        },
+        "index": {
+          "type": "integer"
+        },
+        "outcome": {
+          "$ref": "#/$defs/TrajectoryOutcome"
+        },
+        "problems": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "clone",
+        "deleted",
+        "elapsed",
+        "entries",
+        "index",
+        "outcome",
+        "problems"
+      ],
+      "type": "object"
+    },
+    "TrajectoryOutcome": {
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "judge": {
+          "$ref": "#/$defs/TrajectoryOutcome.Judge"
+        },
+        "result": {
+          "$ref": "#/$defs/TrajectoryVerdict"
+        },
+        "score": {
+          "type": "number"
+        },
+        "signal": {
+          "type": "integer"
+        },
+        "timedOut": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "type": "object"
+    },
+    "TrajectoryOutcome.Judge": {
+      "enum": [
+        "check",
+        "agent"
+      ],
+      "type": "string"
+    },
+    "TrajectoryTask": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "instruction": {
+          "type": "string"
+        },
+        "machine": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "instruction"
+      ],
+      "type": "object"
+    },
+    "TrajectoryVerdict": {
+      "enum": [
+        "passed",
+        "failed",
+        "error",
+        "cancelled"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/trajectory/run.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "clones": {
+      "items": {
+        "$ref": "#/$defs/TrajectoryCloneResult"
+      },
+      "type": "array"
+    },
+    "collected": {
+      "type": "integer"
+    },
+    "concurrent": {
+      "type": "integer"
+    },
+    "elapsed": {
+      "$ref": "#/$defs/Milliseconds"
+    },
+    "failed": {
+      "type": "integer"
+    },
+    "folder": {
+      "type": "string"
+    },
+    "passed": {
+      "type": "integer"
+    },
+    "source": {
+      "type": "string"
+    },
+    "started": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "task": {
+      "$ref": "#/$defs/TrajectoryTask"
+    }
+  },
+  "required": [
+    "clones",
+    "collected",
+    "concurrent",
+    "elapsed",
+    "failed",
+    "folder",
+    "passed",
+    "source",
+    "started",
+    "task"
+  ],
+  "type": "object"
+}

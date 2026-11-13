@@ -12,6 +12,7 @@ public final class FakeVideoRecording: VideoRecording, Sendable {
         var ownEnd: VideoEnd?
         var summary: VideoSummary?
         var stallsFinish = false
+        var notes: [(input: TrajectoryInput, seq: UInt64?)] = []
     }
 
     public let file: URL
@@ -44,6 +45,17 @@ public final class FakeVideoRecording: VideoRecording, Sendable {
     // Finishes wait until let go, as a writer whose last fragment never lands.
     public func stallFinish(_ stalls: Bool) {
         state.withLock { $0.stallsFinish = stalls }
+    }
+
+    public var notes: [(input: TrajectoryInput, seq: UInt64?)] {
+        state.withLock { $0.notes }
+    }
+
+    public func note(
+        _ input: TrajectoryInput, seq: UInt64?, from start: ContinuousClock.Instant, to end: ContinuousClock.Instant
+    ) async {
+        guard limits.keepsInputs else { return }
+        state.withLock { $0.notes.append((input, seq)) }
     }
 
     public func hold(_ held: Bool) async {

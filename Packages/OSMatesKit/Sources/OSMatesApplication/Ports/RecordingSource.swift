@@ -15,4 +15,6 @@ public protocol RecordingSource: Sendable {
         -> Bool
     // Nil once the machine's worker is gone, or it has no video of the session.
     func stopVideo(of id: VirtualMachineID, session: AgentSessionID) async -> VideoSummary?
+    // Every window front to back, `screen_elements` with scope screen, for a trajectory recording's step (ADR-0203).
+    func accessibilityTree(of id: VirtualMachineID) async throws -> AccessibilityTree
 }

@@ -21,6 +21,14 @@ extension VirtualMachineSupervisor: RecordingSource {
         return true
     }
 
+    public func accessibilityTree(of id: VirtualMachineID) async throws -> AccessibilityTree {
+        let read = try await accessibilityRead(.tree(AccessibilityTreeRequest(scope: .screen), mode: .full), of: id)
+        guard let tree = read.tree else {
+            throw ServiceError.controlFailed("The worker sent changes for a read of a whole tree.")
+        }
+        return tree
+    }
+
     public func stopVideo(of id: VirtualMachineID, session: AgentSessionID) async -> VideoSummary? {
         guard let control = videoWorker(of: id, running: false) else { return nil }
         return try? await answeredVideo(by: id, call: "the end of the recording's video") {

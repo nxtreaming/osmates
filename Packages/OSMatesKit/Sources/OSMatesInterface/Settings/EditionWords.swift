@@ -26,6 +26,7 @@ enum EditionWords {
         case .templatePush: String(localized: "Pushing templates", bundle: .module)
         case .testMatrix: String(localized: "Test matrix", bundle: .module)
         case .ciRunners: String(localized: "CI runners", bundle: .module)
+        case .trajectories: String(localized: "Trajectories", bundle: .module)
         }
     }
 

@@ -211,7 +211,9 @@ agent sessions and the same restricted toolbox. Agent commands can join the sess
 process. `osmates code` takes its steps through the daemon's requests and jobs, then runs ssh as its child for the
 session's terminal. `osmates matrix` runs Application's `TestMatrix` here: a run job of osmatesd for each machine, as
 many at once as `MatrixLimits` allows, and the JUnit report from their steps
-([ADR-0185](adr/0185-test-matrix-with-junit-reports.md)). The command line does not manage a parallel machine library
+([ADR-0185](adr/0185-test-matrix-with-junit-reports.md)). `osmates trajectory run` runs Application's
+`TrajectoryBatch` here: throwaway clones it owns, the person's agent program on the Mac against each, and a trajectory
+entry of each clone's recording ([ADR-0203](adr/0203-agent-trajectories-for-training.md)). The command line does not manage a parallel machine library
 or run a VM itself ([ADR-0012](adr/0012-mcp-server.md), [ADR-0056](adr/0056-ssh.md),
 [ADR-0127](adr/0127-command-line-installation-and-homebrew-cask.md),
 [ADR-0143](adr/0143-agent-commands-share-mcp-sessions.md),

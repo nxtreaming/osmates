@@ -87,7 +87,7 @@ import Testing
                 "Pro features: Agent sandboxes, CI runners, Keep the Mac awake, More than two machines at once, "
                     + "Credentials, "
                     + "Recording export, Start at Login, Pushing templates, Making templates, Test matrix, "
-                    + "Updates finished without the app, "
+                    + "Trajectories, Updates finished without the app, "
                     + "Watchdog restarts",
                 "This copy has no account sign-in, and needs none before 1.0.",
             ])

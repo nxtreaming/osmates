@@ -1,0 +1,146 @@
+{
+  "$defs": {
+    "TrajectoryManifest.Entry": {
+      "properties": {
+        "bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "eventCount": {
+          "type": "integer"
+        },
+        "files": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/TrajectoryOutcome"
+        },
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "steps": {
+          "type": "integer"
+        },
+        "task": {
+          "$ref": "#/$defs/TrajectoryTask"
+        }
+      },
+      "required": [
+        "bytes",
+        "eventCount",
+        "files",
+        "id",
+        "outcome",
+        "path",
+        "sha256",
+        "steps",
+        "task"
+      ],
+      "type": "object"
+    },
+    "TrajectoryOutcome": {
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "judge": {
+          "$ref": "#/$defs/TrajectoryOutcome.Judge"
+        },
+        "result": {
+          "$ref": "#/$defs/TrajectoryVerdict"
+        },
+        "score": {
+          "type": "number"
+        },
+        "signal": {
+          "type": "integer"
+        },
+        "timedOut": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "type": "object"
+    },
+    "TrajectoryOutcome.Judge": {
+      "enum": [
+        "check",
+        "agent"
+      ],
+      "type": "string"
+    },
+    "TrajectoryTask": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "instruction": {
+          "type": "string"
+        },
+        "machine": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "instruction"
+      ],
+      "type": "object"
+    },
+    "TrajectoryVerdict": {
+      "enum": [
+        "passed",
+        "failed",
+        "error",
+        "cancelled"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/files/trajectory-manifest.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "bytes": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "checksums": {
+      "type": "string"
+    },
+    "created": {
+      "type": "string"
+    },
+    "entries": {
+      "items": {
+        "$ref": "#/$defs/TrajectoryManifest.Entry"
+      },
+      "type": "array"
+    },
+    "files": {
+      "type": "integer"
+    },
+    "schemaVersion": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "bytes",
+    "checksums",
+    "created",
+    "entries",
+    "files",
+    "schemaVersion"
+  ],
+  "type": "object"
+}

@@ -7,6 +7,11 @@ public enum RecordingSetting: String, Codable, Hashable, Sendable, CaseIterable 
     case on
     // And a video of the display while the agent holds the machine (point 13).
     case video
+    // And every input the agent sent, timed on the video, and a tree after each step (ADR-0203).
+    case trajectory
+
+    public var recordsVideo: Bool { self == .video || self == .trajectory }
+    public var keepsInputs: Bool { self == .trajectory }
 }
 
 public struct RecordingID: Hashable, Sendable, Codable, LosslessStringConvertible, Comparable {
@@ -113,6 +118,14 @@ public enum RecordingFiles {
     public static func tree(_ seq: UInt64) -> String { "trees/\(seq).json" }
     public static func cast(_ job: JobID) -> String { "exec/\(job).cast" }
     public static func video(_ number: Int) -> String { "video-\(number).mp4" }
+    // The inputs a trajectory recording's video `number` timed (ADR-0203).
+    public static func inputs(_ number: Int) -> String { "inputs-\(number).jsonl" }
+
+    // The number of `video-<n>.mp4`.
+    public static func videoNumber(of file: String) -> Int? {
+        guard file.hasPrefix("video-"), file.hasSuffix(".mp4") else { return nil }
+        return Int(file.dropFirst(6).dropLast(4))
+    }
 
     // One of the names above, as osmatesd writes them; any other name, `..` among them, is no recording's.
     public static func isOwn(_ file: String) -> Bool {
@@ -131,12 +144,15 @@ public enum RecordingFiles {
         if let seq = between("trees/", ".json") { return decimal(seq) }
         if let job = between("exec/job-", ".cast") { return job.isASCIIHex(count: 12, allowingUppercase: false) }
         if let number = between("video-", ".mp4") { return decimal(number) }
+        if let number = between("inputs-", ".jsonl") { return decimal(number) }
         return false
     }
 
     public static func exported(_ file: String) -> String {
         guard let slash = file.firstIndex(of: "/") else {
-            return file.hasPrefix("video-") ? "video/" + file : file
+            if file.hasPrefix("video-") { return "video/" + file }
+            if file.hasPrefix("inputs-") { return "inputs/" + file }
+            return file
         }
         let name = file[file.index(after: slash)...]
         switch file[..<slash] {
@@ -164,6 +180,15 @@ public enum RecordingFiles {
                 !ended.contains(file) || digests[file] != nil
             else { return nil }
             return (file, digests[file])
+        }
+    }
+
+    // Each inputs file the index names, with its SHA-256 and the video whose timeline it is on.
+    public static func inputs(in index: [RecordingIndexLine]) -> [(file: String, sha256: String?, video: String?)] {
+        var named: Set<String> = []
+        return index.compactMap { line in
+            guard line.type == .inputs, let file = line.file, named.insert(file).inserted else { return nil }
+            return (file, line.sha256, line.video)
         }
     }
 
@@ -257,7 +282,7 @@ public enum RecordingBudget: String, Codable, Hashable, Sendable, CaseIterable {
 // A line of a recording's index; which fields it carries depends on its type (ADR-0101 point 10).
 public struct RecordingIndexLine: Codable, Hashable, Sendable {
     public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
-        case open, screen, tree, input, cast, castEnd, video, videoEnd, egress, missed, capped, close
+        case open, screen, tree, input, cast, castEnd, video, videoEnd, inputs, egress, missed, capped, close
     }
 
     public enum Cause: String, Codable, Hashable, Sendable, CaseIterable {
@@ -291,8 +316,12 @@ public struct RecordingIndexLine: Codable, Hashable, Sendable {
     // screen, tree, castEnd, videoEnd, close; an egress line's is `egress.jsonl`'s size after its copy
     public var bytes: UInt64?
     public var sha256: String?
-    // screen, tree, cast, video, videoEnd, egress: the file's path in the recording's folder.
+    // screen, tree, cast, video, videoEnd, inputs, egress: the file's path in the recording's folder.
     public var file: String?
+    // inputs: the video whose timeline their times are on
+    public var video: String?
+    // videoEnd: when the video's first frame was taken, its time 0, RFC 3339 as `time`
+    public var began: String?
     // egress: the number from 1 of the first line its copy wrote, how many, and the machine's lines it left out as no
     // egress records
     public var first: Int?
@@ -432,6 +461,21 @@ public struct RecordingIndexLine: Codable, Hashable, Sendable {
         line.duration = summary?.duration
         line.width = summary?.width
         line.height = summary?.height
+        line.bytes = bytes
+        line.sha256 = sha256
+        line.began = summary?.began
+        return line
+    }
+
+    // The inputs the worker timed on a video of a trajectory recording, a line each in `file` (ADR-0203).
+    public static func inputs(
+        at date: Date, file: String, video: String, lines: Int, dropped: Int, bytes: UInt64, sha256: String
+    ) -> RecordingIndexLine {
+        var line = RecordingIndexLine(type: .inputs, at: date)
+        line.file = file
+        line.video = video
+        line.lines = lines
+        line.dropped = dropped > 0 ? dropped : nil
         line.bytes = bytes
         line.sha256 = sha256
         return line

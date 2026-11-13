@@ -476,16 +476,19 @@ public struct MachineOrigin: Codable, Hashable, Sendable {
     public var snapshot: String?
     public var templateSince: Date?
     public var keptIdentifier: Bool?
+    // Every agent's client holds on the clone what it holds on the source, while the source is there (ADR-0203).
+    public var sharesAccess: Bool?
 
     public init(
         machine: VirtualMachineID, name: String, snapshot: String? = nil, templateSince: Date? = nil,
-        keptIdentifier: Bool? = nil
+        keptIdentifier: Bool? = nil, sharesAccess: Bool? = nil
     ) {
         self.machine = machine
         self.name = name
         self.snapshot = snapshot
         self.templateSince = templateSince
         self.keptIdentifier = keptIdentifier
+        self.sharesAccess = sharesAccess
     }
 }
 

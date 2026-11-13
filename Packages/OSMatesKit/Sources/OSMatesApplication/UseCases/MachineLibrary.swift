@@ -2081,7 +2081,7 @@ public actor MachineLibrary {
         shares: [SharedFolder]? = nil, creator: String? = nil,
         preset: MachinePreset? = nil, recording: RecordingSetting? = nil, muted: Bool? = nil,
         egress: EgressPolicy? = nil, keepsDisc: Bool = true, keepsIdentifier: Bool = false,
-        staging: (@Sendable () async throws -> Void)? = nil
+        sharesSourceAccess: Bool = false, staging: (@Sendable () async throws -> Void)? = nil
     ) async throws -> MachineConfiguration {
         if keepsIdentifier {
             try checkIdentifier(of: source)
@@ -2143,7 +2143,7 @@ public actor MachineLibrary {
         clone.templateSince = nil
         clone.origin = MachineOrigin(
             machine: source.id, name: source.name, snapshot: snapshot?.name, templateSince: source.templateSince,
-            keptIdentifier: keepsIdentifier ? true : nil)
+            keptIdentifier: keepsIdentifier ? true : nil, sharesAccess: sharesSourceAccess ? true : nil)
         if let snapshot {
             clone.diskSize = snapshot.hardware.diskSize
             clone.partitionGrowth = snapshot.partitionGrowth

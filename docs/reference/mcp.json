@@ -2533,6 +2533,9 @@
               "name": {
                 "type": "string"
               },
+              "sharesAccess": {
+                "type": "boolean"
+              },
               "snapshot": {
                 "type": "string"
               },
@@ -2867,7 +2870,8 @@
             "enum": [
               "off",
               "on",
-              "video"
+              "video",
+              "trajectory"
             ],
             "type": "string"
           },
@@ -7706,6 +7710,9 @@
               "name": {
                 "type": "string"
               },
+              "sharesAccess": {
+                "type": "boolean"
+              },
               "snapshot": {
                 "type": "string"
               },
@@ -7924,7 +7931,8 @@
             "enum": [
               "off",
               "on",
-              "video"
+              "video",
+              "trajectory"
             ],
             "type": "string"
           },
@@ -9403,6 +9411,9 @@
               "name": {
                 "type": "string"
               },
+              "sharesAccess": {
+                "type": "boolean"
+              },
               "snapshot": {
                 "type": "string"
               },
@@ -9621,7 +9632,8 @@
             "enum": [
               "off",
               "on",
-              "video"
+              "video",
+              "trajectory"
             ],
             "type": "string"
           },
@@ -14964,6 +14976,9 @@
               "name": {
                 "type": "string"
               },
+              "sharesAccess": {
+                "type": "boolean"
+              },
               "snapshot": {
                 "type": "string"
               },
@@ -15182,7 +15197,8 @@
             "enum": [
               "off",
               "on",
-              "video"
+              "video",
+              "trajectory"
             ],
             "type": "string"
           },
@@ -17763,6 +17779,9 @@
               "name": {
                 "type": "string"
               },
+              "sharesAccess": {
+                "type": "boolean"
+              },
               "snapshot": {
                 "type": "string"
               },
@@ -18141,7 +18160,8 @@
             "enum": [
               "off",
               "on",
-              "video"
+              "video",
+              "trajectory"
             ],
             "type": "string"
           },

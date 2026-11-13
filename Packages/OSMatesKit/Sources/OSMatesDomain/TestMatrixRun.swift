@@ -194,14 +194,33 @@ public struct MatrixLimits: Hashable, Sendable {
     // While none of the matrix's clones run, the next one starts whatever its size, as the first machine at login
     // does, so a matrix never waits for nothing.
     public func admits(_ entry: MatrixEntry, besides running: [MatrixEntry]) -> Bool {
-        guard !running.isEmpty else { return true }
-        if let parallel, running.count >= parallel { return false }
-        if entry.operatingSystem == .macOS, running.count(where: { $0.operatingSystem == .macOS }) >= macOS {
-            return false
+        admits(
+            entry.operatingSystem, entry.memorySize, running: running.count,
+            macOSRunning: running.count(where: { $0.operatingSystem == .macOS }),
+            taken: running.reduce(UInt64(0)) { $0 + $1.memorySize })
+    }
+
+    // A trajectory run's clones of one machine, counted by the same rule as `admits` (ADR-0203).
+    public func concurrent(_ count: Int, system: GuestOperatingSystem, memorySize: UInt64) -> Int {
+        var running = 1
+        while running < count {
+            let (taken, overflow) = memorySize.multipliedReportingOverflow(by: UInt64(running))
+            guard !overflow,
+                admits(system, memorySize, running: running, macOSRunning: system == .macOS ? running : 0, taken: taken)
+            else { break }
+            running += 1
         }
+        return running
+    }
+
+    private func admits(
+        _ system: GuestOperatingSystem, _ memorySize: UInt64, running: Int, macOSRunning: Int, taken: UInt64
+    ) -> Bool {
+        guard running > 0 else { return true }
+        if let parallel, running >= parallel { return false }
+        if system == .macOS, macOSRunning >= macOS { return false }
         if let memory {
-            let taken = running.reduce(UInt64(0)) { $0 + $1.memorySize }
-            let (total, overflow) = taken.addingReportingOverflow(entry.memorySize)
+            let (total, overflow) = taken.addingReportingOverflow(memorySize)
             if overflow || total > memory { return false }
         }
         return true

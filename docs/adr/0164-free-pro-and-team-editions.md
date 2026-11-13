@@ -271,6 +271,8 @@ Some facts shape the seam:
 - Point 2 is amended by [ADR-0194](0194-cloud-clients-through-tailscale-funnel.md) on 2026-11-12: MCP from cloud
   clients through the person's own Tailscale Funnel comes before the beta, and in every edition, as every remote path
   is.
+- Point 2 is amended by [ADR-0203](0203-agent-trajectories-for-training.md) (2026-11-13): Pro adds `trajectories`,
+  `osmates trajectory run`, `capture` and `export`.
 
 Tests: `EditionTests`, `EditionsTests`, `InstalledEditionBuildTests`, `ReleaseStageTests`,
 `PeerRoleTests.theAppThePersonAndAgentsReadTheEdition`, `DaemonRequestAuditTests`, `scripts/test/test-release.sh`,

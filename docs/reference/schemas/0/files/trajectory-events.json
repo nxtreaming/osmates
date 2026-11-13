@@ -1,0 +1,254 @@
+{
+  "$defs": {
+    "Key": {
+      "enum": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g",
+        "h",
+        "i",
+        "j",
+        "k",
+        "l",
+        "m",
+        "n",
+        "o",
+        "p",
+        "q",
+        "r",
+        "s",
+        "t",
+        "u",
+        "v",
+        "w",
+        "x",
+        "y",
+        "z",
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "-",
+        "=",
+        "[",
+        "]",
+        "\\",
+        ";",
+        "'",
+        "`",
+        ",",
+        ".",
+        "/",
+        "return",
+        "tab",
+        "space",
+        "delete",
+        "forward-delete",
+        "escape",
+        "left",
+        "right",
+        "up",
+        "down",
+        "home",
+        "end",
+        "page-up",
+        "page-down",
+        "insert",
+        "f1",
+        "f2",
+        "f3",
+        "f4",
+        "f5",
+        "f6",
+        "f7",
+        "f8",
+        "f9",
+        "f10",
+        "f11",
+        "f12",
+        "f13",
+        "f14",
+        "f15",
+        "f16",
+        "f17",
+        "f18",
+        "f19",
+        "f20",
+        "f21",
+        "f22",
+        "f23",
+        "f24",
+        "shift",
+        "control",
+        "option",
+        "command",
+        "right-shift",
+        "right-control",
+        "right-option",
+        "right-command",
+        "caps-lock",
+        "num-lock",
+        "scroll-lock",
+        "print-screen",
+        "pause",
+        "menu",
+        "keypad-0",
+        "keypad-1",
+        "keypad-2",
+        "keypad-3",
+        "keypad-4",
+        "keypad-5",
+        "keypad-6",
+        "keypad-7",
+        "keypad-8",
+        "keypad-9",
+        "keypad-decimal",
+        "keypad-divide",
+        "keypad-multiply",
+        "keypad-minus",
+        "keypad-plus",
+        "keypad-enter",
+        "keypad-equal",
+        "intl-backslash",
+        "intl-ro",
+        "intl-yen",
+        "keypad-comma",
+        "lang1",
+        "lang2",
+        "kana-mode",
+        "convert",
+        "non-convert"
+      ],
+      "type": "string"
+    },
+    "KeyModifier": {
+      "enum": [
+        "shift",
+        "control",
+        "option",
+        "command"
+      ],
+      "type": "string"
+    },
+    "MouseButton": {
+      "enum": [
+        "left",
+        "right",
+        "middle",
+        "back",
+        "forward"
+      ],
+      "type": "string"
+    },
+    "TrajectoryInput": {
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/TrajectoryInput.Action"
+        },
+        "button": {
+          "$ref": "#/$defs/MouseButton"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "deltaX": {
+          "type": "number"
+        },
+        "deltaY": {
+          "type": "number"
+        },
+        "key": {
+          "$ref": "#/$defs/Key"
+        },
+        "modifiers": {
+          "items": {
+            "$ref": "#/$defs/KeyModifier"
+          },
+          "type": "array"
+        },
+        "path": {
+          "items": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "text": {
+          "type": "string"
+        },
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "type": "object"
+    },
+    "TrajectoryInput.Action": {
+      "enum": [
+        "press",
+        "keyDown",
+        "keyUp",
+        "type",
+        "paste",
+        "move",
+        "click",
+        "buttonDown",
+        "buttonUp",
+        "drag",
+        "scroll"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/files/trajectory-events.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "end": {
+      "type": "number"
+    },
+    "input": {
+      "$ref": "#/$defs/TrajectoryInput"
+    },
+    "seq": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "start": {
+      "type": "number"
+    },
+    "step": {
+      "type": "integer"
+    },
+    "time": {
+      "type": "string"
+    },
+    "video": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "end",
+    "input",
+    "start",
+    "time",
+    "video"
+  ],
+  "type": "object"
+}

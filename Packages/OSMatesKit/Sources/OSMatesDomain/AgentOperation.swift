@@ -9,6 +9,8 @@ public struct MachineFacts: Hashable, Sendable {
     // The client key that made it, and the machine a clone came from.
     public var creator: String?
     public var origin: VirtualMachineID?
+    // Every client holds on it what it holds on `origin` (ADR-0203).
+    public var sharesOriginAccess: Bool
     public var shares: [SharedFolder]
     // A machine started from a spec file has no snapshots, so no undo.
     public var isInLibrary: Bool
@@ -17,7 +19,7 @@ public struct MachineFacts: Hashable, Sendable {
     public init(
         id: VirtualMachineID, name: String, account: String? = nil, accountIsAdministrator: Bool = false,
         creator: String? = nil, origin: VirtualMachineID? = nil, shares: [SharedFolder] = [], isInLibrary: Bool = true,
-        snapshotCount: Int = 0
+        snapshotCount: Int = 0, sharesOriginAccess: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -25,6 +27,7 @@ public struct MachineFacts: Hashable, Sendable {
         self.accountIsAdministrator = accountIsAdministrator
         self.creator = creator
         self.origin = origin
+        self.sharesOriginAccess = sharesOriginAccess
         self.shares = shares
         self.isInLibrary = isInLibrary
         self.snapshotCount = snapshotCount
@@ -34,7 +37,8 @@ public struct MachineFacts: Hashable, Sendable {
         self.init(
             id: machine.id, name: machine.name, account: machine.account.user,
             accountIsAdministrator: machine.account.isAdministrator, creator: machine.creator,
-            origin: machine.origin?.machine, shares: machine.shares, snapshotCount: snapshotCount)
+            origin: machine.origin?.machine, shares: machine.shares, snapshotCount: snapshotCount,
+            sharesOriginAccess: machine.origin?.sharesAccess == true)
     }
 
     public init(_ spec: VirtualMachineSpec) {

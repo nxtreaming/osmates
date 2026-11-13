@@ -52,6 +52,9 @@ import Testing
             .egress(at: Self.date, seq: 11, first: 1, lines: 3, skipped: 1, bytes: 420, sha256: "02"),
             .missed(at: Self.date, seq: 12, what: "screen", reason: "undrawn"),
             .capped(at: Self.date, seq: 13, budget: .output),
+            .inputs(
+                at: Self.date, file: "inputs-1.jsonl", video: "video-1.mp4", lines: 2, dropped: 1, bytes: 300,
+                sha256: "04"),
             .close(at: Self.date, reason: .sessionEnded, calls: 4, files: 3, bytes: 900),
         ]
         #expect(Set(lines.map(\.type)) == Set(RecordingIndexLine.Kind.allCases))

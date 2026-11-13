@@ -269,6 +269,10 @@ public protocol VideoRecording: Sendable {
     func hold(_ held: Bool) async
     // A video that ended by itself, at its budget or a failure, keeps its own end.
     func finish(_ end: VideoEnd) async -> VideoSummary
+    // Times are on the frames' clock; a video whose limits keep no inputs ignores it.
+    func note(
+        _ input: TrajectoryInput, seq: UInt64?, from start: ContinuousClock.Instant, to end: ContinuousClock.Instant
+    ) async
 }
 
 public enum MemorySaving: Sendable, Equatable {

@@ -197,4 +197,5 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0193 | [A machine with 3D acceleration on the engine has the virgl GPU in its display's PCI slot, with its host-visible region behind a 64-bit BAR above RAM](0193-accelerated-gpu-on-the-engine.md) | proposed |
 | 0194 | [Cloud MCP clients reach this Mac through the person's Tailscale Funnel, with OAuth on the Mac](0194-cloud-clients-through-tailscale-funnel.md) | proposed |
 | 0202 | [A Debug worker shows one Windows app in a Mac window of its own, cut from the display by the frames its agent sends, to decide on seamless app windows](0202-app-window-spike.md) | proposed |
+| 0203 | [An agent's task runs on throwaway clones as trajectory entries: ATIF steps, inputs timed on the video, a manifest with checksums](0203-agent-trajectories-for-training.md) | proposed |
 | 0204 | [Fedora Workstation, CentOS Stream and openSUSE Leap install from their official ISOs with an answer disc, and any arm64 ISO installs by hand in the machine's window](0204-more-linux-isos-and-installs-by-hand.md) | proposed |

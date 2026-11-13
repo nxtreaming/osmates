@@ -2574,10 +2574,11 @@ extension VirtualMachineRunner: MachineControl {
     private func performAgent(
         _ actions: [InputAction], by caller: InputCaller, layout: GuestTyping?, frame: FrameID?
     ) async throws {
+        let sent = actions
         let actions = try mapped(actions, on: layout, by: caller)
         let shown = try await checkPoints(of: actions, frame: frame)
         var pressed = HeldInput()
-        for action in actions {
+        for (index, action) in actions.enumerated() {
             try Task.checkCancellation()
             try refuseAgentInput()
             let isRelease =
@@ -2594,6 +2595,7 @@ extension VirtualMachineRunner: MachineControl {
             await approach(cue)
             try Task.checkCancellation()
             await performed(cue)
+            let started = ContinuousClock.now
             if case .paste(let text) = action {
                 try await pasteText(text)
                 try Task.checkCancellation()
@@ -2610,6 +2612,12 @@ extension VirtualMachineRunner: MachineControl {
                     }
                     throw error
                 }
+            }
+            // Each input of the session's video as the agent sent it, typed text as its text (ADR-0203).
+            if case .agent(let session) = caller, let video = videos[session]?.recording,
+                let input = TrajectoryInput(action: index < sent.count ? sent[index] : action)
+            {
+                await video.note(input, seq: AuditContext.seq, from: started, to: .now)
             }
             if isRelease {
                 heldByCallers.note(action, by: caller)

@@ -1,0 +1,58 @@
+{
+  "$defs": {
+    "TrajectorySkippedEntry": {
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "problem": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "problem"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/trajectory/export.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "bytes": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "checksums": {
+      "type": "string"
+    },
+    "entries": {
+      "type": "integer"
+    },
+    "files": {
+      "type": "integer"
+    },
+    "folder": {
+      "type": "string"
+    },
+    "manifest": {
+      "type": "string"
+    },
+    "skipped": {
+      "items": {
+        "$ref": "#/$defs/TrajectorySkippedEntry"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "bytes",
+    "checksums",
+    "entries",
+    "files",
+    "folder",
+    "manifest",
+    "skipped"
+  ],
+  "type": "object"
+}
