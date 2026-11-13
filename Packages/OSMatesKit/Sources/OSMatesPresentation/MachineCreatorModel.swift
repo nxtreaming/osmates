@@ -187,6 +187,25 @@ public final class MachineCreatorModel {
     public var secureBoot: Bool? { didSet { refresh() } }
     // A Linux server's engine; nil is the template's own, Virtualization.framework (ADR-0187).
     public var engine: VirtualMachineEngineKind? { didSet { refresh() } }
+    // 3D acceleration of a Linux machine with a display; nil is the template's own (ADR-0157).
+    public var acceleratedGraphics: Bool? { didSet { refresh() } }
+    // What the machine may reach from its first boot; open sends nothing (ADR-0086).
+    public var egress = EgressPolicy.open
+    // Folders of the Mac it shares from its first start; a suggested one waits for the person's folder (ADR-0201).
+    public private(set) var shares: [ShareChoice] = [] { didSet { refreshProblems() } }
+    // The setup assistant's draft this form was filled from, with what fitting changed, until another system is
+    // chosen (ADR-0201).
+    public private(set) var draft: FittedDraft?
+
+    public struct ShareChoice: Identifiable, Hashable, Sendable {
+        public var name: String
+        public var folder: URL?
+        public var readOnly: Bool
+        // What the assistant suggested it for; empty for a folder the person added.
+        public var purpose: String
+
+        public var id: String { name.lowercased() }
+    }
     // The Mac's locale and installed Apple layouts, which the form's This Mac's items name.
     public private(set) var hostLocale: HostLocale?
     public private(set) var installedLayouts: [HostKeyboardLayout] = []
@@ -381,6 +400,7 @@ public final class MachineCreatorModel {
         choice = nil
         chosenTemplate = template
         templateIdentity = .new
+        draft = nil
         inspections += 1
         isInspecting = false
         openedFile = nil
@@ -440,6 +460,10 @@ public final class MachineCreatorModel {
         linuxKeyboard = nil
         secureBoot = nil
         engine = nil
+        acceleratedGraphics = nil
+        egress = .open
+        shares = []
+        draft = nil
         imageInfo = nil
         imageProblem = nil
         if !template.takesUserData {
@@ -569,6 +593,12 @@ public final class MachineCreatorModel {
         }
         request.userData = template.takesUserData ? userData?.data : nil
         request.engine = template.takesEngineChoice ? engine : nil
+        request.acceleratedGraphics = takesAcceleratedGraphics ? acceleratedGraphics : nil
+        request.egress = egress == .open ? nil : egress
+        let folders = shares.compactMap { share in
+            share.folder.map { SharedFolder(name: share.name, folder: $0, readOnly: share.readOnly) }
+        }
+        request.shares = folders.isEmpty ? nil : folders
         request.secureBoot = request.template(from: template).takesSecureBoot ? secureBoot : nil
         if template.system == .macOS {
             let locale = LocaleChoices(
@@ -591,6 +621,95 @@ public final class MachineCreatorModel {
             request.productKey = takesProductKey && !key.isEmpty ? key : nil
         }
         return request
+    }
+
+    // MARK: - 3D, network access and shares (ADR-0201)
+
+    // A Linux machine with a display, on an engine that draws 3D, as osmatesd checks the request.
+    public var takesAcceleratedGraphics: Bool {
+        guard let template = engineTemplate, template.source != .otherApp else { return false }
+        return template.system == .linux && display != nil && template.engine.has(.acceleratedGraphics, for: .linux)
+    }
+
+    public var hasAcceleratedGraphics: Bool {
+        get { takesAcceleratedGraphics && (acceleratedGraphics ?? engineTemplate?.acceleratedGraphics ?? false) }
+        set { acceleratedGraphics = newValue }
+    }
+
+    public func usesPreset(_ preset: EgressPreset) -> Bool {
+        egress.rules.contains { $0.destination == .preset(preset) }
+    }
+
+    public func setPreset(_ preset: EgressPreset, on: Bool) {
+        guard let rule = try? EgressRule(destination: .preset(preset)) else { return }
+        let rules = egress.rules.filter { $0 != rule }
+        egress = EgressPolicy(mode: egress.mode, rules: on ? rules + [rule] : rules)
+    }
+
+    public var egressMode: EgressMode {
+        get { egress.mode }
+        set { egress = EgressPolicy(mode: newValue, rules: egress.rules) }
+    }
+
+    // The folder's name, made unique among the form's shares.
+    public func addShare(folder: URL) {
+        guard !isCreating else { return }
+        let base = folder.lastPathComponent.isEmpty ? "Share" : folder.lastPathComponent
+        let taken = Set(shares.map(\.id))
+        var name = base
+        var number = 2
+        while taken.contains(name.lowercased()) {
+            name = "\(base) \(number)"
+            number += 1
+        }
+        shares.append(ShareChoice(name: name, folder: folder, readOnly: false, purpose: ""))
+    }
+
+    public func chooseFolder(_ folder: URL, for share: ShareChoice.ID) {
+        guard !isCreating, let index = shares.firstIndex(where: { $0.id == share }) else { return }
+        shares[index].folder = folder
+    }
+
+    public func setReadOnly(_ readOnly: Bool, of share: ShareChoice.ID) {
+        guard let index = shares.firstIndex(where: { $0.id == share }) else { return }
+        shares[index].readOnly = readOnly
+    }
+
+    public func removeShare(_ share: ShareChoice.ID) {
+        guard !isCreating else { return }
+        shares.removeAll { $0.id == share }
+    }
+
+    // MARK: - The setup assistant's draft (ADR-0201)
+
+    // What the assistant's tools answer from: the systems this form offers, this Mac and its edition.
+    public func draftFacts(entitlement: Entitlement?) -> MachineDraftFacts {
+        var seen = Set<String>()
+        let templates = choices.map(\.template).filter { seen.insert($0.id).inserted }
+        return MachineDraftFacts(templates: templates, host: host, entitlement: entitlement)
+    }
+
+    // The form as the draft fills it, which the person changes and creates; the system's own choice for the rest, as
+    // choosing the system on the first step gives. macOS is Apple's newest, not an IPSW.
+    public func apply(_ fitted: FittedDraft) {
+        guard !isCreating,
+            let choice = choices.first(where: {
+                $0.template.id == fitted.template.id && !$0.isImport && $0.fileKind != .ipsw
+            })
+        else { return }
+        choose(choice)
+        let draft = fitted.draft
+        engine = draft.engine
+        cpuCount = draft.cpuCount
+        memorySize = draft.memorySize
+        diskSize = draft.diskSize
+        acceleratedGraphics = draft.acceleratedGraphics
+        egress = draft.egress
+        shares = draft.shares.map {
+            ShareChoice(name: $0.name, folder: nil, readOnly: $0.readOnly, purpose: $0.purpose)
+        }
+        self.draft = fitted
+        refresh()
     }
 
     // MARK: - Imports (ADR-0117)
@@ -948,6 +1067,9 @@ public final class MachineCreatorModel {
         }
         if template.takesPassword, password != passwordConfirmation {
             found.append(MachineRequestProblem(.passwordConfirmation, .passwordsDiffer))
+        }
+        for share in shares where share.folder == nil {
+            found.append(MachineRequestProblem(.shares, .shareNeedsFolder(share.name)))
         }
         if template.source == .otherApp {
             found.removeAll { $0.reason == .identityRequired }

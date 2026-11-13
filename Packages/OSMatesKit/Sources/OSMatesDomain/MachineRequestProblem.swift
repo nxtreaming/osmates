@@ -16,6 +16,8 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         // The template for Xcode work's Xcode and its license (ADR-0179).
         case xcode
         case engine
+        // The folders a new machine shares (ADR-0201).
+        case shares
     }
 
     // Why a macOS machine cannot take a keyboard layout (ADR-0125).
@@ -131,6 +133,10 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case xcodeNeedsSetUp
         case engineNotForTemplate(VirtualMachineEngineKind)
         case engineLacks(MachineCapability)
+        // A share's name, folder or count, as SharedFolder checks them; and the creator's check of a suggested share
+        // whose folder the person has not chosen.
+        case shareRefused(String)
+        case shareNeedsFolder(String)
         // Warnings.
         case memoryLeavesTheMacLittle(left: UInt64)
         case diskLargerThanFreeSpace(available: UInt64)
@@ -265,6 +271,10 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
             "This image does not run on \(engine.spoken). A Linux server from a cloud image runs on either engine."
         case .engineLacks(let capability):
             "OSMates' own engine has no \(capability.spoken) for Linux; leave it out or use Virtualization.framework."
+        case .shareRefused(let reason):
+            reason
+        case .shareNeedsFolder(let name):
+            "Choose a folder for the share \"\(name)\", or remove it."
         case .secureBootNeedsSignedLoader:
             SecureBootError.unsignedLoader(nil).description
         case .unknownLanguage(let tag) where tag.isEmpty:
@@ -453,6 +463,13 @@ extension MachineRequest {
                 MachineRequestProblem(.installationFile, template.needsDisc ? .discRequired : .discNotForTemplate))
         }
         problems += importProblems(template: template)
+        if let shares {
+            do {
+                try SharedFolder.validate(shares)
+            } catch let error as SharedFolderError {
+                problems.append(MachineRequestProblem(.shares, .shareRefused(error.description)))
+            } catch {}
+        }
         if secureBoot != nil, !template.takesSecureBoot {
             problems.append(MachineRequestProblem(.secureBoot, .secureBootNotForSystem))
         }

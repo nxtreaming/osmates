@@ -502,6 +502,31 @@ struct OSMatesApp: App {
         .handlesExternalEvents(matching: [])
         .commandsRemoved()
 
+        // The person's own agent: one window from the Window menu, and one a machine from Ask Your Agent; never at
+        // launch, and a link opens it without starting anything (ADR-0200).
+        Window("Agent", id: LocalAgentWindow.libraryID) {
+            LocalAgentWindow(machine: nil)
+                .environment(library)
+        }
+        .defaultSize(width: LocalAgentView.idealSize.width, height: LocalAgentView.idealSize.height)
+        .windowResizability(.contentMinSize)
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(.suppressed)
+        .handlesExternalEvents(matching: [])
+
+        WindowGroup("Agent", id: LocalAgentWindow.machineID, for: VirtualMachineID.self) { $machine in
+            if let machine {
+                LocalAgentWindow(machine: machine)
+                    .environment(library)
+            }
+        }
+        .defaultSize(width: LocalAgentView.idealSize.width, height: LocalAgentView.idealSize.height)
+        .windowResizability(.contentMinSize)
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(.suppressed)
+        .handlesExternalEvents(matching: [])
+        .commandsRemoved()
+
         // A paired Mac's machine, a window each, opened from Remote Macs and never at launch (ADR-0174).
         WindowGroup("Remote Machine", id: RemoteMachineWindow.id, for: RemoteMachineWindow.Key.self) { $key in
             if let key {

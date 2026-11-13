@@ -1,6 +1,7 @@
 import OSMatesApplication
 import OSMatesDomain
 import OSMatesInterface
+import OSMatesLanguageModel
 import OSMatesPresentation
 import SwiftUI
 
@@ -12,13 +13,18 @@ struct MachineCreatorSheet: View {
     @Environment(WindowRequests.self) private var requests
     @Environment(\.dismiss) private var dismiss
     @Environment(\.notificationAuthorization) private var notificationAuthorization
+    @Environment(AccountModel.self) private var account
     @State private var creator: MachineCreatorModel?
+    // Apple's on-device model drafts from the person's words; the sheet hides it while the model is unavailable
+    // (ADR-0201).
+    @State private var assistant: SetupAssistantModel?
 
     var body: some View {
         Group {
             if let creator {
                 MachineCreatorView(
-                    creator: creator, host: .app(for: creator), waitingFile: requests.creationFile?.name
+                    creator: creator, host: .app(for: creator), waitingFile: requests.creationFile?.name,
+                    assistant: assistant
                 ) { job in
                     let location = creator.isImport ? creator.importLocation : nil
                     Task { await library.creationStarted(job, importedFrom: location) }
@@ -50,6 +56,8 @@ struct MachineCreatorSheet: View {
                     defaultUser: GuestUserName.suggested(from: NSUserName()), availableKeys: PublicKeys.available())
             else { return }
             creator = model
+            let account = account
+            assistant = SetupAssistantModel(drafter: SystemLanguageModelDrafter()) { account.entitlement }
             if let id = requests.takeCreatorTemplate(),
                 let template = model.templateMachines.first(where: { $0.id == id })
             {

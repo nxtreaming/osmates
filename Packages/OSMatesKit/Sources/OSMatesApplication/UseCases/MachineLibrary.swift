@@ -330,6 +330,7 @@ public actor MachineLibrary {
             if case .checksumRequired = error.reason { throw ServiceError.imageChecksumRequired(offered: nil) }
             throw ServiceError.machineRequestRefused(error)
         }
+        try checkShares(request.shares ?? [])
         return request.template(from: template)
     }
 
@@ -1407,6 +1408,10 @@ public actor MachineLibrary {
         )
         if template.sound {
             machine.sound = Self.newSound(muted: request.creator != nil)
+        }
+        if let shares = request.shares, !shares.isEmpty {
+            try checkShares(shares)
+            machine.shares = shares
         }
         // A request that asks for it where it can't be is refused by the check below.
         if request.acceleratedGraphics ?? (template.acceleratedGraphics && machine.takesAcceleratedGraphics) {

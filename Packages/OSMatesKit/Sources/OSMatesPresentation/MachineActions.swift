@@ -19,6 +19,8 @@ public enum MachineAction: String, Hashable, Sendable, CaseIterable {
     case moveToVolume, showInFinder
     case stopCreating, resumeCreation, delete
     case showActivity, showRecordings, showInLibrary
+    // The person's own agent in the app's Agent window for the machine (ADR-0200).
+    case askAgent
     // A shut-down machine becomes a template, a template a machine again, and the creator makes a machine from one
     // (ADR-0161).
     case makeTemplate, removeTemplate, newFromTemplate
@@ -224,6 +226,9 @@ public struct MachineActions: Hashable, Sendable {
         case .delete: deleteRefusal
         case .showActivity, .showRecordings:
             condition.phase.isCreation || condition.origin == .installation ? .origin(.installation) : nil
+        // A template never runs, and a creation is no machine yet.
+        case .askAgent:
+            first(condition.phase.isCreation ? .origin(.installation) : nil, origin(in: [.library, .temporary]))
         case .showInLibrary: showInLibraryRefusal
         case .makeTemplate:
             first(
@@ -448,7 +453,7 @@ public enum ActionPlacement: String, Hashable, Sendable, CaseIterable {
                     .action(.takeSnapshot), .action(.updateMacOS), .action(.insertDisc), .action(.ejectDisc),
                     .action(.compactDisk), .action(.exportDisk)),
                 shown(.template, .action(.newFromTemplate)),
-                shown(.action(.openSettings), .action(.showActivity), .action(.showRecordings)),
+                shown(.action(.openSettings), .action(.showActivity), .action(.showRecordings), .action(.askAgent)),
                 shown(.action(.showInFinder), .action(.moveToVolume)),
                 shown(.action(.delete)),
             ]
@@ -466,7 +471,7 @@ public enum ActionPlacement: String, Hashable, Sendable, CaseIterable {
             [
                 shown(.primary, .action(.suspend), .action(.shutDown), .action(.restart), .action(.forceStop)),
                 shown(.action(.takeSnapshot), .action(.showSnapshots)), shown(.action(.openSettings)),
-                shown(.action(.showInLibrary), .action(.showActivity), .action(.showRecordings)),
+                shown(.action(.showInLibrary), .action(.showActivity), .action(.showRecordings), .action(.askAgent)),
                 shown(
                     .action(.takeControl), .action(.resumeAgent), .action(.endAgentSession),
                     .action(.undoAgentSession)),

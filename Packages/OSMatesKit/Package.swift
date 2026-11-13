@@ -20,6 +20,10 @@ let package = Package(
         .library(name: "OSMatesPlatform", targets: ["OSMatesPlatform"]),
         .library(name: "OSMatesMCP", targets: ["OSMatesMCP"]),
         .library(name: "OSMatesClients", targets: ["OSMatesClients"]),
+        // The ACP client of the person's own agent, which only the app links (ADR-0200).
+        .library(name: "OSMatesACP", targets: ["OSMatesACP"]),
+        // The creator's setup assistant on Apple's on-device model, which only the app links (ADR-0201).
+        .library(name: "OSMatesLanguageModel", targets: ["OSMatesLanguageModel"]),
         .library(name: "OSMatesStorage", targets: ["OSMatesStorage"]),
         .library(name: "OSMatesImages", targets: ["OSMatesImages"]),
         .library(name: "OSMatesGuestAgent", targets: ["OSMatesGuestAgent"]),
@@ -86,6 +90,8 @@ let package = Package(
         .target(name: "OSMatesPlatform", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesMCP", dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesClients", dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain"]),
+        // ACP's JSON-RPC over MCP's own JSON values and messages (ADR-0200).
+        .target(name: "OSMatesACP", dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesMCP"]),
         .target(name: "OSMatesStorage", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         // swift-asn1 and swift-certificates read a boot loader's signatures; osmatesd, the one program that links
         // Images, carries them for its credential authority already (ADR-0160, ADR-0167).
@@ -111,6 +117,8 @@ let package = Package(
         .target(name: "OSMatesVirglBridge", dependencies: ["CVirgl"]),
         .target(name: "OSMatesVirgl", dependencies: ["OSMatesGPU", "OSMatesVirglBridge"]),
         .target(name: "OSMatesVision", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
+        // Foundation Models' on-device model and its tools, behind the MachineDrafter port (ADR-0201).
+        .target(name: "OSMatesLanguageModel", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesPresentation", dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesSBOM"]),
         .target(
             name: "OSMatesInterface",
@@ -175,6 +183,9 @@ let package = Package(
             name: "OSMatesClientsTests",
             dependencies: ["OSMatesClients", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(
+            name: "OSMatesACPTests",
+            dependencies: ["OSMatesACP", "OSMatesApplication", "OSMatesDomain", "OSMatesMCP", "OSMatesTesting"]),
+        .testTarget(
             name: "OSMatesStorageTests",
             dependencies: ["OSMatesStorage", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(
@@ -222,6 +233,9 @@ let package = Package(
             name: "OSMatesSecurityKeyTests",
             dependencies: ["OSMatesSecurityKey", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(name: "OSMatesVisionTests", dependencies: ["OSMatesVision", "OSMatesDomain"]),
+        .testTarget(
+            name: "OSMatesLanguageModelTests",
+            dependencies: ["OSMatesLanguageModel", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(
             name: "OSMatesPresentationTests",
             dependencies: [

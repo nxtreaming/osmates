@@ -134,13 +134,23 @@ import Testing
         #expect(AppLink(machine: machine, destination: .settings(pane: .agents)).url.query == "pane=agents")
     }
 
+    // The machine's Agent window, which opens and starts nothing (ADR-0200).
+    @Test func theAgentWindowRoundTrips() throws {
+        let link = AppLink(machine: machine, destination: .agent)
+        #expect(link.url.absoluteString == "osmates://machine/\(machine)/agent")
+        #expect(AppLink(link.url) == link)
+        #expect(AppLink(try #require(URL(string: "osmates://machine/\(machine)/agent?prompt=rm"))) == nil)
+    }
+
     @Test(arguments: ["activity?machine=other", "recordings?id=rec-0123456789ab", "activity/extra", "recordings#x"])
     func refusesAQueryOnThem(_ suffix: String) throws {
         #expect(AppLink(try #require(URL(string: "osmates://machine/\(VirtualMachineID())/\(suffix)"))) == nil)
     }
 
     @Test func buildsWhatItParses() {
-        for destination in [AppLink.Destination.library, .snapshots, .settings(pane: nil), .activity, .recordings]
+        for destination in [
+            AppLink.Destination.library, .snapshots, .settings(pane: nil), .activity, .recordings, .agent,
+        ]
             + MachineSettingsPane.allCases.map({ .settings(pane: $0) })
         {
             let link = AppLink(machine: machine, destination: destination)

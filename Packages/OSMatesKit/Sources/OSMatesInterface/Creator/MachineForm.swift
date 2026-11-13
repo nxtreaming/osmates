@@ -24,6 +24,9 @@ struct MachineForm: View {
             } else if creator.isImport {
                 importSections
             } else {
+                if let draft = creator.draft {
+                    DraftSection(draft: draft)
+                }
                 NameSection(creator: creator, isFocused: $focusesName)
                 if let kind = creator.formFileKind {
                     InstallationFileSection(creator: creator, host: host, kind: kind, choosesFile: $choosesFile)
@@ -40,10 +43,15 @@ struct MachineForm: View {
                 AccountSection(creator: creator, choosesKey: $choosesKey)
                 ResourcesSection(creator: creator)
                 DisplaySection(creator: creator, screen: host.screen)
+                if creator.takesAcceleratedGraphics {
+                    GraphicsSection(creator: creator)
+                }
                 StorageSection(creator: creator)
                 if creator.template?.takesEngineChoice == true {
                     EngineSection(creator: creator)
                 }
+                NetworkAccessChoiceSection(creator: creator)
+                SharesChoiceSection(creator: creator)
                 if creator.engineTemplate?.takesSecureBoot == true {
                     SecureBootSection(creator: creator)
                 }

@@ -22060,6 +22060,12 @@
               "secureBoot": {
                 "type": "boolean"
               },
+              "shares": {
+                "items": {
+                  "$ref": "#/$defs/SharedFolder"
+                },
+                "type": "array"
+              },
               "user": {
                 "type": "string"
               },
@@ -22213,6 +22219,30 @@
               "filtered"
             ],
             "type": "string"
+          },
+          "SharedFolder": {
+            "properties": {
+              "events": {
+                "type": "boolean"
+              },
+              "folder": {
+                "format": "uri",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "readOnly": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "events",
+              "folder",
+              "name",
+              "readOnly"
+            ],
+            "type": "object"
           },
           "ShutdownWait": {
             "properties": {

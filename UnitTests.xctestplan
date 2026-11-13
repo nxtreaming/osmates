@@ -50,6 +50,13 @@
     {
       "target" : {
         "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesACPTests",
+        "name" : "OSMatesACPTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
         "identifier" : "OSMatesDomainTests",
         "name" : "OSMatesDomainTests"
       }
@@ -199,6 +206,13 @@
         "containerPath" : "container:Packages\/OSMatesKit",
         "identifier" : "OSMatesVisionTests",
         "name" : "OSMatesVisionTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesLanguageModelTests",
+        "name" : "OSMatesLanguageModelTests"
       }
     },
     {

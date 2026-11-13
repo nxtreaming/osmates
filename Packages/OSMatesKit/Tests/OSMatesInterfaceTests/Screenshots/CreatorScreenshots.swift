@@ -62,10 +62,11 @@ struct CreatorScreenshots {
 
     func shoot(
         _ model: MachineCreatorModel, _ surface: String, _ state: String, full height: CGFloat? = nil,
-        waitingFile: String? = nil
+        waitingFile: String? = nil, assistant: SetupAssistantModel? = nil
     ) async throws {
         let view = MachineCreatorView(
-            creator: model, host: Self.host(), waitingFile: waitingFile, created: { _ in }, cancel: {})
+            creator: model, host: Self.host(), waitingFile: waitingFile, assistant: assistant, created: { _ in },
+            cancel: {})
         try expectDrawn(await screenshots.shoot(view, surface: surface, state: state, size: Self.ideal))
         try expectDrawn(await screenshots.shoot(view, surface: surface, state: state, size: Self.smallest, small: true))
         if let height {
@@ -149,6 +150,33 @@ struct CreatorScreenshots {
         try #require(model.choice?.id == MachineTemplate.linuxISOID)
         try await until { model.estimate != nil && !model.isInspecting }
         try await shoot(model, "creator-linux-iso", "opened-iso", full: 1000)
+    }
+
+    // The setup assistant above the systems, its failure, and the form it filled (ADR-0201).
+    // Each state has its own assistant: a view that goes away stops the draft of the assistant it showed.
+    @Test func setupAssistant() async throws {
+        let first = try await model()
+        let shown = SetupAssistantModel(drafter: FakeMachineDrafter()) { .free(.account) }
+        try await shoot(first, "creator-assistant", "default", full: 900, assistant: shown)
+
+        let declined = SetupAssistantModel(drafter: FakeMachineDrafter(answer: .failure(.declined))) { .free(.account) }
+        declined.words = "Something the model declines"
+        await declined.start(into: first)?.value
+        try #require(declined.failure == .declined)
+        try await shoot(first, "creator-assistant", "declined", full: 900, assistant: declined)
+
+        let drafted = try await model()
+        let draft = MachineDraft(
+            system: .linux, image: "debian-13", cpuCount: 6, memorySize: 64 << 30, diskSize: 40 << 30,
+            egress: EgressPolicy(mode: .allowlist, rules: [try EgressRule(destination: .preset(.packages))]),
+            shares: [ShareSuggestion(name: "Builds", readOnly: true, purpose: "The installer’s builds")],
+            note: "A Debian server for your builds, with only package registries on its network.")
+        let drafting = SetupAssistantModel(drafter: FakeMachineDrafter(answer: .draft(draft))) { .free(.account) }
+        drafting.words = "A Linux server that reads my builds folder, only package registries"
+        await drafting.start(into: drafted)?.value
+        try #require(drafted.draft != nil)
+        try await until { drafted.estimate != nil }
+        try await shoot(drafted, "creator-assistant", "drafted", full: 2000, assistant: drafting)
     }
 
     @Test func linuxFromADiskImage() async throws {

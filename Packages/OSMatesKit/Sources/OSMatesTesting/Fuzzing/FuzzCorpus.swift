@@ -56,6 +56,7 @@ public enum FuzzCorpus {
             "vmdk", "expanding-disk", "machine-bundle", "qcow2", "tar", "xz", "openpgp", "authenticode",
         ],
         "PresentationFuzzTests": ["app-links"],
+        "ACPFuzzTests": ["acp-messages"],
         "GPUFuzzTests": ["virtio-gpu-virgl"],
     ]
 

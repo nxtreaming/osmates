@@ -37,6 +37,7 @@ extension MachineAction {
         case .showActivity: String(localized: "Show Agent Activity", bundle: .module)
         case .showRecordings: String(localized: "Show Recordings", bundle: .module)
         case .showInLibrary: String(localized: "Show in Library", bundle: .module)
+        case .askAgent: String(localized: "Ask Your Agent", bundle: .module)
         case .makeTemplate: String(localized: "Make Template", bundle: .module)
         case .removeTemplate: String(localized: "Turn Back into Machine", bundle: .module)
         case .newFromTemplate: String(localized: "New Machine from Template…", bundle: .module)
@@ -84,6 +85,7 @@ extension MachineAction {
         case .showRecordings:
             String(localized: "Show the recordings of agents’ sessions on the machine", bundle: .module)
         case .showInLibrary: String(localized: "Show the machine in the library", bundle: .module)
+        case .askAgent: String(localized: "Ask your own coding agent to work on the machine", bundle: .module)
         case .makeTemplate:
             String(localized: "Keep the machine as it is, to make new machines from", bundle: .module)
         case .removeTemplate: String(localized: "Let the template start and change again", bundle: .module)

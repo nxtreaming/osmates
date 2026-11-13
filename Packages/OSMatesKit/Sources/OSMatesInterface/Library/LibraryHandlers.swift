@@ -119,6 +119,7 @@ extension MachineAction {
         case .showActivity: "list.bullet.rectangle"
         case .showRecordings: "record.circle"
         case .showInLibrary: "sidebar.left"
+        case .askAgent: "bubble.left.and.text.bubble.right"
         case .makeTemplate: "square.stack"
         case .removeTemplate: "arrow.uturn.backward.circle"
         case .newFromTemplate: "plus.square.on.square"
