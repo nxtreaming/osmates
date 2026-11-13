@@ -59,8 +59,8 @@ source dependencies explicit ([ADR-0004](adr/0004-layered-architecture.md)).
 | Networking | `OSMatesVmnet`, `OSMatesEgress`, `OSMatesCredentialProxy` |
 | Bundles and images | `OSMatesStorage`, `OSMatesImages` |
 | Host and guest services | `OSMatesPlatform`, `OSMatesGuestAgent`, `OSMatesSSH` |
-| Agent tools and API | `OSMatesMCP`, `OSMatesClients`, `OSMatesAPI` |
-| Presentation | `OSMatesPresentation`, `OSMatesInterface`, `OSMatesVision` |
+| Agent tools and API | `OSMatesMCP`, `OSMatesClients`, `OSMatesACP`, `OSMatesAPI` |
+| Presentation | `OSMatesPresentation`, `OSMatesInterface`, `OSMatesVision`, `OSMatesLanguageModel` |
 | Sound and video | `OSMatesAudio`, `OSMatesAudioRealtime`, `OSMatesVideo` |
 | Remote access and reports | `OSMatesRemote`, `OSMatesReports` |
 | Notices and build metadata | `OSMatesSBOM`, `OSMatesThirdParty` |
@@ -150,7 +150,11 @@ also shows a paired Mac's machine in a remote window, which plays its view throu
 [ADR-0155](adr/0155-library-window-and-shared-engine.md), [ADR-0174](adr/0174-remote-view-and-control.md)). Its
 App Intents, which Shortcuts, Spotlight and Siri run in the app's process, start, stop, suspend and snapshot library
 machines through the same connection, as the person, and open no OSMates window
-([ADR-0180](adr/0180-app-intents-for-library-machines.md)).
+([ADR-0180](adr/0180-app-intents-for-library-machines.md)). Its Agent windows run the person's own coding agent as a
+child process over ACP; the agent gets the app's `osmates mcp` and reaches machines as any agent does
+([ADR-0200](adr/0200-the-persons-own-agent-over-acp.md)). Its creator can draft a machine from the person's words with
+Apple's on-device model, which fills the form and creates nothing
+([ADR-0201](adr/0201-setup-assistant-on-apples-on-device-model.md)).
 
 ### `osmatesd`
 
@@ -527,6 +531,16 @@ as a text-recognition port, so MCP does not import Vision. Recognition has a dea
 captured guest image rather than trusted host instructions ([ADR-0036](adr/0036-mcp-surface.md),
 [ADR-0060](adr/0060-stops-wait-for-windows-servicing.md), [ADR-0102](adr/0102-guest-content-is-marked-and-bounded.md)).
 
+### `OSMatesLanguageModel`
+
+LanguageModel adapts Apple's Foundation Models framework for the creator's setup assistant. `SystemLanguageModelDrafter`
+implements Application's `MachineDrafter` port with `SystemLanguageModel`, the on-device model, and never the server
+model: a draft is guided generation of a `@Generable` type with three tools whose answers `MachineDraftFacts` words
+from the catalog, this Mac's limits and its edition. It depends on Application and Domain, and only the app links it.
+The draft it returns is the model's; Domain's `MachineDraft.fitted` checks it against the catalog and limits before
+the creator's form takes it, and only the person's Create makes a machine
+([ADR-0201](adr/0201-setup-assistant-on-apples-on-device-model.md)).
+
 ### `OSMatesMCP`
 
 MCP contains `MCPServer`, `VirtualMachineToolbox` and `StdioTransport`. It depends on API, Application and Domain. It
@@ -545,6 +559,15 @@ its schemas. It edits client configuration and the person's SSH include without 
 service contract. The app and command line share these adapters. Configuration changes must preserve surrounding user
 content and use the supported format of each client ([ADR-0036](adr/0036-mcp-surface.md), [ADR-0056](adr/0056-ssh.md),
 [ADR-0121](adr/0121-agent-registration-uses-block-yaml.md)).
+
+### `OSMatesACP`
+
+ACP contains `ACPConnection` and `ACPLocalAgents`, the client of the Agent Client Protocol that the app's Agent
+windows use. It depends on Application, Domain and MCP, whose JSON values and JSON-RPC messages it shares. It
+implements the `LocalAgents` port over a `LocalAgentProcess`, which Platform's `ChildLocalAgents` starts as the
+person's child process. It offers the agent no file system or terminal and passes it only `osmates mcp`, so osmatesd
+holds the agent to the person's grants, leases and audit as any agent
+([ADR-0200](adr/0200-the-persons-own-agent-over-acp.md)).
 
 ### `OSMatesAPI`
 

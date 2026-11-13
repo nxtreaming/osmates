@@ -18,6 +18,7 @@ A machine is a virtual computer. The system inside it is the guest. The guest ag
 - Save your work: [Save and restore a machine](snapshots.md).
 - Reach a machine over the network: [Connect with ssh and forward ports](ssh.md).
 - Let an AI agent use a machine: [Connect an agent](agents.md).
+- Work with your own agent inside OSMates: [Work with your agent in OSMates](agent-window.md).
 - Compare Free, Pro and Team: [Choose an edition](editions.md).
 - Run tasks from Terminal: [Use the command line](cli.md).
 - Write scripts: [Write scripts](api.md).

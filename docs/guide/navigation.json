@@ -17,7 +17,7 @@
   },
   {
     "title": "Agents",
-    "pages": ["agents", "agent-access", "agent-control", "agent-history", "agent-sandbox", "agent-tools", "trajectories", "code"]
+    "pages": ["agents", "agent-window", "agent-access", "agent-control", "agent-history", "agent-sandbox", "agent-tools", "trajectories", "code"]
   },
   {
     "title": "Automation and help",
