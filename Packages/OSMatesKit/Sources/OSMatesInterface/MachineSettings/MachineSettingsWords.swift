@@ -183,6 +183,13 @@ enum MachineSettingsWords {
                     with the container “diskutil info /” names.
                     """,
                 bundle: .module)
+        case .freeBSD:
+            String(
+                localized: """
+                    FreeBSD grows its root file system once “service growfs onestart” runs as root in the \
+                    machine.
+                    """,
+                bundle: .module)
         }
     }
 

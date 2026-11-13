@@ -671,7 +671,7 @@ private struct AccountSection: View {
         } header: {
             Text("Account", bundle: .module)
         }
-        if creator.template?.system == .linux {
+        if creator.template?.takesAuthorizedKeys == true {
             Section {
                 ForEach(creator.keyChoices) { key in
                     Toggle(

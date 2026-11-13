@@ -60,7 +60,7 @@ public struct SSHDialer: Sendable {
     public static func refusal(by endpoint: SSHEndpoint, port: UInt16) -> String {
         let name = endpoint.name
         return switch endpoint.system {
-        case .linux: "\(name) refused ssh on port \(port): sshd does not run in the guest."
+        case .linux, .freeBSD: "\(name) refused ssh on port \(port): sshd does not run in the guest."
         case .macOS:
             "\(name) refused ssh on port \(port): turn Remote Login on in the guest's System Settings > General > "
                 + "Sharing."

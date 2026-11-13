@@ -105,6 +105,10 @@ public enum OverviewWords {
                 bundle: .module)
         case .windows:
             String(localized: "Windows needs OpenSSH Server, which OSMates does not install.", bundle: .module)
+        case .freeBSD:
+            String(
+                localized: "FreeBSD has no OSMates guest agent: use ssh with the address in the machine’s console log.",
+                bundle: .module)
         case .linux, nil: nil
         }
     }
@@ -140,6 +144,14 @@ public enum OverviewWords {
                         "It has never answered: the image may lack cloud-init, or systemd and OpenRC. Run this as root in the machine:",
                     bundle: .module),
                 CloudInitSeed.manualInstallCommand
+            )
+        case (.freeBSD, _):
+            (
+                String(
+                    localized:
+                        "FreeBSD machines run without OSMates' guest agent: reach them with ssh, their screen and their keyboard.",
+                    bundle: .module),
+                nil
             )
         }
     }

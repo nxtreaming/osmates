@@ -24,7 +24,7 @@ public enum GuestTrustRequest: Codable, Hashable, Sendable {
 public enum GuestTrustFile {
     public static func path(for system: GuestOperatingSystem) -> String {
         switch system {
-        case .linux: "/etc/osmates/authority.pem"
+        case .linux, .freeBSD: "/etc/osmates/authority.pem"
         case .windows: #"C:\ProgramData\OSMates\authority.pem"#
         case .macOS: "/Library/Application Support/OSMates/authority.pem"
         }

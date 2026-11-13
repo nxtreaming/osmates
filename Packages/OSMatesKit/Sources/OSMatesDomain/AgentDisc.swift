@@ -35,6 +35,7 @@ public enum AgentDisc {
         case .windows: windowsNeverAnsweredHint
         case .linux: linuxNeverAnsweredHint
         case .macOS: macOSNeverAnsweredHint
+        case .freeBSD: GuestOperatingSystem.noGuestAgentReason
         }
     }
 

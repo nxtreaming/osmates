@@ -45,7 +45,8 @@ extension VirtualMachineRunner {
                 return nil
             }
             return .linux(linuxTyping(for: await askGuest(by: caller) { try await $0.locale() }))
-        case nil:
+        // FreeBSD's image types on US, with no agent to ask (ADR-0207).
+        case .freeBSD?, nil:
             return nil
         }
     }

@@ -86,7 +86,7 @@ public enum SSHHostKeys {
 
     public static func paths(for system: GuestOperatingSystem) -> [String] {
         switch system {
-        case .linux, .macOS: names.map { "/etc/ssh/\($0)" }
+        case .linux, .macOS, .freeBSD: names.map { "/etc/ssh/\($0)" }
         case .windows: names.map { #"C:\ProgramData\ssh\"# + $0 }
         }
     }

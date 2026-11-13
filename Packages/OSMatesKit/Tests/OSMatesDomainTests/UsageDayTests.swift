@@ -66,6 +66,17 @@ import Testing
             ])
     }
 
+    @Test func countsFreeBSDMachinesUnderTheirOwnSystem() {
+        let usage = Self.make([
+            Self.machine("bsd", .freeBSD, image: GuestImage.freeBSDID), Self.machine("f", .windows),
+        ])
+        #expect(
+            usage.systems.map { "\($0.system.rawValue)/\($0.image ?? "-")=\($0.machines)" } == [
+                "windows/-=1", "freeBSD/-=1",
+            ])
+        #expect(!UsageDay.linuxImages.contains(GuestImage.freeBSDID))
+    }
+
     @Test func givesADeletedCloneItsSourcesSystem() {
         let source = Self.machine("win", .windows)
         let clone = VirtualMachineID()

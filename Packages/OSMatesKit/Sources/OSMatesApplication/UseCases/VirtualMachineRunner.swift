@@ -1889,6 +1889,7 @@ public actor VirtualMachineRunner {
         _ body: (any GuestAgent) async throws -> Result
     ) async throws -> Result {
         guard let machine else { throw ServiceError.workerNotReady(id) }
+        try refuseWithoutGuestAgent()
         let wait = wait ?? timing.guestAgentWait
         let started = SuspendingClock.now
         let steps = finishedConnectSteps
@@ -1937,8 +1938,17 @@ public actor VirtualMachineRunner {
 
     // One step at a time connects, updates an agent of another build and hands out the connection (ADR-0040).
     func startConnectStep() {
-        guard connectStep == nil, let machine else { return }
+        guard connectStep == nil, let machine, hasGuestAgent else { return }
         connectStep = Task { await runConnectStep(on: machine) }
+    }
+
+    // A guest whose system has no build of the agent is never asked (ADR-0207).
+    var hasGuestAgent: Bool {
+        assignment?.spec.guestSystem?.hasGuestAgent ?? true
+    }
+
+    func refuseWithoutGuestAgent() throws {
+        guard hasGuestAgent else { throw ServiceError.guestAgentUnavailable(GuestOperatingSystem.noGuestAgentReason) }
     }
 
     private func runConnectStep(on machine: any RunningMachine) async {
@@ -3106,6 +3116,7 @@ extension VirtualMachineRunner: MachineControl {
     }
 
     public func guest(_ request: GuestRequest) async throws -> GuestReply {
+        try refuseWithoutGuestAgent()
         if !request.continuesAProcess {
             try refuseWhilePaused()
         }
@@ -3348,6 +3359,7 @@ extension VirtualMachineRunner: MachineControl {
         refused: (String) -> ServiceError, refusingHostHolds: Bool = false
     ) async throws -> (agent: any GuestAgent, identity: GuestAgentIdentity)? {
         guard let machine else { throw ServiceError.workerNotReady(id) }
+        guard hasGuestAgent else { throw refused(GuestOperatingSystem.noGuestAgentReason) }
         let deadline = SuspendingClock.now + wait
         let steps = finishedConnectSteps
         while true {

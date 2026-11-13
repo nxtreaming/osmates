@@ -4,11 +4,13 @@ import Foundation
 // image, and crashes per process. No name of a machine, a file or the person (ADR-0126 point 7).
 public struct UsageDay: Codable, Hashable, Sendable {
     public enum System: String, Codable, Hashable, Sendable, CaseIterable {
-        case linux, macOS, windows, unknown
+        case linux, macOS, windows, freeBSD, unknown
     }
 
     public static let otherImage = "other"
-    public static var linuxImages: [String] { GuestImage.catalog.map(\.id) + [otherImage] }
+    public static var linuxImages: [String] {
+        GuestImage.catalog.filter { $0.system == .linux }.map(\.id) + [otherImage]
+    }
 
     public struct Machines: Codable, Hashable, Sendable {
         public var system: System
@@ -105,6 +107,7 @@ public struct UsageDay: Codable, Hashable, Sendable {
                 self.init(system: .linux, image: catalog ? image : UsageDay.otherImage)
             case .macOS: self.init(system: .macOS, image: nil)
             case .windows: self.init(system: .windows, image: nil)
+            case .freeBSD: self.init(system: .freeBSD, image: nil)
             }
         }
     }

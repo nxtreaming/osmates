@@ -29,7 +29,7 @@ import Testing
 
     // The app's MachineSystem and MachineState repeat these words as literals, which App Intents' metadata needs.
     @Test func findMachinesFiltersByTheLibrarysWords() {
-        #expect(ShortcutSystem.allCases.map(\.title) == ["Linux", "macOS", "Windows", "Unknown system"])
+        #expect(ShortcutSystem.allCases.map(\.title) == ["Linux", "macOS", "Windows", "FreeBSD", "Unknown system"])
         #expect(
             ShortcutState.allCases.map(\.title) == [
                 "Waiting to Start", "Starting", "Running", "Paused", "Shutting Down", "Stopped", "Failed", "Suspended",

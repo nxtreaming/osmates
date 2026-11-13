@@ -5,12 +5,16 @@ enum SeedImage {
     static let volumeName = "cidata"
 
     static func write(_ seed: CloudInitSeed, guestAgent: URL?, to iso: URL) throws {
+        try write(.cloudInit(seed), guestAgent: guestAgent, to: iso)
+    }
+
+    static func write(_ seed: MachineSeed, guestAgent: URL?, to iso: URL) throws {
         do {
             try DiscImage.write(to: iso, volumeName: volumeName) { folder in
                 for (name, text) in seed.files {
                     try Data(text.utf8).write(to: folder.appending(path: name))
                 }
-                if let guestAgent {
+                if let guestAgent, seed.carriesGuestAgent {
                     try FileManager.default.copyItem(
                         at: guestAgent, to: folder.appending(path: CloudInitSeed.agentFileName))
                 }

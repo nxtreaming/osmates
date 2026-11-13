@@ -18,7 +18,12 @@ import Testing
         #expect(ClipboardSharing.allCases.map(\.rawValue) == ["off", "to-guest", "to-mac", "both"])
         #expect(ClipboardSharing.allCases.map(\.carriesToGuest) == [false, true, false, true])
         #expect(ClipboardSharing.allCases.map(\.carriesToMac) == [false, false, true, true])
-        #expect(GuestOperatingSystem.allCases.allSatisfy { ClipboardSharing.standard(for: $0) == .both })
+        // FreeBSD has no agent to carry it (ADR-0207).
+        #expect(
+            GuestOperatingSystem.allCases.allSatisfy {
+                ClipboardSharing.standard(for: $0) == ($0 == .freeBSD ? .off : .both)
+            })
+        #expect(throws: ClipboardError.self) { try ClipboardSharing.both.validate(for: .freeBSD) }
         #expect(throws: DecodingError.self) {
             try JSONDecoder().decode(ClipboardSharing.self, from: Data("\"on\"".utf8))
         }

@@ -67,11 +67,74 @@ import Testing
             try media([Listed(index: 1, editionID: "Professional", build: 22631, name: "Windows 11 Pro")])
         }
         #expect(throws: WindowsMediaProblem.noClientEdition) {
+            try media([Listed(index: 1, editionID: "ServerRdsh", name: "Windows 11 Enterprise multi-session")])
+        }
+        #expect(throws: WindowsMediaProblem.windowsServer(12, evaluation: false)) {
             try media([
                 Listed(
                     index: 1, editionID: "ServerDatacenter", installationType: "Server", name: "Windows Server")
             ])
         }
+    }
+
+    @Test func readsWindowsServersList() throws {
+        let images = try WindowsImageFile.images(fromList: Samples.list(Samples.server2025()))
+        #expect(
+            images.map(\.editionID) == [
+                "ServerStandardEval", "ServerStandardEval", "ServerDatacenterEval", "ServerDatacenterEval",
+            ])
+        #expect(images.map(\.installationType) == ["Server Core", "Server", "Server Core", "Server"])
+        #expect(images.allSatisfy { $0.isServer && !$0.isClient && !$0.isInstallable && $0.version == "26100.1742" })
+    }
+
+    // Windows Server is refused as itself whatever its processor, build or evaluation, until Microsoft publishes it
+    // for Arm (ADR-0207).
+    @Test func refusesWindowsServer() {
+        #expect(throws: WindowsMediaProblem.windowsServer(9, evaluation: true)) { try media(Samples.server2025()) }
+        #expect(throws: WindowsMediaProblem.windowsServer(9, evaluation: false)) {
+            try media(Samples.server2025(evaluation: false))
+        }
+        #expect(throws: WindowsMediaProblem.windowsServer(12, evaluation: false)) {
+            try media(Samples.server2025(architecture: 12, build: 29683, evaluation: false))
+        }
+        #expect(throws: WindowsMediaProblem.windowsServer(12, evaluation: true)) {
+            try media(Samples.server2025(architecture: 12, build: 20348))
+        }
+    }
+
+    @Test func tellsWindowsServerFromAClientByItsEditionID() {
+        func image(_ editionID: String, _ type: String?) -> WindowsImage {
+            WindowsImage(index: 1, editionID: editionID, installationType: type, build: 26100, languages: ["en-US"])
+        }
+        #expect(image("ServerStandard", "Server Core").isServer)
+        #expect(image("ServerDatacenterEval", "Server").isServer)
+        #expect(image("ServerTurbine", "Server").isServer)
+        #expect(image("serverdatacenter", nil).isServer)
+        #expect(!image("ServerRdsh", "Client").isServer)
+        #expect(!image("Professional", "Client").isServer)
+        #expect(!image("Professional", "Server").isServer)
+        #expect(image("Professional", "Client").isInstallable && !image("ServerStandard", "Server").isInstallable)
+    }
+
+    // Server Core is the one spaced type kept; any other text with a space stops the list.
+    @Test func keepsServerCoreAloneOfSpacedTypes() throws {
+        let core = Samples.listText([
+            Listed(index: 1, editionID: "ServerStandard", installationType: "Server Core", name: "Windows Server")
+        ])
+        #expect(try WindowsImageFile.images(fromList: Samples.list(core))[0].installationType == "Server Core")
+        for type in ["Server  Core", "Visit example com"] {
+            let text = core.replacingOccurrences(of: ">Server Core<", with: ">\(type)<")
+            #expect(throws: WindowsMediaProblem.unreadableImageList(.invalidField), "\(type)") {
+                try WindowsImageFile.images(fromList: Samples.list(text))
+            }
+        }
+        let line = try JSONEncoder().encode(
+            WindowsImage(
+                index: 1, editionID: "ServerStandard", installationType: "Server Core", build: 26100,
+                languages: ["en-US"]))
+        #expect(try JSONDecoder().decode(WindowsImage.self, from: line).installationType == "Server Core")
+        let edited = String(decoding: line, as: UTF8.self).replacingOccurrences(of: "Server Core", with: "Call us now")
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(WindowsImage.self, from: Data(edited.utf8)) }
     }
 
     @Test func refusesListsItCannotRead() {
@@ -127,6 +190,8 @@ import Testing
         #expect(try !decodes(.unsuitable(.setupDidNotStart("Call 555-0100"))))
         #expect(try !decodes(.unsuitable(.lacksEdition("Professional", language: "en-US"))))
         #expect(try !decodes(.unsuitable(.build(-1))))
+        #expect(try decodes(.unsuitable(.windowsServer(12, evaluation: false))))
+        #expect(try !decodes(.unsuitable(.windowsServer(-1, evaluation: true))))
     }
 
     // A tag [MS-LCID] does not list is dropped, and an image left with none installs nothing.

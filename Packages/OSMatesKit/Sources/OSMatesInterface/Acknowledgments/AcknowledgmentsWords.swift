@@ -36,6 +36,7 @@ enum AcknowledgmentsWords {
         case .linkedIntoAgent(.linux): String(localized: "Built into the guest agent for Linux", bundle: .module)
         case .linkedIntoAgent(.macOS): String(localized: "Built into the guest agent for macOS", bundle: .module)
         case .linkedIntoAgent(.windows): String(localized: "Built into the guest agent for Windows", bundle: .module)
+        case .linkedIntoAgent(.freeBSD): String(localized: "Built into the guest agent for FreeBSD", bundle: .module)
         case .onAnswerDisc: String(localized: "On the answer disc of new Windows machines", bundle: .module)
         case .downloadedOnFirstUse: String(localized: "Downloaded when a machine first needs it", bundle: .module)
         }

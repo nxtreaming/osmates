@@ -5,43 +5,51 @@ import Testing
 struct MachineTemplateTests {
     let catalog = MachineTemplate.catalog()
 
-    // The desktops, the template for agents and the installers' ISOs follow the catalog's cloud images (ADR-0136,
-    // ADR-0156, ADR-0162, ADR-0173), Linux from a disk image follows them (ADR-0090), macOS for Xcode follows macOS
-    // (ADR-0179), and the three imports come last, which a request names as `import` (ADR-0117, ADR-0147).
+    // The desktops, the template for agents and the installers' ISOs follow the catalog's Linux cloud images
+    // (ADR-0136, ADR-0156, ADR-0162, ADR-0173), FreeBSD follows them (ADR-0207), Linux from a disk image follows it
+    // (ADR-0090), macOS for Xcode follows macOS (ADR-0179), and the three imports come last, which a request names as
+    // `import` (ADR-0117, ADR-0147).
     @Test func listsTheCloudImagesADiskImageMacOSAndWindows() {
         #expect(
             catalog.map(\.id)
-                == GuestImage.catalog.filter { !$0.isInstaller }.map(\.id) + [
+                == GuestImage.catalog.filter { !$0.isInstaller && $0.system == .linux }.map(\.id) + [
                     "debian-13-desktop", "agent-linux", "omarchy", "ubuntu-26.04-server-iso", "fedora-44-server-iso",
-                    "fedora-44-workstation-iso", "centos-stream-10-iso", "opensuse-leap-16.0-iso", "linux",
-                    "linux-iso", "macos", "macos-xcode", "windows", "windows-import", "linux-import", "macos-import",
+                    "fedora-44-workstation-iso", "centos-stream-10-iso", "opensuse-leap-16.0-iso", "freebsd-15.1",
+                    "linux", "linux-iso", "macos", "macos-xcode", "windows", "windows-import", "linux-import",
+                    "macos-import",
                 ])
         #expect(
             catalog.map(\.system)
-                == Array(repeating: .linux, count: 13) + [.macOS, .macOS, .windows, .windows, .linux, .macOS])
+                == Array(repeating: .linux, count: 11) + [.freeBSD, .linux, .linux]
+                + [.macOS, .macOS, .windows, .windows, .linux, .macOS])
         #expect(
             catalog.map(\.source)
-                == Array(repeating: .cloudImage, count: 11) + [
+                == Array(repeating: .cloudImage, count: 12) + [
                     .diskImage, .installerDisc, .restoreImage, .restoreImage, .installationMedia, .otherApp,
                     .otherApp, .otherApp,
                 ])
         #expect(
             catalog.map(\.takesUserData)
-                == [true, true, true, true, false] + Array(repeating: false, count: 6) + [true]
+                == [true, true, true, true, false] + Array(repeating: false, count: 7) + [true]
                 + Array(repeating: false, count: 7))
         #expect(MachineTemplate.named(MachineTemplate.importID, in: catalog) == nil)
         #expect(MachineTemplate.isImport("import") && MachineTemplate.isImport("macos-import"))
         #expect(!MachineTemplate.isImport("linux"))
-        #expect(GuestOperatingSystem.allCases.allSatisfy { MachineTemplate.imported(for: $0).system == $0 })
+        #expect(
+            GuestOperatingSystem.allCases.allSatisfy {
+                MachineTemplate.imported(for: $0)?.system == ($0 == .freeBSD ? nil : $0)
+            })
         #expect(MachineTemplate.windowsImport.takesPassword && !MachineTemplate.windowsImport.needsPassword)
         #expect(MachineTemplate.linuxImage.minimums.diskSize == MachineConfiguration.minimumDiskSize)
     }
 
     // The values `vm create` and `vm_create` had of their own before the catalog; the template for agents is smaller
-    // (ADR-0162), and a desktop an installer sets up is as large as macOS and Windows (ADR-0156, ADR-0173).
+    // (ADR-0162), and a desktop an installer sets up is as large as macOS and Windows (ADR-0156, ADR-0173). FreeBSD's
+    // cloud image takes a Linux cloud image's (ADR-0207).
     @Test func defaultsMatchTheFormerCLIAndMCPValues() {
         for template in catalog where !template.becomesTemplate {
-            let installs = template.system != .linux || template.installer?.desktop != nil || template.needsDisc
+            let cloudImage = template.system == .linux || template.system == .freeBSD
+            let installs = !cloudImage || template.installer?.desktop != nil || template.needsDisc
             #expect(template.defaults.cpuCount == 4)
             #expect(template.defaults.memorySize == (installs ? 8 << 30 : 4 << 30))
             #expect(template.defaults.diskSize == (installs ? 64 << 30 : 32 << 30))
@@ -251,6 +259,40 @@ struct MachineTemplateTests {
                 + "e1b7852531e562302a57e861c90b92935085d8352ebfa7d33a2cda5b96e577d4")
     }
 
+    // FreeBSD's BASIC-CLOUDINIT image, RAW in xz, from its checksum file that FreeBSD's release engineer signs, on the
+    // engine alone, with a display for its console, signed in to with SSH keys and set up by nuageinit (ADR-0207).
+    @Test func theFreeBSDTemplateRunsItsCloudImageOnTheEngine() throws {
+        let freeBSD = try #require(MachineTemplate.named("freebsd-15.1"))
+        #expect(freeBSD.title == "FreeBSD 15.1" && freeBSD.system == .freeBSD && freeBSD.source == .cloudImage)
+        #expect(freeBSD.engine == .hypervisor && freeBSD.engines == [.hypervisor] && !freeBSD.takesEngineChoice)
+        #expect(freeBSD.on(.virtualization) == nil)
+        #expect(freeBSD.display == DisplaySpec(width: 1280, height: 800) && freeBSD.sound)
+        #expect(!freeBSD.takesPassword && !freeBSD.needsPassword && !freeBSD.takesLocale)
+        #expect(!freeBSD.takesUserData && !freeBSD.takesSecureBoot && freeBSD.installer == nil && !freeBSD.isDesktop)
+        #expect(freeBSD.defaults == MachineResources(cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30))
+        // Its RAW disk is 6,477,624,832 bytes.
+        #expect(freeBSD.minimums == MachineResources(cpuCount: 1, memorySize: 512 << 20, diskSize: 7 << 30))
+        #expect(freeBSD.minimums.diskSize >= MachineRequest.diskSize(forImage: 6_477_624_832))
+        #expect(freeBSD.downloadSize == 595_324_072 && freeBSD.unpackedSize == 2_296_492_032)
+
+        let image = try #require(GuestImage.catalog.first { $0.id == GuestImage.freeBSDID })
+        #expect(image.system == .freeBSD && image.format == .xz && !image.isInstaller && image.digest == nil)
+        #expect(
+            image.url.absoluteString
+                == "https://download.freebsd.org/releases/VM-IMAGES/15.1-RELEASE/aarch64/Latest/"
+                + "FreeBSD-15.1-RELEASE-arm64-aarch64-BASIC-CLOUDINIT-ufs.raw.xz")
+        #expect(
+            image.checksums?.absoluteString
+                == "https://www.freebsd.org/releases/15.1R/checksums/"
+                + "CHECKSUM.SHA512-FreeBSD-15.1-RELEASE-arm64-aarch64-vm.asc")
+        #expect(image.digestAlgorithm == .sha512 && image.signature == .cleartext)
+        #expect(image.signingKeys == [.freeBSD15])
+        #expect(VirtualMachineEngineKind.standard(for: .freeBSD) == .hypervisor)
+        #expect(
+            EngineFacts(engine: .hypervisor, system: .freeBSD).has
+                == [.battery, .fiveMouseButtons, .sound, .memorySnapshots])
+    }
+
     // Each installer's ISO has one template; no ISO whose installer needs a key at its boot menu or in its dialogs,
     // or that has no arm64 build, is in the catalog (ADR-0204).
     @Test func everyInstallerHasOneTemplateOfItsOwnISO() {
@@ -299,7 +341,9 @@ struct MachineTemplateTests {
 
     @Test func eachTemplateNamesItsEngine() {
         #expect(MachineTemplate.windows.engine == .hypervisor)
-        #expect(catalog.filter { $0.system != .windows }.allSatisfy { $0.engine == .virtualization })
+        #expect(MachineTemplate.named(GuestImage.freeBSDID)?.engine == .hypervisor)
+        let onTheEngine: Set<GuestOperatingSystem> = [.windows, .freeBSD]
+        #expect(catalog.filter { !onTheEngine.contains($0.system) }.allSatisfy { $0.engine == .virtualization })
     }
 
     // Apple's Content-Length for 27.0.1 (26A434) and 27.2 (26B123) on 2026-10-31.

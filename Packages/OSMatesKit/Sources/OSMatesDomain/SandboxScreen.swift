@@ -18,7 +18,7 @@ public enum SandboxScreen {
             ]
         case .macOS:
             [GuestCommand(["/usr/bin/pmset", "-a", "displaysleep", "0", "sleep", "0"], timeout: commandLimit)]
-        case .linux:
+        case .linux, .freeBSD:
             []
         }
     }
@@ -39,7 +39,7 @@ public enum SandboxScreen {
                 #"exec /bin/launchctl asuser "$(/usr/bin/id -u "$1")" /usr/bin/sudo -u "$1" "#
                 + "/usr/bin/defaults -currentHost write com.apple.screensaver idleTime -int 0"
             return [GuestCommand(["/bin/sh", "-c", script, "sh", user], timeout: commandLimit)]
-        case .linux:
+        case .linux, .freeBSD:
             return []
         }
     }

@@ -50,7 +50,9 @@ extension VirtualMachineCommand {
                 centos-stream-10-iso and opensuse-leap-16.0-iso, and fedora-44-workstation-iso, GNOME signed in by \
                 itself; Fedora Workstation and CentOS Stream take their packages from the mirrors. linux-iso puts the \
                 arm64 ISO that --iso names in the machine's DVD drive, without copying it, for you to install in its \
-                window; the machine then shows how to install the guest agent. A Linux machine \
+                window; the machine then shows how to install the guest agent. freebsd-15.1 is FreeBSD's cloud \
+                image on OSMates' own engine, set up at its first start with your SSH keys and no guest agent: reach \
+                it with ssh and its window. A Linux machine \
                 also comes from an arm64 disk image, qcow2, RAW, \
                 RAW in xz or ASIF, that --image names by its path, or by its https URL with --checksum; one that boots \
                 without cloud-init is told how to install the guest agent. --user-data adds your cloud-init user-data \

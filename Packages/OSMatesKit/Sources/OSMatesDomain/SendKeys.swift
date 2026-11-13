@@ -106,6 +106,8 @@ public enum SendKeys: Hashable, Sendable {
                 ]
             case .macOS: [[.commandTab, .spotlight, .missionControl, .forceQuit, .screenshot, .lockScreen]]
             case .linux, nil: [[.controlAltDelete] + (1...6).map(SendKeys.console), [.windowsKey, .altTab]]
+            // vt(4) switches its consoles on Ctrl+Alt+F1 to F6 too, and Ctrl+Alt+Delete reboots.
+            case .freeBSD: [[.controlAltDelete] + (1...6).map(SendKeys.console)]
             }
         return groups.map { $0.filter { $0.reaches(system, keyboard) } }.filter { !$0.isEmpty }
     }

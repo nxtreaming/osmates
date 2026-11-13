@@ -216,7 +216,7 @@ public struct MachineImageLayout: Hashable, Sendable {
         let needed: [String] =
             switch machine.operatingSystem {
             case .macOS: ["hardware-model.bin", "auxiliary-storage.bin"]
-            case .windows: ["firmware.fd", "nvram.bin"]
+            case .windows, .freeBSD: ["firmware.fd", "nvram.bin"]
             case .linux: []
             }
         for path in needed where sizes[path] == nil {

@@ -30,7 +30,7 @@ public struct WorkspaceRequest: Codable, Hashable, Sendable {
 
     public static func defaultGuestPath(for system: GuestOperatingSystem, user: String, name: String) -> String {
         switch system {
-        case .linux: (user == "root" ? "/root/" : "/home/\(user)/") + name
+        case .linux, .freeBSD: (user == "root" ? "/root/" : "/home/\(user)/") + name
         case .macOS: "/Users/\(user)/\(name)"
         case .windows: "C:\\Users\\\(user)\\\(name)"
         }
@@ -548,7 +548,7 @@ public enum GitConfigTemplate {
         add("core", nil, "logallrefupdates", "true")
         let (filemode, symlinks, ignorecase, precompose) =
             switch system {
-            case .linux: ("true", "true", "false", "false")
+            case .linux, .freeBSD: ("true", "true", "false", "false")
             case .macOS: ("true", "true", "true", "true")
             case .windows: ("false", "false", "true", "false")
             }

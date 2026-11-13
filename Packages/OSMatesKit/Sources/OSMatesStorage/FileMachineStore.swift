@@ -257,7 +257,7 @@ public struct FileMachineStore: MachineStore {
     // snapshots, logs, seed and user-data, which a new instance does not run again (ADR-0090).
     public func clone(
         _ configuration: MachineConfiguration, from source: VirtualMachineID, files: SnapshotFiles?,
-        seed: CloudInitSeed?, outOfBackups: Bool
+        seed: MachineSeed?, outOfBackups: Bool
     ) async throws -> MachineBundle {
         let original = bundle(for: source)
         // Beside its source, where its files clone (ADR-0159).
@@ -404,7 +404,7 @@ public struct FileMachineStore: MachineStore {
     }
 
     public func stage(
-        _ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed, firmware: UEFIFirmware?
+        _ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: MachineSeed, firmware: UEFIFirmware?
     ) async throws {
         let staging = try prepareStaging(for: configuration)
         let written = [

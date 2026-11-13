@@ -1,3 +1,4 @@
+import Foundation
 import OSMatesApplication
 import OSMatesDomain
 
@@ -11,6 +12,13 @@ extension MachineStore {
         _ configuration: MachineConfiguration, from source: VirtualMachineID, files: SnapshotFiles?,
         seed: CloudInitSeed?
     ) async throws -> MachineBundle {
-        try await clone(configuration, from: source, files: files, seed: seed, outOfBackups: false)
+        try await clone(
+            configuration, from: source, files: files, seed: seed.map(MachineSeed.cloudInit), outOfBackups: false)
+    }
+
+    public func stage(
+        _ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed, firmware: UEFIFirmware?
+    ) async throws {
+        try await stage(configuration, rootDiskFrom: baseImage, seed: .cloudInit(seed), firmware: firmware)
     }
 }

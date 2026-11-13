@@ -236,6 +236,19 @@ import Testing
         }
     }
 
+    // FreeBSD's RAW disk in xz, which the catalog names as such (ADR-0207).
+    @Test func takesTheCatalogsRawInXZ() throws {
+        let disk = SyntheticImages.bootableDisk(size: 34 << 20)
+        let (info, unpacked) = try unpack(try file(try SyntheticImages.xz(disk)), format: .xz)
+        #expect(info.format == .xz && info.virtualSize == UInt64(disk.count))
+        #expect(try Data(contentsOf: unpacked) == disk)
+        let folder = URL(filePath: "/tmp/staging", directoryHint: .isDirectory)
+        let arguments = ImageUnpacker.arguments(
+            folder: folder, options: ImageUnpacker.Options(format: .xz, limit: 42, check: false))
+        #expect(arguments.suffix(2) == ["--format", "xz"])
+        #expect(try ImageUnpacker.parse(Array(arguments.dropFirst())).1.format == .xz)
+    }
+
     // MARK: - Files before the disk, what an xz stream holds, and the writer's bounds
 
     // macOS's tar writes a file's extended attributes as `._<name>` before it, and a README may come first too.

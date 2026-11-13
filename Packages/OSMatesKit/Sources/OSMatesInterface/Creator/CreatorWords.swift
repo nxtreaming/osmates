@@ -9,7 +9,7 @@ public enum CreatorWords {
         if choice.isImport { return "rectangle.on.rectangle" }
         if choice.template.isDesktop { return "macwindow" }
         return switch choice.template.system {
-        case .linux: "terminal"
+        case .linux, .freeBSD: "terminal"
         case .macOS: "desktopcomputer"
         case .windows: "display"
         }

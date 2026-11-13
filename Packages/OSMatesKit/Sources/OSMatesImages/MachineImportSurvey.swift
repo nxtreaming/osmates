@@ -301,7 +301,7 @@ enum MachineImportSurveyor {
         switch system {
         case .windows: leftBehind += [.tpm(known: hasTPM), .firmwareVariables]
         case .linux: leftBehind += (hasTPM ? [.tpm(known: true)] : []) + [.firmwareVariables]
-        case .macOS: break
+        case .macOS, .freeBSD: break
         }
         if snapshots > 0 { leftBehind.append(.snapshots(snapshots)) }
         if savedStates > 0 { leftBehind.append(.savedStates(savedStates)) }

@@ -17,6 +17,8 @@ public enum WindowsMediaProblem: Codable, Hashable, Sendable {
     case build(Int)
     // Arm64 images of a recent build, but none of a client edition OSMates names.
     case noClientEdition
+    // Windows Server alone, for the processor its first image gives, with whether it is an evaluation (ADR-0207).
+    case windowsServer(Int, evaluation: Bool)
     // A file handed again on resume without the image of the edition the creation installs, in its language.
     case lacksEdition(String, language: String)
     // A file or folder Setup boots from, by its path on the disc.
@@ -50,6 +52,12 @@ public enum WindowsMediaProblem: Codable, Hashable, Sendable {
             case .noClientEdition:
                 "\(file) holds no edition of Windows 11 OSMates installs: Home, Pro, Pro for Workstations, Education "
                     + "or Enterprise."
+            case .windowsServer(WindowsImage.arm64, _):
+                "\(file) is Windows Server for Arm. OSMates installs Windows Server once Microsoft publishes it for "
+                    + "Arm, and Windows 11 until then."
+            case .windowsServer(let architecture, let evaluation):
+                "\(file) is Windows Server\(evaluation ? "'s evaluation" : "") for \(Self.processor(architecture)) "
+                    + "PCs. Microsoft publishes Windows Server for x64 only, and a Mac runs Windows for Arm."
             case .lacksEdition(let edition, let language):
                 "\(file) holds no \(WindowsEdition.name(of: edition)) image in \(language), which this creation installs."
             case .missingSetupFile(let path):
@@ -74,8 +82,8 @@ public enum WindowsMediaProblem: Codable, Hashable, Sendable {
     public var holdsWindows: Bool {
         switch self {
         case .notUDF, .noWindowsImage: false
-        case .damagedVolume, .splitImage, .unreadableImageList, .architecture, .build, .noClientEdition, .lacksEdition,
-            .missingSetupFile, .setupDidNotStart:
+        case .damagedVolume, .splitImage, .unreadableImageList, .architecture, .build, .noClientEdition, .windowsServer,
+            .lacksEdition, .missingSetupFile, .setupDidNotStart:
             true
         }
     }
@@ -83,7 +91,8 @@ public enum WindowsMediaProblem: Codable, Hashable, Sendable {
     var isTheReaders: Bool {
         switch self {
         case .notUDF, .damagedVolume, .noWindowsImage, .splitImage, .unreadableImageList, .noClientEdition: true
-        case .architecture(let architecture, _): (0...0xFFFF).contains(architecture)
+        case .architecture(let architecture, _), .windowsServer(let architecture, _):
+            (0...0xFFFF).contains(architecture)
         case .build(let build): (0...999_999_999).contains(build)
         case .lacksEdition, .missingSetupFile, .setupDidNotStart: false
         }
@@ -174,9 +183,15 @@ public struct WindowsMedia: Codable, Hashable, Sendable {
         }
     }
 
-    // Media with nothing OSMates installs says why: the processor first, then the build, then the edition.
+    // Media with nothing OSMates installs says why: Windows Server first, then the processor, the build and the
+    // edition.
     public func check() throws(WindowsMediaProblem) {
         guard installable.isEmpty else { return }
+        if let first = images.first, images.allSatisfy(\.isServer) {
+            // Microsoft's evaluation edition IDs include Eval, as ServerDatacenterEval does.
+            let evaluation = images.contains { $0.editionID.lowercased().contains("eval") }
+            throw .windowsServer(first.architecture, evaluation: evaluation)
+        }
         let arm64 = images.filter { $0.architecture == WindowsImage.arm64 }
         guard !arm64.isEmpty else {
             let evaluation = images.contains { WindowsEdition.isEvaluation($0.editionID) }

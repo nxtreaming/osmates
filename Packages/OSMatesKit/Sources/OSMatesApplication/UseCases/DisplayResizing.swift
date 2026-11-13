@@ -432,12 +432,13 @@ actor DisplayResizing {
         switch system {
         case .linux?: "Linux"
         case .macOS?: "macOS"
+        case .freeBSD?: "FreeBSD"
         case .windows?, nil: "Windows"
         }
     }
 
     private static func possessive(_ system: GuestOperatingSystem?) -> String {
-        system == .linux || system == .macOS ? "\(name(system))'s" : "Windows'"
+        system == .windows || system == nil ? "Windows'" : "\(name(system))'s"
     }
 
     private func failed(_ answer: String) -> GuestStep {

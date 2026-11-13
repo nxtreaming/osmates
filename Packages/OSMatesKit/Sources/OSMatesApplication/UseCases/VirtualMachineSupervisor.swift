@@ -2929,6 +2929,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 "Linux machines from the library have no password to sign in with. A desktop machine signs in by "
                     + "itself when it starts.")
         }
+        guard machine.operatingSystem != .freeBSD else {
+            throw ServiceError.invalidInput("FreeBSD machines from the library have no password to sign in with.")
+        }
         guard let password = try await library.password(of: machine) else {
             throw ServiceError.noPassword(machine: machine.name)
         }
@@ -3123,6 +3126,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         guard Self.isAccountName(user) else {
             throw ServiceError.invalidInput("\"\(GuestText.printable(user))\" is not an account name.")
         }
+        // Its account takes the person's keys at its first boot; OSMates' key and the host key pin need the agent.
+        guard machine.operatingSystem.hasGuestAgent else {
+            throw ServiceError.sshUnavailable(Self.sshWithoutAgent(machine))
+        }
         try refuseWhileBusy(machine.id, name: machine.name)
         switch records[machine.id]?.status.state {
         case .starting?, .running?, .paused?:
@@ -3174,6 +3181,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             name: machine.name, hostName: names[id]?.hostName ?? SSHHostNames.qualified(machine.name),
             system: machine.operatingSystem, home: home, addresses: addresses,
             configuration: library.sshConfiguration)
+    }
+
+    static func sshWithoutAgent(_ machine: MachineConfiguration) -> String {
+        "\(machine.name) runs FreeBSD, which has no OSMates guest agent to set up OSMates' ssh. Its account "
+            + "\(machine.account.user) takes the keys it was made with: run ssh \(machine.account.user)@<address>, "
+            + "with the address after \"bound to\" in its console log."
     }
 
     // ssh's %r, or --user: the guest's account database says whether the account exists.
@@ -3718,6 +3731,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 }, late: { self.firstLogonLate(of: install.id) })
             try await library.commitStaged(machine)
             return machine
+        case .freeBSD:
+            // The creation boots nothing: nuageinit sets the guest up at its first start (ADR-0207).
+            return try await library.finishFreeBSDCreation(creation, progress: progress)
         }
     }
 
@@ -4130,6 +4146,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return switch record.spec.system {
         case .windows?: "Windows was stopped before Setup finished."
         case .linux?: "The desktop's set-up was stopped before it finished."
+        case .freeBSD?: "FreeBSD was stopped before its creation finished."
         case .macOS?, nil: "macOS was stopped before its installation finished."
         }
     }

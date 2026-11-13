@@ -88,7 +88,8 @@ extension FileMachineStoreTests {
         var copy = configuration
         copy.id = VirtualMachineID()
         copy.name = "copy"
-        let clone = try await store.clone(copy, from: configuration.id, files: nil, seed: seed, outOfBackups: false)
+        let clone = try await store.clone(
+            copy, from: configuration.id, files: nil, seed: .cloudInit(seed), outOfBackups: false)
         #expect(!exists(clone.discs))
     }
 

@@ -271,6 +271,28 @@ extension FileMachineStore {
         #expect(iso.range(of: Data(CloudInitSeed.agentFileName.uppercased().utf8)) != nil)
     }
 
+    // FreeBSD's nuageinit files alone, with no agent beside them (ADR-0207).
+    @Test func putsNoGuestAgentOnANuageinitSeed() async throws {
+        let agent = baseImage.deletingLastPathComponent().appending(path: "osmates-agent-linux-arm64")
+        let executable = Data("\u{7F}ELF a recognisable executable".utf8)
+        try executable.write(to: agent)
+        let store = FileMachineStore(
+            library: library, sshConfiguration: root.appending(path: "SSH/config"), guestAgent: agent)
+        var configuration = configuration()
+        configuration.operatingSystem = .freeBSD
+        let seed = NuageinitSeed(
+            instanceID: "i", hostname: "bsd", user: "dat", authorizedKeys: ["ssh-ed25519 AAAAC3Nza dat@mac"])
+
+        try await store.stage(configuration, rootDiskFrom: baseImage, seed: .nuageinit(seed), firmware: try firmware())
+        try await store.commitStaged(configuration.id)
+
+        let iso = try Data(contentsOf: store.bundle(for: configuration.id).seed)
+        #expect(iso.range(of: executable) == nil)
+        #expect(iso.range(of: Data(CloudInitSeed.agentFileName.uppercased().utf8)) == nil)
+        #expect(iso.range(of: Data("ssh-ed25519 AAAAC3Nza dat@mac".utf8)) != nil)
+        #expect(iso.range(of: Data(CloudInitSeed.installScriptName.uppercased().utf8)) == nil)
+    }
+
     @Test func writesTheSeedAgainWithTheCurrentAgent() async throws {
         let configuration = configuration()
         let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)

@@ -171,8 +171,8 @@ extension IntegrationTests {
             let signIn = try call(
                 ["vm", "sign-in", machine.name] + (machine.system == .macOS ? ["--locked"] : []), in: environment)
             switch machine.system {
-            case .linux:
-                #expect(!signIn.worked && signIn.took <= Self.errorWithin, "a Linux sign-in is refused at once")
+            case .linux, .freeBSD:
+                #expect(!signIn.worked && signIn.took <= Self.errorWithin, "a sign-in without a password is refused")
             case .windows:
                 #expect(signIn.worked && signIn.output.contains("Verified"), "\(signIn.output)\(signIn.errors)")
             case .macOS:
@@ -232,7 +232,7 @@ extension IntegrationTests {
                 #expect(
                     (Int64(after) ?? 0) >= (Int64(before) ?? .max),
                     "\(phase.rawValue): Windows' uptime \(before) ms, then \(after) ms")
-            case .linux, .macOS:
+            case .linux, .macOS, .freeBSD:
                 #expect(after == before, "\(phase.rawValue): \(machine.name) booted: \(before), then \(after)")
             }
             logsTheDisplay(of: machine, in: phase, environment)
@@ -249,6 +249,7 @@ extension IntegrationTests {
             switch machine.system {
             case .linux: try environment.guestOutput(machine.name, "cat", "/proc/sys/kernel/random/boot_id")
             case .macOS: try environment.guestOutput(machine.name, "sysctl", "-n", "kern.bootsessionuuid")
+            case .freeBSD: try environment.guestOutput(machine.name, "sysctl", "-n", "kern.boottime")
             case .windows:
                 try environment.guestOutput(
                     machine.name, "powershell.exe", "-NoProfile", "-Command", "[Environment]::TickCount")
@@ -309,6 +310,8 @@ extension IntegrationTests {
                     try jobLines(job, environment).contains("input")
                 }
                 #expect(seen, "GetLastInputInfo did not change after the key")
+            case .freeBSD:
+                Issue.record("\(machine.name): the unattended suite has no FreeBSD machine")
             }
         }
 

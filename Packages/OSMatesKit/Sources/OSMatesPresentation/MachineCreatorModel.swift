@@ -391,7 +391,7 @@ public final class MachineCreatorModel {
     // The template the form checks against: an import has one only once its survey says its system.
     private var formTemplate: MachineTemplate? {
         guard let template, template.source == .otherApp else { return engineTemplate }
-        return importSurvey.map { MachineTemplate.imported(for: $0.system) }
+        return importSurvey.flatMap { MachineTemplate.imported(for: $0.system) }
     }
 
     // A Linux disk handed alone may also make a Linux machine from a Disk Image, set up anew with cloud-init.
@@ -595,7 +595,7 @@ public final class MachineCreatorModel {
         display = template.display
         user = defaultUser
         enablesRemoteLogin = false
-        chosenKeys = template.system == .linux ? Set(keyChoices.map(\.id)) : []
+        chosenKeys = template.takesAuthorizedKeys ? Set(keyChoices.map(\.id)) : []
         name = Self.suggestedName(for: template, avoiding: takenNames)
         step = .configure
         refresh()
@@ -693,7 +693,7 @@ public final class MachineCreatorModel {
         request.display = display
         request.volume = volume
         request.user = user.isEmpty ? nil : user
-        request.authorizedKeys = template.system == .linux ? authorizedKeys : []
+        request.authorizedKeys = template.takesAuthorizedKeys ? authorizedKeys : []
         request.password = template.takesPassword && !password.isEmpty ? password : nil
         request.enablesRemoteLogin = template.system == .macOS && enablesRemoteLogin
         request.installationFileName = installationFile?.name
@@ -906,7 +906,7 @@ public final class MachineCreatorModel {
             identityChoice = .keep
             bringsOtherDisks = true
             user = ""
-            display = MachineTemplate.imported(for: survey.system).display
+            display = MachineTemplate.imported(for: survey.system)?.display
         } catch {
             guard inspection == inspections else { return }
             importRefusal = Explanation(error)
@@ -1558,7 +1558,7 @@ public final class MachineCreatorModel {
             switch template.system {
             case .macOS: "macos"
             case .windows: "windows"
-            case .linux: String(template.id.prefix { $0 != "-" })
+            case .linux, .freeBSD: String(template.id.prefix { $0 != "-" })
             }
         return numbered(base, avoiding: taken)
     }

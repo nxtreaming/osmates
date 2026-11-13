@@ -41,7 +41,7 @@ public protocol MachineStore: Sendable {
     // library (ADR-0124). It goes in its source's library, where its files clone (ADR-0159).
     func clone(
         _ configuration: MachineConfiguration, from source: VirtualMachineID, files: SnapshotFiles?,
-        seed: CloudInitSeed?, outOfBackups: Bool
+        seed: MachineSeed?, outOfBackups: Bool
     ) async throws -> MachineBundle
 
     // A new machine is made in a staging bundle that holds its creation's record, and appears in the library once
@@ -50,9 +50,9 @@ public protocol MachineStore: Sendable {
     func beginCreation(_ creation: MachineCreation, outOfBackups: Bool) async throws
     func updateCreation(_ creation: MachineCreation) async throws
     func creations() async throws -> [MachineCreation]
-    // A Linux machine's root disk, cloned from the base image and grown, with its seed and configuration.
+    // A Linux or FreeBSD machine's root disk, cloned from the base image and grown, with its seed and configuration.
     func stage(
-        _ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed, firmware: UEFIFirmware?
+        _ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: MachineSeed, firmware: UEFIFirmware?
     ) async throws
     // An empty disk and the configuration, for a system that installs into it.
     func stage(_ configuration: MachineConfiguration) async throws -> MachineBundle

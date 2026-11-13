@@ -250,7 +250,7 @@ public actor MachineLibrary {
         if let growth = current.partitionGrowth, growth.diskSize > size {
             current.partitionGrowth = nil
         }
-        if size > recorded.diskSize {
+        if size > recorded.diskSize, current.operatingSystem.hasGuestAgent {
             current.partitionGrowth = .pending(size)
         }
         guard current != recorded else { return current }
@@ -301,8 +301,9 @@ public actor MachineLibrary {
     }
 
     public func setPassword(_ password: String, of machine: MachineConfiguration) throws {
-        guard machine.operatingSystem != .linux else {
-            throw ServiceError.invalidSpecification("Linux machines from the library sign in with SSH keys.")
+        guard machine.operatingSystem != .linux, machine.operatingSystem != .freeBSD else {
+            throw ServiceError.invalidSpecification(
+                "\(machine.operatingSystem.spoken) machines from the library sign in with SSH keys.")
         }
         guard !password.isEmpty else { throw ServiceError.invalidSpecification("The password is empty.") }
         try mapStorageErrors { try secrets.store(password, for: machine.id.description) }
@@ -571,7 +572,42 @@ public actor MachineLibrary {
         }
         // The seed carries the guest agent of the bundle.
         try await gate.allowLaunch()
-        try await storing { try await store.stage(machine, rootDiskFrom: base.url, seed: seed, firmware: firmware) }
+        try await storing {
+            try await store.stage(machine, rootDiskFrom: base.url, seed: .cloudInit(seed), firmware: firmware)
+        }
+        try await storing { try await store.commitStaged(machine.id) }
+        downloads[creation.id] = nil
+        await joinedLibrary(machine)
+        return machine
+    }
+
+    // A FreeBSD machine from its cloud image on the engine, with the engine's firmware and nuageinit's seed, which the
+    // image reads at its first boot; it carries no guest agent (ADR-0207).
+    public func finishFreeBSDCreation(_ creation: MachineCreation, progress: @escaping ImageProgress) async throws
+        -> MachineConfiguration
+    {
+        let template = try template(for: creation.request)
+        guard template.system == .freeBSD else {
+            throw ServiceError.invalidSpecification("\(template.title) is not FreeBSD.")
+        }
+        let (base, source) = try await cloudImage(of: creation, template: template, progress: progress)
+        progress(.finishing)
+        var machine = try newMachine(for: creation, template: template)
+        if let size = base.info.virtualSize {
+            machine.diskSize = max(machine.diskSize, MachineRequest.diskSize(forImage: size))
+        }
+        try await checkSpace(
+            template, diskSize: machine.diskSize, file: nil, imageInfo: base.info, cached: true,
+            volume: creation.request.volume)
+        machine.source = source
+        guard let seed = freeBSDSeed(for: machine) else {
+            throw ServiceError.invalidSpecification("A machine from an image needs a network.")
+        }
+        let firmware = try await fetching { try await images.firmware(.edk2) }
+        try await gate.allowLaunch()
+        try await storing {
+            try await store.stage(machine, rootDiskFrom: base.url, seed: .nuageinit(seed), firmware: firmware)
+        }
         try await storing { try await store.commitStaged(machine.id) }
         downloads[creation.id] = nil
         await joinedLibrary(machine)
@@ -613,7 +649,9 @@ public actor MachineLibrary {
         try await update(creation)
         try await gate.allowLaunch()
         // A set-up boot's template runs on Virtualization.framework alone (ADR-0187).
-        try await storing { try await store.stage(machine, rootDiskFrom: base.url, seed: seed, firmware: nil) }
+        try await storing {
+            try await store.stage(machine, rootDiskFrom: base.url, seed: .cloudInit(seed), firmware: nil)
+        }
         var install = machine.spec(in: store.stagingBundle(for: machine.id))
         install.suspension = nil
         return (creation, machine, install)
@@ -1478,7 +1516,9 @@ public actor MachineLibrary {
         try refuseLibrarySource(source)
         try await gate.allowLaunch()
         let survey = try await importing { try await importer.survey(source) }
-        let template = MachineTemplate.imported(for: survey.system)
+        guard let template = MachineTemplate.imported(for: survey.system) else {
+            throw ServiceError.importRefused(.malformed(.survey))
+        }
         var request = request
         request.image = template.id
         request.installationFileName = source.name
@@ -1711,7 +1751,7 @@ public actor MachineLibrary {
         let system = template.system
         let identity: ImportRecord.Identity =
             switch system {
-            case .linux: network.macAddress == survey.macAddress ? .kept : .new
+            case .linux, .freeBSD: network.macAddress == survey.macAddress ? .kept : .new
             case .windows, .macOS: request.importIdentity == .new ? .new : .kept
             }
         let otherDisks = request.importOtherDisks != false ? survey.otherDisks : []
@@ -1821,6 +1861,23 @@ public actor MachineLibrary {
             generatesLocale: template?.localeLanguages == nil,
             console: LinuxCreationPlan(engine: machine.engine).console
         )
+    }
+
+    private func cloneSeed(for clone: MachineConfiguration) -> MachineSeed? {
+        switch clone.operatingSystem {
+        case .linux: seed(for: clone, userData: nil).map(MachineSeed.cloudInit)
+        case .freeBSD: freeBSDSeed(for: clone).map(MachineSeed.nuageinit)
+        case .macOS, .windows: nil
+        }
+    }
+
+    // nuageinit reads it at the image's first boot alone, so a clone of a machine that started has it for nothing
+    // (ADR-0207).
+    private func freeBSDSeed(for machine: MachineConfiguration) -> NuageinitSeed? {
+        guard machine.operatingSystem == .freeBSD, machine.network != nil else { return nil }
+        return NuageinitSeed(
+            instanceID: machine.id.description.lowercased(), hostname: machine.name, user: machine.account.user,
+            authorizedKeys: machine.account.authorizedKeys, nameservers: hostNetwork.nameservers())
     }
 
     // The first answer of a library machine's guest agent; true when this one was it (ADR-0090).
@@ -2200,8 +2257,7 @@ public actor MachineLibrary {
         try await storing {
             try await stagingBundle { outOfBackups in
                 _ = try await store.clone(
-                    clone, from: source.id, files: files, seed: seed(for: clone, userData: nil),
-                    outOfBackups: outOfBackups)
+                    clone, from: source.id, files: files, seed: cloneSeed(for: clone), outOfBackups: outOfBackups)
             }
         }
         if let password = try password(of: source) {
@@ -2860,7 +2916,8 @@ public actor MachineLibrary {
             throw ServiceError.diskNotGrowable(current.name, error)
         }
         var grown = current
-        grown.partitionGrowth = .pending(size)
+        // FreeBSD's file system grows when the person runs growfs; no agent is asked (ADR-0207).
+        grown.partitionGrowth = current.operatingSystem.hasGuestAgent ? .pending(size) : nil
         if kind == .askGuestAgain {
             try await storing { [grown] in try await store.update(grown) }
             let result = DiskGrowthResult(

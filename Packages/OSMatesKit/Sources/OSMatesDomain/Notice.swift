@@ -188,7 +188,8 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
         switch subject {
         case .ready(_, _, .installed(.windows)): "Windows finished installing."
         case .ready(_, _, .installed(.macOS)): "macOS finished installing."
-        case .ready(_, _, .installed(.linux)), .ready(_, _, .downloaded): "Its disk image finished downloading."
+        case .ready(_, _, .installed(.linux)), .ready(_, _, .installed(.freeBSD)), .ready(_, _, .downloaded):
+            "Its disk image finished downloading."
         case .ready(_, _, .imported): "Its disk finished converting."
         case .creationStopped(_, _, let explanation): explanation.description
         case .notResponding(_, _, true, _):

@@ -52,6 +52,7 @@ extension VirtualMachineToolbox {
             case .linux: "Linux"
             case .macOS: "macOS"
             case .windows: "Windows"
+            case .freeBSD: "FreeBSD"
             }
         let current = template.machines.filter(\.current).map(\.name)
         let earlier = template.machines.filter { !$0.current }.map(\.name)

@@ -25,6 +25,7 @@ public enum ClipboardSharing: String, Codable, Hashable, Sendable, CaseIterable 
     public static func sharesWithTheMac(_ system: GuestOperatingSystem) -> Bool {
         switch system {
         case .windows, .linux, .macOS: true
+        case .freeBSD: false
         }
     }
 }

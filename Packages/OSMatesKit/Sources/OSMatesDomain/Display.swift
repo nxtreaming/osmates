@@ -522,6 +522,8 @@ public struct DisplayPreset: Hashable, Sendable {
             case .linux where template.isDesktop || [.otherApp, .installerDisc].contains(template.source):
                 [DisplaySpec(width: 1280, height: 800), DisplaySpec(width: 1920, height: 1200)]
             case .linux: [nil, DisplaySpec(width: 1280, height: 800), DisplaySpec(width: 1920, height: 1200)]
+            // Its console is the way in besides ssh, so it has a display unless the person leaves it out (ADR-0207).
+            case .freeBSD: [DisplaySpec(width: 1280, height: 800), DisplaySpec(width: 1920, height: 1200), nil]
             case .macOS: [DisplaySpec(width: 2880, height: 1800, scale: 2), DisplaySpec(width: 1920, height: 1200)]
             case .windows: [DisplaySpec(width: 2880, height: 1800, scale: 2), DisplaySpec(width: 1920, height: 1200)]
             }

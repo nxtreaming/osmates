@@ -190,7 +190,7 @@ public struct SharePaths: Hashable, Sendable {
         switch system {
         case .linux: linuxRoot
         case .macOS: macOSRoot
-        case .windows: nil
+        case .windows, .freeBSD: nil
         }
     }
 

@@ -606,6 +606,8 @@ public struct DiagnosticsCollector: Sendable {
                 sections.append("== \(query.about), newest \(query.count) ==\n" + text(result))
             }
             return sections.joined(separator: "\n")
+        case .freeBSD:
+            return GuestOperatingSystem.noGuestAgentReason
         }
     }
 
