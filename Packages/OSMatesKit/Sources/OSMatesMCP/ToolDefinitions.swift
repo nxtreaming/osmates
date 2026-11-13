@@ -445,13 +445,14 @@ extension VirtualMachineToolbox {
                     "vm": vm,
                     "width": integer(
                         """
-                        Pixels, a multiple of 8 for Linux and on the engine, at most 4088 there; on the \
-                        Hypervisor.framework engine at least 640, and for Windows at least 1024 times the scale.
+                        Pixels, a multiple of 8 for Linux and on the engine, at most 4088 there; for Windows 8184, \
+                        and 16777216 pixels in all; on the Hypervisor.framework engine at least 640, and for Windows \
+                        at least 1024 times the scale.
                         """, 320...8192),
                     "height": integer(
                         """
-                        Pixels; for Linux and on the engine at most 4095, even for Linux at scale 2; on the engine \
-                        at least 480, and for Windows at least 720 times the scale.
+                        Pixels; for Linux and on the engine at most 4095, even for Linux at scale 2; for Windows \
+                        8184; on the engine at least 480, and for Windows at least 720 times the scale.
                         """, 320...8192),
                     "scale": integer("Windows and Linux: 1 for 100%, 2 for 200%; default the machine's.", 1...2),
                 ], required: ["vm", "width", "height"]),

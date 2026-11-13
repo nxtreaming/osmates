@@ -302,7 +302,7 @@ import Testing
         await model.setRetina(true)
 
         #expect(model.error(of: .display) == nil)
-        #expect(try await library.machine(named: "dev").display == DisplaySpec(width: 4088, height: 2299, scale: 2))
+        #expect(try await library.machine(named: "dev").display == DisplaySpec(width: 5120, height: 2880, scale: 2))
     }
 
     @Test func showsAPendingShareAndItsDenial() async throws {

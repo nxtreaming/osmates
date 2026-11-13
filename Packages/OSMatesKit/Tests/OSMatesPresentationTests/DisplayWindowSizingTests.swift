@@ -62,12 +62,12 @@ import Testing
         #expect(mac.screenScaleChanged(to: 2, content: Size(width: 1440, height: 900)) == [request(2880, 1800)])
     }
 
-    // On a 5K screen with the menu bar hidden, the content is the whole screen.
+    // On a 5K screen with the menu bar hidden, the content is the whole screen, which Windows takes (ADR-0206).
     @Test func asksForTheFullScreenContentSize() throws {
         var sizing = windows()
         let changed = sizing.contentChanged(to: Size(width: 2560, height: 1440), at: start)
         let deadline = try #require(changed)
-        #expect(sizing.settle(at: deadline) == [request(4088, 2299)])
+        #expect(sizing.settle(at: deadline) == [request(5120, 2880)])
     }
 
     @Test func ignoresItsOwnChanges() {
@@ -103,7 +103,7 @@ import Testing
         var small = windows()
         #expect(small.liveResizeEnded(content: Size(width: 900, height: 600)) == [request(2160, 1440)])
         var huge = windows(1920, 1200, scale: 1)
-        #expect(huge.liveResizeEnded(content: Size(width: 6016, height: 3384)) == [request(4088, 2299, scale: 1)])
+        #expect(huge.liveResizeEnded(content: Size(width: 6016, height: 3384)) == [request(5456, 3072, scale: 1)])
     }
 
     // Opening never changes the size an agent chose: the window shows it fitted.

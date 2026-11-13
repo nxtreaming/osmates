@@ -2618,6 +2618,9 @@
     "Hide the inspector" : {
 
     },
+    "High Dynamic Range" : {
+
+    },
     "High priority" : {
 
     },
@@ -5386,6 +5389,9 @@
 
     },
     "Shown while it runs" : {
+
+    },
+    "Shows the guest’s HDR picture on this Mac’s screen in its full brightness. Shut the machine down to change this." : {
 
     },
     "Shut Down" : {

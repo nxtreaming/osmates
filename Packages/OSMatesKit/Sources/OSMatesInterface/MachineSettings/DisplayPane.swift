@@ -3,8 +3,8 @@ import OSMatesPresentation
 import SwiftUI
 
 // A size the running guest did not show says why (ADR-0044); 3D acceleration changes only when shut down (ADR-0157),
-// and so does the number of displays (ADR-0188). Custom… takes any size the machine's engine and system take, as
-// `osmates vm resize` does.
+// and so do the number of displays (ADR-0188) and HDR (ADR-0206). Custom… takes any size the machine's engine and
+// system take, as `osmates vm resize` does.
 struct DisplayPane: View {
     let model: MachineSettingsModel
     let screen: MachineSettingsHost.Screen?
@@ -78,6 +78,9 @@ struct DisplayPane: View {
                 if model.offersDisplayCount {
                     displaysSection
                 }
+                if model.offersHighDynamicRange(screenShowsExtendedRange: screen?.showsExtendedRange == true) {
+                    highDynamicRangeSection
+                }
                 if model.hasAcceleratedGraphics {
                     accelerationSection
                 }
@@ -125,6 +128,28 @@ struct DisplayPane: View {
             )
             .foregroundStyle(.primary)
             .accessibilityIdentifier("settings.displayCountFooter")
+        }
+    }
+
+    private var highDynamicRangeSection: some View {
+        Section {
+            Toggle(
+                isOn: Binding(
+                    get: { model.highDynamicRange },
+                    set: { on in Task { await model.setHighDynamicRange(on) } })
+            ) {
+                Text("High Dynamic Range", bundle: .module)
+            }
+            .disabled(!model.isHardwareEditable || model.applying.contains(.highDynamicRange))
+            .accessibilityIdentifier("settings.highDynamicRange")
+            SettingProblem(model.error(of: .highDynamicRange))
+        } footer: {
+            Text(
+                "Shows the guest’s HDR picture on this Mac’s screen in its full brightness. Shut the machine down to change this.",
+                bundle: .module
+            )
+            .foregroundStyle(.primary)
+            .accessibilityIdentifier("settings.highDynamicRangeFooter")
         }
     }
 

@@ -19,7 +19,8 @@ import Testing
         #expect(size.problem == .outsideLimits(size.limits) && !size.canChange, "widths go in steps of 8")
         size.width = "1600"
         #expect(size.problem == .outsideLimits(size.limits), "Windows at 200% needs 1024 points across")
-        #expect(size.limits.widths == 2048...4088 && size.limits.heights == 1440...4095 && size.limits.step == 8)
+        #expect(size.limits.widths == 2048...8184 && size.limits.heights == 1440...8184 && size.limits.step == 8)
+        #expect(size.limits.pixels == 16_777_216, "a 5K screen's whole size (ADR-0206)")
     }
 
     @Test(arguments: ["", "wide", "2560.5", "-2560", "２５６０"])
