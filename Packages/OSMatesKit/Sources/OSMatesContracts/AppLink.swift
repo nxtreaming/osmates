@@ -10,6 +10,8 @@ public struct AppLink: Hashable, Sendable {
         case settings(pane: MachineSettingsPane?)
         case activity
         case recordings
+        // The app's Agent window for the machine, which starts nothing by itself (ADR-0200).
+        case agent
     }
 
     public static let scheme = ApprovalID.scheme
@@ -39,6 +41,8 @@ public struct AppLink: Hashable, Sendable {
             components.path = "/\(machine)/activity"
         case .recordings:
             components.path = "/\(machine)/recordings"
+        case .agent:
+            components.path = "/\(machine)/agent"
         }
         guard let url = components.url else { preconditionFailure("An app link is made of known parts.") }
         return url
@@ -75,6 +79,8 @@ public struct AppLink: Hashable, Sendable {
             destination = .activity
         case "recordings" where components.query == nil:
             destination = .recordings
+        case "agent" where components.query == nil:
+            destination = .agent
         default:
             return nil
         }

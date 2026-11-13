@@ -6,7 +6,7 @@ Create a machine from a template, an installation file or an image OSMates downl
 
 1. Choose **File > New Machine…** (⌘N), or click **+** in the library toolbar.
 2. Choose a system and click **Continue**.
-3. Enter a name. Review the resources, display and account. Choose an installation file if the form asks for one.
+3. Enter a name. Review the resources, display, account, network access and shared folders. Choose an installation file if the form asks for one.
 4. Check the space the machine needs on the library's volume.
 5. Click **Create**.
 
@@ -31,6 +31,21 @@ osmates vm create dev
 ```
 
 Pass the installation file with `--iso` for Windows or `linux-iso`, `--ipsw` for macOS or `--image` for a Linux disk image. The [command reference](https://osmates.com/docs/cli/vm/create) lists the other options.
+
+## Draft a machine from a description
+
+On a Mac with Apple Intelligence on, New Machine has a field above the systems. Describe the machine, and Apple Intelligence fills in the form.
+
+1. Choose **File > New Machine…** (⌘N).
+2. Under **Describe the Machine**, type what you need, such as "a Linux box with 3D for a game engine".
+3. Click **Draft**. Click **Stop** to cancel it.
+4. Check each setting. The form says what it changed to fit your Mac.
+5. Choose a folder for each shared folder it suggests, or remove it.
+6. Click **Create**.
+
+The draft runs on your Mac and sends nothing. It never creates a machine by itself. A Windows draft still asks for the ISO and a password.
+
+Without Apple Intelligence, or while its model downloads, the field isn't shown.
 
 ## Create from a file
 

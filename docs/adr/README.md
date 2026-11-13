@@ -198,6 +198,8 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0194 | [Cloud MCP clients reach this Mac through the person's Tailscale Funnel, with OAuth on the Mac](0194-cloud-clients-through-tailscale-funnel.md) | proposed |
 | 0198 | [A machine on the engine has a USB Video Class camera that shows the Mac's camera, while the person turns it on](0198-usb-camera-on-the-engine.md) | proposed |
 | 0199 | [A machine on the engine has a FIDO2 security key whose every use the person confirms on the Mac, with passkeys sealed by the Secure Enclave](0199-fido-security-key-on-the-engine.md) | proposed |
+| 0200 | [The app runs the person's own coding agent over ACP, and the agent drives machines through `osmates mcp`](0200-the-persons-own-agent-over-acp.md) | proposed |
+| 0201 | [The creator's setup assistant drafts a machine with Apple's on-device model, and only the person creates it](0201-setup-assistant-on-apples-on-device-model.md) | proposed |
 | 0202 | [A Debug worker shows one Windows app in a Mac window of its own, cut from the display by the frames its agent sends, to decide on seamless app windows](0202-app-window-spike.md) | proposed |
 | 0203 | [An agent's task runs on throwaway clones as trajectory entries: ATIF steps, inputs timed on the video, a manifest with checksums](0203-agent-trajectories-for-training.md) | proposed |
 | 0204 | [Fedora Workstation, CentOS Stream and openSUSE Leap install from their official ISOs with an answer disc, and any arm64 ISO installs by hand in the machine's window](0204-more-linux-isos-and-installs-by-hand.md) | proposed |

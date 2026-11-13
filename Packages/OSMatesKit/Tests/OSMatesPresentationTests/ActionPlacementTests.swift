@@ -115,7 +115,7 @@ import Testing
                 [.takeControl, .endAgentSession, .undoAgentSession],
                 [.takeSnapshot, .updateMacOS, .insertDisc, .ejectDisc, .compactDisk, .exportDisk],
                 [.makeTemplate, .newFromTemplate],
-                [.openSettings, .showActivity, .showRecordings], [.showInFinder, .moveToVolume], [.delete],
+                [.openSettings, .showActivity, .showRecordings, .askAgent], [.showInFinder, .moveToVolume], [.delete],
             ])
         #expect(
             try actions(M(state: .stopped, isTemplate: true), .machineMenu)[4] == [.removeTemplate, .newFromTemplate])

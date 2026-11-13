@@ -1,14 +1,17 @@
 import Foundation
 
-// A JSON-RPC 2.0 message as MCP uses it: one object per message, never a batch.
-struct JSONRPCMessage: Sendable {
+// A JSON-RPC 2.0 message as MCP and ACP use it: one object per message, never a batch.
+package struct JSONRPCMessage: Sendable {
     // Present on requests and responses; absent on notifications.
-    var id: JSONValue?
+    package var id: JSONValue?
     // Present on requests and notifications.
-    var method: String?
-    var params: JSONValue?
+    package var method: String?
+    package var params: JSONValue?
+    // One of them on a response.
+    package var result: JSONValue?
+    package var error: JSONValue?
 
-    init(parsing data: Data) throws(JSONRPCError) {
+    package init(parsing data: Data) throws(JSONRPCError) {
         guard let value = try? JSONDecoder().decode(JSONValue.self, from: data) else {
             throw JSONRPCError(code: JSONRPCError.parseError, message: "The message is not valid JSON.")
         }
@@ -22,15 +25,19 @@ struct JSONRPCMessage: Sendable {
         }
         method = members["method"]?.stringValue
         params = members["params"]
+        result = members["result"]
+        error = members["error"]
     }
 
-    var isNotification: Bool { id == nil && method != nil }
+    package var isNotification: Bool { id == nil && method != nil }
 
-    static func result(_ result: JSONValue, id: JSONValue) -> JSONValue {
+    package var isResponse: Bool { id != nil && method == nil && (result != nil || error != nil) }
+
+    package static func result(_ result: JSONValue, id: JSONValue) -> JSONValue {
         ["jsonrpc": "2.0", "id": id, "result": result]
     }
 
-    static func error(_ error: JSONRPCError, id: JSONValue?) -> JSONValue {
+    package static func error(_ error: JSONRPCError, id: JSONValue?) -> JSONValue {
         var body: [String: JSONValue] = ["code": .number(Double(error.code)), "message": .string(error.message)]
         if let data = error.data {
             body["data"] = data
@@ -40,12 +47,12 @@ struct JSONRPCMessage: Sendable {
 }
 
 // A JSON-RPC error response, with the codes JSON-RPC and MCP define.
-struct JSONRPCError: Error, Sendable {
-    static let parseError = -32700
-    static let invalidRequest = -32600
-    static let methodNotFound = -32601
-    static let invalidParams = -32602
-    static let internalError = -32603
+package struct JSONRPCError: Error, Sendable {
+    package static let parseError = -32700
+    package static let invalidRequest = -32600
+    package static let methodNotFound = -32601
+    package static let invalidParams = -32602
+    package static let internalError = -32603
     // MCP 2026-07-28: the request needs a capability the client did not declare, such as the tasks extension.
     static let missingCapability = -32021
     // MCP 2026-07-28: the request's protocol version is not supported.
@@ -53,7 +60,13 @@ struct JSONRPCError: Error, Sendable {
     // MCP 2025-11-25: the request waits for a URL the person opens.
     static let urlElicitationRequired = -32042
 
-    var code: Int
-    var message: String
-    var data: JSONValue?
+    package var code: Int
+    package var message: String
+    package var data: JSONValue?
+
+    package init(code: Int, message: String, data: JSONValue? = nil) {
+        self.code = code
+        self.message = message
+        self.data = data
+    }
 }

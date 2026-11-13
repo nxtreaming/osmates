@@ -314,6 +314,8 @@ struct LibraryView: View {
             navigation.show(.activity, machine: link.machine)
         case .recordings:
             navigation.show(.recordings, machine: link.machine)
+        case .agent:
+            openWindow(id: LocalAgentWindow.machineID, value: link.machine)
         }
     }
 

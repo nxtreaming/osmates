@@ -76,7 +76,7 @@ enum AppLinksFuzz {
         name: "app-links", maximumSize: 1024,
         tokens: [
             "osmates://", "OSMATES://", "approval/", "apr-", "update", "machine/", "/snapshots", "/settings",
-            "/activity", "/recordings", "?pane=", "#", "@", ":80", "%2F", "%00", machine.description, "mac/",
+            "/activity", "/recordings", "/agent", "?pane=", "#", "@", ":80", "%2F", "%00", machine.description, "mac/",
             "mac-0123456789ab", "/approval/", "beta/linked", "?", "&", "=", "code=", "state=", "error=",
             "access_denied", "temporarily_unavailable", state, code, "~", ".", "%7E", "+", "cloud-client/", "cns-",
             "cns-0123456789ab",

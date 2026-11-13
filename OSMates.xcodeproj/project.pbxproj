@@ -29,6 +29,8 @@
 		1B0000000000000000000126 /* OSMatesReports in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000126 /* OSMatesReports */; };
 		1B0000000000000000000127 /* OSMatesInterface in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000127 /* OSMatesInterface */; };
 		1B0000000000000000000132 /* OSMatesVideo in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000132 /* OSMatesVideo */; };
+		1B0000000000000000000200 /* OSMatesACP in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000200 /* OSMatesACP */; };
+		1B0000000000000000000201 /* OSMatesLanguageModel in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000201 /* OSMatesLanguageModel */; };
 		1B0000000000000000000128 /* OSMatesInterface in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000128 /* OSMatesInterface */; };
 		1B0000000000000000000129 /* OSMatesVirgl in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000129 /* OSMatesVirgl */; };
 		1B0000000000000000000011 /* OSMatesApplication in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000011 /* OSMatesApplication */; };
@@ -328,6 +330,8 @@
 				1B0000000000000000000126 /* OSMatesReports in Frameworks */,
 				1B0000000000000000000127 /* OSMatesInterface in Frameworks */,
 				1B0000000000000000000132 /* OSMatesVideo in Frameworks */,
+				1B0000000000000000000200 /* OSMatesACP in Frameworks */,
+				1B0000000000000000000201 /* OSMatesLanguageModel in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -543,6 +547,8 @@
 				1A0000000000000000000126 /* OSMatesReports */,
 				1A0000000000000000000127 /* OSMatesInterface */,
 				1A0000000000000000000132 /* OSMatesVideo */,
+				1A0000000000000000000200 /* OSMatesACP */,
+				1A0000000000000000000201 /* OSMatesLanguageModel */,
 			);
 			productName = OSMates;
 			productReference = 0C0000000000000000000031 /* OSMates.app */;
@@ -1664,6 +1670,14 @@
 		1A0000000000000000000132 /* OSMatesVideo */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesVideo;
+		};
+		1A0000000000000000000200 /* OSMatesACP */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesACP;
+		};
+		1A0000000000000000000201 /* OSMatesLanguageModel */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesLanguageModel;
 		};
 		1A0000000000000000000128 /* OSMatesInterface */ = {
 			isa = XCSwiftPackageProductDependency;

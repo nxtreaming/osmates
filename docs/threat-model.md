@@ -528,6 +528,43 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   client, with a session for each command
   ([ADR-0143](adr/0143-agent-commands-share-mcp-sessions.md)).
 
+### The person's own agent to the app
+
+- What crosses: ACP's JSON-RPC on the standard output of the coding agent the person started in an Agent window:
+  messages, thoughts, plans, tool calls with paths, inputs and diffs, permission questions, session lists, and
+  requests for files or terminals the app does not offer. The model behind it may have read guest content.
+- Entry points: `OSMatesACP/ACPConnection.swift` and `ACPMessages.swift` over `OSMatesMCP/JSONRPC.swift`, through
+  `OSMatesPlatform/ChildLocalAgents.swift` and `LineSocket`; `OSMatesPresentation/LocalAgentModel.swift` and
+  `OSMatesInterface/Agents/LocalAgentView.swift` show it.
+- Process: the app, with the agent as its child, run as the person with the app's environment and no OSMates secret
+  ([ADR-0200](adr/0200-the-persons-own-agent-over-acp.md)). What the agent does to machines goes through its own
+  `osmates mcp` session, as in [MCP clients and agents' commands to osmatesd](#mcp-clients-and-agents-commands-to-osmatesd).
+- A crash costs the app's windows; machines run on.
+- Code execution would run as the person, as the agent already does.
+- Controls: a line is at most 32 MiB, and the app stops reading while lines wait; requests other than permission
+  questions get `-32601`, as no `fs` or `terminal` method is advertised; a version other than 1 ends the agent; the
+  agent's text shows with control, bidi and hidden characters escaped and Markdown links removed, so nothing it wrote
+  opens or runs; a diff is shown read-only, at most 5,000 lines a side; a permission question names the call's kind in
+  the app's words, shows the agent's title and option names as the agent's, and Escape refuses.
+- Left: the agent runs as the person and can do on the Mac what the person can. Its permission questions are
+  advisory, as ACP says: the agent acts on the answer itself.
+
+### The setup assistant's model to the creator
+
+- What crosses: Apple's on-device model's draft of a machine, filled by guided generation from the person's own words
+  and the answers of three tools that read the creator's catalog, this Mac's limits and its edition.
+- Entry points: `OSMatesLanguageModel/SystemLanguageModelDrafter.swift` and `DraftOutput.swift`;
+  `OSMatesDomain/MachineDraft.swift` checks it, `OSMatesPresentation/SetupAssistantModel.swift` hands it to the form.
+- Process: the app; the model runs in Apple's system services, on the Mac, with no network
+  ([ADR-0201](adr/0201-setup-assistant-on-apples-on-device-model.md)).
+- A crash costs the creator's sheet.
+- Code execution: none; a draft is values in a typed form.
+- Controls: an image the creator does not offer, or of another system, is refused; resources, engine, 3D, presets and
+  share names are fitted to the catalog and this Mac and the changes are shown; a share's folder is the person's to
+  choose; the note is one line without control or hidden characters; nothing is created until the person clicks
+  Create, and the request then takes the same checks as one typed by hand. An agent's request with shares is refused.
+- Left: the model can choose a machine that does not fit what the person meant; the person reads the form.
+
 ### Other computers to `osmates-remoted` on This Network
 
 - What crosses: while the person has This Network on, TCP to port 7331 of every interface; for a peer the filter
@@ -991,6 +1028,7 @@ output, events, the trail or a log; a line of output that holds it is left out
 | `archive extract` in the agent | `osmates-agent/src/archive.rs` | the host's tar | the agent | the push | none: a peer that is OSMates' own program; the agent trusts the host's tar as it trusts its requests |
 | Debian's firmware package | `OSMatesImages/DebianArchive.swift` | a download | `osmatesd` | the creation | none: bytes authenticated before they are read; its SHA-256 matches the signed index first |
 | Debian's InRelease and Packages | `OSMatesImages/DebianArchive.swift`, through `ImageCache` | a download | `osmatesd` | the creation | none: bytes authenticated before they are read; InRelease after its signature, Packages after the SHA-256 InRelease gives |
+| The person's agent's lines: ACP's JSON-RPC responses, requests and notifications, session updates, tool calls with their content and diffs, permission questions | `OSMatesACP/ACPConnection.swift`, `ACPMessages.swift`, `OSMatesMCP/JSONRPC.swift`, `OSMatesDomain/LocalAgentSession.swift` | the person's own agent | app | the app's windows | `acp-messages` |
 | Port forwards, tunnels, process output and file reads | `OSMatesMCP/GuestTools.swift`, the worker's tunnels | the guest | worker, `osmatesd` | nothing: they are not parsed | none: bytes passed on unread |
 | TPM state files and a snapshot's volatile TPM state | `OSMatesTPM/TPM.swift`, `TPMStateFile.swift` | the machine's bundle | worker | the machine's start | none: a format only libtpms writes, the guest choosing values inside it, not its layout; OSMates' header and SHA-256 are checked before libtpms reads it |
 | A snapshot's saved device state | `OSMatesHypervisor/DeviceState.swift` and each device's `restore` | the machine's bundle | worker | the restore | none: a format only OSMates writes, the guest choosing values inside it, not its layout; each device checks every value on restore |

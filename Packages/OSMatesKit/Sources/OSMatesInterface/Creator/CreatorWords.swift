@@ -228,6 +228,10 @@ public enum CreatorWords {
             String(localized: "This image runs on Virtualization.framework only.", bundle: .module)
         case .engineLacks:
             String(localized: "OSMates’ own engine lacks this for Linux.", bundle: .module)
+        case .shareRefused(let reason):
+            reason
+        case .shareNeedsFolder(let name):
+            String(localized: "Choose a folder for “\(name)”, or remove it.", bundle: .module)
         case .secureBootNeedsSignedLoader:
             String(
                 localized:

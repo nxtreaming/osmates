@@ -52,6 +52,9 @@ public struct MachineRequest: Codable, Hashable, Sendable {
     public var engine: VirtualMachineEngineKind?
     // Linux from an ISO: the ISO's path, which the DVD drive opens at each start until it is ejected (ADR-0204).
     public var disc: URL?
+    // Folders of the Mac the machine shares from its first start; the person's alone, as a share added later is
+    // (ADR-0043, ADR-0201).
+    public var shares: [SharedFolder]?
 
     public init(
         name: String,
@@ -81,7 +84,8 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         volume: String? = nil,
         xcode: XcodeRequest? = nil,
         engine: VirtualMachineEngineKind? = nil,
-        disc: URL? = nil
+        disc: URL? = nil,
+        shares: [SharedFolder]? = nil
     ) {
         self.name = name
         self.image = image
@@ -111,6 +115,7 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         self.xcode = xcode
         self.engine = engine
         self.disc = disc
+        self.shares = shares
     }
 
     // An engine the template does not run on keeps the template's, which `problems` refuses.

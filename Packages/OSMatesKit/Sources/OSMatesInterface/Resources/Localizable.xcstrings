@@ -489,6 +489,9 @@
         }
       }
     },
+    "%lld unchanged lines" : {
+
+    },
     "%lld waiting" : {
       "comment" : "Questions of agents that wait for an answer"
     },
@@ -516,6 +519,9 @@
     "3D acceleration" : {
 
     },
+    "3D acceleration is off: this image has no display that draws in 3D." : {
+
+    },
     "6 digits" : {
 
     },
@@ -538,6 +544,9 @@
 
     },
     "A USB camera in Windows and Linux that shows what the Mac’s camera sees. macOS asks once whether OSMates may use the camera." : {
+
+    },
+    "A Windows machine to test my installer" : {
 
     },
     "A Windows machine's name has at most %lld characters." : {
@@ -743,6 +752,9 @@
     "Add a token or password, which stays in your Keychain" : {
 
     },
+    "Added: %@" : {
+
+    },
     "Adding the Rule" : {
 
     },
@@ -790,6 +802,9 @@
 
     },
     "Agent activity" : {
+
+    },
+    "Agent for “%@”" : {
 
     },
     "Agent sandboxes" : {
@@ -908,6 +923,9 @@
     "Allow OSMates in System Settings > General > Login Items & Extensions. Your machines come back once it runs." : {
 
     },
+    "Allow Once" : {
+
+    },
     "Allow a paired Mac’s key" : {
 
     },
@@ -951,6 +969,9 @@
 
     },
     "Always" : {
+
+    },
+    "Always Allow" : {
 
     },
     "An IPSW older than macOS 27 asks for these in Setup Assistant." : {
@@ -1011,6 +1032,18 @@
     "Any number" : {
 
     },
+    "Apple Intelligence didn’t draft this. Describe the machine in other words." : {
+
+    },
+    "Apple Intelligence doesn’t take this language here. Describe the machine in another one." : {
+
+    },
+    "Apple Intelligence drafts it on this Mac. You check the form, then click Create." : {
+
+    },
+    "Apple Intelligence stopped before the draft was done. Choose a system below, or try again later." : {
+
+    },
     "Apple did not answer" : {
 
     },
@@ -1020,10 +1053,19 @@
     "Ask" : {
 
     },
+    "Ask Your Agent" : {
+
+    },
     "Ask an Administrator to Trust It…" : {
 
     },
     "Ask the machine’s system to shut down" : {
+
+    },
+    "Ask your own coding agent to work on the machine" : {
+
+    },
+    "Ask “%@”" : {
 
     },
     "Asked" : {
@@ -1202,6 +1244,9 @@
     "CPUs" : {
 
     },
+    "CPUs changed from %lld to %lld to fit this Mac and the system." : {
+
+    },
     "Call" : {
 
     },
@@ -1292,6 +1337,9 @@
     "Change backups of machines" : {
 
     },
+    "Change it, and add other destinations, in the machine’s settings." : {
+
+    },
     "Change port forwards" : {
 
     },
@@ -1353,6 +1401,9 @@
     "Check a file" : {
 
     },
+    "Check each setting. Nothing is created until you click Create." : {
+
+    },
     "Check for updates automatically" : {
 
     },
@@ -1360,6 +1411,9 @@
 
     },
     "Check that no record of the trail was changed or removed" : {
+
+    },
+    "Check that the program runs in Terminal, or choose another one." : {
 
     },
     "Check who is signed in" : {
@@ -1398,7 +1452,13 @@
     "Checksum" : {
 
     },
+    "Choices" : {
+
+    },
     "Choose Another System…" : {
+
+    },
+    "Choose Folder…" : {
 
     },
     "Choose I/O > Capture Pointer (⌃⌘P) for games that read the mouse." : {
@@ -1416,6 +1476,9 @@
     "Choose Program… allows a program that hasn’t asked yet. OSMates reads its signature when you allow it." : {
 
     },
+    "Choose a Folder for “%@”" : {
+
+    },
     "Choose a System" : {
 
     },
@@ -1426,6 +1489,9 @@
 
     },
     "Choose a disk image OSMates can read." : {
+
+    },
+    "Choose a folder for “%@”, or remove it." : {
 
     },
     "Choose a keyboard layout; add input methods in the machine's System Settings." : {
@@ -1644,6 +1710,9 @@
     "Connect…" : {
 
     },
+    "Content the panel doesn’t show." : {
+
+    },
     "Contents" : {
 
     },
@@ -1654,6 +1723,9 @@
 
     },
     "Control was not taken" : {
+
+    },
+    "Conversations" : {
 
     },
     "Converting the Disk" : {
@@ -1890,6 +1962,12 @@
     "Deleting It Frees" : {
 
     },
+    "Describe the Machine" : {
+
+    },
+    "Description" : {
+
+    },
     "Destination" : {
 
     },
@@ -1930,6 +2008,9 @@
         }
       }
     },
+    "Didn’t Work" : {
+
+    },
     "Discard its saved memory and start it from its disk" : {
 
     },
@@ -1965,6 +2046,9 @@
 
     },
     "Disk Image" : {
+
+    },
+    "Disk changed from %@ to %@ to fit the system." : {
 
     },
     "Disk, as after a power cut" : {
@@ -2021,6 +2105,15 @@
     "Downloads about %@" : {
 
     },
+    "Draft" : {
+
+    },
+    "Drafted by Apple Intelligence" : {
+
+    },
+    "Drafting…" : {
+
+    },
     "Drag from %@, %@ to %@, %@" : {
       "localizations" : {
         "en" : {
@@ -2046,6 +2139,9 @@
     "Each display opens in a window of its own once the guest shows something on it. Shut the machine down to change this." : {
 
     },
+    "Earlier Conversations" : {
+
+    },
     "Edit What the Agent May Do" : {
 
     },
@@ -2068,6 +2164,9 @@
 
     },
     "End Agent Session" : {
+
+    },
+    "End the agent’s process" : {
 
     },
     "End the agent’s session on this machine" : {
@@ -2204,6 +2303,9 @@
 
     },
     "First Start" : {
+
+    },
+    "Folder" : {
 
     },
     "Folders Whose Copies Don’t Ask" : {
@@ -2463,6 +2565,9 @@
     "Hide the inspector" : {
 
     },
+    "High priority" : {
+
+    },
     "Host" : {
 
     },
@@ -2521,6 +2626,9 @@
     "Import a machine" : {
 
     },
+    "In Progress" : {
+
+    },
     "In pixels: %@ to %@ wide and %@ to %@ high." : {
       "localizations" : {
         "en" : {
@@ -2556,6 +2664,9 @@
     "Included in OSMates" : {
 
     },
+    "Input" : {
+
+    },
     "Input Didn’t Reach “%@”" : {
 
     },
@@ -2578,6 +2689,9 @@
 
     },
     "Install OSMates %@ anyway?" : {
+
+    },
+    "Install an agent that speaks the Agent Client Protocol, such as Claude Code’s ACP adapter or Codex’s, then look again." : {
 
     },
     "Installation File" : {
@@ -2632,6 +2746,9 @@
 
     },
     "It doesn’t answer on the network." : {
+
+    },
+    "It drives your machines with the permissions you give it." : {
 
     },
     "It gets a new MAC address: a network set up for the old one stays down." : {
@@ -3128,6 +3245,9 @@
     "Logs from" : {
 
     },
+    "Look Again" : {
+
+    },
     "Look at it before you attach it to a GitHub issue." : {
 
     },
@@ -3135,6 +3255,9 @@
 
     },
     "Looks at machines and reads their files, without changing anything." : {
+
+    },
+    "Low priority" : {
 
     },
     "Lower-case letters, digits, hyphens and underscores." : {
@@ -3248,10 +3371,16 @@
     "Measuring the space it needs…" : {
 
     },
+    "Medium priority" : {
+
+    },
     "Memory" : {
 
     },
     "Memory and disk" : {
+
+    },
+    "Memory changed from %@ to %@ to fit this Mac and the system." : {
 
     },
     "Memory in Use" : {
@@ -3372,10 +3501,16 @@
     "Never" : {
 
     },
+    "Never Allow" : {
+
+    },
     "Never in the Archive" : {
 
     },
     "Never starts or changes. A machine made from it shares its disk until either writes, and keeps its own when the template goes." : {
+
+    },
+    "New Conversation" : {
 
     },
     "New Device Key" : {
@@ -3417,6 +3552,9 @@
     "New Token…" : {
 
     },
+    "New file %@" : {
+
+    },
     "New machines start from these restore images, disk images and installers. Each one is downloaded once." : {
 
     },
@@ -3427,6 +3565,9 @@
 
     },
     "No Activity" : {
+
+    },
+    "No Agent Found" : {
 
     },
     "No Agent Has Asked Yet" : {
@@ -3551,6 +3692,9 @@
 
     },
     "None (headless)" : {
+
+    },
+    "None in This Folder" : {
 
     },
     "None yet" : {
@@ -3955,6 +4099,9 @@
     "Only a machine from another app takes an identity." : {
 
     },
+    "Only the first %lld lines are shown." : {
+
+    },
     "Only the output’s start is shown." : {
 
     },
@@ -4138,6 +4285,9 @@
     "Placeholder in %@" : {
 
     },
+    "Plan" : {
+
+    },
     "Plays on %@" : {
 
     },
@@ -4279,6 +4429,9 @@
 
     },
     "Quick Look" : {
+
+    },
+    "Quit Agent" : {
 
     },
     "Quitting OSMates from its library stops no machine. Quitting a machine, with ⌘Q in its window or from its Dock icon, does what you choose here. Logging out or restarting the Mac never asks: it suspends machines that can be suspended, unless you choose Shut Down." : {
@@ -4508,6 +4661,9 @@
     "Remove the passkey “%@”?" : {
 
     },
+    "Remove “%@”" : {
+
+    },
     "Remove “%@”?" : {
 
     },
@@ -4518,6 +4674,9 @@
 
     },
     "Removed by Retention" : {
+
+    },
+    "Removed: %@" : {
 
     },
     "Removes" : {
@@ -4963,6 +5122,9 @@
     "Select a component to see its license and notices." : {
 
     },
+    "Send" : {
+
+    },
     "Send Keys" : {
 
     },
@@ -5194,6 +5356,9 @@
     "Sign in to macOS, open My Shared Files and run OSMates Agent.pkg." : {
 
     },
+    "Sign in to the agent in Terminal the way its own guide says, then start it again." : {
+
+    },
     "Sign in to “%@”?" : {
       "comment" : "The site, as the guest names it"
     },
@@ -5248,6 +5413,9 @@
     "Start" : {
 
     },
+    "Start Again" : {
+
+    },
     "Start From Disk" : {
 
     },
@@ -5255,6 +5423,9 @@
 
     },
     "Start Without Network" : {
+
+    },
+    "Start a new conversation or open an earlier one" : {
 
     },
     "Start a program" : {
@@ -5306,6 +5477,9 @@
 
     },
     "Starting the background service…" : {
+
+    },
+    "Starting “%@”…" : {
 
     },
     "Starts at this Mac's settings. An IPSW older than macOS 27 asks in Setup Assistant." : {
@@ -5366,6 +5540,9 @@
 
     },
     "Stop setting up “%@”?" : {
+
+    },
+    "Stop the agent’s work on this request" : {
 
     },
     "Stop the machine’s processors until you resume it" : {
@@ -5573,7 +5750,34 @@
     "The address is not the name’s" : {
 
     },
+    "The agent ended its turn: %@." : {
+
+    },
+    "The agent finished." : {
+
+    },
+    "The agent keeps what Always and Never mean, and for how long." : {
+
+    },
+    "The agent ran out of room for its answer." : {
+
+    },
+    "The agent reached its limit of steps for one request." : {
+
+    },
+    "The agent refused to go on." : {
+
+    },
+    "The agent runs as you, signed in its own way. OSMates gives it no key or password." : {
+
+    },
+    "The agent says" : {
+
+    },
     "The agent was not resumed" : {
+
+    },
+    "The agent works in this folder on your Mac." : {
 
     },
     "The agent’s session did not end" : {
@@ -5604,6 +5808,9 @@
 
     },
     "The command line can also check a copy of the trail kept elsewhere, such as in Time Machine." : {
+
+    },
+    "The command’s output shows in the agent’s own terminal." : {
 
     },
     "The connection names no server" : {
@@ -5651,6 +5858,15 @@
       }
     },
     "The display language's region, as this Mac's region has no format in Windows." : {
+
+    },
+    "The draft failed: %@" : {
+
+    },
+    "The draft mixed up the system and its image. Try other words, or choose a system below." : {
+
+    },
+    "The draft named “%@”, which OSMates can’t make. Try other words, or choose a system below." : {
 
     },
     "The firmware is EDK2 %@ already." : {
@@ -5883,6 +6099,9 @@
     "The setting did not change." : {
 
     },
+    "The share “%@” is left out: a machine can’t take it." : {
+
+    },
     "The sheet now shows what it may do there, with your changes on it. Check them, then save again." : {
 
     },
@@ -5956,6 +6175,9 @@
 
     },
     "These settings are for machines OSMates sets up from an image." : {
+
+    },
+    "Thinking" : {
 
     },
     "This Copy Only" : {
@@ -6106,6 +6328,9 @@
     "This frees about %@. You can’t undo this action." : {
 
     },
+    "This image doesn’t run on %@, so it keeps its own engine." : {
+
+    },
     "This image has %@ locales only." : {
 
     },
@@ -6122,6 +6347,9 @@
 
     },
     "This image’s boot loader isn’t signed with Apple’s default keys, so Secure Boot would stop it. Choose Automatic or Off." : {
+
+    },
+    "This is too long to draft. Shorten it and try again." : {
 
     },
     "This leaves the Mac %@ while the machine runs; it may become slow." : {
@@ -6191,6 +6419,9 @@
 
     },
     "To %@ in the machine" : {
+
+    },
+    "To Do" : {
 
     },
     "To This Mac" : {
@@ -6448,6 +6679,9 @@
     "Until “%@” stops" : {
 
     },
+    "Untitled" : {
+
+    },
     "Update" : {
 
     },
@@ -6467,6 +6701,9 @@
 
     },
     "Update macOS…" : {
+
+    },
+    "Update the agent, then start it again." : {
 
     },
     "Update the firmware" : {
@@ -6511,6 +6748,9 @@
     "Use a password without a line break." : {
 
     },
+    "Use a version of the agent that speaks version 1." : {
+
+    },
     "Use a whole number of 512-byte blocks." : {
 
     },
@@ -6521,6 +6761,9 @@
 
     },
     "Use at least %lld characters." : {
+
+    },
+    "Use at most %lld characters." : {
 
     },
     "Use five groups of five letters or digits, separated by hyphens." : {
@@ -6722,6 +6965,9 @@
     "What the agent may do did not change." : {
 
     },
+    "What the agent wrote before it quit" : {
+
+    },
     "What the machine changed since the snapshot is lost." : {
 
     },
@@ -6873,6 +7119,9 @@
     "Without %@." : {
 
     },
+    "Working" : {
+
+    },
     "Workspace changes taken" : {
 
     },
@@ -6924,6 +7173,9 @@
     "You reach it from Terminal, and agents can use it. OSMates downloads its image when you create it, and starts it once it’s ready." : {
 
     },
+    "You stopped the agent." : {
+
+    },
     "You took control" : {
 
     },
@@ -6955,6 +7207,9 @@
 
     },
     "Your beta access ended." : {
+
+    },
+    "Your first request names “%@” to the agent." : {
 
     },
     "Your login shell, %@, is not one OSMates edits. Add %@ to its PATH yourself." : {
@@ -7286,6 +7541,9 @@
     "“%@” can’t do that now." : {
 
     },
+    "“%@” can’t open past conversations." : {
+
+    },
     "“%@” closed the connection. Open the view again once it can be reached." : {
 
     },
@@ -7297,6 +7555,19 @@
     },
     "“%@” did not start" : {
 
+    },
+    "“%@” didn’t answer as the Agent Client Protocol asks." : {
+
+    },
+    "“%@” didn’t start: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” didn’t start: %2$@"
+          }
+        }
+      }
     },
     "“%@” gets its full speed back when it restarts." : {
 
@@ -7402,6 +7673,9 @@
     "“%@” is still starting. Run the shortcut again once it runs." : {
 
     },
+    "“%@” is still working." : {
+
+    },
     "“%@” is suspended, with its memory saved." : {
 
     },
@@ -7463,6 +7737,9 @@
     "“%@” isn’t running." : {
 
     },
+    "“%@” isn’t signed in." : {
+
+    },
     "“%@” no longer waits to start." : {
 
     },
@@ -7472,7 +7749,77 @@
     "“%@” opens once you go back or close this form." : {
 
     },
+    "“%@” quit on signal %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” quit on signal %2$lld."
+          }
+        }
+      }
+    },
+    "“%@” quit with status %lld." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” quit with status %2$lld."
+          }
+        }
+      }
+    },
+    "“%@” quit." : {
+
+    },
+    "“%@” said: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” said: %2$@"
+          }
+        }
+      }
+    },
     "“%@” shows this Mac’s key beside where you type the code." : {
+
+    },
+    "“%@” speaks another version of the Agent Client Protocol (%lld)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” speaks another version of the Agent Client Protocol (%2$lld)."
+          }
+        }
+      }
+    },
+    "“%@” wants to change files" : {
+
+    },
+    "“%@” wants to change how it works" : {
+
+    },
+    "“%@” wants to delete files" : {
+
+    },
+    "“%@” wants to fetch data" : {
+
+    },
+    "“%@” wants to move files" : {
+
+    },
+    "“%@” wants to read files" : {
+
+    },
+    "“%@” wants to run a command" : {
+
+    },
+    "“%@” wants to search" : {
+
+    },
+    "“%@” wants to use a tool" : {
 
     },
     "“%@” was not asked to trust the authority" : {

@@ -633,6 +633,10 @@ extension AgentGate: JobService {
     private func agents(_ request: JobRequest) throws -> JobRequest {
         switch request {
         case .createMachine(var machine):
+            // A share is the person's to give, at creation as later (ADR-0201).
+            if machine.shares?.isEmpty == false {
+                throw Self.personOnly("Sharing a folder of this Mac with a new machine")
+            }
             machine.creator = session.client.key
             return .createMachine(machine)
         case .cloneMachine(let clone):
