@@ -21,8 +21,8 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
     static let largestSide = 1 << 14
     // A request's readable part: an ATTACH_BACKING of a 8K framebuffer in 4 KiB pages fits.
     private static let requestLimit = 1 << 20
-    private static let displayLimits = DisplaySpec.limits(engine: .hypervisor, system: nil)
-    // viogpudo gives its framebuffers as much memory as BAR 0 has, at each start: one of 4088 x 4095 fits.
+    // viogpudo gives its framebuffers as much memory as BAR 0 has, at each start: one of 4088 x 4095 or 5120 x 3200
+    // fits (ADR-0206).
     static let barSize: UInt64 = 64 << 20
     // VIRTIO_GPU_EVENT_DISPLAY.
     static let displayEvent: UInt32 = 1
@@ -49,10 +49,10 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         var state = ChangeState.announced
     }
 
-    // A display of the device: the size the host prefers for it, which GET_DISPLAY_INFO and its EDID give, and the
-    // part of a resource the driver shows on it.
+    // A display of the device: the size and scale the host prefers for it, which GET_DISPLAY_INFO and its EDID give,
+    // and the part of a resource the driver shows on it.
     private struct Scanout {
-        var preferred: (width: Int, height: Int)
+        var preferred: DisplaySpec
         // What GET_DISPLAY_INFO last answered since the driver started.
         var served: (width: Int, height: Int)?
         var change: Change?
@@ -64,6 +64,9 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
     }
 
     let scanoutCount: Int
+    // Whose display rule and physical size the EDID follows, and whether it says HDR (ADR-0206).
+    let system: GuestOperatingSystem?
+    let highDynamicRange: Bool
     private var scanouts: [Scanout]
     private var events: UInt32 = 0
     private var changes = 0
@@ -159,11 +162,12 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
 
     private typealias Response = GPUResponse
 
-    // `width` and `height` are each scanout's preferred size, which the guest learns from GET_DISPLAY_INFO and the
-    // EDID. `presented` gets a scanout's size, and whether the guest drew on it, when the driver sets it up or flushes
-    // to it, and `changed` each new frame of a scanout, its cursor's too, both with `deviceLock` held.
+    // `width`, `height` and `scale` are each scanout's preferred size, which the guest learns from GET_DISPLAY_INFO and
+    // the EDID. `presented` gets a scanout's size, and whether the guest drew on it, when the driver sets it up or
+    // flushes to it, and `changed` each new frame of a scanout, its cursor's too, both with `deviceLock` held.
     init(
-        memory: GuestMemory, width: Int, height: Int, scanouts: Int = 1,
+        memory: GuestMemory, width: Int, height: Int, scale: Int = 1, system: GuestOperatingSystem? = nil,
+        highDynamicRange: Bool = false, scanouts: Int = 1,
         presented: @escaping @Sendable (_ scanout: Int, _ width: Int, _ height: Int, _ isDrawn: Bool) -> Void = {
             _, _, _, _ in
         },
@@ -172,7 +176,10 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
     ) {
         precondition(Self.scanoutCounts.contains(scanouts), "a GPU of \(scanouts) scanouts")
         scanoutCount = scanouts
-        self.scanouts = Array(repeating: Scanout(preferred: (width, height)), count: scanouts)
+        self.system = system
+        self.highDynamicRange = highDynamicRange
+        self.scanouts = Array(
+            repeating: Scanout(preferred: DisplaySpec(width: width, height: height, scale: scale)), count: scanouts)
         self.presented = presented
         self.changed = changed
         super.init(
@@ -238,21 +245,34 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         changed(index)
     }
 
+    // The monitor of a scanout's preferred size: a Windows display's physical size, and HDR where the machine has it.
+    func edid(of display: DisplaySpec) -> EDID? {
+        let size = display.windowsPhysicalSize
+        return EDID(
+            width: display.width, height: display.height,
+            limits: DisplaySpec.limits(engine: .hypervisor, system: system, scale: display.scale),
+            imageSize: system == .windows ? EDID.ImageSize(width: size.width, height: size.height) : nil,
+            offersHighRefresh: true, highDynamicRange: highDynamicRange ? .standard : nil)
+    }
+
     // A new preferred size of a scanout, of the engine's display rule. The driver learns of it at once when it has
     // MSI-X, and otherwise when it starts next.
-    func setPreferredSize(width: Int, height: Int, scanout index: Int = 0) -> (number: Int, state: ChangeState) {
+    func setPreferredSize(width: Int, height: Int, scale: Int = 1, scanout index: Int = 0)
+        -> (number: Int, state: ChangeState)
+    {
         deviceLock.withLock {
             changes += 1
             guard scanouts.indices.contains(index) else { return (changes, .failed("the GPU has no scanout \(index)")) }
             let scanout = scanouts[index]
-            if scanout.preferred == (width, height), scanout.served.map({ $0 == (width, height) }) == true,
+            let display = DisplaySpec(width: width, height: height, scale: scale)
+            if scanout.preferred.sameSize(as: display), scanout.served.map({ $0 == (width, height) }) == true,
                 events & Self.displayEvent == 0
             {
                 scanouts[index].change = Change(
                     number: changes, width: width, height: height, isServed: true, state: .acknowledged)
                 return (changes, .acknowledged)
             }
-            scanouts[index].preferred = (width, height)
+            scanouts[index].preferred = display
             events |= Self.displayEvent
             announceConfigurationChange()
             let state: ChangeState =
@@ -337,12 +357,7 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
             return displayInfo(for: request.header)
         case .getEDID(let scanoutID):
             guard let index = scanoutIndex(scanoutID) else { return reply(Response.invalidScanout) }
-            let preferred = scanouts[index].preferred
-            guard
-                let edid = EDID(
-                    width: preferred.width, height: preferred.height, limits: Self.displayLimits,
-                    offersHighRefresh: true)
-            else { return reply(Response.unspecified) }
+            guard let edid = edid(of: scanouts[index].preferred) else { return reply(Response.unspecified) }
             return GPUReply.edid(for: request.header, edid.bytes)
         case .resourceCreate2D(let id, let format, let width, let height):
             return reply(create(id: id, format: format, width: Int(width), height: Int(height)))
@@ -388,7 +403,7 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
             return GPUScanoutMode(x: x, y: 0, width: scanout.preferred.width, height: scanout.preferred.height)
         }
         for index in scanouts.indices {
-            let preferred = scanouts[index].preferred
+            let preferred = (scanouts[index].preferred.width, scanouts[index].preferred.height)
             scanouts[index].served = preferred
             if let pending = scanouts[index].change, pending.state == .announced,
                 (pending.width, pending.height) == preferred
@@ -594,6 +609,7 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
     struct SavedScanout: Codable, Equatable, Sendable {
         var preferredWidth: Int
         var preferredHeight: Int
+        var preferredScale: Int
         var served: SavedSize?
         var resource: UInt32?
         var rectangle: SavedRectangle?
@@ -637,6 +653,7 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
                     scanouts: scanouts.map { scanout in
                         SavedScanout(
                             preferredWidth: scanout.preferred.width, preferredHeight: scanout.preferred.height,
+                            preferredScale: scanout.preferred.scale,
                             served: scanout.served.map { SavedSize(width: $0.width, height: $0.height) },
                             resource: scanout.shown?.resource,
                             rectangle: scanout.shown.map {
@@ -682,9 +699,11 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         }
         guard
             saved.scanouts.allSatisfy({ scanout in
-                scanout.frames >= 0
-                    && EDID(width: scanout.preferredWidth, height: scanout.preferredHeight, limits: Self.displayLimits)
-                        != nil
+                scanout.frames >= 0 && DisplaySpec.scales.contains(scanout.preferredScale)
+                    && edid(
+                        of: DisplaySpec(
+                            width: scanout.preferredWidth, height: scanout.preferredHeight,
+                            scale: scanout.preferredScale)) != nil
             }),
             saved.events & ~Self.displayEvent == 0, saved.resources.allSatisfy({ $0.id != 0 }),
             Set(saved.resources.map(\.id)).count == saved.resources.count
@@ -698,7 +717,8 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         }
         let restoredScanouts = try saved.scanouts.map { saved in
             var scanout = Scanout(
-                preferred: (saved.preferredWidth, saved.preferredHeight),
+                preferred: DisplaySpec(
+                    width: saved.preferredWidth, height: saved.preferredHeight, scale: saved.preferredScale),
                 served: saved.served.map { ($0.width, $0.height) }, isDrawn: saved.isDrawn, frames: saved.frames)
             if let id = saved.resource, let rectangle = saved.rectangle {
                 let area = Rectangle(x: rectangle.x, y: rectangle.y, width: rectangle.width, height: rectangle.height)

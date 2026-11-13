@@ -61,6 +61,8 @@ public final class ScanoutPresenter: NSObject {
     private let listener = MTLSharedEventListener(
         dispatchQueue: DispatchQueue(label: "com.osmates.scanout.present", qos: .userInteractive))
     private(set) var pacer = PresentPacer()
+    // What the layer was last set to; the layer starts as `standard` has it.
+    public private(set) var presentation = ScanoutPresentation.standard
     // A window that is not on screen draws nothing; its layer keeps the last frame until it is again.
     public var isVisible: @MainActor () -> Bool = { true }
     public private(set) var presented = 0
@@ -84,6 +86,11 @@ public final class ScanoutPresenter: NSObject {
     public func tick(at now: ContinuousClock.Instant = .now) {
         guard let event, let wanted else { return }
         guard let number = pacer.next(wanted, at: now) else { return }
+        let presentation = source.presentation
+        if presentation != self.presentation {
+            layer.show(presentation)
+            self.presentation = presentation
+        }
         guard let drawable = layer.nextScanoutDrawable() else {
             pacer.missed(number)
             return

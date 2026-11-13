@@ -12,6 +12,8 @@ public final class AcceleratedGPU: NSObject, VZCustomVirtioDeviceConfigurationDe
     let transport: GPUTransport
     // The host-visible region's size, nil when the framework allows the device none.
     let hostVisibleSize: UInt64?
+    // The EDID says HDR (ADR-0206).
+    let highDynamicRange: Bool
     private var device: VZCustomVirtioDevice?
     private var driverRuns = false
     private var unread: [@Sendable () -> Void] = []
@@ -23,7 +25,11 @@ public final class AcceleratedGPU: NSObject, VZCustomVirtioDeviceConfigurationDe
     static let displayEvent: UInt32 = 1
 
     // A scanout of the machine's display; `renderer` runs on the GPU's thread.
-    public init(display: DisplaySpec, renderer: @escaping @Sendable () throws -> any GPURenderer) throws {
+    public init(
+        display: DisplaySpec, highDynamicRange: Bool = false,
+        renderer: @escaping @Sendable () throws -> any GPURenderer
+    ) throws {
+        self.highDynamicRange = highDynamicRange
         hostVisibleSize =
             VZCustomVirtioDeviceConfiguration.maximumAllowedSharedMemoryRegionCount > 0
             ? GPULimits.hostVisibleSize : nil
@@ -31,8 +37,9 @@ public final class AcceleratedGPU: NSObject, VZCustomVirtioDeviceConfigurationDe
             Self.logger.notice("The GPU has no host-visible region: the framework allows its devices none")
         }
         let gpu = VirglGPU(
-            width: display.width, height: display.height, edid: Self.edid(of: display)?.bytes,
-            hostVisible: hostVisibleSize != nil)
+            width: display.width, height: display.height,
+            edid: Self.edid(of: display, highDynamicRange: highDynamicRange)?.bytes,
+            hostVisible: hostVisibleSize != nil, highDynamicRange: highDynamicRange)
         try gpu.start(renderer: renderer)
         transport = GPUTransport(
             gpu: gpu, queue: DispatchQueue(label: "com.osmates.virtualization.gpu", qos: .userInitiated))
@@ -96,18 +103,19 @@ public final class AcceleratedGPU: NSObject, VZCustomVirtioDeviceConfigurationDe
     // MARK: - Display
 
     // The display's size, at the display's scale, tells a desktop that picks its scale from the density which to pick
-    // (ADR-0157). Nil for a display outside Linux's rule.
-    static func edid(of display: DisplaySpec) -> EDID? {
+    // (ADR-0157); HDR where the machine has it (ADR-0206). Nil for a display outside Linux's rule.
+    static func edid(of display: DisplaySpec, highDynamicRange: Bool = false) -> EDID? {
         let size = display.linuxPhysicalSize
         return EDID(
             width: display.width, height: display.height,
             limits: DisplaySpec.limits(engine: .virtualization, system: .linux, scale: display.scale),
-            imageSize: EDID.ImageSize(width: size.width, height: size.height))
+            imageSize: EDID.ImageSize(width: size.width, height: size.height),
+            highDynamicRange: highDynamicRange ? .standard : nil)
     }
 
     // `read` comes once the driver read them, at once while none runs; false for a size no EDID describes.
     public func resize(to display: DisplaySpec, read: @escaping @Sendable () -> Void) -> Bool {
-        guard let edid = Self.edid(of: display) else { return false }
+        guard let edid = Self.edid(of: display, highDynamicRange: highDynamicRange) else { return false }
         let queue = transport.queue
         gpu.setDisplay(width: display.width, height: display.height, edid: edid.bytes) { [weak self] in
             guard let self else { return read() }

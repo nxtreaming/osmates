@@ -63,8 +63,9 @@ import Testing
         R.request(R.header(0x0104) + R.words(x, 0, width, height, resource, 0))
     }
 
+    // B8G8R8X8, as `R.create2D` makes a resource.
     static func scanout(_ resource: UInt32, x: UInt32 = 0, width: UInt32, height: UInt32) -> GPUScanout {
-        GPUScanout(resource: resource, rectangle: GPURectangle(x: x, y: 0, width: width, height: height))
+        GPUScanout(resource: resource, rectangle: GPURectangle(x: x, y: 0, width: width, height: height), format: 2)
     }
 
     // Side by side from scanout 0 at the origin, each with its EDID; one past the count has none.

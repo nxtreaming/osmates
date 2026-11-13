@@ -8,6 +8,8 @@ public protocol ScanoutLayer: AnyObject {
     var drawableSize: CGSize { get }
     // Nil when none came in time.
     func nextScanoutDrawable() -> (any ScanoutDrawable)?
+    // The pixel format, colour space and EDR the next drawables have (ADR-0206).
+    func show(_ presentation: ScanoutPresentation)
 }
 
 // A texture the renderer draws into, which shows once presented.

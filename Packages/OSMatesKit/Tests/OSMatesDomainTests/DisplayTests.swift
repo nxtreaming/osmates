@@ -149,7 +149,9 @@ import Testing
         let fitted = { (width: Int, height: Int, scale: Int, system: GuestOperatingSystem?) in
             DisplaySpec.fitted(width: width, height: height, scale: scale, engine: .hypervisor, system: system)
         }
-        #expect(fitted(5120, 2880, 1, .windows) == DisplaySpec(width: 4088, height: 2299))
+        #expect(fitted(5120, 2880, 1, .windows) == DisplaySpec(width: 5120, height: 2880), "a 5K screen (ADR-0206)")
+        #expect(fitted(6016, 3384, 1, .windows) == DisplaySpec(width: 5456, height: 3072), "64 MiB at most")
+        #expect(fitted(5120, 2880, 1, .linux) == DisplaySpec(width: 4088, height: 2299))
         #expect(fitted(3025, 1890, 2, .windows) == DisplaySpec(width: 3024, height: 1890, scale: 2), "zoomed")
         #expect(fitted(1600, 900, 2, .windows) == DisplaySpec(width: 2560, height: 1440, scale: 2), "grown")
         #expect(fitted(2416, 1512, 2, .windows) == DisplaySpec(width: 2416, height: 1512, scale: 2))

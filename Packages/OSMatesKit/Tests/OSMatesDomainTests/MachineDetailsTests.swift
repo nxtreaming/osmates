@@ -46,7 +46,7 @@ import Testing
             startsAtLogin: true, watchdog: true,
             windowsDrivers: WindowsDriverRecord(set: "0123456789abcdef", name: "virtio-win", date: date),
             windowsDriversUndone: "fedcba9876543210", rosetta: true, secureBoot: true, acceleratedGraphics: true,
-            displayCount: 2, nestedVirtualization: true, guestNotice: GuestNotice(sequence: 1),
+            displayCount: 2, nestedVirtualization: true, highDynamicRange: true, guestNotice: GuestNotice(sequence: 1),
             imported: ImportRecord(.sample(), identity: .kept),
             dataDisks: [], diskBus: .nvme, egress: .open, disc: URL(filePath: "/Users/dat/x.iso"),
             guestHostName: "dev-2", credentials: [], templateSince: date)

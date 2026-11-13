@@ -21,6 +21,9 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     // A machine's displays on the engine, each a scanout of its virtio GPU; a spec file may leave it out, which is one
     // (ADR-0188).
     public var displayCount: Int?
+    // An EDID that says HDR10, and a window that shows a 16-bit floating-point scanout in EDR; absent is off
+    // (ADR-0206).
+    public var highDynamicRange: Bool?
     public var serialConsoleLog: URL?
     // What the machine resumes from instead of booting (ADR-0013, ADR-0064).
     public var savedState: SavedStateSource?
@@ -111,6 +114,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         network: NetworkAttachment? = nil,
         display: DisplaySpec? = nil,
         displayCount: Int? = nil,
+        highDynamicRange: Bool? = nil,
         serialConsoleLog: URL? = nil,
         savedState: SavedStateSource? = nil,
         suspension: URL? = nil,
@@ -151,6 +155,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.network = network
         self.display = display
         self.displayCount = displayCount
+        self.highDynamicRange = highDynamicRange
         self.serialConsoleLog = serialConsoleLog
         self.savedState = savedState
         self.suspension = suspension
@@ -232,6 +237,9 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
                 guard DisplaySpec.counts.contains(displayCount) else {
                     throw DisplayError.unsupportedCount(displayCount)
                 }
+            }
+            if highDynamicRange == true, !takesHighDynamicRange {
+                throw DisplayError.highDynamicRangeUnavailable
             }
         } catch let error as DisplayError {
             throw VirtualMachineSpecError.invalidDisplay(error)
@@ -356,6 +364,11 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     // A display on the engine, whose virtio GPU can offer more scanouts (ADR-0188).
     public var takesDisplayCount: Bool {
         boot.engine == .hypervisor && display != nil
+    }
+
+    // A display whose GPU gives an EDID: the engine's, or Virtualization.framework's accelerated one (ADR-0206).
+    public var takesHighDynamicRange: Bool {
+        display != nil && (boot.engine == .hypervisor || hasAcceleratedGraphics)
     }
 
     // The displays this run shows: a run on the basic display has the firmware's one (ADR-0114, ADR-0188).

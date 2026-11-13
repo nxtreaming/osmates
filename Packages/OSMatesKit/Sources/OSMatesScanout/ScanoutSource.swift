@@ -7,6 +7,10 @@ public protocol ScanoutSource: AnyObject, Sendable {
     var metalDevice: (any MTLDevice)? { get }
     // Changes each time the scanout shows something new.
     var generation: UInt64 { get }
+    // The virgl format of the resource the scanout shows, nil while it shows none (ADR-0206).
+    var scanoutFormat: UInt32? { get }
+    // The machine's EDID says HDR.
+    var highDynamicRange: Bool { get }
     // After the requests before; the GPU signals `event` with `value` once it drew, when `done` says it presented.
     func present(
         into texture: any MTLTexture, signal event: any MTLSharedEvent, value: UInt64,

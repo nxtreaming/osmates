@@ -367,6 +367,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         if let graphics, let size = spec.display, let slot = slots.gpu(of: spec) {
             let gpu = AcceleratedVirtioGPU(
                 memory: ram, ram: guestRAM, gpu: graphics.gpu, display: size, system: spec.guestSystem,
+                highDynamicRange: spec.highDynamicRange == true,
                 hostVisible: graphics.highWindow.map { HostVisibleRegion(window: $0) },
                 interruptLine: interruptLine(forSlot: slot), sendMessage: sendMessage)
             // Only the first display's size is the machine's (ADR-0044, ADR-0188).
@@ -378,7 +379,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             functions[slot] = gpu
         } else if let display, let size = spec.display, let slot = slots.gpu(of: spec) {
             let gpu = VirtioGPU(
-                memory: ram, width: size.width, height: size.height, scanouts: displays.count,
+                memory: ram, width: size.width, height: size.height, scale: size.scale, system: spec.guestSystem,
+                highDynamicRange: spec.highDynamicRange == true, scanouts: displays.count,
                 presented: { [weak self] scanout, width, height, isDrawn in
                     self?.displays[scanout].gpuPresented(width: width, height: height, isDrawn: isDrawn)
                 },

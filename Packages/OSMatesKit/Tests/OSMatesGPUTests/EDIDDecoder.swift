@@ -71,6 +71,74 @@ struct DecodedEDID {
                 block.payload.map { svd in (129...192).contains(svd) ? (Int(svd & 0x7F), true) : (Int(svd), false) }
             }
         }
+
+        // The blocks of tag 7, each by its extended tag code, the payload's first byte (7.5).
+        var extendedBlocks: [(code: Int, payload: [UInt8])] {
+            dataBlocks.filter { $0.tag == 7 && !$0.payload.isEmpty }.map {
+                (Int($0.payload[0]), Array($0.payload[1...]))
+            }
+        }
+
+        // The colorimetry data block, extended tag code 05h (7.5.5): byte 3 flags the colorimetries, BT.2020 RGB at
+        // bit 7; byte 4 has DCI-P3 at bit 7, bits 4 to 6 reserved, and the metadata profiles MD3 to MD0 at bits 3 to 0.
+        struct Colorimetry {
+            var colorimetries: UInt8
+            var dciP3: Bool
+            var metadataProfiles: UInt8
+
+            var rgb2020: Bool { colorimetries & 0x80 != 0 }
+        }
+
+        func colorimetry() throws -> Colorimetry? {
+            guard let block = extendedBlocks.first(where: { $0.code == 0x05 }) else { return nil }
+            guard block.payload.count == 2 else {
+                throw Failure(description: "a colorimetry block of \(block.payload)")
+            }
+            guard block.payload[1] & 0x70 == 0 else {
+                throw Failure(description: "colorimetry's reserved bits are set")
+            }
+            return Colorimetry(
+                colorimetries: block.payload[0], dciP3: block.payload[1] & 0x80 != 0,
+                metadataProfiles: block.payload[1] & 0x0F)
+        }
+
+        // CTA-861.3's HDR static metadata data block, extended tag code 06h: the EOTFs, the static metadata types, and
+        // up to three luminance codes, a maximum and a frame average of 50 x 2^(code / 32) cd/m² and a minimum of the
+        // maximum x (code / 255)² / 100.
+        struct StaticMetadata {
+            var traditionalSDR: Bool
+            var traditionalHDR: Bool
+            var smpteST2084: Bool
+            var hybridLogGamma: Bool
+            var type1: Bool
+            var maximumLuminance: Double?
+            var maximumFrameAverageLuminance: Double?
+            var minimumLuminance: Double?
+        }
+
+        func staticMetadata() throws -> StaticMetadata? {
+            guard let block = extendedBlocks.first(where: { $0.code == 0x06 }) else { return nil }
+            let payload = block.payload
+            guard (2...5).contains(payload.count) else { throw Failure(description: "HDR metadata of \(payload)") }
+            guard payload[0] & 0xF0 == 0, payload[1] & 0xFE == 0 else {
+                throw Failure(description: "HDR metadata's reserved bits are set")
+            }
+            func luminance(_ index: Int) -> Double? {
+                guard index < payload.count, payload[index] != 0 else { return nil }
+                return 50 * pow(2, Double(payload[index]) / 32)
+            }
+            let maximum = luminance(2)
+            var minimum: Double?
+            if payload.count > 4 {
+                guard let maximum else { throw Failure(description: "a minimum luminance without a maximum") }
+                minimum = maximum * pow(Double(payload[4]) / 255, 2) / 100
+            }
+            return StaticMetadata(
+                traditionalSDR: payload[0] & 0x01 != 0, traditionalHDR: payload[0] & 0x02 != 0,
+                smpteST2084: payload[0] & 0x04 != 0, hybridLogGamma: payload[0] & 0x08 != 0,
+                type1: payload[1] & 0x01 != 0,
+                maximumLuminance: maximum, maximumFrameAverageLuminance: luminance(3), minimumLuminance: minimum)
+        }
     }
 
     var manufacturer: String
@@ -81,6 +149,8 @@ struct DecodedEDID {
     var bitsPerColor: Int?
     var imageSizeInCentimetres: (width: Int, height: Int)
     var features: UInt8
+    // Feature support bit 1 (3.6.4): the preferred timing has the native pixel format and refresh rate.
+    var preferredTimingIsNative: Bool { features & 0x02 != 0 }
     var established: Set<String>
     var standard: [StandardTiming]
     var descriptors: [Descriptor]

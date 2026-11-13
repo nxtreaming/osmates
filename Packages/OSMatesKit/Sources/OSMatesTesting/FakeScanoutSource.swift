@@ -19,6 +19,9 @@ public final class FakeScanoutSource: ScanoutSource, @unchecked Sendable {
         public var holdsEvents = false
         // The B8G8R8A8 pixel every read gives.
         public var pixel: [UInt8] = [0x40, 0x80, 0xC0, 0xFF]
+        // The virgl format of what the scanout shows, B8G8R8A8 by default.
+        public var format: UInt32? = 1
+        public var highDynamicRange = false
     }
 
     public let metalDevice: (any MTLDevice)?
@@ -41,6 +44,10 @@ public final class FakeScanoutSource: ScanoutSource, @unchecked Sendable {
     }
 
     public var generation: UInt64 { state.withLock { $0.generation } }
+
+    public var scanoutFormat: UInt32? { state.withLock { $0.format } }
+
+    public var highDynamicRange: Bool { state.withLock { $0.highDynamicRange } }
 
     public func present(
         into texture: any MTLTexture, signal event: any MTLSharedEvent, value: UInt64,

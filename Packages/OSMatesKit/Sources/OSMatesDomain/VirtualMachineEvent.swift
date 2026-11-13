@@ -476,6 +476,8 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var fixedAddress: IPv4Address?
     // True while a library machine has more displays than its guest's display driver draws (ADR-0188).
     public var guestDrawsOneDisplay: Bool?
+    // True while a library machine has HDR its guest's display driver does not draw (ADR-0206).
+    public var guestDrawsNoHighDynamicRange: Bool?
     // What the machine has on its engine and lacks against the other; a spec file's from its spec (ADR-0187).
     public var engine: EngineFacts?
 
@@ -496,6 +498,7 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         self.status = status
         self.configuration = configuration.map(MachineDetails.init)
         guestDrawsOneDisplay = configuration?.guestDrawsOneDisplay == true ? true : nil
+        guestDrawsNoHighDynamicRange = configuration?.guestDrawsNoHighDynamicRange == true ? true : nil
         self.display = display
         self.agent = agent
         self.snapshots = snapshots
