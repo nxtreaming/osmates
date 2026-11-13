@@ -100,5 +100,7 @@ Manager draws through the ramfb's GOP.
 - Point 4 is amended by [ADR-0157](0157-accelerated-linux-graphics.md) (2026-11-12): the same rule chooses between the
   ramfb and the scanout of the engine's accelerated GPU, which the window presents on a Metal layer and screenshots
   read from its renderer.
+- Point 3 is amended by [ADR-0206](0206-retina-and-hdr-displays-for-windows.md) (2026-11-13): a Windows display's
+  EDID gives its physical size, a size past a detailed timing prefers its half, and HDR adds its CTA-861 blocks.
 
 Tests: `VirtioGPUTests`, `MachineDisplayTests`, `WindowsDriverTests`, `FileMachineStoreTests`.

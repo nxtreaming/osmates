@@ -173,6 +173,12 @@ date: 2026-11-12
 - **A firmware without Secure Boot for the clone.** It changes `firmware.fd`, which a firmware update and its
   snapshots track, and drops every key with it.
 
+## Amendments
+
+- Point 10 is amended by [ADR-0206](0206-retina-and-hdr-displays-for-windows.md) (2026-11-13): a blob scanout's
+  rectangle goes up to 8192 pixels a side and 16,777,216 pixels, still 64 MiB at most, so the copy holds a Windows
+  display of a 5K screen's 5120 x 2880; one past either bound gets `ERR_INVALID_PARAMETER`, where a side past 4096 did.
+
 Tests: `AcceleratedVirtioGPUTests`, `HostVisibleRegionTests`, `EngineGraphicsTests`, `HighPCIWindowTests`,
 `VirglDeviceScanoutTests`, `VirglGPUScanoutTests`, `VirglDeviceScanoutBlobTests`,
 `VirglRendererTests.drawsAScanoutOfABlobFromItsCopy`, `HypervisorFuzzTests` (`virtio-gpu-3d`), `EngineChoiceTests`,

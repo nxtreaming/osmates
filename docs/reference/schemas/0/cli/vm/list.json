@@ -1694,6 +1694,9 @@
           },
           "type": "array"
         },
+        "highDynamicRange": {
+          "type": "boolean"
+        },
         "id": {
           "$ref": "#/$defs/VirtualMachineID"
         },

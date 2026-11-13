@@ -50,6 +50,8 @@ To set a size the **Size** menu doesn't list:
 
 Linux and Windows widths go in steps of 8. Windows and Linux machines also have **Retina**. For Linux, see [Draw sharp on a Retina screen](linux-use.md#draw-sharp-on-a-retina-screen).
 
+A Windows window in full screen on a 5K display gets 5120 × 2880 pixels at 200%. Windows sizes go up to 16,777,216 pixels. A 6K display gets 5456 × 3072, scaled to fit.
+
 In Terminal:
 
 ```sh
