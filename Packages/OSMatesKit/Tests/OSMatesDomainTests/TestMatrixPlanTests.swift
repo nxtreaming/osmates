@@ -54,6 +54,21 @@ import Testing
         #expect(limits.admits(Self.entry("c", .linux), besides: [running[0]]))
     }
 
+    // A trajectory run's clones of one machine, by the same rule; at least one.
+    @Test func countsClonesOfOneMachineThatRunAtOnce() {
+        let mac = MatrixLimits(parallel: nil, host: 24 << 30, inUse: 0)
+        #expect(mac.memory == 20 << 30)
+        #expect(mac.concurrent(8, system: .linux, memorySize: 4 << 30) == 5)
+        #expect(mac.concurrent(3, system: .linux, memorySize: 4 << 30) == 3)
+        #expect(mac.concurrent(8, system: .macOS, memorySize: 4 << 30) == 2)
+        #expect(mac.concurrent(8, system: .windows, memorySize: 64 << 30) == 1)
+        #expect(MatrixLimits(parallel: 2).concurrent(8, system: .linux, memorySize: 1 << 30) == 2)
+        #expect(MatrixLimits(parallel: nil, host: 2 << 30, inUse: 0).concurrent(4, system: .linux, memorySize: 1) == 1)
+        #expect(MatrixLimits().concurrent(4, system: .linux, memorySize: 0) == 4)
+        #expect(MatrixLimits(memory: 1 << 40).concurrent(4, system: .linux, memorySize: .max) == 1)
+        #expect(MatrixLimits().concurrent(0, system: .linux, memorySize: 1) == 1)
+    }
+
     // MARK: - Each machine's run
 
     @Test func runsTheScriptForEachSystem() throws {
