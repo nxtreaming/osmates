@@ -20,7 +20,7 @@ VIRGL_INPUTS  := scripts/build/virgl-requirements.txt \
 	$(foreach id,angle libepoxy virglrenderer venus-protocol mesa vulkan-loader,ThirdParty/$(id)/component.json)
 SWIFT_SOURCES := OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesRemoteHelper OSMatesSBOMTool OSMatesUITests \
 	$(PACKAGE)/Package.swift $(PACKAGE)/Sources $(PACKAGE)/Tests Packages/OSMatesEdition/Package.swift \
-	Packages/OSMatesEdition/Sources osmates-agent/macos/capture
+	Packages/OSMatesEdition/Sources osmates-agent/macos/capture scripts/test/metal-probe
 AGENT         := osmates-agent
 AGENT_VARIANT := .build/agent-variant
 UPDATE_VARIANT := .build/xcode-update-variant
@@ -29,6 +29,7 @@ AGENT_TARGETS := aarch64-unknown-linux-musl aarch64-pc-windows-gnullvm aarch64-a
 ARCH_PROBES   := .cache/arch-probes
 GRAPHICS_PROBES := .cache/graphics-probes
 STATE_PROBE   := .build/state-probe/osmates-state-probe
+METAL_PROBE   := .build/metal-probe/osmates-metal-probe
 TEST_TOOLS    := .cache/test-tools
 FIO_MSI       := $(TEST_TOOLS)/fio-3.43-x64.msi
 BENCH_TOOLS   := $(TEST_TOOLS)/bench
@@ -262,6 +263,12 @@ $(STATE_PROBE): FORCE
 	install -m 0755 "$$(swift build --package-path $(PACKAGE) --show-bin-path)/OSMatesStateProbe" $@
 	codesign --force --sign - --entitlements $(PACKAGE)/Sources/OSMatesStateProbe/OSMatesStateProbe.entitlements $@
 
+## The Metal probe, which the benchmark runs in a macOS guest and on the Mac (ADR-0171); the linker signs it ad hoc.
+METAL_PROBE_BUILD := swift build -c release --package-path scripts/test/metal-probe --scratch-path .build/metal-probe/build
+$(METAL_PROBE): FORCE
+	$(METAL_PROBE_BUILD)
+	install -m 0755 "$$($(METAL_PROBE_BUILD) --show-bin-path)/osmates-metal-probe" $@
+
 ## fio, which the Windows suite runs in its guest to measure the disk; GPLv2, for the tests only (ADR-0046).
 $(FIO_MSI): scripts/test/fetch-test-tools.sh
 	scripts/test/fetch-test-tools.sh $(TEST_TOOLS) fio
@@ -319,7 +326,7 @@ windows-base macos-base uitest contract: $(TEST_GUEST)/Image
 # swift test links libtpms and virglrenderer, which a build makes first unless SOAK_APP skips it.
 windows-base soak: $(LIBTPMS) $(VIRGL)
 soak: $(TEST_GUEST)/Image $(WINDOWS_UPDATE)/build.txt
-benchmark: $(BENCH_TOOLS)/macos/iperf3 $(FIO_MSI)
+benchmark: $(BENCH_TOOLS)/macos/iperf3 $(FIO_MSI) $(METAL_PROBE)
 
 ## Registers the LaunchAgent for the run and unregisters it afterwards.
 integration-locked: build agent-variant $(STATE_PROBE) ## Run integration while the integration lock is held.
@@ -413,7 +420,7 @@ benchmark-locked: ## Run benchmark while the integration lock is held.
 	$(MAKE) --no-print-directory build CONFIGURATION=Release
 	scripts/test/with-daemon.sh "$(abspath $(BENCH_APP))" python3 -I scripts/test/benchmark.py run \
 		--app "$(abspath $(BENCH_APP))" --machine "$(BENCH_MACHINE)" --guest-tools "$(abspath $(BENCH_TOOLS))" \
-		--fio-msi "$(abspath $(FIO_MSI))" \
+		--fio-msi "$(abspath $(FIO_MSI))" --metal-probe "$(abspath $(METAL_PROBE))" \
 		--invocation 'make benchmark BENCH_MACHINE=$(BENCH_MACHINE)$(if $(BENCH_OPTIONS), BENCH_OPTIONS="$(BENCH_OPTIONS)")' \
 		$(BENCH_OPTIONS)
 

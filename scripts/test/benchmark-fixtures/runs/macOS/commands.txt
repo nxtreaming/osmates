@@ -1,0 +1,12 @@
+2026-11-10T14:00:00Z osmates vm list --json
+2026-11-10T14:00:00Z osmates vm info bench-macos --json
+2026-11-10T14:00:01Z .build/metal-probe/osmates-metal-probe
+2026-11-10T14:00:04Z osmates vm clone bench-macos bench-20261110t140000z --egress open --owner-pid 4242
+2026-11-10T14:00:06Z osmates vm start bench-20261110t140000z --wait agent --no-window
+2026-11-10T14:00:41Z osmates vm info bench-20261110t140000z --json
+2026-11-10T14:01:41Z osmates vm copy .build/metal-probe/osmates-metal-probe bench-20261110t140000z:/private/var/tmp/osmates-bench-metal-probe
+2026-11-10T14:01:42Z osmates vm exec bench-20261110t140000z --json -- /bin/chmod 755 /private/var/tmp/osmates-bench-metal-probe
+2026-11-10T14:01:42Z osmates vm exec bench-20261110t140000z --json -- /private/var/tmp/osmates-bench-metal-probe
+2026-11-10T14:01:46Z osmates vm stop bench-20261110t140000z --force
+2026-11-10T14:01:46Z osmates vm info bench-20261110t140000z --json
+2026-11-10T14:01:52Z osmates vm delete bench-20261110t140000z

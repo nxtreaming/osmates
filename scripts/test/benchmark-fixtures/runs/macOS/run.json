@@ -1,0 +1,53 @@
+{
+  "run": "20261110T140000Z",
+  "machine": "bench-macos",
+  "system": "macOS",
+  "machineConfiguration": {
+    "cpuCount": 4,
+    "memorySize": 8589934592,
+    "diskSize": 68719476736,
+    "diskBus": null,
+    "network": "nat",
+    "acceleratedGraphics": false,
+    "origin": "macbase",
+    "source": {
+      "image": "macos",
+      "version": "27.1",
+      "build": "26B5050"
+    }
+  },
+  "guest": "macOS 27.1",
+  "started": "2026-11-10T14:00:00Z",
+  "ended": "2026-11-10T14:01:52Z",
+  "invocation": "make benchmark BENCH_MACHINE=bench-macos BENCH_OPTIONS=\"--only metal\"",
+  "mac": {
+    "name": "Mac mini",
+    "model": "Mac16,11",
+    "chip": "Apple M4 Pro",
+    "cores": 12,
+    "memoryGiB": 24
+  },
+  "macos": {
+    "version": "27.0.1",
+    "build": "27A510"
+  },
+  "osmates": {
+    "version": "0.1.0",
+    "build": "7",
+    "configuration": "Release",
+    "commit": "254b673f"
+  },
+  "tools": {},
+  "groups": [
+    "metal"
+  ],
+  "counts": {
+    "runs": 20,
+    "boots": 5,
+    "fio": 3,
+    "iperf3": 3,
+    "screenshots": 20,
+    "snapshots": 5,
+    "settleSeconds": 60
+  }
+}

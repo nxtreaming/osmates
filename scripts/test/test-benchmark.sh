@@ -18,6 +18,7 @@ mkdir -p "$WORK/OSMates.app/Contents/Helpers" "$WORK/tools/macos"
 ln -s "$SCRIPTS/fakes/osmates" "$WORK/OSMates.app/Contents/Helpers/osmates"
 ln -s "$SCRIPTS/fakes/iperf3" "$WORK/tools/macos/iperf3"
 ln -s "$SCRIPTS/fakes/iperf3" "$WORK/tools/macos/fio"
+ln -s "$SCRIPTS/fakes/metal-probe" "$WORK/metal-probe"
 plutil -create xml1 "$WORK/OSMates.app/Contents/Info.plist"
 plutil -insert CFBundleShortVersionString -string 0.1.0 "$WORK/OSMates.app/Contents/Info.plist"
 plutil -insert CFBundleVersion -string 7 "$WORK/OSMates.app/Contents/Info.plist"
@@ -35,7 +36,8 @@ bench() {
     mkdir -p "$WORK/$name/fake"
     env "${settings[@]}" python3 -I "$SCRIPTS/benchmark.py" run --app "$WORK/OSMates.app" \
         --machine debian --run 20261110T120000Z --output "$WORK/$name" --guest-tools "$WORK/tools" --poll 0 \
-        --settle 0 --runs 3 --boots 2 --fio-runs 2 --iperf3-runs 2 --screenshots 2 --snapshots 2 "$@"
+        --settle 0 --runs 3 --boots 2 --fio-runs 2 --iperf3-runs 2 --screenshots 2 --snapshots 2 \
+        --metal-probe "$WORK/metal-probe" "$@"
 }
 
 # column <csv> <metric> <column>: that column of each of the metric's rows.
@@ -116,6 +118,7 @@ grep -qx "vm copy $SCRIPTS/benchmark.fio bench-20261110t120000z:/var/tmp/benchma
     fail "the job file was not copied into the guest"
 cmp -s "$SCRIPTS/benchmark.fio" "$WORK/linux/benchmark.fio" || fail "the run's folder lacks the job file it ran"
 ! grep -q "apt-get" "$calls" || fail "it installed tools the guest has"
+! grep -q "metal-probe" "$calls" && [[ ! -e "$WORK/linux/fake/metal-probe" ]] || fail "a Linux run measured Metal"
 [[ ! -e "$WORK/linux/screenshot.png" ]] || fail "a screenshot stayed in the run's folder"
 commands="$WORK/linux/commands.txt"
 time='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
@@ -147,6 +150,8 @@ run="$WORK/linux/run.json"
     fail "run.json is $(cat "$run")"
 [[ "$(field "$run" 'd["counts"]')" == '{"runs": 3, "boots": 2, "fio": 2, "iperf3": 2, "screenshots": 2, "snapshots": 2, "settleSeconds": 0}' ]] ||
     fail "run.json's counts are $(field "$run" 'd["counts"]')"
+[[ "$(field "$run" 'd["groups"]')" == '["run", "boot", "fio", "iperf3", "screenshot", "snapshot"]' ]] ||
+    fail "run.json's groups are $(field "$run" 'd["groups"]')"
 field "$run" 'd["started"] <= d["ended"]' | grep -qx true || fail "the run ends before it starts: $(cat "$run")"
 # The source machine's configuration, without its MAC address, identifier or image location.
 [[ "$(field "$run" 'd["machineConfiguration"]')" == '{"cpuCount": 4, "memorySize": 8589934592, "diskSize": 68719476736, "diskBus": "nvme", "network": "nat", "acceleratedGraphics": false, "origin": "debian-base", "source": {"image": "debian-13", "version": "13.2", "digest": "sha512:4f1c"}}' ]] ||
@@ -158,6 +163,9 @@ summary="$WORK/linux/summary.json"
 [[ "$(field "$summary" '[d["placeholder"], [r["system"] for r in d["runs"]], [r["run"] for r in d["runs"]]]')" == \
     '[false, ["windows", "macOS", "linux"], [null, null, "20261110T120000Z"]]' ]] ||
     fail "the run's summary is $(field "$summary" '[r["system"] for r in d["runs"]]')"
+[[ "$(field "$summary" '[r["metal"] for r in d["runs"]]')" == \
+    '[null, {"note": "not measured yet", "files": [], "guest": null, "mac": null}, null]' ]] ||
+    fail "the summary's Metal is $(field "$summary" '[r["metal"] for r in d["runs"]]')"
 [[ "$(field "$summary" '[m for m in d["runs"][2]["metrics"] if m["metric"] == "fio-random-read"][0]')" == \
     '{"metric": "fio-random-read", "samples": 2, "p50": 83199.5, "p95": 83199.5, "min": 83199.5, "max": 83199.5, "command": "'"$fio_expected"'", "note": ""}' ]] ||
     fail "the summary's random reads are $(field "$summary" '[m for m in d["runs"][2]["metrics"] if m["metric"] == "fio-random-read"]')"
@@ -260,14 +268,143 @@ grep -qx "vm copy $SCRIPTS/benchmark.fio bench-20261110t120000z:/private/var/tmp
     fail "macOS fio ran $(column "$WORK/mac/samples.csv" fio-random-write command | head -1)"
 [[ "$(column "$WORK/mac/samples.csv" iperf3-guest-to-host command | head -1)" == *" -- /private/var/tmp/osmates-bench-iperf3 --client 127.0.0.1 "* ]] ||
     fail "macOS iperf3 ran $(column "$WORK/mac/samples.csv" iperf3-guest-to-host command | head -1)"
+[[ ! -e "$WORK/mac/fake/metal-probe" && ! -e "$WORK/mac/metal-guest.json" ]] || fail "--only fio,iperf3 measured Metal"
+[[ "$(field "$WORK/mac/summary.json" 'd["runs"][1]["metal"]')" == \
+    '{"note": "not measured: left out of this run with --only", "files": [], "guest": null, "mac": null}' ]] ||
+    fail "Metal left out with --only does not say so: $(field "$WORK/mac/summary.json" 'd["runs"][1]["metal"]')"
+
+# Metal: the probe runs on the Mac with no machine running, then in the guest through vm exec, and both reports stay.
+bench metal FAKE_SYSTEM=macOS FAKE_GUEST="macOS 27.1" --only metal >"$WORK/metal.out" 2>&1 ||
+    fail "the Metal run failed: $(cat "$WORK/metal.out")"
+calls="$WORK/metal/fake/calls"
+[[ "$(cat "$WORK/metal/fake/metal-probe" 2>/dev/null)" == ran ]] || fail "the probe did not run once on the Mac"
+grep -qx "vm copy $WORK/metal-probe bench-20261110t120000z:/private/var/tmp/osmates-bench-metal-probe" "$calls" ||
+    fail "the probe was not copied into the guest"
+grep -qx "vm exec bench-20261110t120000z --json -- /bin/chmod 755 /private/var/tmp/osmates-bench-metal-probe" "$calls" ||
+    fail "the probe was not made executable in the guest"
+grep -qx "vm exec bench-20261110t120000z --json -- /private/var/tmp/osmates-bench-metal-probe" "$calls" ||
+    fail "the probe did not run in the guest"
+commands="$WORK/metal/commands.txt"
+mac_line="$(grep -nxE "$time $WORK/metal-probe" "$commands" | cut -d: -f1)"
+clone_line="$(grep -n " osmates vm clone " "$commands" | cut -d: -f1)"
+[[ -n "$mac_line" && -n "$clone_line" && "$mac_line" -lt "$clone_line" ]] ||
+    fail "commands.txt does not list the Mac's probe before the clone: $(cat "$commands")"
+for side in guest mac; do
+    python3 -I -c 'import json, sys; sys.exit(json.load(open(sys.argv[1])) != json.load(open(sys.argv[2])))' \
+        "$WORK/metal/metal-$side.json" "$FIXTURES/metal-$side.json" || fail "metal-$side.json is not the probe's report"
+done
+grep -q "the guest's Metal probe: Apple Paravirtual device, apple1, " "$WORK/metal.out" ||
+    fail "the run did not show the guest's device"
+[[ "$(field "$WORK/metal/run.json" '[d["groups"], "failure" in d]')" == '[["metal"], false]' ]] ||
+    fail "the Metal run's run.json is $(cat "$WORK/metal/run.json")"
+[[ "$(cat "$WORK/metal/fake/deleted")" == bench-20261110t120000z ]] || fail "the Metal run kept its clone"
+# The same reports as the fixture run's give the same section, hashes included.
+[[ "$(field "$WORK/metal/summary.json" 'd["runs"][1]["metal"]')" == "$(field "$FIXTURES/summary.json" 'd["runs"][1]["metal"]')" ]] ||
+    fail "the Metal run's summary is $(field "$WORK/metal/summary.json" 'd["runs"][1]["metal"]')"
+
+# Metal only on a Linux machine has nothing to measure, and clones nothing.
+if bench linux-metal --only metal >"$WORK/linux-metal.out" 2>&1; then
+    fail "--only metal ran on a Linux machine"
+fi
+grep -q "debian is a linux machine: Metal is measured in macOS guests only" "$WORK/linux-metal.out" ||
+    fail "the refusal is $(cat "$WORK/linux-metal.out")"
+! grep -q "vm clone" "$WORK/linux-metal/fake/calls" || fail "--only metal cloned a Linux machine"
+
+# A guest probe that fails, or prints a report out of shape, fails the run, keeps no report and deletes the clone.
+if bench metal-failed FAKE_SYSTEM=macOS FAKE_FAIL=metal --only metal >"$WORK/metal-failed.out" 2>&1; then
+    fail "a failed guest probe passed"
+fi
+failure="/private/var/tmp/osmates-bench-metal-probe exited 1 in the guest: osmates-metal-probe: this system has no Metal device"
+grep -qF "$failure" "$WORK/metal-failed.out" ||
+    fail "the guest probe's failure is $(cat "$WORK/metal-failed.out")"
+[[ "$(cat "$WORK/metal-failed/fake/deleted" 2>/dev/null)" == bench-20261110t120000z ]] ||
+    fail "a failed guest probe kept its clone"
+python3 -I -c '
+import json, sys
+report = json.load(open(sys.argv[1]))
+report["device"]["families"].append("vulkan1")
+json.dump(report, open(sys.argv[2], "w"))
+' "$FIXTURES/metal-guest.json" "$WORK/vulkan.json"
+if bench metal-shape FAKE_SYSTEM=macOS FAKE_METAL_GUEST="$WORK/vulkan.json" --only metal >"$WORK/metal-shape.out" 2>&1; then
+    fail "a guest report with another API's family passed"
+fi
+grep -q "the guest's Metal probe: device.families is " "$WORK/metal-shape.out" ||
+    fail "the refusal of the guest's report is $(cat "$WORK/metal-shape.out")"
+[[ ! -e "$WORK/metal-shape/metal-guest.json" ]] || fail "a refused report was kept"
+[[ "$(cat "$WORK/metal-shape/fake/deleted" 2>/dev/null)" == bench-20261110t120000z ]] ||
+    fail "a refused guest report kept its clone"
+
+# What metal_report refuses: the guest is untrusted, so each field has a type and a range.
+python3 -I - "$SCRIPTS" "$FIXTURES/metal-guest.json" <<'EOF' || fail "metal_report took a report out of shape"
+import copy, json, sys
+sys.path.insert(0, sys.argv[1])
+import benchmark
+
+good = json.load(open(sys.argv[2]))
+benchmark.metal_report(json.dumps(good), "the fixture")
+
+def changed(change):
+    report = copy.deepcopy(good)
+    change(report)
+    return json.dumps(report)
+
+cases = {
+    "an extra key": changed(lambda r: r.update(shim=True)),
+    "a missing key": changed(lambda r: r["device"].pop("raytracing")),
+    "a family of another API": changed(lambda r: r["device"]["families"].append("vulkan1")),
+    "a family twice": changed(lambda r: r["device"]["families"].append("apple1")),
+    "a family that is no text": changed(lambda r: r["device"]["families"].append(7)),
+    "a control character in the name": changed(lambda r: r["device"].update(name="GPU\u001b[2J")),
+    "an empty name": changed(lambda r: r["device"].update(name="")),
+    "a long name": changed(lambda r: r["device"].update(name="G" * 129)),
+    "a third argument buffers tier": changed(lambda r: r["device"].update(argumentBuffersTier=3)),
+    "a flag as a number": changed(lambda r: r["device"].update(raytracing=1)),
+    "a size as a flag": changed(lambda r: r["device"].update(maxBufferLength=True)),
+    "a negative size": changed(lambda r: r["device"].update(recommendedMaxWorkingSetSize=-1)),
+    "a size past 2^53": changed(lambda r: r["device"].update(maxBufferLength=2**60)),
+    "a version that is no version": changed(lambda r: r["operatingSystem"].update(version="27")),
+    "a build with a space": changed(lambda r: r["operatingSystem"].update(build="26B 5050")),
+    "a time of zero": changed(lambda r: r["compute"]["samples"][0].update(wallMilliseconds=0)),
+    "a negative GPU time": changed(lambda r: r["render"]["samples"][0].update(gpuMilliseconds=-1.5)),
+    "a time as text": changed(lambda r: r["render"]["samples"][0].update(wallMilliseconds="1.5")),
+    "no samples": changed(lambda r: r["compute"].update(samples=[])),
+    "too many samples": changed(lambda r: r["compute"].update(samples=r["compute"]["samples"] * 201)),
+    "a sample with another key": changed(lambda r: r["compute"]["samples"][0].update(cpu=1)),
+    "no threads": changed(lambda r: r["compute"].update(threads=0)),
+    "a report that is a list": "[]",
+    "a NaN": json.dumps(good).replace('"wallMilliseconds": 13.912', '"wallMilliseconds": NaN'),
+    "a key twice": json.dumps(good).replace('"raytracing": false', '"raytracing": false, "raytracing": true'),
+    "no JSON": "osmates",
+    "too much text": " " * (1 << 20) + json.dumps(good),
+    "nesting past the stack": "[" * 100000,
+}
+taken = []
+for name, text in cases.items():
+    if text == json.dumps(good):
+        taken.append(f"{name} changed nothing")
+        continue
+    try:
+        benchmark.metal_report(text, "the guest's Metal probe")
+        taken.append(name)
+    except benchmark.Failure as failure:
+        if not str(failure).startswith("the guest's Metal probe"):
+            taken.append(f"{name}: {failure}")
+print("\n".join(taken))
+sys.exit(1 if taken else 0)
+EOF
 
 # summary: the fixture runs give the fixture's JSON in either order, with systems in the site's order.
 runs="$FIXTURES/runs"
-python3 -I "$SCRIPTS/benchmark.py" summary --output "$WORK/summary.json" "$runs/windows" "$runs/linux" ||
+python3 -I "$SCRIPTS/benchmark.py" summary --output "$WORK/summary.json" "$runs/windows" "$runs/macOS" "$runs/linux" ||
     fail "summary failed"
 diff -u "$FIXTURES/summary.json" "$WORK/summary.json" || fail "the summary differs from the fixture's"
-python3 -I "$SCRIPTS/benchmark.py" summary "$runs/linux" "$runs/windows" >"$WORK/reversed.json" || fail "summary failed"
+python3 -I "$SCRIPTS/benchmark.py" summary "$runs/linux" "$runs/macOS" "$runs/windows" >"$WORK/reversed.json" ||
+    fail "summary failed"
 diff -u "$FIXTURES/summary.json" "$WORK/reversed.json" || fail "the order of the folders changed the summary"
+for side in guest mac; do
+    cmp -s "$runs/macOS/metal-$side.json" "$FIXTURES/metal-$side.json" ||
+        fail "the macOS fixture run's metal-$side.json is not the probe's fixture"
+done
 
 # p50 and p95 lie between the closest ranks, computed here without statistics.
 python3 -I - "$WORK/summary.json" "$runs" <<'EOF' || fail "a percentile differs from the closest ranks'"
@@ -296,9 +433,32 @@ for run in summary["runs"]:
                 wrong.append(f"{run['system']} {metric['metric']} {key} {metric[key]}, not {rank(values, share)}")
         if (metric["min"], metric["max"]) != (min(values), max(values)):
             wrong.append(f"{run['system']} {metric['metric']} extremes")
+    for side, report in ((side, (run["metal"] or {}).get(side)) for side in ("guest", "mac")):
+        if report is None:
+            continue
+        raw = json.load(open(f"{sys.argv[2]}/{run['system']}/metal-{side}.json"))
+        if (report["device"], report["operatingSystem"]) != (raw["device"], raw["operatingSystem"]):
+            wrong.append(f"{side}'s Metal device is not its report's")
+        for line in report["benchmarks"]:
+            part = raw[line["benchmark"]]
+            wall = [s["wallMilliseconds"] for s in part["samples"]]
+            gpu = [s["gpuMilliseconds"] for s in part["samples"]]
+            work = part["floatOperations"] if line["benchmark"] == "compute" else part["width"] * part["height"] * part["layers"]
+            p50 = rank(wall, 0.5)
+            expected = {"samples": len(wall), "work": work, "min": min(wall), "max": max(wall),
+                        "gpuP50": None if None in gpu else round(rank(gpu, 0.5), 3)}
+            if any(line[key] != value for key, value in expected.items()):
+                wrong.append(f"{side} Metal {line['benchmark']} is {line}, not {expected}")
+            for key, value in (("p50", p50), ("p95", rank(wall, 0.95)), ("rate", work / p50 / 1e6)):
+                if abs(line[key] - value) > 0.0005:
+                    wrong.append(f"{side} Metal {line['benchmark']} {key} {line[key]}, not {value}")
 print("\n".join(wrong))
 sys.exit(1 if wrong else 0)
 EOF
+[[ "$(field "$FIXTURES/summary.json" '[d["runs"][1]["metal"][s]["device"]["name"] for s in ("guest", "mac")]')" == \
+    '["Apple Paravirtual device", "Apple M4 Pro"]' ]] || fail "the fixture summary's Metal devices are wrong"
+[[ "$(field "$FIXTURES/summary.json" '[[b["gpuP50"] is None for b in d["runs"][1]["metal"][s]["benchmarks"]] for s in ("guest", "mac")]')" == \
+    '[[true, true], [false, false]]' ]] || fail "a side without GPU times does not say so"
 [[ "$(field "$FIXTURES/summary.json" '[m["p50"] == m["p95"] == 2.468 for m in d["runs"][0]["metrics"] if m["metric"] == "snapshot"]')" == '[true]' ]] ||
     fail "a single sample is not its own p50 and p95"
 [[ "$(field "$FIXTURES/summary.json" '[m["metric"] for m in d["metrics"]] == [m["metric"] for m in d["runs"][2]["metrics"]]')" == true ]] ||
@@ -310,15 +470,23 @@ python3 -I - "$WORK/placeholder.json" "$FIXTURES/summary.json" <<'EOF' || fail "
 import json, sys
 placeholder, summary = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))
 assert placeholder["placeholder"] is True and summary["placeholder"] is False
+assert list(placeholder) == list(summary)
 assert placeholder["metrics"] == summary["metrics"]
+assert placeholder["metalBenchmarks"] == summary["metalBenchmarks"]
+assert [b["benchmark"] for b in placeholder["metalBenchmarks"]] == ["compute", "render"]
 assert [r["system"] for r in placeholder["runs"]] == ["windows", "macOS", "linux"]
 for run, measured in zip(placeholder["runs"], summary["runs"]):
     assert list(run) == list(measured), list(run)
-    assert run["files"] == [] and all(run[k] is None for k in run if k not in ("system", "files", "metrics"))
+    assert run["files"] == [] and all(run[k] is None for k in run if k not in ("system", "files", "metrics", "metal"))
     for metric in run["metrics"]:
         assert list(metric) == list(measured["metrics"][0])
         assert metric["samples"] == 0 and metric["note"] == "not measured yet"
         assert all(metric[k] is None for k in ("p50", "p95", "min", "max", "command"))
+    if run["system"] == "macOS":
+        assert run["metal"] == {"note": "not measured yet", "files": [], "guest": None, "mac": None}, run["metal"]
+        assert list(run["metal"]) == list(measured["metal"])
+    else:
+        assert run["metal"] is None and measured["metal"] is None
 EOF
 if python3 -I "$SCRIPTS/benchmark.py" summary --placeholder "$runs/linux" >/dev/null 2>&1; then
     fail "the placeholder took run folders"
@@ -345,6 +513,29 @@ sed 's/,fio-random-read,IOPS,/,fio-random-read,MB\/s,/' "$runs/linux/samples.csv
 if python3 -I "$SCRIPTS/benchmark.py" summary "$WORK/unit" >/dev/null 2>&1; then
     fail "summary took a metric in another unit"
 fi
+
+# What summary refuses of Metal: a report its run measured missing, one out of shape, and work that differs.
+cp -R "$runs/macOS" "$WORK/no-metal"
+rm "$WORK/no-metal/metal-guest.json"
+if python3 -I "$SCRIPTS/benchmark.py" summary "$WORK/no-metal" >"$WORK/no-metal.out" 2>&1; then
+    fail "summary took a macOS run without the guest's Metal report"
+fi
+grep -q "has no metal-guest.json, which its run measured" "$WORK/no-metal.out" ||
+    fail "the missing report's refusal is $(cat "$WORK/no-metal.out")"
+cp -R "$runs/macOS" "$WORK/metal-tier"
+sed 's/"argumentBuffersTier": 2/"argumentBuffersTier": 3/' "$runs/macOS/metal-mac.json" >"$WORK/metal-tier/metal-mac.json"
+if python3 -I "$SCRIPTS/benchmark.py" summary "$WORK/metal-tier" >"$WORK/metal-tier.out" 2>&1; then
+    fail "summary took a Metal report out of shape"
+fi
+grep -q "metal-mac.json: device.argumentBuffersTier is 3" "$WORK/metal-tier.out" ||
+    fail "the refusal of a report out of shape is $(cat "$WORK/metal-tier.out")"
+cp -R "$runs/macOS" "$WORK/metal-work"
+sed 's/"layers": 32/"layers": 16/' "$runs/macOS/metal-guest.json" >"$WORK/metal-work/metal-guest.json"
+if python3 -I "$SCRIPTS/benchmark.py" summary "$WORK/metal-work" >"$WORK/metal-work.out" 2>&1; then
+    fail "summary compared a guest and a Mac that did different work"
+fi
+grep -q "the guest's and the Mac's render benchmarks did different work" "$WORK/metal-work.out" ||
+    fail "the refusal of different work is $(cat "$WORK/metal-work.out")"
 
 [[ $failures -eq 0 ]] || exit 1
 echo "benchmark.py: all checks passed"

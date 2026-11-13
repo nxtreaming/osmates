@@ -3,8 +3,8 @@ set -euo pipefail
 
 # Answers benchmark.py's commands from scripts/test/benchmark-fixtures and keeps each call in FAKE_OSMATES_FOLDER.
 # FAKE_SYSTEM is the source's system, FAKE_RUNNING names a running machine, FAKE_NO_TOOLS leaves fio and iperf3 out of
-# a Linux guest, FAKE_GATEWAY is the guest's default gateway, FAKE_FAIL names a command that fails, and FAKE_SILENT_RUN
-# has `run` print nothing.
+# a Linux guest, FAKE_GATEWAY is the guest's default gateway, FAKE_FAIL names a command that fails, FAKE_SILENT_RUN
+# has `run` print nothing, and FAKE_METAL_GUEST is the file the guest's Metal probe prints.
 
 folder="${FAKE_OSMATES_FOLDER:?set FAKE_OSMATES_FOLDER}"
 fixtures="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../benchmark-fixtures" && pwd)"
@@ -31,16 +31,20 @@ state_of() {
     fi
 }
 
+# answer <exit code> <standard output> [standard error]: what `vm exec --json` prints.
 answer() {
-    printf '{"exitCode":%s,"standardOutput":"%s","standardError":"","standardOutputTruncated":false,' "$1" \
-        "$(printf '%s' "$2" | base64 | tr -d '\n')"
+    printf '{"exitCode":%s,"standardOutput":"%s","standardError":"%s","standardOutputTruncated":false,' "$1" \
+        "$(printf '%s' "$2" | base64 | tr -d '\n')" "$(printf '%s' "${3:-}" | base64 | tr -d '\n')"
     printf '"standardErrorTruncated":false,"timedOut":false}\n'
     exit "$1"
 }
 
 guest() {
     local arguments=" $* " section
-    if [[ "$arguments" == *" --section="* ]]; then
+    if [[ "$1" == */osmates-bench-metal-probe ]]; then
+        [[ "${FAKE_FAIL:-}" != metal ]] || answer 1 "" "osmates-metal-probe: this system has no Metal device"
+        answer 0 "$(cat "${FAKE_METAL_GUEST:-$fixtures/metal-guest.json}")"
+    elif [[ "$arguments" == *" --section="* ]]; then
         section="${arguments#* --section=}"
         section="${section%% *}"
         if [[ -f "$fixtures/fio-$section.json" ]]; then
