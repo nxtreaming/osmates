@@ -161,6 +161,7 @@ public final class VirglRenderer: GPURenderer {
         for mapping in displayMappings.values {
             munmap(mapping.bytes, mapping.length)
         }
+        renderServerProcess?.willStop()
         osm_virgl_stop()
         renderServerProcess?.stop()
         Self.isRunning.withLock { $0 = false }

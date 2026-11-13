@@ -436,6 +436,7 @@ public actor VirtualMachineRunner {
     private var observation = Observation()
     // When the agent last answered and the guest last wrote, without the host's holds (ADR-0071).
     var quiet = GuestQuiet(startedAt: .now)
+    private var notedSilentStart = false
     // The heartbeats of the connection `heartbeatConnection`, and when the one that waits for its reply went out.
     private var heartbeats: Task<Void, Never>?
     private var heartbeatConnection = 0
@@ -689,6 +690,7 @@ public actor VirtualMachineRunner {
             let started = ContinuousClock.now
             restarts.machineStarted(at: .now)
             quiet.started(at: .now)
+            notedSilentStart = false
             if isPoweredOff, !isForcingStop {
                 await forceStop()
             }
@@ -776,6 +778,7 @@ public actor VirtualMachineRunner {
                     forgetReadiness()
                     restartedAt = .now
                     quiet.started(at: .now)
+                    notedSilentStart = false
                     hasPanicked = false
                     guestRestarts += 1
                     await displayRestarted()
@@ -1392,12 +1395,17 @@ public actor VirtualMachineRunner {
         }
         guard !isDetached else { return }
         // The machine keeps running when the supervisor is unreachable; rejoin() reports the state later.
-        try? await coordinator.report(
-            WorkerReport(
-                state, detail: detail, pauseReason: pauseReason, shutdownWait: wait, startFailure: startFailure,
-                worker: worker, endsWorker: endsWorker, restoreFailure: restoreFailure, suspension: suspension,
-                frameworkSound: builtSound),
-            for: id)
+        do {
+            try await coordinator.report(
+                WorkerReport(
+                    state, detail: detail, pauseReason: pauseReason, shutdownWait: wait, startFailure: startFailure,
+                    worker: worker, endsWorker: endsWorker, restoreFailure: restoreFailure, suspension: suspension,
+                    frameworkSound: builtSound),
+                for: id)
+        } catch {
+            // Without it osmatesd reads the worker's exit as one without a final state.
+            if state.isFinal { log("osmatesd did not take the machine's \(state.rawValue) state: \(error)") }
+        }
     }
 
     // MARK: - The machine's window (ADR-0048)
@@ -2219,6 +2227,7 @@ public actor VirtualMachineRunner {
 
     private func watchGuest(_ machine: any RunningMachine) async {
         quiet.wrote(await machine.diskWrites, at: .now)
+        noteSilentStart()
         hearAgent()
         if isGuestHeld {
             observation.silentSince = nil
@@ -2254,6 +2263,18 @@ public actor VirtualMachineRunner {
             await noteClipboard(nil)
             await noticeSilence(of: machine)
         }
+    }
+
+    // Facts only: where such a guest stopped is for its screenshot and console to show.
+    private func noteSilentStart() {
+        guard !notedSilentStart, installation == nil, let spec = assignment?.spec, spec.guestSystem == .linux,
+            quiet.showsNothing(for: timing.guestAgentWait, at: .now)
+        else { return }
+        notedSilentStart = true
+        let secureBoot = if case .uefi(let boot) = spec.boot, boot.secureBoot == true { "on" } else { "off" }
+        log(
+            "The guest wrote nothing to its disks and its agent never answered \(timing.guestAgentWait.spoken) after "
+                + "the start, with Secure Boot \(secureBoot).")
     }
 
     // One heartbeat waits for its reply at a time, up to `heartbeatReplyDeadline`, and the next goes once it ended, so
