@@ -1102,6 +1102,46 @@ fn a_desktop_program_runs_on_the_pipes_the_daemon_sent() {
     );
 }
 
+// None of the helper's own variables: only the account's, the user's TMPDIR and the request's.
+#[test]
+fn a_desktop_program_gets_the_accounts_environment_in_its_home() {
+    let registry = Arc::new(Registry::default());
+    served(&registry, 501, fake(true));
+    let output = |argv: &[&str]| {
+        let started =
+            start_through(&registry, &resident_501(), &desktop_params(argv, false)).unwrap();
+        let mut output = String::new();
+        { started.stdout }.read_to_string(&mut output).unwrap();
+        assert_eq!(
+            started.desktop.wait_through(&registry),
+            Exit {
+                code: Some(0),
+                signal: None
+            }
+        );
+        output
+    };
+    let account = Account::current().unwrap();
+    let mut expected = crate::process::unix::account_environment(&account);
+    expected.insert(
+        "TMPDIR".to_string(),
+        crate::clipboard::macos::user_temporary_folder().unwrap(),
+    );
+    expected.insert("OSMATES_TEST".to_string(), "desktop".to_string());
+    let environment: std::collections::BTreeMap<String, String> = output(&["/usr/bin/env"])
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .map(|(name, value)| (name.to_string(), value.to_string()))
+        .collect();
+    assert_eq!(environment, expected);
+    let home = if Path::new(&account.home).is_dir() {
+        account.home.as_str()
+    } else {
+        "/"
+    };
+    assert_eq!(output(&["/bin/pwd"]), format!("{home}\n"));
+}
+
 #[test]
 fn a_desktop_program_killed_by_a_signal_says_so() {
     let registry = Arc::new(Registry::default());

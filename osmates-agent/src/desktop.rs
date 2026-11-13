@@ -536,6 +536,46 @@ mod tests {
         assert!(!bare.contains_key("DBUS_SESSION_BUS_ADDRESS"));
     }
 
+    // An AT-SPI client finds the accessibility bus over the session bus, and on X11 also on the root window.
+    #[test]
+    fn a_desktop_program_reaches_the_session_bus_on_either_session_type() {
+        let files = |path: &str| path == "/run/user/501/bus" || path == "/home/dat/.Xauthority";
+        let bus = "unix:path=/run/user/501/bus";
+        let on_x11 = environment(&x11(), &account(), None, &files, &BTreeMap::new());
+        assert_eq!(on_x11["DBUS_SESSION_BUS_ADDRESS"], bus);
+        assert_eq!(on_x11["XDG_RUNTIME_DIR"], "/run/user/501");
+        assert_eq!(on_x11["DISPLAY"], ":0");
+        assert_eq!(on_x11["XAUTHORITY"], "/home/dat/.Xauthority");
+
+        // Part of a Debian 13 Xfce session's user manager environment, as one was recorded.
+        let xfce = r#"{"type":"as","data":["HOME=/home/dat","LANG=C.UTF-8","XDG_RUNTIME_DIR=/run/user/501","QT_ACCESSIBILITY=1","DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/501/bus","DISPLAY=:0","XAUTHORITY=/home/dat/.Xauthority","XDG_CURRENT_DESKTOP=XFCE","XDG_SESSION_TYPE=x11"]}"#;
+        let managed = environment(&x11(), &account(), Some(xfce), &files, &BTreeMap::new());
+        assert_eq!(managed["DBUS_SESSION_BUS_ADDRESS"], bus);
+        assert_eq!(managed["DISPLAY"], ":0");
+        assert_eq!(managed["XDG_SESSION_TYPE"], "x11");
+        assert_eq!(managed["QT_ACCESSIBILITY"], "1");
+
+        let wayland = Screen {
+            session_type: SessionType::Wayland,
+            display: None,
+            ..x11()
+        };
+        let on_wayland = environment(&wayland, &account(), None, &files, &BTreeMap::new());
+        assert_eq!(on_wayland["DBUS_SESSION_BUS_ADDRESS"], bus);
+        let manager =
+            r#"{"type":"as","data":["WAYLAND_DISPLAY=wayland-0","XDG_RUNTIME_DIR=/run/user/501"]}"#;
+        let managed = environment(
+            &wayland,
+            &account(),
+            Some(manager),
+            &files,
+            &BTreeMap::new(),
+        );
+        assert_eq!(managed["DBUS_SESSION_BUS_ADDRESS"], bus);
+        assert_eq!(managed["WAYLAND_DISPLAY"], "wayland-0");
+        assert_eq!(managed["XDG_RUNTIME_DIR"], "/run/user/501");
+    }
+
     #[test]
     fn parses_the_managers_environment_json() {
         let json = r#"{"type":"as","data":["A=it's \"quoted\"","B=two words","C=$HOME","D=line\nbreak","E==x","no-equals","1X=bad","BAD-NAME=x","_OK=1"]}"#;
