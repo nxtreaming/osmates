@@ -155,6 +155,10 @@ What OSMates has already:
 - Point 12 is amended by [ADR-0192](0192-usb-devices-of-the-mac-on-the-engine.md) on 2026-11-12: the engine passes
   devices through, on ports of its own; point 5: the engine refuses a device with isochronous endpoints when it is
   attached, and the refusal names the engine.
+- Point 5 and its amendment by ADR-0192 are amended by
+  [ADR-0208](0208-isochronous-usb-devices-on-the-engine.md) on 2026-11-14: the engine takes a device with isochronous
+  endpoints; the warning says that a machine that does not run on the engine may refuse it and that on the engine its
+  video or sound can skip while the Mac is busy.
 
 Tests: `USBDescriptorsTests`, `HostUSBDeviceTests`, `RunnerUSBTests`, `VirtualMachineSupervisorUSBTests`,
 `VirtualMachineToolboxUSBTests`, `MachineUSBModelTests`, `DomainFuzzTests` (`usb-descriptors`),

@@ -135,12 +135,24 @@ public struct USBConfiguration: Hashable, Sendable {
                 }
             case .interfaceAssociation:
                 functions.append(try USBFunction(descriptor))
+            // A companion follows its endpoint; one that is short, or follows none, is left out.
+            case .superSpeedEndpointCompanion where length >= 6:
+                Self.companion(&interfaces, bytes: Int(USBDescriptors.word(bytes, offset + 4)))
+            case .superSpeedPlusIsochronousCompanion where length >= 8:
+                let low = Int(USBDescriptors.word(bytes, offset + 4))
+                Self.companion(&interfaces, bytes: low | Int(USBDescriptors.word(bytes, offset + 6)) << 16)
             default:
                 break
             }
             offset += length
         }
         self.init(value: bytes[5], interfaces: interfaces, functions: functions)
+    }
+
+    // The bytes a service interval of the last endpoint read; a SuperSpeedPlus companion's follow the SuperSpeed one's.
+    private static func companion(_ interfaces: inout [USBInterface], bytes: Int) {
+        guard let last = interfaces.indices.last, !interfaces[last].endpoints.isEmpty else { return }
+        interfaces[last].endpoints[interfaces[last].endpoints.count - 1].bytesPerInterval = bytes
     }
 }
 
@@ -182,14 +194,24 @@ public struct USBEndpoint: Hashable, Sendable {
     public var maximumPacketSize: Int
     // Bits 12 and 11: more transactions a microframe at high speed.
     public var additionalTransactions: Int
+    // bInterval, which the transfer type and the link's speed read (USB 2.0 9.6.6).
+    public var interval: UInt8
+    // A SuperSpeed endpoint's bytes a service interval, from its companion descriptors (USB 3.2 9.6.7 and 9.6.8); nil
+    // without one.
+    public var bytesPerInterval: Int?
 
     static let length = 7
 
-    public init(address: UInt8, transfer: USBTransferType, maximumPacketSize: Int, additionalTransactions: Int = 0) {
+    public init(
+        address: UInt8, transfer: USBTransferType, maximumPacketSize: Int, additionalTransactions: Int = 0,
+        interval: UInt8 = 0, bytesPerInterval: Int? = nil
+    ) {
         self.address = address
         self.transfer = transfer
         self.maximumPacketSize = maximumPacketSize
         self.additionalTransactions = additionalTransactions
+        self.interval = interval
+        self.bytesPerInterval = bytesPerInterval
     }
 
     init(_ descriptor: ArraySlice<UInt8>) throws(USBDescriptorError) {
@@ -198,7 +220,8 @@ public struct USBEndpoint: Hashable, Sendable {
         let size = USBDescriptors.word(bytes, 4)
         self.init(
             address: bytes[2], transfer: USBTransferType(attributes: bytes[3]),
-            maximumPacketSize: Int(size & 0x07FF), additionalTransactions: Int((size >> 11) & 0x3))
+            maximumPacketSize: Int(size & 0x07FF), additionalTransactions: Int((size >> 11) & 0x3),
+            interval: bytes[6])
     }
 
     public var isIn: Bool {
@@ -247,6 +270,8 @@ public enum USBDescriptorType: UInt8, Hashable, Sendable {
     case interface = 4
     case endpoint = 5
     case interfaceAssociation = 11
+    case superSpeedEndpointCompanion = 48
+    case superSpeedPlusIsochronousCompanion = 49
 }
 
 public enum USBDescriptorError: Error, Hashable, Sendable {

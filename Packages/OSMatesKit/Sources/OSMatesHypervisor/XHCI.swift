@@ -690,6 +690,7 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         case ringOverrun = 15
         case parameterError = 17
         case contextStateError = 19
+        case isochBufferOverrun = 22
         case missedService = 23
         case commandRingStopped = 24
         case stopped = 26
@@ -2088,23 +2089,37 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
     }
 
     // One packet each way; an IN TD ends short when the device has less, and a TD with a buffer outside RAM ends with
-    // TRB Error.
+    // TRB Error. A packet the device had no time for gets Missed Service, one the bus failed USB Transaction Error,
+    // and an IN packet past the TD's room Isoch Buffer Overrun (6.4.5); the endpoint goes on after each (ADR-0208).
     private func move(_ td: JudgedTD, slot id: Int, endpoint number: Int, device: any USBIsochronousDevice) {
         let buffers = td.trbs.map(\.1).filter { $0.kind == .isoch || $0.kind == .normal }
         let total = buffers.reduce(0) { $0 + Int($1.length) }
         let address = Self.address(of: number)
+        let result: USBIsochronousResult
         if number % 2 == 1 {
-            let data = device.isochronousIn(endpoint: address, maximum: total)
+            result = device.isochronousIn(endpoint: address, maximum: total)
+        } else if let data = gather(buffers) {
+            result = device.isochronousOut(endpoint: address, data: data)
+        } else {
+            report(td.trbs, slot: id, endpoint: number, code: .trbError, actual: 0)
+            return
+        }
+        switch result {
+        case .moved(let data) where number % 2 == 1:
             if let actual = scatter(data.prefix(total), into: buffers) {
-                report(td.trbs, slot: id, endpoint: number, code: .success, actual: actual)
+                let code: Completion = data.count > total ? .isochBufferOverrun : .success
+                report(td.trbs, slot: id, endpoint: number, code: code, actual: actual)
             } else {
                 report(td.trbs, slot: id, endpoint: number, code: .trbError, actual: 0)
             }
-        } else if let data = gather(buffers) {
-            device.isochronousOut(endpoint: address, data: data)
+        case .moved:
             report(td.trbs, slot: id, endpoint: number, code: .success, actual: total)
-        } else {
-            report(td.trbs, slot: id, endpoint: number, code: .trbError, actual: 0)
+        case .missed:
+            var event = TRB.event(.transferEvent, parameter: td.trbs.last?.0 ?? 0, code: .missedService)
+            event.control |= UInt32(number) << 16 | UInt32(id) << 24
+            post(event)
+        case .failed:
+            report(td.trbs, slot: id, endpoint: number, code: .transactionError, actual: 0)
         }
     }
 }

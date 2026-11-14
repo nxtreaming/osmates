@@ -103,6 +103,20 @@ import Testing
         #expect(connection.calls.isEmpty)
     }
 
+    // A reply the device's own state gives, or the device sends, is at most wLength: none for a length of 0.
+    @Test func cutsEveryReplyToItsLength() async throws {
+        let connection = FakeUSBHostDevices.securityKey()
+        let device = try await configured(connection)
+        let getConfiguration = USBSetup(requestType: 0x80, request: 0x08, length: 0)
+        #expect(device.controlTransfer(getConfiguration, data: Data()) == .completed(Data()))
+        let getInterface = USBSetup(requestType: 0x81, request: 0x0A, index: 0, length: 0)
+        #expect(device.controlTransfer(getInterface, data: Data()) == .completed(Data()))
+        let string = USBSetup(requestType: 0x80, request: 0x06, value: 0x0302, length: 4)
+        connection.answer(USBDeviceRequest(string), with: .success(Data(repeating: 0x41, count: 18)))
+        let reply = await answer { device.controlTransfer(string, data: Data()) }
+        #expect(reply == .completed(Data(repeating: 0x41, count: 4)))
+    }
+
     @Test func forwardsStringsAndClassAndVendorRequests() async throws {
         let connection = FakeUSBHostDevices.securityKey()
         let device = try device(connection)

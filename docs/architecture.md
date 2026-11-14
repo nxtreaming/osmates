@@ -468,8 +468,9 @@ IOUSBHost. Only the worker links it: a running machine's worker registers one li
 and strings into a `HostUSBDevice`, and hands Virtualization.framework the framework's object by its registry ID through
 a closure the worker composes. For the engine, `open` gives the worker the device alone as a `USBHostConnection`, an
 IOUSBHost adapter whose requests, interfaces and pipes the engine's xHCI passes through to the guest
-([ADR-0192](adr/0192-usb-devices-of-the-mac-on-the-engine.md)). The runner decides what goes in: a remembered device,
-an attach osmatesd sent, a refusal by the machine's policy
+([ADR-0192](adr/0192-usb-devices-of-the-mac-on-the-engine.md)), isochronous ones by transaction lists at the Mac's
+frames ([ADR-0208](adr/0208-isochronous-usb-devices-on-the-engine.md)). The runner decides what goes in: a
+remembered device, an attach osmatesd sent, a refusal by the machine's policy
 ([ADR-0191](adr/0191-usb-devices-of-the-mac-in-virtualization-machines.md)).
 
 ### `OSMatesSecurityKey`

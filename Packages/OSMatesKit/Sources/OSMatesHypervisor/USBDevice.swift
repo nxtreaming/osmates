@@ -97,9 +97,9 @@ protocol USBIsochronousDevice: USBDevice {
     func isochronousEndpoints() -> [UInt8: USBIsochronousEndpoint]
     // On the scheduler's thread before it moves data, without the controller's lock: work that may wait.
     func prepare()
-    // One packet for an OUT endpoint, or from an IN one, at most `maximum` bytes.
-    func isochronousOut(endpoint: UInt8, data: Data)
-    func isochronousIn(endpoint: UInt8, maximum: Int) -> Data
+    // One packet for an OUT endpoint, or from an IN one, which `maximum` bytes are room for.
+    func isochronousOut(endpoint: UInt8, data: Data) -> USBIsochronousResult
+    func isochronousIn(endpoint: UInt8, maximum: Int) -> USBIsochronousResult
     // Transfers the controller skipped on an endpoint because their time had passed.
     func missedService(endpoint: UInt8, count: Int)
 }
@@ -107,7 +107,18 @@ protocol USBIsochronousDevice: USBDevice {
 struct USBIsochronousEndpoint: Equatable {
     // In microframes.
     var interval: Int
+    // Bytes a service interval at most.
     var packetSize: Int
+}
+
+// What became of one isochronous packet at its TD's time (ADR-0099, ADR-0208).
+enum USBIsochronousResult: Equatable {
+    // What an IN endpoint sent, which may be more than the TD has room for; empty for an OUT packet the device took.
+    case moved(Data)
+    // The device had no packet for the TD's interval, or no room for its packet: Missed Service.
+    case missed
+    // The bus failed the packet: USB Transaction Error, and the endpoint goes on.
+    case failed
 }
 
 enum USBSpeed {

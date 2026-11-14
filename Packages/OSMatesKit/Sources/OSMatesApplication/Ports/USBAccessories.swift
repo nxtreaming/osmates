@@ -101,6 +101,8 @@ public protocol USBHostConnection: AnyObject, Sendable {
     func openInterface(_ number: UInt8) throws(USBHostFailure) -> any USBHostInterface
     // Called once, on the connection's queue, when the device leaves the Mac.
     func onRemoval(_ removed: @escaping @Sendable () -> Void)
+    // The Mac controller's frame now, by which isochronous transfers are scheduled; nil when the Mac cannot tell.
+    func currentFrame() -> UInt64?
     // Ends every transfer and gives the device back to macOS.
     func close()
 }
@@ -120,7 +122,15 @@ public protocol USBHostPipe: AnyObject, Sendable {
     func write(_ data: Data, completion: @escaping @Sendable (Result<Data, USBHostFailure>) -> Void)
     // CLEAR_FEATURE(ENDPOINT_HALT) and the data toggle back to 0, through the Mac's stack.
     func clearStall() throws(USBHostFailure)
+    // An isochronous transfer from the Mac controller's frame `frame` on, one packet a service interval: what each
+    // interval read, `lengths` bytes at most each (ADR-0208).
+    func readIsochronous(_ lengths: [Int], frame: UInt64, completion: @escaping USBIsochronousCompletion)
+    // Each packet in its own service interval from the frame on, an empty one as a zero-length packet.
+    func writeIsochronous(_ packets: [Data], frame: UInt64, completion: @escaping USBIsochronousCompletion)
 }
+
+// Each service interval's result, what it read or nothing for OUT, or how the whole transfer failed.
+public typealias USBIsochronousCompletion = @Sendable (Result<[Result<Data, USBHostFailure>], USBHostFailure>) -> Void
 
 // A setup packet (USB 2.0, 9.3).
 public struct USBDeviceRequest: Hashable, Sendable {

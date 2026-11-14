@@ -4,7 +4,7 @@ import OSMatesApplication
 // A device of the Mac opened for the engine, as a test scripts it: its descriptors, what its default control endpoint
 // and its pipes answer, interfaces the Mac has not set up yet, and its removal (ADR-0192). Each completion runs later on
 // a queue of the fake's own, as IOUSBHost's do; a read with nothing queued waits for the test, as an endpoint with no
-// data does.
+// data does, and an isochronous transfer waits until the test completes it (ADR-0208).
 public final class FakeUSBHostConnection: USBHostConnection, @unchecked Sendable {
     public enum Call: Hashable, Sendable {
         case request(USBDeviceRequest, Data)
@@ -15,6 +15,8 @@ public final class FakeUSBHostConnection: USBHostConnection, @unchecked Sendable
         case read(UInt8, Int)
         case write(UInt8, Data)
         case clearStall(UInt8)
+        case readIsochronous(UInt8, frame: UInt64, [Int])
+        case writeIsochronous(UInt8, frame: UInt64, [Data])
         case closeInterface(UInt8)
         case close
     }
@@ -36,6 +38,8 @@ public final class FakeUSBHostConnection: USBHostConnection, @unchecked Sendable
         var holdsWrites = false
         var heldWrites: [(UInt8, Completion)] = []
         var removed: (@Sendable () -> Void)?
+        var frame: UInt64? = 1000
+        var heldIsochronous: [(UInt8, USBIsochronousCompletion)] = []
     }
 
     public let speed: USBConnectionSpeed
@@ -119,6 +123,42 @@ public final class FakeUSBHostConnection: USBHostConnection, @unchecked Sendable
         if let held { queue.async { held.1(result) } }
     }
 
+    // The Mac controller's frame that `currentFrame` answers.
+    public func setFrame(_ frame: UInt64?) {
+        lock.withLock { state.frame = frame }
+    }
+
+    // The isochronous transfers on the endpoint that wait for `completeIsochronous`.
+    public func heldIsochronous(on address: UInt8) -> Int {
+        lock.withLock { state.heldIsochronous.count { $0.0 == address } }
+    }
+
+    // The endpoint's oldest isochronous transfer ends so, on the fake's queue; returns once its completion ran, or
+    // false when none waits.
+    @discardableResult
+    public func completeIsochronous(
+        on address: UInt8, with result: Result<[Result<Data, USBHostFailure>], USBHostFailure>
+    ) -> Bool {
+        let held = lock.withLock { () -> USBIsochronousCompletion? in
+            guard let index = state.heldIsochronous.firstIndex(where: { $0.0 == address }) else { return nil }
+            return state.heldIsochronous.remove(at: index).1
+        }
+        guard let held else { return false }
+        queue.sync { held(result) }
+        return true
+    }
+
+    // The isochronous transfers enqueued so far, as (endpoint, frame, intervals).
+    public var isochronousTransfers: [(address: UInt8, frame: UInt64, intervals: Int)] {
+        calls.compactMap { call in
+            switch call {
+            case .readIsochronous(let address, let frame, let lengths): (address, frame, lengths.count)
+            case .writeIsochronous(let address, let frame, let packets): (address, frame, packets.count)
+            default: nil
+            }
+        }
+    }
+
     // The device leaves the Mac.
     public func remove() {
         let removed = lock.withLock {
@@ -175,6 +215,10 @@ public final class FakeUSBHostConnection: USBHostConnection, @unchecked Sendable
         lock.withLock { state.removed = removed }
     }
 
+    public func currentFrame() -> UInt64? {
+        lock.withLock { state.frame }
+    }
+
     public func close() {
         lock.withLock {
             state.calls.append(.close)
@@ -198,6 +242,13 @@ public final class FakeUSBHostConnection: USBHostConnection, @unchecked Sendable
             return next
         }
         if let result { queue.async { completion(result) } }
+    }
+
+    fileprivate func isochronous(_ call: Call, _ address: UInt8, _ completion: @escaping USBIsochronousCompletion) {
+        lock.withLock {
+            state.calls.append(call)
+            state.heldIsochronous.append((address, completion))
+        }
     }
 
     fileprivate func write(_ address: UInt8, _ data: Data, _ completion: @escaping Completion) {
@@ -255,6 +306,14 @@ public final class FakeUSBHostConnection: USBHostConnection, @unchecked Sendable
         func clearStall() throws(USBHostFailure) {
             connection.record(.clearStall(address))
         }
+
+        func readIsochronous(_ lengths: [Int], frame: UInt64, completion: @escaping USBIsochronousCompletion) {
+            connection.isochronous(.readIsochronous(address, frame: frame, lengths), address, completion)
+        }
+
+        func writeIsochronous(_ packets: [Data], frame: UInt64, completion: @escaping USBIsochronousCompletion) {
+            connection.isochronous(.writeIsochronous(address, frame: frame, packets), address, completion)
+        }
     }
 }
 
@@ -304,11 +363,50 @@ public enum FakeUSBHostDevices {
             ])
     }
 
+    // A full-speed Bluetooth adapter as the specification lays one out (Core 5.4, Vol 4, Part B, 2.1.1): HCI events on
+    // interrupt 0x81 and ACL data on bulk 0x82 and 0x02 in interface 0, and voice on isochronous 0x83 and 0x03 in
+    // interface 1, whose alternate setting 0 reserves no bandwidth and whose others carry 9, 17 and 25 bytes.
+    public static func bluetoothAdapter() -> FakeUSBHostConnection {
+        FakeUSBHostConnection(
+            speed: .full,
+            device: device(vendor: 0x0A12, product: 0x0001, usb: 0x0200, packetSize: 64, deviceClass: 0xE0),
+            configurations: [
+                configuration(
+                    value: 1,
+                    interfaces: [
+                        (0, 0, 0xE0, [(0x81, 3, 16), (0x82, 2, 64), (0x02, 2, 64)]),
+                        (1, 0, 0xE0, [(0x83, 1, 0), (0x03, 1, 0)]),
+                        (1, 1, 0xE0, [(0x83, 1, 9), (0x03, 1, 9)]),
+                        (1, 2, 0xE0, [(0x83, 1, 17), (0x03, 1, 17)]),
+                        (1, 3, 0xE0, [(0x83, 1, 25), (0x03, 1, 25)]),
+                    ])
+            ])
+    }
+
+    // A high-speed UVC camera: VideoControl's interrupt 0x83, and VideoStreaming's isochronous 0x81 in alternate
+    // setting 1, two transactions of 960 bytes a microframe.
+    public static func webcam() -> FakeUSBHostConnection {
+        FakeUSBHostConnection(
+            speed: .high,
+            device: device(vendor: 0x046D, product: 0x082D, usb: 0x0200, packetSize: 64, deviceClass: 0xEF),
+            configurations: [
+                configuration(
+                    value: 1,
+                    interfaces: [
+                        (0, 0, 0x0E, [(0x83, 3, 64)]),
+                        (1, 0, 0x0E, []),
+                        (1, 1, 0x0E, [(0x81, 5, 0x0BC0)]),
+                    ])
+            ])
+    }
+
     public static func device(
-        vendor: UInt16, product: UInt16, usb: UInt16, packetSize: UInt8, configurations: UInt8 = 1
+        vendor: UInt16, product: UInt16, usb: UInt16, packetSize: UInt8, configurations: UInt8 = 1,
+        deviceClass: UInt8 = 0
     ) -> Data {
         Data([
-            18, 1, UInt8(usb & 0xFF), UInt8(usb >> 8), 0, 0, 0, packetSize, UInt8(vendor & 0xFF), UInt8(vendor >> 8),
+            18, 1, UInt8(usb & 0xFF), UInt8(usb >> 8), deviceClass, 0, 0, packetSize, UInt8(vendor & 0xFF),
+            UInt8(vendor >> 8),
             UInt8(product & 0xFF), UInt8(product >> 8), 0x00, 0x01, 1, 2, 3, configurations,
         ])
     }

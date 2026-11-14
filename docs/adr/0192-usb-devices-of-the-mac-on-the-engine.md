@@ -82,7 +82,7 @@ USB 2.0 port.
    that, SET_CONFIGURATION ends with a USB Transaction Error and the device stays unconfigured.
 8. **Isochronous devices.** The engine refuses them before it opens them, as `USBRefusal.isochronous`, whose words name
    the engine. IOUSBHost moves isochronous data at the Mac controller's frame numbers, while the guest's schedule runs on
-   its own counter, which stands still while the machine is held (ADR-0099 point 2); passing one through would need a
+   its own counter, which stands still while the machine is held (ADR-0099 point 7); passing one through would need a
    rate-matching buffer per endpoint, as OSMates Audio has for the one device the engine makes itself. The listing's
    warning before the attach stays (ADR-0191 point 5).
 9. **Resets.** A port reset and a controller reset give the guest an unconfigured device: what was under way finishes
@@ -159,6 +159,12 @@ USB 2.0 port.
 - Point 1 is amended by [ADR-0198](0198-usb-camera-on-the-engine.md) on 2026-11-13: ports 11 and 12 are OSMates' own
   devices that come and go with a setting, the camera and the security key; the Mac's devices take ports 13 to 20 (USB
   2.0) and 21 to 28 (USB 3.0), of 28.
+- Point 8 is amended by [ADR-0208](0208-isochronous-usb-devices-on-the-engine.md) on 2026-11-14: the engine passes
+  devices with isochronous endpoints through, each isochronous endpoint streaming through a bounded ring of its own at
+  the Mac's frames, and `USBRefusal.isochronous` is gone. The rejected alternative of isochronous transfers is taken up
+  with transaction lists, which replace the deprecated frame lists, and with a ring between the two clocks.
+- Point 4 is amended by [ADR-0208](0208-isochronous-usb-devices-on-the-engine.md) on 2026-11-14: every IN reply, the
+  device's own answers and forwarded ones, is at most its wLength.
 
 Tests: `XHCIHotPlugTests`, `USBPassthroughDeviceTests`, `IOUSBHostStatusTests`, `XHCITests.describesItselfAndItsPorts`,
 `XHCITests.reportsItsPortsAndIST`, `HypervisorFuzzTests` (`usb-passthrough`, `xhci`), `DeviceIdentifiersTests`,

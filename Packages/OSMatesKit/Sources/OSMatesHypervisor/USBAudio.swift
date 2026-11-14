@@ -111,16 +111,18 @@ final class USBAudioDevice: USBIsochronousDevice, USBBuiltInDevice, @unchecked S
         sound.prepare()
     }
 
-    func isochronousOut(endpoint: UInt8, data: Data) {
-        guard endpoint == Self.speaker else { return }
-        sound.play(data)
+    func isochronousOut(endpoint: UInt8, data: Data) -> USBIsochronousResult {
+        if endpoint == Self.speaker {
+            sound.play(data)
+        }
+        return .moved(Data())
     }
 
-    func isochronousIn(endpoint: UInt8, maximum: Int) -> Data {
+    func isochronousIn(endpoint: UInt8, maximum: Int) -> USBIsochronousResult {
         switch endpoint {
-        case Self.feedback: Data(USBDescriptor.le32(sound.feedbackValue()).prefix(maximum))
-        case Self.microphone: sound.record(maximum: maximum)
-        default: Data()
+        case Self.feedback: .moved(Data(USBDescriptor.le32(sound.feedbackValue()).prefix(maximum)))
+        case Self.microphone: .moved(sound.record(maximum: maximum))
+        default: .moved(Data())
         }
     }
 

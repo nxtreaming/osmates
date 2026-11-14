@@ -71,9 +71,9 @@ Workaround: [run a Linux server on OSMates' own engine](linux.md#run-a-server-on
 
 ## A camera or microphone doesn't attach
 
-Windows machines and Linux machines on OSMates' own engine refuse USB cameras, microphones and phones, and other machines may refuse them. These devices stream over isochronous endpoints, and the attach fails with the reason. USB drives and security keys attach.
+macOS machines, and Linux machines that don't run on OSMates' own engine, may refuse USB cameras, microphones, headsets and Bluetooth adapters. The attach fails with the reason.
 
-No workaround yet.
+Workaround: attach the device to a Windows machine, or to a Linux machine on OSMates' own engine, as [Use USB devices](usb.md) shows.
 
 ## Windows program needs a newer OpenGL
 
