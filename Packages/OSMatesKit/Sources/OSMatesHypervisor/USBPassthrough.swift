@@ -7,8 +7,10 @@ import os
 // A USB device of the Mac on a port of the engine's xHCI controller (ADR-0192). The guest's requests and transfers go
 // to the device through the connection AccessoryAccess opened for this worker, and finish when the device answers:
 // until then the controller's TD waits, and the answer wakes the port. What changes the device's configuration goes
-// through the Mac's stack on the device's own queue, never on a vCPU or with the controller's lock held.
-final class USBPassthroughDevice: USBDevice, @unchecked Sendable {
+// through the Mac's stack on the device's own queue, never on a vCPU or with the controller's lock held. Each
+// isochronous endpoint streams through a bounded ring at the Mac's frames, which the guest's TDs drain or fill at
+// theirs (ADR-0208).
+final class USBPassthroughDevice: USBIsochronousDevice, @unchecked Sendable {
     // An interface the Mac is still setting up answers `notReady`: the device is asked GET_STATUS until it answers,
     // and the interface opened again, this many times at most.
     static let openAttempts = 5
@@ -40,10 +42,22 @@ final class USBPassthroughDevice: USBDevice, @unchecked Sendable {
         // The Mac's: the configuration's interfaces, and the pipes of their current alternate settings by address.
         var interfaces: [UInt8: any USBHostInterface] = [:]
         var pipes: [UInt8: any USBHostPipe] = [:]
+        var streams: [UInt8: Stream] = [:]
         // The control request under way or answered, and each endpoint's transfer, by address.
         var request: Exchange?
         var transfers: [UInt8: Exchange] = [:]
+        // Kept across a reset, so that a late completion never names an exchange or stream started after it.
         var serial = 0
+    }
+
+    // An isochronous endpoint of a current alternate setting: its pipe, nil where the Mac refused one, and its ring.
+    private struct Stream {
+        var serial: Int
+        var endpoint: USBIsochronousEndpoint
+        var pipe: (any USBHostPipe)?
+        var stream: IsochronousStream
+        // A refill waits on the device's queue.
+        var isRefilling = false
     }
 
     // A request or transfer the device started, which the same request or the next TD on its endpoint takes once its
@@ -105,7 +119,8 @@ final class USBPassthroughDevice: USBDevice, @unchecked Sendable {
     func reset() {
         let interfaces = lock.withLock { () -> [any USBHostInterface] in
             let interfaces = Array(state.interfaces.values)
-            state = State(wake: state.wake, generation: state.generation + 1, isStopped: state.isStopped)
+            state = State(
+                wake: state.wake, generation: state.generation + 1, isStopped: state.isStopped, serial: state.serial)
             return interfaces
         }
         guard !interfaces.isEmpty else { return }
@@ -121,7 +136,7 @@ final class USBPassthroughDevice: USBDevice, @unchecked Sendable {
         let interfaces = lock.withLock { () -> [any USBHostInterface]? in
             guard !state.isStopped else { return nil }
             let interfaces = Array(state.interfaces.values)
-            state = State(generation: state.generation + 1, isStopped: true)
+            state = State(generation: state.generation + 1, isStopped: true, serial: state.serial)
             return interfaces
         }
         guard let interfaces else { return }
@@ -148,13 +163,13 @@ final class USBPassthroughDevice: USBDevice, @unchecked Sendable {
                 if request.setup == setup, request.data == data {
                     guard let result = request.result else { return .answer(.pending) }
                     state.request = nil
-                    return .answer(result)
+                    return .answer(Self.cut(result, to: setup))
                 }
                 // One the guest gave up on: under way, it finishes first; answered, its answer goes.
                 guard request.result != nil else { return .answer(.pending) }
                 state.request = nil
             }
-            if let answer = answer(setup) { return .answer(answer) }
+            if let answer = answer(setup) { return .answer(Self.cut(answer, to: setup)) }
             state.serial += 1
             state.request = Exchange(serial: state.serial, setup: setup, data: data)
             return .start(serial: state.serial, generation: state.generation)
@@ -221,6 +236,13 @@ final class USBPassthroughDevice: USBDevice, @unchecked Sendable {
         }
     }
 
+    // An IN request's reply is at most its wLength, a GET_CONFIGURATION or GET_INTERFACE of 0 bytes among them; the
+    // Mac's stack reads no more for a forwarded one either.
+    private static func cut(_ transfer: USBTransfer, to setup: USBSetup) -> USBTransfer {
+        guard setup.isIn, case .completed(let data) = transfer else { return transfer }
+        return .completed(data.prefix(Int(setup.length)))
+    }
+
     // SET_CONFIGURATION, SET_INTERFACE and CLEAR_FEATURE(ENDPOINT_HALT) go through the Mac's stack, which keeps the
     // device's pipes; every other request goes to the device as the guest sent it.
     private func start(_ setup: USBSetup, data: Data, serial: Int, generation: Int) {
@@ -264,6 +286,7 @@ final class USBPassthroughDevice: USBDevice, @unchecked Sendable {
                 defer {
                     state.interfaces = [:]
                     state.pipes = [:]
+                    state.streams = [:]
                     state.transfers = [:]
                     state.alternates = [:]
                     state.configuration = 0
@@ -276,13 +299,16 @@ final class USBPassthroughDevice: USBDevice, @unchecked Sendable {
         }
         var interfaces: [UInt8: any USBHostInterface] = [:]
         var pipes: [UInt8: any USBHostPipe] = [:]
+        var streams: [UInt8: Stream] = [:]
         let parsed = descriptors.configuration(value: value)?.parsed
         do throws(USBHostFailure) {
             try connection.configure(value)
             for number in (parsed?.interfaces ?? []).map(\.number).uniqued() {
                 let interface = try open(interface: number, generation: generation)
                 interfaces[number] = interface
-                pipes.merge(self.pipes(of: interface, number, alternate: 0, in: parsed)) { $1 }
+                let endpoints = self.endpoints(of: interface, number, alternate: 0, in: parsed)
+                pipes.merge(endpoints.pipes) { $1 }
+                streams.merge(endpoints.streams) { $1 }
             }
         } catch {
             for interface in interfaces.values {
@@ -296,6 +322,7 @@ final class USBPassthroughDevice: USBDevice, @unchecked Sendable {
             state.configuration = value
             state.interfaces = interfaces
             state.pipes = pipes
+            state.streams = numbered(streams)
             state.alternates = Dictionary(uniqueKeysWithValues: interfaces.keys.map { ($0, 0) })
             return true
         }
@@ -349,21 +376,52 @@ final class USBPassthroughDevice: USBDevice, @unchecked Sendable {
         return result.withLock { $0 }
     }
 
-    // The pipes of an alternate setting's endpoints; an isochronous one has none, and one the Mac refuses is left out
-    // with a line, so that the guest's transfers on it fail.
-    private func pipes(
+    // The pipes of an alternate setting's endpoints, and a stream for each isochronous one that moves data: an
+    // isochronous endpoint of no bytes, as a voice interface's alternate setting 0 has, reserves nothing and takes no
+    // TD, nor does one past SuperSpeed's bytes. A pipe the Mac refuses is left out with a line, so that the guest's
+    // transfers on it fail.
+    private func endpoints(
         of interface: any USBHostInterface, _ number: UInt8, alternate: UInt8, in configuration: USBConfiguration?
-    ) -> [UInt8: any USBHostPipe] {
+    ) -> (pipes: [UInt8: any USBHostPipe], streams: [UInt8: Stream]) {
         var pipes: [UInt8: any USBHostPipe] = [:]
+        var streams: [UInt8: Stream] = [:]
         let setting = configuration?.interfaces.first { $0.number == number && $0.alternate == alternate }
-        for endpoint in setting?.endpoints ?? [] where endpoint.transfer != .isochronous {
+        for endpoint in setting?.endpoints ?? [] {
+            let shape = endpoint.transfer == .isochronous ? IsochronousStream.Shape(endpoint, speed: speed) : nil
+            if let shape {
+                guard shape.payload > 0 else { continue }
+                guard shape.payload <= IsochronousStream.Shape.largestPayload else {
+                    notice(
+                        "\(name): endpoint \(String(format: "0x%02X", endpoint.address)) moves \(shape.payload) bytes "
+                            + "an interval, more than \(IsochronousStream.Shape.largestPayload)")
+                    continue
+                }
+            }
+            var pipe: (any USBHostPipe)?
             do throws(USBHostFailure) {
-                pipes[endpoint.address] = try interface.pipe(endpoint.address)
+                pipe = try interface.pipe(endpoint.address)
             } catch {
                 notice("\(name): endpoint \(String(format: "0x%02X", endpoint.address)) has no pipe: \(error)")
             }
+            if let shape {
+                streams[endpoint.address] = Stream(
+                    serial: 0, endpoint: USBIsochronousEndpoint(interval: shape.period, packetSize: shape.payload),
+                    pipe: pipe, stream: IsochronousStream(shape))
+            } else if let pipe {
+                pipes[endpoint.address] = pipe
+            }
         }
-        return pipes
+        return (pipes, streams)
+    }
+
+    // With `lock` held: each new stream gets a serial of its own, which its transfers' completions name.
+    private func numbered(_ streams: [UInt8: Stream]) -> [UInt8: Stream] {
+        streams.mapValues { stream in
+            var stream = stream
+            state.serial += 1
+            stream.serial = state.serial
+            return stream
+        }
     }
 
     // On the device's queue: the interface's pipes end, and those of the new setting replace them.
@@ -376,6 +434,7 @@ final class USBPassthroughDevice: USBDevice, @unchecked Sendable {
                 guard state.generation == generation else { return nil }
                 for address in addresses {
                     state.pipes[address] = nil
+                    state.streams[address] = nil
                     state.transfers[address] = nil
                 }
                 return state.interfaces[number]
@@ -386,10 +445,11 @@ final class USBPassthroughDevice: USBDevice, @unchecked Sendable {
         } catch {
             return Self.transfer(.failure(error))
         }
-        let pipes = pipes(of: interface, number, alternate: alternate, in: parsed)
+        let endpoints = endpoints(of: interface, number, alternate: alternate, in: parsed)
         return lock.withLock {
             guard state.generation == generation else { return .failed(.transaction) }
-            state.pipes.merge(pipes) { $1 }
+            state.pipes.merge(endpoints.pipes) { $1 }
+            state.streams.merge(numbered(endpoints.streams)) { $1 }
             state.alternates[number] = alternate
             return .completed(Data())
         }
@@ -466,6 +526,88 @@ final class USBPassthroughDevice: USBDevice, @unchecked Sendable {
             return state.wake
         }
         wake?()
+    }
+
+    // MARK: - Isochronous transfers (ADR-0208)
+
+    func isochronousEndpoints() -> [UInt8: USBIsochronousEndpoint] {
+        lock.withLock { state.streams.mapValues(\.endpoint) }
+    }
+
+    // Nothing waits here: the Mac's transfers fill and drain the rings on the device's queue.
+    func prepare() {}
+
+    func isochronousIn(endpoint: UInt8, maximum: Int) -> USBIsochronousResult {
+        exchange(endpoint) { $0.take() }
+    }
+
+    func isochronousOut(endpoint: UInt8, data: Data) -> USBIsochronousResult {
+        exchange(endpoint) { $0.give(data) }
+    }
+
+    // The controller's own count of TDs whose time passed; the ring does not hear of them.
+    func missedService(endpoint: UInt8, count: Int) {}
+
+    // A TD at its time, with the controller's lock held: the ring alone answers, and a stream the guest now wants
+    // starts on the device's queue. An endpoint without a pipe fails every packet, as a device that does not answer.
+    private func exchange(
+        _ address: UInt8, _ move: (inout IsochronousStream) -> USBIsochronousResult
+    ) -> USBIsochronousResult {
+        let (result, start) = lock.withLock { () -> (USBIsochronousResult, Int?) in
+            guard !state.isStopped, var entry = state.streams[address], entry.pipe != nil else { return (.failed, nil) }
+            let result = move(&entry.stream)
+            var start: Int?
+            if entry.stream.wantsStart, !entry.isRefilling {
+                entry.isRefilling = true
+                start = entry.serial
+            }
+            state.streams[address] = entry
+            return (result, start)
+        }
+        if let start {
+            perform { [self] in refill(address, serial: start) }
+        }
+        return result
+    }
+
+    // On the device's queue: the stream's next transfers, at the Mac's frames, in order.
+    private func refill(_ address: UInt8, serial: Int) {
+        let now = connection.currentFrame()
+        let work = lock.withLock { () -> (any USBHostPipe, [IsochronousStream.Transfer])? in
+            guard var entry = state.streams[address], entry.serial == serial, let pipe = entry.pipe else { return nil }
+            entry.isRefilling = false
+            let transfers = entry.stream.refill(now: now)
+            state.streams[address] = entry
+            return (pipe, transfers)
+        }
+        guard let (pipe, transfers) = work else { return }
+        for transfer in transfers {
+            let completion: USBIsochronousCompletion = { [self] result in
+                completed(address, serial: serial, result)
+            }
+            if let packets = transfer.packets {
+                pipe.writeIsochronous(packets, frame: transfer.frame, completion: completion)
+            } else {
+                pipe.readIsochronous(transfer.lengths, frame: transfer.frame, completion: completion)
+            }
+        }
+    }
+
+    private func completed(
+        _ address: UInt8, serial: Int, _ result: Result<[Result<Data, USBHostFailure>], USBHostFailure>
+    ) {
+        let refills = lock.withLock { () -> Bool in
+            guard var entry = state.streams[address], entry.serial == serial else { return false }
+            let more = entry.stream.completed(result) && !entry.isRefilling
+            if more {
+                entry.isRefilling = true
+            }
+            state.streams[address] = entry
+            return more
+        }
+        if refills {
+            perform { [self] in refill(address, serial: serial) }
+        }
     }
 
     // MARK: - Results and saved state

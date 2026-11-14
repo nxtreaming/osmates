@@ -316,8 +316,6 @@ public enum USBRefusal: Error, Codable, Hashable, Sendable {
     case networkClass(USBClassCode, sandbox: Bool)
     // An unconfigured device's interfaces cannot be read, so a limited machine cannot tell it is no network adapter.
     case interfacesUnknown(sandbox: Bool)
-    // The engine of OSMates' own passes through no device with isochronous endpoints (ADR-0192).
-    case isochronous
     // The run has no USB controller to take it: a Linux machine without a display that started without a disc or a
     // remembered device, as ADR-0152 point 4 has it.
     case noController
@@ -344,9 +342,6 @@ public enum USBRefusal: Error, Codable, Hashable, Sendable {
             "it is not configured, so its interfaces cannot be read, and "
                 + "\(sandbox ? "an agent sandbox" : "a machine whose network access is limited") takes only a device "
                 + "it can tell is no network adapter"
-        case .isochronous:
-            "it has isochronous endpoints, as cameras and sound devices do, which this machine's engine does not "
-                + "pass through"
         case .noController:
             "this run of the machine has no USB controller: a Linux machine without a display gets one only when it "
                 + "starts with a disc or a remembered device"
@@ -378,14 +373,13 @@ public struct USBNetworkLimit: Hashable, Sendable {
 
 extension USBRefusal: EncodedCases {
     public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
-        case networkClass, interfacesUnknown, isochronous, noController, notOnThisEngine
+        case networkClass, interfacesUnknown, noController, notOnThisEngine
     }
 
     public var encodedCase: EncodedCase {
         switch self {
         case .networkClass: .networkClass
         case .interfacesUnknown: .interfacesUnknown
-        case .isochronous: .isochronous
         case .noController: .noController
         case .notOnThisEngine: .notOnThisEngine
         }
@@ -397,7 +391,6 @@ extension USBRefusal: EncodedCases {
         case .networkClass:
             self = .networkClass(try coded.value("deviceClass"), sandbox: try coded.value("sandbox"))
         case .interfacesUnknown: self = .interfacesUnknown(sandbox: try coded.value("sandbox"))
-        case .isochronous: self = .isochronous
         case .noController: self = .noController
         case .notOnThisEngine: self = .notOnThisEngine
         }
@@ -412,7 +405,7 @@ extension USBRefusal: EncodedCases {
         case .interfacesUnknown(let sandbox):
             var values = CaseEncoder.values(encodedCase, to: encoder)
             try values.encode(sandbox, "sandbox")
-        case .isochronous, .noController, .notOnThisEngine:
+        case .noController, .notOnThisEngine:
             try CaseEncoder.name(encodedCase, to: encoder)
         }
     }
@@ -420,14 +413,15 @@ extension USBRefusal: EncodedCases {
 
 // What a listing warns of before an attach that goes ahead.
 public enum USBWarning: String, Codable, Hashable, Sendable, CaseIterable {
-    // A camera's or a sound device's streams, which a guest may not get (ADR-0191).
+    // A camera's or a sound device's streams: Virtualization.framework may refuse the device, and the engine's ring can
+    // skip (ADR-0191, ADR-0208).
     case isochronous
 
     public var sentence: String {
         switch self {
         case .isochronous:
-            "It has isochronous endpoints, as cameras and sound devices do: the machine may refuse it, or the guest "
-                + "may not get its video or sound."
+            "It has isochronous endpoints, as cameras and sound devices do: a machine that doesn't run on OSMates' own "
+                + "engine may refuse it, and on the engine its video or sound can skip while the Mac is busy."
         }
     }
 

@@ -28,7 +28,9 @@ import Testing
         #expect(descriptors.interfaces.map(\.alternate) == [0, 0, 1])
         #expect(
             descriptors.interfaces[2].endpoints == [
-                USBEndpoint(address: 0x81, transfer: .isochronous, maximumPacketSize: 960, additionalTransactions: 1)
+                USBEndpoint(
+                    address: 0x81, transfer: .isochronous, maximumPacketSize: 960, additionalTransactions: 1,
+                    interval: 1)
             ])
         // The device's own class says its interfaces' association does: the function, then the interfaces.
         #expect(descriptors.classes == [.miscellaneous, .video])
@@ -37,6 +39,26 @@ import Testing
                 USBFunction(firstInterface: 0, interfaceCount: 2, functionClass: .video)
             ])
         #expect(descriptors.speed == .high)
+    }
+
+    // A SuperSpeed endpoint's companion gives its bytes a service interval, and a SuperSpeedPlus isochronous one's
+    // follow (ADR-0208); a companion too short, or before any endpoint, is left out.
+    @Test func readsTheBytesASuperSpeedEndpointMovesAnInterval() throws {
+        let set = USBDescriptorBytes.configuration(
+            [
+                [0x06, 0x30, 0x00, 0x00, 0x00, 0x00],
+                USBDescriptorBytes.interface(0, endpoints: 0, class: 0x0E, subclass: 2),
+                USBDescriptorBytes.interface(0, alternate: 1, endpoints: 3, class: 0x0E, subclass: 2),
+                USBDescriptorBytes.endpoint(0x81, 0x05, size: 1024, interval: 1), [0x06, 0x30, 0x02, 0x01, 0x00, 0x18],
+                USBDescriptorBytes.endpoint(0x82, 0x05, size: 1024, interval: 1), [0x06, 0x30, 0x0F, 0x82, 0x00, 0x00],
+                [0x08, 0x31, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00],
+                USBDescriptorBytes.endpoint(0x83, 0x05, size: 1024, interval: 4), [0x05, 0x30, 0x00, 0x00, 0x00],
+            ], interfaces: 1)
+        let configuration = try USBConfiguration(Data(set))
+        let endpoints = configuration.interfaces[1].endpoints
+        #expect(endpoints.map(\.bytesPerInterval) == [0x1800, 0x2_0000, nil])
+        #expect(endpoints.map(\.interval) == [1, 1, 4])
+        #expect(configuration.interfaces[0].endpoints.isEmpty)
     }
 
     @Test func skipsClassDescriptorsAndReadsFullSpeedFromBulkEndpoints() throws {

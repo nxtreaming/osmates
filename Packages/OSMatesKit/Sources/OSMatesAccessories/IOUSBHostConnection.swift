@@ -144,6 +144,12 @@ final class IOUSBHostConnection: USBHostConnection, @unchecked Sendable {
         }
     }
 
+    // The frame the Mac's controller is in now, which isochronous transfers name (ADR-0208); zero is no answer.
+    func currentFrame() -> UInt64? {
+        let frame = device.__frameNumber(withTime: nil)
+        return frame == 0 ? nil : frame
+    }
+
     // kIOMessageServiceIsTerminated, iokit_common_msg(0x010), which is a macro.
     private static let serviceIsTerminated: natural_t = 0xE000_0010
 
@@ -341,5 +347,87 @@ private final class HostPipe: USBHostPipe, @unchecked Sendable {
         } catch {
             throw IOUSBHostConnection.failure(error)
         }
+    }
+
+    func readIsochronous(_ lengths: [Int], frame: UInt64, completion: @escaping USBIsochronousCompletion) {
+        enqueueIsochronous(lengths, packets: nil, frame: frame, completion: completion)
+    }
+
+    func writeIsochronous(_ packets: [Data], frame: UInt64, completion: @escaping USBIsochronousCompletion) {
+        enqueueIsochronous(packets.map(\.count), packets: packets, frame: frame, completion: completion)
+    }
+
+    // One transaction a service interval, each at its offset in one buffer; the list and the buffer live until the
+    // completion, which reads each transaction's status and count.
+    private func enqueueIsochronous(
+        _ lengths: [Int], packets: [Data]?, frame: UInt64, completion: @escaping USBIsochronousCompletion
+    ) {
+        let total = lengths.reduce(0, +)
+        let buffer = IOBuffer(NSMutableData(length: max(total, 1)))
+        let list = TransactionList(count: lengths.count)
+        var offset = 0
+        for (index, length) in lengths.enumerated() {
+            if let packets, let bytes = buffer.data?.mutableBytes {
+                packets[index].copyBytes(
+                    to: bytes.advanced(by: offset).assumingMemoryBound(to: UInt8.self), count: length)
+            }
+            list.transactions[index] = IOUSBHostIsochronousTransaction(
+                status: 0, requestCount: UInt32(length), offset: UInt32(offset), completeCount: 0, timeStamp: 0,
+                options: [])
+            offset += length
+        }
+        guard let data = buffer.data else {
+            queue.async { completion(.failure(.failed(0))) }
+            return
+        }
+        let isIn = packets == nil
+        do {
+            try pipe.enqueueIORequest(
+                with: data, transactionList: list.transactions, transactionListCount: lengths.count,
+                firstFrameNumber: frame, options: []
+            ) { status, transactions in
+                completion(Self.isochronousResult(status, transactions, list.count, isIn ? buffer : nil))
+            }
+        } catch {
+            let failure = IOUSBHostConnection.failure(error)
+            queue.async { completion(.failure(failure)) }
+        }
+    }
+
+    // A device that left or an aborted pipe fails the transfer whole; otherwise each transaction has its own status,
+    // and a short one its count.
+    private static func isochronousResult(
+        _ status: IOReturn, _ transactions: UnsafeMutablePointer<IOUSBHostIsochronousTransaction>, _ count: Int,
+        _ buffer: IOBuffer?
+    ) -> Result<[Result<Data, USBHostFailure>], USBHostFailure> {
+        if let failure = IOUSBHostConnection.failure(status), failure == .gone || failure == .aborted {
+            return .failure(failure)
+        }
+        return .success(
+            (0..<count).map { index in
+                let transaction = transactions[index]
+                let read = IOUSBHostConnection.result(transaction.status, nil, 0)
+                guard case .success = read else { return read }
+                guard let data = buffer?.data else { return .success(Data()) }
+                let start = min(Int(transaction.offset), data.length)
+                let length = min(Int(transaction.completeCount), Int(transaction.requestCount), data.length - start)
+                return .success(Data(bytes: data.bytes.advanced(by: start), count: length))
+            })
+    }
+}
+
+// An isochronous transfer's transactions, which IOUSBHost reads and fills until its completion runs.
+private final class TransactionList: @unchecked Sendable {
+    let transactions: UnsafeMutablePointer<IOUSBHostIsochronousTransaction>
+    let count: Int
+
+    init(count: Int) {
+        self.count = count
+        transactions = .allocate(capacity: max(count, 1))
+        transactions.initialize(repeating: IOUSBHostIsochronousTransaction(), count: max(count, 1))
+    }
+
+    deinit {
+        transactions.deallocate()
     }
 }

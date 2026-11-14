@@ -7,11 +7,12 @@ import OSMatesTesting
 // A device of the Mac's as a guest's drivers drive it: every setup packet, transfer and reset a guest can send, the
 // device's descriptors served from the Mac's copy, a configuration of the input's own among them, and what the Mac's
 // stack answers, given by the input: results and failures, interfaces not ready yet, refused configurations (ADR-0192).
-// Work on the Mac's stack runs inline and each completion comes when the input delivers it, so an input runs the same
-// each time.
+// Isochronous TDs drain and fill each endpoint's ring, whose transfers the input completes at frames it sets
+// (ADR-0208). Work on the Mac's stack runs inline and each completion comes when the input delivers it, so an input
+// runs the same each time.
 enum USBPassthroughFuzz {
     enum Host: Int, CaseIterable {
-        case deliver, notReady, refuseConfiguration
+        case deliver, notReady, refuseConfiguration, isochronous, completeIsochronous, frame
     }
 
     static let target = FuzzTarget(
@@ -30,16 +31,46 @@ enum USBPassthroughFuzz {
             case .deliver: connection.deliver(result(&input))
             case .notReady: connection.setNotReadyOpens(input.choice(8))
             case .refuseConfiguration: connection.setConfigureFailure(input.flag() ? failure(&input) : nil)
+            case .isochronous: isochronous(device, &input)
+            case .completeIsochronous: connection.deliverIsochronous(isochronousResult(&input))
+            case .frame: connection.setFrame(input.flag() ? input.integer(UInt64.self) : nil)
             }
         }
         device.stop()
     }
 
-    // The flash drive's, the security key's with its alternate setting, or the input's bytes.
+    // A TD at its time on a declared endpoint or any address: an IN packet is never more than its endpoint's bytes.
+    static func isochronous(_ device: USBPassthroughDevice, _ input: inout FuzzInput) {
+        let endpoints = device.isochronousEndpoints()
+        for endpoint in endpoints.values
+        where endpoint.packetSize <= 0 || !(1...IsochronousStream.Shape.longestPeriod).contains(endpoint.interval) {
+            fatalError("usb-passthrough: a declared isochronous endpoint of \(endpoint)")
+        }
+        let addresses = endpoints.keys.sorted()
+        let address = input.flag() && !addresses.isEmpty ? addresses[input.choice(addresses.count)] : input.byte()
+        guard address & 0x80 != 0 else {
+            _ = device.isochronousOut(endpoint: address, data: Data(input.bytes(upTo: 4096)))
+            return
+        }
+        let result = device.isochronousIn(endpoint: address, maximum: Int(input.integer(UInt16.self)))
+        if case .moved(let data) = result, let endpoint = endpoints[address], data.count > endpoint.packetSize {
+            fatalError("usb-passthrough: an isochronous packet of \(data.count) bytes on \(endpoint)")
+        }
+    }
+
+    static func isochronousResult(_ input: inout FuzzInput) -> Result<[Result<Data, USBHostFailure>], USBHostFailure> {
+        guard input.flag() else { return .failure(failure(&input)) }
+        return .success((0..<input.choice(17)).map { _ in result(&input) })
+    }
+
+    // The flash drive's, the security key's with its alternate setting, a Bluetooth adapter's voice settings, a
+    // camera's stream, or the input's bytes.
     static func configuration(_ input: inout FuzzInput) -> Data {
-        switch input.choice(3) {
+        switch input.choice(5) {
         case 0: FakeUSBHostDevices.flashDrive().configurationDescriptor(at: 0) ?? Data()
         case 1: FakeUSBHostDevices.securityKey().configurationDescriptor(at: 0) ?? Data()
+        case 2: FakeUSBHostDevices.bluetoothAdapter().configurationDescriptor(at: 0) ?? Data()
+        case 3: FakeUSBHostDevices.webcam().configurationDescriptor(at: 0) ?? Data()
         default: Data(input.bytes(upTo: 512))
         }
     }
@@ -57,7 +88,8 @@ enum USBPassthroughFuzz {
     }
 
     // Holds each request and transfer until the input delivers a result to the oldest; GET_STATUS, which the device
-    // waits on while an interface gets ready, is answered on a queue of its own.
+    // waits on while an interface gets ready, is answered on a queue of its own. Isochronous transfers wait apart, and
+    // a new alternate setting aborts them, as IOUSBHost ends the pipes of the setting before.
     final class ScriptedConnection: USBHostConnection, @unchecked Sendable {
         let speed = USBConnectionSpeed.high
         let deviceDescriptor = FakeUSBHostDevices.device(vendor: 0x1209, product: 0x0001, usb: 0x0200, packetSize: 64)
@@ -67,6 +99,8 @@ enum USBPassthroughFuzz {
         private var held: [@Sendable (Result<Data, USBHostFailure>) -> Void] = []
         private var notReadyOpens = 0
         private var configureFailure: USBHostFailure?
+        private var isochronous: [USBIsochronousCompletion] = []
+        private var frame: UInt64? = 1000
 
         init(configuration: Data) {
             self.configuration = configuration
@@ -87,6 +121,33 @@ enum USBPassthroughFuzz {
 
         func hold(_ completion: @escaping @Sendable (Result<Data, USBHostFailure>) -> Void) {
             lock.withLock { held.append(completion) }
+        }
+
+        func setFrame(_ frame: UInt64?) {
+            lock.withLock { self.frame = frame }
+        }
+
+        func holdIsochronous(_ completion: @escaping USBIsochronousCompletion) {
+            lock.withLock { isochronous.append(completion) }
+        }
+
+        func deliverIsochronous(_ result: Result<[Result<Data, USBHostFailure>], USBHostFailure>) {
+            let completion = lock.withLock { isochronous.isEmpty ? nil : isochronous.removeFirst() }
+            completion?(result)
+        }
+
+        func abortIsochronous() {
+            let aborted = lock.withLock {
+                defer { isochronous = [] }
+                return isochronous
+            }
+            for completion in aborted {
+                completion(.failure(.aborted))
+            }
+        }
+
+        func currentFrame() -> UInt64? {
+            lock.withLock { frame }
         }
 
         func configurationDescriptor(at index: UInt8) -> Data? {
@@ -120,7 +181,10 @@ enum USBPassthroughFuzz {
         func onRemoval(_ removed: @escaping @Sendable () -> Void) {}
 
         func close() {
-            lock.withLock { held = [] }
+            lock.withLock {
+                held = []
+                isochronous = []
+            }
         }
 
         final class Interface: USBHostInterface, @unchecked Sendable {
@@ -130,7 +194,9 @@ enum USBPassthroughFuzz {
                 self.connection = connection
             }
 
-            func selectAlternateSetting(_ alternate: UInt8) throws(USBHostFailure) {}
+            func selectAlternateSetting(_ alternate: UInt8) throws(USBHostFailure) {
+                connection.abortIsochronous()
+            }
 
             func pipe(_ address: UInt8) throws(USBHostFailure) -> any USBHostPipe {
                 Pipe(connection: connection)
@@ -155,6 +221,19 @@ enum USBPassthroughFuzz {
             }
 
             func clearStall() throws(USBHostFailure) {}
+
+            func readIsochronous(_ lengths: [Int], frame: UInt64, completion: @escaping USBIsochronousCompletion) {
+                connection.holdIsochronous { result in
+                    completion(
+                        result.map { zip($0, lengths).map { result, length in result.map { $0.prefix(length) } } })
+                }
+            }
+
+            func writeIsochronous(_ packets: [Data], frame: UInt64, completion: @escaping USBIsochronousCompletion) {
+                connection.holdIsochronous { result in
+                    completion(result.map { $0.map { result in result.map { _ in Data() } } })
+                }
+            }
         }
     }
 
@@ -189,12 +268,53 @@ enum USBPassthroughFuzz {
             deliver(answer)
             device.control(setup, data)
         }
+
+        private mutating func host(_ operation: Host) {
+            device.operation(.host)
+            device.program.choice(operation.rawValue, of: Host.allCases.count)
+        }
+
+        mutating func isochronousIn(_ address: UInt8, room: UInt16) {
+            host(.isochronous)
+            device.program.flag(false)
+            device.program.byte(address)
+            device.program.integer(room)
+        }
+
+        mutating func isochronousOut(_ address: UInt8, _ data: [UInt8]) {
+            host(.isochronous)
+            device.program.flag(false)
+            device.program.byte(address)
+            device.program.bytes(data)
+        }
+
+        mutating func completeIsochronous(_ packets: [[UInt8]]) {
+            host(.completeIsochronous)
+            device.program.flag(true)
+            device.program.choice(packets.count, of: 17)
+            for packet in packets {
+                device.program.flag(true)
+                device.program.bytes(packet)
+            }
+        }
+
+        mutating func failIsochronous(_ failure: USBHostFailure) {
+            host(.completeIsochronous)
+            device.program.flag(false)
+            device.program.choice(failures.firstIndex(of: failure) ?? 0, of: failures.count)
+        }
+
+        mutating func frame(_ frame: UInt64) {
+            host(.frame)
+            device.program.flag(true)
+            device.program.integer(frame)
+        }
     }
 
     static var seeds: [FuzzSeed] {
         let setConfiguration = USBSetup(requestType: 0x00, request: 0x09, value: 1)
         var drive = Program()
-        drive.device.program.choice(0, of: 3)
+        drive.device.program.choice(0, of: 5)
         drive.device.control(USBSetup(requestType: 0x80, request: 0x06, value: 0x0100, length: 64))
         drive.device.control(USBSetup(requestType: 0x80, request: 0x06, value: 0x0200, length: 9))
         drive.device.control(USBSetup(requestType: 0x80, request: 0x06, value: 0x0200, length: 32))
@@ -218,7 +338,7 @@ enum USBPassthroughFuzz {
         drive.device.operation(.reset)
 
         var key = Program()
-        key.device.program.choice(1, of: 3)
+        key.device.program.choice(1, of: 5)
         key.device.control(setConfiguration)
         key.device.control(USBSetup(requestType: 0x01, request: 0x0B, value: 1, index: 1))
         key.device.control(USBSetup(requestType: 0x81, request: 0x0A, index: 1, length: 1))
@@ -238,16 +358,56 @@ enum USBPassthroughFuzz {
         key.device.control(USBSetup(requestType: 0x00, request: 0x09, value: 0))
 
         var own = Program()
-        own.device.program.choice(2, of: 3)
+        own.device.program.choice(4, of: 5)
         own.device.program.bytes([UInt8](FakeUSBHostDevices.securityKey().configurationDescriptor(at: 0) ?? Data()))
         own.device.control(setConfiguration)
         own.device.control(USBSetup(requestType: 0x01, request: 0x0B, value: 1, index: 1))
         own.device.transferIn(2, 64)
         own.fail(.gone)
         own.device.transferIn(2, 64)
+
+        // HCI over interrupt and bulk, then a voice setting's isochronous stream both ways, and back to alternate
+        // setting 0, which reserves nothing.
+        var bluetooth = Program()
+        bluetooth.device.program.choice(2, of: 5)
+        bluetooth.device.control(setConfiguration)
+        bluetooth.device.transferOut(2, [0x03, 0x0C, 0x00])
+        bluetooth.deliver([])
+        bluetooth.device.transferIn(1, 16)
+        bluetooth.deliver([0x0E, 0x04, 0x01, 0x03, 0x0C, 0x00])
+        bluetooth.device.transferIn(1, 16)
+        bluetooth.device.control(USBSetup(requestType: 0x01, request: 0x0B, value: 1, index: 1))
+        bluetooth.isochronousIn(0x83, room: 9)
+        for _ in 0..<2 {
+            bluetooth.completeIsochronous(Array(repeating: Array(repeating: 0x5A, count: 9), count: 8))
+        }
+        bluetooth.isochronousIn(0x83, room: 9)
+        bluetooth.isochronousIn(0x83, room: 9)
+        for _ in 0..<16 {
+            bluetooth.isochronousOut(0x03, Array(repeating: 0xA5, count: 9))
+        }
+        bluetooth.failIsochronous(.notResponding)
+        bluetooth.device.control(USBSetup(requestType: 0x01, request: 0x0B, value: 0, index: 1))
+        bluetooth.isochronousIn(0x83, room: 9)
+
+        // A camera's stream at a frame the Mac names, with a packet too long for its TD and a failed interval.
+        var camera = Program()
+        camera.device.program.choice(3, of: 5)
+        camera.device.control(setConfiguration)
+        camera.device.control(USBSetup(requestType: 0x01, request: 0x0B, value: 1, index: 1))
+        camera.frame(5000)
+        camera.isochronousIn(0x81, room: 1920)
+        camera.completeIsochronous(Array(repeating: Array(repeating: 0x0C, count: 1024), count: 8))
+        camera.completeIsochronous(Array(repeating: Array(repeating: 0x0C, count: 12), count: 8))
+        camera.isochronousIn(0x81, room: 512)
+        camera.failIsochronous(.gone)
+        camera.isochronousIn(0x81, room: 1920)
+        camera.device.operation(.reset)
         return [
             FuzzSeed("flash-drive", drive.device.program.bytes), FuzzSeed("security-key", key.device.program.bytes),
             FuzzSeed("own-configuration", own.device.program.bytes),
+            FuzzSeed("bluetooth-voice", bluetooth.device.program.bytes),
+            FuzzSeed("camera-stream", camera.device.program.bytes),
         ]
     }
 }

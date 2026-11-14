@@ -23,10 +23,26 @@ extension XHCITests {
         func restore(_ state: DeviceState) throws {}
         func isochronousEndpoints() -> [UInt8: USBIsochronousEndpoint] { endpoints.withLock { $0 } }
         func prepare() {}
-        func isochronousOut(endpoint: UInt8, data: Data) { played.withLock { $0.append(data) } }
+        // What the next packets of an endpoint get instead of their data, as a device of the Mac's gives them.
+        let outcomes = Mutex<[UInt8: [USBIsochronousResult]]>([:])
 
-        func isochronousIn(endpoint: UInt8, maximum: Int) -> Data {
-            endpoint == 0x81 ? Data([0, 0, 0x30, 0]) : recorded.withLock { Data($0.prefix(maximum)) }
+        func isochronousOut(endpoint: UInt8, data: Data) -> USBIsochronousResult {
+            if let outcome = next(endpoint) { return outcome }
+            played.withLock { $0.append(data) }
+            return .moved(Data())
+        }
+
+        func isochronousIn(endpoint: UInt8, maximum: Int) -> USBIsochronousResult {
+            if let outcome = next(endpoint) { return outcome }
+            return .moved(endpoint == 0x81 ? Data([0, 0, 0x30, 0]) : recorded.withLock { Data($0.prefix(maximum)) })
+        }
+
+        private func next(_ endpoint: UInt8) -> USBIsochronousResult? {
+            outcomes.withLock { outcomes in
+                guard var queued = outcomes[endpoint], !queued.isEmpty else { return nil }
+                defer { outcomes[endpoint] = queued }
+                return queued.removeFirst()
+            }
         }
 
         func missedService(endpoint: UInt8, count: Int) { missed.withLock { $0 += count } }
@@ -624,6 +640,56 @@ extension XHCITests {
         let feedback = reported.filter { $0.control >> 16 & 0x1F == Self.feedbackDCI }
         #expect(feedback.map(Self.code) == [1, 1])
         #expect(memory.read(Self.packets + 0x200, count: 4) == Data([0, 0, 0x30, 0]))
+    }
+
+    // What a device of the Mac's makes of each packet at its TD's time (ADR-0208): none in its ring is Missed Service,
+    // a failed interval USB Transaction Error and a packet past the TD's room Isoch Buffer Overrun, and the endpoint
+    // goes on after each.
+    @Test func reportsWhatTheDeviceMadeOfEachPacket() throws {
+        start()
+        let slot = try configureIsochronous()
+        isochronous.declare([0x01, 0x81, 0x82])
+        isochronous.outcomes.withLock {
+            $0 = [0x82: [.missed, .failed, .moved(Data(repeating: 0x11, count: 120))], 0x01: [.missed]]
+        }
+        for index in 0..<3 {
+            queueIsochronous(isochronousInRing, length: 98, buffer: Self.packets + UInt64(index) * 0x100)
+        }
+        queueIsochronous(isochronousOutRing, buffer: Self.packets + 0x400)
+        ring(slot: slot, Self.isochronousInDCI)
+        ring(slot: slot, Self.isochronousOutDCI)
+        for _ in 0..<5 {
+            advance(.milliseconds(1))
+            serviceIsochronous()
+        }
+        let reported = events()
+        let microphone = reported.filter { $0.control >> 16 & 0x1F == Self.isochronousInDCI }
+        #expect(microphone.prefix(3).map(Self.code) == [23, 4, 22])
+        #expect(microphone.first?.parameter == isochronousInRing.base, "at the TD's last TRB")
+        #expect(memory.read(Self.packets + 0x200, count: 98) == Data(repeating: 0x11, count: 98))
+        let speaker = reported.filter { $0.control >> 16 & 0x1F == Self.isochronousOutDCI }
+        #expect(speaker.first.map(Self.code) == 23)
+        #expect(playedPackets == 0)
+        #expect(endpointState(Self.isochronousInDCI) == 1, "Running")
+        #expect(endpointState(Self.isochronousOutDCI) == 1, "Running")
+    }
+
+    // A device plugged in while the machine runs, as a device of the Mac's is, declares isochronous endpoints that
+    // take TDs at their times (ADR-0208).
+    @Test func movesAPluggedDevicesIsochronousTDs() throws {
+        start()
+        let plugged = Isochronous()
+        #expect(try controller.plug(plugged, superSpeed: false) == 13)
+        _ = events()
+        let slot = try configureIsochronous(port: 13)
+        plugged.declare([0x01, 0x81])
+        queueIsochronous(isochronousOutRing)
+        ring(slot: slot, Self.isochronousOutDCI)
+        advance(.milliseconds(3))
+        serviceIsochronous()
+        #expect(plugged.played.withLock { $0.count } == 1)
+        #expect(playedPackets == 0, "the sound device on port 9 took none")
+        #expect(events().first.map(Self.code) == 1)
     }
 
     // A stream's start names its first TD's TRBs and the flags that decide how a short IN packet is reported.

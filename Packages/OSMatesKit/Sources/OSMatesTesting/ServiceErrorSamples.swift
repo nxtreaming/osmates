@@ -367,8 +367,6 @@ public enum ServiceErrorSamples {
                     machine: machine, device: "Card Reader", reason: .interfacesUnknown(sandbox: false),
                     remembered: false),
                 .usbDeviceRefused(
-                    machine: machine, device: "FaceTime HD Camera", reason: .isochronous, remembered: false),
-                .usbDeviceRefused(
                     machine: machine, device: "YubiKey OTP+FIDO+CCID", reason: .noController, remembered: true),
                 .usbDeviceRefused(machine: machine, device: "Flash Drive", reason: .notOnThisEngine, remembered: false),
             ]

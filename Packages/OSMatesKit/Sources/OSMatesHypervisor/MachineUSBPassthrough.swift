@@ -49,11 +49,9 @@ final class MachineUSBPassthrough: @unchecked Sendable {
         lock.withLock { Set(plugged.keys) }
     }
 
-    // A device with isochronous endpoints is refused before it is opened: IOUSBHost moves isochronous data by the
-    // Mac's frame numbers, which the guest's schedule by its own counter cannot be kept to (ADR-0192). A limited
-    // machine refuses one with a network adapter's class in any configuration once they are read.
+    // A limited machine refuses a device with a network adapter's class in any configuration once they are read.
+    // Isochronous endpoints stream through a bounded ring each (ADR-0208).
     func attach(_ device: HostUSBDevice) async throws {
-        guard !device.isochronous else { throw USBRefusal.isochronous }
         let registryID = device.registryID
         let refusal = lock.withLock { () -> USBAttachFailure? in
             guard !isStopped else { return .refused("the machine is stopping") }

@@ -50,10 +50,14 @@ enum USBAudioFuzz {
         case .prepare:
             device.prepare()
         case .play:
-            device.isochronousOut(endpoint: address, data: Data(input.bytes(upTo: 1024)))
+            guard device.isochronousOut(endpoint: address, data: Data(input.bytes(upTo: 1024))) == .moved(Data()) else {
+                fatalError("usb-audio: an OUT packet it did not take")
+            }
         case .take:
             let maximum = Int(input.integer(UInt16.self) % 2048)
-            let data = device.isochronousIn(endpoint: address, maximum: maximum)
+            guard case .moved(let data) = device.isochronousIn(endpoint: address, maximum: maximum) else {
+                fatalError("usb-audio: an IN packet it did not have")
+            }
             guard data.count <= maximum else { fatalError("usb-audio: an IN packet longer than asked") }
             if address == USBAudioDevice.microphone, data.count > USBAudioDevice.microphonePacket || data.count % 2 != 0
             {

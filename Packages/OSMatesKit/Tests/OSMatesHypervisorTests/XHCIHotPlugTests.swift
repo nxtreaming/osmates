@@ -456,12 +456,22 @@ import Testing
         machine.stop()
     }
 
-    @Test func refusesAnIsochronousDeviceBeforeOpeningIt() async throws {
+    // A Bluetooth adapter and a camera go in with their isochronous endpoints, each streaming once the guest asks
+    // (ADR-0208).
+    @Test func attachesDevicesWithIsochronousEndpoints() async throws {
         let fixture = XHCITests()
-        let opener = Opener([:])
-        let machine = passthrough(fixture, opener)
-        await #expect(throws: USBRefusal.isochronous) { try await machine.attach(FakeUSBDevices.webcam()) }
-        #expect(opener.opens.withLock { $0 }.isEmpty)
+        let adapter = FakeUSBHostDevices.bluetoothAdapter()
+        let camera = FakeUSBHostDevices.webcam()
+        let machine = passthrough(fixture, Opener([6: adapter, 7: camera]))
+        let device = try Self.device(6, adapter)
+        #expect(device.isochronous)
+        try await machine.attach(device)
+        try await machine.attach(Self.device(7, camera))
+        #expect(machine.attached == [6, 7])
+        #expect(fixture.register(fixture.portRegister(13)) & 1 == 1)
+        #expect(fixture.register(fixture.portRegister(14)) & 1 == 1)
+        machine.stop()
+        #expect(try await Self.eventually { adapter.closes == 1 && camera.closes == 1 })
     }
 
     @Test func aFailedOpenTakesNoPort() async throws {

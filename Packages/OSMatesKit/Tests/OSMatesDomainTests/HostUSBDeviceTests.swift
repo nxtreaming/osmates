@@ -157,8 +157,7 @@ import Testing
 
     @Test func eachRefusalAndAvailabilityRoundTrips() throws {
         let refusals: [USBRefusal] = [
-            .networkClass(.cdcData, sandbox: true), .interfacesUnknown(sandbox: false), .isochronous, .noController,
-            .notOnThisEngine,
+            .networkClass(.cdcData, sandbox: true), .interfacesUnknown(sandbox: false), .noController, .notOnThisEngine,
         ]
         #expect(Set(refusals.map(\.encodedCase)) == Set(USBRefusal.EncodedCase.allCases))
         let availabilities: [USBAvailability] = [
