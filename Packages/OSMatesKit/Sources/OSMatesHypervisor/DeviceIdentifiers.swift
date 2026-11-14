@@ -56,6 +56,8 @@ enum DeviceIdentifiers {
     static let nvme = PCI(vendor: 0x1B36, device: 0x0010)
     // Red Hat assigned it to OSMates on 2026-10-15, for every PCI function.
     static let pciSubsystem = PCI(vendor: 0x1AF4, device: 0x1101)
+    // Windows' hardware IDs carry it, so each GPU binds its own driver (ADR-0057, amendment of 2026-11-14).
+    static let acceleratedGPURevision: UInt8 = 2
     // NVMe's IEEE OUI: OSMates has none, a recorded deviation.
     static let nvmeIEEE: [UInt8] = [0, 0, 0]
 

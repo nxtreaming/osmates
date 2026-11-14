@@ -62,9 +62,9 @@ final class AcceleratedGPUHarness {
     // What the device returned and nobody took yet, by queue and head.
     private var returned: [Int: [UInt16: Int]] = [:]
 
-    init(displays: Int = 1, hostVisible: Bool = true) throws {
+    init(displays: Int = 1, hostVisible: Bool = true, system: GuestOperatingSystem = .linux) throws {
         renderer.update { $0.capsets[4] = (0, 160) }
-        guard let initial = AcceleratedVirtioGPU.displays(Self.display, count: displays, system: .linux) else {
+        guard let initial = AcceleratedVirtioGPU.displays(Self.display, count: displays, system: system) else {
             throw NoEDID()
         }
         let gpu = VirglGPU(displays: initial, hostVisible: hostVisible)
@@ -72,7 +72,7 @@ final class AcceleratedGPUHarness {
         try gpu.start { renderer }
         let sender = driver.interruptSender
         device = AcceleratedVirtioGPU(
-            memory: driver.memory, ram: driver, gpu: gpu, display: Self.display, system: .linux,
+            memory: driver.memory, ram: driver, gpu: gpu, display: Self.display, system: system,
             hostVisible: hostVisible ? HostVisibleRegion(window: window, space: space.space) : nil,
             interruptLine: sender.line, sendMessage: sender.message)
         driver.attach(device)
@@ -145,7 +145,7 @@ typealias V = VirglRequests
         defer { harness.device.stop() }
         let device = harness.device
         #expect(device.readConfiguration(at: 0x00, width: 4) == 0x1050_1AF4)
-        #expect(device.readConfiguration(at: 0x08, width: 4) >> 8 == 0x03_8000, "display, other: no VGA")
+        #expect(device.readConfiguration(at: 0x08, width: 4) == 0x03_8000_02, "display, other: no VGA; revision 2")
         #expect(device.readConfiguration(at: 0x2C, width: 4) == 0x1101_1AF4)
         // VIRGL, EDID, RESOURCE_BLOB, CONTEXT_INIT and BLOB_ALIGNMENT, beside the transport's; no RESOURCE_UUID.
         #expect(
@@ -154,6 +154,27 @@ typealias V = VirglRequests
                 | VirtioPCIFunction.eventIndex)
         // events_read, events_clear, one scanout, VIRGL, VIRGL2 and VENUS, blobs on the Mac's 16 KiB pages.
         #expect((0..<5).map { harness.driver.configuration(UInt64($0 * 4), width: 4) } == [0, 0, 1, 3, 16384])
+    }
+
+    // The accelerated GPU is the 2D GPU's model, VIRTIO's 1af4:1050 with OSMates' subsystem, at a revision of its own,
+    // for every guest; the 2D GPU stays at revision 1 (ADR-0057, amendment of 2026-11-14).
+    @Test func hasARevisionOfItsOwnForEveryGuest() throws {
+        for system in [GuestOperatingSystem.linux, .windows] {
+            let harness = try AcceleratedGPUHarness(system: system)
+            defer { harness.device.stop() }
+            let device = harness.device
+            #expect(device.readConfiguration(at: 0x00, width: 4) == 0x1050_1AF4, "\(system)")
+            #expect(device.readConfiguration(at: 0x08, width: 1) == 2, "\(system)")
+            #expect(device.readConfiguration(at: 0x2C, width: 4) == 0x1101_1AF4, "\(system)")
+        }
+        let driver = VirtioDriver()
+        let twoD = VirtioGPU(
+            memory: driver.memory, width: 1280, height: 800, system: .windows, interruptLine: { _ in },
+            sendMessage: { _, _ in })
+        #expect(twoD.readConfiguration(at: 0x00, width: 4) == 0x1050_1AF4)
+        #expect(twoD.readConfiguration(at: 0x08, width: 4) == 0x03_8000_01)
+        #expect(twoD.readConfiguration(at: 0x2C, width: 4) == 0x1101_1AF4)
+        #expect(DeviceIdentifiers.acceleratedGPURevision == 2)
     }
 
     // The features the driver took decide what the guest may ask; Venus needs blobs, context init and alignment.

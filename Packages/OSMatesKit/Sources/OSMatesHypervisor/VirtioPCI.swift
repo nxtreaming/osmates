@@ -67,12 +67,13 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
     }
 
     // `deviceType` is the Virtio Device ID (5); `features` are the device's own; `queueSizes` the largest size of
-    // each queue; `barSize` a power of 2 of at least `structuresSize`.
+    // each queue; `barSize` a power of 2 of at least `structuresSize`; `revision` 1 or more.
     init(
-        memory: GuestMemory, deviceType: UInt16, classCode: UInt32, features: UInt64, queueSizes: [UInt16],
-        barSize: UInt64 = structuresSize, sharedMemory: [SharedMemoryRegion] = [],
+        memory: GuestMemory, deviceType: UInt16, classCode: UInt32, revision: UInt8 = 1, features: UInt64,
+        queueSizes: [UInt16], barSize: UInt64 = structuresSize, sharedMemory: [SharedMemoryRegion] = [],
         interruptLine: @escaping @Sendable (Bool) -> Void, sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
     ) {
+        precondition(revision >= 1)
         precondition(
             sharedMemory.allSatisfy { (2...4).contains($0.bar) && $0.bar % 2 == 0 && $0.size & ($0.size - 1) == 0 }
                 && Set(sharedMemory.map(\.bar)).count == sharedMemory.count)
@@ -105,10 +106,10 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
         for shared in sharedMemory {
             bars[shared.bar] = BAR(size: shared.size, is64Bit: true, isPrefetchable: true)
         }
-        // Non-transitional: a device ID of 0x1040 plus the type, revision 1, and a subsystem ID of 0x40 or more.
+        // Non-transitional: a device ID of 0x1040 plus the type, revision 1 or more, and a subsystem ID of 0x40 or more.
         let vectors = queueCount + 1
         super.init(
-            vendor: 0x1AF4, device: 0x1040 + deviceType, classCode: classCode, revision: 1,
+            vendor: 0x1AF4, device: 0x1040 + deviceType, classCode: classCode, revision: revision,
             bars: bars,
             messageTable: MessageTable(bar: 0, table: Region.table, pending: Region.pending, vectors: vectors),
             capabilities: capabilities.map { Capability($0) }, interruptLine: interruptLine, sendMessage: sendMessage)

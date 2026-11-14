@@ -108,6 +108,7 @@ What reads the IDs:
 | `00-00-00` | NVMe Identify IEEE OUI | none | none: recorded deviation, IEEE lists it as Xerox's | NVMe 1.4, Identify Controller | `DeviceIdentifiers.nvmeIEEE` |
 | `nqn.2014-08.org.nvmexpress:uuid:…` | NVMe subsystem NQN | NVM Express | needs no registration | NVMe 1.4, 7.9 | `NVMeController`, `MachineIdentity` |
 | `1af4:1041`, `1050`, `105a`, `1053` | virtio net, GPU, file system and socket ([ADR-0187](0187-linux-on-the-engine.md)) | VIRTIO | needs no registration | VIRTIO 1.3, 4.1.2.1 | `VirtioPCIFunction`, `VirtioSocket` |
+| `01`, `02` | PCI revision of every virtio function, and `02` of the accelerated GPU alone ([ADR-0193](0193-accelerated-gpu-on-the-engine.md)), Windows' `REV_01` and `REV_02` | OSMates | the vendor's choice, no registry | PCI Local Bus 3.0, 6.2.1; VIRTIO 1.3, 4.1.2.1 | `VirtioPCIFunction`, `DeviceIdentifiers.acceleratedGPURevision` |
 | `1209:0001`, `0002`, `0003`, `0004`, `0005`, `0006`, `0007`, `0008` | USB keyboard, tablet, DVD-ROM drive, audio device ([ADR-0099](0099-engine-uses-usb-audio.md), unused from [ADR-0042](0042-virtio-net.md) until then), serial port, relative mouse ([ADR-0113](0113-precise-scrolling-and-relative-pointer-capture.md)), camera ([ADR-0198](0198-usb-camera-on-the-engine.md)), security key ([ADR-0199](0199-fido-security-key-on-the-engine.md)) | pid.codes' test range | unregistered; pid.codes says test IDs must not ship | pid.codes `1209` | `DeviceIdentifiers.keyboard`, `.tablet`, `.opticalDrive`, `.audio`, `.serialPort`, `.mouse`, `.camera`, `.securityKey` |
 | `OSMates Serial Port` | the serial port's iProduct, which the agent matches | OSMates | needs no registration; part of the bootstrap | USB 2.0, 9.6.1 and 9.6.7 | `DeviceIdentifiers.serialPortProduct`, `protocol::SERIAL_PORT_PRODUCT` |
 | `OSMates` | USB iManufacturer of every device | OSMates | needs no registration | USB 2.0, 9.6.7 | `USBDescriptor.manufacturer` |
@@ -214,5 +215,43 @@ What reads the IDs:
   unregistered as the others.
 - The USB row's `0008` is added by [ADR-0199](0199-fido-security-key-on-the-engine.md): OSMates Security Key, a
   pid.codes test ID like the others.
+- The `01`, `02` row is added on 2026-11-14: the accelerated GPU of [ADR-0193](0193-accelerated-gpu-on-the-engine.md)
+  has PCI revision 2, for every guest, so that Windows binds viogpu3d to it and keeps viogpudo on the 2D GPU, revision
+  1 as every other virtio function.
+  - Both GPUs were `1af4:1050`, subsystem `1af4:1101`, revision 1, class `038000`, so Windows gave them the same IDs.
+    viogpu3d's INF named `PCI\VEN_1AF4&DEV_1050&SUBSYS_11011AF4&REV_01` as a compatible ID, which the 2D GPU's first
+    hardware ID matches at identifier score `0x1000`, against viogpudo's `0x3001` through the bare
+    `PCI\VEN_1AF4&DEV_1050`. Once installed, viogpu3d would take the 2D GPU and fail to start there without
+    `VIRTIO_GPU_F_VIRGL`, so a 2D start would show Basic Display.
+  - The revision: the PCI revision ID is the vendor's to choose (PCI Local Bus 3.0, 6.2.1). VIRTIO 1.3 4.1.2.1 asks a
+    non-transitional device only for 1 or higher. Linux 6.12.111 and 7.0 read it only in the legacy probe, for device
+    IDs `0x1000` to `0x103f` (`drivers/virtio/virtio_pci_legacy_dev.c:25`); the modern probe matches by device ID
+    (`virtio_pci_modern_dev.c:239` to `253`), `virtio_pci_common.c` matches `PCI_ANY_ID` (`:669`, `:662`), and DRM's
+    `virtio_gpu` reads only whether the function is VGA (`virtgpu_drv.c`). EDK2's `Virtio10Dxe` asks for 1 or more
+    (`Virtio10.c:1024`). Windows puts it in the first hardware ID, `PCI\VEN_v&DEV_d&SUBSYS_sn&REV_r`, and in the first
+    compatible ID, `PCI\VEN_v&DEV_d&REV_r` ("Identifiers for PCI Devices").
+  - Not a subsystem of its own: VIRTIO 1.3 4.1.2.2 lets a driver match one, but OSMates has one, `1101`, that Red Hat
+    assigned, and applies for no other. Not class `030200`: the device has scanouts, and QEMU gives both its GPUs
+    `038000`.
+  - The ranking (Microsoft's "How Windows Ranks Driver Packages", "Identifier Score", "Signature Score" and "Overview
+    of the Driver Package Selection Process"): the lowest rank wins, then the newest date, then the highest version. A
+    package test-signed with a certificate the machine trusts has the same signature score as a WHQL one, and both
+    INFs give `FeatureScore` `F9`, so the identifier score decides. On the 2D GPU (`REV_01`) viogpudo scores `0x3001`
+    and viogpu3d matches nothing. On the accelerated GPU (`REV_02`) viogpu3d's hardware ID matches the first hardware
+    ID, `0x0000`, and viogpudo still scores `0x3001`.
+  - VIRTIO 1.3 4.1.2.2 says drivers MUST "match any PCI Revision ID value". viogpudo, the GPU's driver of the set,
+    keeps that for every revision through the bare `PCI\VEN_1AF4&DEV_1050`, so a Windows without viogpu3d still binds
+    a driver to the accelerated GPU. viogpu3d matches one revision of each subsystem it names, QEMU's 1 and OSMates' 2:
+    a recorded deviation from 4.1.2.2. Its code reads features, never the revision.
+  - viogpu3d's INF in OSMates' fork of kvm-guest-drivers-windows (branch `osmates`, `16bca45a`) has two model lines,
+    each a hardware ID alone: QEMU's `PCI\VEN_1AF4&DEV_1050&SUBSYS_1100_INX_SUBSYS_VENDOR_ID&REV_01` as upstream's,
+    and `PCI\VEN_1AF4&DEV_1050&SUBSYS_11011AF4&REV_02`, with the vendor written out, as Red Hat assigned `1101` under
+    `1AF4`. QEMU's `virtio-gpu-pci` and `virtio-gpu-gl-pci` share `1af4:1050`, subsystem `1af4:1100`, revision 1
+    (`hw/pci/pci.c`, `hw/virtio/virtio-pci.c`), so there the two drivers tie at `0x0000` and the date decides:
+    upstream's to settle.
+  - Windows meets the accelerated GPU as a device instance of its own, `PCI\VEN_1AF4&DEV_1050&SUBSYS_11011AF4&REV_02`,
+    beside the 2D GPU's, and each keeps its driver: turning 3D off brings the 2D GPU's instance back on viogpudo. A
+    Linux machine's accelerated GPU changes from revision 1 to 2, which nothing above reads. The Windows agent finds
+    either by `ven_1af4&dev_1050`.
 
-Tests: `DeviceIdentifiersTests`, `NVMeTests.becomesReadyAndIdentifiesItself`, `XHCITests`, `VirtioGPUTests`, `VirtioNetTests.answersAtTheDeviceNumbersItWasGiven`, `ACPITablesTests`, `TPMCommandResponseBufferTests.describesACRBInterfaceForTPM2`, `GuestAgentChannelTests.keepsTheBootstrap`, `MachineIdentityTests.namesEachDisksSubsystemTheSameAtEveryStart`, `USBSerialPortTests`, `WindowsDriverTests.bindsThroughTheINFsCompatibleID`, `WindowsSuitePlanTests`, `finds_the_serial_port_by_its_product_string`, `takes_no_other_port`, `keeps_the_channels`, `keeps_the_bootstrap`, `IntegrationTests.HypervisorEngine.carriesItsOwnDeviceIDs`, `IntegrationTests.Windows`, `carriesItsOwnDeviceIDs`.
+Tests: `DeviceIdentifiersTests`, `NVMeTests.becomesReadyAndIdentifiesItself`, `XHCITests`, `VirtioGPUTests`, `VirtioNetTests.answersAtTheDeviceNumbersItWasGiven`, `ACPITablesTests`, `TPMCommandResponseBufferTests.describesACRBInterfaceForTPM2`, `GuestAgentChannelTests.keepsTheBootstrap`, `MachineIdentityTests.namesEachDisksSubsystemTheSameAtEveryStart`, `USBSerialPortTests`, `WindowsDriverTests.bindsThroughTheINFsCompatibleID`, `WindowsSuitePlanTests`, `finds_the_serial_port_by_its_product_string`, `takes_no_other_port`, `keeps_the_channels`, `keeps_the_bootstrap`, `IntegrationTests.HypervisorEngine.carriesItsOwnDeviceIDs`, `IntegrationTests.Windows`, `carriesItsOwnDeviceIDs`, `AcceleratedVirtioGPUTests.hasARevisionOfItsOwnForEveryGuest`, `WindowsGPUDriverRankTests`.
