@@ -30,6 +30,8 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
         var leases: [VirtualMachineID: MachineLease] = [:]
         var shown: [VirtualMachineID: Shown] = [:]
         var captureDelay = Duration.zero
+        var holdsCaptures = false
+        var endedScreenshots = 0
         var holdsStableWaits = false
         var releasedStableWaits = 0
         var screenshots = 0
@@ -67,6 +69,8 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
 
     public var lookups: Int { state.withLock { $0.lookups } }
     public var screenshots: Int { state.withLock { $0.screenshots } }
+    // Screenshots that returned or threw, a held one only once cancelled.
+    public var endedScreenshots: Int { state.withLock { $0.endedScreenshots } }
     public var stableWaits: Int { state.withLock { $0.stableWaits } }
 
     public func setLease(_ lease: MachineLease?, of machine: VirtualMachineID) {
@@ -80,6 +84,11 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
     // Each screenshot takes this long.
     public func delayCaptures(_ delay: Duration) {
         state.withLock { $0.captureDelay = delay }
+    }
+
+    // Each screenshot waits while this holds, as one from a worker that does not answer, until cancelled.
+    public func holdCaptures(_ holds: Bool) {
+        state.withLock { $0.holdsCaptures = holds }
     }
 
     // Captures fail with this reason; nil lets them go.
@@ -218,6 +227,10 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
         let delay = state.withLock { state in
             state.screenshots += 1
             return state.captureDelay
+        }
+        defer { state.withLock { $0.endedScreenshots += 1 } }
+        while state.withLock({ $0.holdsCaptures }) {
+            try await Task.sleep(for: .milliseconds(5))
         }
         if delay > .zero {
             try await Task.sleep(for: delay)

@@ -90,6 +90,8 @@ public actor SessionRecorder: SessionRecording {
     private let egress: (log: any EgressLog, folder: URL)?
     private let limits: RecordingLimits
     private let now: @Sendable () -> Date
+    // The clock the capture and video limits count on, which tests move.
+    private let limitClock: any Clock<Duration>
     private let events: AsyncStream<VirtualMachineEvent>
     private let eventInput: AsyncStream<VirtualMachineEvent>.Continuation
 
@@ -122,7 +124,7 @@ public actor SessionRecorder: SessionRecording {
     public init(
         store: any RecordingStore, source: any RecordingSource, audit: any AuditRecorder,
         egress: (log: any EgressLog, folder: URL)? = nil, limits: RecordingLimits = RecordingLimits(),
-        now: @escaping @Sendable () -> Date = { .now }
+        now: @escaping @Sendable () -> Date = { .now }, limitClock: any Clock<Duration> = SuspendingClock()
     ) {
         self.store = store
         self.source = source
@@ -130,6 +132,7 @@ public actor SessionRecorder: SessionRecording {
         self.egress = egress
         self.limits = limits
         self.now = now
+        self.limitClock = limitClock
         (events, eventInput) = AsyncStream.makeStream(of: VirtualMachineEvent.self)
     }
 
@@ -244,7 +247,7 @@ public actor SessionRecorder: SessionRecording {
         guard await openRecording(key, machine: machine, seq: seq) != nil, takesScreen else { return }
         let screen = Screen(key: key, cause: .lease, seq: seq, toolCall: nil)
         do {
-            try await withDeadline(limits.captureLimit) { await self.capture(screen) }
+            try await withDeadline(limits.captureLimit, on: self.limitClock) { await self.capture(screen) }
         } catch {
             write(
                 .missed(
@@ -950,7 +953,7 @@ public actor SessionRecorder: SessionRecording {
     // Nil once the machine's worker is gone, or past the stop's limit.
     private func workersEnd(_ key: Key) async -> VideoSummary? {
         let (source, machine, session) = (source, key.machine, key.session)
-        let summary = try? await withDeadline(limits.videoStopLimit) {
+        let summary = try? await withDeadline(limits.videoStopLimit, on: self.limitClock) {
             await source.stopVideo(of: machine, session: session)
         }
         return summary ?? nil
@@ -1081,12 +1084,12 @@ public actor SessionRecorder: SessionRecording {
             task.cancel()
             let taking = Task { await self.capture(screen) }
             pending[machine] = .taking(screen, taking)
-            _ = try? await withDeadline(limits.captureLimit) { await taking.value }
+            _ = try? await withDeadline(limits.captureLimit, on: self.limitClock) { await taking.value }
             if case .taking(_, let current)? = pending[machine], current == taking {
                 pending[machine] = nil
             }
         case .taking(_, let taking)?:
-            _ = try? await withDeadline(limits.captureLimit) { await taking.value }
+            _ = try? await withDeadline(limits.captureLimit, on: self.limitClock) { await taking.value }
         case nil:
             return
         }

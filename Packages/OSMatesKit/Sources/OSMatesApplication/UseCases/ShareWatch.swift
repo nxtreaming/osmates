@@ -10,6 +10,8 @@ public actor ShareWatch: MachineEventSink {
         // How long a baseline an earlier osmatesd left waits for its machine's worker to rejoin before it is compared
         // as stopped.
         public var rejoinWait: Duration
+        // The clock a wait for a repository's read counts on, which tests hold still.
+        var readClock: @Sendable () -> ContinuousClock.Instant = { .now }
 
         public init(rejoinWait: Duration = VirtualMachineSupervisor.rejoinGrace + .seconds(30)) {
             self.rejoinWait = rejoinWait
@@ -302,7 +304,7 @@ public actor ShareWatch: MachineEventSink {
         -> [String]
     {
         let writable = shares.filter { !$0.readOnly }
-        let deadline = ContinuousClock.now + waiting
+        let deadline = timing.readClock() + waiting
         var reads: [String] = []
         for share in writable {
             let path = Self.path(of: share.folder)
@@ -311,7 +313,7 @@ public actor ShareWatch: MachineEventSink {
                 reads.append(path)
             }
         }
-        while ContinuousClock.now < deadline, reads.contains(where: { repositoryReads[$0] != nil }) {
+        while timing.readClock() < deadline, reads.contains(where: { repositoryReads[$0] != nil }) {
             try? await Task.sleep(for: .milliseconds(20))
         }
         return writable.filter { repositories[Self.path(of: $0.folder)] == true }.map(\.name)

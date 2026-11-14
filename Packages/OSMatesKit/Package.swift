@@ -233,7 +233,7 @@ let package = Package(
         .testTarget(
             name: "OSMatesSecurityKeyTests",
             dependencies: ["OSMatesSecurityKey", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
-        .testTarget(name: "OSMatesVisionTests", dependencies: ["OSMatesVision", "OSMatesDomain"]),
+        .testTarget(name: "OSMatesVisionTests", dependencies: ["OSMatesVision", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(
             name: "OSMatesLanguageModelTests",
             dependencies: ["OSMatesLanguageModel", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),

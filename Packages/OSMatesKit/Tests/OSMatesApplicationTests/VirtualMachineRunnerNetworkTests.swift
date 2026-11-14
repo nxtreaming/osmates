@@ -16,7 +16,7 @@ import Testing
         _ coordinator: FakeWorkerCoordinator, addressWithin: Duration = .seconds(5),
         readinessRecheck: Duration = .seconds(30), startNetworkWindow: Duration = .zero,
         heartbeatTimeout: Duration = .milliseconds(500), macTime: Date? = nil,
-        probeTimeout: Duration? = .milliseconds(100)
+        probeTimeout: Duration? = .milliseconds(100), probeClock: (any Clock<Duration>)? = nil
     ) -> VirtualMachineRunner {
         var timing = VirtualMachineRunner.Timing(
             guestAgentWait: .seconds(10), heartbeatInterval: .milliseconds(20), heartbeatTimeout: heartbeatTimeout,
@@ -24,6 +24,7 @@ import Testing
             readinessRecheck: readinessRecheck, startNetworkWindow: startNetworkWindow
         )
         if let probeTimeout { timing.probeTimeout = probeTimeout }
+        if let probeClock { timing.probeClock = probeClock }
         if let macTime {
             timing.hostTime = { macTime }
         }
@@ -52,7 +53,7 @@ import Testing
         _ spec: VirtualMachineSpec? = nil, addressWithin: Duration = .seconds(5),
         readinessRecheck: Duration = .seconds(30), startNetworkWindow: Duration = .zero,
         heartbeatTimeout: Duration = .milliseconds(500), macTime: Date? = nil,
-        probeTimeout: Duration? = .milliseconds(100),
+        probeTimeout: Duration? = .milliseconds(100), probeClock: (any Clock<Duration>)? = nil,
         before start: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in }
     ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
         let spec = spec ?? self.spec
@@ -60,7 +61,7 @@ import Testing
         let runner = makeRunner(
             coordinator, addressWithin: addressWithin, readinessRecheck: readinessRecheck,
             startNetworkWindow: startNetworkWindow, heartbeatTimeout: heartbeatTimeout, macTime: macTime,
-            probeTimeout: probeTimeout)
+            probeTimeout: probeTimeout, probeClock: probeClock)
         engine.prepareGuest = start
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
         try await eventually { coordinator.reportedStates == [.running] }
@@ -109,11 +110,15 @@ import Testing
         #expect(await runner.machineIsRunning)
     }
 
+    // The guest's lookup and the runner's wait for its answer count on one clock only the test moves: the verdict
+    // comes once the lookup ends within the guest's budget, before the runner's wait would end.
     @Test(arguments: [false, true])
     func readinessUsesTheProductionDNSBudget(unavailable: Bool) async throws {
-        let started = ContinuousClock.now
-        let (_, machine, run, coordinator) = try await running(probeTimeout: nil) { guest in
-            guest.networkLookupDelay = unavailable ? .seconds(60) : .milliseconds(5250)
+        let clock = ManualClock()
+        let lookup: Duration = unavailable ? .seconds(60) : .milliseconds(5250)
+        let (_, machine, run, coordinator) = try await running(probeTimeout: nil, probeClock: clock) { guest in
+            guest.networkLookupDelay = lookup
+            guest.networkCheckClock = clock
         }
         defer {
             machine.finish(with: .stopped)
@@ -122,10 +127,11 @@ import Testing
         try await eventually { !machine.guest.networkCheckTimeouts.isEmpty }
         let timeout = try #require(machine.guest.networkCheckTimeouts.first)
         #expect(timeout == .seconds(6), "the runner must send the full production budget to the guest")
+        try await eventually { clock.sleepers == 2 }
+        clock.advance(by: min(lookup, timeout))
+        #expect(clock.sleepers == 1, "the runner's wait outlasts the guest's budget")
         try await eventually { !networks(coordinator).isEmpty }
-        let totalElapsed = ContinuousClock.now - started
-        #expect(totalElapsed < .seconds(8), "DNS failure and fallback must both finish boundedly")
-        // The guest's budget excludes runner startup and the test's polling delay.
+        #expect(clock.sleepers == 0, "the runner's wait ended with the guest's answer")
         let elapsed = try #require(machine.guest.networkCheckDurations.first)
         if unavailable {
             guard case .noDNS? = networks(coordinator).first else {

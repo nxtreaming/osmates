@@ -1,26 +1,28 @@
 import Foundation
-import OSMatesApplication
 import OSMatesDomain
 import OSMatesTesting
 import Testing
 
+@testable import OSMatesApplication
+
 // osmatesd answers when a worker does not, and a display macOS does not draw (ADR-0071).
 extension VirtualMachineSupervisorTests {
     // The domain's bounds a hundred times shorter, by default.
-    func answeringSupervisor(answerScale: Double = 0.01, thumbnailReuse: Duration = .seconds(2))
-        -> VirtualMachineSupervisor
-    {
-        VirtualMachineSupervisor(
+    func answeringSupervisor(
+        answerScale: Double = 0.01, thumbnailReuse: Duration = .seconds(2),
+        answerClock: any Clock<Duration> = SuspendingClock()
+    ) -> VirtualMachineSupervisor {
+        var timing = VirtualMachineSupervisor.Timing(
+            signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1), signInVerification: .seconds(1),
+            rejoinGrace: .milliseconds(50), thumbnailReuse: thumbnailReuse, screenshotAnswer: .milliseconds(300),
+            quickAnswer: .milliseconds(100), logAnswer: .seconds(1), answerScale: answerScale,
+            signInUndrawnBefore: .milliseconds(100),
+            signInUndrawnAfter: .milliseconds(300), signInFocus: .milliseconds(500),
+            signInFocusRound: .milliseconds(20))
+        timing.answerClock = answerClock
+        return VirtualMachineSupervisor(
             networks: networks, launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
-            processes: processes, processIdentifier: 100,
-            version: "1.0",
-            timing: VirtualMachineSupervisor.Timing(
-                signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1), signInVerification: .seconds(1),
-                rejoinGrace: .milliseconds(50), thumbnailReuse: thumbnailReuse, screenshotAnswer: .milliseconds(300),
-                quickAnswer: .milliseconds(100), logAnswer: .seconds(1), answerScale: answerScale,
-                signInUndrawnBefore: .milliseconds(100),
-                signInUndrawnAfter: .milliseconds(300), signInFocus: .milliseconds(500),
-                signInFocusRound: .milliseconds(20)))
+            processes: processes, processIdentifier: 100, version: "1.0", timing: timing)
     }
 
     func isNotAnswering(_ error: any Error, call: String, isInput: Bool = false) -> Bool {

@@ -15,10 +15,12 @@ import Testing
     static let root = "/Users/dat/repo"
     static let share = SharedFolder(name: "repo", folder: URL(filePath: root))
 
+    // A repository's read waits on a clock that stands still, so a wait ends once the reads do.
     func makeWatch(limits: ShareScanLimits = .standard, rejoinWait: Duration = .seconds(3600)) -> ShareWatch {
-        ShareWatch(
-            target: target, files: files, store: store, limits: limits,
-            timing: ShareWatch.Timing(rejoinWait: rejoinWait))
+        var timing = ShareWatch.Timing(rejoinWait: rejoinWait)
+        let still = ContinuousClock.now
+        timing.readClock = { still }
+        return ShareWatch(target: target, files: files, store: store, limits: limits, timing: timing)
     }
 
     // A repository as git makes it on the Mac, with a regular file and a Makefile.

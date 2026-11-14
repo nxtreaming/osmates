@@ -113,14 +113,15 @@ extension VirtualMachineSupervisorTests {
 
     // The bound counts the most a request types and the wait for the layout, as for Windows: a worker that answers
     // between the two bounds answers a macOS or Linux machine's request, whose worker asks for the layout (ADR-0165),
-    // and not one of no system's.
+    // and not one of no system's. The bounds count on a clock only the test moves, to between the two.
     @Test func aTypingRequestWaitsForTheLayout() async throws {
         let scale = 0.02
         let actions: [InputAction] = [.type("hi")]
         let plain = InputAction.answerBound(actions) * scale
         let mapped = InputAction.answerBound(actions, typesOnGuestLayout: true) * scale
         #expect(mapped - plain > .milliseconds(800))
-        let supervisor = answeringSupervisor(answerScale: scale)
+        let clock = ManualClock()
+        let supervisor = answeringSupervisor(answerScale: scale, answerClock: clock)
         for (worker, system) in [(Int32(7), GuestOperatingSystem?.some(.macOS)), (8, .linux), (9, nil)] {
             var spec = Fixtures.spec(name: system?.rawValue.lowercased() ?? "plain")
             spec.display = DisplaySpec(width: 1024, height: 768)
@@ -130,17 +131,26 @@ extension VirtualMachineSupervisorTests {
             _ = try await supervisor.checkIn(spec.id, worker: worker, control: control)
             try await supervisor.report(.running, detail: nil, for: spec.id)
             control.hang("perform")
-            let answering = Task {
-                try await Task.sleep(for: (plain + mapped) / 2)
+            let performing = Task { [spec] in try await supervisor.perform(actions, on: spec.id) }
+            try #require(
+                try await Waiting.until(on: ContinuousClock(), timeout: .seconds(30), every: .milliseconds(5)) {
+                    clock.sleepers == 1
+                })
+            clock.advance(by: (plain + mapped) / 2)
+            #expect(
+                clock.sleepers == (system == nil ? 0 : 1),
+                "\(String(describing: system)): only a bound without the layout's wait has passed")
+            // The worker answers now, between the bounds; past its bound, a request has failed without the answer.
+            if system != nil {
                 control.answer("perform")
             }
             var failure: (any Error)?
             do {
-                try await supervisor.perform(actions, on: spec.id)
+                try await Self.value(of: performing)
             } catch {
                 failure = error
             }
-            try await answering.value
+            control.answer("perform")
             if system != nil {
                 #expect(
                     failure == nil,
@@ -148,6 +158,11 @@ extension VirtualMachineSupervisorTests {
             } else {
                 #expect(failure != nil, "a machine of no system's bound has no layout's wait")
             }
+            // The bound's wait ends with its request.
+            try #require(
+                try await Waiting.until(on: ContinuousClock(), timeout: .seconds(30), every: .milliseconds(5)) {
+                    clock.sleepers == 0
+                })
         }
     }
 }

@@ -25,15 +25,26 @@ extension VirtualMachineSupervisorTests {
         #expect(try await supervisor.virtualMachines().first?.state == .stopping)
     }
 
+    // The power-off's bound counts on a clock only the test moves: the stop waits for the worker until it passes, and
+    // no longer.
     @Test func aWorkerThatDoesNotAnswerIsForceQuit() async throws {
-        let supervisor = makeSupervisor(powerOffTimeout: .milliseconds(100))
+        let clock = ManualClock()
+        let supervisor = makeSupervisor(powerOffTimeout: .milliseconds(100), answerClock: clock)
         let spec = try await checkedIn(supervisor)
         control.powerOffHangs = true
 
-        let started = ContinuousClock.now
-        try await supervisor.stop(spec.id, force: true)
+        let stopping = Task { [spec] in try await supervisor.stop(spec.id, force: true) }
+        defer { stopping.cancel() }
+        #expect(
+            try await Waiting.until(on: ContinuousClock(), timeout: .seconds(30), every: .milliseconds(5)) {
+                control.powerOffCount == 1 && clock.sleepers == 1
+            })
+        clock.advance(by: .milliseconds(99))
+        #expect(clock.sleepers == 1, "the power-off's bound has not passed")
+        #expect(launcher.forceTerminated.isEmpty, "the stop waits for the power-off")
+        clock.advance(by: .milliseconds(1))
+        _ = try await Self.value(of: stopping)
 
-        #expect(ContinuousClock.now - started < .seconds(2))
         #expect(launcher.forceTerminated == [4242] && launcher.killed.isEmpty)
         let status = try #require(try await supervisor.virtualMachines().first)
         #expect(status.state == .stopped)

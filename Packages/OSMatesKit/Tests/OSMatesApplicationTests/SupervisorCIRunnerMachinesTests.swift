@@ -112,7 +112,9 @@ import Testing
         try await isDeleted(id)
     }
 
-    // Removing the pool cancels its slot while GitHub's runner runs: the program is killed and the clone goes.
+    // Removing the pool cancels its slot while GitHub's runner runs: the program is killed and the clone goes. The
+    // cancel's kill and the run's own stop are two tasks; a clone marked stopping takes no more guest requests, so the
+    // stop is held at its read of the library, which comes before that mark, until the kill has reached the guest.
     @Test func aCancelKillsTheRunnerAndDeletesTheClone() async throws {
         try await base()
         control.guest.endless = [Self.runner.arguments[0]]
@@ -128,11 +130,13 @@ import Testing
             }
             return runner != nil
         }
+        let process = try #require(runner)
+        await store.holdListings()
         running.cancel()
 
-        await #expect(throws: CancellationError.self) { try await running.value }
-        let process = try #require(runner)
         try await eventually { control.guest.signals(of: process).contains(.kill) }
+        await store.releaseListings()
+        await #expect(throws: CancellationError.self) { try await running.value }
         try await isDeleted(id)
     }
 }
