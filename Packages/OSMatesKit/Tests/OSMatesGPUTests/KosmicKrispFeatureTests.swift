@@ -4,7 +4,8 @@ import Metal
 import Testing
 
 // The driver `make virgl` builds from OSMates' Mesa fork, through the bundled loader: geometry shaders, transform
-// feedback and polygon modes, which DXVK requires and Mesa 26.3.0's KosmicKrisp lacked (ADR-0193).
+// feedback and polygon modes, which DXVK requires, and texel buffer views at any texel, which vkd3d-proton requires.
+// Mesa 26.3.0's KosmicKrisp lacked them all (ADR-0193).
 @Suite(.timeLimit(.minutes(1)))
 struct KosmicKrispFeatureTests {
     static let hasMetal4 = MTLCreateSystemDefaultDevice()?.supportsFamily(.metal4) == true
@@ -31,6 +32,14 @@ struct KosmicKrispFeatureTests {
         #expect(features.driverID == VulkanFeatures.kosmicKrisp)
         #expect(features.fillModeNonSolid)
     }
+
+    @Test(.enabled(if: KosmicKrispFeatureTests.hasMetal4)) func hasSingleTexelAlignmentForTexelBuffers() throws {
+        let features = try Self.bundledDriver()
+
+        #expect(features.driverID == VulkanFeatures.kosmicKrisp)
+        #expect(features.storageTexelBufferOffsetSingleTexelAlignment)
+        #expect(features.uniformTexelBufferOffsetSingleTexelAlignment)
+    }
 }
 
 // The loader's VK_LUNARG_direct_driver_loading in its exclusive mode hands it this one driver, so no manifest or other
@@ -43,6 +52,8 @@ struct VulkanFeatures {
     var fillModeNonSolid = false
     var transformFeedback = false
     var geometryStreams = false
+    var storageTexelBufferOffsetSingleTexelAlignment = false
+    var uniformTexelBufferOffsetSingleTexelAlignment = false
 
     typealias GetInstanceProcAddr = @convention(c) (OpaquePointer?, UnsafePointer<CChar>) -> UnsafeRawPointer?
     typealias CreateInstance =
@@ -140,22 +151,29 @@ struct VulkanFeatures {
         features.storeBytes(of: UnsafeRawPointer(transformFeedback), toByteOffset: 8, as: UnsafeRawPointer.self)
         transformFeedback.storeBytes(of: 1_000_028_000, as: Int32.self)
         try function(instance, "vkGetPhysicalDeviceFeatures2", as: GetPhysicalDeviceChain.self)(device, features)
-        // VkPhysicalDeviceProperties2 at 1024 with VkPhysicalDeviceDriverProperties at 3072.
+        // VkPhysicalDeviceProperties2 at 1024, then VkPhysicalDeviceDriverProperties at 3072 and
+        // VkPhysicalDeviceVulkan13Properties at 2048.
         let properties = memory + 1024
         let driverProperties = memory + 3072
+        let vulkan13 = memory + 2048
         properties.storeBytes(of: 1_000_059_001, as: Int32.self)
         properties.storeBytes(of: UnsafeRawPointer(driverProperties), toByteOffset: 8, as: UnsafeRawPointer.self)
         driverProperties.storeBytes(of: 1_000_196_000, as: Int32.self)
+        driverProperties.storeBytes(of: UnsafeRawPointer(vulkan13), toByteOffset: 8, as: UnsafeRawPointer.self)
+        vulkan13.storeBytes(of: 54, as: Int32.self)
         try function(instance, "vkGetPhysicalDeviceProperties2", as: GetPhysicalDeviceChain.self)(device, properties)
 
         func bool(_ base: UnsafeMutableRawPointer, _ offset: Int) -> Bool {
             base.load(fromByteOffset: offset, as: UInt32.self) != 0
         }
         // VkPhysicalDeviceFeatures' fifth member, after robustBufferAccess, fullDrawIndexUint32, imageCubeArray and
-        // independentBlend, and its fourteenth, after depthBiasClamp.
+        // independentBlend, and its fourteenth, after depthBiasClamp; the Vulkan 1.3 properties' two single texel
+        // alignments at their offsetof on arm64.
         return VulkanFeatures(
             driverID: driverProperties.load(fromByteOffset: 16, as: UInt32.self),
             geometryShader: bool(features, 16 + 4 * 4), fillModeNonSolid: bool(features, 16 + 13 * 4),
-            transformFeedback: bool(transformFeedback, 16), geometryStreams: bool(transformFeedback, 20))
+            transformFeedback: bool(transformFeedback, 16), geometryStreams: bool(transformFeedback, 20),
+            storageTexelBufferOffsetSingleTexelAlignment: bool(vulkan13, 184),
+            uniformTexelBufferOffsetSingleTexelAlignment: bool(vulkan13, 200))
     }
 }

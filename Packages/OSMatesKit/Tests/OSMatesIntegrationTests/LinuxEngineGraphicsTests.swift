@@ -126,15 +126,18 @@ extension IntegrationTests.LinuxOnTheEngine {
         let vulkan = try environment.guestOutput(
             spec.name, options: ["--user", user], "sh", "-c", "vulkaninfo --summary 2>&1")
         #expect(vulkan.contains("Venus") && vulkan.contains("Apple"), "\(vulkan)")
-        // What DXVK needs of the host's KosmicKrisp, which Venus passes on (ADR-0193). Another driver, such as
-        // llvmpipe, lists its own device after a `GPU<n>:` line of its own.
+        // What DXVK and vkd3d-proton need of the host's KosmicKrisp, which Venus passes on (ADR-0193). Another
+        // driver, such as llvmpipe, lists its own device after a `GPU<n>:` line of its own.
         let devices = try environment.guestOutput(
             spec.name, options: ["--user", user], "sh", "-c", "vulkaninfo 2>/dev/null")
         Attachment.record(devices, named: "vulkaninfo.txt")
         let venus =
             devices.split(separator: /(?m)^GPU\d+:$/).dropFirst().first { $0.contains(/deviceName += .*Venus/) } ?? ""
         #expect(!venus.isEmpty, "no Venus device")
-        for feature in ["geometryShader", "fillModeNonSolid", "transformFeedback", "geometryStreams"] {
+        for feature in [
+            "geometryShader", "fillModeNonSolid", "transformFeedback", "geometryStreams",
+            "storageTexelBufferOffsetSingleTexelAlignment", "uniformTexelBufferOffsetSingleTexelAlignment",
+        ] {
             #expect(venus.contains(try Regex("\\b\(feature) += true")), "\(feature) on the Venus device")
         }
 
