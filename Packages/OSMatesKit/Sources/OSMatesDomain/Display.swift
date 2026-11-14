@@ -119,6 +119,10 @@ public struct DisplaySpec: Codable, Hashable, Sendable {
     // block, which holds 12 bits a side (ADR-0206).
     public static let windowsLargestSide = 8184
 
+    // What the engine reads and reports of a scanout; the runner holds it to the system's own rule (ADR-0193).
+    public static let engineLargest = Limits(
+        widths: 640...windowsLargestSide, heights: 480...windowsLargestSide, step: 8, pixels: engineFramebufferPixels)
+
     // The engine's EDID gives each side 12 bits, and VESA CVT counts widths in cells of 8 pixels. Windows apps expect
     // at least 720 effective lines (Microsoft); the 1024 effective columns are OSMates' own floor.
     public static func limits(engine: VirtualMachineEngineKind, system: GuestOperatingSystem?, scale: Int = 1)

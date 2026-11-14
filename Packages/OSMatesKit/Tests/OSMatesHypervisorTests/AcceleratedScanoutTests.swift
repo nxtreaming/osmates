@@ -157,12 +157,25 @@ import Testing
         #expect(await display.capture() == nil)
     }
 
-    // The guest sizes its scanout: one past the engine's largest display is not read into the worker.
+    // The guest sizes its scanout: one past the engine's largest display, a side past 8184 or more than 16,777,216
+    // pixels, is not read into the worker.
     @Test func aScanoutPastTheLargestDisplayIsNotRead() async {
         setRamfbMode()
-        draw(1, 4096, 4096)
+        draw(1, 8192, 2048)
         #expect(await display.capture() == nil)
-        #expect(await display.readImage()?.width != 4096 && source.current.reads.isEmpty)
+        #expect(await display.readImage()?.width != 8192 && source.current.reads.isEmpty)
+        draw(2, 4104, 4096)
+        #expect(await display.capture() == nil)
+        #expect(source.current.reads.isEmpty)
+    }
+
+    // Windows' 5K display of ADR-0206 on the accelerated GPU is read whole.
+    @Test func aWindows5KScanoutIsRead() async throws {
+        setRamfbMode()
+        draw(1, 5120, 2880)
+        let captured = try #require(await display.capture())
+        #expect(captured.width == 5120 && captured.height == 2880)
+        #expect(sizes.reported.withLock { $0 } == ["5120x2880"])
     }
 
     // A new mode keeps the last frame until the guest draws on the new scanout, and the window keeps the layer's.

@@ -10,6 +10,28 @@ import Testing
         DisplaySpec.limits(engine: .hypervisor, system: .windows, scale: scale)
     }
 
+    // What the engine reads and reports of a guest's scanout holds every system's displays, Windows' 5K ones too, on
+    // either GPU (ADR-0193, amendment of 2026-11-14).
+    @Test func theEnginesLargestDisplayHoldsEverySystems() throws {
+        let largest = DisplaySpec.engineLargest
+        let pixels = try #require(largest.pixels)
+        for system in [GuestOperatingSystem.windows, .linux, .macOS, .freeBSD, nil] {
+            for scale in DisplaySpec.scales {
+                let limits = DisplaySpec.limits(engine: .hypervisor, system: system, scale: scale)
+                #expect(largest.widths.lowerBound <= limits.widths.lowerBound, "\(String(describing: system))")
+                #expect(largest.widths.upperBound >= limits.widths.upperBound, "\(String(describing: system))")
+                #expect(largest.heights.lowerBound <= limits.heights.lowerBound, "\(String(describing: system))")
+                #expect(largest.heights.upperBound >= limits.heights.upperBound, "\(String(describing: system))")
+                #expect(limits.step % largest.step == 0 && largest.heightStep == 1)
+                #expect(
+                    limits.widths.upperBound * limits.heights.upperBound <= pixels
+                        || limits.pixels.map { $0 <= pixels } == true, "\(String(describing: system))")
+            }
+        }
+        #expect(largest.contains(width: 5120, height: 2880) && largest.contains(width: 4088, height: 4095))
+        #expect(!largest.contains(width: 8192, height: 2048) && !largest.contains(width: 4104, height: 4096))
+    }
+
     @Test func windowsTakesA5KScreensWholeSize() throws {
         for (width, height) in [(5120, 2880), (5120, 3200), (4480, 2520), (3456, 2234), (8184, 2048)] {
             try DisplaySpec(width: width, height: height, scale: 2).validate(engine: .hypervisor, system: .windows)

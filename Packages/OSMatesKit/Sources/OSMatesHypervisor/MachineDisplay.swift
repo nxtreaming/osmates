@@ -183,7 +183,7 @@ final class MachineDisplay: Sendable {
     func watchSize(_ handler: (@Sendable (_ width: Int, _ height: Int) -> Void)?) {
         sizeWatcher.withLock { $0 = handler.map(SizeWatcher.init) }
         guard let handler, let size = state.withLock({ $0.reportedSize }),
-            DisplaySpec.limits(engine: .hypervisor, system: nil).contains(width: size.width, height: size.height)
+            DisplaySpec.engineLargest.contains(width: size.width, height: size.height)
         else { return }
         handler(size.width, size.height)
     }
@@ -326,7 +326,7 @@ final class MachineDisplay: Sendable {
             return (state.sizeChanged, isNew)
         }
         guard isNew else { return }
-        guard DisplaySpec.limits(engine: .hypervisor, system: nil).contains(width: width, height: height) else {
+        guard DisplaySpec.engineLargest.contains(width: width, height: height) else {
             Self.logger.fault("The guest's display driver shows \(width) x \(height), outside the display rule")
             return
         }
@@ -526,8 +526,13 @@ final class MachineDisplay: Sendable {
     // point 13).
     func videoSize(of spec: DisplaySpec) -> (width: Int, height: Int) {
         guard let shown = shownFramebuffer, shown.isGPU else { return (spec.width, spec.height) }
-        let limits = DisplaySpec.limits(engine: .hypervisor, system: nil)
-        return (min(shown.width, limits.widths.upperBound), min(shown.height, limits.heights.upperBound))
+        let limits = DisplaySpec.engineLargest
+        let width = min(shown.width, limits.widths.upperBound)
+        let height = min(shown.height, limits.heights.upperBound)
+        guard let pixels = limits.pixels, width * height > pixels else { return (width, height) }
+        // Past the framebuffer's pixels the video keeps the shape, in even sides an encoder takes.
+        let scale = (Double(pixels) / Double(width * height)).squareRoot()
+        return (Int(Double(width) * scale) & ~1, Int(Double(height) * scale) & ~1)
     }
 
     // The size of what it shows, and whether that is the GPU's scanout.

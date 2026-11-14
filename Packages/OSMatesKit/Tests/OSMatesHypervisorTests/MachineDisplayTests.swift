@@ -123,9 +123,15 @@ import Testing
         present(width: 1280, height: 800)
         size = display.videoSize(of: spec)
         #expect(size.width == 1280 && size.height == 800)
-        present(width: 8192, height: 4320)
+        present(width: 5120, height: 2880)
         size = display.videoSize(of: spec)
-        #expect(size.width == 4088 && size.height == 4095)
+        #expect(size.width == 5120 && size.height == 2880, "Windows' 5K display (ADR-0206)")
+        present(width: 8192, height: 8320)
+        size = display.videoSize(of: spec)
+        #expect(size.width == 4096 && size.height == 4096, "8184 a side, then 16,777,216 pixels")
+        present(width: 8184, height: 4600)
+        size = display.videoSize(of: spec)
+        #expect(size.width == 5462 && size.height == 3070)
     }
 
     // ADR-0064: a restored scanout's size goes to the runner once, and the framebuffer shown stays the restored one.
@@ -225,13 +231,16 @@ import Testing
         #expect(sizes.reported.withLock { $0 } == ["1920x1200"])
     }
 
-    // A guest can show any rectangle of a resource; the engine's rule takes 640 to 4088 by 480 to 4095.
+    // A guest can show any rectangle of a resource; the engine takes every system's displays, 640 to 8184 a side in
+    // widths of 8 and 16,777,216 pixels at most, and the runner holds a size to the machine's own rule.
     @Test func ignoresGuestSizesOutsideTheEngineRule() {
         present(width: 8192, height: 8192)
         present(width: 1, height: 1)
         present(width: 1601, height: 1000)
+        present(width: 4104, height: 4096)
+        present(width: 5120, height: 2880)
         present(width: 1600, height: 1000)
-        #expect(sizes.reported.withLock { $0 } == ["1600x1000"])
+        #expect(sizes.reported.withLock { $0 } == ["5120x2880", "1600x1000"])
         #expect(display.size?.width == 1600, "it still shows what the guest presents")
     }
 

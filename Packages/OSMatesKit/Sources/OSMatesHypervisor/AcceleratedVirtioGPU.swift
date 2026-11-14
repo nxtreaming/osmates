@@ -95,7 +95,8 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
         super.init(
             memory: memory, deviceType: GPUProtocol.deviceType,
             classCode: UInt32(GPUProtocol.pciClass) << 16 | UInt32(GPUProtocol.pciSubclass) << 8,
-            features: UInt64(GPUFeatures.offered.rawValue), queueSizes: [256, 256], barSize: Self.barSize,
+            revision: DeviceIdentifiers.acceleratedGPURevision, features: UInt64(GPUFeatures.offered.rawValue),
+            queueSizes: [256, 256], barSize: Self.barSize,
             sharedMemory: regions ?? [], interruptLine: interruptLine, sendMessage: sendMessage)
         if let hostVisible {
             gpu.attach(sharedMemory: hostVisible)

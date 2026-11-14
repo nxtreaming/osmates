@@ -290,7 +290,7 @@ extension VirtualMachineToolbox {
                 lines.append(HostText(host: describe(watchdog: true)))
             }
             if machine.acceleratedGraphics == true {
-                lines.append(HostText(host: describe(acceleratedGraphics: true)))
+                lines.append(HostText(host: describe(acceleratedGraphics: true, of: machine)))
             }
             if machine.nestedVirtualization == true {
                 lines.append(HostText(host: describe(nestedVirtualization: true)))
@@ -548,6 +548,18 @@ extension VirtualMachineToolbox {
             ? "3D acceleration: on, OpenGL ES 3.0 on the Mac's GPU; the machine can't be suspended or keep its memory "
                 + "in a snapshot."
             : "3D acceleration: off."
+    }
+
+    // A Windows clone a Debug build gave 3D has no OpenGL ES line in either build (ADR-0193, amendment of 2026-11-14).
+    public static func describe(acceleratedGraphics: Bool, of machine: MachineDetails?) -> String {
+        guard acceleratedGraphics, let machine else { return describe(acceleratedGraphics: acceleratedGraphics) }
+        #if DEBUG
+            if DeveloperAcceleratedGraphics.takes(machine) { return DeveloperAcceleratedGraphics.description }
+        #endif
+        return machine.hasAcceleratedGraphics
+            ? describe(acceleratedGraphics: true)
+            : "3D acceleration: on, from a Debug build; this build won't start the machine until a Debug build "
+                + "turns 3D off."
     }
 
     // `vm info` and `vm_info` say it only when it is on; `vm set` says either (ADR-0205).
