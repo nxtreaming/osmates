@@ -18,8 +18,11 @@ OSMates changes another project's code only in a fork in the `osmates` GitHub or
 ([ADR-0183](../docs/adr/0183-third-party-changes-in-forks.md)):
 
 - The fork's `main` mirrors upstream's default branch.
-- Its `osmates` branch is upstream at one commit plus OSMates' commits, one for each merge request sent upstream,
-  signed, each with its test in upstream's suite.
+- Its `osmates` branch is upstream at one commit plus OSMates' signed commits, each with its test in upstream's
+  suite: one for each merge request sent upstream, or a request's series for Mesa, which reviews a request commit by
+  commit.
+- Each request has a branch of its own on the fork. A request built on another open request sits on that request's
+  branch; until the earlier one is sent, the later one's branch may carry it instead of a branch of its own.
 - A merge request taken from someone else keeps its commits as the request has them, rebased with their author kept.
 - Mesa keeps no tests of KosmicKrisp in its tree: a Mesa commit's test is Khronos' conformance run that
   [mesa/README.md](mesa/README.md) names.

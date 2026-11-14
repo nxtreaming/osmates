@@ -3,22 +3,33 @@ import Foundation
 import Metal
 import Testing
 
-// The driver `make virgl` builds from OSMates' Mesa fork, through the bundled loader: geometry shaders and transform
-// feedback, which DXVK's Direct3D 11 needs and Mesa 26.3.0's KosmicKrisp lacked (ADR-0193).
+// The driver `make virgl` builds from OSMates' Mesa fork, through the bundled loader: geometry shaders, transform
+// feedback and polygon modes, which DXVK requires and Mesa 26.3.0's KosmicKrisp lacked (ADR-0193).
 @Suite(.timeLimit(.minutes(1)))
 struct KosmicKrispFeatureTests {
     static let hasMetal4 = MTLCreateSystemDefaultDevice()?.supportsFamily(.metal4) == true
 
-    @Test(.enabled(if: KosmicKrispFeatureTests.hasMetal4)) func hasTransformFeedbackAndGeometryShaders() throws {
+    static func bundledDriver() throws -> VulkanFeatures {
         let frameworks = ANGLELibraries.frameworks
-        let features = try VulkanFeatures.ofDriver(
+        return try VulkanFeatures.ofDriver(
             loader: frameworks.appending(path: "libvulkan.xcframework/macos-arm64/libvulkan.1.dylib"),
             driver: frameworks.appending(
                 path: "libvulkan_kosmickrisp.xcframework/macos-arm64/libvulkan_kosmickrisp.dylib"))
+    }
+
+    @Test(.enabled(if: KosmicKrispFeatureTests.hasMetal4)) func hasTransformFeedbackAndGeometryShaders() throws {
+        let features = try Self.bundledDriver()
 
         #expect(features.driverID == VulkanFeatures.kosmicKrisp)
         #expect(features.geometryShader)
         #expect(features.transformFeedback && features.geometryStreams)
+    }
+
+    @Test(.enabled(if: KosmicKrispFeatureTests.hasMetal4)) func hasPolygonModes() throws {
+        let features = try Self.bundledDriver()
+
+        #expect(features.driverID == VulkanFeatures.kosmicKrisp)
+        #expect(features.fillModeNonSolid)
     }
 }
 
@@ -29,6 +40,7 @@ struct VulkanFeatures {
 
     var driverID: UInt32 = 0
     var geometryShader = false
+    var fillModeNonSolid = false
     var transformFeedback = false
     var geometryStreams = false
 
@@ -140,10 +152,10 @@ struct VulkanFeatures {
             base.load(fromByteOffset: offset, as: UInt32.self) != 0
         }
         // VkPhysicalDeviceFeatures' fifth member, after robustBufferAccess, fullDrawIndexUint32, imageCubeArray and
-        // independentBlend.
+        // independentBlend, and its fourteenth, after depthBiasClamp.
         return VulkanFeatures(
             driverID: driverProperties.load(fromByteOffset: 16, as: UInt32.self),
-            geometryShader: bool(features, 16 + 4 * 4),
+            geometryShader: bool(features, 16 + 4 * 4), fillModeNonSolid: bool(features, 16 + 13 * 4),
             transformFeedback: bool(transformFeedback, 16), geometryStreams: bool(transformFeedback, 20))
     }
 }

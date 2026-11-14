@@ -94,6 +94,13 @@ date: 2026-11-12
   lands in another form is dropped as decision 6 says. Mesa keeps no tests of KosmicKrisp in its tree, so a commit's
   test is Khronos' conformance tests run against the driver on a Mac, which `ThirdParty/mesa/README.md` names. The last
   consequence's list of components without a fork loses Mesa.
+- 2026-11-14: A request OSMates sends to Mesa may be a series of commits, as Mesa reviews a request commit by commit,
+  each signed. Decision 1's one commit for each request, and the consequence that a change and its request are one
+  commit on two branches, read as the request's commits. Each request has its own branch on the fork, at its last
+  commit. A request built on another open request sits on that request's branch, so its branch carries both. Until a
+  request is sent, the branch of a request built on it may carry it instead of a branch of its own. Mesa's `osmates`
+  now carries OSMates' polygon modes, two requests not yet sent: `2639a63c` alone, on `kk-bresenham-topology`, and four commits that build on it
+  and on !44928, on the branch `polygon-mode`, which carries both requests over !44928's commits.
 
 Tests: `ComponentManifestTests.aForkIsBuiltFromTheArchiveOfItsCommit`,
 `ComponentManifestTests.noComponentCarriesPatches`, `ComponentManifestTests.refusesAForkWithoutItsCommitAndDigest`,

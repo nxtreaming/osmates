@@ -28,13 +28,21 @@ up, in the render server's rpath, the bundle's Frameworks.
     through the geometry shader emulation KosmicKrisp shares with Honeykrisp; Direct3D 11's stream output needs it
     through DXVK. Two of them say how they meet KosmicKrisp's compute dispatch workaround for M1 and M2, which
     landed after the request's base.
-- Not carried: polygon modes, on the fork's branch `polygon-mode`, `osmates` plus `2639a63c` kk: Reduce the Vulkan
-  topology before checking for bresenham lines and `19e37c68` kk: Rasterize VK_POLYGON_MODE_LINE with Metal's lines
-  fill mode. Vulkan's `fillModeNonSolid` covers `VK_POLYGON_MODE_POINT` too, which Metal cannot draw: points need an
-  emulation that culls, clips and keeps the polygon's facing, flat values and depth bias, which does not exist yet.
-  Until it does the feature stays off, and DXVK, which requires it, refuses the device.
+  - OSMates' five commits for polygon modes, Vulkan's `fillModeNonSolid`, which DXVK requires of every device, in two
+    merge requests, neither sent yet:
+    - `2639a63c` kk: Reduce the Vulkan topology before checking for bresenham lines, a request of its own. It applies
+      to upstream's `main` without !44928. On the fork's branch `kk-bresenham-topology`.
+    - kk: Advertise fillModeNonSolid, on the fork's branch `polygon-mode`: `19e37c68` kk: Rasterize
+      VK_POLYGON_MODE_LINE with Metal's lines fill mode, `b984d204` poly: Rasterize a geometry shader's triangles as
+      points, `e43d0c13` kk: Emulate VK_POLYGON_MODE_POINT in the geometry stage and `db10c617` kk: Advertise
+      fillModeNonSolid. It builds on `2639a63c`, which changes the same lines, and on !44928's passthrough GS
+      (`eb0d4ded`), so it goes upstream after both. Metal draws a triangle's edges as lines but has no fill mode for
+      points, so a geometry shader, the application's or a passthrough one, draws the vertices of each triangle left
+      after culling and clipping as points, with the polygon's facing, flat values and depth bias. Transform feedback
+      still captures the triangles.
 - Tests: Khronos' conformance tests run against the driver on a Mac, as Mesa keeps no tests of its own for
-  KosmicKrisp. [Conformance](#conformance) compares the fork with 26.3.0 and names what no run reached.
+  KosmicKrisp. [Conformance](#conformance) compares the fork with 26.3.0 and with `a08142c3`, the pin before polygon
+  modes, and names what no run reached.
 - License: the files `licenses/MIT`, `licenses/Apache-2.0` and `licenses/BSL-1.0` are the tree's own, unchanged.
   `LICENSE-softfloat` is lines 1 to 44 of `src/util/softfloat.c` and `LICENSE-xxhash` lines 1 to 34 of
   `src/util/xxhash.h`, unchanged, the notices of the BSD code the driver builds in. BLAKE3 in `src/util/blake3`, which
@@ -43,24 +51,37 @@ up, in the render server's rpath, the bundle's Frameworks.
 
 ## Conformance
 
-VK-GL-CTS 1.4.7.1 on an M4 Pro with macOS 27, through the Vulkan loader OSMates bundles with one driver: 26.3.0, and
-the fork at `a08142c3`.
+VK-GL-CTS 1.4.7.1 on an M4 Pro with macOS 27, through the Vulkan loader OSMates bundles with one driver: 26.3.0, the
+fork at `a08142c3`, before polygon modes, and the fork at `db10c617`, release builds.
 
-| Group | Cases | 26.3.0 | Fork |
-| --- | --- | --- | --- |
-| `dEQP-VK.transform_feedback.*` | 133,719 | 0 pass, 0 fail, 133,719 not supported | 5,828 pass, 0 fail, 127,891 not supported |
-| `dEQP-VK.api.smoke.*` | 8 | 8 pass, 0 fail | 8 pass, 0 fail |
-| `dEQP-VK.geometry.*` | 200 | not run: no `geometryShader` | 182 pass, 0 fail, 18 not supported |
-| `dEQP-VK.query_pool.*` | 19,276 | 456 pass, 0 fail, 18,820 not supported | 456 pass, 0 fail, 18,820 not supported |
-| Polygon mode cases | 215 | 14 pass, 0 fail, 201 not supported | 32 pass, 0 fail, 183 not supported |
+| Group | Cases | 26.3.0 | `a08142c3` | Fork |
+| --- | --- | --- | --- | --- |
+| `dEQP-VK.transform_feedback.*` | 133,719 | 133,719 not supported | 5,828 pass, 127,891 not supported | 5,828 pass, 0 fail, 127,891 not supported |
+| `dEQP-VK.api.smoke.*` | 8 | 8 pass | 8 pass | 8 pass, 0 fail |
+| `dEQP-VK.geometry.*` | 200 | not run: no `geometryShader` | 182 pass, 18 not supported | 182 pass, 0 fail, 18 not supported |
+| `dEQP-VK.query_pool.*` | 19,276 | 456 pass, 18,820 not supported | 456 pass, 18,820 not supported | 456 pass, 0 fail, 18,820 not supported |
+| `dEQP-VK.rasterization.culling.*` | 43 | not run | 19 pass, 24 not supported | 43 pass, 0 fail |
+| `dEQP-VK.rasterization.primitive_size.*` | 26 | not run | 16 pass, 10 not supported | 20 pass, 0 fail, 6 not supported |
+| `dEQP-VK.draw.*depth_bias*` | 90 | not run | 18 pass, 72 not supported | 22 pass, 0 fail, 68 not supported |
+| Polygon mode cases | 215 | 14 pass, 201 not supported | 32 pass, 183 not supported | 77 pass, 0 fail, 138 not supported |
+
+No case failed or crashed on any driver, and none that passes on `a08142c3` stopped passing.
 
 - The fork's transform feedback cases that are not supported need `VK_EXT_primitives_generated_query`, graphics
   pipeline libraries, more than four streams or buffers, `shaderFloat64`, shader objects or larger limits.
 - The polygon mode cases are those of `dEQP-VK.rasterization.culling.*`, `dEQP-VK.draw.renderpass.*`,
-  `dEQP-VK.tessellation.misc_draw.*` and a few other groups that draw with a polygon mode. The 18 that pass on the
-  fork alone fill polygons after a geometry shader; lines and points stay off, as above.
-- Untested: the paths of the count shader and the passthrough GS that take KosmicKrisp's compute dispatch workaround
-  for M1 and M2, `KK_WORKAROUND_19`. An M4 Pro does not take it.
+  `dEQP-VK.tessellation.misc_draw.*` and a few other groups that draw with a polygon mode, 26 of the fork's passes
+  with points. Those not supported need rectangular or smooth lines, mesh shaders, graphics pipeline libraries,
+  shader objects, a dynamic polygon mode, more than one physical device or `polygonModePointSize`, which is false:
+  points of polygons are 1 pixel.
+- Untested:
+  - The paths of the count shader and the passthrough GS, which points use too, that take KosmicKrisp's compute
+    dispatch workaround for M1 and M2, `KK_WORKAROUND_19`. An M4 Pro does not take it.
+  - Points drawn to a viewport other than 0. The driver has `multiViewport` and 16 viewports, and takes a polygon's
+    viewport from its provoking vertex, but no case draws points to another viewport.
+  - Points with a negative viewport height.
+  - The depth bias of points on a float depth format, whose minimum resolvable difference comes from the polygon's
+    largest depth, against a reference: only `D16_UNORM`, and a slope on `D32_SFLOAT`, ran.
 
 ## Updating
 
@@ -78,7 +99,8 @@ git push --force-with-lease origin osmates
 ```
 
 - `git rebase` drops a commit whose change upstream already has. Drop one whose merge request landed in another form
-  with `git rebase --skip`, and remove its line above. When !44928 lands, its seven commits go.
+  with `git rebase --skip`, and remove its line above. When !44928 lands, its seven commits go, and the polygon mode
+  commits stay, rebased onto what landed.
 - The tag keeps the commit that releases built reachable, so GitHub still serves its archive.
 - Build the driver and run the conformance tests above against it, then, in OSMates, set `version` to the new head,
   `source.url` to `https://github.com/osmates/mesa/archive/<head>.tar.gz`, `source.sha256` to the archive's digest
@@ -87,4 +109,6 @@ git push --force-with-lease origin osmates
   license headers against `license`, compare the license files and their digests, update the lists above, and run
   `make virgl` and the GPU tests.
 
-A new change is a signed commit on top of `osmates`, and the same commit on a branch of its own for its merge request.
+A new change is a signed commit, or a series of them, on top of `osmates`, and the same commits on a branch of their
+own for their merge request. A request built on another open request sits on that request's branch
+([ADR-0183](../../docs/adr/0183-third-party-changes-in-forks.md)'s amendments).
