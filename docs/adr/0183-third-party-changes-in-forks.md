@@ -100,7 +100,8 @@ date: 2026-11-12
   commit. A request built on another open request sits on that request's branch, so its branch carries both. Until a
   request is sent, the branch of a request built on it may carry it instead of a branch of its own. Mesa's `osmates`
   now carries OSMates' polygon modes, two requests not yet sent: `2639a63c` alone, on `kk-bresenham-topology`, and four commits that build on it
-  and on !44928, on the branch `polygon-mode`, which carries both requests over !44928's commits.
+  and on !44928, on the branch `polygon-mode`, which carries both requests over !44928's commits. It also carries the
+  texel buffer offset request, not yet sent, `aed4a132` and `fa3c7b57`, on `texel-offset`.
 
 Tests: `ComponentManifestTests.aForkIsBuiltFromTheArchiveOfItsCommit`,
 `ComponentManifestTests.noComponentCarriesPatches`, `ComponentManifestTests.refusesAForkWithoutItsCommitAndDigest`,

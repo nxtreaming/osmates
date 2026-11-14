@@ -226,6 +226,19 @@ date: 2026-11-12
   left after culling and clipping, with the polygon's facing, flat values and depth bias, while transform feedback
   still captures the triangles. Tests: `KosmicKrispFeatureTests.hasPolygonModes`,
   `IntegrationTests.LinuxOnTheEngine.runsVulkanThroughVenusOnADesktop`.
+- Point 2's renderer is amended a third time on 2026-11-14, for Direct3D 12 through vkd3d-proton: the fork takes texel
+  buffer views at any texel offset and reports single texel alignment for storage and uniform texel buffers, the one
+  device requirement of vkd3d-proton 3.1 that KosmicKrisp missed. Metal starts a texture buffer only at a multiple of
+  16 bytes, so the driver starts a view's texture at the multiple below the view and the shader skips the texels in
+  between. `minTexelBufferOffsetAlignment` stays 16, the larger of the two texel buffer alignments, as Vulkan defines
+  it, so an application that asks for no single texel alignment still gets whole texels. The driver now meets every
+  requirement vkd3d-proton refuses a device without. What still caps Direct3D 12, from vkd3d-proton's code and not
+  yet from a run: feature level 11_1, as 12_0 needs tiled resources tier 2 and the driver has no sparse binding or
+  residency, and 12_1 needs conservative rasterization, which Metal lacks; shader model 6.0, as 6.2 and later need
+  32-bit float denormals both kept and flushed, which Metal has only from Apple11 GPUs, and 6.6 needs 64-bit buffer
+  atomics and compute derivatives too. Resource binding is tier 3, the highest. A Linux guest sees the alignment
+  through Venus. Tests: `KosmicKrispFeatureTests.hasSingleTexelAlignmentForTexelBuffers`,
+  `IntegrationTests.LinuxOnTheEngine.runsVulkanThroughVenusOnADesktop`.
 
 Tests: `AcceleratedVirtioGPUTests`, `HostVisibleRegionTests`, `EngineGraphicsTests`, `HighPCIWindowTests`,
 `VirglDeviceScanoutTests`, `VirglGPUScanoutTests`, `VirglDeviceScanoutBlobTests`,
