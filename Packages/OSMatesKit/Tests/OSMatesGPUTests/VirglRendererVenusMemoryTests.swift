@@ -1,0 +1,172 @@
+import Foundation
+import OSMatesTesting
+import OSMatesVirgl
+import Testing
+
+@testable import OSMatesGPU
+
+// Venus memory one context shares and another imports as host memory, as a Windows guest's Direct3D processes share
+// surfaces (ADR-0166). In the renderer's serialized suite, as one renderer lives in a process at a time.
+extension VirglRendererTests {
+    @Test(.enabled(if: VenusBundle.server != nil)) func importsVenusMemoryAnotherContextShares() throws {
+        typealias V = VenusCommands
+        let folder = try #require(ANGLELibraries.folder)
+        let server = try #require(VenusBundle.server)
+        let gpu = VirglGPU(width: 1280, height: 800, edid: nil, hostVisible: true)
+        try gpu.start { try VirglRenderer(libraries: folder, renderServer: server) }
+        defer { gpu.stop() }
+        gpu.driverReady(features: .offered)
+        let region = FakeGPUSharedMemory(size: 1 << 22)
+        region.update { $0.answersAtOnce = true }
+        gpu.attach(sharedMemory: region)
+        let ram = TestRAM()
+
+        func ok(_ request: GPURequest) throws -> Bool {
+            R.type(of: try send(gpu, request, ram: ram)) == 0x1100
+        }
+        func mapped(_ resource: UInt32, at offset: UInt64) throws -> Data {
+            try send(gpu, R.mapBlob(resource, at: offset), ram: ram)
+        }
+
+        // Each context's reply stream is a blob the test reads where the region maps it.
+        var replies: [UInt32: UnsafeMutableRawPointer] = [:]
+        var fence: UInt64 = 1 << 42
+        func call(_ context: UInt32, _ command: [UInt32]) throws -> (type: UInt32, result: Int32)? {
+            let reply = try #require(replies[context])
+            reply.initializeMemory(as: UInt8.self, repeating: 0, count: 64)
+            fence += 1
+            let done = try send(gpu, R.submit(context, V.seekReply() + command, fence: fence, ring: 0), ram: ram)
+            guard R.type(of: done) == 0x1100, R.fence(of: done) == fence else { return nil }
+            return (reply.loadUnaligned(as: UInt32.self), reply.loadUnaligned(fromByteOffset: 4, as: Int32.self))
+        }
+        func succeeds(_ context: UInt32, _ command: [UInt32]) throws -> Bool {
+            try call(context, command).map { $0.type == command[0] && $0.result == 0 } ?? false
+        }
+
+        for context: UInt32 in [1, 2] {
+            let stream = 100 + context
+            let offset = UInt64(context - 1) * 16384
+            #expect(try ok(R.contextCreate(context, name: "venus-\(context)", contextInit: 4)))
+            #expect(try ok(R.createBlob(stream, flags: 1, blob: 0, size: 16384, context: context)))
+            #expect(R.type(of: try mapped(stream, at: offset)) == 0x1106)
+            let address = try #require(region.current.mapped[offset]?.address)
+            replies[context] = UnsafeMutableRawPointer(bitPattern: address)
+            fence += 1
+            #expect(try ok(R.submit(context, V.replyStream(stream, size: 16384), fence: fence, ring: 0)))
+            #expect(try succeeds(context, V.instance(1)))
+            #expect(try succeeds(context, V.physicalDevices(instance: 1, ids: [2])))
+            #expect(try succeeds(context, V.device(3, physicalDevice: 2)))
+        }
+
+        // A shared memory blob as the kernel driver makes its surfaces; KosmicKrisp's one type is the spoofed 0 and 1.
+        #expect(try ok(R.createBlob(200, flags: 1, blob: 0, size: 65536, context: 1)))
+        #expect(try ok(R.request(R.header(0x0202, context: 2) + R.words(200, 0))))
+        let properties = try #require(try call(2, V.resourceProperties(device: 3, resource: 200)))
+        #expect(properties.type == V.memoryResourceProperties && properties.result == 0)
+        let reply = try #require(replies[2])
+        #expect(reply.loadUnaligned(fromByteOffset: 40, as: UInt64.self) == 65536, "the allocation size")
+        #expect(reply.loadUnaligned(fromByteOffset: 48, as: UInt32.self) == 0b11, "the memory types")
+        #expect(try succeeds(2, V.allocate(10, device: 3, size: 60000, type: 0, importing: 200)), "rounded to a page")
+        let past = try call(2, V.allocate(11, device: 3, size: 65537, type: 0, importing: 200))
+        #expect(past?.result == V.invalidExternalHandle, "past the resource")
+        #expect(try ok(R.request(R.header(0x0203, context: 2) + R.words(200, 0))))
+        fence += 1
+        #expect(try ok(R.submit(2, V.free(10, device: 3), fence: fence, ring: 0)), "freed after the detach")
+        #expect(try succeeds(2, V.resourceProperties(device: 3, resource: 102)), "context 2 goes on")
+
+        // An exported allocation of the device-local type, as a shared Direct3D texture is, made a blob and imported.
+        #expect(try succeeds(1, V.allocate(20, device: 3, size: 65536, type: 0, exporting: V.opaqueFD)))
+        #expect(try ok(R.createBlob(201, flags: 2, blob: 20, size: 65536, context: 1)))
+        #expect(try ok(R.request(R.header(0x0202, context: 2) + R.words(201, 0))))
+        #expect(try succeeds(2, V.resourceProperties(device: 3, resource: 201)))
+        #expect(try succeeds(2, V.allocate(12, device: 3, size: 65536, type: 0, importing: 201)))
+
+        // The driver's own type is host visible and cached, so such a blob maps as cached memory.
+        #expect(try succeeds(1, V.allocate(21, device: 3, size: 16384, type: 0, exporting: V.opaqueFD)))
+        #expect(try ok(R.createBlob(202, flags: 3, blob: 21, size: 16384, context: 1)))
+        let map = try mapped(202, at: 1 << 20)
+        #expect(R.type(of: map) == 0x1106 && map[24] == 1, "\([UInt8](map))")
+
+        // A blob larger than its memory is refused.
+        #expect(try succeeds(1, V.allocate(22, device: 3, size: 16384, type: 0, exporting: V.opaqueFD)))
+        let larger = R.createBlob(203, flags: 2, blob: 22, size: 32768, context: 1)
+        #expect(R.type(of: try send(gpu, larger, ram: ram)) != 0x1100)
+        #expect(try succeeds(1, V.resourceProperties(device: 3, resource: 101)), "context 1 goes on")
+
+        #expect(gpu.counters.lostContexts == 0, "\(gpu.counters)")
+        #expect(region.current.violations.isEmpty)
+    }
+}
+
+// Venus commands as Mesa's driver encodes them (venus-protocol 1.1.3): a pointer is 0 or 1 before its target, an array
+// its count before its items, a struct's pNext chain comes before its fields, and handles and sizes take 8 bytes.
+enum VenusCommands {
+    static let createInstance: UInt32 = 0
+    static let enumeratePhysicalDevices: UInt32 = 2
+    static let createDevice: UInt32 = 11
+    static let allocateMemory: UInt32 = 21
+    static let freeMemory: UInt32 = 22
+    static let setReplyCommandStream: UInt32 = 178
+    static let seekReplyCommandStream: UInt32 = 179
+    static let memoryResourceProperties: UInt32 = 192
+    static let invalidExternalHandle: Int32 = -1_000_072_003
+    static let opaqueFD: UInt32 = 1
+
+    static func u64(_ value: UInt64) -> [UInt32] {
+        [UInt32(truncatingIfNeeded: value), UInt32(value >> 32)]
+    }
+
+    static func header(_ command: UInt32, reply: Bool = true) -> [UInt32] {
+        [command, reply ? 1 : 0]
+    }
+
+    static func replyStream(_ resource: UInt32, size: UInt64) -> [UInt32] {
+        header(setReplyCommandStream, reply: false) + u64(1) + [resource] + u64(0) + u64(size)
+    }
+
+    static func seekReply() -> [UInt32] {
+        header(seekReplyCommandStream, reply: false) + u64(0)
+    }
+
+    // No application info, layers or extensions.
+    static func instance(_ id: UInt64) -> [UInt32] {
+        header(createInstance) + u64(1) + [1] + u64(0) + [0] + u64(0) + [0] + u64(0) + [0] + u64(0) + u64(0) + u64(1)
+            + u64(id)
+    }
+
+    static func physicalDevices(instance: UInt64, ids: [UInt64]) -> [UInt32] {
+        header(enumeratePhysicalDevices) + u64(instance) + u64(1) + [UInt32(ids.count)] + u64(UInt64(ids.count))
+            + ids.flatMap(u64)
+    }
+
+    // One queue of family 0; no layers, extensions or features.
+    static func device(_ id: UInt64, physicalDevice: UInt64) -> [UInt32] {
+        let queue: [UInt32] = [2] + u64(0) + [0, 0, 1] + u64(1) + [Float(1).bitPattern]
+        return header(createDevice) + u64(physicalDevice) + u64(1) + [3] + u64(0) + [0, 1] + u64(1) + queue + [0]
+            + u64(0) + [0] + u64(0) + u64(0) + u64(0) + u64(1) + u64(id)
+    }
+
+    // Its reply has the allocation size of the chained struct at byte 40 and the memory type bits at byte 48.
+    static func resourceProperties(device: UInt64, resource: UInt32) -> [UInt32] {
+        header(memoryResourceProperties) + u64(device) + [resource] + u64(1) + [1_000_384_001] + u64(1)
+            + [1_000_384_003] + u64(0)
+    }
+
+    static func allocate(
+        _ id: UInt64, device: UInt64, size: UInt64, type: UInt32, importing resource: UInt32? = nil,
+        exporting handleTypes: UInt32? = nil
+    ) -> [UInt32] {
+        var chain = u64(0)
+        if let resource {
+            chain = u64(1) + [1_000_384_002] + u64(0) + [resource]
+        } else if let handleTypes {
+            chain = u64(1) + [1_000_072_002] + u64(0) + [handleTypes]
+        }
+        return header(allocateMemory) + u64(device) + u64(1) + [5] + chain + u64(size) + [type] + u64(0) + u64(1)
+            + u64(id)
+    }
+
+    static func free(_ memory: UInt64, device: UInt64) -> [UInt32] {
+        header(freeMemory, reply: false) + u64(device) + u64(memory) + u64(0)
+    }
+}

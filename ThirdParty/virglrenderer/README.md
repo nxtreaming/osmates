@@ -17,7 +17,8 @@ the render server path it would fork and exec when the worker handed it none nam
   (!1705) and shared memory imported as host memory (!1685, osy's, which OSMates carried as a patch until it landed
   as `ec7b7cd9`). It builds on macOS as it is.
 - Fork: `main` mirrors upstream's `main`. `osmates` is upstream's `main` at `01637fc76f59` plus OSMates' commits, one
-  for each merge request sent upstream, in this order, each signed and with a test in virglrenderer's `tests/`:
+  or a series for each merge request sent upstream, in this order, each signed, and each vrend commit with a test in
+  virglrenderer's `tests/`:
   - `85adc179` vrend/blitter: build GLSL ES 3.00 shaders on ES 3.0 hosts,
     [!1713](https://gitlab.freedesktop.org/virgl/virglrenderer/-/merge_requests/1713). The blitter's shaders asked
     for GLSL ES 3.10, which an OpenGL ES 3.0 host such as ANGLE on Metal does not compile, so blits that need a shader
@@ -55,6 +56,22 @@ the render server path it would fork and exec when the worker handed it none nam
     one sample count, or none does, and a guest's depth and stencil never do, so Chromium's contexts ended on
     `GL_FRAMEBUFFER_INCOMPLETE_MULTISAMPLE`. Where multisample textures come from `GL_ANGLE_texture_multisample`,
     vrend no longer reports implicit MSAA, and an incomplete framebuffer logs each attachment's format and samples.
+  - `1339c23f`, `7e1bc962`, `b80101bc`, `9a313961` vkr: Venus memory shared between contexts as host memory, one
+    merge request of four commits on the branch `venus-shm-import`, not yet sent. A Windows guest's Direct3D
+    processes open each other's surfaces as Venus blobs, and on a host that imports host memory every such import
+    failed.
+    - `1339c23f` vkr: share one reference counted map between shm memory and resources. A resource made from shm
+      memory had an fd where its map belonged, which its destroy unmapped as a pointer.
+    - `7e1bc962` vkr: report the properties of shm resources as host memory, from
+      `vkGetMemoryHostPointerPropertiesEXT`.
+    - `b80101bc` vkr: import shm resources as host memory, with `VkImportMemoryHostPointerInfoEXT`; the memory keeps
+      the map until `vkFreeMemory`.
+    - `9a313961` vkr: allocate export memory as shm on hosts that import host memory, whatever the spoofed type
+      says, with the driver's own flags for a shm blob's mappability and cache mode. dma-buf and opaque memory keep
+      the guest's flags.
+
+    `tests/` has no test of Venus, which the commits say;
+    `VirglRendererTests.importsVenusMemoryAnotherContextShares` drives them through the render server instead.
 - Merge requests not carried: !1688 (fences through a pipe where there is no eventfd) changes only a renderer without
   vrend; with vrend, virglrenderer keeps no fence thread on macOS, and the worker's polling retires Venus' fences from
   the shared memory the render server writes them to. !1696 (memory export through import) would give the guest
@@ -88,5 +105,7 @@ git push --force-with-lease origin osmates
   three license files with the source and their digests, update the lists above, and run `make virgl` and the GPU
   tests.
 
-A new change is a signed commit on top of `osmates` with its test in `tests/`, and the same commit on a branch of its
-own for its merge request.
+A new change is a signed commit, or a series of them, on top of `osmates` with its test in `tests/`, and the same
+commits on a branch of their own for its merge request. A change to `src/venus`, which `tests/` does not cover, is
+tested by an OSMates host test that drives the render server, as the vkr series is (ADR-0183, amendment of
+2026-11-14).
