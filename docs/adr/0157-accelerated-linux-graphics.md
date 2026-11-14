@@ -260,3 +260,7 @@ date: 2026-11-09
   and in sRGB without. The accelerated GPU's EDID on Virtualization.framework carries a CTA-861 extension with the HDR
   static metadata and colorimetry blocks when the machine has HDR, and none without. A screenshot of a floating-point
   scanout is read sRGB-encoded and clipped at 1.0.
+- Point 5's amendment of 2026-11-12 is amended by [ADR-0193](0193-accelerated-gpu-on-the-engine.md)'s amendment of
+  2026-11-14: screenshots, `wait`, thumbnails, recordings and views read an accelerated scanout up to
+  `DisplaySpec.engineLargest`, 8184 a side and 16,777,216 pixels, every system's largest display on the engine, where
+  they stopped at 4088 x 4095. The runner still holds a Linux display to 4088 x 4095.

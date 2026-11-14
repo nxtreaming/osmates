@@ -58,8 +58,9 @@ final class AcceleratedScanout: PresentedDisplay {
 
     // The guest sizes the scanout, so a read is at most of the engine's largest display.
     func read() async -> CGImage? {
-        let largest = DisplaySpec.limits(engine: .hypervisor, system: nil)
+        let largest = DisplaySpec.engineLargest
         guard let size, size.width <= largest.widths.upperBound, size.height <= largest.heights.upperBound,
+            largest.pixels.map({ size.width * size.height <= $0 }) ?? true,
             let image = await source.read(width: size.width, height: size.height)?.image
         else { return nil }
         state.withLock { $0.image = image }
