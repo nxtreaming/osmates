@@ -1,0 +1,149 @@
+import Darwin
+import Foundation
+import Metal
+import Testing
+
+// The driver `make virgl` builds from OSMates' Mesa fork, through the bundled loader: geometry shaders and transform
+// feedback, which DXVK's Direct3D 11 needs and Mesa 26.3.0's KosmicKrisp lacked (ADR-0193).
+@Suite(.timeLimit(.minutes(1)))
+struct KosmicKrispFeatureTests {
+    static let hasMetal4 = MTLCreateSystemDefaultDevice()?.supportsFamily(.metal4) == true
+
+    @Test(.enabled(if: KosmicKrispFeatureTests.hasMetal4)) func hasTransformFeedbackAndGeometryShaders() throws {
+        let frameworks = ANGLELibraries.frameworks
+        let features = try VulkanFeatures.ofDriver(
+            loader: frameworks.appending(path: "libvulkan.xcframework/macos-arm64/libvulkan.1.dylib"),
+            driver: frameworks.appending(
+                path: "libvulkan_kosmickrisp.xcframework/macos-arm64/libvulkan_kosmickrisp.dylib"))
+
+        #expect(features.driverID == VulkanFeatures.kosmicKrisp)
+        #expect(features.geometryShader)
+        #expect(features.transformFeedback && features.geometryStreams)
+    }
+}
+
+// The loader's VK_LUNARG_direct_driver_loading in its exclusive mode hands it this one driver, so no manifest or other
+// driver on the Mac takes part. The structures are laid out as vulkan_core.h has them on arm64.
+struct VulkanFeatures {
+    static let kosmicKrisp: UInt32 = 28
+
+    var driverID: UInt32 = 0
+    var geometryShader = false
+    var transformFeedback = false
+    var geometryStreams = false
+
+    typealias GetInstanceProcAddr = @convention(c) (OpaquePointer?, UnsafePointer<CChar>) -> UnsafeRawPointer?
+    typealias CreateInstance =
+        @convention(c) (UnsafeRawPointer, UnsafeRawPointer?, UnsafeMutablePointer<OpaquePointer?>)
+        -> Int32
+    typealias DestroyInstance = @convention(c) (OpaquePointer?, UnsafeRawPointer?) -> Void
+    typealias EnumeratePhysicalDevices =
+        @convention(c) (
+            OpaquePointer?, UnsafeMutablePointer<UInt32>, UnsafeMutablePointer<OpaquePointer?>?
+        ) -> Int32
+    typealias GetPhysicalDeviceChain = @convention(c) (OpaquePointer?, UnsafeMutableRawPointer) -> Void
+
+    enum Failure: Error, CustomStringConvertible {
+        case open(String)
+        case missing(String)
+        case result(String, Int32)
+
+        var description: String {
+            switch self {
+            case .open(let message): "dlopen: \(message)"
+            case .missing(let name): "no \(name)"
+            case .result(let call, let code): "\(call) returned \(code)"
+            }
+        }
+    }
+
+    static func ofDriver(loader: URL, driver: URL) throws -> VulkanFeatures {
+        guard let loaderHandle = dlopen(loader.path, RTLD_NOW | RTLD_LOCAL) else {
+            throw Failure.open(String(cString: dlerror()))
+        }
+        guard let driverHandle = dlopen(driver.path, RTLD_NOW | RTLD_LOCAL) else {
+            throw Failure.open(String(cString: dlerror()))
+        }
+        guard let loaderProcAddress = dlsym(loaderHandle, "vkGetInstanceProcAddr") else {
+            throw Failure.missing("vkGetInstanceProcAddr")
+        }
+        guard let driverProcAddress = dlsym(driverHandle, "vk_icdGetInstanceProcAddr") else {
+            throw Failure.missing("vk_icdGetInstanceProcAddr")
+        }
+        let procAddress = unsafeBitCast(loaderProcAddress, to: GetInstanceProcAddr.self)
+        func function<F>(_ instance: OpaquePointer?, _ name: String, as type: F.Type) throws -> F {
+            guard let address = procAddress(instance, name) else { throw Failure.missing(name) }
+            return unsafeBitCast(address, to: type)
+        }
+
+        let memory = UnsafeMutableRawPointer.allocate(byteCount: 4096, alignment: 16)
+        defer { memory.deallocate() }
+        memory.initializeMemory(as: UInt8.self, repeating: 0, count: 4096)
+        let extensionName = strdup("VK_LUNARG_direct_driver_loading")
+        defer { free(extensionName) }
+        let extensionNames = UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>.allocate(capacity: 1)
+        defer { extensionNames.deallocate() }
+        extensionNames.initialize(to: extensionName)
+
+        // VkApplicationInfo at 0: Vulkan 1.3, as DXVK asks.
+        let application = memory
+        application.storeBytes(of: 0, as: Int32.self)
+        application.storeBytes(of: (1 << 22) | (3 << 12), toByteOffset: 44, as: UInt32.self)
+        // VkDirectDriverLoadingInfoLUNARG at 64.
+        let driverInfo = memory + 64
+        driverInfo.storeBytes(of: 1_000_459_000, as: Int32.self)
+        driverInfo.storeBytes(of: driverProcAddress, toByteOffset: 24, as: UnsafeMutableRawPointer.self)
+        // VkDirectDriverLoadingListLUNARG at 128, exclusive mode 0, one driver.
+        let driverList = memory + 128
+        driverList.storeBytes(of: 1_000_459_001, as: Int32.self)
+        driverList.storeBytes(of: 1, toByteOffset: 20, as: UInt32.self)
+        driverList.storeBytes(of: UnsafeRawPointer(driverInfo), toByteOffset: 24, as: UnsafeRawPointer.self)
+        // VkInstanceCreateInfo at 192.
+        let createInfo = memory + 192
+        createInfo.storeBytes(of: 1, as: Int32.self)
+        createInfo.storeBytes(of: UnsafeRawPointer(driverList), toByteOffset: 8, as: UnsafeRawPointer.self)
+        createInfo.storeBytes(of: UnsafeRawPointer(application), toByteOffset: 24, as: UnsafeRawPointer.self)
+        createInfo.storeBytes(of: 1, toByteOffset: 48, as: UInt32.self)
+        createInfo.storeBytes(of: UnsafeRawPointer(extensionNames), toByteOffset: 56, as: UnsafeRawPointer.self)
+
+        let createInstance = try function(nil, "vkCreateInstance", as: CreateInstance.self)
+        var instance: OpaquePointer?
+        let created = createInstance(createInfo, nil, &instance)
+        guard created == 0, let instance else { throw Failure.result("vkCreateInstance", created) }
+        let destroyInstance = try function(instance, "vkDestroyInstance", as: DestroyInstance.self)
+        defer { destroyInstance(instance, nil) }
+
+        let enumerate = try function(instance, "vkEnumeratePhysicalDevices", as: EnumeratePhysicalDevices.self)
+        var count: UInt32 = 1
+        var device: OpaquePointer?
+        let enumerated = enumerate(instance, &count, &device)
+        guard enumerated >= 0, count == 1, let device else {
+            throw Failure.result("vkEnumeratePhysicalDevices", enumerated)
+        }
+
+        // VkPhysicalDeviceFeatures2 at 256, its VkPhysicalDeviceFeatures at 272, the transform feedback features at 512.
+        let features = memory + 256
+        let transformFeedback = memory + 512
+        features.storeBytes(of: 1_000_059_000, as: Int32.self)
+        features.storeBytes(of: UnsafeRawPointer(transformFeedback), toByteOffset: 8, as: UnsafeRawPointer.self)
+        transformFeedback.storeBytes(of: 1_000_028_000, as: Int32.self)
+        try function(instance, "vkGetPhysicalDeviceFeatures2", as: GetPhysicalDeviceChain.self)(device, features)
+        // VkPhysicalDeviceProperties2 at 1024 with VkPhysicalDeviceDriverProperties at 3072.
+        let properties = memory + 1024
+        let driverProperties = memory + 3072
+        properties.storeBytes(of: 1_000_059_001, as: Int32.self)
+        properties.storeBytes(of: UnsafeRawPointer(driverProperties), toByteOffset: 8, as: UnsafeRawPointer.self)
+        driverProperties.storeBytes(of: 1_000_196_000, as: Int32.self)
+        try function(instance, "vkGetPhysicalDeviceProperties2", as: GetPhysicalDeviceChain.self)(device, properties)
+
+        func bool(_ base: UnsafeMutableRawPointer, _ offset: Int) -> Bool {
+            base.load(fromByteOffset: offset, as: UInt32.self) != 0
+        }
+        // VkPhysicalDeviceFeatures' fifth member, after robustBufferAccess, fullDrawIndexUint32, imageCubeArray and
+        // independentBlend.
+        return VulkanFeatures(
+            driverID: driverProperties.load(fromByteOffset: 16, as: UInt32.self),
+            geometryShader: bool(features, 16 + 4 * 4),
+            transformFeedback: bool(transformFeedback, 16), geometryStreams: bool(transformFeedback, 20))
+    }
+}
