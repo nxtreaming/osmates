@@ -251,9 +251,9 @@ next run keeps the 2D GPU ([ADR-0193](../adr/0193-accelerated-gpu-on-the-engine.
 engine at 2880 x 1800, scale 2, with 3D acceleration. `OSMATES_ENGINE_DESKTOP_DISK` names the disk: Linux 7.2 or later,
 Mesa 26.2.4 or later with its Venus driver, `vulkan-tools`, `mesa-utils`, `kmscube` and `glmark2`, and `nvme` in the
 initramfs. `OSMATES_ENGINE_DESKTOP_USER` names its desktop's user, `osmates` when unset. The test checks Venus in
-`vulkaninfo`, `vkcube` and glmark2 on Hyprland's display, virgl on ANGLE in `eglinfo`, a 2880 x 1800 screenshot,
-kmscube on another console and the refusal to suspend. Without the disk it is skipped
-([ADR-0166](../adr/0166-vulkan-through-venus-on-kosmickrisp.md), ADR-0193).
+`vulkaninfo` with the geometry shaders and transform feedback DXVK needs, `vkcube` and glmark2 on Hyprland's display,
+virgl on ANGLE in `eglinfo`, a 2880 x 1800 screenshot, kmscube on another console and the refusal to suspend. Without
+the disk it is skipped ([ADR-0166](../adr/0166-vulkan-through-venus-on-kosmickrisp.md), ADR-0193).
 
 ### Windows imports
 

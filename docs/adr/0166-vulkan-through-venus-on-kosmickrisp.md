@@ -118,3 +118,6 @@ date: 2026-11-10
   was logged as one by itself at every `vm stop`. The worker now marks the server as stopping before the renderer
   closes them, takes no exit after that for the server's own, and reaps it in the stop. Only an exit while the server
   is running is logged as "ended by itself". Tests: `RenderServerTests.aServerThatExitsAsItIsStoppedDidNotEndByItself`.
+- Point 3 is amended by [ADR-0193](0193-accelerated-gpu-on-the-engine.md) on 2026-11-14: KosmicKrisp comes from
+  OSMates' fork of Mesa, upstream's `main` after 26.3.0 with transform feedback, behind the same loader
+  ([ADR-0183](0183-third-party-changes-in-forks.md)).

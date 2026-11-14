@@ -20,6 +20,9 @@ OSMates changes another project's code only in a fork in the `osmates` GitHub or
 - The fork's `main` mirrors upstream's default branch.
 - Its `osmates` branch is upstream at one commit plus OSMates' commits, one for each merge request sent upstream,
   signed, each with its test in upstream's suite.
+- A merge request taken from someone else keeps its commits as the request has them, rebased with their author kept.
+- Mesa keeps no tests of KosmicKrisp in its tree: a Mesa commit's test is Khronos' conformance run that
+  [mesa/README.md](mesa/README.md) names.
 - The build takes GitHub's archive of the head of `osmates`, by the commit and SHA-256 `component.json` names.
 - On an upstream update, `osmates` is rebased onto it and drops each commit upstream took. The head it replaces keeps
   a tag, `pinned/<commit>`, so the archive releases built stays reachable.
@@ -27,6 +30,7 @@ OSMates changes another project's code only in a fork in the `osmates` GitHub or
 
 | Component | Fork | Branch | Upstream |
 | --- | --- | --- | --- |
+| [Mesa](mesa/README.md) | <https://github.com/osmates/mesa> | `osmates` | `main` of <https://gitlab.freedesktop.org/mesa/mesa> |
 | [virglrenderer](virglrenderer/README.md) | <https://github.com/osmates/virglrenderer> | `osmates` | `main` of <https://gitlab.freedesktop.org/virgl/virglrenderer> |
 
 ## Licenses and notices

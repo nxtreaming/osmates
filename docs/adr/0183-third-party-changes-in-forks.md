@@ -84,6 +84,17 @@ date: 2026-11-12
   would not be repeatable, and it would depend on GitLab's API.
 - **Keeping `patches` for the components without a fork.** Nothing uses it.
 
+## Amendments
+
+- 2026-11-14: Mesa has a fork too, <https://github.com/osmates/mesa>, whose `osmates` branch carries KosmicKrisp's
+  transform feedback from someone else's open request, !44928, with its author kept
+  ([ADR-0193](0193-accelerated-gpu-on-the-engine.md)'s amendment). Decision 1's one commit for each request is for
+  the requests OSMates sends. A request taken from someone else keeps its commits as the request has them, seven for
+  !44928, rebased with their author kept, so that `git rebase` drops them when the request lands as it is; one that
+  lands in another form is dropped as decision 6 says. Mesa keeps no tests of KosmicKrisp in its tree, so a commit's
+  test is Khronos' conformance tests run against the driver on a Mac, which `ThirdParty/mesa/README.md` names. The last
+  consequence's list of components without a fork loses Mesa.
+
 Tests: `ComponentManifestTests.aForkIsBuiltFromTheArchiveOfItsCommit`,
 `ComponentManifestTests.noComponentCarriesPatches`, `ComponentManifestTests.refusesAForkWithoutItsCommitAndDigest`,
 `SBOMBuilderTests.aForkDescendsFromItsUpstreamCommit`.

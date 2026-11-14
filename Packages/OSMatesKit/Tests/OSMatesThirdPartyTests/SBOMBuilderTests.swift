@@ -150,34 +150,38 @@ import Testing
 
     // OSMates supplies the fork it builds, which comes from upstream and descends from upstream's commit; the window
     // lists the fork alone (ADR-0183).
-    @Test func aForkDescendsFromItsUpstreamCommit() throws {
+    @Test(arguments: [
+        ("mesa", "https://gitlab.freedesktop.org/mesa/mesa"),
+        ("virglrenderer", "https://gitlab.freedesktop.org/virgl/virglrenderer"),
+    ])
+    func aForkDescendsFromItsUpstreamCommit(id: String, upstreamRepository: String) throws {
         let document = try Self.bundle().document
-        let manifest = try ComponentManifestTests.manifest("virglrenderer")
+        let manifest = try ComponentManifestTests.manifest(id)
         let fork = try #require(manifest.fork)
         guard case .fixed(let commit) = manifest.version else {
-            Issue.record("virglrenderer's manifest names no commit")
+            Issue.record("\(id)'s manifest names no commit")
             return
         }
-        let virgl = try #require(document.package("SPDXRef-Component-virglrenderer"))
-        let upstream = try #require(document.package("SPDXRef-Upstream-virglrenderer"))
+        let package = try #require(document.package("SPDXRef-Component-\(id)"))
+        let upstream = try #require(document.package("SPDXRef-Upstream-\(id)"))
 
-        #expect(virgl.versionInfo == commit && virgl.purl == "pkg:github/osmates/virglrenderer@\(commit)")
-        #expect(virgl.supplier == "Person: Ngo Quoc Dat" && virgl.originator == "Organization: freedesktop.org")
-        #expect(virgl.downloadLocation == "https://github.com/osmates/virglrenderer/archive/\(commit).tar.gz")
-        #expect(virgl.checksum("SHA256") == manifest.source?.sha256)
-        #expect(virgl.comment?.contains(fork.upstream.commit) == true)
-        #expect(Self.related(document, virgl.spdxID, .descendantOf) == [upstream.spdxID])
+        #expect(package.versionInfo == commit && package.purl == "pkg:github/osmates/\(id)@\(commit)")
+        #expect(package.supplier == "Person: Ngo Quoc Dat" && package.originator == "Organization: freedesktop.org")
+        #expect(package.downloadLocation == "https://github.com/osmates/\(id)/archive/\(commit).tar.gz")
+        #expect(package.checksum("SHA256") == manifest.source?.sha256)
+        #expect(package.comment?.contains(fork.upstream.commit) == true)
+        #expect(Self.related(document, package.spdxID, .descendantOf) == [upstream.spdxID])
         #expect(upstream.versionInfo == fork.upstream.commit && upstream.supplier == "Organization: freedesktop.org")
         #expect(upstream.originator == nil && upstream.primaryPackagePurpose == "SOURCE")
-        #expect(
-            upstream.downloadLocation
-                == "git+https://gitlab.freedesktop.org/virgl/virglrenderer@\(fork.upstream.commit)")
-        #expect(upstream.purl == "pkg:generic/virglrenderer@\(fork.upstream.commit)")
-        #expect(upstream.licenseDeclared == virgl.licenseDeclared)
+        #expect(upstream.downloadLocation == "git+\(upstreamRepository)@\(fork.upstream.commit)")
+        #expect(upstream.purl == "pkg:generic/\(id)@\(fork.upstream.commit)")
+        #expect(upstream.licenseDeclared == package.licenseDeclared)
         #expect(document.relationships.filter { $0.relatedSpdxElement == upstream.spdxID }.count == 1)
-        #expect(document.packages.filter { $0.originator != nil }.map(\.spdxID) == [virgl.spdxID])
+        #expect(
+            Set(document.packages.filter { $0.originator != nil }.map(\.spdxID))
+                == ["SPDXRef-Component-mesa", "SPDXRef-Component-virglrenderer"])
         let listed = Acknowledgments(document: document, folder: FileManager.default.temporaryDirectory).components
-        #expect(listed.contains { $0.id == virgl.spdxID } && !listed.contains { $0.id == upstream.spdxID })
+        #expect(listed.contains { $0.id == package.spdxID } && !listed.contains { $0.id == upstream.spdxID })
     }
 
     @Test func everyPackageHasFilesAnalyzedFalse() throws {

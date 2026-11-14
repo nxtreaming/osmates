@@ -118,7 +118,7 @@ import Testing
     @Test func aForkIsBuiltFromTheArchiveOfItsCommit() throws {
         let forks = try Self.manifests().filter { $0.fork != nil }
 
-        #expect(forks.map(\.id) == ["virglrenderer"])
+        #expect(forks.map(\.id) == ["mesa", "virglrenderer"])
         for manifest in forks {
             let fork = try #require(manifest.fork)
             guard case .fixed(let commit) = manifest.version else {
@@ -140,6 +140,12 @@ import Testing
         #expect(
             virgl.upstream.repository.absoluteString == "https://gitlab.freedesktop.org/virgl/virglrenderer"
                 && virgl.upstream.branch == "main")
+        let mesa = try #require(try Self.manifest("mesa").fork)
+        #expect(mesa.repository.absoluteString == "https://github.com/osmates/mesa")
+        #expect(mesa.branch == "osmates")
+        #expect(
+            mesa.upstream.repository.absoluteString == "https://gitlab.freedesktop.org/mesa/mesa"
+                && mesa.upstream.branch == "main")
     }
 
     // A change to another project's code is a commit in its fork, so no folder carries patches (ADR-0183).

@@ -178,6 +178,15 @@ date: 2026-11-12
 - Point 10 is amended by [ADR-0206](0206-retina-and-hdr-displays-for-windows.md) (2026-11-13): a blob scanout's
   rectangle goes up to 8192 pixels a side and 16,777,216 pixels, still 64 MiB at most, so the copy holds a Windows
   display of a 5K screen's 5120 x 2880; one past either bound gets `ERR_INVALID_PARAMETER`, where a side past 4096 did.
+- Point 2's renderer is amended on 2026-11-14: the render server runs KosmicKrisp from OSMates' fork of Mesa
+  ([ADR-0183](0183-third-party-changes-in-forks.md)), upstream's `main` after 26.3.0, which brings geometry shaders,
+  plus Willie Abrams' transform feedback of Mesa's merge request !44928. The driver now has what DXVK requires of a
+  device for Direct3D 11 and 9 but `fillModeNonSolid`: `geometryShader`, and `VK_EXT_transform_feedback` with
+  `transformFeedback` and `geometryStreams`, beside the rest it had, which would give Direct3D 11 feature level 11_1.
+  `fillModeNonSolid` covers points and lines alike. Metal draws a triangle's edges as lines, which the fork's
+  `polygon-mode` branch does, but has no fill mode for points, so the feature stays off until the driver emulates
+  points, and DXVK refuses the device until then. A Linux guest sees the new features through Venus. Tests:
+  `KosmicKrispFeatureTests.hasTransformFeedbackAndGeometryShaders`.
 
 Tests: `AcceleratedVirtioGPUTests`, `HostVisibleRegionTests`, `EngineGraphicsTests`, `HighPCIWindowTests`,
 `VirglDeviceScanoutTests`, `VirglGPUScanoutTests`, `VirglDeviceScanoutBlobTests`,

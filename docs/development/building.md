@@ -87,8 +87,8 @@ The libraries are dynamic and signed ad hoc. The worker's bundle embeds them in 
 finds ANGLE's by name and the render server the loader through its rpath; the render server in `Contents/Helpers`, and
 the manifest in `Contents/Resources/vulkan/icd.d`. The revisions and checksums are in `ThirdParty/angle`,
 `ThirdParty/libepoxy`, `ThirdParty/virglrenderer`, `ThirdParty/venus-protocol`, `ThirdParty/mesa` and
-`ThirdParty/vulkan-loader`. virglrenderer comes from OSMates' fork, with OSMates' changes as commits on its `osmates`
-branch; the script applies no patches ([Forks](../../ThirdParty/README.md#forks)). The script needs:
+`ThirdParty/vulkan-loader`. virglrenderer and Mesa come from OSMates' forks, with OSMates' changes as commits on their
+`osmates` branches; the script applies no patches ([Forks](../../ThirdParty/README.md#forks)). The script needs:
 
 - Meson, Ninja, CMake and pkg-config: `brew install meson ninja cmake pkgconf`.
 - CPython 3.10 to 3.14 on the `PATH`, such as `brew install python@3.14`. The script installs Mako, MarkupSafe,

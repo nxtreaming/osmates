@@ -1,11 +1,22 @@
 {
   "name": "Mesa (KosmicKrisp)",
-  "supplier": "Organization: freedesktop.org",
-  "version": "26.3.0",
+  "supplier": "Person: Ngo Quoc Dat",
+  "version": "a08142c39dba42c138fe8e580a8875078a991a50",
   "homepage": "https://mesa3d.org",
   "source": {
-    "url": "https://archive.mesa3d.org/mesa-26.3.0.tar.xz",
-    "sha256": "91d729aa68bb89e4ec857841300bbe922bcb3e52b1f97566ca83930d3b28343a"
+    "url": "https://github.com/osmates/mesa/archive/a08142c39dba42c138fe8e580a8875078a991a50.tar.gz",
+    "sha256": "cfca5d141516eacc65c33226a77a590cf23cdd38d4b92358f640cbbdd8dcef45"
+  },
+  "fork": {
+    "repository": "https://github.com/osmates/mesa",
+    "branch": "osmates",
+    "upstream": {
+      "supplier": "Organization: freedesktop.org",
+      "repository": "https://gitlab.freedesktop.org/mesa/mesa",
+      "branch": "main",
+      "commit": "5dc8f58febcb9c520ea0f0ea3d758dfbf4c67f11",
+      "purl": "pkg:generic/mesa"
+    }
   },
   "files": {
     "licenses/MIT": "323c587d0ccf10e376f8bf9a7f31fb4ca6078105194b42e0b1e0ee2bc9bde71f",
@@ -14,7 +25,7 @@
     "LICENSE-softfloat": "e03a47c7ef7edfa4dc765f89a1db3504fd4602ebe80c844422cf94f18db0f5ec",
     "LICENSE-xxhash": "c1ac3dce03d7380e184f29bec10aae9e7dd3bad080544b8ac6dacfcbba0d0f5b"
   },
-  "purl": "pkg:generic/mesa",
+  "purl": "pkg:github/osmates/mesa",
   "license": "MIT AND BSD-3-Clause AND BSD-2-Clause AND BSL-1.0 AND (Apache-2.0 OR CC0-1.0)",
   "licenseComments": "libvulkan_kosmickrisp as built for macOS, from the SPDX lines and license headers of every file its objects compile: KosmicKrisp, NIR, the Vulkan runtime and Mesa's utilities under MIT, licenses/MIT; Berkeley SoftFloat's functions in src/util/softfloat.c under BSD-3-Clause, LICENSE-softfloat being that file's lines 1 to 44; xxHash in src/util/xxhash.h under BSD-2-Clause, LICENSE-xxhash being its lines 1 to 34; the C11 threads emulation in src/c11/impl/threads_posix.c under BSL-1.0, which asks for no notice in object code; and BLAKE3 1.8.2 in src/util/blake3, which upstream offers under CC0-1.0 or Apache-2.0, taken under licenses/Apache-2.0. The Khronos headers it compiles against put no code into it. The shader compilers of the first build stage, and the LLVM, SPIRV-LLVM-Translator and SPIRV-Tools they link, are build tools and are not carried.",
   "copyright": "Copyright 2025 LunarG, Inc.; Copyright 2025 Google LLC; and the other holders its sources name; SoftFloat Copyright 2011-2018 The Regents of the University of California; xxHash Copyright (C) 2012-2023 Yann Collet; BLAKE3 by Jack O'Connor and Samuel Neves",
