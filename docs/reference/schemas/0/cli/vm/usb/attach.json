@@ -212,12 +212,6 @@
         },
         {
           "enum": [
-            "isochronous"
-          ],
-          "type": "string"
-        },
-        {
-          "enum": [
             "noController"
           ],
           "type": "string"

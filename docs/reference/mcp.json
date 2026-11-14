@@ -28761,12 +28761,6 @@
               },
               {
                 "enum": [
-                  "isochronous"
-                ],
-                "type": "string"
-              },
-              {
-                "enum": [
                   "noController"
                 ],
                 "type": "string"
@@ -29070,12 +29064,6 @@
                   "interfacesUnknown"
                 ],
                 "type": "object"
-              },
-              {
-                "enum": [
-                  "isochronous"
-                ],
-                "type": "string"
               },
               {
                 "enum": [
@@ -29467,12 +29455,6 @@
                   "interfacesUnknown"
                 ],
                 "type": "object"
-              },
-              {
-                "enum": [
-                  "isochronous"
-                ],
-                "type": "string"
               },
               {
                 "enum": [
