@@ -220,6 +220,12 @@ date: 2026-11-12
     ([ADR-0114](0114-windows-driver-updates-and-display-recovery.md) points 4 and 5). Its viogpudo binds the
     accelerated GPU only where viogpu3d is not installed. The way back to 2D is `--no-3d`, whose 2D GPU is the device
     instance that kept viogpudo, or a start on the basic display, or a revert.
+- Point 2's renderer is amended again on 2026-11-14: the fork draws polygon modes too, so KosmicKrisp has
+  `fillModeNonSolid` and meets every device requirement of DXVK for Direct3D 11 and 9. Lines are Metal's lines fill
+  mode; points are drawn by a geometry shader, the application's or a passthrough one, as the vertices of each triangle
+  left after culling and clipping, with the polygon's facing, flat values and depth bias, while transform feedback
+  still captures the triangles. Tests: `KosmicKrispFeatureTests.hasPolygonModes`,
+  `IntegrationTests.LinuxOnTheEngine.runsVulkanThroughVenusOnADesktop`.
 
 Tests: `AcceleratedVirtioGPUTests`, `HostVisibleRegionTests`, `EngineGraphicsTests`, `HighPCIWindowTests`,
 `VirglDeviceScanoutTests`, `VirglGPUScanoutTests`, `VirglDeviceScanoutBlobTests`,
