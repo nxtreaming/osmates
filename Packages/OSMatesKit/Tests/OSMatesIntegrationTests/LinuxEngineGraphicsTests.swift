@@ -134,7 +134,7 @@ extension IntegrationTests.LinuxOnTheEngine {
         let venus =
             devices.split(separator: /(?m)^GPU\d+:$/).dropFirst().first { $0.contains(/deviceName += .*Venus/) } ?? ""
         #expect(!venus.isEmpty, "no Venus device")
-        for feature in ["geometryShader", "transformFeedback", "geometryStreams"] {
+        for feature in ["geometryShader", "fillModeNonSolid", "transformFeedback", "geometryStreams"] {
             #expect(venus.contains(try Regex("\\b\(feature) += true")), "\(feature) on the Venus device")
         }
 
