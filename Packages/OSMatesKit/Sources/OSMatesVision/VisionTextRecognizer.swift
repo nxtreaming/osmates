@@ -12,14 +12,19 @@ public struct VisionTextRecognizer: TextRecognizer {
     typealias Recognition = @Sendable (CGImage) async throws -> [ScreenText]
 
     private let deadline: Duration
+    // The clock the deadline counts on, which tests move.
+    private let clock: any Clock<Duration>
     private let recognize: Recognition
 
     public init(deadline: Duration = .seconds(180)) {
         self.init(deadline: deadline, recognition: Self.recognize)
     }
 
-    init(deadline: Duration, recognition: @escaping Recognition) {
+    init(
+        deadline: Duration, clock: any Clock<Duration> = SuspendingClock(), recognition: @escaping Recognition
+    ) {
         self.deadline = deadline
+        self.clock = clock
         recognize = recognition
     }
 
@@ -40,7 +45,7 @@ public struct VisionTextRecognizer: TextRecognizer {
     private func recognize(within image: CGImage) async throws -> [ScreenText] {
         let recognize = recognize
         do {
-            return try await withDeadline(deadline) { try await recognize(image) }
+            return try await withDeadline(deadline, on: self.clock) { try await recognize(image) }
         } catch is DeadlineExceeded {
             throw VisionError.timedOut(deadline)
         }

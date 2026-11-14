@@ -285,7 +285,7 @@ extension VirtualMachineRunner {
         let probeTimeout = timing.probeTimeout
         let check: NetworkCheck
         do {
-            check = try await Self.withTimeout(timing.heartbeatTimeout + probeTimeout) {
+            check = try await Self.withTimeout(timing.heartbeatTimeout + probeTimeout, on: timing.probeClock) {
                 try await agent.checkNetwork(
                     targets.map { "\($0):\(GuestReadinessCheck.dnsPort)" }, lookup: true, timeout: probeTimeout)
             }

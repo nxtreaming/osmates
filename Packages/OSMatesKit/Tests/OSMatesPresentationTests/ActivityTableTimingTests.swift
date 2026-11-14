@@ -105,7 +105,15 @@ struct ActivityTableTimingTests {
     static let stall = 0.25
 
     static func words(_ held: MainThreadProbe.Held) -> String {
-        "main thread late at most \(ms(held.late)), busy at most \(ms(held.busy)), \(held.pings) pings"
+        "main thread late at most \(ms(held.late)), busy at most \(ms(held.busy)), \(held.pings) pings, \(load)"
+    }
+
+    // The 250 ms is the product's bound (ADR-0107 point 7), on the wall clock, which other processes on the Mac's cores
+    // move too: each step says the load it ran under.
+    static var load: String {
+        var averages = [Double](repeating: 0, count: 3)
+        guard getloadavg(&averages, 3) == 3 else { return "load unknown" }
+        return String(format: "load %.1f %.1f %.1f", averages[0], averages[1], averages[2])
     }
 
     // A step never shown is infinite, which Int() would trap on.
@@ -226,7 +234,7 @@ struct ActivityTableTimingTests {
             try await probe.drain(after: end)
             let held = probe.held(from: start, to: end)
             #expect(held.pings > 0, "\(name): the main thread answered no ping")
-            #expect(held.late < Self.stall, "\(name) held the main thread \(Self.ms(held.late))")
+            #expect(held.late < Self.stall, "\(name) held the main thread \(Self.ms(held.late)), \(Self.load)")
             return held
         }
         // From the change, which it returns the time of, to a second after the table showed it.
@@ -470,7 +478,7 @@ struct ActivityTableTimingTests {
                 "\(name): \(model.rows.count) rows, \(model.machines.choices.count) choices, shown after "
                     + "\(Self.ms(shown)), " + Self.words(held))
             #expect(held.pings > 0, "\(name): the main thread answered no ping")
-            #expect(held.late < Self.stall, "\(name) held the main thread \(Self.ms(held.late))")
+            #expect(held.late < Self.stall, "\(name) held the main thread \(Self.ms(held.late)), \(Self.load)")
             #expect(shownAt != nil, "\(name) never showed")
         }
 
@@ -594,7 +602,7 @@ struct ActivityTableTimingTests {
         let held = probe.held(from: start, to: end)
         #expect(model.isCapped && model.records == 100_000 && model.rows.isEmpty)
         #expect(model.listingRowsRead == model.loadedRows, "\(model.listingRowsRead) rows read for \(model.loadedRows)")
-        #expect(held.late < Self.stall, "paging held the main thread \(Self.ms(held.late))")
+        #expect(held.late < Self.stall, "paging held the main thread \(Self.ms(held.late)), \(Self.load)")
         write(
             [
                 "paging to the cap, a filter that keeps nothing: \(model.loadedRows) rows, \(model.listingRowsRead) "

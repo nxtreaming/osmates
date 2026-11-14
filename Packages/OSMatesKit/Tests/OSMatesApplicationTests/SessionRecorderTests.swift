@@ -32,9 +32,12 @@ import Testing
         Data([0x89, 0x50, 0x4E, 0x47, number])
     }
 
-    func recorder(_ limits: RecordingLimits = Self.limits) -> SessionRecorder {
+    func recorder(_ limits: RecordingLimits = Self.limits, limitClock: any Clock<Duration> = SuspendingClock())
+        -> SessionRecorder
+    {
         let clock = clock
-        return SessionRecorder(store: store, source: source, audit: audit, limits: limits, now: { clock.now })
+        return SessionRecorder(
+            store: store, source: source, audit: audit, limits: limits, now: { clock.now }, limitClock: limitClock)
     }
 
     func call(
@@ -404,28 +407,55 @@ import Testing
         #expect(store.files(of: id).filter { $0.hasPrefix("screens/") }.count == 1)
     }
 
-    @Test func boundsTheCaptureBeforeARequestTo2Seconds() async throws {
-        let recorder = recorder()
-        #expect(RecordingLimits().captureLimit == .seconds(2))
-        hold()
-        source.holdStableWaits(true)
-        source.delayCaptures(.seconds(5))
-        show(2)
-        await serve(recorder, call(30, "perform", changes: true))
-        let started = ContinuousClock.now
-        await recorder.willServe(call(31, "perform", changes: true))
-        #expect(ContinuousClock.now - started < .seconds(2), "at most the capture limit")
+    // A wait for the recorder's own steps, which the clock of the limits does not count.
+    func until(_ condition: () -> Bool) async throws {
+        try #require(
+            try await Waiting.until(on: ContinuousClock(), timeout: .seconds(30), every: .milliseconds(5), condition))
     }
 
+    // The worker never answers the capture; the request waits for it until the limit passes on a clock only the test
+    // moves, and no longer.
+    @Test func boundsTheCaptureBeforeARequestTo2Seconds() async throws {
+        #expect(RecordingLimits().captureLimit == .seconds(2))
+        let limitClock = ManualClock()
+        let recorder = recorder(limitClock: limitClock)
+        hold()
+        source.holdStableWaits(true)
+        source.holdCaptures(true)
+        defer { source.holdCaptures(false) }
+        show(2)
+        await serve(recorder, call(30, "perform", changes: true))
+        let served = Locked(false)
+        let serving = Task {
+            await recorder.willServe(call(31, "perform", changes: true))
+            served.withLock { $0 = true }
+        }
+
+        try await until { limitClock.sleepers == 1 }
+        limitClock.advance(by: Self.limits.captureLimit - .milliseconds(1))
+        #expect(limitClock.sleepers == 1, "the capture's limit has not passed")
+        #expect(!served.value, "the request waits for the capture")
+        limitClock.advance(by: .milliseconds(1))
+        await serving.value
+        #expect(source.endedScreenshots == 0, "the capture still waits for the worker")
+    }
+
+    // The worker never answers the lease's capture: past the limit on a clock only the test moves, the capture is
+    // cancelled, the recording says why, and the capture keeps nothing.
     @Test func boundsTheLeaseScreenToTheCaptureLimit() async throws {
-        let recorder = recorder()
+        let limitClock = ManualClock()
+        let recorder = recorder(limitClock: limitClock)
         let lease = hold()
-        source.delayCaptures(.seconds(5))
+        source.holdCaptures(true)
+        defer { source.holdCaptures(false) }
         await recorder.willServe(call(20, "perform", changes: true))
-        let started = ContinuousClock.now
-        await recorder.leaseStarted(lease, screen: true)
-        #expect(ContinuousClock.now - started < .seconds(2), "at most the capture limit of 500 ms")
-        try await Task.sleep(for: .milliseconds(200))
+        let starting = Task { await recorder.leaseStarted(lease, screen: true) }
+
+        try await until { limitClock.sleepers == 1 }
+        limitClock.advance(by: Self.limits.captureLimit)
+        await starting.value
+        // A held screenshot ends only when its capture is cancelled.
+        try await until { source.endedScreenshots == 1 }
         let missed = lines.filter { $0.type == .missed }
         #expect(missed.count == 1 && missed.first?.reason?.hasPrefix("the capture took longer") == true, "\(missed)")
         #expect(screens(.lease).isEmpty, "the capture past its limit keeps nothing")

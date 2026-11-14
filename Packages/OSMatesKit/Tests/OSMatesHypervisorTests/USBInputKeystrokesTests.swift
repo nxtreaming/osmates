@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesHypervisor
@@ -45,17 +46,29 @@ extension USBInputTests {
     }
 
     // The budget runs out with Shift down: the keyboard lets it up, and counts the run's keys as the request's presses.
+    // The guest takes Shift's and A's reports and no more; the budget and the waits for the guest count on clocks only
+    // the test moves, and it moves the budget's past its end while B waits for A's key up to be taken.
     @Test(.timeLimit(.minutes(1))) func aFailedRunLetsUpWhatItPressed() async throws {
-        let input = USBInput(keyInterval: .milliseconds(1))
+        let budgetClock = ManualClock()
+        let input = USBInput(keyInterval: .zero, clock: ManualClock(), budgetClock: budgetClock)
         Self.configure(input, armed: false)
-        let guest = PollingGuest(input, late: { $0 >= 2 ? .seconds(60) : .zero })
-        defer { guest.finish() }
         let actions = [InputAction.keystrokes([KeystrokeRun(modifiers: [.shift], keys: [.a, .b, .c])])]
+        let typing = Task { try await input.perform(actions, width: 800, height: 600) }
+        defer { typing.cancel() }
 
-        await #expect(throws: InputError.keysTakenTooSlowly(pressed: 1, of: 3)) {
-            try await input.perform(actions, width: 800, height: 600)
+        var taken: [Data] = []
+        while taken.count < 2 {
+            try await Self.until { input.keyboard.backlog.waiting > 0 }
+            if case .completed(let report) = input.keyboard.transferIn(endpoint: 1, length: 8) {
+                taken.append(report)
+            }
         }
+        try await Self.until { input.keyboard.backlog.waiting > 0 }
+        try await Self.looksAgain(at: budgetClock)
+        budgetClock.advance(by: InputAction.keyboardBudget(of: actions) + .milliseconds(1))
 
+        await #expect(throws: InputError.keysTakenTooSlowly(pressed: 1, of: 3)) { try await Self.value(of: typing) }
+        #expect(taken == [Self.report(0x02), Self.report(0x02, .a)])
         #expect(input.keyboard.currentReport == Self.report(0))
     }
 }

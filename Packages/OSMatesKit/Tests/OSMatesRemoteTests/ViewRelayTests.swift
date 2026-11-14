@@ -48,8 +48,8 @@ import Testing
         return (StreamReader(connection.channel), connection)
     }
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
+    func eventually(within limit: Duration = .seconds(10), _ condition: () async throws -> Bool) async throws {
+        let deadline = ContinuousClock.now + limit
         while !(try await condition()), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -169,7 +169,9 @@ import Testing
         let dial = RemoteDial(
             address: "127.0.0.1:\(listener.port)", pin: nil, mac: nil, route: .view(machine: "dev"))
         let running = Task { await dialing.dial(dial) }
-        try await eventually { host.dialed.count == 1 }
+        // The dial goes through the system's networking, and says how it ended within its own bounds: 15 s to
+        // connect, 15 s to open the WebSocket and 10 s for the host's opening. This waits out those bounds.
+        try await eventually(within: .seconds(45)) { host.dialed.count == 1 }
         let handed = try #require(host.dialed.first)
         #expect(handed.outcome == .connected(session: nil))
         let app = ViewSocket(try #require(handed.socket))

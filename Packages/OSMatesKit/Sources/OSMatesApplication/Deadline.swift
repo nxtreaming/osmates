@@ -25,6 +25,14 @@ public func withDeadline<T: Sendable>(
     _ duration: Duration, standingStill held: @escaping @Sendable () async -> Duration,
     operation: @escaping @Sendable () async throws -> T
 ) async throws -> T {
+    try await withDeadline(duration, on: SuspendingClock(), standingStill: held, operation: operation)
+}
+
+public func withDeadline<T: Sendable>(
+    _ duration: Duration, on clock: some Clock<Duration>,
+    standingStill held: @escaping @Sendable () async -> Duration = { .zero },
+    operation: @escaping @Sendable () async throws -> T
+) async throws -> T {
     let gate = DeadlineGate<T>()
     return try await withTaskCancellationHandler {
         try await withCheckedThrowingContinuation { continuation in
@@ -39,13 +47,13 @@ public func withDeadline<T: Sendable>(
                 })
             gate.keep(
                 Task {
-                    let start = SuspendingClock.now
+                    let start = clock.now
                     let heldBefore = await held()
                     var remaining = duration
                     repeat {
-                        guard (try? await Task.sleep(for: remaining, clock: .suspending)) != nil else { return }
+                        guard (try? await clock.sleep(for: remaining)) != nil else { return }
                         let heldSince = await held() - heldBefore
-                        remaining = duration - (SuspendingClock.now - start - heldSince)
+                        remaining = duration - (start.duration(to: clock.now) - heldSince)
                     } while remaining > .zero
                     gate.finish(.failure(DeadlineExceeded(duration)))
                 })

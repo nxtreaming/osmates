@@ -198,6 +198,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var networkCheckTimeouts: [Duration] = []
         var networkCheckDurations: [Duration] = []
         var networkLookupDelay: Duration = .zero
+        var networkCheckClock: any Clock<Duration> = ContinuousClock()
         var drops: [(paths: [String], point: DisplayPoint)] = []
         var dropEffect = DropEffect.copy
         var dropRefusal: ServiceError?
@@ -1078,6 +1079,12 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         set { state.withLock { $0.networkLookupDelay = newValue } }
     }
 
+    // The clock a check's lookup delay and its duration count on.
+    public var networkCheckClock: any Clock<Duration> {
+        get { state.withLock { $0.networkCheckClock } }
+        set { state.withLock { $0.networkCheckClock = newValue } }
+    }
+
     // Network checks wait, as in a guest a snapshot holds, while this is true.
     public var holdsNetworkChecks: Bool {
         get { state.withLock { $0.holdsNetworkChecks } }
@@ -1086,16 +1093,17 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
 
     public func checkNetwork(_ targets: [String], lookup: Bool, timeout: Duration) async throws -> NetworkCheck {
         try checkConnected()
-        let started = ContinuousClock.now
-        let delay = state.withLock {
+        let (delay, clock) = state.withLock {
             $0.networkChecks.append(targets)
             $0.networkCheckTimeouts.append(timeout)
-            return $0.networkLookupDelay
+            return ($0.networkLookupDelay, $0.networkCheckClock)
         }
-        while holdsNetworkChecks {
-            try await Task.sleep(for: .milliseconds(10))
+        let took = try await Self.elapsed(on: clock) {
+            while holdsNetworkChecks {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            if lookup, delay > .zero { try await clock.sleep(for: min(delay, timeout)) }
         }
-        if lookup, delay > .zero { try await Task.sleep(for: min(delay, timeout)) }
         return state.withLock { state in
             let lookups =
                 delay > timeout
@@ -1104,9 +1112,17 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
             let check = NetworkCheck(
                 probes: targets.map { NetworkProbe(target: $0, outcome: state.probeOutcome) },
                 lookups: lookup ? lookups : [])
-            state.networkCheckDurations.append(ContinuousClock.now - started)
+            state.networkCheckDurations.append(took)
             return check
         }
+    }
+
+    private static func elapsed(on clock: some Clock<Duration>, _ work: () async throws -> Void) async throws
+        -> Duration
+    {
+        let start = clock.now
+        try await work()
+        return start.duration(to: clock.now)
     }
 
     // What the guest reports of its interfaces' addresses.

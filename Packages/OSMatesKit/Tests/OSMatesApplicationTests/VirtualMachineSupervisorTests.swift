@@ -35,6 +35,7 @@ import Testing
         suspensions: FakeSuspensionStore? = nil, agentHintDelay: Duration = .seconds(180),
         signInVerification: Duration = .seconds(1), signInFocus: Duration = .milliseconds(500),
         firstLogonRead: Duration = .milliseconds(50), startClock: any Clock<Duration> = SuspendingClock(),
+        answerClock: any Clock<Duration> = SuspendingClock(),
         xcodeBootWait: Duration = .seconds(10), library: MachineLibrary? = nil, editions: Editions = .everything,
         networkRecords: FakeNetworkRecordStore? = nil, hostNetwork: FakeHostNetwork = FakeHostNetwork()
     ) -> VirtualMachineSupervisor {
@@ -53,6 +54,7 @@ import Testing
             recordRetention: recordRetention, signInFocus: signInFocus,
             signInFocusRound: .milliseconds(20), agentHintDelay: agentHintDelay, firstLogonRead: firstLogonRead)
         timing.startClock = startClock
+        timing.answerClock = answerClock
         return VirtualMachineSupervisor(
             networks: networks, launcher: launcher ?? self.launcher, library: library ?? self.library,
             hostNetwork: hostNetwork, processes: processes,

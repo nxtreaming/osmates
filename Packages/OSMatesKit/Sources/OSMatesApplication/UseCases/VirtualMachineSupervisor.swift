@@ -182,6 +182,8 @@ public actor VirtualMachineSupervisor {
         var leaseWatchClock: any Clock<Duration> = ContinuousClock()
         // The clock a request's wait for a machine that is starting counts on, which tests move.
         var startClock: any Clock<Duration> = SuspendingClock()
+        // The clock a worker's answer and a forced stop's power-off count their bounds on, which tests move.
+        var answerClock: any Clock<Duration> = SuspendingClock()
 
         public init(
             setupBootTimeout: Duration = .seconds(60), signInSettle: Duration = .seconds(10),
@@ -1316,7 +1318,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // ADR-0063). Nil once it has, else what it did instead.
     private nonisolated func powerOff(_ control: any MachineControl) async -> String? {
         do {
-            try await withDeadline(timing.powerOffTimeout) { try await control.powerOff() }
+            try await withDeadline(timing.powerOffTimeout, on: timing.answerClock) { try await control.powerOff() }
             return nil
         } catch is DeadlineExceeded {
             return "did not turn its machine off within \(timing.powerOffTimeout.spoken)."
@@ -2543,7 +2545,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     ) async throws -> Result {
         do {
             return try await withDeadline(
-                bound, standingStill: { [weak self] in await self?.heldTime(of: id) ?? .zero }, operation: operation)
+                bound, on: timing.answerClock, standingStill: { [weak self] in await self?.heldTime(of: id) ?? .zero },
+                operation: operation)
         } catch is DeadlineExceeded {
             throw notAnswering(id, call: call, after: bound, isInput: isInput)
         } catch let error as ServiceError {

@@ -1,8 +1,9 @@
 import Foundation
-import OSMatesApplication
 import OSMatesDomain
 import OSMatesTesting
 import Testing
+
+@testable import OSMatesApplication
 
 // Shares change through the path of every live setting: osmatesd checks, the worker applies, osmatesd records
 // (ADR-0043, ADR-0045).
@@ -157,7 +158,12 @@ extension VirtualMachineSupervisorTests {
         let folder = Self.work.folder.path(percentEncoded: false)
         files.write(".git/hooks/pre-commit", "#!/bin/sh\n", in: folder, executable: true)
         files.write("README.md", "hello\n", in: folder)
-        let watch = ShareWatch(target: SupervisorShareWatchTarget(supervisor: supervisor), files: files)
+        // The change waits for the share's read on a clock that stands still, so until the read ends.
+        var timing = ShareWatch.Timing()
+        let still = ContinuousClock.now
+        timing.readClock = { still }
+        let watch = ShareWatch(
+            target: SupervisorShareWatchTarget(supervisor: supervisor), files: files, timing: timing)
         await supervisor.watchShares(with: watch)
         let watching = Task { await watch.run() }
         defer { watching.cancel() }

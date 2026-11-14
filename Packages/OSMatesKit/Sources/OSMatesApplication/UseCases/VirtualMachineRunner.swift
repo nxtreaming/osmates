@@ -112,6 +112,8 @@ public actor VirtualMachineRunner {
         var installerClock: @Sendable () -> SuspendingClock.Instant = { .now }
         // The Mac's time a read-back of the guest's clock brackets, which tests fix.
         var hostTime: @Sendable () -> Date = { .now }
+        // The clock the network check's wait for the guest's answer counts on, which tests move.
+        var probeClock: any Clock<Duration> = SuspendingClock()
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),
@@ -2445,10 +2447,16 @@ public actor VirtualMachineRunner {
     static func withTimeout<Result: Sendable>(
         _ timeout: Duration, _ body: @escaping @Sendable () async throws -> Result
     ) async throws -> Result {
+        try await withTimeout(timeout, on: SuspendingClock(), body)
+    }
+
+    static func withTimeout<Result: Sendable>(
+        _ timeout: Duration, on clock: some Clock<Duration>, _ body: @escaping @Sendable () async throws -> Result
+    ) async throws -> Result {
         try await withThrowingTaskGroup(of: Result.self) { group in
             group.addTask { try await body() }
             group.addTask {
-                try await Task.sleep(for: timeout, clock: .suspending)
+                try await clock.sleep(for: timeout)
                 throw ServiceError.guestAgentUnavailable("The agent did not answer within \(timeout.spoken).")
             }
             defer { group.cancelAll() }
