@@ -164,7 +164,11 @@ extension ConfiguredMachine {
     }
 
     public var hasAcceleratedGraphics: Bool {
-        acceleratedGraphics == true && takesAcceleratedGraphics
+        guard acceleratedGraphics == true else { return false }
+        #if DEBUG
+            if DeveloperAcceleratedGraphics.takes(self) { return true }
+        #endif
+        return takesAcceleratedGraphics
     }
 
     // Whether this Mac offers it is the engine's, in `ResourceLimits` (ADR-0205).

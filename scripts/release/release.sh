@@ -502,6 +502,17 @@ check_remote_reach() {
     done
 }
 
+# Debug builds alone have the Secure Boot and 3D switches for Windows clones (ADR-0193 point 11 and its amendment).
+check_debug_switches() {
+    local app="$1" file
+    for file in "$app/Contents/MacOS/OSMates" "$app/Contents/Helpers/osmatesd" "$app/Contents/Helpers/osmates" \
+        "$app/Contents/Helpers/osmates-remoted" "$app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker"; do
+        if grep -q -e DeveloperAcceleratedGraphics -e DeveloperSecureBoot "$file"; then
+            die "$file carries a Windows clone's switch, which only a Debug build has (ADR-0193)"
+        fi
+    done
+}
+
 # The LaunchAgents of the update's bootstrap as update-bootstrap.json has them, each program signed with the identifier
 # osmatesd requires of it, which every later release keeps (ADR-0093 point 4).
 check_bootstrap() {
@@ -554,6 +565,7 @@ verify_app() {
     check_worker_profile "$app"
     check_reports_reach "$app"
     check_remote_reach "$app"
+    check_debug_switches "$app"
     check_bootstrap "$app"
 
     local package="$resources/MacGuestTools/OSMates Agent.pkg" expanded="$OUT/agent-package"

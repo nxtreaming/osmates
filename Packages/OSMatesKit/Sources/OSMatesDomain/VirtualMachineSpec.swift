@@ -280,7 +280,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         if rosetta == true, !takesRosetta {
             throw VirtualMachineSpecError.invalidRosetta(.notOnThisMachine)
         }
-        if acceleratedGraphics == true, !takesAcceleratedGraphics {
+        if acceleratedGraphics == true, !hasAcceleratedGraphics {
             throw VirtualMachineSpecError.invalidAcceleratedGraphics(.notOnThisMachine)
         }
         if securityKey != nil, !takesSecurityKey {
@@ -403,7 +403,11 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     }
 
     public var hasAcceleratedGraphics: Bool {
-        acceleratedGraphics == true && takesAcceleratedGraphics
+        guard acceleratedGraphics == true else { return false }
+        #if DEBUG
+            if DeveloperAcceleratedGraphics.takes(self) { return true }
+        #endif
+        return takesAcceleratedGraphics
     }
 
     // Whether the Mac offers it, each engine checks as it makes the machine (ADR-0205).

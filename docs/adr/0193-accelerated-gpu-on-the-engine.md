@@ -187,6 +187,39 @@ date: 2026-11-12
   `polygon-mode` branch does, but has no fill mode for points, so the feature stays off until the driver emulates
   points, and DXVK refuses the device until then. A Linux guest sees the new features through Venus. Tests:
   `KosmicKrispFeatureTests.hasTransformFeedbackAndGeometryShaders`.
+- Windows on the accelerated GPU in a Debug build (2026-11-14), for the Windows 3D driver of OSMates' fork of
+  kvm-guest-drivers-windows ([ADR-0183](0183-third-party-changes-in-forks.md)), which needs a host before it can run.
+  Point 1's table stays as it is: no Windows machine has 3D in a Release build.
+  - In a Debug build, `vm set <clone> --3d` on a shut-down clone of a Windows machine on the engine, or of its
+    snapshot, with a display and not a template, gives it the accelerated GPU from its next start; `--no-3d` takes it
+    back to the 2D GPU. As point 11's switch: `DeveloperAcceleratedGraphics` lies inside `#if DEBUG`, the setting's
+    change skips its check only there, and `DebugOnlySwitchTests` reads both. A running clone refuses it as every
+    hardware change, and a suspended one as its memory holds the 2D GPU. A spec names no origin, so the configuration's
+    check keeps the setting to clones; a Windows spec file in a Debug build may name it. A Release build compiles none
+    of it, refuses both with "3D acceleration is for Linux machines with a display.", and refuses to start a clone a
+    Debug build left with 3D on, as any Windows machine with the setting. The app never offers it.
+  - `vm set`, `vm info` and `vm_info` say "3D acceleration: on, the accelerated GPU for a test-signed 3D driver, in
+    Debug builds only; the machine can't be suspended or keep its memory in a snapshot." Of a machine with the setting
+    on that the build does not take, as a Release build's clone a Debug build left with 3D on, `vm info` and `vm_info`
+    say "3D acceleration: on, from a Debug build; this build won't start the machine until a Debug build turns 3D
+    off." `release.sh` refuses a Release app whose programs name `DeveloperAcceleratedGraphics` or
+    `DeveloperSecureBoot`.
+  - The device is point 1's, with the PCI revision of [ADR-0057](0057-device-ids.md)'s amendment of 2026-11-14, so
+    Windows binds viogpu3d to it and keeps viogpudo on the 2D GPU. Its BARs: Windows assigns them within the root
+    bridge's `_CRS`, which names the high window with a QWord memory descriptor as QEMU's virt machine does, and only
+    the high window holds BAR 2's 4 GiB, so the region maps under point 7 whether Windows keeps EDK2's placement or
+    makes its own.
+  - Displays: the EDID gives the Windows physical size of ADR-0206 point 2, and the sizes Windows' rule takes, up to
+    8184 a side and 16,777,216 pixels. The engine checked what a guest's scanout shows, and read an accelerated
+    scanout, against the engine's rule for Linux, 4088 x 4095. Both now take `DisplaySpec.engineLargest`, every
+    system's displays on the engine, and the runner still holds a size to the machine's own rule, so a Windows 5K
+    display is reported and read on either GPU.
+  - Saved state follows point 8: no suspend and no snapshot with memory; automatic snapshots take the disks alone, and
+    a revert to memory saved before 3D runs the 2D GPU.
+  - Drivers: a start with the GPU still installs the app's driver set after its snapshot
+    ([ADR-0114](0114-windows-driver-updates-and-display-recovery.md) points 4 and 5). Its viogpudo binds the
+    accelerated GPU only where viogpu3d is not installed. The way back to 2D is `--no-3d`, whose 2D GPU is the device
+    instance that kept viogpudo, or a start on the basic display, or a revert.
 
 Tests: `AcceleratedVirtioGPUTests`, `HostVisibleRegionTests`, `EngineGraphicsTests`, `HighPCIWindowTests`,
 `VirglDeviceScanoutTests`, `VirglGPUScanoutTests`, `VirglDeviceScanoutBlobTests`,
@@ -195,4 +228,9 @@ Tests: `AcceleratedVirtioGPUTests`, `HostVisibleRegionTests`, `EngineGraphicsTes
 `MachineSettingsModelTests.offersAccelerationOnTheEngine`, `DeveloperSecureBootTests`,
 `VirtualMachineSupervisorSecureBootTests.aDebugBuildTurnsItOffOnAWindowsClone`, `DebugOnlySwitchTests`,
 `IntegrationTests.LinuxOnTheEngine.drawsWithTheMacsGPU`,
-`IntegrationTests.LinuxOnTheEngine.runsVulkanThroughVenusOnADesktop`.
+`IntegrationTests.LinuxOnTheEngine.runsVulkanThroughVenusOnADesktop`, `DeveloperAcceleratedGraphicsTests`,
+`VirtualMachineSupervisorWindows3DTests`, `VirtualMachineToolboxPowerTests.saysWhatAWindowsClonesGPUIsFor`,
+`VirtualMachineToolboxPowerTests.saysAMachineThatDoesNotTakeItWontStart`,
+`DebugOnlySwitchTests.aReleaseThatCarriesASwitchIsRefused`,
+`DisplayRetinaTests.theEnginesLargestDisplayHoldsEverySystems`, `AcceleratedScanoutTests.aWindows5KScanoutIsRead`,
+`MachineDisplayTests.ignoresGuestSizesOutsideTheEngineRule`.

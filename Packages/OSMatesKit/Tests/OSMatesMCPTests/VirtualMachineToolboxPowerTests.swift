@@ -63,7 +63,41 @@ import Testing
         #expect(!info().contains("snapshots with memory and suspend"), "the 3D line says it has none")
         #expect(VirtualMachineToolbox.describe(acceleratedGraphics: true) == line)
         #expect(VirtualMachineToolbox.describe(acceleratedGraphics: false) == "3D acceleration: off.")
+        #expect(VirtualMachineToolbox.describe(acceleratedGraphics: true, of: MachineDetails(machine)) == line)
     }
+
+    // What a Release build says of a Windows clone a Debug build gave 3D, through a machine no build takes it on.
+    @Test func saysAMachineThatDoesNotTakeItWontStart() {
+        var base = MachineConfiguration(
+            name: "winbase", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
+            network: nil, display: DisplaySpec(width: 2880, height: 1800, scale: 2), account: GuestAccount(user: "dat"))
+        base.acceleratedGraphics = true
+        let status = VirtualMachineStatus(id: base.id, name: "winbase", state: .stopped)
+        let info = VirtualMachineToolbox.describe(MachineInfo(status: status, configuration: base)).description
+        #expect(
+            info.contains(
+                "3D acceleration: on, from a Debug build; this build won't start the machine until a Debug build turns "
+                    + "3D off."))
+        #expect(!info.contains("OpenGL ES") && !info.contains("Debug builds only"))
+    }
+
+    #if DEBUG
+        // A test-signed driver's GPU, not OpenGL ES (ADR-0193, amendment of 2026-11-14).
+        @Test func saysWhatAWindowsClonesGPUIsFor() {
+            var clone = MachineConfiguration(
+                name: "gpu3d-dev", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
+                network: nil, display: DisplaySpec(width: 2880, height: 1800, scale: 2),
+                account: GuestAccount(user: "dat"), origin: MachineOrigin(machine: VirtualMachineID(), name: "winbase"))
+            clone.acceleratedGraphics = true
+            let status = VirtualMachineStatus(id: clone.id, name: "gpu3d-dev", state: .stopped)
+            let info = VirtualMachineToolbox.describe(MachineInfo(status: status, configuration: clone)).description
+            #expect(info.contains(DeveloperAcceleratedGraphics.description))
+            #expect(!info.contains("OpenGL ES") && !info.contains("snapshots with memory and suspend"))
+            #expect(
+                VirtualMachineToolbox.describe(acceleratedGraphics: false, of: MachineDetails(clone))
+                    == "3D acceleration: off.")
+        }
+    #endif
 
     // Only when it is on (ADR-0158).
     @Test func saysWhenAWatchdogRestartsTheMachine() {

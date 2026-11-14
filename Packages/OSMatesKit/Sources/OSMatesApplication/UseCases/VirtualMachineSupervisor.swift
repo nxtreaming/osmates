@@ -2118,10 +2118,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     static let repositoryRead = Duration.seconds(2)
 
-    // True for a Debug build's Secure Boot switch on a Windows clone; a Release build has none (ADR-0193 point 11).
+    // A Release build has neither switch (ADR-0193 point 11 and its amendment of 2026-11-14).
     private func developerSwitch(_ change: MachineSettingChange, of configuration: MachineConfiguration?) -> Bool {
         #if DEBUG
-            configuration.map { DeveloperSecureBoot.isSwitch(change, for: $0) } ?? false
+            configuration.map {
+                DeveloperSecureBoot.isSwitch(change, for: $0) || DeveloperAcceleratedGraphics.isSwitch(change, for: $0)
+            } ?? false
         #else
             false
         #endif

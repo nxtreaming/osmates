@@ -1,14 +1,16 @@
 import Foundation
 import Testing
 
-// ADR-0193 point 11: the Secure Boot switch for Windows clones is a Debug build's alone. Release builds define no
-// DEBUG, and every line of the switch lies inside `#if DEBUG`, so a Release build compiles none of it.
-@Suite struct DebugOnlySwitchTests {
+// ADR-0193 point 11 and its amendment of 2026-11-14: a Release build compiles none of the Windows clones' switches.
+@Suite(.timeLimit(.minutes(1))) struct DebugOnlySwitchTests {
     static let repository = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
-    // The names only the switch's code has.
-    static let names = ["DeveloperSecureBoot", "setDeveloperSecureBoot", "setSecureBootEnable", "secureBootEnable"]
+    // The names only the switches' code has.
+    static let names = [
+        "DeveloperSecureBoot", "setDeveloperSecureBoot", "setSecureBootEnable", "secureBootEnable",
+        "DeveloperAcceleratedGraphics",
+    ]
     // Every product's sources.
     static let folders = [
         "Packages/OSMatesKit/Sources", "OSMates", "OSMatesCLI", "OSMatesDaemon", "OSMatesWorker", "OSMatesRemoteHelper",
@@ -73,8 +75,10 @@ import Testing
     }
 
     @Test func theSwitchIsInDebugBuildsAlone() throws {
-        let pattern = try Regex("\\b(" + Self.names.joined(separator: "|") + ")\\b")
+        // Unicode boundaries take none at a dot between letters, as in `DeveloperSecureBoot.isSwitch`.
+        let pattern = try Regex("\\b(" + Self.names.joined(separator: "|") + ")\\b").wordBoundaryKind(.simple)
         var found = 0
+        var named: Set<String> = []
         for folder in Self.folders {
             let root = Self.repository.appending(path: folder)
             let files =
@@ -85,11 +89,37 @@ import Testing
                 guard text.contains(pattern) else { continue }
                 for entry in Self.debugOnlyLines(text) where entry.line.contains(pattern) {
                     found += 1
+                    named.formUnion(entry.line.matches(of: pattern).map { String(entry.line[$0.range]) })
                     #expect(entry.debugOnly, "\(file.path):\(entry.number) is in Release builds: \(entry.line)")
                 }
             }
         }
-        #expect(found >= 8, "the scan found the switch")
+        #expect(found >= 20, "the scan found the switches")
+        #expect(named == Set(Self.names), "each name is used")
+    }
+
+    // release.sh's check of a Release app, whose programs here are text.
+    static func checkRelease(carrying names: [String: String]) throws -> ReleaseNotesTests.Outcome {
+        let folder = try ReleaseNotesTests.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for program in ReleaseReportsTests.programs {
+            let file = folder.appending(path: program)
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(("$s13OSMatesDomain" + (names[program] ?? "")).utf8).write(to: file)
+        }
+        return try ReleaseNotesTests.release("check_debug_switches \"$OUT/OSMates.app\"", in: folder)
+    }
+
+    @Test func aReleaseWithoutTheSwitchesPasses() throws {
+        let outcome = try Self.checkRelease(carrying: [:])
+        #expect(outcome.status == 0, "\(outcome.error)")
+    }
+
+    @Test(arguments: ReleaseReportsTests.programs, ["28DeveloperAcceleratedGraphicsO", "19DeveloperSecureBootO"])
+    func aReleaseThatCarriesASwitchIsRefused(_ program: String, _ name: String) throws {
+        let outcome = try Self.checkRelease(carrying: [program: " $s13OSMatesDomain" + name])
+        #expect(outcome.status == 1 && outcome.error.contains("only a Debug build has"), "\(outcome.error)")
     }
 
     @Test func readsConditionsAsSwiftDoes() {

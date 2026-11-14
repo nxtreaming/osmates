@@ -528,7 +528,7 @@ extension VirtualMachineCommand {
             }
             if graphics3D != nil {
                 let on = info.configuration.map { $0.acceleratedGraphics == true } ?? (graphics3D == true)
-                lines.append(VirtualMachineToolbox.describe(acceleratedGraphics: on))
+                lines.append(VirtualMachineToolbox.describe(acceleratedGraphics: on, of: info.configuration))
             }
             if secureBoot != nil {
                 lines.append(

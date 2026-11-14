@@ -396,6 +396,12 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
             throw MachineConfigurationError.engineNotForSystem(chosenEngine, operatingSystem)
         }
         try spec(in: MachineBundle(library: URL(filePath: "/"), id: id)).validate()
+        // The spec names no origin, so a Debug build's 3D switch is held to clones here.
+        #if DEBUG
+            if acceleratedGraphics == true, !hasAcceleratedGraphics {
+                throw VirtualMachineSpecError.invalidAcceleratedGraphics(.notOnThisMachine)
+            }
+        #endif
         guard diskSize >= Self.minimumDiskSize, diskSize % 512 == 0 else {
             throw MachineConfigurationError.invalidDiskSize(diskSize)
         }

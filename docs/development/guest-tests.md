@@ -453,6 +453,14 @@ never offers them, and a base, which is no clone, refuses them too
 with `manage-bde -protectors -disable C: -RebootCount 0`, as Secure Boot's state is in PCR 7. After the next start,
 `bcdedit /set testsigning on` and a restart let the driver load.
 
+A Debug build also gives such a clone the accelerated GPU, for a test-signed 3D driver:
+`osmates vm set <clone> --3d` on the shut-down clone, and `--no-3d` takes it back to the 2D GPU. The clone needs a
+display. As with 3D on Linux, it then has no suspend and no snapshot with memory. A Release build refuses both, and
+refuses to start a clone a Debug build left with 3D on, so turn it off in a Debug build first
+([ADR-0193](../adr/0193-accelerated-gpu-on-the-engine.md), amendment of 2026-11-14). The accelerated GPU is PCI
+revision 2 and the 2D GPU revision 1, so viogpudo keeps the 2D GPU while viogpu3d is installed for the other
+([ADR-0057](../adr/0057-device-ids.md), amendment of 2026-11-14).
+
 ### Agent interruptions
 
 The steps `agent-silence` and `agent-down` pause the guest agent with a debugger for 45 seconds and stop its service for
