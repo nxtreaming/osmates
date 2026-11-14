@@ -157,8 +157,9 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   scanout that shows a blob, 2^16 TRBs a doorbell, a bulk or interrupt
   transfer in parts of 1 MiB, a control transfer's data of its wLength, 64 KiB at most, an NVMe transfer of 128 KiB,
   896 judged isochronous TDs of at most 8 TRBs an endpoint, a vsock packet of 64 KiB and 256 KiB of a connection's
-  bytes the host has yet to take, on at most 32 connections the host opened. The isochronous thread's work a millisecond: at most 1024
-  TRBs fetched to judge, Link TRBs among them, and 1024 moved, whatever the guest writes.
+  bytes the host has yet to take, on at most 32 connections the host opened. The isochronous thread's work a wake: at most 1024
+  TRBs fetched to judge, Link TRBs among them, and 1024 moved, whatever the guest writes, and it wakes at most each
+  microframe.
 - Controls: `GuestMemory` bounds every access; a virtqueue refuses loops, long chains, nested indirect tables and
   buffers outside RAM; queue sizes are powers of 2 up to the device's; xHCI counts every TRB a doorbell or a wake of the
   isochronous thread fetches, Link TRBs among them, gives a device no more of a control transfer than its wLength, takes
@@ -476,12 +477,14 @@ timing of the CPU's caches. OSMates does not try to close that channel.
 
 - What crosses: a device's descriptors and strings, which its firmware wrote, and the device itself, which a guest then
   drives ([ADR-0191](adr/0191-usb-devices-of-the-mac-in-virtualization-machines.md)); on the engine, the guest's
-  requests and transfers to the device and its answers ([ADR-0192](adr/0192-usb-devices-of-the-mac-on-the-engine.md)).
+  requests and transfers to the device and its answers ([ADR-0192](adr/0192-usb-devices-of-the-mac-on-the-engine.md)),
+  isochronous packets among them ([ADR-0208](adr/0208-isochronous-usb-devices-on-the-engine.md)).
 - Entry points: `OSMatesAccessories/AccessoryAccessDevices.swift`, which reads AccessoryAccess's descriptor data and
   the strings IOKit kept in the registry; `OSMatesDomain/USBDescriptors.swift` and `HostUSBDevice.swift`; on the
-  engine, `OSMatesHypervisor/USBPassthrough.swift` and `OSMatesAccessories/IOUSBHostConnection.swift`.
-- Process: the machine's worker, on AccessoryAccess's queue and, on the engine, on the vCPUs and the device's queue; a
-  crash costs that machine.
+  engine, `OSMatesHypervisor/USBPassthrough.swift` with `IsochronousStream.swift`, and
+  `OSMatesAccessories/IOUSBHostConnection.swift`.
+- Process: the machine's worker, on AccessoryAccess's queue and, on the engine, on the vCPUs, the `xHCI isochronous`
+  thread and the device's queue; a crash costs that machine.
 - Controls: only a device the person chose for OSMates in macOS's Virtual Machine Accessories menu reaches the worker,
   and only the person or a full-profile agent with scope `usb` and the lease attaches one. The parser checks every
   length against the bytes and the set's total before it reads, keeps endpoints only under an interface, and skips
@@ -499,6 +502,9 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   and configuration descriptors the guest reads are the Mac's copy, parsed with checked lengths; a configuration that
   does not parse cannot be chosen. A device that answers nothing holds only its own TDs: requests wait on the device's
   queue, never on a vCPU or with the controller's lock held, and every way out of the machine gives the device back.
+  An isochronous endpoint's TDs touch only its ring, which holds 16 frames' packets of at most 48 KiB each, with 8
+  frames of the Mac's transfers in flight, whatever the guest or the device's descriptors say; the Mac's transfers
+  start on the device's queue, and the controller's bounds on isochronous TDs hold for its endpoints.
 
 ### MCP clients and agents' commands to osmatesd
 
@@ -947,7 +953,7 @@ output, events, the trail or a log; a line of output that holds it is left out
 | CTAP 2.1 commands: credentials, tokens, extensions and credential management | `OSMatesSecurityKey/SecurityKeyAuthenticator.swift`, `HMACSecret.swift`, `PinUvAuthProtocol.swift` | the guest | worker, the authenticator's actor | the machine; never a confirmation, which only the person gives | `ctap-commands` |
 | virtio-vsock packets: headers, credit, shutdowns and resets the guest sends, payloads past the credit the device gave, packets from another context, requests the guest starts, and the event and receive buffers a restore holds ([ADR-0187](adr/0187-linux-on-the-engine.md)) | `OSMatesHypervisor/VirtioSocket.swift`, `VirtioSocketProtocol.swift` | the guest | worker, vCPU, the device's queue and each connection's threads | the machine | `virtio-vsock` |
 | Bulk-Only Transport and SCSI commands | `OSMatesHypervisor/USBMassStorage.swift`, `OpticalDrive.swift` | the guest | worker, vCPU and the drive's reader | the machine | `usb-storage` |
-| A device of the Mac's on the engine: setup packets the device answers, sends to the Mac's stack or forwards, alternate settings, bulk and interrupt transfers and their results, interfaces not ready yet | `OSMatesHypervisor/USBPassthrough.swift`, `MachineUSBPassthrough.swift` | the guest, and the device through `OSMatesAccessories/IOUSBHostConnection.swift` | worker, vCPU and the device's queue | the machine | `usb-passthrough` |
+| A device of the Mac's on the engine: setup packets the device answers, sends to the Mac's stack or forwards, alternate settings, bulk and interrupt transfers and their results, isochronous TDs, the Mac's isochronous transfers and frames, interfaces not ready yet | `OSMatesHypervisor/USBPassthrough.swift`, `IsochronousStream.swift`, `MachineUSBPassthrough.swift` | the guest, and the device through `OSMatesAccessories/IOUSBHostConnection.swift` | worker, vCPU, `xHCI isochronous` and the device's queue | the machine | `usb-passthrough` |
 | USB Audio Class 2 requests, alternate settings and isochronous packets | `OSMatesHypervisor/USBAudio.swift`, `MachineSound.swift`, `SoundRate.swift` | the guest | worker, vCPU and `xHCI isochronous` | the machine | `usb-audio` |
 | USB Video Class requests: probe and commit blocks of any length, the error code, every entity and selector, and bulk reads of any length ([ADR-0198](adr/0198-usb-camera-on-the-engine.md)) | `OSMatesHypervisor/USBVideo.swift`, `UVC.swift`, `MachineCamera.swift` | the guest | worker, vCPU and the camera's queue | the machine; the Mac's camera only while the person's setting, macOS's answer and no agent's lease let it | `usb-video` |
 | NVMe PRP lists and Dataset Management ranges | `OSMatesHypervisor/NVMe.swift` | the guest | worker, NVMe's queue and pool | the machine | `nvme-prp` |
