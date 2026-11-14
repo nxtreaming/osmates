@@ -121,3 +121,31 @@ date: 2026-11-10
 - Point 3 is amended by [ADR-0193](0193-accelerated-gpu-on-the-engine.md) on 2026-11-14: KosmicKrisp comes from
   OSMates' fork of Mesa, upstream's `main` after 26.3.0 with transform feedback, behind the same loader
   ([ADR-0183](0183-third-party-changes-in-forks.md)).
+- Points 5 and 7 are amended on 2026-11-14: Venus memory is shared between contexts as host memory, which a Windows
+  guest's Direct3D processes need to open the kernel driver's surfaces and each other's shared textures. The render
+  server comes from OSMates' fork of virglrenderer at `9a313961`: four commits on the branch `venus-shm-import`, one
+  merge request not yet sent, a series as [ADR-0183](0183-third-party-changes-in-forks.md)'s amendment for
+  virglrenderer allows.
+  - A Venus context imports another context's shared memory resource as Vulkan memory.
+    `vkGetMemoryResourcePropertiesMESA` answers for it from `vkGetMemoryHostPointerPropertiesEXT` on the context's
+    map, and `vkAllocateMemory` with `VkImportMemoryResourceInfoMESA` imports that map with
+    `VkImportMemoryHostPointerInfoEXT`, its size rounded up to the host page and refused past the resource.
+  - A shared memory resource and the memory made from it or imported from it share one reference counted map, so a
+    detach leaves the pages mapped until `vkFreeMemory`. Memory imported this way is never exported again. The host
+    test frees imported memory after a detach and sees the context go on; it does not see whether the pages stayed
+    mapped in between.
+  - An export allocation takes the shared memory path even in the device-local type the memory type spoof shows,
+    and a blob of shared memory takes its mappability and cache mode from the driver's own flags. Memory exported as
+    a dma-buf or an opaque descriptor keeps the flags of the type the guest sees, as before.
+  - The worker changes nothing: it still maps a blob only from a shared memory descriptor of at least the blob's
+    length (point 5). vrend still imports no shared memory, so point 7's presentation without a copy stays left out.
+  - KosmicKrisp binds host memory to linear images only, so a shared texture is linear in every process that uses
+    it, and pads a linear image's rows to Metal's minimum linear texture alignment. On an M4 Pro, measured on
+    2026-11-14, that alignment is 16 bytes for B8G8R8A8, R8G8B8A8, R10G10B10A2 and R16G16B16A16 float, the row
+    alignment the Windows guest's kernel driver gives its surfaces. `LinearTextureAlignmentTests` checks the Mac it
+    runs on; on a Mac that asks for more, those surfaces' rows would skew.
+  - A Linux guest does not change: its Venus exports no dma-buf on this host.
+
+  Tests: `VirglRendererTests.importsVenusMemoryAnotherContextShares`,
+  `LinearTextureAlignmentTests.rowsOfDisplayFormatsAlignTo16Bytes`,
+  `IntegrationTests.LinuxOnTheEngine.runsVulkanThroughVenusOnADesktop`.

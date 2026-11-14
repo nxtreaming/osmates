@@ -102,6 +102,11 @@ date: 2026-11-12
   now carries OSMates' polygon modes, two requests not yet sent: `2639a63c` alone, on `kk-bresenham-topology`, and four commits that build on it
   and on !44928, on the branch `polygon-mode`, which carries both requests over !44928's commits. It also carries the
   texel buffer offset request, not yet sent, `aed4a132` and `fa3c7b57`, on `texel-offset`.
+- 2026-11-14: A request OSMates sends to virglrenderer may be a series of commits too, each signed, read as the
+  amendment above reads Mesa's. virglrenderer's `tests/` has no tests of Venus, so a commit to `src/venus` is tested
+  by OSMates' host test that drives the render server, `VirglRendererTests.importsVenusMemoryAnotherContextShares`,
+  which `ThirdParty/virglrenderer/README.md` names. virglrenderer's `osmates` carries the request for Venus memory
+  shared between contexts, four commits not yet sent, on the branch `venus-shm-import`.
 
 Tests: `ComponentManifestTests.aForkIsBuiltFromTheArchiveOfItsCommit`,
 `ComponentManifestTests.noComponentCarriesPatches`, `ComponentManifestTests.refusesAForkWithoutItsCommitAndDigest`,
