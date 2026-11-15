@@ -158,6 +158,15 @@ public struct OmarchyAnswers: Hashable, Sendable {
     // SDDM's Wayland session command, which runs the session's Exec through SDDM's own script.
     public static let sessionCommandPath = "/usr/local/lib/osmates/wayland-session"
     static let sddmSessionScript = "/usr/share/sddm/scripts/wayland-session"
+    // logind ends a session with SIGTERM then SIGHUP; sddm-helper handles SIGTERM only, and SDDM reads its death by
+    // SIGHUP (1) as HELPER_AUTH_ERROR, which stops Relogin. A SIGHUP ignored at SDDM's start stays so in its children.
+    public static let sddmHangUpPath = "/etc/systemd/system/sddm.service.d/osmates-hangup.conf"
+    static let sddmHangUp = """
+        [Service]
+        ExecStart=
+        ExecStart=/usr/bin/nohup /usr/bin/sddm
+
+        """
 
     // uwsm start exits 1 while the last session's units still stop, and SDDM takes 1 for a failed sign-in: no Relogin.
     static func sessionCommand(running script: String = OmarchyAnswers.sddmSessionScript) -> String {
@@ -165,6 +174,7 @@ public struct OmarchyAnswers: Hashable, Sendable {
         #!/bin/sh
         : "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"
         export XDG_RUNTIME_DIR
+        logger -t osmates-session "session ${XDG_SESSION_ID:-unknown} starts on VT ${XDG_VTNR:-unknown}"
         last_session() {
             systemctl --user list-units --plain --no-legend --state=active,activating,deactivating,reloading \
                 graphical-session-pre.target graphical-session.target 'wayland-session@*' 'wayland-session-pre@*' \
@@ -271,6 +281,9 @@ public struct OmarchyAnswers: Hashable, Sendable {
             && printf '[Autologin]\nUser=%s\nSession=%s\nRelogin=true\n\n[Wayland]\nSessionCommand=%s\n' \
                 "$user" "$session" "$session_command" > "$autologin"; } \
             || fail autologin $?
+        hang_up=\#(Self.sddmHangUpPath)
+        { [ -x /usr/bin/sddm ] && [ -x /usr/bin/nohup ] && mkdir -p "${hang_up%/*}" \
+            && printf '%s' '\#(Self.sddmHangUp)' > "$hang_up"; } || fail hangup 1
         say "progress 80"
         home=$(getent passwd "$user" | cut -d: -f6)
         # The account has no password to unlock with: no lock screen, idle lock, lock key or menu row, and no sleep.

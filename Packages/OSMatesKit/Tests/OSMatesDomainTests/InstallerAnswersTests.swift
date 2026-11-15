@@ -141,13 +141,14 @@ import Testing
         #expect(answers.setUpScript.contains("\nuid=\(uid.map(String.init) ?? "")\n"))
     }
 
-    // The steps in order: the agent, the account, the sign-in, the lock screen and sleep, sshd and sudo, then the
-    // passwords.
+    // The steps in order: the agent, the account, the sign-in and SDDM's hang-up, the lock screen and sleep, sshd and
+    // sudo, then the passwords.
     @Test func setUpTakesItsStepsInOrder() throws {
         let script = answers.setUpScript
         let steps = [
             "[ ! -d /run/archiso ] || fail live 1", #"sh "$here/osmates-install""#, #"usermod -u "$uid" "$user""#,
-            #"usermod -a -G render "$user""#, "Session=%s", "touch \"$stay\"", OmarchyAnswers.shellSettingsProgram,
+            #"usermod -a -G render "$user""#, "Session=%s", "osmates-hangup.conf", "touch \"$stay\"",
+            OmarchyAnswers.shellSettingsProgram,
             OmarchyAnswers.lockKeyOff, OmarchyAnswers.lockRowOff, "omarchy-sleep-disabled.conf",
             "systemctl mask sleep.target",
             "systemctl enable sshd.service", "NOPASSWD: ALL", #"usermod -p '*' "$user""#, "passwd -l root",
@@ -179,8 +180,9 @@ import Testing
             ).setUpScript.contains(#"user='a'\''b'"#))
     }
 
-    // A sign-out by loginctl leaves the last session's units stopping when SDDM signs in again: the session waits for
-    // them, and a 1 from uwsm start, SDDM's failed sign-in, reaches SDDM as 2 so that Relogin goes on.
+    // A sign-out by loginctl leaves the last session's units stopping when SDDM signs in again: the session says which
+    // one starts, waits for them, and a 1 from uwsm start, SDDM's failed sign-in, reaches SDDM as 2 so that Relogin
+    // goes on.
     @Test(.timeLimit(.minutes(1))) func theSessionWaitsForTheLastOneAndNeverEndsAsAFailedSignIn() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-session-\(UUID().uuidString)")
         let bin = folder.appending(path: "bin")
@@ -212,6 +214,7 @@ import Testing
             process.arguments = [command.path, "uwsm start -g -1 -e -D Hyprland hyprland.desktop"]
             process.environment = [
                 "PATH": "\(bin.path):/usr/bin:/bin", "XDG_RUNTIME_DIR": path, "STATUS": "\(status)", "BUSY": "\(busy)",
+                "XDG_SESSION_ID": "4", "XDG_VTNR": "2",
             ]
             try process.run()
             process.waitUntilExit()
@@ -219,18 +222,58 @@ import Testing
             return (process.terminationStatus, journal)
         }
 
+        let starts = "session 4 starts on VT 2\n"
         let refused = try run(status: 1, busy: 2)
         #expect(refused.status == 2)
+        #expect(refused.journal.hasPrefix(starts), "\(refused.journal)")
         #expect(refused.journal.contains("waited 2 s for the last session's units; left: \n"), "\(refused.journal)")
         #expect(refused.journal.hasSuffix("the session ended with status 1\n"))
         #expect(
             (try? String(contentsOf: folder.appending(path: "session"), encoding: .utf8))
                 == "uwsm start -g -1 -e -D Hyprland hyprland.desktop\n")
         let ended = try run(status: 0, busy: 0)
-        #expect(ended.status == 0 && ended.journal == "the session ended with status 0\n")
+        #expect(ended.status == 0 && ended.journal == starts + "the session ended with status 0\n")
         #expect(try run(status: 3, busy: 0).status == 3)
         let stuck = try run(status: 0, busy: 100)
-        #expect(stuck.journal.hasPrefix("waited 30 s for the last session's units; left: graphical-session.target \n"))
+        #expect(
+            stuck.journal.hasPrefix(
+                starts + "waited 30 s for the last session's units; left: graphical-session.target \n"))
+    }
+
+    // logind's SIGHUP after its SIGTERM killed sddm-helper, whose death SDDM read as a failed sign-in. SDDM starts with
+    // SIGHUP ignored, which a helper it starts keeps through exec.
+    @Test(.timeLimit(.minutes(1))) func sddmsHelpersOutliveTheHangUpOfAnEndedSession() throws {
+        let script = answers.setUpScript
+        #expect(script.contains("hang_up=/etc/systemd/system/sddm.service.d/osmates-hangup.conf\n"))
+        #expect(script.contains("printf '%s' '\(OmarchyAnswers.sddmHangUp)' > \"$hang_up\"; } || fail hangup 1"))
+        #expect(script.contains("[ -x /usr/bin/sddm ] && [ -x /usr/bin/nohup ]"))
+        let lines = OmarchyAnswers.sddmHangUp.split(separator: "\n").map(String.init)
+        #expect(lines == ["[Service]", "ExecStart=", "ExecStart=/usr/bin/nohup /usr/bin/sddm"])
+
+        // SDDM's place: a program that starts a helper, which a hang-up reaches as logind sends it.
+        let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-hangup-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let daemon = folder.appending(path: "sddm")
+        try Data("#!/bin/sh\n/bin/sh -c 'kill -HUP $$; echo survived'\n".utf8).write(to: daemon)
+        chmod(daemon.path, 0o755)
+        func start(_ command: [String]) throws -> (status: Int32, output: String) {
+            let process = Process()
+            let output = Pipe()
+            process.executableURL = URL(filePath: command[0])
+            process.arguments = Array(command.dropFirst())
+            process.currentDirectoryURL = folder
+            process.standardOutput = output
+            try process.run()
+            process.waitUntilExit()
+            let read = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            return (process.terminationStatus, read)
+        }
+        let execStart = try #require(lines.last?.dropFirst("ExecStart=".count).split(separator: " ").map(String.init))
+        let ignoring = try start(execStart.map { $0 == "/usr/bin/sddm" ? daemon.path : $0 })
+        #expect(ignoring.status == 0 && ignoring.output == "survived\n", "\(ignoring)")
+        let plain = try start([daemon.path])
+        #expect(plain.output.isEmpty, "without nohup the helper ends with SIGHUP, status \(plain.status)")
     }
 
     // Omarchy's own switches, as its manual and shipped files have them: no lock screen, idle lock, lock key, Lock row
