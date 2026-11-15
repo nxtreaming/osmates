@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
 import Testing
 
@@ -28,7 +29,8 @@ extension IntegrationTests.LinuxInstaller {
         #expect(created.steps.contains(.finishing), "\(created.steps)")
         #expect(try environment.info(of: name).status.state == .stopped)
         let console = try environment.run(
-            environment.cli, "vm", "logs", name, "--source", "console", "--bytes", "4194304")
+            environment.cli, "vm", "logs", name, "--source", "console", "--bytes",
+            "\(VirtualMachineSupervisor.maximumLog)")
         let prefix = OSMatesDomain.LinuxDesktop.consolePrefix
         #expect(console.contains("\(prefix)progress 80"), "the installer read its answers and ran OSMates' set-up")
         #expect(console.contains("\(prefix)progress 90"), "the agent went into the installed system")
@@ -117,7 +119,7 @@ extension IntegrationTests.LinuxInstaller {
         #expect(localectl.contains("LANG=de_DE.UTF-8") && localectl.contains(/VC Keymap: de\b/), "\(localectl)")
         let zone = try environment.guestOutput(name, "timedatectl", "show", "--property", "Timezone", "--value")
         #expect(zone == "Europe/Berlin")
-        #expect(try environment.run(environment.cli, "ssh", name, "--", "echo", "reached") == "reached")
+        try checkTheSSHConnection(to: name, in: environment)
         try await restart(name, label: "openSUSE Leap", in: environment)
     }
 }

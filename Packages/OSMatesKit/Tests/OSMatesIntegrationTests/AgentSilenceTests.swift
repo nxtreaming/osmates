@@ -71,7 +71,8 @@ extension IntegrationTests.AgentCore {
 
     // An agent that restarts ends its programs with it in Linux; the job says so, and nothing runs twice. A restart
     // this quick records no event: the agent never went silent, and the same build connected again.
-    // Virtualization.framework does not say when the guest restarts itself, so the reason names both.
+    // Virtualization.framework does not say when the guest restarts itself, so the reason names both; the engine does,
+    // so its reason names the agent alone.
     @Test(.timeLimit(.minutes(10))) func aJobSaysTheAgentRestarted() async throws {
         let environment = try #require(environment)
         let name = try machine("fx36-restart", in: environment)
@@ -90,7 +91,10 @@ extension IntegrationTests.AgentCore {
         let took = status.updatedAt.timeIntervalSince(restarting)
         #expect(took < 32, "the job ended \(took) s after the restart was sent")
         let failure = status.failure?.description ?? ""
-        #expect(failure.contains("connected again") && failure.contains("ends sleep (PID"), "\(failure)")
+        let fate =
+            try environment.stored(name).engine == .hypervisor
+            ? "it restarted, and systemd ends its programs with it, sleep (PID" : "either of which ends sleep (PID"
+        #expect(failure.contains("connected again") && failure.contains(fate), "\(failure)")
         #expect(try environment.exec(name, ["pgrep", "-f", "sleep 300"]).exitCode == 1, "nothing was left running")
     }
 

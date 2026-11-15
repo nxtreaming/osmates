@@ -270,18 +270,31 @@ extension IntegrationTests.CloudImages {
         try installX86Fixture(in: name, environment: environment)
         #expect(x86FixtureFailure(in: name, environment: environment) == nil)
 
-        let script = """
+        // The build's own output is kept: the container's run alone prints the line the check reads.
+        let build = """
             set -e
-            command -v podman > /dev/null || dnf install -y podman > /dev/null
+            command -v podman > /dev/null || dnf install -y podman 2>&1
             dir=$(mktemp -d)
             cp \(Self.fixturePath) "$dir/fixture"
             printf 'FROM scratch\\nCOPY fixture /fixture\\nENTRYPOINT ["/fixture"]\\n' > "$dir/Containerfile"
-            podman build --quiet --platform linux/amd64 -t localhost/osmates-fixture "$dir" > /dev/null
-            podman run --rm --platform linux/amd64 localhost/osmates-fixture
+            podman build --platform linux/amd64 -t localhost/osmates-fixture "$dir" 2>&1
             """
-        let output = try environment.run(
-            environment.cli, "vm", "exec", name, "--", "/bin/sh", "-c", script, timeout: .seconds(900))
-        #expect(output.trimmingCharacters(in: .whitespacesAndNewlines) == Self.rosettaLine, "\(output)")
+        let built = try IntegrationEnvironment.finished(
+            environment.cli, ["vm", "exec", name, "--", "/bin/sh", "-c", build], timeout: .seconds(900))
+        Attachment.record(built.output + built.errors, named: "\(name)-podman-build.txt")
+        try #require(
+            built.worked,
+            "podman's build: exit \(built.status), \(built.output.suffix(3000)) \(built.errors.suffix(2000))")
+        let ran = try IntegrationEnvironment.finished(
+            environment.cli,
+            [
+                "vm", "exec", name, "--", "podman", "run", "--rm", "--platform", "linux/amd64",
+                "localhost/osmates-fixture",
+            ],
+            timeout: .seconds(300))
+        #expect(
+            ran.worked && ran.output.trimmingCharacters(in: .whitespacesAndNewlines) == Self.rosettaLine,
+            "podman run: exit \(ran.status), \(ran.output) \(ran.errors)")
         try await environment.stopsAndWaits(name)
     }
 }

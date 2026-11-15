@@ -68,7 +68,10 @@ extension IntegrationTests {
             #expect(Self.network(of: address) != Self.network(of: other), "\(address) and \(other)")
         }
 
-        // A revert to memory renews the guest's address on the run's network and checks it again.
+        // A revert to memory renews the guest's address on the run's network and checks it again. The new worker's
+        // network can take the saved run's /24, and the guest may keep its address then, so the check is that the
+        // address is on the network whose name servers the guest reaches now, not that it changed. Readiness reads
+        // `unchecked` when the Mac's name servers are behind a tunnel: run it without one.
         @Test(.timeLimit(.minutes(20)))
         func revertsToMemoryOnANewSubnet() async throws {
             let environment = try #require(environment)
@@ -90,7 +93,9 @@ extension IntegrationTests {
                 "The reverted guest was connected \(ContinuousClock.now - reverted) after the revert; before \(before), now \(try addresses(of: name, in: environment))."
             )
             let after = try #require(try addresses(of: name, in: environment).first)
-            #expect(Self.network(of: after) != Self.network(of: before) || after != before)
+            let gateway = try environment.guestOutput(
+                name, "sh", "-c", "ip -4 route show default | awk '{ print $3; exit }'")
+            #expect(Self.network(of: after) == Self.network(of: gateway), "address \(after), default route \(gateway)")
         }
 
         // `vm start --no-network`: no device, readiness off, saved memory keeps the choice, the next start has its
@@ -149,8 +154,7 @@ extension IntegrationTests {
             #expect(status?.state != .starting, "\(took)")
             // A vmnet that takes nw0 proves nothing of the failure's words (ADR-0104).
             guard status?.state == .failed else {
-                Issue.record("vmnet accepted nw0, so no failure was worded: \(String(describing: status))")
-                return
+                try Test.cancel("vmnet accepted nw0, so no failure was worded: \(String(describing: status))")
             }
             let failure = try #require(status?.failure, "\(String(describing: status))")
             #expect(failure.code == "networkUnavailable", "\(failure)")

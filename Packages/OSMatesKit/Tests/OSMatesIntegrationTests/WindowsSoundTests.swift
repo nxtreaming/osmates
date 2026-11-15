@@ -265,10 +265,18 @@ extension IntegrationTests.Windows {
             let before = try output().count
             _ = try desktop(Self.playing("\(Self.soundFolder)\\tone.wav"))
             Thread.sleep(forTimeInterval: 0.5)
-            let left = SoundSignal.sounding(SoundSignal.channel(Array(try output().dropFirst(before)), 0, of: 2))
+            let channel = SoundSignal.channel(Array(try output().dropFirst(before)), 0, of: 2)
+            let left = SoundSignal.sounding(channel)
             let frequency = SoundSignal.frequency(of: left)
             let rms = SoundSignal.rms(left)
             print("\(label): \(left.count) frames, \(frequency) Hz, RMS \(rms) dBFS")
+            // Where the tone starts and ends among the output's frames, to tell a frame lost at an edge from one inside.
+            let start = channel.firstIndex { abs(Int($0)) > 2 } ?? 0
+            let end = channel.lastIndex { abs(Int($0)) > 2 } ?? 0
+            print(
+                "\(label): \(channel.count) output frames, the tone from \(start) to \(end); its first frames "
+                    + "\(channel.dropFirst(max(start - 2, 0)).prefix(5)), its last \(channel.prefix(end + 3).suffix(5))"
+            )
             #expect(abs(frequency - 1000) <= 1, "\(label): \(frequency) Hz")
             #expect(abs(rms + 9.03) <= 0.5, "\(label): RMS \(rms) dBFS")
             #expect(left.count >= 144_000, "\(label): \(left.count) frames")

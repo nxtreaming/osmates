@@ -612,8 +612,8 @@ extension IntegrationTests {
             let functions = report.filter { $0.hasPrefix("pci ") }.map { $0.dropFirst(4).split(separator: " ") }
             #expect(
                 functions.map { "\($0[0]):\($0[1])" }.sorted() == [
-                    "0x1af4:0x1041", "0x1af4:0x1050", "0x1af4:0x105a", "0x1b36:0x0008", "0x1b36:0x000c",
-                    "0x1b36:0x000d", "0x1b36:0x0010", "0x1b36:0x0010",
+                    "0x1af4:0x1041", "0x1af4:0x1050", "0x1af4:0x1053", "0x1af4:0x105a", "0x1b36:0x0008",
+                    "0x1b36:0x000c", "0x1b36:0x000d", "0x1b36:0x0010", "0x1b36:0x0010",
                 ], "\(report)")
             #expect(functions.allSatisfy { $0.count == 4 && $0[2] == "0x1af4" && $0[3] == "0x1101" }, "\(report)")
             let qualifiedName = /subsysnqn nqn\.2014-08\.org\.nvmexpress:uuid:[0-9a-f-]{36}/

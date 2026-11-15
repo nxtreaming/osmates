@@ -84,7 +84,9 @@ struct ShareWatchCheck {
         #expect(lines.map(\.detail["change"]) == ["changed", "changed", "added"])
         #expect(lines.allSatisfy { $0.detail["share"] == "repo" && $0.detail["at"] == "stop" })
         #expect(!records.contains { $0.detail["share"] == "docs" }, "the read-only share is not read")
-        #expect(!records.contains { $0.op == "returnPathsUnwatched" })
+        // A machine that ran earlier checks keeps the trail of their shares, whose folders those checks deleted.
+        let unwatched = records.filter { $0.op == "returnPathsUnwatched" && $0.detail["share"] == "repo" }
+        #expect(unwatched.isEmpty, "\(unwatched.map(\.detail))")
         let events = try environment.run(environment.cli, "vm", "events", name)
         #expect(events.contains("programs in the guest changed 3 files of its writable shares"), "\(events)")
     }

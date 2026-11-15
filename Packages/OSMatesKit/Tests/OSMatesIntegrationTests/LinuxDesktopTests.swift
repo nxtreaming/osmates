@@ -44,7 +44,8 @@ extension IntegrationTests {
         }
 
         // `vm create` in a task of its own while the library's listing gives the creation's steps and the install
-        // worker's windows on the Mac's screen.
+        // worker's windows on the Mac's screen. A failed creation deletes its staging bundle, so its console is
+        // copied every 10 s and attached when the creation fails.
         func create(_ arguments: [String], name: String, timeout: Duration, in environment: IntegrationEnvironment)
             async throws -> Created
         {
@@ -58,6 +59,18 @@ extension IntegrationTests {
             var steps: [CreationStep] = []
             var setUpWorkerFound = false
             var windows = 0
+            var bundles: [MachineBundle] = []
+            var console = Data()
+            var polls = 0
+            // The staging bundle becomes the machine's own as the creation finishes.
+            func keepTheConsole() {
+                for bundle in bundles {
+                    if let read = try? Data(contentsOf: bundle.serialLog), !read.isEmpty {
+                        console = read
+                        return
+                    }
+                }
+            }
             while !finished.isSet {
                 if let creation = try? environment.listing().creations.first(where: { $0.name == name }),
                     case .inProgress(let step, _) = creation.state
@@ -65,6 +78,9 @@ extension IntegrationTests {
                     if steps.last != step {
                         steps.append(step)
                     }
+                    let library = IntegrationTests.CloudImages.library
+                    let staging = library.appending(path: ".\(creation.id).creating", directoryHint: .isDirectory)
+                    bundles = [MachineBundle(library: library, id: creation.id), MachineBundle(url: staging)]
                     for worker in environment.workers(of: creation.id) {
                         if case .installingDesktop = step {
                             setUpWorkerFound = true
@@ -72,9 +88,24 @@ extension IntegrationTests {
                         windows = max(windows, IntegrationTests.StartAtLogin.windows(of: worker))
                     }
                 }
+                if polls % 10 == 0 {
+                    keepTheConsole()
+                }
+                polls += 1
                 try await Task.sleep(for: .seconds(1))
             }
-            let json = try await creating.value
+            let json: String
+            do {
+                json = try await creating.value
+            } catch {
+                keepTheConsole()
+                let seconds = (ContinuousClock.now - started).components.seconds
+                let text = String(decoding: console, as: UTF8.self)
+                Attachment.record(text, named: "\(name)-creation-console.txt")
+                print("\(name)'s creation failed after \(seconds) s at \(steps.last.map(\.description) ?? "no step"):")
+                print(text.isEmpty ? "no console was read" : text.suffix(4000))
+                throw error
+            }
             let machine = try Self.decoder.decode(MachineDetails.self, from: Data(json.utf8))
             let seconds = Double((ContinuousClock.now - started).components.seconds)
             return Created(
@@ -256,6 +287,11 @@ extension IntegrationTests {
             _ = try session.call("screen_wait", ["vm": name, "until": "changed", "timeout_seconds": 10])
             guard let shown = try await screenFinds(prompt, on: name, session: session, in: environment) else {
                 Issue.record("the dialog's prompt on the screen")
+                environment.keepTheScreen(of: name, as: "dialog-prompt")
+                let status = try session.call("job_status", ["job": job, "wait_seconds": 1])
+                let output = try session.call("job_output", ["job": job])
+                Attachment.record(
+                    "\(MCPSession.text(of: status))\n\(MCPSession.text(of: output))", named: "\(name)-zenity-job.txt")
                 return nil
             }
             let inTheDialog: (CGRect) -> Bool = { $0.midY > shown.maxY }
@@ -497,8 +533,9 @@ extension IntegrationTests {
             try await checkSound(of: name, in: environment)
             #expect(try guest(name, "passwd -S root | cut -d' ' -f2", in: environment) == "L")
             #expect(try guest(name, "systemctl is-enabled sleep.target || true", in: environment) == "masked")
+            // Screenshots are in the guest's pixels: the template's display at scale 2.
             let shot = try screenshot(of: name, in: environment)
-            #expect(shot.width == 1920 && shot.height == 1080)
+            #expect(shot.width == 2880 && shot.height == 1800, "\(shot.width) x \(shot.height)")
             #expect(Self.edgesDrawn(shot), "Hyprland fills the display")
             #expect(
                 try await environment.eventually(timeout: .seconds(30)) {

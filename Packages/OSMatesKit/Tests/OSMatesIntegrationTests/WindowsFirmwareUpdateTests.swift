@@ -165,10 +165,20 @@ extension IntegrationTests.Windows {
 // The harness's own swap, as a hand copy would make it: firmware.fd's mode kept.
 enum DiskImageFileForTests {
     static func replace(_ file: URL, with source: URL) throws {
-        let incoming = file.deletingLastPathComponent().appending(path: ".\(file.lastPathComponent).test")
-        try? FileManager.default.removeItem(at: incoming)
-        try FileManager.default.copyItem(at: source, to: incoming)
-        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: incoming.path)
-        _ = try FileManager.default.replaceItemAt(file, withItemAt: incoming)
+        let folder = file.deletingLastPathComponent()
+        let incoming = folder.appending(path: ".\(file.lastPathComponent).test")
+        do {
+            try? FileManager.default.removeItem(at: incoming)
+            try FileManager.default.copyItem(at: source, to: incoming)
+            try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: incoming.path)
+            _ = try FileManager.default.replaceItemAt(file, withItemAt: incoming)
+        } catch {
+            // The modes, ACLs, flags and extended attributes of the bundle and its files.
+            let listing = [["-lde@O", folder.path], ["-lae@O", folder.path]].map { arguments in
+                (try? IntegrationEnvironment.finished(URL(filePath: "/bin/ls"), arguments))
+                    .map { $0.output + $0.errors } ?? "ls did not run"
+            }
+            throw CommandFailure(command: "replace \(file.path)", output: "\(error)\n\(listing.joined())")
+        }
     }
 }

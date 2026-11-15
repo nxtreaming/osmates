@@ -374,11 +374,13 @@ extension IntegrationTests {
             try environment.run(environment.cli, "vm", "suspend", name)
             try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
             #expect(try egress(name, in: environment).run == .filtered, "the resume keeps the filtered path")
-            let gateway = try gateway(of: name, environment)
+            // The guest's default route comes back with its carrier after the resume, so it is read in the wait.
+            var route = ""
             #expect(
                 try await environment.eventually(timeout: .seconds(10)) {
-                    try curl("http://\(gateway):\(server.port)/", in: name, environment) == 0
-                }, "the Mac within 10 s of the resume: \(evidence(of: name, environment))")
+                    route = try gateway(of: name, environment)
+                    return try !route.isEmpty && curl("http://\(route):\(server.port)/", in: name, environment) == 0
+                }, "the Mac at '\(route)' within 10 s of the resume: \(evidence(of: name, environment))")
         }
 
         // Memory a direct run saved while blocked took its network off reverts under Open with a new attachment:
