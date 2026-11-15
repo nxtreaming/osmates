@@ -2129,6 +2129,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         #endif
     }
 
+    // What this Mac allows a switch (ADR-0193, amendment of 2026-11-15).
+    private func checkDeveloperSwitch(_ change: MachineSettingChange, limits: ResourceLimits?) throws {
+        #if DEBUG
+            try DeveloperAcceleratedGraphics.check(change, limits: limits)
+        #endif
+    }
+
     private func writableShare(after change: MachineSettingChange, of name: String) async throws -> SharedFolder? {
         switch change {
         case .share(let share) where !share.readOnly:
@@ -2196,9 +2203,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.managed(key, managed)
         }
         let isDeveloperSwitch = developerSwitch(change, of: configuration)
+        let limits = configuration.map(library.resourceLimits(of:))
         do {
-            if !isDeveloperSwitch {
-                try change.validate(for: current, limits: configuration.map(library.resourceLimits(of:)))
+            if isDeveloperSwitch {
+                try checkDeveloperSwitch(change, limits: limits)
+            } else {
+                try change.validate(for: current, limits: limits)
             }
         } catch let error as ClipboardError {
             throw ServiceError.clipboardNotOnThisGuest(error.description)

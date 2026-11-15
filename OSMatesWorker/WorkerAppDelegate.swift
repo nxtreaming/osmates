@@ -234,7 +234,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 openUSB: { try await usbDevices.open($0) }, makeGPURenderer: makeGPURenderer,
                 camera: CameraHosts.make(machine: id, logger: logger),
                 makeSecurityKey: SecurityKeys.maker(questions: securityKeyQuestions),
-                nestedVirtualization: HypervisorNestedVirtualization()),
+                nestedVirtualization: HypervisorNestedVirtualization(), linearTextures: MetalLinearTextures()),
         ])
         let guestAgents = Result { try GuestAgentPackages.load(from: resources) }.mapError { error in
             ServiceError.guestAgentUnavailable("The app's guest agents cannot be read: \(error)")

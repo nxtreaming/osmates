@@ -69,12 +69,12 @@ struct Harness {
         openSource: @escaping @Sendable (String) throws -> HandedSource = { HandedSource(try Harness.openFile($0)) },
         holdClock: any Clock<Duration> = ContinuousClock(), wrap: (any MCPToolbox) -> any MCPToolbox = { $0 },
         credentials: CredentialLibrary? = nil, edition: (any EditionSource)? = nil,
-        policy: (any ManagedPolicySource)? = nil
+        policy: (any ManagedPolicySource)? = nil, host: HostCapacity = .fake
     ) {
         let client = client
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(),
-            library: .fake(store: store, images: images, importer: importer),
+            library: .fake(store: store, images: images, host: host, importer: importer),
             hostNetwork: FakeHostNetwork(), processes: FakeProcessMonitor(running: [99]), processIdentifier: 1,
             version: "1",
             timing: VirtualMachineSupervisor.Timing(

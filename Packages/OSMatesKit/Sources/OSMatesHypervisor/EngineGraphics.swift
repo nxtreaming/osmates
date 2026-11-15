@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesGPU
 import os
@@ -15,9 +16,11 @@ extension HypervisorMachine {
 
     // `accelerated` is the run's 3D setting. The 2D GPU stays without it, on the basic display, without a renderer
     // that starts, and for a restore: no run with the accelerated GPU saves its memory, so saved memory is a 2D run's.
+    // `linearTextures` is asked for a Windows guest alone: its driver lays out surfaces in rows of 16 bytes, which any
+    // other alignment skews.
     static func acceleratedGraphics(
         for spec: VirtualMachineSpec, accelerated: Bool, displays: Int, restoring: Bool, limits: HypervisorLimits,
-        makeRenderer: HypervisorEngine.GPURendererMaker?
+        linearTextures: (any LinearTextureSupport)?, makeRenderer: HypervisorEngine.GPURendererMaker?
     ) -> EngineGraphics? {
         guard accelerated, spec.hasVirtioGPU, let display = spec.display, displays > 0 else { return nil }
         let name = spec.name
@@ -28,6 +31,18 @@ extension HypervisorMachine {
         guard let makeRenderer else {
             graphicsLogger.error("\(name, privacy: .public) runs on the 2D GPU: this process has no GPU renderer")
             return nil
+        }
+        if spec.guestSystem == .windows {
+            guard let linearTextures else {
+                let reason = "this process can't ask how the GPU aligns its surfaces"
+                graphicsLogger.error("\(name, privacy: .public) runs on the 2D GPU: \(reason, privacy: .public)")
+                return nil
+            }
+            if let refusal = AcceleratedGraphicsError.windowsSurfaces(linearTextures.alignments) {
+                let reason = refusal.description
+                graphicsLogger.error("\(name, privacy: .public) runs on the 2D GPU. \(reason, privacy: .public)")
+                return nil
+            }
         }
         guard
             let initial = AcceleratedVirtioGPU.displays(

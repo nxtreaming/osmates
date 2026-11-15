@@ -131,9 +131,11 @@ date: 2026-11-10
     map, and `vkAllocateMemory` with `VkImportMemoryResourceInfoMESA` imports that map with
     `VkImportMemoryHostPointerInfoEXT`, its size rounded up to the host page and refused past the resource.
   - A shared memory resource and the memory made from it or imported from it share one reference counted map, so a
-    detach leaves the pages mapped until `vkFreeMemory`. Memory imported this way is never exported again. The host
-    test frees imported memory after a detach and sees the context go on; it does not see whether the pages stayed
-    mapped in between.
+    detach leaves the pages mapped until `vkFreeMemory`. Memory imported this way is never exported again. In the host
+    test, the importing context's GPU writes through such memory after the detach, the resource's own map reads the
+    words, and the context goes on after the free. It does not see whether the pages stayed mapped in between: run on
+    2026-11-15 against a render server without the import's reference, whose detach unmaps the context's map, it
+    still passes, as KosmicKrisp's buffer over that map, made at `vkAllocateMemory`, keeps the GPU on the same pages.
   - An export allocation takes the shared memory path even in the device-local type the memory type spoof shows,
     and a blob of shared memory takes its mappability and cache mode from the driver's own flags. Memory exported as
     a dma-buf or an opaque descriptor keeps the flags of the type the guest sees, as before.
@@ -143,7 +145,9 @@ date: 2026-11-10
     it, and pads a linear image's rows to Metal's minimum linear texture alignment. On an M4 Pro, measured on
     2026-11-14, that alignment is 16 bytes for B8G8R8A8, R8G8B8A8, R10G10B10A2 and R16G16B16A16 float, the row
     alignment the Windows guest's kernel driver gives its surfaces. `LinearTextureAlignmentTests` checks the Mac it
-    runs on; on a Mac that asks for more, those surfaces' rows would skew.
+    runs on; on a Mac that gives any other alignment, those surfaces' rows would skew, so a Windows guest's 3D is
+    refused there and runs on the 2D GPU ([ADR-0193](0193-accelerated-gpu-on-the-engine.md), amendment of
+    2026-11-15).
   - A Linux guest does not change: its Venus exports no dma-buf on this host.
 
   Tests: `VirglRendererTests.importsVenusMemoryAnotherContextShares`,

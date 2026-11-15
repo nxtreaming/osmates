@@ -8,10 +8,24 @@
             "3D acceleration: on, the accelerated GPU for a test-signed 3D driver, in Debug builds only; the machine "
             + "can't be suspended or keep its memory in a snapshot."
 
+        // What `vm info` and `vm_info` say in its place on a Mac whose GPU would skew the guest's surfaces, where the
+        // engine keeps the 2D GPU.
+        public static func refusalDescription(_ refusal: AcceleratedGraphicsError) -> String {
+            "3D acceleration: on, but the machine starts on the 2D GPU here. \(refusal)"
+        }
+
         // Any other machine keeps the Release build's refusal.
         public static func isSwitch(_ change: MachineSettingChange, for machine: some ConfiguredMachine) -> Bool {
             guard case .acceleratedGraphics = change else { return false }
             return takes(machine) && !machine.isTemplate
+        }
+
+        // In place of the setting's own check: turning it on needs this Mac's GPU to draw the guest's surfaces, and
+        // turning it off is always taken.
+        public static func check(_ change: MachineSettingChange, limits: ResourceLimits?) throws {
+            guard case .acceleratedGraphics(true) = change, let refusal = limits?.windowsAcceleratedGraphicsRefusal
+            else { return }
+            throw refusal
         }
 
         // A template made of such a clone takes it too, for its own clones.

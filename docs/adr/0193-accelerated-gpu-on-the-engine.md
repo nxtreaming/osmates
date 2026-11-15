@@ -239,6 +239,31 @@ date: 2026-11-12
   atomics and compute derivatives too. Resource binding is tier 3, the highest. A Linux guest sees the alignment
   through Venus. Tests: `KosmicKrispFeatureTests.hasSingleTexelAlignmentForTexelBuffers`,
   `IntegrationTests.LinuxOnTheEngine.runsVulkanThroughVenusOnADesktop`.
+- Point 2 is amended on 2026-11-15 for Windows in a Debug build: a Windows clone's 3D needs a Mac whose Metal aligns
+  the rows of a linear B8G8R8A8, R8G8B8A8, R10G10B10A2 and R16G16B16A16 float texture to 16 bytes. The Windows 3D
+  driver lays out its surfaces in rows aligned to 16 bytes, and KosmicKrisp reads a linear image with Metal's
+  alignment in every process that opens one ([ADR-0166](0166-vulkan-through-venus-on-kosmickrisp.md)'s amendment of
+  2026-11-14), so any other alignment, larger or smaller, would skew those rows. Every Mac measured so far gives 16.
+  - `MetalLinearTextures` in OSMatesPlatform asks Metal. osmatesd reads it at its start into the engine's
+    `EngineLimits`, and `ResourceLimits` carries the machine's engine's, as with nested virtualization
+    ([ADR-0205](0205-nested-virtualization-at-el2.md) point 1). Virtualization.framework's limits never ask.
+  - `vm set <clone> --3d` on another Mac refuses, with the reason: "This Mac's GPU aligns the rows of a linear
+    R16G16B16A16 float texture to 64 bytes, and the Windows 3D driver aligns its surfaces' rows to 16, so every
+    Direct3D process that opened one would read it skewed." `--no-3d` is always taken.
+  - A clone that has the setting already, from a clone or template it was made of or from another Mac, keeps it. On
+    such a Mac, `vm info` and `vm_info` say "3D acceleration: on, but the machine starts on the 2D GPU here." and the
+    reason, in place of the line of the amendment of 2026-11-14. They ask for the machine's `ResourceLimits` for that
+    line; their JSON does not change.
+  - At a start, the engine asks again through the `LinearTextureSupport` port, which the worker gives it, before the
+    renderer starts, and runs a Windows machine on the 2D GPU, with the reason in the worker's log, where the
+    alignment differs or no port was given. A Linux guest asks Venus for each image's layout and is never asked.
+
+  Tests: `EngineGraphicsTests.refusesWindowsWhereLinearRowsDoNotAlignTo16Bytes`,
+  `LinearTextureAlignmentTests.rowsOfDisplayFormatsAlignTo16Bytes`,
+  `DeveloperAcceleratedGraphicsTests.limitsSayWhereTheGPUWouldSkewWindowsSurfaces`,
+  `DeveloperAcceleratedGraphicsTests.turningItOnNeedsTheGPUsRowAlignment`,
+  `VirtualMachineSupervisorWindows3DTests.aMacWhoseGPUWouldSkewTheSurfacesRefusesIt`,
+  `VirtualMachineToolboxPowerTests.saysWhyThisMacStartsAWindowsCloneOnThe2DGPU`.
 
 Tests: `AcceleratedVirtioGPUTests`, `HostVisibleRegionTests`, `EngineGraphicsTests`, `HighPCIWindowTests`,
 `VirglDeviceScanoutTests`, `VirglGPUScanoutTests`, `VirglDeviceScanoutBlobTests`,
