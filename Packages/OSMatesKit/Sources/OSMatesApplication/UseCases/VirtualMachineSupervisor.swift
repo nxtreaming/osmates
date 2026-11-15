@@ -3784,7 +3784,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             "The desktop", with: spec, showing: first, then: .finishing, opensWindow: false, within: limit,
             progress: progress,
             failure: { self.desktopSetUpFailure(of: spec, progress: progress) },
-            installed: { try self.desktopSetUpOutcome(of: spec) })
+            installed: { try self.desktopSetUpOutcome(of: spec, progress: progress) })
     }
 
     // The guest's own stop after its agent's `installed` ends the creation, not the installer's reboot (ADR-0173).
@@ -3877,13 +3877,18 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return nil
     }
 
-    // Read once more after the guest's own stop, which counts only after `installed`.
-    private func desktopSetUpOutcome(of spec: VirtualMachineSpec) throws {
+    // Read once more after the guest's own stop, which counts only after `installed`. The last progress lines can land
+    // with `installed` between two reads, so the last one shows here.
+    private func desktopSetUpOutcome(of spec: VirtualMachineSpec, progress: (CreationStep) -> Void) throws {
         let report = DesktopSetUpReport.read(library.console(of: spec, last: Self.desktopConsoleTail))
         if let failure = report.failure { throw Self.desktopSetUpFailed(failure) }
         guard report.installed else {
             throw ServiceError.installationFailed(
                 "The desktop's set-up stopped before it finished; the console log has what it printed.")
+        }
+        if let shown = report.progress, shown != desktopReads[spec.id]?.progress {
+            desktopReads[spec.id]?.progress = shown
+            progress(.installingDesktop(fraction: Double(shown) / 100))
         }
     }
 
@@ -4244,7 +4249,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 try await waitUntilInstalled(
                     id, system: "The desktop", within: limit,
                     failure: { self.desktopSetUpFailure(of: spec, progress: progress) },
-                    installed: { try self.desktopSetUpOutcome(of: spec) })
+                    installed: { try self.desktopSetUpOutcome(of: spec, progress: progress) })
                 try await endWorker(of: id, name: creation.name, showing: .finishing, progress: progress)
             } else {
                 defer { endFirstLogonReads(of: id) }

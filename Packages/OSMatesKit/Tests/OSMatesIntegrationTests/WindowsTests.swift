@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesImages
 import OSMatesPlatform
@@ -191,18 +192,27 @@ extension IntegrationTests {
             #expect(needsDesktop?.contains("desktop") == true, "\(needsDesktop ?? "it ran")")
         }
 
+        // Defender's cloud protection can take the unsigned probes for unwanted software (os error 225), so they run
+        // from a folder it leaves alone.
+        static let probeFolder = "C:\\Users\\Public\\osmates-probes"
+
         // The machine type picks which code of a multi-architecture program runs. An Arm64X image is Arm64 by
         // default and Arm64EC under x64; an x64 image is x64; an image without the asked code fails with 216,
         // ERROR_EXE_MACHINE_TYPE_MISMATCH.
         func checksTheArchitecture(_ name: String, in environment: IntegrationEnvironment) throws {
             guard let probes = IntegrationEnvironment.archProbes else { return }
-            let publicDir = "C:\\Users\\Public"
+            let excluded = try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command",
+                "New-Item -ItemType Directory -Force '\(Self.probeFolder)' | Out-Null; "
+                    + "try { Add-MpPreference -ExclusionPath '\(Self.probeFolder)' -ErrorAction Stop; 'excluded' } "
+                    + "catch { \"Defender: $_\" }")
+            print("Windows architecture probes in \(Self.probeFolder): \(excluded)")
             for probe in ["arch-probe-arm64x.exe", "arch-probe-x64.exe", "arch-probe-admin.exe"] {
                 try environment.run(
-                    environment.cli, "vm", "copy", probes.appending(path: probe).path, "\(name):\(publicDir)\\")
+                    environment.cli, "vm", "copy", probes.appending(path: probe).path, "\(name):\(Self.probeFolder)\\")
             }
-            let arm64x = "\(publicDir)\\arch-probe-arm64x.exe"
-            let x64 = "\(publicDir)\\arch-probe-x64.exe"
+            let arm64x = "\(Self.probeFolder)\\arch-probe-arm64x.exe"
+            let x64 = "\(Self.probeFolder)\\arch-probe-x64.exe"
             for options in [[], ["--arch", "arm64"], ["--desktop"], ["--desktop", "--arch", "arm64"]] {
                 let output = try environment.guestOutput(name, options: options, arm64x)
                 #expect(output.hasPrefix("arm64 in-job=1"), "\(options): \(output)")
@@ -274,7 +284,7 @@ extension IntegrationTests {
             }
 
             guard IntegrationEnvironment.archProbes != nil else { return }
-            let admin = "C:\\Users\\Public\\arch-probe-admin.exe"
+            let admin = "\(Self.probeFolder)\\arch-probe-admin.exe"
             let elevation = environment.failure(["vm", "exec", name, "--desktop", "--", admin])
             #expect(elevation?.contains("740") == true, "\(elevation ?? "it ran")")
             let declining = try environment.lastEvent(of: name)
@@ -1112,15 +1122,29 @@ extension IntegrationTests {
         func settlesAfterItsFirstStart(_ name: String, after mark: UInt64, in environment: IntegrationEnvironment)
             async throws
         {
-            try #require(
-                try await environment.eventually(timeout: .seconds(600), every: .seconds(2)) {
-                    let events = try environment.events(of: name, after: mark)
-                    guard let restarted = events.lastIndex(where: { $0.contains("the guest restarted") }) else {
-                        return false
-                    }
-                    return events[restarted...].contains { $0.contains(" is signed in") }
-                        && (try? environment.guestOutput(name, options: ["--desktop"], "whoami.exe")) != nil
-                }, "the clone's first start restarts Windows, signs in and runs a desktop program")
+            let settled = try await environment.eventually(timeout: .seconds(600), every: .seconds(2)) {
+                let events = try environment.events(of: name, after: mark)
+                guard let restarted = events.lastIndex(where: { $0.contains("the guest restarted") }) else {
+                    return false
+                }
+                return events[restarted...].contains { $0.contains(" is signed in") }
+                    && (try? environment.guestOutput(name, options: ["--desktop"], "whoami.exe")) != nil
+            }
+            if !settled {
+                // A clone whose record already names the current set runs no driver pass, and so no restart.
+                let record = (try? environment.stored(name))?.windowsDrivers
+                print(
+                    "\(name)'s driver record: \(record.map { "\($0.set) \($0.name)" } ?? "none"), the current set "
+                        + "\(WindowsDriverSet.current.id); events \((try? environment.events(of: name, after: mark)) ?? [])"
+                )
+                let worker = try? IntegrationEnvironment.finished(
+                    environment.cli,
+                    ["vm", "logs", name, "--source", "worker", "--bytes", "\(VirtualMachineSupervisor.maximumLog)"])
+                Attachment.record(
+                    worker.map { $0.output + $0.errors } ?? "vm logs did not run", named: "\(name)-worker.log")
+                environment.keepTheScreen(of: name, as: "first-start")
+            }
+            try #require(settled, "the clone's first start restarts Windows, signs in and runs a desktop program")
         }
 
         func turnsBitLockerOn(_ name: String, in environment: IntegrationEnvironment) async throws -> Encryption? {

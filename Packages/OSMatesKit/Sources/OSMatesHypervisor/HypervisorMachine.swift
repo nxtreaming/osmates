@@ -312,6 +312,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         }
         // Windows has no sleep state on the engine, and its installed USB devices stay where they were (ADR-0178).
         let usbBelowRootPort = spec.guestSystem != .windows
+        let virtioPowerManaged = spec.guestSystem != .windows
         let ports = try XHCIController.ports(
             fixed: [input.keyboard, input.tablet, serialPort], discs: drives,
             trailing: [USBAudioDevice(sound: sound), input.mouse])
@@ -373,7 +374,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                 memory: ram, ram: guestRAM, gpu: graphics.gpu, display: size, system: spec.guestSystem,
                 highDynamicRange: spec.highDynamicRange == true,
                 hostVisible: graphics.highWindow.map { HostVisibleRegion(window: $0) },
-                interruptLine: interruptLine(forSlot: slot), sendMessage: sendMessage)
+                powerManaged: virtioPowerManaged, interruptLine: interruptLine(forSlot: slot), sendMessage: sendMessage)
             // Only the first display's size is the machine's (ADR-0044, ADR-0188).
             let shown = AcceleratedDisplays(
                 displays: displays, sources: gpu.scanouts,
@@ -388,7 +389,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                 presented: { [weak self] scanout, width, height, isDrawn in
                     self?.displays[scanout].gpuPresented(width: width, height: height, isDrawn: isDrawn)
                 },
-                changed: { [weak self] scanout in self?.displays[scanout].changed() },
+                changed: { [weak self] scanout in self?.displays[scanout].changed() }, powerManaged: virtioPowerManaged,
                 interruptLine: interruptLine(forSlot: slot), sendMessage: sendMessage)
             // Only the first display's size is the machine's (ADR-0044, ADR-0188).
             display.attach(gpu) { [weak self] width, height in self?.displayShows(width: width, height: height) }
@@ -400,21 +401,22 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         }
         if let attachment = spec.network, let link = network?.link {
             let device = VirtioNet(
-                memory: ram, macAddress: attachment.macAddress, link: link,
+                memory: ram, macAddress: attachment.macAddress, link: link, powerManaged: virtioPowerManaged,
                 interruptLine: interruptLine(forSlot: slots.network), sendMessage: sendMessage)
             networkDevice = device
             functions[slots.network] = device
         }
         if let fileServer {
             let device = VirtioFileSystem(
-                memory: ram, server: fileServer, interruptLine: interruptLine(forSlot: slots.fileSystem),
-                sendMessage: sendMessage)
+                memory: ram, server: fileServer, powerManaged: virtioPowerManaged,
+                interruptLine: interruptLine(forSlot: slots.fileSystem), sendMessage: sendMessage)
             fileSystem = device
             functions[slots.fileSystem] = device
         }
         if let slot = slots.socket {
             let device = VirtioSocket(
-                memory: ram, interruptLine: interruptLine(forSlot: slot), sendMessage: sendMessage)
+                memory: ram, powerManaged: virtioPowerManaged, interruptLine: interruptLine(forSlot: slot),
+                sendMessage: sendMessage)
             socket = device
             functions[slot] = device
         }

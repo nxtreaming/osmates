@@ -124,10 +124,13 @@ extension IntegrationTests.LinuxDesktop {
         let refused = environment.failure(["vm", "act", name, try element("alpha", in: after).ref, "toggle"])
         #expect(refused?.contains("it takes invoke, select") == true, "\(refused ?? "it toggled")")
         _ = try environment.act(name, try element("alpha", in: after).ref, "invoke")
-        #expect(
-            try await environment.eventually(timeout: .seconds(5)) {
-                try environment.elements(of: name).tree.elements.first?.name == "alpha - Thunar"
-            }, "alpha opens")
+        let opened = try await environment.eventually(timeout: .seconds(5)) {
+            try environment.elements(of: name).tree.elements.first?.name == "alpha - Thunar"
+        }
+        #expect(opened, "alpha opens")
+        if !opened {
+            environment.keepTheScreen(of: name, as: "thunar-alpha")
+        }
         let parent = try environment.elements(of: name).tree.elements.first { $0.name == "Open Parent" }
         if let parent {
             _ = try environment.act(name, parent.ref, "invoke")
@@ -234,9 +237,9 @@ extension IntegrationTests.LinuxDesktop {
         let box = try #require(shown?.box, "a box after the scroll")
         #expect(box.y >= 0 && box.y + box.height <= 800)
         let screen = try environment.elements(of: name, ["--scope", "screen", "--elements", "2000"]).tree
-        #expect(
-            !screen.elements.contains { $0.actions.contains(.scrollIntoView) && $0.app != "firefox-esr" },
-            "only Gecko lists scroll_into_view")
+        let others = screen.elements.filter { $0.actions.contains(.scrollIntoView) && $0.app != "firefox-esr" }
+        let listed = others.map { "\($0.app ?? "no app") \($0.native) \($0.name)" }
+        #expect(others.isEmpty, "only Gecko lists scroll_into_view: \(listed)")
     }
 
     // GTK 3's toggle cell, in the autostart list of Session and Startup; each toggle writes ~/.config/autostart, and the
@@ -272,6 +275,9 @@ extension IntegrationTests.LinuxDesktop {
         for (step, expected) in [("toggle", !checked), ("toggle back", checked)] {
             let toggled = try environment.act(name, try toggleCell().ref, "toggle")
             #expect(toggled.hasPrefix("Verified"), "\(step): \(toggled)")
+            if !toggled.hasPrefix("Verified") {
+                environment.keepTheScreen(of: name, as: step.replacingOccurrences(of: " ", with: "-"))
+            }
             #expect(try toggleCell().states.contains(.checked) == expected, "\(step): the read after")
         }
     }

@@ -348,6 +348,10 @@ struct ImportCase {
         let clone = name("clone")
         try environment.run(environment.cli, "vm", "clone", base, clone)
         let cloned = try environment.lastEvent(of: clone)
+        let record = (try? environment.stored(clone))?.windowsDrivers
+        print(
+            "\(clone) before its first start: driver set \(record?.set ?? "none"), current \(WindowsDriverSet.current.id)"
+        )
         try await startsAlone(clone, "--wait", "agent")
         let windows = IntegrationTests.Windows()
         try await windows.settlesAfterItsFirstStart(clone, after: cloned, in: environment)

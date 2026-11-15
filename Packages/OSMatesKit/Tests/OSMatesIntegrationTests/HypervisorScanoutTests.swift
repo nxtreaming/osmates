@@ -3,7 +3,9 @@ import OSMatesDomain
 import Testing
 
 // Ubuntu on the engine with two displays: its virtio_gpu driver finds two connected outputs with their own EDIDs, its
-// console sets both scanouts up, and the host reads each display by its index (ADR-0188).
+// console moved to the GPU's framebuffer sets both scanouts up, and the host reads each display by its index
+// (ADR-0188). Linux leaves the console on the ramfb's simpledrm, since virtio_gpu removes a firmware framebuffer only
+// for a VGA-class device and the engine's GPU is a display controller; FBIOPUT_CON2FBMAP (0x4610) moves tty1.
 extension IntegrationTests.HypervisorEngine {
     static let scanoutProbe = #"""
         systemctl is-system-running --wait > /dev/null 2>&1
@@ -18,6 +20,13 @@ extension IntegrationTests.HypervisorEngine {
           line="OSMATES-OUTPUT $(basename "$output") $(cat "$output/status")"
           echo "$line $(head -1 "$output/modes") $(wc -c < "$output/edid")" > /dev/ttyAMA0
         done
+        fb=$(grep -l virtio /sys/class/graphics/fb*/name 2> /dev/null | head -1 | xargs -r dirname)
+        mapped=none
+        map='import fcntl, os, struct, sys; fcntl.ioctl(os.open(sys.argv[1], os.O_RDWR), 0x4610, '
+        map="$map"'struct.pack("II", 1, int(sys.argv[2])))'
+        [ -n "$fb" ] && python3 -c "$map" "/dev/${fb##*/}" "${fb##*/fb}" && mapped=${fb##*/}
+        echo "OSMATES-CONSOLE $mapped $(cat /sys/class/graphics/fb*/name | tr '\n' ' ')" > /dev/ttyAMA0
+        sleep 2
         echo "OSMATES-OUTPUTS-DONE" > /dev/ttyAMA0
         """#
 
@@ -40,6 +49,8 @@ extension IntegrationTests.HypervisorEngine {
         }
         #expect(outputs.count == 2, "\(console.suffix(2000))")
         #expect(outputs.allSatisfy { $0.status == "connected" && $0.mode == "1280x800" && $0.edid >= 128 })
+        let mapped = console.firstMatch(of: /OSMATES-CONSOLE (\S+)/).map { String($0.1) } ?? "no line"
+        #expect(mapped.hasPrefix("fb"), "the console stayed off the GPU: \(mapped)")
 
         let folder = FileManager.default.temporaryDirectory.appending(path: "scanouts-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

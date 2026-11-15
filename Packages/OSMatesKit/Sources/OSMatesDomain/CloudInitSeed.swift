@@ -287,6 +287,9 @@ public struct CloudInitSeed: Hashable, Sendable {
             systemctl daemon-reload
             systemctl enable osmates-agent.service
             systemctl enable osmates-rosetta.service
+            # cloud-init's timezone module links /etc/localtime behind systemd-timedated, which keeps the zone it read
+            # at its start while asked within 30 s, as the agent is (ADR-0165).
+            systemctl try-restart systemd-timedated.service 2> /dev/null || true
             if [ "$status" = changed ]; then
                 systemctl restart osmates-agent.service
             else

@@ -1086,12 +1086,16 @@ public final class FakeMachineControl: MachineControl {
             generation: ShareGeneration.of(shares), names: shares.map(\.name), force: true)
     }
 
-    private let pauses = Mutex<
-        (
-            calls: [String], refusal: ServiceError?, snapshotRefusal: ServiceError?, holdsTheGuest: Bool,
-            onResume: @Sendable () async -> Void
-        )
-    >(([], nil, nil, false, {}))
+    // In a struct: a Debug build re-wraps a closure in a Mutex's tuple at each withLock.
+    private let pauses = Mutex(Pauses())
+
+    private struct Pauses {
+        var calls: [String] = []
+        var refusal: ServiceError?
+        var snapshotRefusal: ServiceError?
+        var holdsTheGuest = false
+        var onResume: @Sendable () async -> Void = {}
+    }
 
     // "pause" and "resume", in the order the worker was asked.
     public var pauseCalls: [String] {

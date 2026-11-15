@@ -162,7 +162,16 @@ extension IntegrationTests {
             #expect(zone == "Europe/Berlin")
             let info = try environment.info(of: name)
             #expect(info.agent?.locale?.locale == "de_DE.UTF-8" && info.agent?.locale?.layout == "de")
-            #expect(try environment.run(environment.cli, "ssh", name, "--", "echo", "reached") == "reached")
+            try checkTheSSHConnection(to: name, in: environment)
+        }
+
+        // `osmates ssh` runs the system's ssh, whose own reasons go to standard error.
+        func checkTheSSHConnection(to name: String, in environment: IntegrationEnvironment) throws {
+            let reached = try IntegrationEnvironment.finished(
+                environment.cli, ["ssh", name, "--", "-o", "BatchMode=yes", "-n", "echo", "reached"])
+            #expect(
+                reached.worked && reached.output.trimmingCharacters(in: .whitespacesAndNewlines) == "reached",
+                "osmates ssh: exit \(reached.status), output \(reached.output), errors \(reached.errors)")
         }
     }
 }

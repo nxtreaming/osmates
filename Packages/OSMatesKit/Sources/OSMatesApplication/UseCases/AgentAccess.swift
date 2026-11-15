@@ -36,6 +36,10 @@ public actor AgentAccess {
         var reads: [VirtualMachineID: [String]] = [:]
     }
 
+    private struct Ending {
+        var handler: @Sendable (AgentSession) async -> Void = { _ in }
+    }
+
     private let store: any PermissionStore
     private let identities: any CodeIdentityReader
     private let processes: any ProcessMonitor
@@ -50,7 +54,8 @@ public actor AgentAccess {
     private var loaded: PermissionBook?
     private var sessions: [AgentSessionID: AgentSession] = [:]
     private var work: [AgentSessionID: SessionWork] = [:]
-    private let ended = Mutex<@Sendable (AgentSession) async -> Void>({ _ in })
+    // In a struct: a Debug build re-wraps a closure that is a Mutex's whole value at each withLock.
+    private let ended = Mutex(Ending())
     private var sessionGrants: [PermissionGrant] = []
     private var questions: [ApprovalID: ApprovalRequest] = [:]
     private var lastSequence: UInt64 = 0
@@ -82,7 +87,7 @@ public actor AgentAccess {
     // Called once for each session that ends, after its grants and questions went: osmatesd closes its input, its
     // recordings and its trail records there. Set before any session can open, so none ends unseen.
     public nonisolated func whenSessionEnds(_ handler: @escaping @Sendable (AgentSession) async -> Void) {
-        ended.withLock { $0 = handler }
+        ended.withLock { $0.handler = handler }
     }
 
     private func book() throws -> PermissionBook {
@@ -212,7 +217,7 @@ public actor AgentAccess {
         for (question, asked) in questions where asked.session == id && asked.state == .pending {
             answered(question, .expired)
         }
-        let ended = ended.withLock { $0 }
+        let ended = ended.withLock { $0.handler }
         await ended(session)
     }
 

@@ -36,13 +36,13 @@ final class VirtioSocket: VirtioPCIFunction, StatefulDevice, @unchecked Sendable
     private var nextPort = VirtioSocket.firstHostPort
 
     init(
-        memory: GuestMemory, interruptLine: @escaping @Sendable (Bool) -> Void,
+        memory: GuestMemory, powerManaged: Bool = false, interruptLine: @escaping @Sendable (Bool) -> Void,
         sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
     ) {
         super.init(
             memory: memory, deviceType: 19, classCode: 0x07_8000, features: Self.streamFeature,
-            queueSizes: [Self.queueSize, Self.queueSize, Self.queueSize], interruptLine: interruptLine,
-            sendMessage: sendMessage)
+            queueSizes: [Self.queueSize, Self.queueSize, Self.queueSize], powerManaged: powerManaged,
+            interruptLine: interruptLine, sendMessage: sendMessage)
     }
 
     // MARK: - Configuration (5.10.4)

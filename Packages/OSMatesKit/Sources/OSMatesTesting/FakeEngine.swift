@@ -7,7 +7,8 @@ public final class FakeEngine: VirtualMachineEngine {
     private let state = Mutex<(machines: [FakeMachine], installations: [VirtualMachineSpec], failure: (any Error)?)>(
         ([], [], nil))
 
-    private let preparation = Mutex<@Sendable (FakeGuestAgent) -> Void>({ _ in })
+    // In a struct: a Debug build re-wraps a closure that is a Mutex's whole value at each withLock.
+    private let preparation = Mutex(Preparation())
     private let unopenable = Mutex<Set<URL>>([])
     private let startsHeld = Mutex(false)
     private let restoresDisplay = Mutex<DisplaySpec?>(nil)
@@ -15,6 +16,10 @@ public final class FakeEngine: VirtualMachineEngine {
     private let startFailure = Mutex<(error: any Error, staysRunning: Bool)?>(nil)
     private let saving = Mutex(MemorySaving.supported)
     private let hasInput = Mutex(true)
+
+    private struct Preparation {
+        var prepare: @Sendable (FakeGuestAgent) -> Void = { _ in }
+    }
 
     public init() {}
 
@@ -57,8 +62,8 @@ public final class FakeEngine: VirtualMachineEngine {
 
     // Runs on each new machine's agent before the machine starts.
     public var prepareGuest: @Sendable (FakeGuestAgent) -> Void {
-        get { preparation.withLock { $0 } }
-        set { preparation.withLock { $0 = newValue } }
+        get { preparation.withLock { $0.prepare } }
+        set { preparation.withLock { $0.prepare = newValue } }
     }
 
     // What each new machine's first DNS opens get (ADR-0015, amended).

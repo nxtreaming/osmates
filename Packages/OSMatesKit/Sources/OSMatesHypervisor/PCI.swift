@@ -40,6 +40,10 @@ class PCIFunction: @unchecked Sendable {
         static let powerManagement = Capability(
             [0x01, 0] + AML.bytes(UInt16(0b01001 << 11 | 0b011)) + AML.bytes(UInt16(1 << 3)) + [0, 0],
             writable: [0, 0, 0, 0, 0b11, 0x01], clearable: [0, 0, 0, 0, 0, 0x80])
+
+        // The same without PME, for a function that never wakes the system: PME_En and PME_Status stay 0 (3.2.4).
+        static let powerManagementWithoutWake = Capability(
+            [0x01, 0] + AML.bytes(UInt16(0b011)) + AML.bytes(UInt16(1 << 3)) + [0, 0], writable: [0, 0, 0, 0, 0b11])
     }
 
     enum PowerState: UInt8 {

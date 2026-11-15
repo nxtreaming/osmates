@@ -4,8 +4,15 @@ import Synchronization
 
 // The CTAPHID side of the engine's security key: it keeps the reports the guest wrote and sends what the test gives.
 public final class FakeSecurityKeyLink: SecurityKeyLink, Sendable {
-    private let state = Mutex<(received: [Data], send: (@Sendable (Data) -> Void)?, resets: Int, stopped: Bool)>(
-        ([], nil, 0, false))
+    // In a struct: a Debug build re-wraps a closure in a Mutex's tuple at each withLock.
+    private let state = Mutex(State())
+
+    private struct State {
+        var received: [Data] = []
+        var send: (@Sendable (Data) -> Void)?
+        var resets = 0
+        var stopped = false
+    }
 
     public init() {}
 

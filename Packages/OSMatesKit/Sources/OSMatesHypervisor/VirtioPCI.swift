@@ -67,11 +67,13 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
     }
 
     // `deviceType` is the Virtio Device ID (5); `features` are the device's own; `queueSizes` the largest size of
-    // each queue; `barSize` a power of 2 of at least `structuresSize`; `revision` 1 or more.
+    // each queue; `barSize` a power of 2 of at least `structuresSize`; `revision` 1 or more. A `powerManaged` function
+    // has D3hot with No_Soft_Reset, so that Linux keeps the device as it is through suspend to idle (ADR-0178).
     init(
         memory: GuestMemory, deviceType: UInt16, classCode: UInt32, revision: UInt8 = 1, features: UInt64,
         queueSizes: [UInt16], barSize: UInt64 = structuresSize, sharedMemory: [SharedMemoryRegion] = [],
-        interruptLine: @escaping @Sendable (Bool) -> Void, sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
+        powerManaged: Bool = false, interruptLine: @escaping @Sendable (Bool) -> Void,
+        sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
     ) {
         precondition(revision >= 1)
         precondition(
@@ -101,7 +103,9 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
                     extra: AML.bytes(Self.notifyMultiplier)),
                 capability(3, offset: Region.interruptStatus, length: 1),
                 capability(4, offset: Region.device, length: Region.size),
-            ] + sharedMemory.map(region) + [capability(5, offset: 0, length: 0, extra: [0, 0, 0, 0])]
+            ].map { Capability($0) } + sharedMemory.map { Capability(region($0)) }
+            + (powerManaged ? [Capability.powerManagementWithoutWake] : [])
+            + [Capability(capability(5, offset: 0, length: 0, extra: [0, 0, 0, 0]))]
         var bars = [0: BAR(size: max(barSize, Self.structuresSize), is64Bit: true)]
         for shared in sharedMemory {
             bars[shared.bar] = BAR(size: shared.size, is64Bit: true, isPrefetchable: true)
@@ -112,7 +116,7 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
             vendor: 0x1AF4, device: 0x1040 + deviceType, classCode: classCode, revision: revision,
             bars: bars,
             messageTable: MessageTable(bar: 0, table: Region.table, pending: Region.pending, vectors: vectors),
-            capabilities: capabilities.map { Capability($0) }, interruptLine: interruptLine, sendMessage: sendMessage)
+            capabilities: capabilities, interruptLine: interruptLine, sendMessage: sendMessage)
     }
 
     // MARK: - Subclass hooks

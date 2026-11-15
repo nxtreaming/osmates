@@ -60,6 +60,8 @@ extension IntegrationTests.LinuxDesktop {
                 return cards.contains(card)
             }, "\(card) in pactl's cards: \(cards)")
         print("Linux desktop sound: \(try desktop(name, "pactl info | grep -i '^server name'", in: environment))")
+        let sinks = "pactl get-default-sink; pactl list sinks short; cat /proc/asound/cards"
+        print("Linux desktop sound: default sink and sinks: \((try? desktop(name, sinks, in: environment)) ?? "none")")
 
         // A person's machine plays from its creation, with the microphone off.
         let sound = try #require(try environment.info(of: name).sound, "sound in vm info")

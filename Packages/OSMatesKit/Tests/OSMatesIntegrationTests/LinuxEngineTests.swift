@@ -39,7 +39,7 @@ extension IntegrationTests {
                     try environment.info(of: name).activity != nil
                 },
                 "the worker measures an engine machine")
-            try checkTheEnginesDevices(of: name, environment)
+            try checkTheEnginesDevices(of: name, image: image, environment)
 
             // The console script took effect at the first boot; from the second the kernel writes to the PL011.
             try await environment.stopsAndWaits(name)
@@ -98,18 +98,18 @@ extension IntegrationTests {
                     "It runs on OSMates' own engine, with the Mac's battery, back and forward mouse buttons, sound and "
                         + "snapshots with memory and suspend; without Rosetta and Secure Boot."),
                 "\(info)")
-            #expect(try environment.guestOutput(name, "cat", "/proc/asound/cards").contains("OSMates Audio"))
+            try checkTheEnginesSound(of: name, image: image, environment)
         }
 
-        func checkTheEnginesDevices(of name: String, _ environment: IntegrationEnvironment) throws {
+        func checkTheEnginesDevices(of name: String, image: String, _ environment: IntegrationEnvironment) throws {
             let driver = try environment.exec(
                 name, ["sh", "-c", "ls /sys/bus/virtio/drivers/vmw_vsock_virtio_transport | grep -c virtio"])
             #expect(driver.exitCode == 0, "the guest's vsock driver took no device: \(driver)")
             let present = try environment.guestOutput(
                 name, "sh", "-c", "cat /sys/class/power_supply/BAT0/present 2>/dev/null || echo none")
-            #expect(present == (HostPowerSource().battery() == nil ? "0" : "1"), "BAT0 present: \(present)")
-            let cards = try environment.guestOutput(name, "cat", "/proc/asound/cards")
-            #expect(cards.contains("OSMates Audio"), "\(cards)")
+            // BAT0's _STA is 0 on a Mac without a battery, and Linux makes no device for it (ADR-0050).
+            #expect(present == (HostPowerSource().battery() == nil ? "none" : "1"), "BAT0 present: \(present)")
+            try checkTheEnginesSound(of: name, image: image, environment)
             // BTN_SIDE and BTN_EXTRA: bits 19 and 20 of the fifth word, which Linux prints highest word first.
             let devices = try environment.guestOutput(name, "cat", "/proc/bus/input/devices")
             let mouse = devices.components(separatedBy: "\n\n").first { $0.contains("OSMates USB Mouse") }
@@ -117,6 +117,26 @@ extension IntegrationTests {
             let words = keys.map { Array($0.dropFirst("B: KEY=".count).split(separator: " ").reversed()) } ?? []
             let buttons = words.count > 4 ? UInt64(words[4], radix: 16) ?? 0 : 0
             #expect(buttons >> 19 & 0b11 == 0b11, "the mouse: \(mouse ?? "none")")
+        }
+
+        // Fedora 44's cloud image has kernel-core and kernel-modules-core but not kernel-modules, which holds
+        // snd-usb-audio (ADR-0144 point 10): there the engine's USB audio device is on the bus without a driver.
+        static let imagesWithoutUSBAudio: Set = ["fedora-44"]
+
+        func checkTheEnginesSound(of name: String, image: String, _ environment: IntegrationEnvironment) throws {
+            let products = try environment.guestOutput(
+                name, "sh", "-c", "cat /sys/bus/usb/devices/*/product 2>/dev/null || true")
+            #expect(products.contains("OSMates Audio"), "\(products)")
+            guard Self.imagesWithoutUSBAudio.contains(image) else {
+                let cards = try environment.guestOutput(name, "cat", "/proc/asound/cards")
+                #expect(cards.contains("OSMates Audio"), "\(cards)")
+                return
+            }
+            let driver = try environment.exec(name, ["sh", "-c", "modinfo -n snd-usb-audio; rpm -q kernel-modules"])
+            let said = String(decoding: driver.standardOutput + driver.standardError, as: UTF8.self)
+            #expect(
+                said.contains("not found") && said.contains("is not installed"),
+                "\(image) has snd-usb-audio now, so its cards should list OSMates Audio: \(said)")
         }
 
         // A resume reaches the agent again through the socket device's transport reset.
@@ -130,7 +150,12 @@ extension IntegrationTests {
             try environment.run(environment.cli, "snapshot", "create", name, "--name", "engine-memory", "--memory")
             try environment.run(environment.cli, "vm", "exec", name, "--", "touch", "/root/after")
             try environment.run(environment.cli, "snapshot", "revert", name, "engine-memory")
-            try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+            // The revert resumes the snapshot's memory in a new worker: the machine runs, and its agent comes back.
+            #expect(
+                try await environment.eventually(timeout: .seconds(120), every: .seconds(2)) {
+                    (try? environment.exec(name, ["true"]).exitCode) == 0
+                }, "the agent answers after the revert")
+            #expect(try environment.info(of: name).status.state == .running)
             #expect(try environment.exec(name, ["test", "-e", "/root/after"]).exitCode == 1)
             #expect(try environment.guestOutput(name, "cat", "/proc/sys/kernel/random/boot_id") == boot)
         }

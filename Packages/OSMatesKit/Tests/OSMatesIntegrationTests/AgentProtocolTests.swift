@@ -27,7 +27,10 @@ extension IntegrationTests {
             let output = Pipe()
             process.standardInput = input
             process.standardOutput = output
-            process.standardError = FileHandle.nullDevice
+            let errors = environment.workDirectory.appending(path: "mcp-\(UUID().uuidString.prefix(8)).err")
+            FileManager.default.createFile(atPath: errors.path, contents: nil)
+            defer { try? FileManager.default.removeItem(at: errors) }
+            process.standardError = try FileHandle(forWritingTo: errors)
             try process.run()
             for message in messages {
                 input.fileHandleForWriting.write(try JSONSerialization.data(withJSONObject: message) + Data("\n".utf8))
@@ -35,6 +38,8 @@ extension IntegrationTests {
             try input.fileHandleForWriting.close()
             let data = output.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
+            Attachment.record(data, named: "\(machine)-mcp-output.jsonl")
+            Attachment.record((try? Data(contentsOf: errors)) ?? Data(), named: "\(machine)-mcp-errors.txt")
 
             var responses: [Int: [String: Any]] = [:]
             for line in data.split(separator: UInt8(ascii: "\n")) {
@@ -134,7 +139,8 @@ extension IntegrationTests {
                 ], on: spec.name, in: environment)
 
             #expect((responses[1]?["result"] as? [String: Any])?["protocolVersion"] as? String == "2025-06-18")
-            let list = try #require(responses[2]?["result"] as? [String: Any])
+            let list = try #require(
+                responses[2]?["result"] as? [String: Any], "vm_list's reply: \(String(describing: responses[2]))")
             let machines = try #require((list["structuredContent"] as? [String: Any])?["machines"] as? [[String: Any]])
             #expect(machines.contains { $0["name"] as? String == spec.name })
         }

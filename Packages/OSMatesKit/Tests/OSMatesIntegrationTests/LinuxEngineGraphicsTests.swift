@@ -37,7 +37,9 @@ extension IntegrationTests.LinuxOnTheEngine {
             name, "sh", "-c",
             "apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q mesa-utils "
                 + "mesa-utils-bin kmscube glmark2-es2-drm >/dev/null")
-        let egl = try environment.guestOutput(name, "eglinfo", "-B")
+        // eglinfo exits with the number of platforms it could not open, and a console has no Wayland or X11 display;
+        // the surfaceless platform renders on the virtio GPU's render node.
+        let egl = try environment.guestOutput(name, "eglinfo", "-B", "-p", "surfaceless")
         #expect(egl.contains("virgl (ANGLE"), "\(egl)")
 
         // kmscube draws 300 frames on the virtio GPU's scanout and ends; it stops early on readable input.
@@ -149,8 +151,10 @@ extension IntegrationTests.LinuxOnTheEngine {
             spec.name, ["sh", "-c", wayland + "timeout 60 vkcube --wsi wayland --c 600"], options: ["--user", user])
         #expect(cube.exitCode == 0, "\(String(decoding: cube.standardError, as: UTF8.self))")
 
-        let egl = try environment.guestOutput(spec.name, "eglinfo", "-B")
-        #expect(egl.contains("virgl (ANGLE"), "\(egl)")
+        // OpenGL ES on the desktop's own platform, as its user.
+        let egl = try environment.guestOutput(
+            spec.name, options: ["--user", user], "sh", "-c", wayland + "eglinfo -B -p wayland")
+        #expect(egl.contains("Wayland platform") && egl.contains("virgl (ANGLE"), "\(egl)")
         let marks = try environment.exec(
             spec.name, ["sh", "-c", wayland + "\(Self.benchmark) glmark2-es2-wayland 2>&1"], options: ["--user", user])
         let scores = String(decoding: marks.standardOutput, as: UTF8.self)

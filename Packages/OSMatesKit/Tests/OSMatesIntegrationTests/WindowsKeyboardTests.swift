@@ -311,6 +311,9 @@ extension IntegrationTests.Windows {
             }
             return document != nil
         }
+        if document == nil {
+            environment.keepTheScreen(of: name, as: "notepad-document")
+        }
         return try #require(document, "Notepad's document")
     }
 

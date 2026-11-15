@@ -98,6 +98,17 @@ each other's level.
 - A Power Management capability on the port: Linux would put it in D3hot only on a platform it trusts for that, and
   the PME then has to reach a port in D3hot.
 
+## Amendments
+
+- 2026-11-15: a Linux machine's virtio functions (GPU, network, file system, socket) also have the Power Management
+  capability: D0 and D3hot, No_Soft_Reset, no PME, before `VIRTIO_PCI_CAP_PCI_CFG`. Linux's `virtio_pci_suspend`
+  freezes a device only when its function lacks No_Soft_Reset, and virtio-fs refuses the freeze (`-EOPNOTSUPP`), so
+  every suspend to idle failed with `virtio_pci_suspend returns -95`: the engine always attaches virtio-fs. Now Linux
+  takes the path without a freeze: the PCI core puts each function in D3hot and back in D0, and the device keeps its
+  status, features and queues. In D3hot a function's BARs decode nothing, the GPU's host-visible memory leaves the
+  guest's space until D0, and an MSI-X message waits until D0; work the host finishes meanwhile still lands in the
+  used rings. A Windows machine's functions stay without the capability, as point 1 keeps Windows' layout.
+
 Tests: `PCIExpressTests`, `XHCITests.wakesASuspendedGuestWithAPME`, `sendsNoPMEWhileTheControllerRuns`,
 `signalsAWakeThatCameWhilePMEWasOffOnceItIsOn`, `hasNoPMEOnBusZero`, `DeviceIdentifiersTests`,
-`MachineStateTests.roundTripsEveryDeviceKind`, `IntegrationTests.HypervisorEngine.wakesFromSuspendToIdleByKey`.
+`MachineStateTests.roundTripsEveryDeviceKind`, `IntegrationTests.HypervisorEngine.wakesFromSuspendToIdleByKey`, `VirtioPowerManagementTests`.
