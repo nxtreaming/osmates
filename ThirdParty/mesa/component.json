@@ -1,11 +1,11 @@
 {
   "name": "Mesa (KosmicKrisp)",
   "supplier": "Person: Ngo Quoc Dat",
-  "version": "81f3ba31be0ec858369aadf19f619f1ad2167f09",
+  "version": "50fedb44b0e849b5ba2eee88ddb434ae55debc5f",
   "homepage": "https://mesa3d.org",
   "source": {
-    "url": "https://github.com/osmates/mesa/archive/81f3ba31be0ec858369aadf19f619f1ad2167f09.tar.gz",
-    "sha256": "2fdb3affb19d4c992ed01ed7a20e53d1af8d8feb107e3f7c3b869b6080925792"
+    "url": "https://github.com/osmates/mesa/archive/50fedb44b0e849b5ba2eee88ddb434ae55debc5f.tar.gz",
+    "sha256": "cd72e8d672e3f15b83b80244a9b9c1dd2f0388c71eb766e3b9777bc0bcab8b24"
   },
   "fork": {
     "repository": "https://github.com/osmates/mesa",

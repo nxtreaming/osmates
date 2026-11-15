@@ -264,6 +264,22 @@ date: 2026-11-12
   since Metal places such a tail across all of its tiles from one heap, so that tail neither lives in nor aliases
   its bound memory. A Linux guest sees the features through Venus. Tests: `KosmicKrispFeatureTests.hasSparseResidencyForTiledResources`,
   `KosmicKrispFeatureTests.hasMinMaxFiltering`.
+- Point 2's renderer is amended a fifth time on 2026-11-16, for tiled resources tier 2 and with it feature level
+  12_0: where Metal takes placement sparse resources, the fork also reports `shaderResourceResidency` and
+  `residencyNonResidentStrict`. The fourth amendment's two reasons in Metal stand, and the driver no longer relies on
+  Metal for either. Residency comes from the driver's own mappings: each sparse residency image the guest can sample,
+  store to or render to gets a shadow texture whose tiles map a heap of ones wherever the image maps memory, and every
+  sparse read also reads the shadow through a view made like the guest's; a texel buffer gets a mirror of one word per
+  tile. Stores and atomics to sparse resources, and framebuffer reads of sparse color attachments, check the shadow or
+  mirror first and skip where nothing is mapped, so a dropped write is never read back, which a later barrier alone
+  did not ensure. A sparse buffer's device address and storage descriptors carry the distance to its mirror in bits
+  43 to 47, which every global access drops. vkd3d-proton 3.1 reports tiled resources tier 2 and feature level 12_0
+  against the fork's build on an M4 Pro with macOS 27.0.1, outside a guest; from DXVK's code, Direct3D 11 gets tier 2
+  and min/max filtering from the same features. Tier 3 and the third amendment's caps on 12_1 and the shader model
+  stand. Shaders compile the checks only when a device enables a sparse residency feature, as vkd3d-proton and DXVK
+  do; then a read with residency of a sparse image costs a second read, a store to a sparse storage image about half
+  as much again, and other accesses a uniform branch.
+  Tests: `KosmicKrispFeatureTests.hasSparseResidencyForTiledResources`.
 - Point 2 is amended on 2026-11-15 for Windows in a Debug build: a Windows clone's 3D needs a Mac whose Metal aligns
   the rows of a linear B8G8R8A8, R8G8B8A8, R10G10B10A2 and R16G16B16A16 float texture to 16 bytes. The Windows 3D
   driver lays out its surfaces in rows aligned to 16 bytes, and KosmicKrisp reads a linear image with Metal's

@@ -114,6 +114,8 @@ date: 2026-11-12
   texel buffer views of sparse buffers, `a3e7b265` on `kk-sparse-texel-buffers`. The fifth, min/max reduction, is two
   commits that apply to Mesa's `main` alone: `7614d19d` and `81f3ba31` on `osmates`, and the same on `main` on
   `kk-minmax`.
+- 2026-11-16: Mesa's `osmates` carries a sixth request not yet sent, for tiled resources tier 2 (ADR-0193's fifth
+  renderer amendment): one commit over the five above, `50fedb44` on `kk-tier2`.
 
 Tests: `ComponentManifestTests.aForkIsBuiltFromTheArchiveOfItsCommit`,
 `ComponentManifestTests.noComponentCarriesPatches`, `ComponentManifestTests.refusesAForkWithoutItsCommitAndDigest`,
