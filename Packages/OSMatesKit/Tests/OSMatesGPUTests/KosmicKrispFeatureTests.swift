@@ -51,6 +51,9 @@ struct KosmicKrispFeatureTests {
         #expect(features.residencyStandard2DBlockShape)
         #expect(!features.residencyAlignedMipSize)
         #expect(features.shaderResourceMinLod)
+        // With these two vkd3d-proton gives tiled resources tier 2 and feature level 12_0.
+        #expect(features.shaderResourceResidency)
+        #expect(features.residencyNonResidentStrict)
     }
 
     @Test(.enabled(if: KosmicKrispFeatureTests.hasMetal4)) func hasMinMaxFiltering() throws {
@@ -80,8 +83,10 @@ struct VulkanFeatures {
     var sparseResidencyImage2D = false
     var sparseResidencyAliased = false
     var shaderResourceMinLod = false
+    var shaderResourceResidency = false
     var residencyStandard2DBlockShape = false
     var residencyAlignedMipSize = false
+    var residencyNonResidentStrict = false
     var samplerFilterMinmax = false
     var filterMinmaxSingleComponentFormats = false
     var filterMinmaxImageComponentMapping = false
@@ -226,8 +231,10 @@ struct VulkanFeatures {
             sparseBinding: bool(features, 16 + 176), sparseBindingQueue: sparseBindingQueue,
             sparseResidencyBuffer: bool(features, 16 + 180), sparseResidencyImage2D: bool(features, 16 + 184),
             sparseResidencyAliased: bool(features, 16 + 208), shaderResourceMinLod: bool(features, 16 + 172),
+            shaderResourceResidency: bool(features, 16 + 168),
             residencyStandard2DBlockShape: bool(properties, 16 + 800),
             residencyAlignedMipSize: bool(properties, 16 + 800 + 12),
+            residencyNonResidentStrict: bool(properties, 16 + 800 + 16),
             samplerFilterMinmax: bool(vulkan12, 136),
             filterMinmaxSingleComponentFormats: bool(minmax, 16), filterMinmaxImageComponentMapping: bool(minmax, 20))
     }
