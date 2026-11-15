@@ -15,8 +15,10 @@ up, in the render server's rpath, the bundle's Frameworks.
   geometry shaders, which 26.3.0 lacks and DXVK needs. It has KosmicKrisp's fix of host pointer imports at an offset,
   which Venus' host visible memory is, as 26.3.0 does, and no fix of Venus' own: the pinned virglrenderer gives a
   guest a device-local memory type of its own (merge request !1692), so tiled images never land in imported host
-  memory, which Mesa's merge requests !44221 (open) and !44929 (closed) would have fixed in the driver. It builds on
-  macOS as it is.
+  memory, which Mesa's merge requests !44221 (open) and !44929 (closed) would have fixed in the driver. That type,
+  when not allocated for export, is also the only memory that can back sparse tiles: the driver maps tiles only from
+  memory it allocated itself, and binds imported memory as unbound. A 3D image's tail bound in pieces is the one
+  case where tiles map memory the image holds itself. It builds on macOS as it is.
 - Fork: `main` mirrors upstream's `main`. `osmates` is upstream's `main` at `5dc8f58febcb` plus, in this order:
   - Willie Abrams' seven commits of
     [!44928](https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/44928), kk: Implement
@@ -46,9 +48,42 @@ up, in the render server's rpath, the bundle's Frameworks.
     only at a multiple of 16 bytes, so the driver creates a view's texture at the multiple below the view's offset,
     keeps the texels in between in the descriptor and adds them to every coordinate in the shader. They apply to
     upstream's `main` without the commits above.
+  - OSMates' six commits for sparse resources and min/max filtering, which Direct3D's tiled resources need through
+    vkd3d-proton and DXVK, in five merge requests not sent yet, each on a fork branch at its last commit. The four
+    sparse requests build on each other, in this order:
+    - `58592b14` kk: Implement sparse binding on placement sparse resources, on the branch `kk-sparse-binding`.
+      Metal 4 maps 64 KB tiles of a heap into placement sparse buffers and textures as operations on the command
+      queue; `vkQueueBindSparse` becomes those operations after the submit's waits. Metal leaves staying inside a
+      resource and its heap to the caller, so a bind that does not start on a tile, or reaches past its resource or
+      its memory, is dropped. Each resource records which memory its tiles map, and each mapped tile holds a
+      reference on that memory: freeing the memory keeps its heap until the last tile that maps it unmaps or its
+      resource goes. A batch that unmaps ends by mapping a tile of the driver's own, as work that read through an
+      unmapped tile keeps reading its old page until the queue maps something.
+    - `067879ae` kk: Implement sparse residency for buffers and 2D images, on the branch `kk-sparse-residency`:
+      image binds by region of tiles, sparse format properties and mip tails, aliasing and the standard 2D block
+      shapes. An image bind of a layer or level the image lacks is dropped. BC, ETC2 and EAC formats get no
+      residency: Metal misplaces levels of their placement sparse textures at sizes such as 51 x 65, 1028 x 1028
+      and 1920 x 1080. Residency is not strict: a write to an unbound tile is dropped, but the invocation that wrote
+      it reads it back until the next barrier.
+    - `7bc9eca1` kk: Bind sparse images of every type and sample count Metal takes, on the branch
+      `kk-sparse-image-types`, as Vulkan requires sparse binding of every image type once the device has it.
+      Residency stays with single sample 2D images. A 2D tail maps tile by tile from the memory bound to it. A 3D
+      tail maps in one piece, from the bound memory when it is bound whole to consecutive tiles of one memory
+      object, and otherwise from a heap of the image's own, made on the first such bind, so such a tail neither
+      lives in nor aliases the memory bound to it: Metal misplaces or faults on a 3D tail whose tiles come from
+      several heaps.
+    - `a3e7b265` kk: Back texel buffer views of sparse buffers with sparse texture buffers, on the branch
+      `kk-sparse-texel-buffers`, which holds the texel buffer offset commits it needs, as Metal makes no texture
+      buffer over a sparse buffer.
+    - `7614d19d` nir: Add a texop for the sampler's reduction state and `81f3ba31` kk: Emulate min/max sampler
+      reduction, one request. On the branch `kk-minmax` the same two commits apply to upstream's `main` alone
+      (`56313cb4`, `e6166582`). Metal reduces min/max only from Apple10 GPUs and ignores the mode when a filter is
+      nearest, so wherever Metal would not, the shader reads each texel of the filter's footprint through a nearest
+      sampler and takes their min or max.
 - Tests: Khronos' conformance tests run against the driver on a Mac, as Mesa keeps no tests of its own for
   KosmicKrisp. [Conformance](#conformance) compares the fork with 26.3.0, with `a08142c3`, the pin before polygon
-  modes, and with `db10c617`, the pin before texel buffer offsets, and names what no run reached.
+  modes, with `db10c617`, the pin before texel buffer offsets, and with `fa3c7b57`, the pin before sparse resources,
+  and names what no run reached.
 - License: the files `licenses/MIT`, `licenses/Apache-2.0` and `licenses/BSL-1.0` are the tree's own, unchanged.
   `LICENSE-softfloat` is lines 1 to 44 of `src/util/softfloat.c` and `LICENSE-xxhash` lines 1 to 34 of
   `src/util/xxhash.h`, unchanged, the notices of the BSD code the driver builds in. BLAKE3 in `src/util/blake3`, which
@@ -123,6 +158,67 @@ No case failed or crashed on either driver, and none changed its result.
   - A view of `maxTexelBufferElements` texels, which the driver lowered by 15 so its texture stays within Metal's
     256M texels.
 
+Sparse resources and min/max filtering, the same way: the fork at `fa3c7b57` and at `81f3ba31`, release builds.
+
+| Group | Cases | `fa3c7b57` | `81f3ba31` |
+| --- | --- | --- | --- |
+| `dEQP-VK.sparse_resources.*` | 19,402 | 19,402 not supported | 6,172 pass, 0 fail, 13,230 not supported |
+| Sparse variants of other groups | 17,384 | 30 pass, 17,354 not supported | 3,178 pass, 0 fail, 14,206 not supported |
+| `dEQP-VK.api.info.*sparse_image_format_properties*` | 2,220 | 1,110 pass, 1,110 not supported | 1,110 pass, 0 fail, 1,110 not supported |
+| Memory, buffer and property cases | 8,501 | 4,333 pass, 4,168 not supported | 6,514 pass, 0 fail, 1,987 not supported |
+| Texel buffer groups of the table above | 24,615 | 14,134 pass, 10,481 not supported | 14,134 pass, 0 fail, 10,481 not supported |
+| `dEQP-VK.pipeline.monolithic.sampler.*_reduce.*` | 25,470 | 25,470 not supported | 4,248 pass, 0 fail, 21,222 not supported |
+| `dEQP-VK.texture.filtering.*` | 7,510 | 2,834 pass, 4,676 not supported | 2,834 pass, 0 fail, 4,676 not supported |
+| `dEQP-VK.texture.mipmap.*`, `dEQP-VK.texture.explicit_lod.*` | 893 | 415 pass, 478 not supported | 415 pass, 0 fail, 478 not supported |
+| The other `dEQP-VK.texture.*` cases | 17,266 | 3,760 pass, 13,506 not supported | 6,284 pass, 0 fail, 10,982 not supported |
+| `dEQP-VK.glsl.texture_functions.*` | 7,925 | 4,887 pass, 3,038 not supported | 4,887 pass, 0 fail, 3,038 not supported |
+| `dEQP-VK.binding_model.*` sampled image cases | 30,793 | 28,639 pass, 2,154 not supported | 28,639 pass, 0 fail, 2,154 not supported |
+| Other sampler cases | 14,000 | 3,472 pass, 10,528 not supported | 3,472 pass, 0 fail, 10,528 not supported |
+| `dEQP-VK.api.smoke.*` | 8 | 8 pass | 8 pass, 0 fail |
+
+No case failed, crashed or lost the device, and no case that passes on `fa3c7b57` stops passing.
+
+- Sparse cases not supported need device groups, `shaderResourceResidency`, residency of 3D, multisampled or
+  depth/stencil images, residency of BC, ETC2 or EAC images, strict residency, 64-bit image atomics, or a second or
+  transfer-only queue.
+- BC, ETC2 and EAC get no residency because of Metal: plain Metal blits into a placement sparse texture of those
+  formats lose blocks or whole levels at sizes such as 51 x 65, 128 x 129, 1028 x 1028, 1920 x 1080 and 4100 x 4100,
+  where a texture that is not sparse keeps them, and ASTC and uncompressed formats keep them at every size tried. The
+  CTS requires sparse binding of those formats, which they keep; no case binds one at such a size.
+- Residency is not strict: Metal drops a write to an unbound tile, but the invocation that wrote it reads it back until
+  the next barrier, and `dEQP-VK.sparse_resources.buffer.ssbo.read_write.sparse_residency_non_resident_strict` checks
+  exactly that.
+- `shaderResourceResidency` stays off: a sparse read through a texture view from a later mip level reports the
+  residency of the texture's level of the same index, so the `shader_intrinsics` cases fail at mip level 1 with it on.
+- Binds that reach outside their resource or memory: a probe outside the CTS sends binds past a buffer's end, past
+  its memory, off a tile, past 2^64, of a layer or level an image lacks, and opaque binds past an image, and finds
+  each dropped with Metal's validation layer on; it frees memory that tiles map, reads it through them, and unmaps
+  them.
+- The sparse variants are those of `texture`, `glsl`, `image`, `pipeline`, `renderpasses` and `api.copy_and_blit`. The
+  memory, buffer and property cases are `memory.requirements.*`, `api.buffer*`, `api.device_init.*` and the
+  properties, format properties and image format properties of `api.info`. The other sampler cases are the
+  `pipeline.monolithic.sampler` view type cases on the twelve min/max formats and `R8G8B8A8_UNORM`, the exact
+  sampling and maximum LOD bias cases, and border swizzle on four formats. The sampled image cases of
+  `binding_model` are those named `sampled_image` or `combined_image_sampler`.
+- The reduce cases pass for min, max and average, 1,416 each, on all seven view types and every format the driver
+  samples. Those not supported have a component mapping whose R is not the identity, which the CTS skips whatever
+  `filterMinmaxImageComponentMapping` says, need a compute-only queue, or take ASTC 3D or a format the driver does not
+  sample.
+- The reduce cases reach only LOD 0.25, nearest mip filtering and clamp to edge. A compute shader outside the CTS
+  samples a 37 x 23 `R32_SFLOAT` image of six levels with every filter, mip mode and address mode, four borders, LOD
+  bias and clamps, explicit LODs, gradients and unnormalized coordinates, against a CPU reference: 1,499,429 samples
+  and none wrong, 1,760,003 with the driver's experimental custom borders on and none wrong, and Metal's validation
+  layer finds nothing.
+- Untested:
+  - Apple10 GPUs (M5): Metal's own min/max on samplers whose filters are all linear, which the driver takes there,
+    and whether Metal ignores the mode with a nearest filter, as its header says.
+  - Other GPUs and macOS releases than an M4 Pro on macOS 27.0.1: the unmapped tile that keeps its old page, mip
+    tails that depend on the image's usage, and the heap tiles a 3D tail takes.
+  - Sparse depth images as depth attachments, cube views of sparse images, and min/max at cube corners beyond what
+    the reduce cases sample.
+  - The cost of the min/max branch on a title: every sample through a sampler that is not immutable takes it once a
+    device enables `samplerFilterMinmax`, as vkd3d-proton and DXVK do.
+
 ## Updating
 
 To take a newer upstream, in a clone of the fork with upstream as the remote `upstream`:
@@ -139,8 +235,8 @@ git push --force-with-lease origin osmates
 ```
 
 - `git rebase` drops a commit whose change upstream already has. Drop one whose merge request landed in another form
-  with `git rebase --skip`, and remove its line above. When !44928 lands, its seven commits go, and the polygon mode
-  and texel buffer offset commits stay, rebased onto what landed.
+  with `git rebase --skip`, and remove its line above. When !44928 lands, its seven commits go, and OSMates' own
+  commits stay, rebased onto what landed.
 - The tag keeps the commit that releases built reachable, so GitHub still serves its archive.
 - Build the driver and run the conformance tests above against it, then, in OSMates, set `version` to the new head,
   `source.url` to `https://github.com/osmates/mesa/archive/<head>.tar.gz`, `source.sha256` to the archive's digest

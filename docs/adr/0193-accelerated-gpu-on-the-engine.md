@@ -239,6 +239,31 @@ date: 2026-11-12
   atomics and compute derivatives too. Resource binding is tier 3, the highest. A Linux guest sees the alignment
   through Venus. Tests: `KosmicKrispFeatureTests.hasSingleTexelAlignmentForTexelBuffers`,
   `IntegrationTests.LinuxOnTheEngine.runsVulkanThroughVenusOnADesktop`.
+- Point 2's renderer is amended a fourth time on 2026-11-15, for Direct3D's tiled resources: the fork binds sparse
+  buffers and images on Metal 4's placement sparse resources at 64 KB tiles, with residency for buffers and single
+  sample 2D images, aliasing and the standard 2D block shapes, and does min/max sampler reduction in the shader
+  wherever Metal does not, which is on every GPU before Apple10 and for any sampler with a nearest filter. Where Metal
+  takes placement sparse resources, which Apple's feature tables give every Mac with Apple silicon from macOS 26.4,
+  the driver reports `sparseBinding`, `sparseResidencyBuffer`, `sparseResidencyImage2D`, `sparseResidencyAliased`,
+  `residencyStandard2DBlockShape` and a queue with sparse binding; on every GPU, `samplerFilterMinmax` with
+  `filterMinmaxSingleComponentFormats`. The BC, ETC2 and EAC formats get sparse binding but no residency: Metal
+  misplaces levels of their placement sparse textures at sizes such as 1028 x 1028 and 1920 x 1080. From the code of
+  vkd3d-proton 3.1 and DXVK on what the driver reports, not yet from a run: tiled resources tier 1, where there was
+  none, for Direct3D 12 and Direct3D 11 alike, and still feature level 11_1. DXVK also enables `samplerFilterMinmax`,
+  so every Direct3D 11 sample through a sampler that is not immutable pays the min/max branch, and Direct3D 11 still
+  reports no min/max filtering, which it ties to tier 2. Tier 2, and with it 12_0, stays out of reach for two reasons
+  in Metal, each shown by a probe on an M4 Pro with macOS 27.0.1: a write to an unbound tile is dropped, but the
+  invocation that wrote it reads it back until the next barrier, so residency is not strict; and a sparse read
+  through a texture view that starts at a later mip level reports the residency of the texture's level of the same
+  index, not of the view's, so `shaderResourceResidency` would report a wrong code through every view of one level
+  of a sparse image, which Direct3D's unordered access views are. Tier 3 needs 3D residency and the standard 3D block
+  shape, which Metal's 3D tiles, slabs one texel deep, do not give. The third amendment's caps on 12_1 and the shader
+  model stand. Tiles map only memory the driver allocated, which on the guest's side is the device-local type
+  virglrenderer adds, when not allocated for export; memory imported from host pointers, as the guest's host-visible
+  and exported memory is, binds as unbound. A 3D image's tail bound in pieces maps from a heap of the image's own,
+  since Metal places such a tail across all of its tiles from one heap, so that tail neither lives in nor aliases
+  its bound memory. A Linux guest sees the features through Venus. Tests: `KosmicKrispFeatureTests.hasSparseResidencyForTiledResources`,
+  `KosmicKrispFeatureTests.hasMinMaxFiltering`.
 - Point 2 is amended on 2026-11-15 for Windows in a Debug build: a Windows clone's 3D needs a Mac whose Metal aligns
   the rows of a linear B8G8R8A8, R8G8B8A8, R10G10B10A2 and R16G16B16A16 float texture to 16 bytes. The Windows 3D
   driver lays out its surfaces in rows aligned to 16 bytes, and KosmicKrisp reads a linear image with Metal's

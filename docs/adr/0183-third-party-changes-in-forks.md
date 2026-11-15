@@ -107,6 +107,13 @@ date: 2026-11-12
   by OSMates' host test that drives the render server, `VirglRendererTests.importsVenusMemoryAnotherContextShares`,
   which `ThirdParty/virglrenderer/README.md` names. virglrenderer's `osmates` carries the request for Venus memory
   shared between contexts, four commits not yet sent, on the branch `venus-shm-import`.
+- 2026-11-15: Mesa's `osmates` carries five more requests not yet sent, for Direct3D's tiled resources and min/max
+  filtering ([ADR-0193](0193-accelerated-gpu-on-the-engine.md)'s fourth renderer amendment). Four build on each other
+  over the texel buffer offset request, one commit each: sparse binding, `58592b14` on `kk-sparse-binding`; sparse
+  residency, `067879ae` on `kk-sparse-residency`; sparse images of every type, `7bc9eca1` on `kk-sparse-image-types`;
+  texel buffer views of sparse buffers, `a3e7b265` on `kk-sparse-texel-buffers`. The fifth, min/max reduction, is two
+  commits that apply to Mesa's `main` alone: `7614d19d` and `81f3ba31` on `osmates`, and the same on `main` on
+  `kk-minmax`.
 
 Tests: `ComponentManifestTests.aForkIsBuiltFromTheArchiveOfItsCommit`,
 `ComponentManifestTests.noComponentCarriesPatches`, `ComponentManifestTests.refusesAForkWithoutItsCommitAndDigest`,
