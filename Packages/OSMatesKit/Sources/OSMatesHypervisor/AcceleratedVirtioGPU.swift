@@ -77,7 +77,7 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
     // `ram` owns `memory`.
     init(
         memory: GuestMemory, ram: AnyObject, gpu: VirglGPU, display: DisplaySpec, system: GuestOperatingSystem?,
-        highDynamicRange: Bool = false, hostVisible: HostVisibleRegion?,
+        highDynamicRange: Bool = false, hostVisible: HostVisibleRegion?, powerManaged: Bool = false,
         interruptLine: @escaping @Sendable (Bool) -> Void,
         sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
     ) {
@@ -97,7 +97,8 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
             classCode: UInt32(GPUProtocol.pciClass) << 16 | UInt32(GPUProtocol.pciSubclass) << 8,
             revision: DeviceIdentifiers.acceleratedGPURevision, features: UInt64(GPUFeatures.offered.rawValue),
             queueSizes: [256, 256], barSize: Self.barSize,
-            sharedMemory: regions ?? [], interruptLine: interruptLine, sendMessage: sendMessage)
+            sharedMemory: regions ?? [], powerManaged: powerManaged, interruptLine: interruptLine,
+            sendMessage: sendMessage)
         if let hostVisible {
             gpu.attach(sharedMemory: hostVisible)
         }

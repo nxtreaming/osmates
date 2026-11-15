@@ -171,7 +171,7 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         presented: @escaping @Sendable (_ scanout: Int, _ width: Int, _ height: Int, _ isDrawn: Bool) -> Void = {
             _, _, _, _ in
         },
-        changed: @escaping @Sendable (_ scanout: Int) -> Void = { _ in },
+        changed: @escaping @Sendable (_ scanout: Int) -> Void = { _ in }, powerManaged: Bool = false,
         interruptLine: @escaping @Sendable (Bool) -> Void, sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
     ) {
         precondition(Self.scanoutCounts.contains(scanouts), "a GPU of \(scanouts) scanouts")
@@ -184,7 +184,7 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         self.changed = changed
         super.init(
             memory: memory, deviceType: 16, classCode: 0x03_8000, features: Self.edidFeature, queueSizes: [256, 256],
-            barSize: Self.barSize, interruptLine: interruptLine, sendMessage: sendMessage)
+            barSize: Self.barSize, powerManaged: powerManaged, interruptLine: interruptLine, sendMessage: sendMessage)
     }
 
     // MARK: - Configuration (5.7.4)

@@ -23,7 +23,7 @@ final class VirtioFileSystem: VirtioPCIFunction, StatefulDevice, @unchecked Send
     private var endedResets = 0
 
     init(
-        memory: GuestMemory, server: HypervisorEngine.FileServer,
+        memory: GuestMemory, server: HypervisorEngine.FileServer, powerManaged: Bool = false,
         interruptLine: @escaping @Sendable (Bool) -> Void, sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
     ) {
         self.server = server
@@ -31,7 +31,7 @@ final class VirtioFileSystem: VirtioPCIFunction, StatefulDevice, @unchecked Send
         reply = .allocate(byteCount: server.maximumReply, alignment: 16)
         super.init(
             memory: memory, deviceType: 26, classCode: 0x01_8000, features: 0, queueSizes: Self.queueSizes,
-            interruptLine: interruptLine, sendMessage: sendMessage)
+            powerManaged: powerManaged, interruptLine: interruptLine, sendMessage: sendMessage)
     }
 
     deinit {

@@ -96,16 +96,16 @@ final class VirtioNet: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
     // `linkDownTime` is how long the link stays down when it moves to another network.
     init(
         memory: GuestMemory, macAddress: MACAddress, link: HypervisorEngine.NetworkLink,
-        linkDownTime: DispatchTimeInterval = .seconds(2), interruptLine: @escaping @Sendable (Bool) -> Void,
-        sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
+        linkDownTime: DispatchTimeInterval = .seconds(2), powerManaged: Bool = false,
+        interruptLine: @escaping @Sendable (Bool) -> Void, sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void
     ) {
         self.macAddress = macAddress
         self.link = link
         self.linkDownTime = linkDownTime
         super.init(
             memory: memory, deviceType: 1, classCode: 0x02_0000, features: Self.features,
-            queueSizes: [Self.queueSize, Self.queueSize, Self.queueSize], interruptLine: interruptLine,
-            sendMessage: sendMessage)
+            queueSizes: [Self.queueSize, Self.queueSize, Self.queueSize], powerManaged: powerManaged,
+            interruptLine: interruptLine, sendMessage: sendMessage)
     }
 
     deinit {
