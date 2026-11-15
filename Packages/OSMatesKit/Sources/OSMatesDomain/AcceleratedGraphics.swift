@@ -9,11 +9,21 @@ public enum AcceleratedGraphics {
 
 public enum AcceleratedGraphicsError: Error, Equatable, Sendable, CustomStringConvertible {
     case notOnThisMachine
+    // A Windows guest's on a Mac whose GPU would skew its surfaces (ADR-0193, amendment of 2026-11-15).
+    case windowsSurfaceRows(LinearTextureAlignment)
+
+    public static func windowsSurfaces(_ alignments: [LinearTextureAlignment]) -> AcceleratedGraphicsError? {
+        LinearTextureAlignment.notMatchingWindowsSurfaces(alignments).map(windowsSurfaceRows)
+    }
 
     public var description: String {
         switch self {
         case .notOnThisMachine:
             "3D acceleration is for Linux machines with a display."
+        case .windowsSurfaceRows(let alignment):
+            "This Mac's GPU aligns the rows of a linear \(alignment.format) texture to \(alignment.bytes) bytes, and "
+                + "the Windows 3D driver aligns its surfaces' rows to \(LinearTextureAlignment.windowsSurfaceRows), "
+                + "so every Direct3D process that opened one would read it skewed."
         }
     }
 }

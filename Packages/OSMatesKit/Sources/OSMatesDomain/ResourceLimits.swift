@@ -31,7 +31,8 @@ public struct MachineRequirements: Codable, Hashable, Sendable {
 }
 
 // The processors and memory a machine may have on this Mac: within the host's, its engine's and its system's
-// (ADR-0079). Memory goes in whole MiB. Nested virtualization where its engine offers it here (ADR-0205).
+// (ADR-0079). Memory goes in whole MiB. Nested virtualization where its engine offers it here (ADR-0205), and the
+// GPU's row alignment a Windows machine's 3D needs (ADR-0193).
 public struct ResourceLimits: Codable, Hashable, Sendable {
     public var cpuCounts: ClosedRange<Int>
     public var memorySizes: ClosedRange<UInt64>
@@ -39,16 +40,23 @@ public struct ResourceLimits: Codable, Hashable, Sendable {
     public var hostProcessors: Int
     public var hostMemory: UInt64
     public var nestedVirtualization: Bool
+    public var linearTextureAlignments: [LinearTextureAlignment]
 
     public init(
         cpuCounts: ClosedRange<Int>, memorySizes: ClosedRange<UInt64>, hostProcessors: Int, hostMemory: UInt64,
-        nestedVirtualization: Bool = false
+        nestedVirtualization: Bool = false, linearTextureAlignments: [LinearTextureAlignment] = []
     ) {
         self.cpuCounts = cpuCounts
         self.memorySizes = memorySizes
         self.hostProcessors = hostProcessors
         self.hostMemory = hostMemory
         self.nestedVirtualization = nestedVirtualization
+        self.linearTextureAlignments = linearTextureAlignments
+    }
+
+    // Why this Mac's engine runs a Windows machine with 3D on the 2D GPU; nil where its GPU draws the guest's surfaces.
+    public var windowsAcceleratedGraphicsRefusal: AcceleratedGraphicsError? {
+        AcceleratedGraphicsError.windowsSurfaces(linearTextureAlignments)
     }
 
     public static let mebibyte: UInt64 = 1 << 20
@@ -66,7 +74,8 @@ public struct ResourceLimits: Codable, Hashable, Sendable {
             mostMemory)
         self.init(
             cpuCounts: leastCPUs...mostCPUs, memorySizes: leastMemory...mostMemory, hostProcessors: host.processorCount,
-            hostMemory: host.memorySize, nestedVirtualization: limits.nestedVirtualization)
+            hostMemory: host.memorySize, nestedVirtualization: limits.nestedVirtualization,
+            linearTextureAlignments: limits.linearTextureAlignments)
     }
 
     public init(of machine: MachineConfiguration, host: HostCapacity) {

@@ -55,6 +55,12 @@
         "cpuCounts": {
           "$ref": "#/$defs/ClosedRange-Int"
         },
+        "linearTextureAlignments": {
+          "items": {
+            "$ref": "#/$defs/LinearTextureAlignment"
+          },
+          "type": "array"
+        },
         "memorySizes": {
           "$ref": "#/$defs/ClosedRange-UInt64"
         },
@@ -64,6 +70,7 @@
       },
       "required": [
         "cpuCounts",
+        "linearTextureAlignments",
         "memorySizes",
         "nestedVirtualization"
       ],
@@ -154,6 +161,21 @@
     },
     "JobID": {
       "type": "string"
+    },
+    "LinearTextureAlignment": {
+      "properties": {
+        "bytes": {
+          "type": "integer"
+        },
+        "format": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bytes",
+        "format"
+      ],
+      "type": "object"
     },
     "MACAddress": {
       "type": "string"

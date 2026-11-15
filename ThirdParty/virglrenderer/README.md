@@ -17,8 +17,9 @@ the render server path it would fork and exec when the worker handed it none nam
   (!1705) and shared memory imported as host memory (!1685, osy's, which OSMates carried as a patch until it landed
   as `ec7b7cd9`). It builds on macOS as it is.
 - Fork: `main` mirrors upstream's `main`. `osmates` is upstream's `main` at `01637fc76f59` plus OSMates' commits, one
-  or a series for each merge request sent upstream, in this order, each signed, and each vrend commit with a test in
-  virglrenderer's `tests/`:
+  or a series for each merge request, in this order, each signed. The seven vrend commits sent upstream each carry
+  their test in virglrenderer's `tests/`. `8474628c` and the four vkr commits have none there; OSMates' tests cover
+  them, as their entries say:
   - `85adc179` vrend/blitter: build GLSL ES 3.00 shaders on ES 3.0 hosts,
     [!1713](https://gitlab.freedesktop.org/virgl/virglrenderer/-/merge_requests/1713). The blitter's shaders asked
     for GLSL ES 3.10, which an OpenGL ES 3.0 host such as ANGLE on Metal does not compile, so blits that need a shader
@@ -56,6 +57,7 @@ the render server path it would fork and exec when the worker handed it none nam
     one sample count, or none does, and a guest's depth and stencil never do, so Chromium's contexts ended on
     `GL_FRAMEBUFFER_INCOMPLETE_MULTISAMPLE`. Where multisample textures come from `GL_ANGLE_texture_multisample`,
     vrend no longer reports implicit MSAA, and an incomplete framebuffer logs each attachment's format and samples.
+    `VirglRendererTests.offersMultisampling` checks that the capability set reports no implicit MSAA.
   - `1339c23f`, `7e1bc962`, `b80101bc`, `9a313961` vkr: Venus memory shared between contexts as host memory, one
     merge request of four commits on the branch `venus-shm-import`, not yet sent. A Windows guest's Direct3D
     processes open each other's surfaces as Venus blobs, and on a host that imports host memory every such import
@@ -70,8 +72,18 @@ the render server path it would fork and exec when the worker handed it none nam
       says, with the driver's own flags for a shm blob's mappability and cache mode. dma-buf and opaque memory keep
       the guest's flags.
 
-    `tests/` has no test of Venus, which the commits say;
-    `VirglRendererTests.importsVenusMemoryAnotherContextShares` drives them through the render server instead.
+    `tests/` has no test of Venus, and upstream's CI runs dEQP-VK over Venus on lavapipe, which exports dma-bufs and
+    never takes these paths; each commit's message says so. OSMates tests them on the Mac:
+    - `VirglRendererTests.importsVenusMemoryAnotherContextShares`
+      (`Packages/OSMatesKit/Tests/OSMatesGPUTests/VirglRendererVenusMemoryTests.swift`) drives two Venus contexts
+      through the render server and KosmicKrisp, with no guest: the properties and import of one context's shm
+      resource in the other, the refusal past its size, a GPU write through the imported memory after the detach that
+      the resource's own map reads, the free, an export allocation of the device-local type made a blob, imported and
+      mapped as cached, and a blob larger than its memory refused. It does not show that `b80101bc`'s memory keeps the
+      map after the detach: it passes against a build without that reference too, as KosmicKrisp's buffer over the
+      map keeps the GPU on the same pages ([ADR-0166](../../docs/adr/0166-vulkan-through-venus-on-kosmickrisp.md)).
+    - `IntegrationTests.LinuxOnTheEngine.runsVulkanThroughVenusOnADesktop` runs a Linux guest's Vulkan desktop on
+      them, whose mappable allocations' blobs now share their memory's map.
 - Merge requests not carried: !1688 (fences through a pipe where there is no eventfd) changes only a renderer without
   vrend; with vrend, virglrenderer keeps no fence thread on macOS, and the worker's polling retires Venus' fences from
   the shared memory the render server writes them to. !1696 (memory export through import) would give the guest

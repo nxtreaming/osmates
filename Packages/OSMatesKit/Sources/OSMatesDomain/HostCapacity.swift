@@ -5,11 +5,18 @@ public struct EngineLimits: Codable, Hashable, Sendable {
     public var memorySizes: ClosedRange<UInt64>
     // Whether its machines may run their own hypervisor on this Mac (ADR-0205).
     public var nestedVirtualization: Bool
+    // How this Mac's GPU aligns the rows of a linear texture in each format of a Windows guest's surfaces; empty where
+    // nobody asked Metal, or it has no GPU (ADR-0193).
+    public var linearTextureAlignments: [LinearTextureAlignment]
 
-    public init(cpuCounts: ClosedRange<Int>, memorySizes: ClosedRange<UInt64>, nestedVirtualization: Bool = false) {
+    public init(
+        cpuCounts: ClosedRange<Int>, memorySizes: ClosedRange<UInt64>, nestedVirtualization: Bool = false,
+        linearTextureAlignments: [LinearTextureAlignment] = []
+    ) {
         self.cpuCounts = cpuCounts
         self.memorySizes = memorySizes
         self.nestedVirtualization = nestedVirtualization
+        self.linearTextureAlignments = linearTextureAlignments
     }
 }
 
@@ -24,11 +31,12 @@ public struct HostCapacity: Codable, Hashable, Sendable {
     // VZVirtualMachine.isSupported, false inside a virtual machine; only the welcome gates on it (ADR-0106).
     public var virtualizationIsSupported: Bool
 
-    // Without `hypervisor`, the engine has the Mac's processors and memory, and nested virtualization where
-    // `engineNestedVirtualization` says.
+    // Without `hypervisor`, the engine has the Mac's processors and memory, nested virtualization where
+    // `engineNestedVirtualization` says, and the GPU's `engineLinearTextureAlignments`.
     public init(
         processorCount: Int, memorySize: UInt64, virtualization: EngineLimits, hypervisor: EngineLimits? = nil,
-        engineNestedVirtualization: Bool = false, virtualizationIsSupported: Bool = true
+        engineNestedVirtualization: Bool = false, engineLinearTextureAlignments: [LinearTextureAlignment] = [],
+        virtualizationIsSupported: Bool = true
     ) {
         self.processorCount = processorCount
         self.memorySize = memorySize
@@ -38,7 +46,8 @@ public struct HostCapacity: Codable, Hashable, Sendable {
             hypervisor
             ?? EngineLimits(
                 cpuCounts: 1...max(processorCount, 1), memorySizes: least...max(memorySize, least),
-                nestedVirtualization: engineNestedVirtualization)
+                nestedVirtualization: engineNestedVirtualization,
+                linearTextureAlignments: engineLinearTextureAlignments)
         self.virtualizationIsSupported = virtualizationIsSupported
     }
 

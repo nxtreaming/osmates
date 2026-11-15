@@ -76,7 +76,24 @@ extension VirtualMachineToolbox {
 
     // vm_info says what the bundle and snapshots take; the info resource does not count them (ADR-0124).
     func machineInfo(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
-        try Self.infoResult(try await agentInfo(of: try Self.string(arguments, "vm"), includingSpace: true))
+        let info = try await agentInfo(of: try Self.string(arguments, "vm"), includingSpace: true)
+        return try Self.infoResult(
+            info, acceleratedGraphicsRefusal: try await Self.acceleratedGraphicsRefusal(of: info, service: service))
+    }
+
+    // Why this Mac starts a Debug build's Windows clone with 3D on on the 2D GPU, which `vm info` and `vm_info` say; nil
+    // for any other machine (ADR-0193, amendment of 2026-11-15).
+    public static func acceleratedGraphicsRefusal(of info: MachineInfo, service: any VirtualMachineService)
+        async throws -> AcceleratedGraphicsError?
+    {
+        #if DEBUG
+            guard let machine = info.configuration, machine.acceleratedGraphics == true,
+                DeveloperAcceleratedGraphics.takes(machine)
+            else { return nil }
+            return try await service.resourceLimits(of: info.status.name).windowsAcceleratedGraphicsRefusal
+        #else
+            return nil
+        #endif
     }
 
     // An agent learns no name of the Mac's sound devices or cameras, from vm_info or the info resource (ADR-0099 point
@@ -92,8 +109,10 @@ extension VirtualMachineToolbox {
     // A failed or suspended machine names the calls that recover it, as an error result does, and its status holds
     // the error object (ADR-0104, ADR-0169). The guest's values are inline marks in the text and wrapped in the JSON,
     // each form within the budget (ADR-0102).
-    public static func infoResult(_ info: MachineInfo) throws -> MCPToolResult {
-        var text = describe(info, namesMacDevices: false)
+    public static func infoResult(_ info: MachineInfo, acceleratedGraphicsRefusal: AcceleratedGraphicsError? = nil)
+        throws -> MCPToolResult
+    {
+        var text = describe(info, namesMacDevices: false, acceleratedGraphicsRefusal: acceleratedGraphicsRefusal)
         let content = try GuestData.json(info)
         if let failure = info.status.lastFailure {
             let steps = failure.actions.compactMap(MCPRecovery.sentence(for:))
@@ -149,7 +168,9 @@ extension VirtualMachineToolbox {
 
     // `vm info` names the Mac's sound devices; `vm_info` says the Mac's default output and input.
     // What the guest says is a guest piece; the CLI shows it escaped, `osmates mcp` marked (ADR-0102).
-    public static func describe(_ info: MachineInfo, namesMacDevices: Bool = false) -> HostText {
+    public static func describe(
+        _ info: MachineInfo, namesMacDevices: Bool = false, acceleratedGraphicsRefusal: AcceleratedGraphicsError? = nil
+    ) -> HostText {
         var lines: [HostText] = [
             "\(host: info.status.name) (\(info.status.id)) is \(host: state(of: info.status))."
         ]
@@ -290,7 +311,9 @@ extension VirtualMachineToolbox {
                 lines.append(HostText(host: describe(watchdog: true)))
             }
             if machine.acceleratedGraphics == true {
-                lines.append(HostText(host: describe(acceleratedGraphics: true, of: machine)))
+                lines.append(
+                    HostText(
+                        host: describe(acceleratedGraphics: true, of: machine, refusal: acceleratedGraphicsRefusal)))
             }
             if machine.nestedVirtualization == true {
                 lines.append(HostText(host: describe(nestedVirtualization: true)))
@@ -550,11 +573,17 @@ extension VirtualMachineToolbox {
             : "3D acceleration: off."
     }
 
-    // A Windows clone a Debug build gave 3D has no OpenGL ES line in either build (ADR-0193, amendment of 2026-11-14).
-    public static func describe(acceleratedGraphics: Bool, of machine: MachineDetails?) -> String {
+    // A Windows clone a Debug build gave 3D has no OpenGL ES line in either build (ADR-0193, amendment of 2026-11-14),
+    // and `refusal` says why this Mac starts it on the 2D GPU (amendment of 2026-11-15).
+    public static func describe(
+        acceleratedGraphics: Bool, of machine: MachineDetails?, refusal: AcceleratedGraphicsError? = nil
+    ) -> String {
         guard acceleratedGraphics, let machine else { return describe(acceleratedGraphics: acceleratedGraphics) }
         #if DEBUG
-            if DeveloperAcceleratedGraphics.takes(machine) { return DeveloperAcceleratedGraphics.description }
+            if DeveloperAcceleratedGraphics.takes(machine) {
+                guard let refusal else { return DeveloperAcceleratedGraphics.description }
+                return DeveloperAcceleratedGraphics.refusalDescription(refusal)
+            }
         #endif
         return machine.hasAcceleratedGraphics
             ? describe(acceleratedGraphics: true)

@@ -289,6 +289,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
     // The app's OSMatesEngineRevision, which saved states record (ADR-0093 point 12).
     private let engineRevision: String?
     private let nestedVirtualization: (any NestedVirtualizationSupport)?
+    private let linearTextures: (any LinearTextureSupport)?
 
     // A device the person gave OSMates, opened for this worker by its registry ID, which another adapter does; it
     // throws `USBAttachFailure` (ADR-0192).
@@ -299,7 +300,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
     // without `openUSB`, they take no USB device of the Mac's; without `makeGPURenderer`, every display is the 2D
     // GPU's; without `camera`, a camera that is on gives black frames where it can and says the Mac's is unavailable;
     // without `makeSecurityKey`, a machine whose key is on does not start; without `nestedVirtualization`, no machine
-    // runs its own hypervisor.
+    // runs its own hypervisor; without `linearTextures`, a Windows machine's 3D runs on the 2D GPU.
     public init(
         presentDisplay: @escaping DisplayPresenter, bindNetwork: @escaping NetworkBinder,
         guestAgent: GuestAgentEndpoint, makeFileServer: @escaping @Sendable () -> FileServer,
@@ -309,9 +310,11 @@ public struct HypervisorEngine: VirtualMachineEngine {
         makeVideo: VideoMaker? = nil, makeViewSource: ViewSourceMaker? = nil, engineRevision: String?,
         presentFurtherDisplays: FurtherDisplayPresenter? = nil, openUSB: USBOpener? = nil,
         makeGPURenderer: GPURendererMaker? = nil, camera: CameraHost? = nil,
-        makeSecurityKey: SecurityKeyMaker? = nil, nestedVirtualization: (any NestedVirtualizationSupport)? = nil
+        makeSecurityKey: SecurityKeyMaker? = nil, nestedVirtualization: (any NestedVirtualizationSupport)? = nil,
+        linearTextures: (any LinearTextureSupport)? = nil
     ) {
         self.camera = camera
+        self.linearTextures = linearTextures
         self.makeSecurityKey = makeSecurityKey
         self.nestedVirtualization = nestedVirtualization
         self.presentFurtherDisplays = presentFurtherDisplays
@@ -353,7 +356,8 @@ public struct HypervisorEngine: VirtualMachineEngine {
             serialPortID: serialPortID(spec.id) ?? DeviceIdentifiers.serialPort, sound: sound, makeVideo: makeVideo,
             makeViewSource: makeViewSource, makeGPURenderer: makeGPURenderer, consoleLogs: consoleLogs,
             engineRevision: engineRevision, discs: discs.discs, openUSB: openUSB, camera: camera,
-            makeSecurityKey: makeSecurityKey, nestedVirtualization: nestedVirtualization)
+            makeSecurityKey: makeSecurityKey, nestedVirtualization: nestedVirtualization,
+            linearTextures: linearTextures)
         if let display = machine.display, spec.display != nil {
             let isWindows = spec.guestSystem == .windows
             let (dropFiles, dragOut) = (isWindows ? dropFiles : nil, isWindows ? dragOut : nil)

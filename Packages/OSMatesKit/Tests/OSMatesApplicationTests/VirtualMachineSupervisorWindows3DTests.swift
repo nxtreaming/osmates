@@ -9,13 +9,15 @@ import Testing
     let world = UpdateWorld()
     static let refusal = ServiceError.settingOutOfRange(AcceleratedGraphicsError.notOnThisMachine.description)
 
-    func windows(_ name: String, origin: MachineOrigin? = nil) async throws -> MachineConfiguration {
+    func windows(_ name: String, origin: MachineOrigin? = nil, in other: UpdateWorld? = nil) async throws
+        -> MachineConfiguration
+    {
         let machine = MachineConfiguration(
             name: name, operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
             network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
             display: DisplaySpec(width: 2880, height: 1800, scale: 2), account: GuestAccount(user: "dat"),
             origin: origin, lastBuild: FakeInstalledApp.a, windowsDrivers: .setup())
-        try await world.store.update(machine)
+        try await (other ?? world).store.update(machine)
         return machine
     }
 
@@ -58,6 +60,32 @@ import Testing
             let off = try await world.library.machine(named: "gpu3d-dev")
             #expect(off.acceleratedGraphics == nil && !off.hasAcceleratedGraphics)
             #expect(try await world.library.machine(named: "winbase").acceleratedGraphics == nil, "the base stays")
+        }
+
+        // A Mac whose GPU aligns a linear texture's rows otherwise than the guest's driver refuses to turn it on, with the
+        // reason, and takes it off a clone that has it from its source or another Mac (ADR-0193, amendment of
+        // 2026-11-15).
+        @Test func aMacWhoseGPUWouldSkewTheSurfacesRefusesIt() async throws {
+            let other = LinearTextureAlignment(format: "R16G16B16A16 float", bytes: 64)
+            let skewing = UpdateWorld(
+                host: HostCapacity(
+                    processorCount: 10, memorySize: 32 << 30, virtualization: HostCapacity.fake.virtualization,
+                    engineLinearTextureAlignments: FakeLinearTextureSupport(aligning: other.format, to: 64).alignments))
+            var clone = try await windows(
+                "gpu3d-dev", origin: MachineOrigin(machine: VirtualMachineID(), name: "winbase"), in: skewing)
+            let refusal = ServiceError.settingOutOfRange(AcceleratedGraphicsError.windowsSurfaceRows(other).description)
+            await #expect(throws: refusal) {
+                _ = try await skewing.supervisor.change(.acceleratedGraphics(true), of: "gpu3d-dev")
+            }
+            #expect(try await skewing.library.machine(named: "gpu3d-dev").acceleratedGraphics == nil)
+
+            clone.acceleratedGraphics = true
+            try await skewing.store.update(clone)
+            await #expect(throws: refusal) {
+                _ = try await skewing.supervisor.change(.acceleratedGraphics(true), of: "gpu3d-dev")
+            }
+            _ = try await skewing.supervisor.change(.acceleratedGraphics(false), of: "gpu3d-dev")
+            #expect(try await skewing.library.machine(named: "gpu3d-dev").acceleratedGraphics == nil)
         }
 
         // Its memory holds the hardware it was saved with (ADR-0064), as with every change of a shut-down machine.

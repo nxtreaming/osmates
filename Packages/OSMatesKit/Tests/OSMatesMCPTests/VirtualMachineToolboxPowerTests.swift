@@ -1,6 +1,7 @@
 import OSMatesApplication
 import OSMatesDomain
 import OSMatesMCP
+import OSMatesTesting
 import Testing
 
 // `vm info` and `vm_info` say whether the machine keeps the Mac awake, and what still sleeps the Mac (ADR-0109), when
@@ -96,6 +97,42 @@ import Testing
             #expect(
                 VirtualMachineToolbox.describe(acceleratedGraphics: false, of: MachineDetails(clone))
                     == "3D acceleration: off.")
+        }
+
+        // Where this Mac's GPU would skew the guest's surfaces, the line says why the machine starts on the 2D GPU, as
+        // for a clone of such a clone or a bundle from another Mac (ADR-0193, amendment of 2026-11-15).
+        @Test(.timeLimit(.minutes(1))) func saysWhyThisMacStartsAWindowsCloneOnThe2DGPU() async throws {
+            var clone = MachineConfiguration(
+                name: "gpu3d-dev", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
+                network: nil, display: DisplaySpec(width: 2880, height: 1800, scale: 2),
+                account: GuestAccount(user: "dat"), origin: MachineOrigin(machine: VirtualMachineID(), name: "winbase"))
+            clone.acceleratedGraphics = true
+            let other = LinearTextureAlignment(format: "R10G10B10A2", bytes: 8)
+            let refusal = AcceleratedGraphicsError.windowsSurfaceRows(other)
+            let line =
+                "3D acceleration: on, but the machine starts on the 2D GPU here. This Mac's GPU aligns the rows of a "
+                + "linear R10G10B10A2 texture to 8 bytes, and the Windows 3D driver aligns its surfaces' rows to 16, "
+                + "so every Direct3D process that opened one would read it skewed."
+            #expect(
+                VirtualMachineToolbox.describe(acceleratedGraphics: true, of: MachineDetails(clone), refusal: refusal)
+                    == line)
+
+            let store = FakeMachineStore()
+            try await store.update(clone)
+            let skewing = Harness(
+                store: store,
+                host: HostCapacity(
+                    processorCount: 10, memorySize: 32 << 30, virtualization: HostCapacity.fake.virtualization,
+                    engineLinearTextureAlignments: FakeLinearTextureSupport(aligning: other.format, to: 8).alignments))
+            let info = try await skewing.callTool("vm_info", ["vm": "gpu3d-dev"])
+            let text = (info["content"]?.arrayValue ?? []).compactMap { $0["text"]?.stringValue }.joined()
+            #expect(text.contains(line), "\(text)")
+            #expect(!text.contains(DeveloperAcceleratedGraphics.description))
+
+            let drawing = Harness(store: store)
+            let drawn = try await drawing.callTool("vm_info", ["vm": "gpu3d-dev"])
+            let drawnText = (drawn["content"]?.arrayValue ?? []).compactMap { $0["text"]?.stringValue }.joined()
+            #expect(drawnText.contains(DeveloperAcceleratedGraphics.description), "\(drawnText)")
         }
     #endif
 

@@ -32,13 +32,14 @@ final class UpdateWorld: Sendable {
         rosettaAvailability: @escaping @Sendable () -> RosettaAvailability = { .installed },
         timing: VirtualMachineSupervisor.Timing = UpdateWorld.timing,
         editions: Editions = .everything,
-        policy: OrganizationPolicy = .unmanaged
+        policy: OrganizationPolicy = .unmanaged,
+        host: HostCapacity = .fake
     ) {
         let app = FakeInstalledApp(own: own)
         self.app = app
         gate = UpdateGate(check: { await app.isReplaced() })
         library = .fake(
-            store: store, images: images, restoreImages: restoreImages, bundleLock: bundleLock,
+            store: store, images: images, restoreImages: restoreImages, host: host, bundleLock: bundleLock,
             appBuild: FakeInstalledApp.a,
             hostBuild: "27.0.1 (26A434)", gate: gate)
         supervisor = VirtualMachineSupervisor(

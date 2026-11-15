@@ -225,12 +225,14 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         @OptionGroup var output: OutputOptions<MachineInfo>
 
         func run() async throws {
-            let info = try await makeService().info(of: machine, includingSpace: true)
+            let service = makeService()
+            let info = try await service.info(of: machine, includingSpace: true)
             if output.json {
                 try output.printJSON(info)
                 return
             }
-            print(VirtualMachineToolbox.describe(info, namesMacDevices: true))
+            let refusal = try await VirtualMachineToolbox.acceleratedGraphicsRefusal(of: info, service: service)
+            print(VirtualMachineToolbox.describe(info, namesMacDevices: true, acceleratedGraphicsRefusal: refusal))
             // The failure's own steps (ADR-0104), then the stop that gives the memory back (ADR-0149).
             for line in info.status.lastFailure.map(CommandLineRecovery.actionLines(for:)) ?? [] {
                 print(line)

@@ -107,6 +107,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private let isSuspended = Atomic(false)
     // Whether this Mac gives a VM EL2; nil gives no machine nested virtualization (ADR-0205).
     private let nestedVirtualization: (any NestedVirtualizationSupport)?
+    // How this Mac's GPU aligns a Windows guest's surfaces; nil keeps a Windows machine on the 2D GPU (ADR-0193).
+    private let linearTextures: (any LinearTextureSupport)?
 
     // The link the machine's network device is on, and how to get another for a join.
     struct Network {
@@ -123,9 +125,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         makeGPURenderer: HypervisorEngine.GPURendererMaker? = nil, consoleLogs: any ConsoleLogs,
         engineRevision: String?, discs: [OpenedDisc?] = [], openUSB: MachineUSBPassthrough.Opener? = nil,
         camera: HypervisorEngine.CameraHost? = nil, makeSecurityKey: HypervisorEngine.SecurityKeyMaker? = nil,
-        nestedVirtualization: (any NestedVirtualizationSupport)? = nil
+        nestedVirtualization: (any NestedVirtualizationSupport)? = nil,
+        linearTextures: (any LinearTextureSupport)? = nil
     ) throws {
         self.spec = spec
+        self.linearTextures = linearTextures
         self.makeSecurityKey = makeSecurityKey
         self.nestedVirtualization = nestedVirtualization
         self.makeGPURenderer = makeGPURenderer
@@ -242,7 +246,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         )
         let graphics = Self.acceleratedGraphics(
             for: spec, accelerated: spec.hasAcceleratedGraphics, displays: displays.count, restoring: restoring,
-            limits: limits, makeRenderer: makeGPURenderer)
+            limits: limits, linearTextures: linearTextures, makeRenderer: makeGPURenderer)
         // A build that does not finish lets the renderer go, as virglrenderer keeps one renderer a process.
         var isBuilt = false
         defer {

@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesGPU
 import OSMatesTesting
@@ -13,10 +14,12 @@ import Testing
     static let boot = FirmwareBoot(
         code: URL(filePath: "/tmp/firmware.fd"), variables: URL(filePath: "/tmp/nvram.bin"), processor: .standard)
 
-    static func spec(memory: UInt64 = 4 << 30, basicDisplay: Bool? = nil) -> VirtualMachineSpec {
+    static func spec(
+        memory: UInt64 = 4 << 30, basicDisplay: Bool? = nil, system: GuestOperatingSystem = .linux
+    ) -> VirtualMachineSpec {
         VirtualMachineSpec(
             name: "debian", cpuCount: 2, memorySize: memory, boot: .firmware(boot), disks: [],
-            display: DisplaySpec(width: 1280, height: 800), guestSystem: .linux, basicDisplay: basicDisplay)
+            display: DisplaySpec(width: 1280, height: 800), guestSystem: system, basicDisplay: basicDisplay)
     }
 
     static let venus: HypervisorEngine.GPURendererMaker = {
@@ -27,11 +30,13 @@ import Testing
 
     static func graphics(
         _ spec: VirtualMachineSpec = spec(), accelerated: Bool = true, displays: Int = 1, restoring: Bool = false,
-        limits: HypervisorLimits = HypervisorLimitsTests.mac, makeRenderer: HypervisorEngine.GPURendererMaker? = venus
+        limits: HypervisorLimits = HypervisorLimitsTests.mac,
+        linearTextures: (any LinearTextureSupport)? = FakeLinearTextureSupport(),
+        makeRenderer: HypervisorEngine.GPURendererMaker? = venus
     ) -> EngineGraphics? {
         HypervisorMachine.acceleratedGraphics(
             for: spec, accelerated: accelerated, displays: displays, restoring: restoring, limits: limits,
-            makeRenderer: makeRenderer)
+            linearTextures: linearTextures, makeRenderer: makeRenderer)
     }
 
     @Test func keepsThe2DGPUWithout3D() {
@@ -64,6 +69,29 @@ import Testing
         let graphics = try #require(Self.graphics(limits: small))
         defer { graphics.gpu.stop() }
         #expect(graphics.highWindow == nil && graphics.gpu.capsets == [1, 2])
+    }
+
+    // The Windows 3D driver aligns its surfaces' rows to 16 bytes, so a Mac whose Metal aligns a linear texture of
+    // their formats to any other keeps such a guest on the 2D GPU, as does an engine that cannot ask. A Linux guest
+    // asks Venus for each image's layout.
+    @Test(arguments: [64, 8]) func refusesWindowsWhereLinearRowsDoNotAlignTo16Bytes(_ bytes: Int) throws {
+        let other = FakeLinearTextureSupport(aligning: "R16G16B16A16 float", to: bytes)
+        #expect(Self.graphics(Self.spec(system: .windows), linearTextures: other) == nil)
+        #expect(Self.graphics(Self.spec(system: .windows), linearTextures: nil) == nil)
+        #expect(
+            AcceleratedGraphicsError.windowsSurfaces(other.alignments)
+                == .windowsSurfaceRows(LinearTextureAlignment(format: "R16G16B16A16 float", bytes: bytes)))
+
+        let windows = try #require(Self.graphics(Self.spec(system: .windows)), "16 bytes for every format")
+        windows.gpu.stop()
+        let unknown = try #require(
+            Self.graphics(Self.spec(system: .windows), linearTextures: FakeLinearTextureSupport(alignments: [])),
+            "no Metal GPU")
+        unknown.gpu.stop()
+        let linux = try #require(Self.graphics(linearTextures: other))
+        linux.gpu.stop()
+        let unasked = try #require(Self.graphics(linearTextures: nil))
+        unasked.gpu.stop()
     }
 }
 
