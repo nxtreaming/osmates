@@ -48,8 +48,8 @@ up, in the render server's rpath, the bundle's Frameworks.
     only at a multiple of 16 bytes, so the driver creates a view's texture at the multiple below the view's offset,
     keeps the texels in between in the descriptor and adds them to every coordinate in the shader. They apply to
     upstream's `main` without the commits above.
-  - OSMates' six commits for sparse resources and min/max filtering, which Direct3D's tiled resources need through
-    vkd3d-proton and DXVK, in five merge requests not sent yet, each on a fork branch at its last commit. The four
+  - OSMates' seven commits for sparse resources and min/max filtering, which Direct3D's tiled resources need through
+    vkd3d-proton and DXVK, in six merge requests not sent yet, each on a fork branch at its last commit. The four
     sparse requests build on each other, in this order:
     - `58592b14` kk: Implement sparse binding on placement sparse resources, on the branch `kk-sparse-binding`.
       Metal 4 maps 64 KB tiles of a heap into placement sparse buffers and textures as operations on the command
@@ -63,8 +63,8 @@ up, in the render server's rpath, the bundle's Frameworks.
       image binds by region of tiles, sparse format properties and mip tails, aliasing and the standard 2D block
       shapes. An image bind of a layer or level the image lacks is dropped. BC, ETC2 and EAC formats get no
       residency: Metal misplaces levels of their placement sparse textures at sizes such as 51 x 65, 1028 x 1028
-      and 1920 x 1080. Residency is not strict: a write to an unbound tile is dropped, but the invocation that wrote
-      it reads it back until the next barrier.
+      and 1920 x 1080. Residency is not strict here: a write to an unbound tile is dropped, but the invocation that
+      wrote it reads it back until the next barrier.
     - `7bc9eca1` kk: Bind sparse images of every type and sample count Metal takes, on the branch
       `kk-sparse-image-types`, as Vulkan requires sparse binding of every image type once the device has it.
       Residency stays with single sample 2D images. A 2D tail maps tile by tile from the memory bound to it. A 3D
@@ -80,10 +80,19 @@ up, in the render server's rpath, the bundle's Frameworks.
       (`56313cb4`, `e6166582`). Metal reduces min/max only from Apple10 GPUs and ignores the mode when a filter is
       nearest, so wherever Metal would not, the shader reads each texel of the filter's footprint through a nearest
       sampler and takes their min or max.
+    - `50fedb44` kk: Implement shaderResourceResidency and residencyNonResidentStrict, on the branch `kk-tier2`, after
+      all of the above; vkd3d-proton gives tiled resources tier 2 and feature level 12_0 with both. Metal's own
+      residency is wrong through a view from a later mip level, so each sparse image the shader can read, write or
+      render to gets a shadow texture whose tiles map a heap of ones wherever the image maps memory, and a sparse read
+      also reads the shadow; texel buffers get a mirror with one word per tile. Metal keeps a dropped write to an
+      unmapped tile in its caches until a resource alias barrier, so stores and atomics to sparse resources check the
+      shadow or mirror first, and framebuffer reads check the attachment's shadow. A sparse buffer's device address
+      carries the distance to its mirror in bits 43 to 47. Shaders get these branches only when the device enables a
+      sparse residency feature.
 - Tests: Khronos' conformance tests run against the driver on a Mac, as Mesa keeps no tests of its own for
   KosmicKrisp. [Conformance](#conformance) compares the fork with 26.3.0, with `a08142c3`, the pin before polygon
-  modes, with `db10c617`, the pin before texel buffer offsets, and with `fa3c7b57`, the pin before sparse resources,
-  and names what no run reached.
+  modes, with `db10c617`, the pin before texel buffer offsets, with `fa3c7b57`, the pin before sparse resources, and
+  with `81f3ba31`, the pin before tiled resources tier 2, and names what no run reached.
 - License: the files `licenses/MIT`, `licenses/Apache-2.0` and `licenses/BSL-1.0` are the tree's own, unchanged.
   `LICENSE-softfloat` is lines 1 to 44 of `src/util/softfloat.c` and `LICENSE-xxhash` lines 1 to 34 of
   `src/util/xxhash.h`, unchanged, the notices of the BSD code the driver builds in. BLAKE3 in `src/util/blake3`, which
@@ -185,11 +194,12 @@ No case failed, crashed or lost the device, and no case that passes on `fa3c7b57
   formats lose blocks or whole levels at sizes such as 51 x 65, 128 x 129, 1028 x 1028, 1920 x 1080 and 4100 x 4100,
   where a texture that is not sparse keeps them, and ASTC and uncompressed formats keep them at every size tried. The
   CTS requires sparse binding of those formats, which they keep; no case binds one at such a size.
-- Residency is not strict: Metal drops a write to an unbound tile, but the invocation that wrote it reads it back until
-  the next barrier, and `dEQP-VK.sparse_resources.buffer.ssbo.read_write.sparse_residency_non_resident_strict` checks
-  exactly that.
-- `shaderResourceResidency` stays off: a sparse read through a texture view from a later mip level reports the
-  residency of the texture's level of the same index, so the `shader_intrinsics` cases fail at mip level 1 with it on.
+- At `81f3ba31` residency is not strict: Metal drops a write to an unbound tile, but the invocation that wrote it
+  reads it back until the next barrier, and
+  `dEQP-VK.sparse_resources.buffer.ssbo.read_write.sparse_residency_non_resident_strict` checks exactly that.
+- At `81f3ba31` `shaderResourceResidency` stays off: a sparse read through a texture view from a later mip level
+  reports the residency of the texture's level of the same index, so the `shader_intrinsics` cases fail at mip level
+  1 with it on.
 - Binds that reach outside their resource or memory: a probe outside the CTS sends binds past a buffer's end, past
   its memory, off a tile, past 2^64, of a layer or level an image lacks, and opaque binds past an image, and finds
   each dropped with Metal's validation layer on; it frees memory that tiles map, reads it through them, and unmaps
@@ -218,6 +228,39 @@ No case failed, crashed or lost the device, and no case that passes on `fa3c7b57
     the reduce cases sample.
   - The cost of the min/max branch on a title: every sample through a sampler that is not immutable takes it once a
     device enables `samplerFilterMinmax`, as vkd3d-proton and DXVK do.
+
+Tiled resources tier 2, the same way: the fork at `81f3ba31` and at `50fedb44`, release builds.
+
+| Group | Cases | `81f3ba31` | `50fedb44` |
+| --- | --- | --- | --- |
+| `dEQP-VK.sparse_resources.*` | 19,402 | 6,172 pass | 8,049 pass, 0 fail, 11,353 not supported |
+| Sparse variants of other groups | 17,384 | 3,178 pass | 5,605 pass, 0 fail, 11,779 not supported |
+| `dEQP-VK.glsl.texture_functions.*` | 7,925 | 4,887 pass | 6,050 pass, 0 fail, 1,875 not supported |
+| The other rows of the table above | 131,276 | 67,658 pass | 67,658 pass, 0 fail |
+| Buffers, device addresses, images, atomics, memory model, robustness, descriptors, blending, input attachments, transform feedback, compute | 151,195 | 99,716 pass | 99,716 pass, 0 fail |
+
+No case failed, crashed or lost the device, and no case that passes on `81f3ba31` stops passing. vkd3d-proton 3.1
+reports tiled resources tier 2 and feature level 12_0 on `50fedb44`.
+
+- All 1,800 `shader_intrinsics` cases the driver supports pass, and so does
+  `dEQP-VK.sparse_resources.buffer.ssbo.read_write.sparse_residency_non_resident_strict`. The 1,620 others are 3D,
+  64-bit, Y'CbCr and packed 10 or 12 bit formats, which have no residency.
+- The last row is about 150,000 cases from the mustpass lists that reach every path the change touches: storage and
+  uniform buffers, buffer device addresses and pointers, image load, store and atomics, the memory model, buffer and
+  image robustness, descriptors, image views, transform feedback, blending, logic ops, write masks, input attachments
+  and compute basics.
+- Outside the CTS: 905,745 residency codes through sampled views from base levels 0 to 3 and layers 0 to 2 and
+  through storage views, on RGBA8, R8, RGBA16F, RGBA32F and D32 arrays with tails, and 56 million texel buffer loads
+  after binds, rebinds and unbinds, none wrong. Writes to unbound tiles of storage buffers, device addresses, texel
+  buffers and storage images, read by the writing invocation, other invocations and later dispatches, and input
+  attachment reads of unbound tiles of color attachments after draws, blending and clears, in layered and multiview
+  passes: all read 0, where `81f3ba31` gets 25 and 1,015,808 wrong.
+- Cost: a read with residency on a sparse image takes about twice as long. Stores, loads and atomics on plain
+  buffers and storage images: within the spread between runs. Sparse buffers +5%, sparse storage images +48%.
+- Untested:
+  - The cost of a framebuffer read with `sparseResidencyImage2D` enabled: one load and a branch, a shadow read on a
+    sparse attachment.
+  - M1 and M2 have 1,024 unique samplers, and with `shaderResourceResidency` a sampler can take a second one.
 
 ## Updating
 
