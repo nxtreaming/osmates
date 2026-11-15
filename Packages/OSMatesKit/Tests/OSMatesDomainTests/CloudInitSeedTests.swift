@@ -123,6 +123,19 @@ import Testing
         #expect(!seed.userData.contains("osmates-rosetta.service\"\n"), "no unit in write_files")
     }
 
+    // cloud-init's timezone module links /etc/localtime behind systemd-timedated, which the agent reads the zone from:
+    // at each boot timedated reads the file again before the agent starts (ADR-0165).
+    @Test func timedatedReadsTheZoneAgainBeforeTheAgentStarts() throws {
+        let script = CloudInitSeed.installScript(user: "dat")
+        let systemd = script.components(separatedBy: "elif command -v openrc-run")[0]
+        let reread = try #require(
+            systemd.range(of: "\n    systemctl try-restart systemd-timedated.service 2> /dev/null || true\n"))
+        let restart = try #require(systemd.range(of: "systemctl restart osmates-agent.service"))
+        let start = try #require(systemd.range(of: "systemctl start osmates-agent.service"))
+        #expect(reread.upperBound <= restart.lowerBound && reread.upperBound <= start.lowerBound)
+        #expect(!script.components(separatedBy: "elif command -v openrc-run")[1].contains("timedated"))
+    }
+
     // useradd only warns about a missing shell, which sshd refuses; Alpine's doas reads /etc/doas.d.
     @Test func installScriptRepairsTheShellAndAddsADoasRule() {
         let script = CloudInitSeed.installScript(user: "dat")
