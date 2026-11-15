@@ -14,8 +14,13 @@ final class Port: @unchecked Sendable {
     private let current = Atomic(-1)
     let upstream: FrameLink
     private let writes = NSLock()
-    private let handler = Mutex<(@Sendable () -> Void)?>(nil)
-    private let stopped = Mutex(false)
+    // In a struct: a Debug build re-wraps a closure that is a Mutex's whole value at each withLock.
+    private let state = Mutex(State())
+
+    private struct State {
+        var handler: (@Sendable () -> Void)?
+        var stopped = false
+    }
 
     init(filter: EgressFilter, upstream: FrameLink) {
         self.filter = filter
@@ -29,7 +34,7 @@ final class Port: @unchecked Sendable {
     }
 
     func fromGuest(_ frames: [UnsafeRawBufferPointer]) {
-        guard let filter, !stopped.withLock({ $0 }) else { return }
+        guard let filter, !isStopped else { return }
         let (batch, notify) = filter.fromGuest(frames, generation: generation)
         if !batch.outputs.isEmpty {
             write(frames, batch)
@@ -67,14 +72,14 @@ final class Port: @unchecked Sendable {
 
     // Frames the filter sends on itself: a hold let through, a RST to the far end.
     func writeUpstream(_ frames: [[UInt8]]) {
-        guard !frames.isEmpty, !stopped.withLock({ $0 }) else { return }
+        guard !frames.isEmpty, !isStopped else { return }
         var batch = EgressFilter.Batch()
         for frame in frames { batch.add(frame) }
         write([], batch)
     }
 
     func toGuest(_ buffers: [UnsafeMutableRawBufferPointer]) -> [Int] {
-        guard let filter, !stopped.withLock({ $0 }), !buffers.isEmpty else { return [] }
+        guard let filter, !isStopped, !buffers.isEmpty else { return [] }
         let own = filter.takeToGuest(generation: generation, room: buffers.count)
         var lengths: [Int] = []
         for (index, frame) in own.enumerated() {
@@ -91,20 +96,22 @@ final class Port: @unchecked Sendable {
         return lengths + filter.fromNetwork(rest, lengths: read, generation: generation)
     }
 
+    private var isStopped: Bool { state.withLock { $0.stopped } }
+
     func onReadable(_ handler: (@Sendable () -> Void)?) {
-        self.handler.withLock { $0 = handler }
+        state.withLock { $0.handler = handler }
         upstream.onReadable(handler)
     }
 
     func notifyReadable() {
-        guard let handler = handler.withLock({ $0 }), let filter else { return }
+        guard let handler = state.withLock({ $0.handler }), let filter else { return }
         filter.queue.async(execute: handler)
     }
 
     func stop() {
-        let wasStopped = stopped.withLock { stopped in
-            defer { stopped = true }
-            return stopped
+        let wasStopped = state.withLock { state in
+            defer { state.stopped = true }
+            return state.stopped
         }
         guard !wasStopped else { return }
         upstream.onReadable(nil)

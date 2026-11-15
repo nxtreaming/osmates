@@ -17,8 +17,8 @@ public final class VirglGPU: @unchecked Sendable {
     private let frames = Atomic<UInt64>(0)
     // Each scanout's count, what each shows and the cursor, as the device last had them on the renderer's thread.
     private let shown: Mutex<Shown>
-    private let displayReads = Mutex<(@Sendable () -> Void)?>(nil)
-    private let displayChanges = Mutex<(@Sendable (_ scanout: Int, GPUDisplayChange) -> Void)?>(nil)
+    // In a struct: a Debug build re-wraps a closure that is a Mutex's whole value at each withLock.
+    private let handlers = Mutex(Handlers())
     // Set once by `start`, before the GPU takes jobs.
     public private(set) var metalDevice: (any MTLDevice)?
     // The capability sets the renderer fills, which the device offers.
@@ -28,6 +28,11 @@ public final class VirglGPU: @unchecked Sendable {
         var frames: [UInt64]
         var scanouts: [GPUScanout?]
         var cursor: GPUCursor?
+    }
+
+    private struct Handlers {
+        var displayRead: (@Sendable () -> Void)?
+        var displayChange: (@Sendable (_ scanout: Int, GPUDisplayChange) -> Void)?
     }
 
     // The scanout's preferred size, which GET_DISPLAY_INFO tells, and its EDID, if any.
@@ -82,7 +87,7 @@ public final class VirglGPU: @unchecked Sendable {
                     renderer: renderer, displays: displays, limits: limits, hostVisible: hostVisible)
                 device.frameChanged = { [weak self] in self?.frames.add(1, ordering: .releasing) }
                 device.displayChanged = { [weak self] scanout, change in self?.noteChange(scanout, change) }
-                device.displayRead = { [weak self] in self?.displayReads.withLock { $0 }?() }
+                device.displayRead = { [weak self] in self?.handlers.withLock { $0.displayRead }?() }
                 device.schedule = { [thread] job in thread.async(job) }
                 self.device = device
                 metalDevice = renderer.metalDevice
@@ -227,17 +232,17 @@ public final class VirglGPU: @unchecked Sendable {
             shown.scanouts = scanouts
             shown.cursor = cursor
         }
-        displayChanges.withLock { $0 }?(index, change)
+        handlers.withLock { $0.displayChange }?(index, change)
     }
 
     // Called on the renderer's thread with each change of a scanout, after the counts above took it.
     public func onDisplayChange(_ handler: (@Sendable (_ scanout: Int, GPUDisplayChange) -> Void)?) {
-        displayChanges.withLock { $0 = handler }
+        handlers.withLock { $0.displayChange = handler }
     }
 
     // Called on the renderer's thread when the guest's driver read a display that `setDisplay` changed.
     public func onDisplayRead(_ handler: (@Sendable () -> Void)?) {
-        displayReads.withLock { $0 = handler }
+        handlers.withLock { $0.displayRead = handler }
     }
 
     // The size GET_DISPLAY_INFO tells from now on, with its EDID; `done` once the device has them.

@@ -143,10 +143,15 @@ final class NetworkAdmissions: Sendable {
     }
 
     private let phases = Mutex<[String: Phase]>([:])
-    private let body = Mutex<(@Sendable () async throws -> Void)?>(nil)
+    // In a struct: a Debug build re-wraps a closure that is a Mutex's whole value at each withLock.
+    private let body = Mutex(Body())
+
+    private struct Body {
+        var run: (@Sendable () async throws -> Void)?
+    }
 
     func admit(with body: @escaping @Sendable () async throws -> Void) {
-        self.body.withLock { $0 = body }
+        self.body.withLock { $0.run = body }
     }
 
     func forget(_ name: String) {
@@ -156,7 +161,7 @@ final class NetworkAdmissions: Sendable {
     }
 
     func admitted(_ name: String) async throws {
-        let body = body.withLock { $0 }
+        let body = body.withLock { $0.run }
         let task = phases.withLock { phases -> Task<Void, any Error>? in
             switch phases[name] {
             case .admitted?: return nil
