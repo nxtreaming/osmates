@@ -57,6 +57,26 @@ function structured(result, tool) {
   return `${result.content.length} content blocks and structured content`;
 }
 
+// screen_capture leaves structured content out beside its image, which some clients drop otherwise; its text names
+// the frame.
+function captured(result) {
+  if (result.isError) {
+    throw new Error(`screen_capture failed: ${JSON.stringify(result.content).slice(0, 300)}`);
+  }
+  const image = result.content.find((block) => block.type === 'image' && block.data);
+  if (!image) {
+    throw new Error(`screen_capture returned no image: ${JSON.stringify(result.content).slice(0, 300)}`);
+  }
+  const text = result.content
+    .filter((block) => block.type === 'text')
+    .map((block) => block.text)
+    .join(' ');
+  if (!text.includes('frame_id')) {
+    throw new Error(`screen_capture's text names no frame_id: ${text.slice(0, 300)}`);
+  }
+  return `an image (${image.mimeType}) and its frame_id`;
+}
+
 for (const { version, era, negotiation } of eras) {
   const client = new Client(
     { name: 'osmates-conformance', version: sdk.version },
@@ -149,9 +169,10 @@ for (const { version, era, negotiation } of eras) {
         skip(version, `tools/call ${tool}`, `${vm} has no display: make the source machine with --display`);
         continue;
       }
-      await check(version, `tools/call ${tool}`, async () =>
-        structured(await client.callTool({ name: tool, arguments: { vm } }), tool),
-      );
+      await check(version, `tools/call ${tool}`, async () => {
+        const result = await client.callTool({ name: tool, arguments: { vm } });
+        return tool === 'screen_capture' ? captured(result) : structured(result, tool);
+      });
     }
     await check(version, 'resources/read info', async () => {
       const { contents } = await client.readResource({ uri: `osmates://${vm}/info` });
