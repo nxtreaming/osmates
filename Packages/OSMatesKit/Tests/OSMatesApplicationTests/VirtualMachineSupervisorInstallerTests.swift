@@ -44,9 +44,9 @@ extension VirtualMachineSupervisorTests {
         store.setConsole("omarchy-n1x-rescue login: ", of: id)
         try await Task.sleep(for: .seconds(1.2))
         #expect(try await omarchyStep(in: supervisor) == .installingLinux(installer: .omarchy), "the installer's run")
-        store.setConsole("arch login: root\r\nPassword: \r\n" + Self.desktopConsole("progress 50"), of: id)
+        store.appendConsole("\r\narch login: root\r\nPassword: \r\n" + Self.desktopConsole("progress 50"), of: id)
         try await until { try await omarchyStep(in: supervisor) == .installingDesktop(fraction: 0.5) }
-        store.setConsole(Self.desktopConsole("progress 50", "progress 100", "installed"), of: id)
+        store.appendConsole(Self.desktopConsole("progress 100", "installed"), of: id)
         try await supervisor.report(.stopped, detail: nil, for: id)
         try await until { try await omarchyStep(in: supervisor) == .finishing }
         launcher.exit(9)

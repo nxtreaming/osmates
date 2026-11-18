@@ -297,8 +297,10 @@ public actor VirtualMachineSupervisor {
     private var interruptions: [VirtualMachineID: CreationInterruption] = [:]
     // Installations a previous daemon left, whose workers may still rejoin.
     private var pendingInstalls: Set<VirtualMachineID> = []
-    // A desktop set-up's last read of its console (ADR-0136).
+    // A desktop set-up's or a Linux installer's reading of its console (ADR-0136).
     private var desktopReads: [VirtualMachineID: DesktopRead] = [:]
+    // The template for agents' set-up's reading of its console (ADR-0162).
+    private var sealReads: [VirtualMachineID: ConsoleReading<TemplateSealReport>] = [:]
     // Installations whose installed system's agent runs the end of their first boot now (ADR-0173).
     private var endingFirstBoots: Set<VirtualMachineID> = []
     // Windows creations whose agent answered, by their reads' run, and the first logon's failed step once their record
@@ -3764,6 +3766,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         defer { releasePlace(of: spec.id) }
         try await runAgainOnceRefused(spec, progress: progress) {
             progress(running)
+            // Each run empties the console log (ADR-0073).
+            desktopReads[spec.id] = nil
+            sealReads[spec.id] = nil
             _ = try await launch(
                 spec, installation: MachineAssignment.Installation(), lock: library.workerLock(of: spec.id),
                 opensWindow: opensWindow)
@@ -3802,14 +3807,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             installed: { try self.installerOutcome(of: spec, installer: installer) })
     }
 
-    // The console's tail at most once a second, as a desktop's set-up's: a failed line fails the creation with the
-    // guest's words.
+    // The console at most once a second, as a desktop's set-up's: a failed line fails the creation with the guest's
+    // words.
     private func installerFailure(of spec: VirtualMachineSpec, installer: LinuxInstaller) -> ServiceError? {
-        let now = ContinuousClock.now
-        if let last = desktopReads[spec.id], now - last.at < Self.desktopReadInterval { return nil }
-        let report = DesktopSetUpReport.read(library.console(of: spec, last: Self.desktopConsoleTail))
-        desktopReads[spec.id] = DesktopRead(at: now, progress: report.progress)
-        return report.failure.map { Self.installerFailed(installer, $0) }
+        guard desktopReadIsDue(spec.id) else { return nil }
+        return desktopReport(of: spec).failure.map { Self.installerFailed(installer, $0) }
     }
 
     // The live system has no agent, so the first answer is the installed system's: it ends that boot once.
@@ -3838,9 +3840,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     static let firstBootEndRetry = Duration.seconds(5)
 
-    // Read once more after the guest's own stop, which counts only after `installed`.
+    // Read to its end after the guest's own stop, which counts only after `installed`.
     private func installerOutcome(of spec: VirtualMachineSpec, installer: LinuxInstaller) throws {
-        let report = DesktopSetUpReport.read(library.console(of: spec, last: Self.desktopConsoleTail))
+        let report = desktopReport(of: spec, ending: true)
         if let failure = report.failure { throw Self.installerFailed(installer, failure) }
         guard report.installed else {
             throw ServiceError.installationFailed(
@@ -3862,46 +3864,75 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         installer.downloadsPackages ? timing.desktopSetUpTimeout : timing.installerSetUpTimeout
     }
 
-    // The console's tail at most once a second: a new progress line shows, and a failed line fails the creation with
-    // the guest's words (ADR-0136).
+    // The console at most once a second: a new progress line shows, and a failed line fails the creation with the
+    // guest's words (ADR-0136).
     private func desktopSetUpFailure(of spec: VirtualMachineSpec, progress: (CreationStep) -> Void) -> ServiceError? {
-        let now = ContinuousClock.now
-        let last = desktopReads[spec.id]
-        if let last, now - last.at < Self.desktopReadInterval { return nil }
-        let report = DesktopSetUpReport.read(library.console(of: spec, last: Self.desktopConsoleTail))
-        desktopReads[spec.id] = DesktopRead(at: now, progress: report.progress ?? last?.progress)
+        guard desktopReadIsDue(spec.id) else { return nil }
+        let report = desktopReport(of: spec)
         if let failure = report.failure { return Self.desktopSetUpFailed(failure) }
-        if let shown = report.progress, shown != last?.progress {
-            progress(.installingDesktop(fraction: Double(shown) / 100))
-        }
+        show(report, of: spec.id, progress: progress)
         return nil
     }
 
-    // Read once more after the guest's own stop, which counts only after `installed`. The last progress lines can land
+    // Read to its end after the guest's own stop, which counts only after `installed`. The last progress lines can land
     // with `installed` between two reads, so the last one shows here.
     private func desktopSetUpOutcome(of spec: VirtualMachineSpec, progress: (CreationStep) -> Void) throws {
-        let report = DesktopSetUpReport.read(library.console(of: spec, last: Self.desktopConsoleTail))
+        let report = desktopReport(of: spec, ending: true)
         if let failure = report.failure { throw Self.desktopSetUpFailed(failure) }
         guard report.installed else {
             throw ServiceError.installationFailed(
                 "The desktop's set-up stopped before it finished; the console log has what it printed.")
         }
-        if let shown = report.progress, shown != desktopReads[spec.id]?.progress {
-            desktopReads[spec.id]?.progress = shown
-            progress(.installingDesktop(fraction: Double(shown) / 100))
-        }
+        show(report, of: spec.id, progress: progress)
+    }
+
+    private func show(_ report: DesktopSetUpReport, of id: VirtualMachineID, progress: (CreationStep) -> Void) {
+        guard let shown = report.progress, shown != desktopReads[id]?.shown else { return }
+        desktopReads[id]?.shown = shown
+        progress(.installingDesktop(fraction: Double(shown) / 100))
     }
 
     private static func desktopSetUpFailed(_ words: String) -> ServiceError {
         .installationFailed("The desktop's set-up said \(guest: words); the console log has what it printed.")
     }
 
+    private func desktopReadIsDue(_ id: VirtualMachineID) -> Bool {
+        guard let at = desktopReads[id]?.at else { return true }
+        return ContinuousClock.now - at >= Self.desktopReadInterval
+    }
+
+    // What the console says so far, read on from where the last read ended. `ending` reads after the guest's stop,
+    // when a last line without its line break counts too.
+    private func desktopReport(of spec: VirtualMachineSpec, ending: Bool = false) -> DesktopSetUpReport {
+        var read = desktopReads[spec.id] ?? DesktopRead()
+        read.at = ContinuousClock.now
+        readConsole(of: spec, into: &read.console)
+        if ending {
+            read.console.end()
+        }
+        desktopReads[spec.id] = read
+        return read.console.report
+    }
+
     private struct DesktopRead {
-        var at: ContinuousClock.Instant
-        var progress: Int?
+        var at: ContinuousClock.Instant?
+        // The progress the creation shows.
+        var shown: Int?
+        var console = ConsoleReading<DesktopSetUpReport>()
+    }
+
+    // Every byte the guest added since the last read, a piece at a time; the worker keeps a run's log within 64 MiB
+    // (ADR-0073).
+    private func readConsole<Report>(of spec: VirtualMachineSpec, into reading: inout ConsoleReading<Report>) {
+        while true {
+            let piece = library.console(of: spec, from: reading.offset, limit: Self.consolePiece)
+            reading.read(piece)
+            guard piece.bytes.count == Self.consolePiece else { return }
+        }
     }
 
     private func sealTemplate(with spec: VirtualMachineSpec, progress: (CreationStep) -> Void) async throws {
+        defer { sealReads[spec.id] = nil }
         try await install(
             "The template", with: spec, showing: .settingUpTemplate, then: .finishing, opensWindow: false,
             within: timing.templateSetUpTimeout, progress: progress,
@@ -3910,17 +3941,26 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // A failed line fails the set-up with the guest's words at once; the guest turns itself off after it anyway.
     private func templateSealFailure(of spec: VirtualMachineSpec) -> ServiceError? {
-        TemplateSealReport.read(library.console(of: spec, last: Self.desktopConsoleTail)).failure.map(
-            Self.templateSealFailed)
+        templateSealReport(of: spec).failure.map(Self.templateSealFailed)
     }
 
     private func templateSealOutcome(of spec: VirtualMachineSpec) throws {
-        let report = TemplateSealReport.read(library.console(of: spec, last: Self.desktopConsoleTail))
+        let report = templateSealReport(of: spec, ending: true)
         if let failure = report.failure { throw Self.templateSealFailed(failure) }
         guard report.sealed else {
             throw ServiceError.installationFailed(
                 "The template's set-up stopped before it finished; the console log has what it printed.")
         }
+    }
+
+    private func templateSealReport(of spec: VirtualMachineSpec, ending: Bool = false) -> TemplateSealReport {
+        var reading = sealReads[spec.id] ?? ConsoleReading()
+        readConsole(of: spec, into: &reading)
+        if ending {
+            reading.end()
+        }
+        sealReads[spec.id] = reading
+        return reading.report
     }
 
     private static func templateSealFailed(_ words: String) -> ServiceError {
@@ -3933,7 +3973,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return template?.becomesTemplate == true && template?.system == .linux
     }
 
-    static let desktopConsoleTail = 16 << 10
+    static let consolePiece = 64 << 10
     static let desktopReadInterval = Duration.seconds(1)
 
     // The boot after a macOS installation that makes the account and installs the guest agent (ADR-0080).
@@ -4212,6 +4252,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     throw ServiceError.installationFailed("The template's set-up stopped before it finished.")
                 }
                 // The same checks and limit as a set-up started here, counted again from the adoption (ADR-0162).
+                defer { sealReads[id] = nil }
                 try await waitUntilInstalled(
                     id, system: "The template", within: timing.templateSetUpTimeout,
                     failure: { self.templateSealFailure(of: spec) },

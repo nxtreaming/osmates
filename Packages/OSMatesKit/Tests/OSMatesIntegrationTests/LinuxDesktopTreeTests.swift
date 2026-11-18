@@ -123,11 +123,12 @@ extension IntegrationTests.LinuxDesktop {
         #expect(again.contains("shows no change"), "\(again)")
         let refused = environment.failure(["vm", "act", name, try element("alpha", in: after).ref, "toggle"])
         #expect(refused?.contains("it takes invoke, select") == true, "\(refused ?? "it toggled")")
-        _ = try environment.act(name, try element("alpha", in: after).ref, "invoke")
+        // beta stays selected: Thunar opens the selected rows, so the invoke gives alpha the cursor first.
+        let invoked = try environment.act(name, try element("alpha", in: after).ref, "invoke")
         let opened = try await environment.eventually(timeout: .seconds(5)) {
             try environment.elements(of: name).tree.elements.first?.name == "alpha - Thunar"
         }
-        #expect(opened, "alpha opens")
+        #expect(opened, "alpha opens: \(invoked)")
         if !opened {
             environment.keepTheScreen(of: name, as: "thunar-alpha")
         }
@@ -237,13 +238,43 @@ extension IntegrationTests.LinuxDesktop {
         let box = try #require(shown?.box, "a box after the scroll")
         #expect(box.y >= 0 && box.y + box.height <= 800)
         let screen = try environment.elements(of: name, ["--scope", "screen", "--elements", "2000"]).tree
-        let others = screen.elements.filter { $0.actions.contains(.scrollIntoView) && $0.app != "firefox-esr" }
-        let listed = others.map { "\($0.app ?? "no app") \($0.native) \($0.name)" }
-        #expect(others.isEmpty, "only Gecko lists scroll_into_view: \(listed)")
+        let others = Self.notOf("firefox-esr", listing: .scrollIntoView, in: screen.elements)
+        #expect(others.isEmpty, "only Gecko lists scroll_into_view: \(others)")
+        let handMade = [
+            AccessibilityElement(ref: "aaaaa1", depth: 0, role: .window, native: "frame", name: "", app: "thunar"),
+            AccessibilityElement(
+                ref: "aaaaa2", depth: 1, role: .button, native: "push button", name: "Back", actions: [.scrollIntoView]),
+            AccessibilityElement(ref: "aaaaa3", depth: 0, role: .window, native: "frame", name: "", app: "firefox-esr"),
+            AccessibilityElement(
+                ref: "aaaaa4", depth: 1, role: .button, native: "push button", name: "far", actions: [.scrollIntoView]),
+        ]
+        #expect(Self.notOf("firefox-esr", listing: .scrollIntoView, in: handMade) == ["thunar push button Back"])
     }
 
-    // GTK 3's toggle cell, in the autostart list of Session and Startup; each toggle writes ~/.config/autostart, and the
-    // second puts the entry back. zenity's GTK 4 check box lists no action (the known issue).
+    // An element names its app only where it differs from its parent's: the others take their nearest ancestor's.
+    static func notOf(_ app: String, listing action: ElementActionKind, in elements: [AccessibilityElement])
+        -> [String]
+    {
+        var ancestors: [(depth: Int, app: String?)] = []
+        var found: [String] = []
+        for element in elements {
+            while let last = ancestors.last, last.depth >= element.depth {
+                ancestors.removeLast()
+            }
+            let own = element.app ?? ancestors.last?.app
+            ancestors.append((element.depth, own))
+            if element.actions.contains(action), own != app {
+                found.append("\(own ?? "no app") \(element.native) \(element.name)")
+            }
+        }
+        return found
+    }
+
+    // GTK 3's toggle cell, in the autostart list of Session and Startup: GTK runs its AT-SPI 'toggle' as the row's
+    // activate, so it lists no toggle and reads checked or not. GTK's own way works: focus puts the view's cursor on
+    // it, and Space toggles it. Each toggle writes ~/.config/autostart, and the second puts the entry back. A GTK 3
+    // check button still takes toggle: Prompt on logout, on the General tab, is toggled and back. zenity's GTK 4 check
+    // box lists no action (the known issue).
     func checkTheToggleCell(of name: String, in environment: IntegrationEnvironment) async throws {
         _ = try environment.detach(
             name, ["zenity", "--list", "--checklist", "--column", "Pick", "--column", "Name", "FALSE", "one"],
@@ -259,26 +290,48 @@ extension IntegrationTests.LinuxDesktop {
         defer { _ = try? guest(name, Self.pkill("xfce4-session-settings"), in: environment) }
         let settings = try #require(
             try await waitForWindow(of: "xfce4-session-settings", on: name, in: environment), "Session and Startup")
-        let tab = try #require(
-            settings.tree.elements.first { $0.role == .tab && $0.name == "Application Autostart" },
-            "the autostart tab among \(settings.tree.elements.filter { $0.role == .tab }.map(\.name))")
-        let shown = try environment.act(name, tab.ref, "select")
+        func tab(_ title: String) throws -> AccessibilityElement {
+            try #require(
+                settings.tree.elements.first { $0.role == .tab && $0.name == title },
+                "the \(title) tab among \(settings.tree.elements.filter { $0.role == .tab }.map(\.name))")
+        }
+        _ = try environment.act(name, try tab("General").ref, "select")
+        func promptOnLogout() throws -> AccessibilityElement {
+            try element("Prompt on logout", in: try environment.elements(of: name))
+        }
+        let prompts = try promptOnLogout().states.contains(.checked)
+        for (step, expected) in [("check button", !prompts), ("check button back", prompts)] {
+            let toggled = try environment.act(name, try promptOnLogout().ref, "toggle")
+            #expect(toggled.hasPrefix("Verified"), "\(step): \(toggled)")
+            #expect(try promptOnLogout().states.contains(.checked) == expected, "\(step): the read after")
+        }
+
+        let shown = try environment.act(name, try tab("Application Autostart").ref, "select")
         #expect(shown.hasPrefix("Verified"), "\(shown)")
+        // The first row's unnamed cell, in the first column.
         func toggleCell() throws -> AccessibilityElement {
             let elements = try environment.elements(of: name).tree.elements
             return try #require(
-                elements.first { $0.native == "table cell" && $0.actions.contains(.toggle) },
+                elements.first { $0.native == "table cell" && $0.name.isEmpty },
                 "an autostart row's toggle cell: \(elements.map(\.name))")
         }
         let before = try toggleCell()
+        #expect(!before.actions.contains(.toggle) && before.actions.contains(.focus), "\(before.actions)")
+        let refused = environment.failure(["vm", "act", name, before.ref, "toggle"])
+        #expect(refused?.contains("does not take that action") == true, "\(refused ?? "it toggled")")
         let checked = before.states.contains(.checked)
         for (step, expected) in [("toggle", !checked), ("toggle back", checked)] {
-            let toggled = try environment.act(name, try toggleCell().ref, "toggle")
-            #expect(toggled.hasPrefix("Verified"), "\(step): \(toggled)")
-            if !toggled.hasPrefix("Verified") {
+            // The second focus finds the focus there already, which shows no change.
+            let focused = try environment.act(name, try toggleCell().ref, "focus")
+            #expect(try toggleCell().states.contains(.focused), "\(step): \(focused)")
+            try environment.run(environment.cli, "vm", "key", name, "space")
+            let read = try await environment.eventually(timeout: .seconds(5)) {
+                try toggleCell().states.contains(.checked) == expected
+            }
+            #expect(read, "\(step): the read after Space")
+            if !read {
                 environment.keepTheScreen(of: name, as: step.replacingOccurrences(of: " ", with: "-"))
             }
-            #expect(try toggleCell().states.contains(.checked) == expected, "\(step): the read after")
         }
     }
 

@@ -406,10 +406,33 @@ impl FakeBus {
         super::Toolkit::named(&app.toolkit.0, &app.toolkit.1)
     }
 
+    // A GTK 3 tree view's cell, whose 'toggle' and 'activate' emit the view's row-activated and change no state.
+    fn gtk_tree_cell(&self, index: usize) -> Option<usize> {
+        let parent = self.objects[index].parent?;
+        (self.toolkit(index) == super::Toolkit::Gtk
+            && self.objects[index].role == super::role::TABLE_CELL
+            && self.objects[parent].interfaces.contains(&interface::TABLE))
+        .then_some(parent)
+    }
+
     fn flip(&mut self, index: usize, bit: u32) {
         let states = &mut self.objects[index].states;
         let word = &mut states.0[(bit / 32) as usize];
         *word ^= 1 << (bit % 32);
+    }
+
+    // gtk_tree_view_set_cursor: the cell's row becomes the only one selected, its cells by RowAt's count.
+    fn select_row_alone(&mut self, view: usize, cell: usize) {
+        let columns = self.objects[view].columns.max(1) as usize;
+        let cells = self.objects[view].children.clone();
+        let row = cells.iter().position(|&child| child == cell).unwrap_or(0) / columns;
+        for (at, child) in cells.into_iter().enumerate() {
+            let states = &mut self.objects[child].states;
+            states.0[0] &= !(1 << state::SELECTED);
+            if at / columns == row {
+                *states = states.with(state::SELECTED);
+            }
+        }
     }
 
     // What the toolkit does with an act, and its answer.
@@ -433,6 +456,7 @@ impl FakeBus {
                         super::role::CHECK_BOX | super::role::TOGGLE_BUTTON
                     );
                 match name.as_str() {
+                    "toggle" | "activate" if self.gtk_tree_cell(index).is_some() => {}
                     "toggle" | "click" | "press" if toggles => self.flip(index, state::CHECKED),
                     "expand or contract" => self.flip(index, state::EXPANDED),
                     _ => {}
@@ -450,6 +474,9 @@ impl FakeBus {
                     object.states.0[0] &= !(1 << state::FOCUSED);
                 }
                 self.objects[index].states = self.objects[index].states.with(state::FOCUSED);
+                if let Some(view) = self.gtk_tree_cell(index) {
+                    self.select_row_alone(view, index);
+                }
                 Ok(Acted::Yes(true))
             }
             Act::ScrollTo if toolkit == super::Toolkit::Gecko => {

@@ -111,7 +111,7 @@ The first line lets you install a screen locker. The second turns sleep back on.
 
 ### Control the desktop from an agent
 
-Agents use the `screen_elements` and `element_action` tools. In Terminal, use `osmates vm elements desk` and `osmates vm act`. Some controls aren't exposed. See [Linux controls have no position](known-issues.md#linux-controls-have-no-position), [GTK 4 checkbox can't be toggled](known-issues.md#gtk-4-checkbox-cant-be-toggled) and [Xfce Settings Manager and Thunar items are missing](known-issues.md#xfce-settings-manager-and-thunar-items-are-missing).
+Agents use the `screen_elements` and `element_action` tools. In Terminal, use `osmates vm elements desk` and `osmates vm act`. Some controls aren't exposed. See [Linux controls have no position](known-issues.md#linux-controls-have-no-position), [GTK 4 checkbox can't be toggled](known-issues.md#gtk-4-checkbox-cant-be-toggled), [GTK 3 list checkbox can't be toggled](known-issues.md#gtk-3-list-checkbox-cant-be-toggled) and [Xfce Settings Manager and Thunar items are missing](known-issues.md#xfce-settings-manager-and-thunar-items-are-missing).
 
 ## Create an Omarchy machine
 

@@ -3,19 +3,19 @@ import OSMatesTesting
 
 @testable import OSMatesDomain
 
-// What osmatesd reads of a desktop creation's console tail: only whole lines of the set-up count, a progress within
-// 0 to 100, and failure words of printable ASCII within their limit (ADR-0136).
+// What osmatesd reads of a desktop creation's console, on from its last read: only whole lines of the set-up count,
+// a progress within 0 to 100, and failure words of printable ASCII within their limit (ADR-0136).
 enum DesktopSetUpConsoleFuzz {
     static let target = FuzzTarget(
-        name: "desktop-setup-console", maximumSize: 16384,
+        name: "desktop-setup-console", maximumSize: 16 * ConsoleReading<DesktopSetUpReport>.lineLimit,
         tokens: [
             "OSMATES-DESKTOP ", "progress ", "installed", "failed ", "\r\n", "\n", "\r", "100", "999", "0",
             "install: exit 100", "\u{1B}[0m", "é", "[   12.345] ",
         ].map { Array($0.utf8) },
         seeds: seeds
     ) { bytes in
-        let tail = String(decoding: bytes, as: UTF8.self)
-        let report = DesktopSetUpReport.read(tail)
+        let report = DesktopSetUpReport.readInPieces(bytes, target: "desktop-setup-console")
+        let console = String(decoding: bytes, as: UTF8.self)
         if let progress = report.progress, !(0...100).contains(progress) {
             fatalError("desktop-setup-console: a progress of \(progress)")
         }
@@ -27,7 +27,7 @@ enum DesktopSetUpConsoleFuzz {
                 fatalError("desktop-setup-console: failure words that are not printable ASCII")
             }
         }
-        if report.installed, !tail.contains("\(LinuxDesktop.consolePrefix)installed") {
+        if report.installed, !console.contains("\(LinuxDesktop.consolePrefix)installed") {
             fatalError("desktop-setup-console: installed without its line")
         }
     }

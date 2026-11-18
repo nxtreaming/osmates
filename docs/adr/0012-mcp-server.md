@@ -82,4 +82,9 @@ It reads a finished task's result from `tasks/get`. Codex 0.167.0 still opens wi
   every one said `public`. The toolbox decides the scope of each list and read, and `server/discover` is always
   `public`, so stdio and HTTP give the same bytes.
 
-Tests: `IntegrationTests.AgentProtocol`, `OSMatesMCPTests`, `MCPProtocolTests.cachesForEveryoneOnlyWhatIsTheSameForEveryone`, `IntegrationTests.ClientContract`, `claudeCodeFollowsATaskToItsResult`, `codexSeesTheScreen`.
+- Point 2 is amended on 2026-11-18: `initialize` sets the connection's version as its line arrives, before its reply,
+  which waits for the instructions' edition and policy ([ADR-0164](0164-free-pro-and-team-editions.md)). A legacy
+  client's next request, sent before that reply, takes the version; it got `-32602` before. A resumed session's
+  replayed `initialize` no longer waits for its reply.
+
+Tests: `IntegrationTests.AgentProtocol`, `OSMatesMCPTests`, `MCPProtocolTests.cachesForEveryoneOnlyWhatIsTheSameForEveryone`, `IntegrationTests.ClientContract`, `claudeCodeFollowsATaskToItsResult`, `codexSeesTheScreen`, `MCPProtocolTests.aRequestRightAfterInitializeTakesItsVersion`.

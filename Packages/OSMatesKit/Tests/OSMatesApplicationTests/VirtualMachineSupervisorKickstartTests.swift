@@ -45,7 +45,7 @@ extension VirtualMachineSupervisorTests {
         try await until { fedoraFirstBootEnds().count == 1 }
         #expect(firstBootEnds().isEmpty, "not Ubuntu's cloud-init wait")
         #expect(try await installerStep(in: supervisor) == .finishing)
-        store.setConsole(Self.desktopConsole("progress 90", "progress 100", "installed"), of: id)
+        store.appendConsole(Self.desktopConsole("progress 100", "installed"), of: id)
         try await supervisor.report(.stopped, detail: nil, for: id)
         launcher.exit(9)
 
@@ -55,6 +55,22 @@ extension VirtualMachineSupervisorTests {
         #expect(await store.configurations[id] == machine)
         #expect(control.powerOffCount == 0 && control.stopCount == 0, "the guest turned itself off")
         #expect(try await events(of: id, in: supervisor).last == .created)
+    }
+
+    // Fedora Workstation printed 20 KB of its shutdown after `installed`, past the 16 KiB of the console once read.
+    @Test func aFedoraInstallationThatPrintsALongShutdownIsInstalled() async throws {
+        let supervisor = makeSupervisor()
+        let (creation, id, _) = try await installingFedora(supervisor)
+        try await until { try await installerStep(in: supervisor) == .installingLinux(installer: .fedoraServer) }
+        store.setConsole(Self.desktopConsole("progress 80", "progress 90"), of: id)
+        try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: id)
+        try await until { fedoraFirstBootEnds().count == 1 }
+
+        store.appendConsole(Self.desktopConsole("progress 100", "installed") + Self.shutdownLines(4000), of: id)
+        try await supervisor.report(.stopped, detail: nil, for: id)
+        launcher.exit(9)
+
+        #expect(try await creation.value.source?.image == MachineTemplate.fedoraServerISOID)
     }
 
     // The %post's failure, or Anaconda's own through its error script, ends the creation with the guest's words.

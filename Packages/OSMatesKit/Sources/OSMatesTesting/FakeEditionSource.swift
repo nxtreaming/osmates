@@ -8,6 +8,8 @@ public final class FakeEditionSource: EditionSource {
         var entitlement: Entitlement
         var failure: (any Error & Sendable)?
         var reads = 0
+        // Reads that wait for `release()`, while it holds them.
+        var held: [CheckedContinuation<Void, Never>]?
     }
 
     private let state: Locked<State>
@@ -31,7 +33,31 @@ public final class FakeEditionSource: EditionSource {
         state.withLock { $0.failure = error }
     }
 
-    public func entitlement() throws -> Entitlement {
+    // Reads from now on wait until `release()`, as a source slow to answer.
+    public func hold() {
+        state.withLock { $0.held = $0.held ?? [] }
+    }
+
+    public func release() {
+        let held = state.withLock { state in
+            defer { state.held = nil }
+            return state.held ?? []
+        }
+        for read in held {
+            read.resume()
+        }
+    }
+
+    public func entitlement() async throws -> Entitlement {
+        await withCheckedContinuation { read in
+            let waits = state.withLock { state in
+                state.held?.append(read)
+                return state.held != nil
+            }
+            if !waits {
+                read.resume()
+            }
+        }
         let (entitlement, failure) = state.withLock { state in
             state.reads += 1
             return (state.entitlement, state.failure)

@@ -3,20 +3,19 @@ import OSMatesTesting
 
 @testable import OSMatesDomain
 
-// What osmatesd reads of the template for agents' set-up console: only whole lines that begin `OSMATES-TEMPLATE `
-// count, and failure words of printable ASCII within their limit (ADR-0162).
+// What osmatesd reads of the template for agents' set-up console, on from its last read: only whole lines that begin
+// `OSMATES-TEMPLATE ` count, and failure words of printable ASCII within their limit (ADR-0162).
 enum TemplateSealConsoleFuzz {
     static let target = FuzzTarget(
-        name: "template-seal-console", maximumSize: 16384,
+        name: "template-seal-console", maximumSize: 16 * ConsoleReading<TemplateSealReport>.lineLimit,
         tokens: [
             "OSMATES-TEMPLATE ", "sealed", "failed ", "failed", "\r\n", "\n", "\r", "machine-id: exit 1",
             "agent: exit 3", "\u{1B}[0m", "é", "[   12.345] ", " ",
         ].map { Array($0.utf8) },
         seeds: seeds
     ) { bytes in
-        let tail = String(decoding: bytes, as: UTF8.self)
-        let report = TemplateSealReport.read(tail)
-        let lines = tail.split(whereSeparator: \.isNewline)
+        let report = TemplateSealReport.readInPieces(bytes, target: "template-seal-console")
+        let lines = String(decoding: bytes, as: UTF8.self).split(whereSeparator: \.isNewline)
         let prefix = TemplateSeal.consolePrefix
         if report.sealed, !lines.contains(where: { $0 == "\(prefix)sealed" }) {
             fatalError("template-seal-console: sealed without its own line")

@@ -1401,6 +1401,13 @@ impl<B: Bus> Source for AtspiSource<B> {
         let (to, path) = (node.to.to_string(), node.path.to_string());
         match call {
             Call::Do(index) => self.act_yes(&to, &path, &Act::Do(*index)),
+            // A row that did not take the cursor would leave the app acting on the rows selected before.
+            Call::Activate(index) => {
+                if focus_first {
+                    self.act_yes(&to, &path, &Act::GrabFocus)?;
+                }
+                self.act_yes(&to, &path, &Act::Do(*index))
+            }
             Call::SelectRow => {
                 let parent = Self::parent(node)?;
                 let index = self.index_in_parent(node)?;

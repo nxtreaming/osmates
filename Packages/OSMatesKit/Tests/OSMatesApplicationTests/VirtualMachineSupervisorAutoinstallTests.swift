@@ -55,7 +55,7 @@ extension VirtualMachineSupervisorTests {
         try await until { firstBootEnds().count == 1 }
         #expect(try await installerStep(in: supervisor) == .finishing)
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: id)
-        store.setConsole(Self.desktopConsole("progress 90", "progress 100", "installed"), of: id)
+        store.appendConsole(Self.desktopConsole("progress 100", "installed"), of: id)
         try await supervisor.report(.stopped, detail: nil, for: id)
         launcher.exit(9)
 

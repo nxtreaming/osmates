@@ -163,6 +163,15 @@ GTK 4 checkboxes have no accessibility action. They show without `toggle` in `sc
 
 Workaround: find the checkbox label with `screen_text` and click its box.
 
+## GTK 3 list checkbox can't be toggled
+
+A checkbox in a GTK 3 list shows without `toggle` in `screen_elements` and `osmates vm elements`. The autostart list in Session and Startup is one. The checkbox still shows whether it's checked.
+
+Workaround: focus the checkbox, then press Space.
+
+- Call `element_action` with `focus` on its reference, or run `osmates vm act <name> <ref> focus`.
+- Press Space with `input_actions`, or run `osmates vm key <name> space`.
+
 ## Xfce Settings Manager and Thunar items are missing
 
 These icon views use exo, whose accessibility support doesn't load with GTK 3. Their items don't appear in `screen_elements` or `osmates vm elements`.

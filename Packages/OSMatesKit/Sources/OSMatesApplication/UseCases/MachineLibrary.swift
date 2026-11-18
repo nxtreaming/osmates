@@ -1826,6 +1826,10 @@ public actor MachineLibrary {
         store.console(of: spec, last: limit)
     }
 
+    public nonisolated func console(of spec: VirtualMachineSpec, from offset: UInt64, limit: Int) -> ConsolePiece {
+        store.console(of: spec, from: offset, limit: limit)
+    }
+
     // Writes the seed of a Linux machine again before a boot, with the current guest agent and name servers, and the
     // person's user-data the machine keeps.
     public func refreshSeed(of machine: MachineConfiguration) async throws {

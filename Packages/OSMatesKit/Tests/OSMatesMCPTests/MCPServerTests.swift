@@ -233,6 +233,33 @@ struct Harness {
         #expect(try await harness.request(3, "ping")["result"] == [:])
     }
 
+    // A client may send its next requests before initialize's reply, which waits for the edition (ADR-0164): they
+    // take the version initialize agreed, as the lines come.
+    @Test func aRequestRightAfterInitializeTakesItsVersion() async throws {
+        let edition = FakeEditionSource(.free(.account, lapse: .unreadable))
+        edition.hold()
+        let harness = Harness(instructions: VirtualMachineToolbox.instructions, edition: edition)
+        let lines: [JSONValue] = [
+            [
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": ["protocolVersion": "2025-06-18", "capabilities": [:], "clientInfo": ["name": "test"]],
+            ],
+            ["jsonrpc": "2.0", "method": "notifications/initialized"],
+            ["jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": ["name": "vm_list", "arguments": [:]]],
+        ]
+        for line in lines {
+            await harness.client.asked(line)
+            await harness.server.receive(try JSONEncoder().encode(line))
+        }
+
+        let list = try await harness.client.response(to: 2)
+        #expect(list["result"]?["structuredContent"]?["machines"]?.arrayValue?.isEmpty == true, "\(list)")
+        #expect(await !harness.client.sent.contains { $0["id"] == 1 }, "initialize's reply still waits")
+        edition.release()
+        let initialized = try await harness.client.response(to: 1)
+        #expect(initialized["result"]?["protocolVersion"] == "2025-06-18")
+    }
+
     @Test func offersTheNewestLegacyVersionForAnUnknownOne() async throws {
         let initialize = try await harness.request(
             1, "initialize", ["protocolVersion": "2030-01-01", "capabilities": [:]])

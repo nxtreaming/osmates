@@ -819,6 +819,18 @@ public struct FileMachineStore: MachineStore {
         return String(decoding: whole, as: UTF8.self)
     }
 
+    public func console(of spec: VirtualMachineSpec, from offset: UInt64, limit: Int) -> ConsolePiece {
+        let none = ConsolePiece(offset: offset, bytes: Data())
+        guard let log = spec.serialConsoleLog, limit > 0, let file = try? FileHandle(forReadingFrom: log) else {
+            return none
+        }
+        defer { try? file.close() }
+        guard let size = try? file.seekToEnd() else { return none }
+        let start = size < offset ? 0 : offset
+        guard (try? file.seek(toOffset: start)) != nil else { return none }
+        return ConsolePiece(offset: start, bytes: (try? file.read(upToCount: limit)) ?? Data())
+    }
+
     // MARK: - Handed files (ADR-0047)
 
     public func size(of file: HandedFile) async throws -> UInt64 {

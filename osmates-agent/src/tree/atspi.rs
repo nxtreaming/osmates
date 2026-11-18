@@ -582,7 +582,8 @@ pub fn enabled(states: &States) -> bool {
     states.has(state::ENABLED) || states.has(state::SENSITIVE)
 }
 
-// A role that toggles, a CHECKABLE element, or one with a toggle action, as GTK 3's toggle cells are.
+// A role that toggles, a CHECKABLE element, or one with a toggle action, as GTK 3's toggle cells are; such an element
+// reads checked or not.
 pub fn toggles(detail: &Detail) -> bool {
     matches!(
         detail.role,
@@ -680,6 +681,18 @@ fn expands(detail: &Detail) -> bool {
     detail.states.has(state::EXPANDABLE) && detail.lists(&EXPAND)
 }
 
+// GTK 3's tree view cell (gtkcellaccessible.c): its 'activate' emits the view's row-activated for its row and leaves
+// the cursor and the selection where they are, and a boolean cell's 'toggle' runs that 'activate', never the
+// renderer's toggled. Its GrabFocus sets the view's cursor on it, which selects its row alone, as a click does.
+fn is_gtk_tree_cell(detail: &Detail) -> bool {
+    detail.toolkit == Toolkit::Gtk && detail.role == role::TABLE_CELL && detail.place.parent_table
+}
+
+// No AT-SPI call toggles GTK 3's toggle cell: its checked state is read, and the view's Space at its cursor toggles it.
+fn takes_toggle(detail: &Detail) -> bool {
+    toggles(detail) && !is_gtk_tree_cell(detail)
+}
+
 // A combo box or menu button opens with its press action or showmenu.
 fn opens_a_menu(detail: &Detail) -> bool {
     matches!(detail.role, role::COMBO_BOX | role::PUSH_BUTTON_MENU)
@@ -719,7 +732,7 @@ fn scrolls(detail: &Detail) -> bool {
 
 // The actions an element takes, in ADR-0058's order.
 pub fn takes(detail: &Detail) -> Vec<Action> {
-    let toggle = toggles(detail) && (detail.lists(&TOGGLE) || detail.lists(&PRESS));
+    let toggle = takes_toggle(detail) && (detail.lists(&TOGGLE) || detail.lists(&PRESS));
     let mut actions = Vec::new();
     if detail.lists(&PRESS)
         || detail.lists(&TOGGLE)
@@ -757,6 +770,9 @@ pub fn takes(detail: &Detail) -> Vec<Action> {
 pub enum Call {
     // Action.DoAction of the action at this index.
     Do(i32),
+    // GrabFocus outside menus and popups, then DoAction of the action at this index: a GTK 3 tree cell's 'activate'
+    // acts on its row once the row is the cursor's and the only one selected.
+    Activate(i32),
     // The parent's Table.AddRowSelection of the element's row.
     SelectRow,
     // The parent's Selection.SelectChild of the element.
@@ -808,17 +824,23 @@ pub fn choose(
 ) -> Result<(Call, Pattern), Refusal> {
     let chosen = match action {
         Action::Invoke => {
-            let pressed = if toggles(detail) {
+            let pressed = if takes_toggle(detail) {
                 Pattern::Toggle
             } else {
                 Pattern::Invoke
             };
+            let press = if is_gtk_tree_cell(detail) {
+                Call::Activate
+            } else {
+                Call::Do
+            };
             detail
                 .first(&PRESS)
-                .map(|index| (Call::Do(index), pressed))
+                .map(|index| (press(index), pressed))
                 .or_else(|| {
                     detail
                         .first(&TOGGLE)
+                        .filter(|_| takes_toggle(detail))
                         .map(|index| (Call::Do(index), Pattern::Toggle))
                 })
                 .or_else(|| select(detail).map(|call| (call, Pattern::SelectionItem)))
@@ -833,7 +855,7 @@ pub fn choose(
                         .map(|call| (call, Pattern::ExpandCollapse))
                 })
         }
-        Action::Toggle if toggles(detail) => detail
+        Action::Toggle if takes_toggle(detail) => detail
             .first(&TOGGLE)
             .or_else(|| detail.first(&PRESS))
             .map(|index| (Call::Do(index), Pattern::Toggle)),
