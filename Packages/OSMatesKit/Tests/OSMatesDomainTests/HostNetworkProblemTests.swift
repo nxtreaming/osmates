@@ -41,6 +41,10 @@ import Testing
         #expect(problem.description.contains("The Mac reaches the internet through en1."))
         #expect(
             problem.description.contains(
+                "On macOS 27.0, the network sharing service stops answering unless the firewall's stealth mode is "
+                    + "on. Until the Mac restarts, run sudo pfctl -E in Terminal"))
+        #expect(
+            problem.description.contains(
                 "turn the firewall on in System Settings > Network > Firewall, turn on Enable stealth mode in its "
                     + "Options, then restart the Mac."))
         problem.firewall = ["Firewall is enabled. (State = 1)", "Firewall stealth mode is on"]
@@ -52,7 +56,11 @@ import Testing
         problem.internet = .noRoute
         #expect(problem.isFirewallOn == nil && problem.isStealthModeOn == nil)
         #expect(problem.description.contains("The Mac has no route to the internet."))
-        #expect(problem.description.contains("If the firewall or its stealth mode is off, turn the firewall on"))
+        #expect(
+            problem.description.contains(
+                "If the firewall or its stealth mode is off, the network sharing service of macOS 27.0 stops "
+                    + "answering."))
+        #expect(problem.description.hasSuffix("Otherwise, restart the Mac and start the machine again."))
     }
 
     // socketfilterfw sets the two apart: stealth mode can stay on with the firewall off, which keeps nothing answering.
@@ -70,12 +78,44 @@ import Testing
         #expect(problem.description.contains("If the firewall or its stealth mode is off"))
     }
 
+    // pfctl -E holds pf until the Mac restarts, so only a cause that may be pf's names it.
+    @Test func namesTheCommandThatHoldsUntilARestartWhereStealthModeMayBeOff() {
+        let command =
+            "Until the Mac restarts, run sudo pfctl -E in Terminal, which loads no filter rules, then start the "
+            + "machine again. To fix it for good,"
+        let firewalls: [[String]] = [
+            [], ["Firewall is disabled. (State = 0)", "Firewall stealth mode is off"],
+            ["Firewall is disabled. (State = 0)", "Firewall stealth mode is on"],
+            ["Firewall is enabled. (State = 1)", "Firewall stealth mode is off"],
+        ]
+        for firewall in firewalls {
+            for cause in [
+                HostNetworkProblem.Cause.noAnswer(afterMilliseconds: 8000), .pending(waitedMilliseconds: 9000),
+                .disconnected("The attachment failed."),
+            ] {
+                let problem = HostNetworkProblem(step: .createNetwork, cause: cause, firewall: firewall)
+                let suggestion = problem.explanation(machine: "dev").suggestion
+                #expect(suggestion?.contains(command) == true, "\(firewall) \(cause)")
+            }
+        }
+        let quiet: [HostNetworkProblem] = [
+            HostNetworkProblem(
+                step: .createNetwork, cause: .noAnswer(afterMilliseconds: 8000),
+                firewall: ["Firewall is enabled. (State = 1)", "Firewall stealth mode is on"]),
+            Self.refused(1009), Self.refused(1001),
+            HostNetworkProblem(step: .startInterface, cause: .socket(code: 55, meaning: "No buffer space available")),
+        ]
+        for problem in quiet {
+            #expect(problem.explanation(machine: "dev").suggestion?.contains("pfctl") == false, "\(problem.cause)")
+        }
+    }
+
     // ADR-0104: the suggestion follows the cause, never says to start without a network, which is the action, nor to
     // update; macOS's change since a machine last had its network joins the problem.
     @Test func suggestsByCauseAndOffersTheStartWithoutNetworkAsItsAction() {
         let unanswered = HostNetworkProblem(step: .createNetwork, cause: .noAnswer(afterMilliseconds: 8000))
         let cases: [(HostNetworkProblem, String)] = [
-            (unanswered, "If the firewall or its stealth mode is off, turn the firewall on"),
+            (unanswered, "If the firewall or its stealth mode is off, the network sharing service"),
             (
                 HostNetworkProblem(
                     step: .createNetwork, cause: .noAnswer(afterMilliseconds: 8000),

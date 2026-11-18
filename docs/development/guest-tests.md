@@ -308,8 +308,9 @@ split, split-DNS and full variants, then a full-tunnel VPN you already use, if a
 `scripts/probes/nw03` instead, `--row` one row, such as `stealth-off-after-restart` right after a restart, and
 `--windows <machine>` adds a Windows clone. It asks for your password once, uses root only for `socketfilterfw`,
 `kill`, `killall` and `wg-quick`, and its trap puts the firewall, InternetSharing and the tunnel back however it ends.
-In the sharing-hung row it asks you to press Start Without Network in the library. macOS's network sharing service,
-once it stops answering, comes back only with a restart of the Mac: the script asks it for a network after each row,
+In the sharing-hung row it asks you to press Start Without Network in the library. Once macOS's network sharing
+service stops answering, `sudo pfctl -E` brings it back until the Mac restarts, but the matrix asks for a restart
+instead: pf held on would hide the bug in the rows after. The script asks the service for a network after each row,
 and stops and says so when it does not answer, so a run can leave the Mac to restart. In the full bed row the Mac may
 have no internet for a few minutes. Run it with no other machine running; it writes its table and the Mac's routes to
 `.build/network-matrix` ([ADR-0078](../adr/0078-network-start-and-readiness.md)).

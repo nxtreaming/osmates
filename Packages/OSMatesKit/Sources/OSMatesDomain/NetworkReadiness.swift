@@ -153,9 +153,7 @@ public struct HostNetworkProblem: Codable, Hashable, Sendable, CustomStringConve
         }
     }
 
-    // On macOS 27.0.x the service stops answering while nothing holds pf's reference, as with the firewall or its
-    // stealth mode off, the default; it does not recover until the Mac restarts. Stealth mode is set in the firewall's
-    // Options, which only a firewall that is on offers.
+    // Nothing holding pf hangs macOS 27.0's sharing service: pfctl -E holds pf until a restart, stealth mode for good.
     private var advice: String {
         let restart = "Restart the Mac and start the machine again."
         if case .socket = cause {
@@ -171,20 +169,25 @@ public struct HostNetworkProblem: Codable, Hashable, Sendable, CustomStringConve
             default: "Start the machine again."
             }
         }
-        let why = "On macOS 27.0, the network sharing service stops answering unless the firewall's stealth mode is on"
+        let why =
+            "On macOS 27.0, the network sharing service stops answering unless the firewall's stealth mode is on."
+        let now =
+            "Until the Mac restarts, run sudo pfctl -E in Terminal, which loads no filter rules, then start the "
+            + "machine again. To fix it for good,"
         switch (isFirewallOn, isStealthModeOn) {
         case (true?, true?):
             return restart
         case (false?, _):
-            return why + ": turn the firewall on in System Settings > Network > Firewall, turn on Enable stealth mode "
-                + "in its Options, then restart the Mac."
+            return "\(why) \(now) turn the firewall on in System Settings > Network > Firewall, turn on Enable stealth "
+                + "mode in its Options, then restart the Mac."
         case (_, false?):
-            return why + ": turn on Enable stealth mode in System Settings > Network > Firewall > Options, then "
+            return "\(why) \(now) turn on Enable stealth mode in System Settings > Network > Firewall > Options, then "
                 + "restart the Mac."
         default:
-            return "If the firewall or its stealth mode is off, turn the firewall on in System Settings > Network > "
-                + "Firewall and Enable stealth mode in its Options first: on macOS 27.0 the network sharing service "
-                + "stops answering without them. " + restart
+            return "If the firewall or its stealth mode is off, the network sharing service of macOS 27.0 stops "
+                + "answering. \(now) turn the firewall on in System Settings > Network > Firewall, turn on Enable "
+                + "stealth mode in its Options, then restart the Mac. Otherwise, restart the Mac and start the machine "
+                + "again."
         }
     }
 

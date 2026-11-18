@@ -19,6 +19,7 @@ public final class VmnetInterface: @unchecked Sendable {
     public let maximumFrameSize: Int
     private let reference: interface_ref
     private let network: VmnetNetwork
+    private let functions: VmnetInterfaceFunctions
     // vmnet calls back on it when frames arrive, which a guest waits for (ADR-0070).
     private let queue: DispatchQueue
     private let calls: VmnetCalls
@@ -29,12 +30,14 @@ public final class VmnetInterface: @unchecked Sendable {
     private var stopped = false
 
     private init(
-        reference: interface_ref, network: VmnetNetwork, queue: DispatchQueue, calls: VmnetCalls, started: Started
+        reference: interface_ref, network: VmnetNetwork, queue: DispatchQueue, calls: VmnetCalls,
+        functions: VmnetInterfaceFunctions, started: Started
     ) {
         self.reference = reference
         self.network = network
         self.queue = queue
         self.calls = calls
+        self.functions = functions
         maximumFrameSize = started.frameSize
         readLimit = max(started.readLimit, 1)
         writeLimit = max(started.writeLimit, 1)
@@ -43,7 +46,7 @@ public final class VmnetInterface: @unchecked Sendable {
     // Through `VmnetCalls`, which bounds the wait for the start block. The block can run before the start returns the
     // handle, so whichever comes second answers.
     static func start(
-        on network: VmnetNetwork, offloads: Offloads, calls: VmnetCalls,
+        on network: VmnetNetwork, offloads: Offloads, calls: VmnetCalls, functions: VmnetInterfaceFunctions,
         answer: @escaping @Sendable (Result<VmnetInterface, VmnetError>) -> Void
     ) {
         let queue = DispatchQueue(label: "com.osmates.vmnet.interface", qos: .userInitiated)
@@ -65,11 +68,11 @@ public final class VmnetInterface: @unchecked Sendable {
             answer(
                 .success(
                     VmnetInterface(
-                        reference: reference.reference, network: network, queue: queue, calls: calls, started: started)
+                        reference: reference.reference, network: network, queue: queue, calls: calls,
+                        functions: functions, started: started)
                 ))
         }
-        let reference = vmnet_interface_start_with_network(network.reference, description, queue) {
-            status, parameters in
+        let reference = functions.start(network.reference, description, queue) { status, parameters in
             var started = Started(status: status)
             if let parameters {
                 started.frameSize = Int(xpc_dictionary_get_uint64(parameters, vmnet_max_packet_size_key))
@@ -110,11 +113,7 @@ public final class VmnetInterface: @unchecked Sendable {
     public func onReadable(_ handler: (@Sendable () -> Void)?) {
         guard enter() else { return }
         defer { leave() }
-        guard let handler else {
-            vmnet_interface_set_event_callback(reference, .VMNET_INTERFACE_PACKETS_AVAILABLE, nil, nil)
-            return
-        }
-        vmnet_interface_set_event_callback(reference, .VMNET_INTERFACE_PACKETS_AVAILABLE, queue) { _, _ in handler() }
+        functions.onReadable(reference, handler.map { (queue, $0) })
     }
 
     // Sends frames to the network; vmnet takes all of a batch or none, and a frame it refuses is lost, as on a wire.
@@ -126,7 +125,7 @@ public final class VmnetInterface: @unchecked Sendable {
             let batch = remaining.prefix(writeLimit)
             remaining = remaining.dropFirst(batch.count)
             Self.withPackets(batch.map { UnsafeMutableRawBufferPointer(mutating: $0) }) { packets, count in
-                _ = vmnet_write(reference, packets, &count)
+                _ = functions.write(reference, packets, &count)
             }
         }
     }
@@ -136,7 +135,7 @@ public final class VmnetInterface: @unchecked Sendable {
         guard enter() else { return [] }
         defer { leave() }
         return Self.withPackets(Array(buffers.prefix(readLimit))) { packets, count in
-            guard vmnet_read(reference, packets, &count) == .VMNET_SUCCESS else { return [] }
+            guard functions.read(reference, packets, &count) == .VMNET_SUCCESS else { return [] }
             return (0..<Int(count)).map { packets[$0].vm_pkt_size }
         }
     }
@@ -150,10 +149,10 @@ public final class VmnetInterface: @unchecked Sendable {
             return wasStopped
         }
         guard !wasStopped else { return }
-        vmnet_interface_set_event_callback(reference, .VMNET_INTERFACE_PACKETS_AVAILABLE, nil, nil)
-        let (handle, queue) = (InterfaceReference(reference: reference), self.queue)
+        functions.onReadable(reference, nil)
+        let (handle, queue, functions) = (InterfaceReference(reference: reference), self.queue, self.functions)
         calls.stop(keeping: network) { answer in
-            let status = vmnet_stop_interface(handle.reference, queue) { _ in answer(.success(())) }
+            let status = functions.stop(handle.reference, queue) { _ in answer(.success(())) }
             if status != .VMNET_SUCCESS {
                 answer(.failure(VmnetError(operation: .stopInterface, status: status)))
             }
@@ -193,4 +192,39 @@ public final class VmnetInterface: @unchecked Sendable {
         var count = Int32(buffers.count)
         return body(packets, &count)
     }
+}
+
+// vmnet's interface calls; unit tests, which vmnet makes no interface for, put stand-ins in their place.
+struct VmnetInterfaceFunctions: Sendable {
+    var start:
+        @Sendable (
+            vmnet_network_ref, xpc_object_t, DispatchQueue,
+            @escaping @Sendable (vmnet_return_t, xpc_object_t?) -> Void
+        ) -> interface_ref?
+    var onReadable: @Sendable (interface_ref, (DispatchQueue, @Sendable () -> Void)?) -> Void
+    var read: @Sendable (interface_ref, UnsafeMutablePointer<vmpktdesc>, UnsafeMutablePointer<Int32>) -> vmnet_return_t
+    var write: @Sendable (interface_ref, UnsafeMutablePointer<vmpktdesc>, UnsafeMutablePointer<Int32>) -> vmnet_return_t
+    var stop: @Sendable (interface_ref, DispatchQueue, @escaping @Sendable (vmnet_return_t) -> Void) -> vmnet_return_t
+
+    static let vmnet = VmnetInterfaceFunctions(
+        start: { network, description, queue, started in
+            vmnet_interface_start_with_network(network, description, queue) { status, parameters in
+                started(status, parameters)
+            }
+        },
+        onReadable: { reference, readable in
+            guard let readable else {
+                vmnet_interface_set_event_callback(reference, .VMNET_INTERFACE_PACKETS_AVAILABLE, nil, nil)
+                return
+            }
+            let handler = readable.1
+            vmnet_interface_set_event_callback(reference, .VMNET_INTERFACE_PACKETS_AVAILABLE, readable.0) { _, _ in
+                handler()
+            }
+        },
+        read: { vmnet_read($0, $1, $2) },
+        write: { vmnet_write($0, $1, $2) },
+        stop: { reference, queue, stopped in
+            vmnet_stop_interface(reference, queue) { status in stopped(status) }
+        })
 }

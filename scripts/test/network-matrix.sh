@@ -2,9 +2,10 @@
 # The network matrix of ADR-0078, run by a person on their Mac with no other machine running. Each row puts the Mac in
 # a state, runs IntegrationTests/NetworkStart with OSMATES_NETWORK_CONDITION set to the row, and records what the
 # suite printed, the Mac's routes and, in the tunnel and vpn rows, whether the Mac reached the internet meanwhile in
-# .build/network-matrix/<date>.md. The trap puts the Mac back however it ends, but for macOS's network sharing
-# service: once it stops answering, only a restart of the Mac brings it back, so after each row the probe asks it for
-# a network, and the matrix stops and says so when it does not answer.
+# .build/network-matrix/<date>.md. The trap puts the Mac back however it ends, except macOS's network sharing
+# service: once it stops answering, `sudo pfctl -E` brings it back until a restart, yet pf held on would hide the bug
+# in later rows. So after each row the probe asks it for a network, and the matrix stops and asks for a restart when
+# it does not answer.
 #
 # Rows: stealth-on, stealth-off (the firewall's stealth mode), sharing-hung (InternetSharing stopped with SIGSTOP),
 # sharing-killed (killed as a start begins; launchd starts it again), tunnel-split, tunnel-split-dns, tunnel-full (a
