@@ -153,3 +153,11 @@ date: 2026-11-10
   Tests: `VirglRendererTests.importsVenusMemoryAnotherContextShares`,
   `LinearTextureAlignmentTests.rowsOfDisplayFormatsAlignTo16Bytes`,
   `IntegrationTests.LinuxOnTheEngine.runsVulkanThroughVenusOnADesktop`.
+- Point 5 is amended again on 2026-11-18: an export allocation takes the shared memory path whatever handle types its
+  `VkExportMemoryAllocateInfo` names. Mesa's Venus replaces the handle types an application asks for with the
+  renderer's, the dma-buf type only where the host has `VK_EXT_external_memory_dma_buf`, so on this host they are 0.
+  The memory of a Direct3D 12 swapchain buffer was then a plain KosmicKrisp allocation, and the server refused its
+  blob (`mem is not exportable`), which the guest got as `ERR_UNSPEC`. The render server comes from the fork at
+  `b6e26840`, a fifth commit on the branch `venus-shm-import`. Tests:
+  `VirglRendererTests.importsVenusMemoryAnotherContextShares` makes such a buffer's image, memory and blob, and another
+  context's image on that blob.

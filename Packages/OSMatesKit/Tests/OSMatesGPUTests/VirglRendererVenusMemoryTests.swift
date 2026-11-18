@@ -96,8 +96,26 @@ extension VirglRendererTests {
         #expect(try run(2, V.destroy(buffer: 31, device: 3) + V.free(10, device: 3)), "freed after the detach")
         #expect(try succeeds(2, V.resourceProperties(device: 3, resource: 102)), "context 2 goes on")
 
-        // An exported allocation of the device-local type, as a shared Direct3D texture is, made a blob and imported.
-        #expect(try succeeds(1, V.allocate(20, device: 3, size: 65536, type: 0, exporting: V.opaqueFD)))
+        let first = try #require(replies[1])
+        #expect(try succeeds(1, V.swapchainImage(40, device: 3, width: 800, height: 600)))
+        #expect(try call(1, V.requirements(of: 40, device: 3))?.type == V.getImageMemoryRequirements)
+        let size = first.loadUnaligned(fromByteOffset: 12, as: UInt64.self)
+        let types = first.loadUnaligned(fromByteOffset: 28, as: UInt32.self)
+        #expect(size >= 800 * 600 * 4 && types & 1 != 0, "size \(size), memory types \(types)")
+        // No handle type: the guest's Venus replaces the ones asked for with the renderer's, and this host has none.
+        let memory = V.allocate(41, device: 3, size: size, type: 0, exporting: V.noHandleType, dedicatedTo: 40)
+        #expect(try succeeds(1, memory))
+        #expect(try succeeds(1, V.bind(image: 40, memory: 41, device: 3)))
+        // The guest's kernel driver rounds a blob up to 16 KiB.
+        let pages = (size + 16383) / 16384 * 16384
+        #expect(try ok(R.createBlob(204, flags: 2, blob: 41, size: pages, context: 1)), "the buffer's blob")
+        #expect(try ok(R.request(R.header(0x0202, context: 2) + R.words(204, 0))))
+        #expect(try succeeds(2, V.resourceProperties(device: 3, resource: 204)))
+        #expect(try succeeds(2, V.swapchainImage(43, device: 3, width: 800, height: 600)))
+        #expect(try succeeds(2, V.allocate(42, device: 3, size: size, type: 0, importing: 204, dedicatedTo: 43)))
+        #expect(try succeeds(2, V.bind(image: 43, memory: 42, device: 3)))
+
+        #expect(try succeeds(1, V.allocate(20, device: 3, size: 65536, type: 0, exporting: V.noHandleType)))
         #expect(try ok(R.createBlob(201, flags: 2, blob: 20, size: 65536, context: 1)))
         #expect(try ok(R.request(R.header(0x0202, context: 2) + R.words(201, 0))))
         #expect(try succeeds(2, V.resourceProperties(device: 3, resource: 201)))
@@ -130,10 +148,13 @@ enum VenusCommands {
     static let allocateMemory: UInt32 = 21
     static let freeMemory: UInt32 = 22
     static let bindBufferMemory: UInt32 = 28
+    static let bindImageMemory: UInt32 = 29
+    static let getImageMemoryRequirements: UInt32 = 31
     static let createFence: UInt32 = 35
     static let waitForFences: UInt32 = 39
     static let createBuffer: UInt32 = 50
     static let destroyBuffer: UInt32 = 51
+    static let createImage: UInt32 = 54
     static let createCommandPool: UInt32 = 85
     static let allocateCommandBuffers: UInt32 = 88
     static let beginCommandBuffer: UInt32 = 90
@@ -144,6 +165,7 @@ enum VenusCommands {
     static let seekReplyCommandStream: UInt32 = 179
     static let memoryResourceProperties: UInt32 = 192
     static let invalidExternalHandle: Int32 = -1_000_072_003
+    static let noHandleType: UInt32 = 0
     static let opaqueFD: UInt32 = 1
 
     static func u64(_ value: UInt64) -> [UInt32] {
@@ -188,16 +210,35 @@ enum VenusCommands {
 
     static func allocate(
         _ id: UInt64, device: UInt64, size: UInt64, type: UInt32, importing resource: UInt32? = nil,
-        exporting handleTypes: UInt32? = nil
+        exporting handleTypes: UInt32? = nil, dedicatedTo image: UInt64? = nil
     ) -> [UInt32] {
         var chain = u64(0)
         if let resource {
-            chain = u64(1) + [1_000_384_002] + u64(0) + [resource]
+            chain = u64(1) + [1_000_384_002] + chain + [resource]
         } else if let handleTypes {
-            chain = u64(1) + [1_000_072_002] + u64(0) + [handleTypes]
+            chain = u64(1) + [1_000_072_002] + chain + [handleTypes]
+        }
+        if let image {
+            chain = u64(1) + [1_000_127_001] + chain + u64(image) + u64(0)
         }
         return header(allocateMemory) + u64(device) + u64(1) + [5] + chain + u64(size) + [type] + u64(0) + u64(1)
             + u64(id)
+    }
+
+    static func swapchainImage(_ id: UInt64, device: UInt64, width: UInt32, height: UInt32) -> [UInt32] {
+        let formats: [UInt32] = u64(1) + [1_000_147_000] + u64(0) + [2] + u64(2) + [44, 50]
+        let external: [UInt32] = u64(1) + [1_000_072_001] + formats + [noHandleType]
+        let fields: [UInt32] = [8, 1, 44, width, height, 1, 1, 1, 1, 1, 0x17, 0, 0] + u64(0) + [0]
+        return header(createImage) + u64(device) + u64(1) + [14] + external + fields + u64(0) + u64(1) + u64(id)
+    }
+
+    // Its reply has the size at byte 12, the alignment at byte 20 and the memory type bits at byte 28.
+    static func requirements(of image: UInt64, device: UInt64) -> [UInt32] {
+        header(getImageMemoryRequirements) + u64(device) + u64(image) + u64(1)
+    }
+
+    static func bind(image: UInt64, memory: UInt64, device: UInt64) -> [UInt32] {
+        header(bindImageMemory) + u64(device) + u64(image) + u64(memory) + u64(0)
     }
 
     static func free(_ memory: UInt64, device: UInt64) -> [UInt32] {
