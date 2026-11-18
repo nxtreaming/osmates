@@ -262,6 +262,19 @@ date: 2026-10-28
 - The egress log can use the same line, chain and verify; the credential proxy and session recording add their records through
   `AuditRecorder`.
 
+## Measurements
+
+On 2026-10-30, main `2bfb93d`, with this Mac's trail of 8,316 KB:
+
+- `osmates audit show` of a deleted machine printed its 303 lines in 1.74 s.
+- `osmates audit verify` exited 0 in 10.39 s.
+- `log show` alone, from the trail's first record, took 15.17 s and returned 152 heads, the oldest from 2026-10-30
+  16:25:50.
+
+`verify` stays a request: it ends well within a minute. On 2026-11-01, main `64cf02b`, `IntegrationTests.Audit` passed
+5 of 5 on a library Debian 13 machine, and the Windows suite's `file-copy`, `desktop-programs`, `desktop-run`, `paste`
+and `audit` steps passed on a clone of the Windows base.
+
 ## Amendments
 
 - Amends the table of [ADR-0004](0004-layered-architecture.md): the domain imports Foundation and Apple's pure frameworks Compression

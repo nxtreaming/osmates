@@ -183,14 +183,30 @@ date: 2026-11-02
 
     | Arm | First request | Session | Turns | Calls | Time | Right |
     |---|---|---|---|---|---|---|
-    | MCP | pending | | | | | |
-    | MCP, no tool search | pending | | | | | |
-    | `osmates agent` and skill | pending | | | | | |
+    | MCP | 19,875 | 777,630 in, 836 out | 23 | 15 | 85.9 s | 3 of 3 |
+    | MCP, no tool search | 53,617 | 1,506,940 in, 696 out | 21 | 14 | 86.5 s | 3 of 3 |
+    | `osmates agent` and skill | 18,742 | 1,122,378 in, 659 out | 34 | 23 | 128.8 s | 3 of 3 |
+
+    Measured on 2026-11-03, main `bcc43a5b`, with `claude-opus-5-5`; input counts the cache. Neither deny run made a
+    `screen_text` call. The skill arm's session cost more than MCP's with tool search, so the skill is to keep only
+    what the next paragraph names.
 
     A deny rule on `screen_text` in one MCP run, and on `osmates agent text` and `osmates agent call screen_text` in
     one skill run, keeps each call out; any route around them is written here. Should the skill arm not cost less than
     MCP with tool search, the skill keeps its description, the session rule and a pointer to `osmates agent guide`;
     point 14 does not wait on it.
+
+    The time of one call, on 2026-11-02, main `bcc43a5b`, on a library Debian 13 machine: 20 `osmates agent move`
+    commands against 20 `input_actions` calls in one `osmates mcp` session, after one untimed call each. Both runs had
+    a high load.
+
+    | Run | Load | Command, median | Command, p90 | MCP, median | MCP, p90 |
+    |---|---|---|---|---|---|
+    | First | 81 to 192 | 413 ms | 432 ms | 207 ms | 221 ms |
+    | Again | 79 to 110 | 417 ms | 434 ms | 206 ms | 221 ms |
+
+    The command's median is over 100 ms above MCP's, so `ClientLocator` is to cache each process's signature by
+    `<pid>@<start>`.
 
 ## Consequences
 
@@ -206,7 +222,8 @@ date: 2026-11-02
 - On MCP, `input_actions` without images, `vm_stop` and `control_release` gain structured content; `tools/list` does
   not change.
 - The plugin no longer registers MCP.
-- Each command starts a process, opens a connection and walks the processes above it; its duration remains to be measured.
+- Each command starts a process, opens a connection and walks the processes above it: about 200 ms more than an MCP
+  call (point 15), until `ClientLocator` caches signatures.
 
 ## Alternatives
 
