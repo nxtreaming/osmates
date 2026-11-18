@@ -18,7 +18,7 @@ the render server path it would fork and exec when the worker handed it none nam
   as `ec7b7cd9`). It builds on macOS as it is.
 - Fork: `main` mirrors upstream's `main`. `osmates` is upstream's `main` at `01637fc76f59` plus OSMates' commits, one
   or a series for each merge request, in this order, each signed. The seven vrend commits sent upstream each carry
-  their test in virglrenderer's `tests/`. `8474628c` and the four vkr commits have none there; OSMates' tests cover
+  their test in virglrenderer's `tests/`. `8474628c` and the five vkr commits have none there; OSMates' tests cover
   them, as their entries say:
   - `85adc179` vrend/blitter: build GLSL ES 3.00 shaders on ES 3.0 hosts,
     [!1713](https://gitlab.freedesktop.org/virgl/virglrenderer/-/merge_requests/1713). The blitter's shaders asked
@@ -58,10 +58,10 @@ the render server path it would fork and exec when the worker handed it none nam
     `GL_FRAMEBUFFER_INCOMPLETE_MULTISAMPLE`. Where multisample textures come from `GL_ANGLE_texture_multisample`,
     vrend no longer reports implicit MSAA, and an incomplete framebuffer logs each attachment's format and samples.
     `VirglRendererTests.offersMultisampling` checks that the capability set reports no implicit MSAA.
-  - `1339c23f`, `7e1bc962`, `b80101bc`, `9a313961` vkr: Venus memory shared between contexts as host memory, one
-    merge request of four commits on the branch `venus-shm-import`, not yet sent. A Windows guest's Direct3D
-    processes open each other's surfaces as Venus blobs, and on a host that imports host memory every such import
-    failed.
+  - `1339c23f`, `7e1bc962`, `b80101bc`, `9a313961`, `b6e26840` vkr: Venus memory shared between contexts as host
+    memory, one merge request of five commits on the branch `venus-shm-import`, not yet sent. A Windows guest's
+    Direct3D processes open each other's surfaces as Venus blobs, and on a host that imports host memory every such
+    import failed.
     - `1339c23f` vkr: share one reference counted map between shm memory and resources. A resource made from shm
       memory had an fd where its map belonged, which its destroy unmapped as a pointer.
     - `7e1bc962` vkr: report the properties of shm resources as host memory, from
@@ -71,6 +71,10 @@ the render server path it would fork and exec when the worker handed it none nam
     - `9a313961` vkr: allocate export memory as shm on hosts that import host memory, whatever the spoofed type
       says, with the driver's own flags for a shm blob's mappability and cache mode. dma-buf and opaque memory keep
       the guest's flags.
+    - `b6e26840` vkr: allocate export memory as shm without a handle type. Mesa's Venus replaces the handle types an
+      application asks for with the renderer's, and a host without `VK_EXT_external_memory_dma_buf` has none, so a
+      Direct3D 12 swapchain buffer's memory came with handle types 0, took no shm path, and its blob was refused.
+      `VkExportMemoryAllocateInfo` now marks an export allocation whatever handle types it carries.
 
     `tests/` has no test of Venus, and upstream's CI runs dEQP-VK over Venus on lavapipe, which exports dma-bufs and
     never takes these paths; each commit's message says so. OSMates tests them on the Mac:
@@ -78,10 +82,12 @@ the render server path it would fork and exec when the worker handed it none nam
       (`Packages/OSMatesKit/Tests/OSMatesGPUTests/VirglRendererVenusMemoryTests.swift`) drives two Venus contexts
       through the render server and KosmicKrisp, with no guest: the properties and import of one context's shm
       resource in the other, the refusal past its size, a GPU write through the imported memory after the detach that
-      the resource's own map reads, the free, an export allocation of the device-local type made a blob, imported and
-      mapped as cached, and a blob larger than its memory refused. It does not show that `b80101bc`'s memory keeps the
-      map after the detach: it passes against a build without that reference too, as KosmicKrisp's buffer over the
-      map keeps the GPU on the same pages ([ADR-0166](../../docs/adr/0166-vulkan-through-venus-on-kosmickrisp.md)).
+      the resource's own map reads, the free, a Direct3D 12 swapchain buffer as Venus' win32 driver sends it (a linear
+      800 x 600 image, its dedicated export memory with no handle type, the bind, a shareable blob, another context's
+      import and image on it), export allocations of the device-local type made blobs, imported and mapped as cached,
+      and a blob larger than its memory refused. It does not show that `b80101bc`'s memory keeps the map after the
+      detach: it passes against a build without that reference too, as KosmicKrisp's buffer over the map keeps the GPU
+      on the same pages ([ADR-0166](../../docs/adr/0166-vulkan-through-venus-on-kosmickrisp.md)).
     - `IntegrationTests.LinuxOnTheEngine.runsVulkanThroughVenusOnADesktop` runs a Linux guest's Vulkan desktop on
       them, whose mappable allocations' blobs now share their memory's map.
 - Merge requests not carried: !1688 (fences through a pipe where there is no eventfd) changes only a renderer without
