@@ -322,28 +322,84 @@ fn states_become_marks() {
     assert_eq!(content(&password), walk::Content::None);
 }
 
+// gtkbooleancellaccessible.c runs 'toggle' as the cell's 'activate', the tree view's row-activated, so the renderer's
+// toggled never fires; the cell reads checked or not all the same.
 #[test]
-fn a_toggle_cell_lists_toggle_and_reads_unchecked_without_checked() {
-    let cell = raw(role::TABLE_CELL, &[]);
-    let toggle_cell = detail(
-        &cell,
+fn a_gtk_3_toggle_cell_reads_checked_and_lists_no_toggle() {
+    let mut toggle_cell = detail(
+        &raw(role::TABLE_CELL, &[]),
         &["toggle", "expand or contract", "edit", "activate"],
         Toolkit::Gtk,
     );
+    toggle_cell.place.parent_table = true;
     assert!(toggles(&toggle_cell));
     assert_eq!(marks(&toggle_cell).toggled, Some(walk::Toggled::Off));
-    let actions = takes(&toggle_cell);
-    assert_eq!(actions, [Action::Invoke, Action::Toggle]);
+    assert_eq!(takes(&toggle_cell), [Action::Invoke]);
     assert_eq!(
-        choose(Action::Toggle, &toggle_cell, None).unwrap(),
-        (Call::Do(0), Pattern::Toggle)
+        choose(Action::Toggle, &toggle_cell, None),
+        Err(Refusal::Unsuitable)
     );
-    let on = detail(
+    assert_eq!(
+        choose(Action::Invoke, &toggle_cell, None).unwrap(),
+        (Call::Activate(3), Pattern::Invoke),
+        "the row's activate, not a toggle"
+    );
+    let mut on = detail(
         &raw(role::TABLE_CELL, &[state::CHECKED]),
         &["toggle"],
         Toolkit::Gtk,
     );
+    on.place.parent_table = true;
     assert_eq!(marks(&on).toggled, Some(walk::Toggled::On));
+    let qt = Detail {
+        toolkit: Toolkit::Qt,
+        ..toggle_cell
+    };
+    assert_eq!(takes(&qt), [Action::Invoke, Action::Toggle]);
+}
+
+#[test]
+fn toggle_on_a_gtk_3_toggle_cell_is_refused_without_a_call() {
+    let mut bus = FakeBus::new(Instant::now());
+    let app = bus.app("xfce4-session-settings", 1500, "gtk", "3.24.49");
+    let window = bus.window(app, "Session and Startup", (0, 0, 600, 500));
+    bus.objects[window].states = bus.objects[window].states.with(state::ACTIVE);
+    let mut table = with(object(role::TABLE, ""), &[state::FOCUSABLE]);
+    table
+        .interfaces
+        .extend([interface::SELECTION, interface::TABLE]);
+    table.columns = 2;
+    let table = bus.add(window, table);
+    bus.add(
+        table,
+        with(
+            cell("", &["toggle", "expand or contract", "edit", "activate"]),
+            &[state::FOCUSABLE, state::CHECKED],
+        ),
+    );
+    bus.add(
+        table,
+        cell(
+            "Xfce Notification Daemon",
+            &["expand or contract", "edit", "activate"],
+        ),
+    );
+    let mut source = x11(bus);
+    let mut refs = Refs::new(1);
+    let tree = read(&mut source, &mut refs, &params(Scope::Focused));
+    let toggle = tree
+        .elements
+        .iter()
+        .find(|element| element.states.contains(&State::Checked))
+        .expect("the checked cell");
+    assert!(!toggle.actions.contains(&Action::Toggle), "{toggle:?}");
+    let reference = toggle.reference.clone();
+    let refused = act(&mut source, &mut refs, &reference, Action::Toggle, None).unwrap_err();
+    assert!(
+        refused.message.contains("it takes invoke, select, focus"),
+        "{refused:?}"
+    );
+    assert!(source.bus().acts.is_empty());
 }
 
 #[test]
@@ -449,6 +505,13 @@ fn actions_follow_names_interfaces_and_states() {
         choose(Action::Invoke, &gtk_cell, None).unwrap(),
         (Call::Do(2), Pattern::Invoke),
         "activate, not the default expand or contract"
+    );
+    let mut tree_cell = gtk_cell.clone();
+    tree_cell.place.parent_table = true;
+    assert_eq!(
+        choose(Action::Invoke, &tree_cell, None).unwrap(),
+        (Call::Activate(2), Pattern::Invoke),
+        "in a tree view, the cell takes the cursor before its activate"
     );
     let expandable = detail(
         &raw(role::TABLE_CELL, &[state::EXPANDABLE]),
@@ -647,6 +710,46 @@ fn select_in_a_table_adds_the_row_selection() {
     );
 }
 
+// Thunar opens the selected rows at the view's row-activated, which GTK 3's 'activate' emits for the cell's row without
+// selecting it: the row takes the cursor first, which selects it alone, as a double-click's first click does.
+#[test]
+fn invoke_on_a_gtk_3_row_gives_it_the_cursor_before_activate() {
+    let mut bus = FakeBus::new(Instant::now());
+    let thunar = thunar(&mut bus);
+    bus.objects[thunar.beta].states = bus.objects[thunar.beta].states.with(state::SELECTED);
+    let mut source = x11(bus);
+    let mut refs = Refs::new(1);
+    let tree = read(&mut source, &mut refs, &params(Scope::Focused));
+    let alpha = named(&tree, "alpha").reference.clone();
+    let result = act(&mut source, &mut refs, &alpha, Action::Invoke, None).unwrap();
+    assert_eq!(result.pattern, Pattern::Invoke);
+    assert_eq!(
+        source.bus().acts,
+        [(thunar.alpha, Act::GrabFocus), (thunar.alpha, Act::Do(2))]
+    );
+    let objects = &source.bus().objects;
+    assert!(objects[thunar.alpha].states.has(state::SELECTED));
+    assert!(!objects[thunar.beta].states.has(state::SELECTED));
+}
+
+// A row that would not take the cursor is not activated: the app would act on the rows selected before.
+#[test]
+fn a_gtk_3_row_that_refuses_the_cursor_is_not_activated() {
+    let mut bus = FakeBus::new(Instant::now());
+    let thunar = thunar(&mut bus);
+    bus.refuses_focus = true;
+    let mut source = x11(bus);
+    let mut refs = Refs::new(1);
+    let tree = read(&mut source, &mut refs, &params(Scope::Focused));
+    let alpha = named(&tree, "alpha").reference.clone();
+    let refused = act(&mut source, &mut refs, &alpha, Action::Invoke, None).unwrap_err();
+    assert!(
+        refused.message.contains("AT-SPI answered false"),
+        "{refused:?}"
+    );
+    assert_eq!(source.bus().acts, [(thunar.alpha, Act::GrabFocus)]);
+}
+
 #[test]
 fn select_on_a_selected_element_makes_no_call() {
     let mut bus = FakeBus::new(Instant::now());
@@ -737,8 +840,9 @@ fn a_true_do_action_is_judged_by_the_read_after() {
     let app = bus.app("zenity", 1400, "gtk", "3.24.49");
     let window = bus.window(app, "Pick", (0, 0, 400, 300));
     bus.objects[window].states = bus.objects[window].states.with(state::ACTIVE);
-    let mut toggle = cell("", &["toggle", "expand or contract", "edit", "activate"]);
-    toggle.name = "one".into();
+    let mut toggle = object(role::CHECK_BOX, "one");
+    toggle.interfaces.push(interface::ACTION);
+    toggle.actions = vec!["click".into()];
     let toggle = bus.add(window, toggle);
     let mut source = x11(bus);
     let mut refs = Refs::new(1);
