@@ -102,6 +102,30 @@ extension FileMachineStore {
         #expect(end.hasSuffix("login: \n") && end.utf8.count == 16)
     }
 
+    // A creation reads its console on from where its last read ended; a log a new run emptied is read from its start.
+    @Test func readsTheConsoleOnFromAnOffset() throws {
+        let log = root.appending(path: "serial.log")
+        try Data("OSMATES-DESKTOP progress 10\r\nOSMATES-DESKTOP installed\r\n".utf8).write(to: log)
+        var spec = VirtualMachineSpec(
+            name: "dev", cpuCount: 1, memorySize: 512 << 20,
+            boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/k"), commandLine: "")))
+        spec.serialConsoleLog = log
+
+        #expect(
+            store.console(of: spec, from: 0, limit: 15) == ConsolePiece(offset: 0, bytes: Data("OSMATES-DESKTOP".utf8)))
+        let rest = store.console(of: spec, from: 29, limit: 1 << 16)
+        #expect(rest == ConsolePiece(offset: 29, bytes: Data("OSMATES-DESKTOP installed\r\n".utf8)))
+        #expect(store.console(of: spec, from: 56, limit: 1 << 16) == ConsolePiece(offset: 56, bytes: Data()))
+
+        try Data().write(to: log)
+        #expect(store.console(of: spec, from: 56, limit: 1 << 16) == ConsolePiece(offset: 0, bytes: Data()))
+        try Data("login: ".utf8).write(to: log)
+        #expect(
+            store.console(of: spec, from: 56, limit: 1 << 16) == ConsolePiece(offset: 0, bytes: Data("login: ".utf8)))
+        spec.serialConsoleLog = root.appending(path: "none.log")
+        #expect(store.console(of: spec, from: 7, limit: 1 << 16) == ConsolePiece(offset: 7, bytes: Data()))
+    }
+
     @Test func createsACompleteBundle() async throws {
         let configuration = configuration()
         let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)

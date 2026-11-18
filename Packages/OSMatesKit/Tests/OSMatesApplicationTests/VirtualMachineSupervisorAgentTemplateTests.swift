@@ -146,6 +146,18 @@ extension VirtualMachineSupervisorTests {
         #expect(try await supervisor.agentTemplate(making: JobID(), progress: { _ in }) == made)
     }
 
+    @Test func sealedCountsHoweverMuchTheGuestPrintsAfterIt() async throws {
+        let supervisor = makeSupervisor()
+        let creation = Task { try await supervisor.createMachine(try Self.agentTemplateRequest()) }
+        let (id, _) = try await settingUpTemplate(supervisor)
+
+        store.setConsole(Self.sealConsole("sealed") + Self.shutdownLines(4000), of: id)
+        try await supervisor.report(.stopped, detail: nil, for: id)
+        launcher.exit(9)
+
+        #expect(try await creation.value.isTemplate)
+    }
+
     @Test func aJobResumesAnInterruptedCreationOfIt() async throws {
         let supervisor = makeSupervisor()
         exitsOnPowerOff()

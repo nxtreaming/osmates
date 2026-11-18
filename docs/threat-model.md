@@ -283,17 +283,18 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   Mac: folder pulls, clipboard files, files dragged out of the window ([ADR-0043](adr/0043-shared-folders.md),
   [ADR-0045](adr/0045-clipboard.md)), writes into shares, and applied workspace patches
   ([ADR-0082](adr/0082-workspaces-and-shares-on-virtualization.md)); the console log of a desktop creation's set-up
-  boot, whose tail `osmatesd` reads at most once a second
+  boot, which `osmatesd` reads on from its last read at most once a second, each byte once
   ([ADR-0136](adr/0136-debian-desktop-creation-with-xfce.md)), and of the template for agents' set-up boot
   ([ADR-0162](adr/0162-template-for-agents.md)); a Windows machine's `nvram.bin`, whose headers `osmatesd` reads
   before a firmware update and never writes
   ([ADR-0172](adr/0172-firmware-updates-between-bitlocker-suspend-and-resume.md)).
 - Entry points: `OSMatesDomain/GUIDPartitionTable.swift` through `FileMachineStore.growthPlan`;
   `FirmwareVariableStore.layout(of:fileSize:)` through `FileMachineStore.variableStoreLayout`, on the first MiB;
-  `OSMatesDomain/DesktopSetUpReport.swift`, which takes only whole `OSMATES-DESKTOP ` lines of the last 16 KiB, a
-  progress clamped to 100 and failure words of printable ASCII cut at 200, which the creation's failure keeps as the
-  guest's; `TemplateSealReport` in `OSMatesDomain/AgentTemplate.swift`, which takes only whole `OSMATES-TEMPLATE `
-  lines of the same tail, `sealed` alone and failure words held to the same rules;
+  `OSMatesDomain/DesktopSetUpReport.swift`, which takes only whole `OSMATES-DESKTOP ` lines, a progress clamped to
+  100 and failure words of printable ASCII cut at 200, which the creation's failure keeps as the guest's;
+  `TemplateSealReport` in `OSMatesDomain/AgentTemplate.swift`, which takes only whole `OSMATES-TEMPLATE ` lines,
+  `sealed` alone and failure words held to the same rules; both through `OSMatesDomain/ConsoleReading.swift`, which
+  ends a line at CR or LF and holds its first KiB;
   `OSMatesPlatform/HostFilesFromGuest.swift`, which unpacks a guest's tar with `/usr/bin/tar -x` without `-P` in a
   staging folder and moves it in, and `OSMatesPlatform/GuestFileQuarantine.swift`.
 - Process: `osmatesd` for pulls, `run --copy-out` and `vm clipboard read --files`, the worker for drags and the

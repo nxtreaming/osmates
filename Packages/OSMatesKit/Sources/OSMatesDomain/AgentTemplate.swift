@@ -69,31 +69,31 @@ public enum TemplateSeal {
 
 // What the set-up boot wrote on the guest's console, where anything in the guest may write: only whole lines that
 // begin `OSMATES-TEMPLATE `, and the last of each kind (ADR-0162).
-public struct TemplateSealReport: Hashable, Sendable {
+public struct TemplateSealReport: ConsoleReport, Hashable, Sendable {
     public var sealed: Bool
     // The guest's words, printable ASCII and at most `DesktopSetUpReport.failureLimit` characters.
     public var failure: String?
+
+    public init() {
+        self.init(sealed: false)
+    }
 
     public init(sealed: Bool = false, failure: String? = nil) {
         self.sealed = sealed
         self.failure = failure
     }
 
-    public static func read(_ tail: String) -> TemplateSealReport {
-        var report = TemplateSealReport()
-        for line in tail.split(whereSeparator: \.isNewline) {
-            guard line.hasPrefix(TemplateSeal.consolePrefix) else { continue }
-            let rest = line.dropFirst(TemplateSeal.consolePrefix.count)
-            if rest == "sealed" {
-                report.sealed = true
-            } else if rest == "failed" {
-                report.failure = ""
-            } else if rest.hasPrefix("failed "),
-                rest.dropFirst("failed ".count).unicodeScalars.allSatisfy({ (0x20...0x7E).contains($0.value) })
-            {
-                report.failure = String(rest.dropFirst("failed ".count).prefix(DesktopSetUpReport.failureLimit))
-            }
+    public mutating func read(line: Substring) {
+        guard line.hasPrefix(TemplateSeal.consolePrefix) else { return }
+        let rest = line.dropFirst(TemplateSeal.consolePrefix.count)
+        if rest == "sealed" {
+            sealed = true
+        } else if rest == "failed" {
+            failure = ""
+        } else if rest.hasPrefix("failed "),
+            rest.dropFirst("failed ".count).unicodeScalars.allSatisfy({ (0x20...0x7E).contains($0.value) })
+        {
+            failure = String(rest.dropFirst("failed ".count).prefix(DesktopSetUpReport.failureLimit))
         }
-        return report
     }
 }

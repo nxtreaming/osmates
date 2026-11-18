@@ -405,10 +405,13 @@ public actor FakeMachineStore: MachineStore {
     public struct ConsoleRead: Hashable, Sendable {
         public var machine: VirtualMachineID
         public var limit: Int
+        // Nil for a read of the end.
+        public var offset: UInt64?
 
-        public init(machine: VirtualMachineID, limit: Int) {
+        public init(machine: VirtualMachineID, limit: Int, offset: UInt64? = nil) {
             self.machine = machine
             self.limit = limit
+            self.offset = offset
         }
     }
 
@@ -416,7 +419,12 @@ public actor FakeMachineStore: MachineStore {
         consoles.withLock { $0.texts[id] = text }
     }
 
-    // Each read of a console, as a file read from its end.
+    // What the guest prints after what its console log holds.
+    public nonisolated func appendConsole(_ text: String, of id: VirtualMachineID) {
+        consoles.withLock { $0.texts[id, default: ""] += text }
+    }
+
+    // Each read of a console, as a file read from its end or on from an offset.
     public nonisolated var consoleReads: [ConsoleRead] {
         consoles.withLock { $0.reads }
     }
@@ -425,6 +433,16 @@ public actor FakeMachineStore: MachineStore {
         consoles.withLock { consoles in
             consoles.reads.append(ConsoleRead(machine: spec.id, limit: limit))
             return String(decoding: (consoles.texts[spec.id] ?? "").utf8.suffix(limit), as: UTF8.self)
+        }
+    }
+
+    // A console set to a text shorter than a read reached reads as a log a new run emptied.
+    public nonisolated func console(of spec: VirtualMachineSpec, from offset: UInt64, limit: Int) -> ConsolePiece {
+        consoles.withLock { consoles in
+            consoles.reads.append(ConsoleRead(machine: spec.id, limit: limit, offset: offset))
+            let log = Array((consoles.texts[spec.id] ?? "").utf8)
+            let start = UInt64(log.count) < offset ? 0 : Int(offset)
+            return ConsolePiece(offset: UInt64(start), bytes: Data(log[start...].prefix(limit)))
         }
     }
 

@@ -23,6 +23,14 @@ extension VirtualMachineSupervisorTests {
     static let desktopStoppedEarly = ServiceError.installationFailed(
         "The desktop's set-up stopped before it finished; the console log has what it printed.")
 
+    // systemd's lines as a guest powers off, `count` of them: Fedora Workstation printed 20 KB after `installed`.
+    static func shutdownLines(_ count: Int) -> String {
+        String(
+            repeating:
+                "[\u{1B}[0;32m  OK  \u{1B}[0m] Stopped \u{1B}[0;1;39muser@1000.service\u{1B}[0m - User Manager.\r\n",
+            count: count)
+    }
+
     func installingDesktop(_ supervisor: VirtualMachineSupervisor) async throws
         -> (Task<MachineConfiguration, any Error>, VirtualMachineID, MachineAssignment)
     {
@@ -64,10 +72,28 @@ extension VirtualMachineSupervisorTests {
         #expect(await store.staged.isEmpty)
         #expect(control.powerOffCount == 0 && control.stopCount == 0, "the guest turned itself off")
         #expect(try await events(of: id, in: supervisor).last == .created)
-        #expect(store.consoleReads.allSatisfy { $0.limit == 16 << 10 })
+        let offsets = store.consoleReads.compactMap(\.offset)
+        #expect(offsets.count == store.consoleReads.count, "every read goes on from the last")
+        #expect(store.consoleReads.allSatisfy { $0.limit == 64 << 10 })
+        #expect(offsets == offsets.sorted(), "no byte is read twice")
     }
 
-    // The wait for the stop looks four times a second; the console's tail is read at most once.
+    @Test func installedCountsHoweverMuchTheGuestPrintsAfterIt() async throws {
+        let supervisor = makeSupervisor()
+        let (creation, id, _) = try await installingDesktop(supervisor)
+        store.setConsole(Self.desktopConsole("progress 10"), of: id)
+        try await until { try await desktopStep(in: supervisor) == .installingDesktop(fraction: 0.1) }
+
+        store.appendConsole(Self.desktopConsole("progress 100", "installed") + Self.shutdownLines(4000), of: id)
+        try await supervisor.report(.stopped, detail: nil, for: id)
+        launcher.exit(9)
+
+        #expect(try await creation.value.source?.image == "debian-13-desktop")
+        let reads = store.consoleReads.filter { $0.machine == id }
+        #expect(reads.count > 4, "a piece at a time: \(reads.count) reads")
+    }
+
+    // The wait for the stop looks four times a second; the console is read at most once a second.
     @Test func readsTheConsoleAtMostOnceASecond() async throws {
         let supervisor = makeSupervisor()
         exitsOnPowerOff()

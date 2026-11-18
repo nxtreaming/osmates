@@ -122,6 +122,9 @@ public protocol MachineStore: Sendable {
     // The end of what a machine has written to the serial console log that its spec names: at most `limit` bytes,
     // read from the file's end.
     func console(of spec: VirtualMachineSpec, last limit: Int) -> String
+    // At most `limit` bytes of that log from `offset` on; a log shorter than `offset`, which a new run emptied, from its
+    // start.
+    func console(of spec: VirtualMachineSpec, from offset: UInt64, limit: Int) -> ConsolePiece
 
     func snapshots(of id: VirtualMachineID) async throws -> [SnapshotRecord]
     // A stopped machine's snapshot keeps the machine's newest screen (ADR-0079); a suspended one's takes its saved
