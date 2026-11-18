@@ -278,6 +278,12 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
 - A drag carried off the window ends in the guest even when the person brings it back; a drag without files, of text
   or of a zip folder's contents, stays in the guest at the display's edge.
 
+## Measurements
+
+Still to measure in the Windows suite's `shares` step on a clone of the Windows base: 1,000 files of 1 to 2 KB read
+twice in a share and twice in a copy on the machine's disk, and whether a program in a share starts through Run as
+administrator (point 2).
+
 ## Amendments
 
 - Amends point 2 of [ADR-0042](0042-virtio-net.md) (the slots and the number of disks), point 3 of [ADR-0024](0024-windows-machines.md) (what the

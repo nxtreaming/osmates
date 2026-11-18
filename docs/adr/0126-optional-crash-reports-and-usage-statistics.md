@@ -216,6 +216,21 @@ date: 2026-11-01
 - Asking at each crash: the person decided once, and Show Reports shows what went.
 - Sparkle's system profiling: it stays off, as Sparkle's default; the usage summary is the one place telemetry lives.
 
+## Measurements
+
+Point 5's question, on 2026-11-02 in a clone of a macOS 27.2 (26B123) base on this Mac (macOS 27.0.1). A probe app
+built for development, with one `MetricManager` in the app and one in a helper app, got no report of any kind within
+10 minutes of each hang:
+
+- the app's main thread blocked for 6 s, with Share with app developers unset, as the base has it;
+- the same again with that setting's keys on in
+  `/Library/Application Support/CrashReporter/DiagnosticMessagesHistory.plist`;
+- the app stopped with `SIGSTOP` for 6 s.
+
+The helper's own hang did not run: the probe's LaunchAgent did not find the helper. So point 5's adapter stays,
+`MetricKitHangsTests.mapsRecordedReports` stays off without a recorded report, and the first notarized beta shows
+whether macOS hands OSMates its hangs.
+
 ## Amendments
 
 - This decision changes point 7 of [ADR-0106](0106-first-launch-setup-and-machine-creation.md): the

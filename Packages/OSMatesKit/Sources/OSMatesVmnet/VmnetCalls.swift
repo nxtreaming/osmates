@@ -78,8 +78,15 @@ public final class VmnetCalls: Sendable {
         on network: VmnetNetwork, offloads: VmnetInterface.Offloads = .checksumAndSegmentation,
         within limit: Duration = startLimit
     ) async throws(VmnetError) -> VmnetInterface {
+        try await interface(on: network, offloads: offloads, within: limit, functions: .vmnet)
+    }
+
+    func interface(
+        on network: VmnetNetwork, offloads: VmnetInterface.Offloads, within limit: Duration,
+        functions: VmnetInterfaceFunctions
+    ) async throws(VmnetError) -> VmnetInterface {
         try await call(.startInterface, within: limit) { answer in
-            VmnetInterface.start(on: network, offloads: offloads, calls: self, answer: answer)
+            VmnetInterface.start(on: network, offloads: offloads, calls: self, functions: functions, answer: answer)
         }
     }
 

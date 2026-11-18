@@ -167,6 +167,18 @@ does.
 
 ## Amendments
 
+- 2026-11-18: Point 5 and the first consequence. A hung service no longer needs the Mac restarted: `sudo pfctl -E`
+  turns on the packet filter and takes a reference on it without loading rules (pfctl(8)), which holds until the Mac
+  restarts. While the firewall or its stealth mode is off or unread, the suggestion names that command in Terminal
+  first, then stealth mode and a restart as the fix that lasts; with both on it still says to restart. OSMates runs
+  neither. A start whose block comes after point 1's limit is let go as before, and now has a test: the interface's
+  calls go through `VmnetInterfaceFunctions`, whose stand-ins answer a start late; a late success is stopped and its
+  network released once the stop answers, a late failure stops nothing, and either ends the wait that held the
+  process's other calls.
+
+  Tests: `HostNetworkProblemTests.namesTheCommandThatHoldsUntilARestartWhereStealthModeMayBeOff`,
+  `VmnetInterfaceStartTests`.
+
 - 2026-11-11: Points 2 and 12. NAT follows the Mac's VPN without root: a shared network's external interface is the
   tunnel the Mac's internet route enters, and a network is made again when that route changes. The other way, TCP
   and UDP ended at the worker's sockets as the divert seam of
@@ -273,4 +285,4 @@ does.
   `detached`; a restricted run reports `restricted` or `detached` instead of running `network/check`;
   `NetworkLink` alone manages the attachment.
 
-Tests: `VmnetCallsTests`, `VmnetErrorTests`, `VmnetNetworkProviderTests`, `NetworkSpecTests`, `takesAnExternalInterfaceOnASharedNetwork`, `HostNetworkProblemTests`, `GuestReadinessCheckTests`, `FrameworkDeadlineTests`, `StopPolicyTests`, `endsWithAMachineItCouldNotLetGo`, `VirtualMachineRunnerNetworkTests`, `VirtualMachineSupervisorTests`, `aCheckInWhoseNetworkCannotBeLeasedFailsTheMachine`, `waitsForAnAddressAfterTheVerdict`, `PCISlotsTests`, `aMachineWithoutANetworkKeepsTheOtherSlots`, `JobQueueTests`, `GuestAgentClientNetworkTests`, `SystemHostNetworkTests`, `NetworkReadinessRenderingTests`, `LibraryModelTests`, `MachineWindowModelTests`, `IntegrationTests.NetworkStart`, `timesStartsAndRestores`, `IntegrationTests.MacOS`, `a_closed_loopback_port_is_refused_at_once`, `network`.
+Tests: `VmnetCallsTests`, `VmnetInterfaceStartTests`, `VmnetErrorTests`, `VmnetNetworkProviderTests`, `NetworkSpecTests`, `takesAnExternalInterfaceOnASharedNetwork`, `HostNetworkProblemTests`, `GuestReadinessCheckTests`, `FrameworkDeadlineTests`, `StopPolicyTests`, `endsWithAMachineItCouldNotLetGo`, `VirtualMachineRunnerNetworkTests`, `VirtualMachineSupervisorTests`, `aCheckInWhoseNetworkCannotBeLeasedFailsTheMachine`, `waitsForAnAddressAfterTheVerdict`, `PCISlotsTests`, `aMachineWithoutANetworkKeepsTheOtherSlots`, `JobQueueTests`, `GuestAgentClientNetworkTests`, `SystemHostNetworkTests`, `NetworkReadinessRenderingTests`, `LibraryModelTests`, `MachineWindowModelTests`, `IntegrationTests.NetworkStart`, `timesStartsAndRestores`, `IntegrationTests.MacOS`, `a_closed_loopback_port_is_refused_at_once`, `network`.

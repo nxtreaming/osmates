@@ -192,6 +192,15 @@ date: 2026-10-31
 - Selecting the layout before the set-up's keys: cmd+q and cmd+w would move with it.
 - A second set of locale fields for macOS beside Windows': one request field serves both, and later Linux.
 
+## Measurements
+
+Point 10 on this Mac (macOS 27.0.1, 26A434):
+
+- On 2026-11-01, `make macos-base` installed macOS 27.2 (26B123) with the account named after the Mac's user. It
+  reached the desktop, the agent answered, and `makesABase` passed.
+- On 2026-11-02, main `64cf02b`, a creation from the newest restore image passed `checksTheCreation`, which checks the
+  account and the desktop.
+
 ## Amendments
 
 - [ADR-0080](0080-macos-creation-installs-guest-agent.md) points 9 and 10: the guest

@@ -31,7 +31,7 @@ These limits can affect a plan. For problems in features that exist, see [Fix a 
 
 - iCloud depends on the original macOS installation and the Mac running it. See [Use iCloud](macos.md#use-icloud).
 - You can't choose a macOS machine's serial number.
-- A macOS 27 machine is reported to enroll in MDM but receive no profiles.
+- macOS 26 and 27 machines are reported to get no push notifications (APNs). An MDM profile installs, but nothing else arrives. iMessage and Platform SSO don't work.
 - Two macOS machines can run at once. A third [waits for one to stop](macos.md#run-two-macos-machines-at-once).
 - A Linux disk image must boot from `\EFI\BOOT\BOOTAA64.EFI`. OSMates refuses images without it.
 - Linux kernels built for 64 KiB pages don't run on Apple silicon.

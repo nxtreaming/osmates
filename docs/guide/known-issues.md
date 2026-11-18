@@ -4,13 +4,14 @@ Find your symptom and follow the workaround. If the problem continues, [collect 
 
 ## macOS machine breaks after an update
 
-Updating macOS inside a machine to 14.8.9, 15.8, 15.8.1 or 26.7.x can leave a black screen or cap memory at about 1.75 GB. This is an Apple bug. It still occurs on a host running macOS 27.2 RC. When memory is capped, the machine window and `osmates vm info` say so.
+Updating macOS inside a machine to 14.8.9, 15.8, 15.8.1 or 26.7.x can leave a black screen or cap memory at about 1.75 GB. Apple fixed the bug on Macs with macOS 27.2 or later, for machines updated to 26.7.2 or 15.8.2. A machine that was never updated can still break once. When memory is capped, the machine window and `osmates vm info` say so.
 
-Workaround: revert to a snapshot taken before the update.
+Workaround: update your Mac first, and keep a snapshot from before the machine's update.
 
-1. Update with **Machine > Update macOS…** or `osmates vm update-macos <machine>`, which saves the machine first. See [Update macOS inside a machine](macos.md#update-macos-inside-a-machine).
-2. If the update breaks it, revert to its `Before macOS <version>` snapshot.
-3. To use the affected version, install a new machine from its restore image.
+1. Update your Mac to macOS 27.2 or later.
+2. Update the machine with **Machine > Update macOS…** or `osmates vm update-macos <machine>`, which saves the machine first. See [Update macOS inside a machine](macos.md#update-macos-inside-a-machine).
+3. If the update breaks it, revert to its `Before macOS <version>` snapshot.
+4. To use the affected version, install a new machine from its restore image.
 
 ## Private Relay shows your Mac's IP address
 
@@ -53,15 +54,20 @@ To let OSMates handle one run, start the machine Blocked, then change it to Open
 
 ## Machine has no network after macOS stops sharing it
 
-On macOS 27.0, the network sharing service can stop answering unless the firewall's stealth mode is on. A machine then doesn't start. Only restarting your Mac restores the service.
+On macOS 27.0, the network sharing service can stop answering unless the firewall's stealth mode is on. A machine then doesn't start.
 
-Workaround: turn on stealth mode, then restart your Mac.
+Workaround: turn on the packet filter, then start the machine again.
+
+1. In Terminal, run `sudo pfctl -E` and enter your password.
+2. Start the machine again.
+
+The command loads no filter rules. It lasts until your Mac restarts. To fix the problem for good, turn on stealth mode:
 
 1. Open **System Settings > Network > Firewall** and turn the firewall on.
 2. Click **Options** and turn on **Enable stealth mode**.
 3. Restart your Mac.
 
-To use a machine before you restart, see [Start a machine whose network doesn't start](network.md#start-a-machine-whose-network-doesnt-start).
+To use a machine before you fix it, see [Start a machine whose network doesn't start](network.md#start-a-machine-whose-network-doesnt-start).
 
 ## Linux and macOS machines show no battery
 

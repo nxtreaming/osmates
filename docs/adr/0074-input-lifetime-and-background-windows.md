@@ -321,6 +321,30 @@ an existing lease, and first-press median and p95 from the keyboard and pointer,
 - worker: requests (`displayState`, `beginControl`, `perform`, `waitForDisplay`), synthesize and handover;
 - all processes: line to keys, from a call's begin to its synthesize's end.
 
+With the change, on main `8da8bfb`, 2026-10-29, on the test guest at loads of 6 to 49,
+`aCallersKeysAndButtonsGoUpWhenItsSessionEnds` passed ten times in a row:
+
+- osmatesd had the 20 ms kill's `perform` every time, in both loops.
+- From the keyboard, 3 or 4 killed `key_down` calls went down and then up in each run.
+- Kills that landed while the lease started failed with `controlEnded`, and their key never went down.
+- No key stayed down.
+
+That confirms the first reading of the Context: the key stops in the handover, and the path before the `perform`
+stays under 20 ms. An earlier series of ten on the same build, at loads up to 515, passed 8. Its two failures, at
+loads of 440 and 227, had no `perform` from the 20 ms kill.
+
+`IntegrationTests.InputPath` on the same build:
+
+| Measure | Count | Median | p95 | Load |
+|---|---|---|---|---|
+| `input_actions` on a held lease (`timesTwoHundredKeyPresses`) | 200 | 204.5 ms | 234.8 ms | 9 to 26 |
+| Line to keys on a held lease | 200 | 16.9 ms | 23.8 ms | 9 to 26 |
+| First key of a new session from the keyboard, line to keys (`timesTheFirstKeyOfTwentySessions`) | 10 | 68.8 ms | 79.6 ms | not recorded |
+| First key of a new session after a pointer action, line to keys | 10 | 125.9 ms | 140.3 ms | not recorded |
+
+That run kept only these totals. Its signpost numbers for each phase listed above are gone, so the phases have no
+median or p95 here.
+
 ## Amendments
 
 - Amends point 4 of [ADR-0035](0035-frames-events-and-input.md): each input request to a worker names its
