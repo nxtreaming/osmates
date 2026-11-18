@@ -449,6 +449,10 @@ public actor MCPServer {
             notify(method, params: message.params)
             return
         }
+        // The lines after a handshake take its version even while its reply still waits for the instructions.
+        if method == "initialize" {
+            agree(message.params)
+        }
         let call = method == "tools/call" ? listedTool(message.params?["name"]?.stringValue) : nil
         running[id] = Task {
             let interval = call.map { tool in
@@ -606,9 +610,6 @@ public actor MCPServer {
                 continue
             }
             await receive(line)
-            if message?.method == "initialize", let id = message?.id {
-                await running[id]?.value
-            }
         }
     }
 
@@ -1004,19 +1005,29 @@ public actor MCPServer {
         }
     }
 
-    // Answers a legacy client's handshake with the version it asked for, or the newest legacy version.
-    private func initialize(_ params: JSONValue?, instructions: String) -> JSONValue {
+    // A legacy client's handshake: the version it asked for, or the newest legacy version.
+    private static func agreedVersion(_ params: JSONValue?) -> String {
         let requested = params?["protocolVersion"]?.stringValue ?? ""
-        let version = Self.legacyVersions.contains(requested) ? requested : Self.legacyVersions[0]
+        return legacyVersions.contains(requested) ? requested : legacyVersions[0]
+    }
+
+    // What a handshake sets for the rest of the connection.
+    private func agree(_ params: JSONValue?) {
+        let version = Self.agreedVersion(params)
         legacyVersion = version
         legacyCapabilities = params?["capabilities"]
         let client = params?["clientInfo"]?["name"]?.stringValue ?? "unknown"
         if let name = params?["clientInfo"]?["name"]?.stringValue {
             reportClient(name)
         }
+        let requested = params?["protocolVersion"]?.stringValue ?? ""
         Self.logger.info(
             "initialize from \(client, privacy: .public): asked \(requested, privacy: .public), using \(version, privacy: .public)"
         )
+    }
+
+    private func initialize(_ params: JSONValue?, instructions: String) -> JSONValue {
+        let version = Self.agreedVersion(params)
         var capabilities: JSONValue = [
             "tools": ["listChanged": false], "resources": ["subscribe": true, "listChanged": false],
         ]
