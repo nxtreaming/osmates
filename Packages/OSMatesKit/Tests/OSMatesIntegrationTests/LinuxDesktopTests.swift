@@ -328,10 +328,10 @@ extension IntegrationTests {
             where accepted: (CGRect) -> Bool = { _ in true }
         ) async throws -> Bool {
             guard let line = try await screenLine(word, on: name, session: session, in: environment, where: accepted),
-                let range = line.words.range(of: word)
+                case let words = Self.ocrGlyphs(line.words), let range = words.range(of: Self.ocrGlyphs(word))
             else { return false }
-            let start = line.words.distance(from: line.words.startIndex, to: range.lowerBound)
-            let middle = (Double(start) + Double(word.count) / 2) / Double(line.words.count)
+            let start = words.distance(from: words.startIndex, to: range.lowerBound)
+            let middle = (Double(start) + Double(word.count) / 2) / Double(words.count)
             try act(
                 session, name,
                 ["action": "left_click", "coordinate": [line.box.minX + line.box.width * middle, line.box.midY]])
@@ -345,6 +345,11 @@ extension IntegrationTests {
             try await screenLine(text, on: name, session: session, in: environment)?.box
         }
 
+        // Vision reads a sans-serif l and I alike, as it read the prompt's lx03 as Ix03; 1 and | go with them.
+        static func ocrGlyphs(_ text: String) -> String {
+            String(text.map { "Il1|".contains($0) ? "l" : $0 })
+        }
+
         func screenLine(
             _ text: String, on name: String, session: MCPSession, in environment: IntegrationEnvironment,
             where accepted: (CGRect) -> Bool = { _ in true }
@@ -356,7 +361,7 @@ extension IntegrationTests {
                     ((read["structuredContent"] as? [String: Any])?["lines"] as? [String: Any])?["guestData"]
                     as? [[String: Any]] ?? []
                 for line in lines {
-                    guard let words = line["text"] as? String, words.contains(text),
+                    guard let words = line["text"] as? String, Self.ocrGlyphs(words).contains(Self.ocrGlyphs(text)),
                         let box = line["box"] as? [Double], box.count == 4
                     else { continue }
                     let rect = CGRect(x: box[0], y: box[1], width: box[2] - box[0], height: box[3] - box[1])
