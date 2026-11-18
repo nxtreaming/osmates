@@ -7,13 +7,15 @@ import Testing
 // ADR-0043: viofs and WinFsp, which the answer file installed, are attestation-signed and load; virtiofs.exe
 // runs as the service upstream sets up, restarted when it fails, after a stop and a start; shares come and go while the
 // machine runs, under a drive the agent names, for the service and for the user's desktop alike; a 1 GiB file round
-// trips, a rename stays inside its share, names are found ignoring case, and a read-only share answers Access denied.
+// trips, a rename stays inside its share, names are found ignoring case, a program in a share runs as administrator,
+// 1,000 small files read as on the machine's disk, and a read-only share answers Access denied.
 // shares-reads: two readers and an agent copy of one file at once, every read hash-checked (ADR-0062).
 extension IntegrationTests.Windows {
     static let viofsReads: Comment =
         "Shared file reads: viofs locks a read's buffer outside the reader's context (virtio-win #1659)"
 
-    func checksTheShares(_ name: String, in environment: IntegrationEnvironment) async throws {
+    func checksTheShares(_ run: WindowsRun) async throws {
+        let (environment, name) = (run.environment, run.name)
         let drivers = try environment.guestOutput(name, "pnputil.exe", "/enum-drivers")
             .replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n\n")
         let viofs = drivers.first { block in
@@ -69,6 +71,8 @@ extension IntegrationTests.Windows {
         Quarantine.expectNone(work.appending(path: "moved.bin"))
         #expect(
             try readsTheShare(name, ["cmd.exe", "/c", "type", "\(root)work\\readme.txt"], in: environment) == "read me")
+        try await runsAProgramInTheShareAsAdministrator(run, root: root, folder: work)
+        try readsSmallFiles(name, root: root, folder: work, in: environment)
 
         try environment.run(
             environment.cli, "vm", "set", name, "--share", "docs=\(docs.path(percentEncoded: false))", "--read-only")
@@ -95,6 +99,96 @@ extension IntegrationTests.Windows {
                 try !environment.guestOutput(name, "cmd.exe", "/c", "dir", "/b", "\(root)").contains("docs")
             })
         try environment.run(environment.cli, "vm", "set", name, "--unshare", "work")
+    }
+
+    // An elevated program sees the system's drives, not the user's, and upstream needs NTFS for it (ADR-0043 point 2).
+    func runsAProgramInTheShareAsAdministrator(_ run: WindowsRun, root: String, folder: URL) async throws {
+        let (environment, name) = (run.environment, run.name)
+        guard let probes = IntegrationEnvironment.archProbes else {
+            return run.note("Run as administrator from a share needs OSMATES_ARCH_PROBES")
+        }
+        try FileManager.default.copyItem(
+            at: probes.appending(path: "arch-probe-admin.exe"), to: folder.appending(path: "admin.exe"))
+        let written = folder.appending(path: "elevated.txt")
+        // Defender's cloud protection can take the unsigned probe for unwanted software (os error 225).
+        let excluded = try environment.guestOutput(
+            name, "powershell.exe", "-NoProfile", "-Command",
+            "try { Add-MpPreference -ExclusionPath '\(root)work' -ErrorAction Stop; 'excluded' } "
+                + "catch { \"Defender: $_\" }")
+        print("The share's program for Run as administrator: \(excluded)")
+        defer {
+            _ = try? environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command",
+                "Remove-MpPreference -ExclusionPath '\(root)work' -ErrorAction SilentlyContinue")
+        }
+        let asking = try environment.lastEvent(of: name)
+        let job = try environment.detach(
+            name,
+            [
+                "powershell.exe", "-NoProfile", "-Command",
+                "Start-Process '\(root)work\\admin.exe' -ArgumentList '\(root)work\\elevated.txt' -Verb RunAs -Wait",
+            ], options: ["--desktop"])
+        defer { _ = try? environment.run(environment.cli, "job", "cancel", job) }
+        #expect(
+            try await answerConsent(shownAfter: asking, with: "alt+y", in: name, environment) != nil,
+            "Run as administrator raised no consent prompt")
+        let ran = try await environment.eventually(timeout: .seconds(60)) {
+            FileManager.default.fileExists(atPath: written.path(percentEncoded: false))
+        }
+        guard ran else {
+            let status = try environment.run(environment.cli, "job", "status", job)
+            Issue.record("the program in the share did not run as administrator: \(status)")
+            return
+        }
+        let line = try String(contentsOf: written, encoding: .utf8)
+        #expect(line.hasPrefix("arm64 ") && line.contains("elevated=1"), "\(line)")
+    }
+
+    // Each open of a small file costs the share's round trips.
+    func readsSmallFiles(_ name: String, root: String, folder: URL, in environment: IntegrationEnvironment) throws {
+        let small = folder.appending(path: "small", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: small, withIntermediateDirectories: true)
+        var hash = SHA256()
+        for index in 0..<1000 {
+            let data = Data(repeating: UInt8(index % 251), count: 1024 + index)
+            try data.write(to: small.appending(path: String(format: "f%04d.bin", index)))
+            hash.update(data: data)
+        }
+        let digest = hash.finalize().map { String(format: "%02x", $0) }.joined()
+        let copy = "C:\\Users\\Public\\osmates-small-\(UUID().uuidString.prefix(8))"
+        defer { _ = try? environment.guestOutput(name, "cmd.exe", "/c", "rmdir", "/s", "/q", copy) }
+
+        func pass(_ folder: String, throughTheShare: Bool) throws -> Int {
+            let script =
+                "$files = [IO.Directory]::GetFiles('\(folder)') | Sort-Object; "
+                + "$sha = [Security.Cryptography.SHA256]::Create(); $watch = [Diagnostics.Stopwatch]::StartNew(); "
+                + "foreach ($file in $files) { $bytes = [IO.File]::ReadAllBytes($file); "
+                + "[void]$sha.TransformBlock($bytes, 0, $bytes.Length, $null, 0) }; $watch.Stop(); "
+                + "[void]$sha.TransformFinalBlock([byte[]]::new(0), 0, 0); "
+                + "'{0} {1} {2}' -f $files.Count, [long]$watch.Elapsed.TotalMilliseconds, "
+                + "(-join ($sha.Hash | ForEach-Object { $_.ToString('x2') }))"
+            let arguments = ["powershell.exe", "-NoProfile", "-Command", script]
+            let output =
+                throughTheShare
+                ? try readsTheShare(name, arguments, in: environment) : try environment.guestOutput(name, arguments)
+            let fields = output.split(separator: " ").map(String.init)
+            #expect(fields.count == 3 && fields.first == "1000" && fields.last == digest, "\(folder): \(output)")
+            return fields.count == 3 ? Int(fields[1]) ?? -1 : -1
+        }
+
+        let share = try (1...2).map { _ in try pass("\(root)work\\small", throughTheShare: true) }
+        _ = try readsTheShare(
+            name,
+            [
+                "powershell.exe", "-NoProfile", "-Command",
+                "Remove-Item -Recurse -Force -ErrorAction SilentlyContinue '\(copy)'; "
+                    + "Copy-Item -Recurse '\(root)work\\small' '\(copy)'",
+            ], in: environment)
+        let disk = try (1...2).map { _ in try pass(copy, throughTheShare: false) }
+        print(
+            "1,000 small files: the share in \(share[0]) then \(share[1]) ms, the machine's disk in \(disk[0]) then "
+                + "\(disk[1]) ms."
+        )
     }
 
     func checksTheShareReads(_ name: String, in environment: IntegrationEnvironment) async throws {
