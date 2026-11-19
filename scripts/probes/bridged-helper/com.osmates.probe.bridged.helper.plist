@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- No RunAtLoad or KeepAlive: launchd starts the helper on its Mach service's first message. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.osmates.probe.bridged.helper</string>
+    <key>BundleProgram</key>
+    <string>Contents/Helpers/bridged-helper</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>bridged-helper</string>
+        <string>serve</string>
+    </array>
+    <key>MachServices</key>
+    <dict>
+        <key>com.osmates.probe.bridged.helper</key>
+        <true/>
+    </dict>
+    <key>AssociatedBundleIdentifiers</key>
+    <array>
+        <string>com.osmates.probe.bridged</string>
+    </array>
+</dict>
+</plist>
