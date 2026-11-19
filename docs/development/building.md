@@ -77,7 +77,7 @@ file in place of osmatesd's edition and leaves osmatesd's alone.
 `make virgl` runs `scripts/build/build-virgl.sh`, which builds into `Packages/OSMatesKit/Frameworks`:
 
 - `CVirgl.xcframework`: virglrenderer, with vrend and Venus' proxy, and libepoxy as one static library with a module
-  map.
+  map, and the Vulkan headers the loader builds against as the module `CVulkan`, for the KosmicKrisp tests.
 - `libEGL.xcframework` and `libGLESv2.xcframework`: ANGLE's libraries on Metal.
 - `libvulkan.xcframework` and `libvulkan_kosmickrisp.xcframework`: the Khronos Vulkan loader and Mesa's KosmicKrisp.
 - `RenderServer`: virglrenderer's render server, `virgl_render_server`, and `kosmickrisp_icd.json`, the loader's
