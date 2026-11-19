@@ -134,6 +134,31 @@ final class ScriptedSoundHost: Sendable {
         stride(from: 0, to: data.count, by: 2).map { Int16(data[$0]) | Int16(data[$0 + 1]) << 8 }
     }
 
+    // A stream's end counts the frames it sent while the microphone was off, and those not zero: none while off, and
+    // the Mac's frames sent while on are not counted.
+    @Test func countsWhatTheMicrophoneSentWhileOff() {
+        let sound = sound(SoundSettings(muted: true, microphone: false))
+        sound.announce()
+        _ = sound.record(maximum: 98)
+        _ = sound.record(maximum: 98)
+        let off = sound.microphoneStreamEnded()
+        #expect(off.frames == 96 && off.notZero == 0)
+        let none = sound.microphoneStreamEnded()
+        #expect(none.frames == 0 && none.notZero == 0, "each end counts its own stream")
+
+        sound.set(SoundSettings(muted: true, microphone: true))
+        scripted.answer(true)
+        scripted.state.withLock { $0.microphone = (1...96).map { Int16($0) } }
+        sound.prepare()
+        #expect(Self.samples(sound.record(maximum: 98)).allSatisfy { $0 != 0 }, "the Mac's frames")
+        let on = sound.microphoneStreamEnded()
+        #expect(on.frames == 0 && on.notZero == 0, "frames sent while on are not counted")
+        sound.set(SoundSettings(muted: true, microphone: false))
+        _ = sound.record(maximum: 98)
+        let offAgain = sound.microphoneStreamEnded()
+        #expect(offAgain.frames == 48 && offAgain.notZero == 0)
+    }
+
     // macOS is asked once, when the person turns the microphone on; granted, the guest's IN packets carry the Mac's
     // frames; denied, zeros and one denied report.
     @Test func microphoneWiring() {

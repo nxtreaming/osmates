@@ -100,6 +100,28 @@ import Testing
         #expect(device.isochronousEndpoints().isEmpty)
     }
 
+    // Alternate 0 on the microphone's interface, or a reset, ends its stream, which takes what the stream counted.
+    @Test func endsTheMicrophonesStreamAtItsAlternateZero() {
+        let sound = MachineSound(settings: .quiet, host: nil, report: { _ in }, perform: { $0() })
+        let device = USBAudioDevice(sound: sound)
+        func request(_ type: UInt8, _ request: UInt8, value: UInt16 = 0, index: UInt16 = 0) {
+            _ = device.control(
+                USBSetup(requestType: type, request: request, value: value, index: index, length: 0), data: Data())
+        }
+        request(0x00, 0x09, value: 1)
+        request(0x01, 0x0B, value: 1, index: 2)
+        _ = device.isochronousIn(endpoint: 0x82, maximum: 98)
+        request(0x01, 0x0B, value: 1, index: 1)
+        #expect(sound.microphoneStreamEnded().frames == 48, "the speaker's alternate leaves the stream on")
+        _ = device.isochronousIn(endpoint: 0x82, maximum: 98)
+        request(0x01, 0x0B, value: 0, index: 2)
+        #expect(sound.microphoneStreamEnded().frames == 0, "alternate 0 took the count")
+        request(0x01, 0x0B, value: 1, index: 2)
+        _ = device.isochronousIn(endpoint: 0x82, maximum: 98)
+        device.reset()
+        #expect(sound.microphoneStreamEnded().frames == 0, "the reset took the count")
+    }
+
     @Test func declaresItsIsochronousEndpointsByAlternate() {
         #expect(device.isochronousEndpoints().isEmpty)
         _ = request(0x00, 0x09, value: 1)
