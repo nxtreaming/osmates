@@ -1,9 +1,10 @@
 #!/bin/sh
 # Builds the renderer of accelerated Linux guests: CVirgl.xcframework, virglrenderer with vrend and Venus and libepoxy
-# as one static library with its headers and module map; beside it libEGL.xcframework and libGLESv2.xcframework,
-# ANGLE's EGL and OpenGL ES on Metal, libvulkan.xcframework, the Khronos Vulkan loader, and
-# libvulkan_kosmickrisp.xcframework, Mesa's Vulkan driver on Metal, as dynamic libraries signed ad hoc; and the folder
-# RenderServer, with virglrenderer's render server signed ad hoc and the driver manifest the loader reads.
+# as one static library with its headers and module map, and the Vulkan headers as the module CVulkan for the driver's
+# tests; beside it libEGL.xcframework and libGLESv2.xcframework, ANGLE's EGL and OpenGL ES on Metal,
+# libvulkan.xcframework, the Khronos Vulkan loader, and libvulkan_kosmickrisp.xcframework, Mesa's Vulkan driver on
+# Metal, as dynamic libraries signed ad hoc; and the folder RenderServer, with virglrenderer's render server signed ad
+# hoc and the driver manifest the loader reads.
 # Needs CPython 3.10 to 3.14, meson, ninja, cmake, pkg-config, LLVM with SPIRV-LLVM-Translator and SPIRV-Tools for
 # Mesa's OpenCL C compiler, and Xcode's Metal Toolchain; ANGLE takes up to 30 GB of disk.
 # Usage: scripts/build/build-virgl.sh <path of CVirgl.xcframework>
@@ -297,11 +298,21 @@ libtool -static -no_warning_for_no_symbols -o "$stage/libCVirgl.a" \
 cp "$work/source/virglrenderer/src/virglrenderer.h" "$work/build/virglrenderer/src/virgl-version.h" "$stage/headers/"
 cp "$work/prefix/include/epoxy/"*.h "$stage/headers/epoxy/"
 cp -R "$angle/include/EGL" "$angle/include/KHR" "$angle/include/GLES2" "$angle/include/GLES3" "$stage/headers/"
+mkdir -p "$stage/headers/vulkan" "$stage/headers/vk_video"
+cp "$work/prefix/include/vulkan/vk_platform.h" "$work/prefix/include/vulkan/vulkan_core.h" "$stage/headers/vulkan/"
+cp "$work/prefix/include/vk_video/"*.h "$stage/headers/vk_video/"
 # In a folder of its own: a build copies every xcframework's headers into one include folder, CLibTPMS' module map too.
 mkdir -p "$stage/headers/CVirgl"
 cat >"$stage/headers/CVirgl/module.modulemap" <<'EOF'
 module CVirgl {
     header "../virglrenderer.h"
+    export *
+}
+EOF
+mkdir -p "$stage/headers/CVulkan"
+cat >"$stage/headers/CVulkan/module.modulemap" <<'EOF'
+module CVulkan {
+    header "../vulkan/vulkan_core.h"
     export *
 }
 EOF
