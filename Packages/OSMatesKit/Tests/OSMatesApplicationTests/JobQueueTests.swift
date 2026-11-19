@@ -394,6 +394,7 @@ import Testing
             throw TestFailure()
         }
         _ = try await supervisor.checkIn(id, worker: 21, control: control)
+        try await supervisor.stopsWhenAsked(id, by: control, launcher: launcher)
         try await supervisor.report(.running, detail: nil, for: id)
         let status = try await finished(job)
 
@@ -405,13 +406,8 @@ import Testing
         #expect(host[file: "/Users/dat/result.txt"] == Data("out".utf8))
         #expect(host.fromGuest.map(\.path) == ["/Users/dat/result.txt"], "copied out through the quarantining call")
         #expect(try await output.read(.standardOutput, of: job.id, at: 0, length: 10) == Data("ran".utf8))
-        // The clone is stopped and, being ephemeral, deleted once its worker says so and ends.
+        // The clone was stopped and, being ephemeral, deleted once its worker said so and ended, before the job ended.
         #expect(control.stopCount > 0)
-        try await supervisor.report(.stopped, detail: nil, for: id)
-        launcher.exit(21)
-        for _ in 0..<100 where await store.configurations[id] != nil {
-            try await Task.sleep(for: .milliseconds(10))
-        }
         #expect(await store.configurations[id] == nil)
         #expect(await store.configurations[source.id] != nil)
     }
@@ -456,14 +452,10 @@ import Testing
             throw TestFailure()
         }
         _ = try await supervisor.checkIn(id, worker: 21, control: control)
+        try await supervisor.stopsWhenAsked(id, by: control, launcher: launcher)
         try await supervisor.report(.running, detail: nil, for: id)
         let status = try await finished(job, in: jobs)
-        try await supervisor.report(.stopped, detail: nil, for: id)
-        launcher.exit(21)
-        for _ in 0..<100 where await store.configurations[id] != nil {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(await store.configurations[id] == nil, "the clone is deleted")
+        #expect(await store.configurations[id] == nil, "the clone was deleted before the job ended")
         return status
     }
 

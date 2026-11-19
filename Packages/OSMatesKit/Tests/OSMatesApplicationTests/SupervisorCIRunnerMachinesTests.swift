@@ -44,7 +44,7 @@ import Testing
         await store.configurations.values.first { $0.name == name }
     }
 
-    // The clone's worker checks in once it is launched, and the clone runs.
+    // The clone's worker checks in once it is launched, the clone runs, and the worker answers its stop.
     func runs(_ name: String) async throws -> VirtualMachineID {
         var found: VirtualMachineID?
         try await eventually {
@@ -53,15 +53,14 @@ import Testing
         }
         let id = try #require(found)
         _ = try await supervisor.checkIn(id, worker: 21, control: control)
+        try await supervisor.stopsWhenAsked(id, by: control, launcher: launcher)
         try await supervisor.report(.running, detail: nil, for: id)
         return id
     }
 
-    // Stopped, then deleted once its worker says so and ends.
+    // Stopped, then deleted once its worker said so and ended.
     func isDeleted(_ id: VirtualMachineID) async throws {
         try await eventually { control.stopCount > 0 }
-        try await supervisor.report(.stopped, detail: nil, for: id)
-        launcher.exit(21)
         try await eventually { await store.configurations[id] == nil }
     }
 
@@ -82,6 +81,12 @@ import Testing
                 return [CIRunnerPool.configurationVariable: "jit"]
             }
         }
+        // Read while it waits for its start: the run ends with it deleted.
+        var made: MachineConfiguration?
+        try await eventually {
+            made = try await clone("linux-ci-0a1b2c3d")
+            return made != nil
+        }
         let id = try await runs("linux-ci-0a1b2c3d")
         let exit = try await running.value
 
@@ -90,9 +95,8 @@ import Testing
         let command = try #require(control.guest.commands.first { $0.arguments == Self.runner.arguments })
         #expect(command.environment[CIRunnerPool.configurationVariable] == "jit")
         #expect(command.user == "ci")
-        let made = try #require(try await clone("linux-ci-0a1b2c3d"))
-        #expect(made.ownedByRun == true, "the next osmatesd deletes it if this one ends first")
-        #expect(made.isEphemeral)
+        #expect(made?.ownedByRun == true, "the next osmatesd deletes it if this one ends first")
+        #expect(made?.isEphemeral == true)
         try await isDeleted(id)
     }
 

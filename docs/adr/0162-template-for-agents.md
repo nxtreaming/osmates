@@ -121,6 +121,11 @@ Pending `IntegrationTests.TemplateForAgents`: the set-up boot's length; 20 runs 
 template, the median and 95th percentile from command to exit; the worker's footprint against ADR-0149's budget; and
 three runs at once without the Mac swapping.
 
+## Amendments
+
+- Point 7 is amended on 2026-11-19: a run's exit now waits for its clone's stop and delete
+  ([ADR-0033](0033-clones-and-runs.md) point 7), so the median from command to exit includes the clone's shutdown.
+
 Tests: `AgentTemplateTests`, `CloudInitSeedTests.sealsOnlyATemplatesSetUp`,
 `VirtualMachineSupervisorTests.makesTheTemplateForAgentsInOneSetUpBoot`,
 `VirtualMachineSupervisorTests.aFailedSealFailsTheCreationWithTheGuestsWords`,

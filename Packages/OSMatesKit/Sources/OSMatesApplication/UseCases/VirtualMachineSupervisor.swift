@@ -7490,6 +7490,7 @@ extension VirtualMachineSupervisor {
     // A run's throwaway clone goes when its run ends, unless the person has taken it from the agent: then it stays
     // until they give control back, or its worker says nobody sees it any more (ADR-0085). A kept clone's workspace
     // goes at once when the run took its diff or was cancelled, and otherwise waits for the stop's diff (ADR-0082).
+    // It returns once the clone is gone or kept, so the next run finds its place free (ADR-0033 point 7).
     public func discardRunClone(_ id: VirtualMachineID, workspace: WorkspaceAtStop) async throws {
         reapExitedWorkers()
         expireLeases()
@@ -7509,6 +7510,35 @@ extension VirtualMachineSupervisor {
             }
         }
         try await discardClone(id, workspace: workspace)
+        try await waitUntilDiscarded(id)
+    }
+
+    // The forced stop's bounds and the worker's exit, from the end of a diff the stop takes (ADR-0060, ADR-0082).
+    private func waitUntilDiscarded(_ id: VirtualMachineID) async throws {
+        let bound =
+            timing.stopTimeout + timing.powerOffTimeout + timing.forceQuitTimeout + timing.turnOffWait
+            + timing.workerExit
+        var deadline = SuspendingClock.now + bound
+        while !Task.isCancelled {
+            if takingDiffs[id] != nil {
+                deadline = SuspendingClock.now + bound
+            } else if await isDiscarded(id) {
+                return
+            }
+            guard SuspendingClock.now < deadline else {
+                let problem: HostText =
+                    isActive(id) ? "it did not stop within \(host: bound.spoken)." : "it stopped but was not deleted."
+                throw ServiceFailure(explanation: Explanation(problem: problem))
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    // Deleted, or kept with the workspace whose diff was not taken (ADR-0082).
+    private func isDiscarded(_ id: VirtualMachineID) async -> Bool {
+        guard !isActive(id) else { return false }
+        guard let clone = await library.machine(id: id) else { return true }
+        return clone.workspace?.outstanding != nil
     }
 
     private func personsHold(on id: VirtualMachineID) -> MachineLease? {

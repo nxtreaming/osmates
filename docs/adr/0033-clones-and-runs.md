@@ -110,5 +110,11 @@ keeps its source's addresses collides with it on the network.
 - Point 7 is amended by [ADR-0184](0184-ci-jobs-in-throwaway-clones.md) on 2026-11-12: a CI runner pool's slot is a
   throwaway run whose clone it names, and whose program gets GitHub's runner configuration once the clone's agent
   answers; a GitLab job's clone is ephemeral, with GitLab Runner's process as its controlling process.
+- Point 7 is amended on 2026-11-19: a run's job ends once its clone has stopped and left the library, or is kept with
+  its workspace or for the person, so `osmates run` exits with the clone gone. A loop of runs on a macOS machine had a
+  run refused while two earlier clones still shut down and held both macOS places
+  ([ADR-0104](0104-shared-errors-and-recovery-actions.md)). A clone still there once its forced stop
+  ([ADR-0060](0060-stops-wait-for-windows-servicing.md)) and its worker's exit are past their bounds is the delete
+  step's problem, and the job keeps the program's result. A cancelled run does not wait for its clone.
 
-Tests: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`, `IntegrationTests.AgentCore`, `clonesRunningMachines`, `runsInAThrowawayClone`.
+Tests: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`, `IntegrationTests.AgentCore`, `clonesRunningMachines`, `runsInAThrowawayClone`, `DisposableRunDiscardTests`.
