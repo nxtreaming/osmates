@@ -539,6 +539,7 @@
         }
 
         // The spike's windows take the mouse only for this one hit test.
+        // AppKit answered the keyed window over its key colour too, so on it the window's own pixel decides.
         private func hit(_ pixel: DisplayPoint) async throws -> [String: Any] {
             guard let view = measuredView, let window = view.window, let point = view.point(of: pixel) else {
                 throw Failure.wrong("no view shows \(pixel)")
@@ -555,43 +556,53 @@
             }
             try await Task.sleep(for: .milliseconds(50))
             let number = NSWindow.windowNumber(at: screen, belowWindowWithWindowNumber: 0)
-            let what =
-                switch number {
-                case keyWindow?.windowNumber: "key"
-                case appWindow?.windowNumber: "app"
-                case machineWindow()?.windowNumber: "machine"
-                default: "other"
+            var answer: [String: Any] = ["pixel": [pixel.x, pixel.y]]
+            switch number {
+            case keyWindow?.windowNumber:
+                guard let keyWindow else { throw Failure.wrong("no key window") }
+                let image = try await Self.capture(
+                    window: CGWindowID(keyWindow.windowNumber), scale: keyWindow.backingScaleFactor)
+                let inWindow = keyWindow.convertPoint(fromScreen: screen)
+                guard let alpha = WindowPixel.alpha(of: image, at: inWindow, inWindowOf: keyWindow.frame.size) else {
+                    throw Failure.wrong("the key window's capture has no pixel at \(inWindow)")
                 }
-            return ["pixel": [pixel.x, pixel.y], "hit": what]
+                answer["alpha"] = Int(alpha)
+                answer["hit"] = alpha == 0 ? "through" : "key"
+            case appWindow?.windowNumber:
+                answer["hit"] = "app"
+            case machineWindow()?.windowNumber:
+                answer["hit"] = "machine"
+            default:
+                answer["hit"] = "other"
+            }
+            return answer
         }
 
         // ScreenCaptureKit lets a process capture its own windows without asking.
         private func capture() async throws -> [String: Any] {
             guard let appWindow, let crop else { throw Failure.wrong("no app window") }
-            let captured = try await Self.capture(
+            let image = try await Self.capture(
                 window: CGWindowID(appWindow.windowNumber), scale: appWindow.backingScaleFactor)
+            let whole = DisplayRect(x: 0, y: 0, width: image.width, height: image.height)
             return [
-                "width": captured.width, "height": captured.height, "black": captured.isBlack,
+                "width": image.width, "height": image.height, "black": Self.isBlack(image, in: whole),
                 "crop": [crop.x, crop.y, crop.width, crop.height], "minimised": appWindow.isMiniaturized,
             ]
         }
 
-        nonisolated private static func capture(window number: CGWindowID, scale: CGFloat) async throws -> (
-            width: Int, height: Int, isBlack: Bool
-        ) {
+        // The window's own pixels: what it does not draw stays clear, ScreenCaptureKit's default background.
+        nonisolated private static func capture(window number: CGWindowID, scale: CGFloat) async throws -> CGImage {
             let content = try await SCShareableContent.currentProcess
             guard let window = content.windows.first(where: { $0.windowID == number }) else {
-                throw Failure.wrong("ScreenCaptureKit lists no app window")
+                throw Failure.wrong("ScreenCaptureKit lists no window \(number) of the spike")
             }
             let configuration = SCStreamConfiguration()
             configuration.width = Int(window.frame.width * scale)
             configuration.height = Int(window.frame.height * scale)
             configuration.ignoreShadowsSingleWindow = true
             configuration.colorSpaceName = CGColorSpace.sRGB
-            let image = try await SCScreenshotManager.captureImage(
+            return try await SCScreenshotManager.captureImage(
                 contentFilter: SCContentFilter(desktopIndependentWindow: window), configuration: configuration)
-            let whole = DisplayRect(x: 0, y: 0, width: image.width, height: image.height)
-            return (image.width, image.height, isBlack(image, in: whole))
         }
 
         // MARK: - The report
