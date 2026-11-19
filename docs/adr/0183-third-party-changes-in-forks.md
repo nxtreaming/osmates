@@ -116,6 +116,10 @@ date: 2026-11-12
   `kk-minmax`.
 - 2026-11-16: Mesa's `osmates` carries a sixth request not yet sent, for tiled resources tier 2 (ADR-0193's fifth
   renderer amendment): one commit over the five above, `50fedb44` on `kk-tier2`.
+- 2026-11-19: Mesa's `osmates` carries a seventh request not yet sent, for the Windows 3D driver (ADR-0193's sixth
+  renderer amendment): two commits over the sixth, `a47fa0ab` and `2b0fd564`, on `kk-linear-color-attachment`. They
+  apply to Mesa's `main` alone. `osmates` moved to them without a rebase, so `50fedb44` stays on the branch and needs
+  no `pinned/` tag.
 
 Tests: `ComponentManifestTests.aForkIsBuiltFromTheArchiveOfItsCommit`,
 `ComponentManifestTests.noComponentCarriesPatches`, `ComponentManifestTests.refusesAForkWithoutItsCommitAndDigest`,

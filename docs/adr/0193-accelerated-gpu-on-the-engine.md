@@ -305,6 +305,20 @@ date: 2026-11-12
   `DeveloperAcceleratedGraphicsTests.turningItOnNeedsTheGPUsRowAlignment`,
   `VirtualMachineSupervisorWindows3DTests.aMacWhoseGPUWouldSkewTheSurfacesRefusesIt`,
   `VirtualMachineToolboxPowerTests.saysWhyThisMacStartsAWindowsCloneOnThe2DGPU`.
+- Point 2's renderer is amended a sixth time on 2026-11-19, for Windows in a Debug build: the fork takes linear 2D
+  images as color attachments and compiles `fcanonicalize`. The Windows 3D driver makes every shared texture of one
+  level, layer and sample linear, as a host that shares Venus memory as host memory binds only linear images to it, and
+  Direct3D renders to them, LogonUI's shared render targets among them. KosmicKrisp refused color attachment usage on
+  any linear image, so DXVK could not make those textures and LogonUI crashed. Linear color formats now report color
+  attachment, blit destination and, but for snorm, blending; input attachment and depth/stencil usage, and color
+  attachment usage outside 2D, stay refused on linear images, as Metal has no array views of linear textures. dxil-spirv
+  asks every DXBC shader to flush 32-bit denormals whether the device offers it or not, and the driver offers no
+  denormal mode at all, so `fcanonicalize` reached the Metal compiler as an unknown op and every vkd3d-proton graphics
+  pipeline from DXBC failed. The driver now flushes there with a select, to +0 for either sign on an M4 Pro, and
+  `shaderDenormFlushToZeroFloat32` stays false. With both, in a Debug app whose KosmicKrisp was these commits, Windows'
+  desktop runs on viogpu3d, LogonUI's shared textures render and Direct3D 12 graphics pipelines build. Tests:
+  `KosmicKrispFeatureTests.rendersAndBlendsIntoALinearImage`,
+  `KosmicKrispFeatureTests.flushesDenormalsWhereAShaderAsks`.
 
 Tests: `AcceleratedVirtioGPUTests`, `HostVisibleRegionTests`, `EngineGraphicsTests`, `HighPCIWindowTests`,
 `VirglDeviceScanoutTests`, `VirglGPUScanoutTests`, `VirglDeviceScanoutBlobTests`,

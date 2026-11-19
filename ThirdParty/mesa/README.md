@@ -89,10 +89,24 @@ up, in the render server's rpath, the bundle's Frameworks.
       shadow or mirror first, and framebuffer reads check the attachment's shadow. A sparse buffer's device address
       carries the distance to its mirror in bits 43 to 47. Shaders get these branches only when the device enables a
       sparse residency feature.
+  - OSMates' two commits for the Windows 3D driver's Direct3D runtimes, in one merge request not sent yet, on the
+    fork's branch `kk-linear-color-attachment`, after all of the above. Both apply to upstream's `main` alone.
+    - `a47fa0ab` kk: Allow linear 2D color attachments. The Windows driver makes every shared texture of one level,
+      layer and sample linear, as host memory sharing needs, and Direct3D renders to them.
+      Linear color formats now report color attachment, blit destination and, but for snorm, blending, as optimal ones
+      do, and a linear 2D image takes color attachment usage, as Metal renders to buffer-backed 2D textures. Input
+      attachments go through 2D array views, which Metal lacks for linear textures, so linear images stay refused for
+      input attachment and depth/stencil usage and for color attachment usage outside 2D.
+    - `2b0fd564` kk: Emit fcanonicalize. dxil-spirv asks every DXBC shader to flush 32-bit denormals, which the driver
+      does not offer, and NIR then keeps `fcanonicalize`, which the driver printed as an op the Metal compiler
+      refused, so vkd3d-proton's graphics pipelines failed. It is now a select that flushes a denormal to zero where
+      the shader's float controls ask for its bit size, and the value itself otherwise.
 - Tests: Khronos' conformance tests run against the driver on a Mac, as Mesa keeps no tests of its own for
   KosmicKrisp. [Conformance](#conformance) compares the fork with 26.3.0, with `a08142c3`, the pin before polygon
-  modes, with `db10c617`, the pin before texel buffer offsets, with `fa3c7b57`, the pin before sparse resources, and
-  with `81f3ba31`, the pin before tiled resources tier 2, and names what no run reached.
+  modes, with `db10c617`, the pin before texel buffer offsets, with `fa3c7b57`, the pin before sparse resources, with
+  `81f3ba31`, the pin before tiled resources tier 2, and with `50fedb44`, the pin before linear color attachments and
+  `fcanonicalize`, and names what no run reached. `KosmicKrispFeatureTests` checks the bundled driver's features, and
+  for the last two commits renders and blends into a linear image and runs a shader that asks to flush denormals.
 - License: the files `licenses/MIT`, `licenses/Apache-2.0` and `licenses/BSL-1.0` are the tree's own, unchanged.
   `LICENSE-softfloat` is lines 1 to 44 of `src/util/softfloat.c` and `LICENSE-xxhash` lines 1 to 34 of
   `src/util/xxhash.h`, unchanged, the notices of the BSD code the driver builds in. BLAKE3 in `src/util/blake3`, which
@@ -261,6 +275,36 @@ reports tiled resources tier 2 and feature level 12_0 on `50fedb44`.
   - The cost of a framebuffer read with `sparseResidencyImage2D` enabled: one load and a branch, a shadow read on a
     sparse attachment.
   - M1 and M2 have 1,024 unique samplers, and with `shaderResourceResidency` a sampler can take a second one.
+
+Linear color attachments and `fcanonicalize`, the same way: the fork at `50fedb44` and at `2b0fd564`, as `make virgl`
+builds them.
+
+| Group | Cases | `50fedb44` | `2b0fd564` |
+| --- | --- | --- | --- |
+| `dEQP-VK.api.copy_and_blit.*.blit_image.all_formats.color.*` into a linear image | 6,204 | 6,204 not supported | 880 pass, 0 fail, 5,324 not supported |
+| `dEQP-VK.api.image_clearing.core.clear_color_image.*.linear.*` | 5,436 | 624 pass, 4,812 not supported | 390 pass, 0 fail, 5,046 not supported |
+| `dEQP-VK.image.extended_usage_bit_compatibility.*` on linear images | 6,624 | 550 pass, 6,074 not supported | 660 pass, 0 fail, 5,964 not supported |
+| `dEQP-VK.api.info.unsupported_image_usage.*` | 2,220 | 1,850 pass, 370 not supported | 1,850 pass, 0 fail, 370 not supported |
+| `dEQP-VK.api.info.format_properties.*`, `dEQP-VK.api.info.image_format_properties.*` | 1,411 | 1,411 pass | 1,411 pass, 0 fail |
+| `dEQP-VK.spirv_assembly.instruction.*.float_controls.fp16.*` and `fp32.*` | 5,767 | 1,538 pass, 4,229 not supported | 1,538 pass, 0 fail, 4,229 not supported |
+| `dEQP-VK.api.smoke.*` | 8 | 8 pass | 8 pass, 0 fail |
+
+No case failed, crashed or lost the device.
+
+- Blits into linear images of 45 destination formats pass. Those not supported have a source or destination format
+  the driver does not blit or a cubic filter, which needs `VK_EXT_filter_cubic`.
+- The 234 clears of 1D linear images that pass on `50fedb44` are not supported on `2b0fd564`: the CTS adds color
+  attachment usage to a clear's image whenever the format's linear features have it, and the driver takes that usage
+  on linear images in 2D alone.
+- No CTS case reaches `fcanonicalize`: the 1,935 flush-to-zero cases of the float controls groups are not supported
+  on a device that does not offer the mode. `KosmicKrispFeatureTests.flushesDenormalsWhereAShaderAsks` compiles such a
+  shader, which fails on `50fedb44` with the Metal compiler's "use of undeclared identifier 'ALU'", and finds every
+  32-bit denormal flushed and every other value kept, and nothing flushed where the shader does not ask.
+- A denormal of either sign comes back as +0 on an M4 Pro, where the commit means a zero of the same sign. Vulkan
+  leaves the sign of a flushed denormal to the implementation; Direct3D's rules keep it.
+- Untested:
+  - The 16-bit flush: its 1,284 CTS cases are not supported and no probe asks for it.
+  - Other GPUs and macOS releases than an M4 Pro on macOS 27.0.1.
 
 ## Updating
 
