@@ -354,7 +354,7 @@ struct ImportCase {
         )
         try await startsAlone(clone, "--wait", "agent")
         let windows = IntegrationTests.Windows()
-        try await windows.settlesAfterItsFirstStart(clone, after: cloned, in: environment)
+        try await windows.settlesAfterItsFirstStart(clone, after: cloned, recorded: record?.set, in: environment)
         // The base's C: is encrypted without a protector; the other app's Windows has BitLocker on with its TPM
         // (ADR-0117).
         let encryption = try await windows.turnsBitLockerOn(clone, in: environment)

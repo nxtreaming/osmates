@@ -83,10 +83,23 @@ extension IntegrationTests.Windows {
                 && events.contains("Joined the network again.")
         }
         #expect(joined, "the last cycle's join")
+        let joinedAt = ContinuousClock.now
         let connected = try await environment.eventually(timeout: .seconds(60)) {
             try environment.info(of: name).agent?.readiness?.network == .connected
         }
         #expect(connected, "connected within 60 s of the join")
+        if !connected {
+            // Windows' DHCP renew can time out after the join: the addresses and routes 60 and 120 s after it, and
+            // whether a later retry of Windows' own brings the route back.
+            evidence.snapshot("60-s-after-the-join")
+            let later = try await environment.eventually(timeout: .seconds(60), every: .seconds(5)) {
+                try environment.info(of: name).agent?.readiness?.network == .connected
+            }
+            let after = ContinuousClock.now - joinedAt
+            evidence.record("later-retry") { later ? "connected \(after) after the join" : "not connected in \(after)" }
+            if later { try await Task.sleep(until: joinedAt + .seconds(120)) }
+            evidence.snapshot("120-s-after-the-join")
+        }
         let route = try system("@(Get-NetRoute -DestinationPrefix 0.0.0.0/0 -ErrorAction SilentlyContinue).Count")
         let hasRoute = (Int(route) ?? 0) > 0
         #expect(hasRoute, "Windows has its default route again: \(route)")

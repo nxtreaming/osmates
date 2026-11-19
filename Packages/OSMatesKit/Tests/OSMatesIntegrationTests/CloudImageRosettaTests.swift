@@ -292,9 +292,25 @@ extension IntegrationTests.CloudImages {
                 "localhost/osmates-fixture",
             ],
             timeout: .seconds(300))
-        #expect(
-            ran.worked && ran.output.trimmingCharacters(in: .whitespacesAndNewlines) == Self.rosettaLine,
-            "podman run: exit \(ran.status), \(ran.output) \(ran.errors)")
+        let containerRan = ran.worked && ran.output.trimmingCharacters(in: .whitespacesAndNewlines) == Self.rosettaLine
+        #expect(containerRan, "podman run: exit \(ran.status), \(ran.output) \(ran.errors)")
+        if !containerRan {
+            // SELinux on the virtiofs Rosetta runtime or not: the denials, the runtime's label, the binfmt entry, and
+            // the same run once without labels.
+            let selinux = """
+                ausearch -m AVC,USER_AVC,SELINUX_ERR -ts recent 2>&1 || journalctl -k -b --no-pager -g avc 2>&1
+                echo; dmesg | tail -n 20
+                echo; ls -lZ /run/osmates/rosetta/rosetta 2>&1
+                echo; cat /proc/sys/fs/binfmt_misc/rosetta 2>&1
+                echo; podman run --rm --platform linux/amd64 --security-opt label=disable localhost/osmates-fixture 2>&1
+                echo "label=disable exit $?"
+                """
+            let kept = try? IntegrationEnvironment.finished(
+                environment.cli, ["vm", "exec", name, "--", "/bin/sh", "-c", selinux], timeout: .seconds(300))
+            Attachment.record(
+                kept.map { "exit \($0.status)\n\($0.output)\n\($0.errors)" } ?? "the probe did not run",
+                named: "\(name)-selinux.txt")
+        }
         try await environment.stopsAndWaits(name)
     }
 }

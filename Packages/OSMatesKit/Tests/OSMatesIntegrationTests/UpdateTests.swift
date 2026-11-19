@@ -454,7 +454,7 @@ extension IntegrationTests {
                 #expect(installed == nil, "\(startEvents)")
             }
             let windows = IntegrationTests.Windows()
-            try await windows.settlesAfterItsFirstStart(name, after: cloned, in: earlier)
+            try await windows.settlesAfterItsFirstStart(name, after: cloned, recorded: recorded?.set, in: earlier)
             func power(_ script: String, in copy: IntegrationEnvironment) throws -> String {
                 try copy.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", script)
             }
