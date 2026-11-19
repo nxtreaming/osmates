@@ -30,7 +30,12 @@ final class WindowsNetworkEvidence {
         }
     }
 
+    // DHCP-Client's Operational log is off by default; on, it names each renew's step.
     func start() {
+        record("dhcp-log-on") {
+            try environment.guestOutput(
+                machine, "wevtutil.exe", "set-log", "Microsoft-Windows-Dhcp-Client/Operational", "/enabled:true")
+        }
         snapshot("before-route-deletion")
         record("trace-start") {
             let result = try environment.guestOutput(

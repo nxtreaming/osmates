@@ -235,6 +235,46 @@ extension IntegrationTests.Windows {
         func output() throws -> [Int16] {
             SoundSignal.samples((try? Data(contentsOf: folder.appending(path: "output.raw"))) ?? Data())
         }
+        // The worker logs, as each microphone stream ends, what it sent while the microphone was off, and how much of
+        // that was not zero. Windows' recording of those zeros has had samples of +1 and -1 at the same places in every
+        // run, which its conversion to 16 bits would make. So once the worker shows it sent only zeros, an off
+        // recording is judged by its peak, at or below -90 dBFS (1 of 32768); before that it must be all zeros.
+        var sentOnlyZeros: Bool?
+        func offStreams(since start: Date) throws -> [(frames: Int, notZero: Int)] {
+            let log = try environment.run(
+                environment.cli, "vm", "logs", name, "--source", "worker", "--bytes", "\(1 << 20)")
+            let time = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+            return log.split(separator: "\n").compactMap { line -> (frames: Int, notZero: Int)? in
+                guard
+                    let match = line.firstMatch(
+                        of: /^(\S+) .*The microphone's stream sent (\d+) frames while off, (\d+) not zero/),
+                    let at = try? time.parse(String(match.output.1)), at >= start,
+                    let frames = Int(match.output.2), let notZero = Int(match.output.3)
+                else { return nil }
+                return (frames: frames, notZero: notZero)
+            }
+        }
+        func silent(_ samples: [Int16], recordedFrom start: Date, as label: String) async throws -> Bool {
+            var streams: [(frames: Int, notZero: Int)] = []
+            _ = try await environment.eventually(timeout: .seconds(15)) {
+                streams = try offStreams(since: start)
+                return !streams.isEmpty
+            }
+            print("Recording, \(label): the microphone's streams that ended since, sent while off \(streams)")
+            for stream in streams {
+                #expect(stream.notZero == 0, "\(label): \(stream.notZero) of \(stream.frames) frames sent not zero")
+            }
+            if streams.contains(where: { $0.notZero > 0 }) {
+                sentOnlyZeros = false
+            } else if sentOnlyZeros == nil, streams.contains(where: { $0.frames > 0 }) {
+                sentOnlyZeros = true
+            }
+            return sentOnlyZeros == true ? SoundSignal.peak(samples) <= -90 : samples.allSatisfy { $0 == 0 }
+        }
+        func silentlyRecorded(as label: String) async throws -> Bool {
+            let start = Date.now
+            return try await silent(try recorded(milliseconds: 2000, as: label), recordedFrom: start, as: label)
+        }
 
         // (1) The function on usbaudio2.inf and both endpoints, the machine muted with its microphone off.
         let devices = try system(
@@ -269,7 +309,8 @@ extension IntegrationTests.Windows {
             let left = SoundSignal.sounding(channel)
             let frequency = SoundSignal.frequency(of: left)
             let rms = SoundSignal.rms(left)
-            print("\(label): \(left.count) frames, \(frequency) Hz, RMS \(rms) dBFS")
+            let played = SoundSignal.playedFrames(channel)
+            print("\(label): \(played) frames, \(left.count) above 2, \(frequency) Hz, RMS \(rms) dBFS")
             // Where the tone starts and ends among the output's frames, to tell a frame lost at an edge from one inside.
             let start = channel.firstIndex { abs(Int($0)) > 2 } ?? 0
             let end = channel.lastIndex { abs(Int($0)) > 2 } ?? 0
@@ -279,15 +320,15 @@ extension IntegrationTests.Windows {
             )
             #expect(abs(frequency - 1000) <= 1, "\(label): \(frequency) Hz")
             #expect(abs(rms + 9.03) <= 0.5, "\(label): RMS \(rms) dBFS")
-            #expect(left.count >= 144_000, "\(label): \(left.count) frames")
+            #expect(played >= 144_000, "\(label): \(played) frames from the zero before the tone, \(left.count) above")
             #expect(try sound().missedServices == 0, "\(label)")
         }
         try playsTheTone("quiet Mac")
         // (2b) The same with a busy default-QoS thread on every processor of the Mac, as the disk step loads it.
         try HostLoad.during { try playsTheTone("loaded Mac") }
 
-        // (3) to (5): off records zeros, on records the Mac's side, off again zeros.
-        #expect(try recorded(milliseconds: 2000, as: "off").allSatisfy { $0 == 0 }, "the microphone is off")
+        // (3) to (5): off records silence, on records the Mac's side, off again silence.
+        #expect(try await silentlyRecorded(as: "off"), "the microphone is off")
         let microphoneOn = try environment.lastEvent(of: name)
         try environment.run(environment.cli, "vm", "set", name, "--microphone")
         let heard = try recorded(milliseconds: 2000, as: "on")
@@ -297,7 +338,7 @@ extension IntegrationTests.Windows {
         // Live while Windows recorded; idle 2 s after, which the copy back can take.
         #expect(try environment.event("the microphone is live", of: name, after: microphoneOn) != nil)
         try environment.run(environment.cli, "vm", "set", name, "--no-microphone")
-        #expect(try recorded(milliseconds: 2000, as: "off again").allSatisfy { $0 == 0 }, "the microphone is off again")
+        #expect(try await silentlyRecorded(as: "off again"), "the microphone is off again")
         // Each stream's first TD as Windows wrote it: its flags decide how a short IN packet's length reaches the
         // driver.
         let streams = try environment.run(
@@ -359,9 +400,7 @@ extension IntegrationTests.Windows {
         #expect(latency.osmates <= .milliseconds(25), "\(latency)")
         #expect((playing.output?.underruns ?? 0) <= 2)
         #expect(playing.missedServices == 0)
-        #expect(
-            try recorded(milliseconds: 2000, as: "off while the Mac plays").allSatisfy { $0 == 0 },
-            "the microphone is off")
+        #expect(try await silentlyRecorded(as: "off while the Mac plays"), "the microphone is off")
         #expect(
             try await environment.eventually(timeout: untilDeadline(), every: .milliseconds(250)) {
                 try sound().output?.device == nil

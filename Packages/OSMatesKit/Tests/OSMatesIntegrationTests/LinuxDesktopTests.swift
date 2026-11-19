@@ -327,8 +327,11 @@ extension IntegrationTests {
             _ word: String, on name: String, session: MCPSession, in environment: IntegrationEnvironment,
             where accepted: (CGRect) -> Bool = { _ in true }
         ) async throws -> Bool {
-            guard let line = try await screenLine(word, on: name, session: session, in: environment, where: accepted),
-                case let words = Self.ocrGlyphs(line.words), let range = words.range(of: Self.ocrGlyphs(word))
+            guard
+                let line = try await screenLine(
+                    word, on: name, session: session, in: environment, where: accepted, wholeWord: true),
+                case let words = Self.ocrGlyphs(line.words),
+                let range = Self.wordRange(of: Self.ocrGlyphs(word), in: words)
             else { return false }
             let start = words.distance(from: words.startIndex, to: range.lowerBound)
             let middle = (Double(start) + Double(word.count) / 2) / Double(words.count)
@@ -345,14 +348,27 @@ extension IntegrationTests {
             try await screenLine(text, on: name, session: session, in: environment)?.box
         }
 
-        // Vision reads a sans-serif l and I alike, as it read the prompt's lx03 as Ix03; 1 and | go with them.
+        // Vision reads a sans-serif l and I alike, as it read the prompt's lx03 as Ix03; 1 and | go with them, and
+        // case is folded.
         static func ocrGlyphs(_ text: String) -> String {
-            String(text.map { "Il1|".contains($0) ? "l" : $0 })
+            String(text.map { "Il1|".contains($0) ? "l" : $0 }).lowercased()
+        }
+
+        // `word` where no letter or digit adjoins it, so that a folded OK is not the ok of a longer word.
+        static func wordRange(of word: String, in line: String) -> Range<String.Index>? {
+            var from = line.startIndex
+            while let range = line.range(of: word, range: from..<line.endIndex) {
+                let before = range.lowerBound == line.startIndex ? nil : line[line.index(before: range.lowerBound)]
+                let after = range.upperBound == line.endIndex ? nil : line[range.upperBound]
+                if ![before, after].contains(where: { $0?.isLetter == true || $0?.isNumber == true }) { return range }
+                from = line.index(after: range.lowerBound)
+            }
+            return nil
         }
 
         func screenLine(
             _ text: String, on name: String, session: MCPSession, in environment: IntegrationEnvironment,
-            where accepted: (CGRect) -> Bool = { _ in true }
+            where accepted: (CGRect) -> Bool = { _ in true }, wholeWord: Bool = false
         ) async throws -> (words: String, box: CGRect)? {
             var found: (words: String, box: CGRect)?
             _ = try await environment.eventually(timeout: .seconds(30)) {
@@ -361,7 +377,9 @@ extension IntegrationTests {
                     ((read["structuredContent"] as? [String: Any])?["lines"] as? [String: Any])?["guestData"]
                     as? [[String: Any]] ?? []
                 for line in lines {
-                    guard let words = line["text"] as? String, Self.ocrGlyphs(words).contains(Self.ocrGlyphs(text)),
+                    guard let words = line["text"] as? String,
+                        case let folded = Self.ocrGlyphs(words), case let wanted = Self.ocrGlyphs(text),
+                        wholeWord ? Self.wordRange(of: wanted, in: folded) != nil : folded.contains(wanted),
                         let box = line["box"] as? [Double], box.count == 4
                     else { continue }
                     let rect = CGRect(x: box[0], y: box[1], width: box[2] - box[0], height: box[3] - box[1])

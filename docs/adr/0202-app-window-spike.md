@@ -132,4 +132,16 @@ date: 2026-11-13
 - Real events from a UI test or `CGEventPost`: they would move the person's pointer and take the keyboard during the
   run.
 
-Tests: `AppWindowListTests`, `AppWindowWatchTests`, `FramebufferCropTests`, `KeyColourTests`, `FrameDifferenceTests`, `InputLatencyTests`, `MachineDisplayTests.twoObserversEachWakeOnce`, `MachineDisplayTests.sharesOneImagePerFrame`, `AppWindowSpikeSwitchTests`, `GuestAgentFuzzTests`, `WindowsSuitePlanTests.runsTheAppWindowSpikeOnlyWhenNamed`, `app_windows::tests`, `app_windows::list::tests`, `IntegrationTests.Windows`, `app-window`.
+## Amendments
+
+- Point 6 is amended on 2026-11-19: in the Windows suite's runs of 2026-11-15 and 2026-11-18, AppKit's hit test
+  answered the keyed window on Notepad, on the desktop's magenta and on the taskbar. Neither run read the keyed
+  window's alpha at the desktop's point, so the cause is unproven: AppKit going by the window's frame, the query's
+  explicit `ignoresMouseEvents = false`, or the magenta not keyed clear there, which would make `key` the right
+  answer. The hit test keeps AppKit's call for which window's frame holds the point, and on the keyed window reads
+  that window's own pixel there from a ScreenCaptureKit capture of it: alpha 0 answers `through`, any other `key`,
+  and the answer carries the alpha. `through` says the keyed window's pixel there is clear; it is not a measured
+  click through. The context's line on AppKit's hit testing stands until the next `app-window` run prints the
+  desktop's alpha: at 0, it does not hold for this query.
+
+Tests: `AppWindowListTests`, `AppWindowWatchTests`, `FramebufferCropTests`, `KeyColourTests`, `WindowPixelTests`, `FrameDifferenceTests`, `InputLatencyTests`, `MachineDisplayTests.twoObserversEachWakeOnce`, `MachineDisplayTests.sharesOneImagePerFrame`, `AppWindowSpikeSwitchTests`, `GuestAgentFuzzTests`, `WindowsSuitePlanTests.runsTheAppWindowSpikeOnlyWhenNamed`, `app_windows::tests`, `app_windows::list::tests`, `IntegrationTests.Windows`, `app-window`.

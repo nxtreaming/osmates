@@ -64,6 +64,16 @@ enum SoundSignal {
         return Array(samples[first...last])
     }
 
+    // The frames a played tone took: from the last zero before its first sample louder than `threshold` to its last
+    // louder one. Windows starts a sound on a ramp whose first frame is 0 (0, 4, 8, 12 for a -6 dBFS tone), which
+    // `sounding` leaves out.
+    static func playedFrames(_ samples: [Int16], above threshold: Int16 = 2) -> Int {
+        guard let first = samples.firstIndex(where: { abs(Int($0)) > Int(threshold) }),
+            let last = samples.lastIndex(where: { abs(Int($0)) > Int(threshold) })
+        else { return 0 }
+        return last - (samples[..<first].lastIndex(of: 0) ?? first) + 1
+    }
+
     // The frequency by the zero crossings' interpolated times.
     static func frequency(of samples: [Int16]) -> Double {
         var crossings: [Double] = []

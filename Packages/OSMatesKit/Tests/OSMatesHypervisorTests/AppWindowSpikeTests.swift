@@ -134,6 +134,60 @@ private func bytes(of image: CGImage) -> [UInt8] {
     }
 }
 
+// A capture of a window 2 x 1 points at scale 2: of its 4 x 2 pixels, only the top row's right half is opaque.
+@Suite struct WindowPixelTests {
+    let size = CGSize(width: 2, height: 1)
+
+    // The pixel's four bytes in memory for an opaque pixel and a clear one, in the layout the bitmap info names.
+    func capture(_ alpha: CGImageAlphaInfo, _ order: CGImageByteOrderInfo, opaque: [UInt8], clear: [UInt8])
+        -> CGImage?
+    {
+        var bytes: [UInt8] = []
+        for y in 0..<2 {
+            for x in 0..<4 {
+                bytes += y == 0 && x >= 2 ? opaque : clear
+            }
+        }
+        guard let provider = CGDataProvider(data: Data(bytes) as CFData),
+            let space = CGColorSpace(name: CGColorSpace.sRGB)
+        else { return nil }
+        return CGImage(
+            width: 4, height: 2, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 16, space: space,
+            bitmapInfo: CGBitmapInfo(rawValue: alpha.rawValue | order.rawValue), provider: provider, decode: nil,
+            shouldInterpolate: false, intent: .defaultIntent)
+    }
+
+    // ScreenCaptureKit's BGRA first, then the other layouts of 8-bit samples with alpha.
+    @Test func readsTheAlphaUnderAPointOfTheWindow() throws {
+        let layouts: [(CGImageAlphaInfo, CGImageByteOrderInfo, opaque: [UInt8])] = [
+            (.premultipliedFirst, .order32Little, [30, 20, 10, 255]),
+            (.premultipliedFirst, .orderDefault, [255, 10, 20, 30]),
+            (.premultipliedLast, .order32Little, [255, 30, 20, 10]),
+            (.premultipliedLast, .order32Big, [10, 20, 30, 255]),
+            (.first, .order32Big, [255, 10, 20, 30]),
+        ]
+        for (alpha, order, opaque) in layouts {
+            let image = try #require(capture(alpha, order, opaque: opaque, clear: [0, 0, 0, 0]))
+            let read = { (x: CGFloat, y: CGFloat) in
+                WindowPixel.alpha(of: image, at: CGPoint(x: x, y: y), inWindowOf: size)
+            }
+
+            #expect(read(1.5, 0.75) == 255, "\(alpha) \(order): the top right is opaque")
+            #expect(read(0.5, 0.75) == 0, "\(alpha) \(order): the top left is clear")
+            #expect(read(1.5, 0.25) == 0, "\(alpha) \(order): y goes up from the bottom")
+            #expect(read(0, 1) == 0)
+            #expect(read(2, 0.5) == nil && read(-0.1, 0.5) == nil && read(1, 0) == nil, "off the window")
+        }
+    }
+
+    @Test func anImageWithoutAlphaIsOpaque() throws {
+        let image = try #require(
+            capture(.noneSkipFirst, .order32Little, opaque: [30, 20, 10, 0], clear: [0, 0, 0, 0]))
+
+        #expect(WindowPixel.alpha(of: image, at: CGPoint(x: 0.5, y: 0.25), inWindowOf: size) == 255)
+    }
+}
+
 @Suite struct FrameDifferenceTests {
     let white: (red: UInt8, green: UInt8, blue: UInt8) = (255, 255, 255)
     let black: (red: UInt8, green: UInt8, blue: UInt8) = (0, 0, 0)

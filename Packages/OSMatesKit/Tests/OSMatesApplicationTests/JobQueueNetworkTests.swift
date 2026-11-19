@@ -58,10 +58,9 @@ extension JobQueueTests {
         let job = try await jobs.startJob(.run(RunRequest(source: "base", process: GuestProcessRequest(["echo"]))))
         let clone = try await launchedClone(of: source)
         _ = try await supervisor.checkIn(clone, worker: 21, control: control)
+        try await supervisor.stopsWhenAsked(clone, by: control, launcher: launcher)
         try await supervisor.report(.running, detail: nil, for: clone)
         let status = try await finished(job)
-        try await supervisor.report(.stopped, detail: nil, for: clone)
-        launcher.exit(21)
 
         guard case .run(let run) = status.result else {
             Issue.record("\(status)")

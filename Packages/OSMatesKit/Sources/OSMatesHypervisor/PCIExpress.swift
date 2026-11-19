@@ -1,5 +1,6 @@
 import Foundation
 import Synchronization
+import os
 
 extension PCIFunction.Capability {
     // PCI Express Base 4.0, 7.5.3, version 2: one lane at 2.5 GT/s, 128-byte payloads, no ASPM, no slot.
@@ -41,6 +42,8 @@ final class PCIRootPort: PCIFunction, StatefulDevice, @unchecked Sendable {
     let below: any PCIFunction & StatefulDevice
     // Guards Root Status, and the line, which follows it.
     private let events = Mutex(Events())
+    // Root Status and the line as last logged, taken only under `events`.
+    private let logged = Mutex("")
 
     private struct Events: Equatable {
         var requester: UInt16?
@@ -88,7 +91,18 @@ final class PCIRootPort: PCIFunction, StatefulDevice, @unchecked Sendable {
     // With `events` held, which orders the levels it drives.
     private func updateLine(_ events: Events) {
         let enabled = storedConfiguration(at: express + Self.rootControl, width: 1) & 1 << 3 != 0
-        raiseInterrupt(events.requester != nil && enabled)
+        let line = events.requester != nil && enabled
+        raiseInterrupt(line)
+        // Each change of Root Status and of INTA, for a wake that never reaches the guest (ADR-0178).
+        func hex(_ id: UInt16?) -> String { id.map { String(format: "%04x", $0) } ?? "none" }
+        let state =
+            "PME requester \(hex(events.requester)), pending \(hex(events.pending)), PME interrupt "
+            + "\(enabled ? "enabled" : "disabled"), INTA \(line ? "asserted" : "deasserted")"
+        let changed = logged.withLock { last in
+            defer { last = state }
+            return last != state
+        }
+        if changed { Self.powerLog.notice("PCI root port \(self.secondaryBus): \(state, privacy: .public)") }
     }
 
     override func readDeviceConfiguration(at offset: Int, width: Int) -> UInt64? {

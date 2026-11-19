@@ -131,11 +131,14 @@ extension IntegrationTests.Windows {
         let away = Self.desktopPoint(away: keyed, width: shown.width)
         let desktop = try await spike.send("hit \(away.x) \(away.y)")
         let taskbar = try await spike.send("hit \(shown.width / 2) \(shown.height - 20)")
-        print(
-            "Hit tests: Notepad \(notepad["hit"] ?? "-"), desktop \(desktop["hit"] ?? "-"), taskbar \(taskbar["hit"] ?? "-")"
-        )
+        let hits = [("Notepad", notepad), ("desktop", desktop), ("taskbar", taskbar)].map { name, answer in
+            "\(name) \(answer["hit"] ?? "-") at alpha \(answer["alpha"] ?? "-")"
+        }
+        print("Hit tests: \(hits.joined(separator: ", "))")
         #expect(notepad["hit"] as? String == "key", "Notepad's pixels take the click")
-        #expect(desktop["hit"] as? String != "key", "the desktop's magenta lets the click through")
+        #expect(notepad["alpha"] as? Int == 255, "Notepad's pixels are opaque in the keyed window")
+        #expect(desktop["hit"] as? String == "through", "the desktop's magenta lets the click through")
+        #expect(desktop["alpha"] as? Int == 0, "the desktop's magenta is clear in the keyed window")
 
         let report = try await spike.send("report")
         print(report["report"] as? String ?? "no report")

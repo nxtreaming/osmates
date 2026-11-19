@@ -62,6 +62,19 @@ extension IntegrationTests.LinuxDesktop {
         print("Linux desktop sound: \(try desktop(name, "pactl info | grep -i '^server name'", in: environment))")
         let sinks = "pactl get-default-sink; pactl list sinks short; cat /proc/asound/cards"
         print("Linux desktop sound: default sink and sinks: \((try? desktop(name, sinks, in: environment)) ?? "none")")
+        // The card's PCM devices and the server's profiles for them: a card whose analog profile does not open its
+        // playback device has no output sink, and the default sink is then auto_null.
+        let layout = "cat /proc/asound/pcm; aplay -l; arecord -l; pactl list cards; pactl list sources short"
+        Attachment.record(
+            (try? desktop(name, layout + " 2>&1", in: environment)) ?? "the listing did not run",
+            named: "\(name)-sound-cards.txt")
+        let cardSink = "alsa_output.pci-" + address.replacing(":", with: "_")
+        var defaultSink = ""
+        let onTheCard = try await environment.eventually(timeout: .seconds(10)) {
+            defaultSink = (try? desktop(name, "pactl get-default-sink", in: environment)) ?? defaultSink
+            return defaultSink.hasPrefix(cardSink)
+        }
+        #expect(onTheCard, "the default sink is \(defaultSink), not \(cardSink)*")
 
         // A person's machine plays from its creation, with the microphone off.
         let sound = try #require(try environment.info(of: name).sound, "sound in vm info")
@@ -77,11 +90,14 @@ extension IntegrationTests.LinuxDesktop {
         try environment.run(environment.cli, "vm", "copy", tone.path, "\(name):/var/tmp/osmates-tone-\(id).wav")
         _ = try guest(name, "chmod 0644 /var/tmp/osmates-tone-\(id).wav", in: environment)
         _ = try environment.detach(name, ["sh", "-c", Self.playAndRecordBack(id)], options: ["--desktop"])
-        #expect(
-            try await environment.eventually(timeout: .seconds(6), every: .milliseconds(250)) {
-                AudioProcesses.frameworkPlays()
-            }, "the Mac's default output within 5 s of the tone: \(AudioProcesses.framework())")
+        let played = try await environment.eventually(timeout: .seconds(6), every: .milliseconds(250)) {
+            AudioProcesses.frameworkPlays()
+        }
+        #expect(played, "the Mac's default output within 5 s of the tone: \(AudioProcesses.framework())")
         let back = try await fetch("/var/tmp/osmates-back-\(id)", of: name, in: environment)
+        if !played || !onTheCard {
+            try await keepEachPlaybackDevice(of: name, playing: "/var/tmp/osmates-tone-\(id).wav", in: environment)
+        }
         let heard = SoundSignal.sounding(back)
         print("Linux desktop sound: the tone back: \(SoundSignal.summary(heard))")
         #expect(heard.count >= 2 * 48_000, "at least 2 s of the tone: \(heard.count) frames")
@@ -108,6 +124,37 @@ extension IntegrationTests.LinuxDesktop {
                 preflights: false
             ).isEmpty, "no request for the microphone since \(started)")
         _ = try guest(name, "rm -f /var/tmp/osmates-*-\(id).*", in: environment)
+    }
+
+    // The tone straight to each of card 0's playback devices, past the sound server, with the device's hw_params
+    // while it plays and whether the Mac's output ran.
+    private func keepEachPlaybackDevice(of name: String, playing tone: String, in environment: IntegrationEnvironment)
+        async throws
+    {
+        let pcm = (try? guest(name, "cat /proc/asound/pcm", in: environment)) ?? ""
+        let devices = pcm.split(separator: "\n").filter { $0.contains("playback") }.compactMap { line in
+            line.firstMatch(of: /^00-(\d+):/).flatMap { Int($0.output.1) }
+        }
+        var kept = ["/proc/asound/pcm:\n\(pcm)", "playback devices of card 0: \(devices)"]
+        for device in devices {
+            let script = """
+                aplay -D hw:0,\(device) \(tone) > /var/tmp/osmates-aplay.txt 2>&1 &
+                player=$!
+                sleep 1
+                cat /proc/asound/card0/pcm\(device)p/sub0/hw_params
+                wait $player
+                echo "aplay exit $?"
+                cat /var/tmp/osmates-aplay.txt
+                """
+            let job = try environment.detach(name, ["sh", "-c", script], options: ["--desktop"])
+            let ran = try await environment.eventually(timeout: .seconds(3), every: .milliseconds(250)) {
+                AudioProcesses.frameworkPlays()
+            }
+            _ = try? environment.run(environment.cli, "job", "status", job, "--wait", "--json", timeout: .seconds(30))
+            let output = try? environment.run(environment.cli, "job", "output", job)
+            kept.append("hw:0,\(device): the Mac's output ran \(ran)\n\(output ?? "no job output")")
+        }
+        Attachment.record(kept.joined(separator: "\n\n"), named: "\(name)-aplay-hw.txt")
     }
 
     // A recording the account made, once its marker shows.

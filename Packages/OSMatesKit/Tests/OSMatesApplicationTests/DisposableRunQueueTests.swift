@@ -80,6 +80,7 @@ import Testing
         let id = try #require(try await clone()).id
         try await eventually { launcher.launched.contains(id) }
         _ = try await supervisor.checkIn(id, worker: 21, control: control)
+        try await supervisor.stopsWhenAsked(id, by: control, launcher: launcher)
         try await supervisor.report(.running, detail: nil, for: id)
         let ended = try await jobs.job(job.id, waiting: .seconds(20))
         #expect(ended.state == .succeeded, "\(String(describing: ended.failure))")

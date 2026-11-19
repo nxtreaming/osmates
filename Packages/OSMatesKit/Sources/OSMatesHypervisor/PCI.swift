@@ -1,6 +1,7 @@
 import Foundation
 import Hypervisor
 import Synchronization
+import os
 
 // A type 0 header, or type 1 for a bridge (PCI Local Bus 3.0, PCI-to-PCI Bridge 1.2, PCI Express Base 4.0, ch. 7).
 class PCIFunction: @unchecked Sendable {
@@ -82,6 +83,9 @@ class PCIFunction: @unchecked Sendable {
     private let sendMessage: @Sendable (UInt64, UInt32) -> Void
     private static let messageCapability = 0x40
     private static let powerManagementID: UInt8 = 0x01
+    static let powerLog = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
+    // A BAR access dropped while the function is in D3hot is logged once until it is back in D0.
+    private let droppedAccessLogged = Atomic(false)
     // Where each of the function's own capabilities is in the configuration space, in the order it gave them.
     private(set) var capabilityOffsets: [Int] = []
 
@@ -390,9 +394,20 @@ class PCIFunction: @unchecked Sendable {
 
     func writeConfiguration(_ value: UInt64, at offset: Int, width: Int) {
         if writeDeviceConfiguration(value, at: offset, width: width) { return }
+        var powerWrite: String?
         let powerEvent = lock.withLock { () -> (@Sendable () -> Void)? in
             let wasSignaling = isSignalingPowerEvent
             let previousState = currentPowerState
+            defer {
+                // Each PMCSR write, for a suspend or resume that hangs (ADR-0178).
+                if let powerManagement, offset < powerManagement + 6, offset + width > powerManagement + 4 {
+                    let control = get16(powerManagement + 4)
+                    let id = String(format: "%04x:%04x", get16(0), get16(2))
+                    powerWrite =
+                        "PCI \(id) PMCSR write \(String(format: "%04x", control)): D\(previousState.rawValue) to "
+                        + "D\(currentPowerState.rawValue), PME_En \(control >> 8 & 1), PME_Status \(control >> 15 & 1)"
+                }
+            }
             for index in 0..<width where offset + index < configuration.count {
                 let register = offset + index
                 let byte = UInt8(truncatingIfNeeded: value >> (8 * index))
@@ -423,8 +438,30 @@ class PCIFunction: @unchecked Sendable {
             // Setting PME_En while PME_Status is set signals as the status's own change does (3.2.4).
             return isSignalingPowerEvent && !wasSignaling ? self.powerEvent : nil
         }
+        if let powerWrite {
+            if powerState == .d0 { droppedAccessLogged.store(false, ordering: .relaxed) }
+            Self.powerLog.notice("\(powerWrite, privacy: .public)")
+        }
         powerEvent?()
         configurationWritten(value, at: offset, width: width)
+    }
+
+    // Every BAR the driver placed, decoding or not.
+    var assignedBARs: [(index: Int, address: UInt64, size: UInt64)] {
+        lock.withLock { bars.compactMap { index, bar in bar.address == 0 ? nil : (index, bar.address, bar.size) } }
+    }
+
+    // An access to a BAR that does not decode, which the host drops: logged once per stay in D3hot.
+    func droppedAccess(_ kind: String, bar index: Int, at offset: UInt64) {
+        let state = powerState
+        guard state == .d3hot, !droppedAccessLogged.exchange(true, ordering: .relaxed) else { return }
+        Self.powerLog.notice(
+            "PCI \(self.identity, privacy: .public) in D3hot dropped a \(kind, privacy: .public) of BAR \(index) at \(offset)"
+        )
+    }
+
+    private var identity: String {
+        String(format: "%04x:%04x", storedConfiguration(at: 0, width: 2), storedConfiguration(at: 2, width: 2))
     }
 
     // MARK: - Power management events
@@ -579,6 +616,19 @@ final class PCIHost: MMIODevice, Resettable, @unchecked Sendable {
         decode()
     }
 
+    // A function's placed BAR that `address` falls in although it does not decode; read only for accesses nothing
+    // took, for the log.
+    func undecodedTarget(_ address: UInt64) -> (PCIFunction, (index: Int, offset: UInt64))? {
+        for window in windows {
+            for bar in window.function.assignedBARs where bar.index == window.index {
+                if address >= bar.address, address - bar.address < bar.size {
+                    return (window.function, (bar.index, address - bar.address))
+                }
+            }
+        }
+        return nil
+    }
+
     // The function and BAR that `address` falls in.
     func target(_ address: UInt64) -> (PCIFunction, (index: Int, offset: UInt64))? {
         for window in windows {
@@ -666,11 +716,19 @@ final class PCIMemoryWindow: MMIODevice {
     }
 
     func read(at offset: UInt64, width: Int) -> UInt64 {
-        host.target(base + offset).map { $0.0.readBAR($0.1.index, at: $0.1.offset, width: width) } ?? 0
+        guard let (function, register) = host.target(base + offset) else {
+            host.undecodedTarget(base + offset).map { $0.0.droppedAccess("read", bar: $0.1.index, at: $0.1.offset) }
+            return 0
+        }
+        return function.readBAR(register.index, at: register.offset, width: width)
     }
 
     func write(_ value: UInt64, at offset: UInt64, width: Int) {
-        host.target(base + offset).map { $0.0.writeBAR($0.1.index, value, at: $0.1.offset, width: width) }
+        guard let (function, register) = host.target(base + offset) else {
+            host.undecodedTarget(base + offset).map { $0.0.droppedAccess("write", bar: $0.1.index, at: $0.1.offset) }
+            return
+        }
+        function.writeBAR(register.index, value, at: register.offset, width: width)
     }
 
     func capture() -> DeviceState {

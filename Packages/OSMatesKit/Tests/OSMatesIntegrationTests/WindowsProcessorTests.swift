@@ -89,12 +89,17 @@ extension IntegrationTests.Windows {
             if process.isRunning { process.terminate() }
         }
 
-        var readings: [(at: ContinuousClock.Instant, activity: MachineActivity?)] = []
-        func read(for duration: Duration, until done: () -> Bool = { false }) async throws {
+        typealias Reading = (at: ContinuousClock.Instant, answered: ContinuousClock.Instant, activity: MachineActivity?)
+        var readings: [Reading] = []
+        func read(for duration: Duration, every interval: Duration = .seconds(5), until done: () -> Bool = { false })
+            async throws
+        {
             let end = ContinuousClock.now + duration
             while ContinuousClock.now < end, !done() {
-                readings.append((ContinuousClock.now, try environment.info(of: name).activity))
-                try await Task.sleep(for: .seconds(5))
+                let asked = ContinuousClock.now
+                let activity = try environment.info(of: name).activity
+                readings.append((asked, ContinuousClock.now, activity))
+                try await Task.sleep(for: interval)
             }
         }
         try await read(for: .seconds(240)) { marks.withLock { $0["QUIET30"] != nil } || !process.isRunning }
@@ -119,31 +124,45 @@ extension IntegrationTests.Windows {
         try #require(busy.count >= 3 && quiet.count >= 3, "\(readings)")
         let (busyShare, quietShare) = (try guestShare("BUSY5", "BUSY35"), try guestShare("QUIET", "QUIET30"))
 
-        // A snapshot with memory holds every vCPU at the gate while the memory is written and the disk copied.
+        // A snapshot with memory holds every vCPU at the gate while the memory is written and the disk copied. Each of
+        // the meter's figures covers its `elapsed` up to when it was made, every 5 s; read every second, a new figure
+        // was made after the reading before it was asked and before the reading that first shows it answered. Only
+        // the figures whose time can overlap the hold, from the snapshot's start until `snapshot create` returns, are
+        // the hold's: Windows' own work after it is not.
         let snapshot = "activity-\(UUID().uuidString.prefix(8).lowercased())"
         let snapshotStart = ContinuousClock.now
         let creating = Task.detached {
-            try environment.run(environment.cli, "snapshot", "create", name, "--name", snapshot, "--memory")
+            _ = try environment.run(environment.cli, "snapshot", "create", name, "--name", snapshot, "--memory")
+            return ContinuousClock.now
         }
         defer { _ = try? environment.run(environment.cli, "snapshot", "delete", name, snapshot) }
         let before = readings.count
         do {
-            try await read(for: .seconds(20))
+            try await read(for: .seconds(20), every: .seconds(1))
         } catch {
             // The deferred delete needs the snapshot to exist.
             _ = try? await creating.value
             throw error
         }
-        _ = try await creating.value
-        let held = readings.dropFirst(before).filter { ($0.at - snapshotStart) / .seconds(1) >= 2 }.compactMap(
-            \.activity)
+        let snapshotEnd = try await creating.value
+        var figures: [(after: ContinuousClock.Instant, by: ContinuousClock.Instant, activity: MachineActivity)] = []
+        for index in readings.indices.dropFirst(max(before, 1)) {
+            guard let activity = readings[index].activity, activity != readings[index - 1].activity else { continue }
+            figures.append((readings[index - 1].at, readings[index].answered, activity))
+        }
+        let held = figures.filter { figure in
+            let elapsed = Duration.milliseconds(figure.activity.elapsed.count)
+            return figure.by > snapshotStart && figure.after - elapsed < snapshotEnd
+        }.map(\.activity)
+        let after = figures.filter { !held.contains($0.activity) }.map(\.activity.guestBusy)
 
         print(
             "Windows' guest CPU: busy \(mean(busy)) against GetSystemTimes' \(busyShare), quiet \(mean(quiet)) against "
-                + "\(quietShare), during a snapshot \(held.map(\.guestBusy)). Mac CPU busy \(busy.map(\.macCPU)), "
+                + "\(quietShare), during a snapshot of \(snapshotEnd - snapshotStart) \(held.map(\.guestBusy)), after it "
+                + "\(after). Mac CPU busy \(busy.map(\.macCPU)), "
                 + "watts busy \(busy.map(\.watts)) and quiet \(quiet.map(\.watts)).")
         Attachment.record(
-            readings.map { "\($0.at) \(String(describing: $0.activity))" }.joined(separator: "\n"),
+            readings.map { "\($0.at) to \($0.answered) \(String(describing: $0.activity))" }.joined(separator: "\n"),
             named: "\(name)-activity.txt")
         #expect(mean(busy) >= 0.7 && abs(mean(busy) - busyShare) <= 0.1, "\(busy)")
         #expect(mean(quiet) <= mean(busy) - 0.4 && abs(mean(quiet) - quietShare) <= 0.15, "\(quiet)")

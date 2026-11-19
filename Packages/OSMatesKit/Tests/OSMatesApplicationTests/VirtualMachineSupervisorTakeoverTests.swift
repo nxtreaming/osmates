@@ -65,12 +65,15 @@ extension VirtualMachineSupervisorLeaseTests {
         return (clone, holder)
     }
 
+    // It returns once the clone has gone.
     @Test func aRunsCloneGoesAtOnceWhileTheAgentHasIt() async throws {
         let (clone, _) = try await runClone()
+        try await supervisor.stopsWhenAsked(clone.id, by: world.control, launcher: world.launcher)
 
         try await supervisor.discardRunClone(clone.id, workspace: .taken)
 
         #expect(world.control.stopCount == 1)
+        #expect(await world.store.configurations[clone.id] == nil)
     }
 
     @Test func aRunsCloneStaysWhileThePersonHasItAndGoesWhenTheyResume() async throws {

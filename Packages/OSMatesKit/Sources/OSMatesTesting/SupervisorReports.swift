@@ -16,6 +16,19 @@ extension VirtualMachineSupervisor {
             for: id)
     }
 
+    // As the worker of `id` answers osmatesd's stop: it reports the machine stopped, then exits.
+    public func stopsWhenAsked(_ id: VirtualMachineID, by control: FakeMachineControl, launcher: FakeWorkerLauncher)
+        async throws
+    {
+        let worker = try await worker(of: id)
+        control.onStop = { [weak self] in
+            Task {
+                try? await self?.report(WorkerReport(.stopped, worker: worker), for: id)
+                launcher.exit(worker)
+            }
+        }
+    }
+
     public func reportStep(_ step: CreationStep, for id: VirtualMachineID) async throws {
         try await reportStep(step, worker: try await worker(of: id), for: id)
     }

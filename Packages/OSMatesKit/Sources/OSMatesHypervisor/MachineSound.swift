@@ -37,6 +37,9 @@ final class MachineSound: @unchecked Sendable {
     private var inputFrames: UInt64 = 0
     private var peaks = PeakMeter()
     private var missed = 0
+    // What the microphone's stream sent while the person had the microphone off, which is all zeros: the guest's
+    // recording then holds only what the guest made of them.
+    private var sentWhileOff: (frames: UInt64, notZero: UInt64) = (0, 0)
     // The microphone's frames read from the Mac and not yet sent.
     private var staged: [Int16] = []
     private var stagedStart = 0
@@ -217,6 +220,10 @@ final class MachineSound: @unchecked Sendable {
                 compactStaged()
                 inputFrames += UInt64(count)
             }
+            if !settings.microphone {
+                sentWhileOff.frames += UInt64(count)
+                sentWhileOff.notZero += UInt64(samples.count(where: { $0 != 0 }))
+            }
             return (samples.withUnsafeBytes { Data($0) }, asks, starts)
         }
         // Off the scheduler's thread, which holds the controller's lock.
@@ -227,6 +234,19 @@ final class MachineSound: @unchecked Sendable {
 
     func missedService(count: Int) {
         lock.withLock { missed += count }
+    }
+
+    // The guest stopped its microphone stream: what it sent while the microphone was off goes to the log.
+    @discardableResult
+    func microphoneStreamEnded() -> (frames: UInt64, notZero: UInt64) {
+        let sent = lock.withLock {
+            defer { sentWhileOff = (0, 0) }
+            return sentWhileOff
+        }
+        if sent.frames > 0 {
+            Self.logger.notice("The microphone's stream sent \(sent.frames) frames while off, \(sent.notZero) not zero")
+        }
+        return sent
     }
 
     // MARK: - Status

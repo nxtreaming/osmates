@@ -43,7 +43,16 @@ final class USBAudioDevice: USBIsochronousDevice, USBBuiltInDevice, @unchecked S
     func connect(wake: @escaping @Sendable () -> Void) {}
 
     func reset() {
-        lock.withLock { standard = Self.requests }
+        let streamed = lock.withLock {
+            defer { standard = Self.requests }
+            return records
+        }
+        if streamed { sound.microphoneStreamEnded() }
+    }
+
+    // Under `lock`: the microphone's alternate with its endpoint is selected.
+    private var records: Bool {
+        standard.configuration == 1 && standard.alternates[2] == 1
     }
 
     // No more than the setup's wLength, as the other devices answer.
@@ -52,7 +61,13 @@ final class USBAudioDevice: USBIsochronousDevice, USBBuiltInDevice, @unchecked S
     }
 
     private func handle(_ setup: USBSetup) -> Data? {
-        switch lock.withLock({ standard.handle(setup, endpoints: Self.endpoints) }) {
+        let (answer, ended) = lock.withLock {
+            let streamed = records
+            let answer = standard.handle(setup, endpoints: Self.endpoints)
+            return (answer, streamed && !records)
+        }
+        if ended { sound.microphoneStreamEnded() }
+        switch answer {
         case .data(let reply): return reply
         case .stall: return nil
         case .unhandled: break

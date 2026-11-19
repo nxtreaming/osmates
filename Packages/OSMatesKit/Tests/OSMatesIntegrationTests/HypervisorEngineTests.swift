@@ -1556,9 +1556,13 @@ extension IntegrationTests {
         }
 
         // ADR-0178: a key wakes Ubuntu from suspend to idle within 2 seconds, and a click once the tablet may wake.
+        // The console stays on through suspend and the PM core logs its steps, so a resume that hangs shows what it
+        // last printed; OSMATES_ENGINE_SLEEP_DEBUG=1 also puts each device's suspend and resume call and the kernel's
+        // debug lines, the PM core's steps among them, on the console, which slows each cycle.
         @Test(.timeLimit(.minutes(15)))
         func wakesFromSuspendToIdleByKey() async throws {
             let environment = try #require(environment)
+            let loglevel = IntegrationEnvironment.setting("OSMATES_ENGINE_SLEEP_DEBUG") == "1" ? "8" : ""
             let probe = """
                 systemctl is-system-running --wait > /dev/null 2>&1
                 python3 - <<'PYTHON'
@@ -1571,6 +1575,19 @@ extension IntegrationTests {
                         return open(path).read().strip()
                     except OSError:
                         return 'missing'
+                def write(path, value):
+                    try:
+                        open(path, 'w').write(value)
+                        say('SET', path, value)
+                    except OSError as error:
+                        say('NOTSET', path, error)
+                # no_console_suspend, and the PM core's own messages; with the debug setting, every device's suspend
+                # and resume call and the debug lines on the console too.
+                write('/sys/module/printk/parameters/console_suspend', 'N')
+                write('/sys/power/pm_debug_messages', '1')
+                if '\(loglevel)':
+                    write('/sys/power/pm_print_times', '1')
+                    subprocess.run(['dmesg', '-n', '\(loglevel)'])
                 def count(name):
                     value = read('/sys/power/suspend_stats/' + name)
                     return int(value) if value.isdigit() else 0
@@ -1636,6 +1653,16 @@ extension IntegrationTests {
                 }
                 let took = ContinuousClock.now - sent
                 _ = try? await sending.value
+                if !woke {
+                    // The screen and the console a minute after the input, and the worker's lines since the start.
+                    try await Task.sleep(for: .seconds(60))
+                    environment.keepTheScreen(of: spec.name, as: "cycle-\(cycle)-after-60-s")
+                    Attachment.record(
+                        Self.text(of: environment.console(of: spec)),
+                        named: "\(spec.name)-console-cycle-\(cycle)-60-s.txt")
+                    let worker = (try? environment.workerLog(of: spec.name, since: started)) ?? ["vm logs did not run"]
+                    Attachment.record(worker.joined(separator: "\n"), named: "\(spec.name)-worker-cycle-\(cycle).txt")
+                }
                 print("Cycle \(cycle): resumed \(took) after the input.")
                 #expect(woke && probed().contains("RESUMED \(cycle)"), "cycle \(cycle): \(probed().suffix(6))")
                 #expect(took < .seconds(2), "cycle \(cycle) took \(took)")

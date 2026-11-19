@@ -162,16 +162,29 @@ extension IntegrationTests.Windows {
     }
 }
 
-// The harness's own swap, as a hand copy would make it: firmware.fd's mode kept.
+// The harness's own swap, as a hand copy would make it: firmware.fd's mode kept. replaceItemAt would put the old
+// file's extended attributes on the new one, which a 0444 file refuses (Cocoa 513), so the copy is renamed over it.
 enum DiskImageFileForTests {
+    struct SystemCallFailed: Error, CustomStringConvertible {
+        var call: String
+        var code: Int32
+
+        var description: String { "\(call) failed: errno \(code) (\(String(cString: strerror(code))))" }
+    }
+
     static func replace(_ file: URL, with source: URL) throws {
         let folder = file.deletingLastPathComponent()
         let incoming = folder.appending(path: ".\(file.lastPathComponent).test")
         do {
             try? FileManager.default.removeItem(at: incoming)
             try FileManager.default.copyItem(at: source, to: incoming)
-            try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: incoming.path)
-            _ = try FileManager.default.replaceItemAt(file, withItemAt: incoming)
+            guard rename(incoming.path, file.path) == 0 else {
+                let call = "rename(\(incoming.lastPathComponent), \(file.lastPathComponent))"
+                throw SystemCallFailed(call: call, code: errno)
+            }
+            guard chmod(file.path, 0o444) == 0 else {
+                throw SystemCallFailed(call: "chmod(\(file.lastPathComponent), 0444)", code: errno)
+            }
         } catch {
             // The modes, ACLs, flags and extended attributes of the bundle and its files.
             let listing = [["-lde@O", folder.path], ["-lae@O", folder.path]].map { arguments in

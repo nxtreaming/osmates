@@ -36,7 +36,7 @@ extension IntegrationTests.LinuxOnTheEngine {
         _ = try environment.guestOutput(
             name, "sh", "-c",
             "apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q mesa-utils "
-                + "mesa-utils-bin kmscube glmark2-es2-drm >/dev/null")
+                + "mesa-utils-bin kmscube glmark2-es2-drm libdrm-tests >/dev/null")
         // eglinfo exits with the number of platforms it could not open, and a console has no Wayland or X11 display;
         // the surfaceless platform renders on the virtio GPU's render node.
         let egl = try environment.guestOutput(name, "eglinfo", "-B", "-p", "surfaceless")
@@ -48,12 +48,30 @@ extension IntegrationTests.LinuxOnTheEngine {
             name, ["sh", "-c", "mkfifo /tmp/kms && timeout -s INT 60 kmscube -D \(card) -c 300 <> /tmp/kms 2>&1"])
         let drawn = String(decoding: cube.standardOutput, as: UTF8.self)
         #expect(cube.exitCode == 0 && drawn.contains("virgl"), "\(drawn)")
+        // glmark2 asks for alpha by default, so its surface is ARGB8888, which the virtio GPU's primary plane does not
+        // list: each frame's mode set then fails with -22, and those lines fill the output's 256 KiB before the score.
         let marks = try environment.exec(
-            name, ["sh", "-c", "\(Self.benchmark) glmark2-es2-drm --winsys-options drm-device=\(card) 2>&1"])
+            name,
+            [
+                "sh", "-c",
+                "\(Self.benchmark) glmark2-es2-drm --visual-config alpha=0 --winsys-options drm-device=\(card) 2>&1",
+            ])
         let scores = String(decoding: marks.standardOutput, as: UTF8.self)
-        #expect(
-            marks.exitCode == 0 && scores.contains("virgl (ANGLE") && scores.contains("glmark2 Score:"),
-            "\(scores.suffix(3000))")
+        let benchmarked = marks.exitCode == 0 && scores.contains("virgl (ANGLE") && scores.contains("glmark2 Score:")
+        let ends =
+            "exit \(marks.exitCode.map(String.init) ?? "-"), \(scores.utf8.count) bytes; the first 2000 characters: "
+            + "\(scores.prefix(2000))\n...\nthe last 3000: \(scores.suffix(3000))"
+        #expect(benchmarked, "\(ends)")
+        if !benchmarked || scores.contains("Failed to set crtc") {
+            // The kernel's view of one short run's mode set (drm.debug 0x4 is KMS), and the primary plane's formats.
+            let debug = "/sys/module/drm/parameters/debug"
+            let drm = try? environment.guestOutput(
+                name, "sh", "-c",
+                "echo 0x4 > \(debug); timeout 30 glmark2-es2-drm --visual-config alpha=0 --winsys-options "
+                    + "drm-device=\(card) -b build:duration=1.0 >/dev/null 2>&1; echo 0 > \(debug); "
+                    + "dmesg | grep -i drm | tail -n 150; echo; modetest -M virtio_gpu -p 2>&1 | head -n 120; true")
+            Attachment.record(drm ?? "dmesg and modetest did not run", named: "\(name)-drm.txt")
+        }
 
         let file = environment.workDirectory.appending(path: "\(name).png")
         try environment.run(environment.cli, "vm", "screenshot", name, "--output", file.path)

@@ -1117,25 +1117,33 @@ extension IntegrationTests {
             return try JSONDecoder().decode(Encryption.self, from: Data(output.utf8))
         }
 
-        // A clone's first start restarts Windows once after its agent first answered, the driver set's pass included
-        // (ADR-0114), and then the account signs in by itself (ADR-0055 point 1).
-        func settlesAfterItsFirstStart(_ name: String, after mark: UInt64, in environment: IntegrationEnvironment)
-            async throws
-        {
+        // A clone's first start runs the driver set's pass when its record, read before the start as `recorded`,
+        // named another set, and that pass restarts Windows once after its agent first answered (ADR-0114); a clone
+        // already on the current set does not restart. Either way the account then signs in by itself (ADR-0055
+        // point 1) and a desktop program runs.
+        func settlesAfterItsFirstStart(
+            _ name: String, after mark: UInt64, recorded: String?, in environment: IntegrationEnvironment
+        ) async throws {
+            let restarts = recorded != WindowsDriverSet.current.id
             let settled = try await environment.eventually(timeout: .seconds(600), every: .seconds(2)) {
                 let events = try environment.events(of: name, after: mark)
-                guard let restarted = events.lastIndex(where: { $0.contains("the guest restarted") }) else {
-                    return false
+                var since = events[...]
+                if restarts {
+                    guard let restarted = events.lastIndex(where: { $0.contains("the guest restarted") }) else {
+                        return false
+                    }
+                    since = events[restarted...]
                 }
-                return events[restarted...].contains { $0.contains(" is signed in") }
+                return since.contains { $0.contains(" is signed in") }
                     && (try? environment.guestOutput(name, options: ["--desktop"], "whoami.exe")) != nil
             }
             if !settled {
-                // A clone whose record already names the current set runs no driver pass, and so no restart.
                 let record = (try? environment.stored(name))?.windowsDrivers
                 print(
-                    "\(name)'s driver record: \(record.map { "\($0.set) \($0.name)" } ?? "none"), the current set "
-                        + "\(WindowsDriverSet.current.id); events \((try? environment.events(of: name, after: mark)) ?? [])"
+                    "\(name)'s driver record: \(recorded ?? "none") before the start, "
+                        + "\(record.map { "\($0.set) \($0.name)" } ?? "none") now, the current set "
+                        + "\(WindowsDriverSet.current.id), so \(restarts ? "a restart" : "no restart") expected; "
+                        + "events \((try? environment.events(of: name, after: mark)) ?? [])"
                 )
                 let worker = try? IntegrationEnvironment.finished(
                     environment.cli,
@@ -1144,7 +1152,9 @@ extension IntegrationTests {
                     worker.map { $0.output + $0.errors } ?? "vm logs did not run", named: "\(name)-worker.log")
                 environment.keepTheScreen(of: name, as: "first-start")
             }
-            try #require(settled, "the clone's first start restarts Windows, signs in and runs a desktop program")
+            try #require(
+                settled,
+                "the clone's first start \(restarts ? "restarts Windows, " : "")signs in and runs a desktop program")
         }
 
         func turnsBitLockerOn(_ name: String, in environment: IntegrationEnvironment) async throws -> Encryption? {
