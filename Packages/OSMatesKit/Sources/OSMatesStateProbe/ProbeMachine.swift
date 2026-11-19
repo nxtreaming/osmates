@@ -12,6 +12,7 @@ final class ProbeMachine: MachineContext, @unchecked Sendable {
     static let memorySize: UInt64 = 64 << 20
 
     let bus: MMIOBus
+    let hostVisible: HostVisibleRegion? = nil
     let device = ProbeDevice()
     private let guestRAM: GuestRAM
     let ram: GuestMemory

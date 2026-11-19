@@ -319,6 +319,32 @@ date: 2026-11-12
   desktop runs on viogpu3d, LogonUI's shared textures render and Direct3D 12 graphics pipelines build. Tests:
   `KosmicKrispFeatureTests.rendersAndBlendsIntoALinearImage`,
   `KosmicKrispFeatureTests.flushesDenormalsWhereAShaderAsks`.
+- Point 7 is amended on 2026-11-20: a page of BAR 2's placement where no blob is mapped gets a scratch page when the
+  guest faults on it. Windows with a test build of the 3D driver stopped on the engine three times out of three, at a
+  restart or a shutdown: the driver had reset the device, so the host had unmapped every blob, and a process still
+  wrote to one with an access whose syndrome has no ISV, which the engine refused with "The guest raised an exception
+  OSMates does not handle". A real GPU's BAR is memory wherever its driver mapped nothing.
+  - A stage 2 translation fault inside the placement, with or without ISV, maps one zeroed 16 KiB page, read and write
+    and never executable, at the faulting page, and the vCPU runs the instruction again with its PC where it was. One
+    allocation backs every scratch page of the region, so a guest gets at most the region's 262,144 pages this way,
+    all of them that one page of the Mac's memory.
+  - A blob mapped over scratch pages takes their place. A BAR that moves takes them along. Decoding off, a
+    conventional reset and the driver's reset of the device drop them, and the next fault maps one again. A fault that
+    finds a blob or a scratch page there by the time it holds the region's lock runs the instruction again as it is.
+  - Outside the placement, and on a blob Hypervisor.framework did not map where the BAR moved, a data abort keeps its
+    handling: decoded with ISV, the machine stopped without.
+  - The first scratch page of a run logs a notice with the vCPU, the address, read or write, the PC and the syndrome.
+    The GPU's stop logs how many faults got one. Nothing is logged for each fault, as a guest can repeat them.
+
+  Tests: `HostVisibleRegionTests.aFaultInAHoleMapsTheScratchPage`,
+  `HostVisibleRegionTests.aFaultOnAMappedPageOrOutsideTheRegionMapsNothing`,
+  `HostVisibleRegionTests.aBlobMappedOverScratchPagesReplacesThem`,
+  `HostVisibleRegionTests.anUnmapLeavesAHoleThatFaultsAgain`,
+  `HostVisibleRegionTests.aMovedBARTakesTheScratchPagesAndOneThatStopsDecodingDropsThem`,
+  `HostVisibleRegionTests.decodingOffAndResetsLeaveNoScratchPages`,
+  `HostVisibleRegionTests.aBlobThatDidNotFollowTheBARGetsNoScratchPage`,
+  `HostVisibleRegionTests.scratchPagesChangeNoRefusal`,
+  `VirtualCPUTests.routesDataAbortsInTheGPUsRegionToItsScratchPage`.
 
 Tests: `AcceleratedVirtioGPUTests`, `HostVisibleRegionTests`, `EngineGraphicsTests`, `HighPCIWindowTests`,
 `VirglDeviceScanoutTests`, `VirglGPUScanoutTests`, `VirglDeviceScanoutBlobTests`,

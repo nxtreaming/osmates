@@ -61,6 +61,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     let displays: [MachineDisplay]
     var display: MachineDisplay? { displays.first }
     private var gpu: (any MachineGPU)?
+    private(set) var hostVisible: HostVisibleRegion?
     // Starts the renderer of the accelerated GPU, which the worker hands the engine (ADR-0193).
     private let makeGPURenderer: HypervisorEngine.GPURendererMaker?
     let input: USBInput
@@ -381,6 +382,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                 sizeChanged: { [weak self] width, height in self?.displayShows(width: width, height: height) })
             graphics.gpu.onDisplayChange { scanout, change in shown.take(change, on: scanout) }
             self.gpu = gpu
+            hostVisible = gpu.hostVisible
             functions[slot] = gpu
         } else if let display, let size = spec.display, let slot = slots.gpu(of: spec) {
             let gpu = VirtioGPU(

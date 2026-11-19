@@ -1,5 +1,6 @@
 import Foundation
 import Hypervisor
+import OSMatesGPU
 import Testing
 
 @testable import OSMatesHypervisor
@@ -8,6 +9,7 @@ import Testing
     final class Machine: MachineContext, @unchecked Sendable {
         var cpus: [VirtualCPU] = []
         let bus = MMIOBus(devices: [])
+        let hostVisible: HostVisibleRegion? = nil
         let gate = MachineGate()
         let resets = 0
 
@@ -178,5 +180,45 @@ import Testing
         #expect(
             VirtualCPU.trappedRegister(syndrome: syndrome(op0: 2, op1: 0, crn: 1, crm: 1, op2: 4, rt: 1, read: true))
                 == "Trapped MRS S2_0_C1_C1_4", "OSLSR_EL1, which Windows reads at boot")
+    }
+
+    // ADR-0193: Windows' restart with a process still writing a blob the driver's reset dropped.
+    @Test func routesDataAbortsInTheGPUsRegionToItsScratchPage() throws {
+        // A machine of 8 GiB, whose high window starts at 16 GiB, where Windows placed BAR 2.
+        let window = MemoryMap.highPCIMemory(memorySize: 8 << 30)
+        let space = RecordedAddressSpace()
+        let region = HostVisibleRegion(window: window, space: space.space)
+        region.place(at: window.lowerBound)
+        // EC 0x24 with IL, WnR and a level 2 translation fault, without ISV; and the same with ISV.
+        let store: UInt64 = 0x9200_0046
+        let decoded = store | 1 << 24
+
+        #expect(
+            try VirtualCPU.route(dataAbort: store, at: 0x4_03E1_3C24, hostVisible: region)
+                == .again(.scratch(isFirst: true)))
+        #expect(space.takeCalls() == [.map(address: 0x4_03E1_0000, length: 16384)])
+        #expect(try VirtualCPU.route(dataAbort: 0x9200_0047, at: 0x4_03E1_3C28, hostVisible: region) == .again(.mapped))
+        #expect(
+            try VirtualCPU.route(dataAbort: decoded, at: 0x4_04A1_21D8, hostVisible: region)
+                == .again(.scratch(isFirst: false)))
+
+        #expect(throws: HypervisorError.unhandledException(syndrome: store, address: 0x1000_0000)) {
+            try VirtualCPU.route(dataAbort: store, at: 0x1000_0000, hostVisible: region)
+        }
+        #expect(throws: HypervisorError.unhandledException(syndrome: store, address: 0x4_03E1_3C24)) {
+            try VirtualCPU.route(dataAbort: store, at: 0x4_03E1_3C24, hostVisible: nil)
+        }
+        #expect(try VirtualCPU.route(dataAbort: decoded, at: 0x0900_0000, hostVisible: region) == .device)
+        let pastTheRegion = window.lowerBound + GPULimits.hostVisibleSize
+        #expect(try VirtualCPU.route(dataAbort: decoded, at: pastTheRegion, hostVisible: region) == .device)
+        // A permission fault (DFSC 0x0F) is no hole.
+        #expect(throws: HypervisorError.unhandledException(syndrome: 0x9200_004F, address: 0x4_0500_0000)) {
+            try VirtualCPU.route(dataAbort: 0x9200_004F, at: 0x4_0500_0000, hostVisible: region)
+        }
+        region.place(at: nil)
+        #expect(throws: HypervisorError.unhandledException(syndrome: store, address: 0x4_03E1_3C24)) {
+            try VirtualCPU.route(dataAbort: store, at: 0x4_03E1_3C24, hostVisible: region)
+        }
+        #expect(region.scratchFaults == 2 && space.current.violations.isEmpty)
     }
 }

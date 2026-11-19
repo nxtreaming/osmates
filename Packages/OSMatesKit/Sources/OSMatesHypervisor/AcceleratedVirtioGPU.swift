@@ -180,6 +180,7 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
     // event goes with the driver that did not take it.
     override func resetDeviceSpecific() {
         gpu.reset()
+        hostVisible?.dropScratchPages()
         events = 0
         for index in displays.indices {
             displays[index].served = nil
@@ -382,6 +383,11 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
         gpu.onDisplayRead(nil)
         work.sync {}
         deviceLock.withLock { ram = nil }
+        if let faults = hostVisible?.scratchFaults, faults > 0 {
+            Self.logger.notice(
+                "The accelerated GPU stopped after \(faults) guest faults on its host-visible memory where no blob was mapped, each given a scratch page (ADR-0193)"
+            )
+        }
     }
 
     // MARK: - Saved state
