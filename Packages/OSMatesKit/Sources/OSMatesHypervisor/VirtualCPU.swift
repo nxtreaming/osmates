@@ -385,8 +385,14 @@ final class VirtualCPU: @unchecked Sendable {
         let syndrome = exception.syndrome
         switch (syndrome >> 26) & 0x3F {
         case 0x24:
-            try accessDevice(syndrome: syndrome, address: exception.physical_address)
-            try advance()
+            let address = exception.physical_address
+            switch try Self.route(dataAbort: syndrome, at: address, hostVisible: machine.hostVisible) {
+            case .again(let fault):
+                if fault == .scratch(isFirst: true) { noteScratch(syndrome: syndrome, address: address) }
+            case .device:
+                try accessDevice(syndrome: syndrome, address: address)
+                try advance()
+            }
         case 0x16:
             if hasEL2 { try noteHypervisorCall() }
             // The return address of an HVC is already the next instruction.
@@ -410,11 +416,37 @@ final class VirtualCPU: @unchecked Sendable {
 
     // MARK: - Devices
 
-    // A data abort on a device register, decoded from its syndrome (ARM DDI 0487, ESR_EL2.ISS for data aborts).
-    private func accessDevice(syndrome: UInt64, address: UInt64) throws {
+    enum DataAbort: Equatable {
+        // The PC stays: the instruction runs again on the page the region holds now.
+        case again(HostVisibleRegion.Fault)
+        case device
+    }
+
+    // Outside the GPU's region only an abort with ISV can be decoded (ARM DDI 0487, ESR_EL2.ISS for data aborts).
+    static func route(dataAbort syndrome: UInt64, at address: UInt64, hostVisible: HostVisibleRegion?) throws
+        -> DataAbort
+    {
+        // Translation faults only (DFSC 0b0001xx): any other fault on a page the region maps would come back at once.
+        if syndrome & 0x3C == 0x04, let fault = hostVisible?.fault(at: address) {
+            return .again(fault)
+        }
         guard syndrome & (1 << 24) != 0 else {
             throw HypervisorError.unhandledException(syndrome: syndrome, address: address)
         }
+        return .device
+    }
+
+    // Once a run, as a guest can repeat the fault; the stop's line counts them (ADR-0193).
+    private func noteScratch(syndrome: UInt64, address: UInt64) {
+        let access = syndrome & (1 << 6) != 0 ? "wrote" : "read"
+        let pc = (try? get(.pc)).map(ProcessorIdentity.hex) ?? "unknown"
+        Self.logger.notice(
+            "vCPU \(self.index) \(access, privacy: .public) the GPU's host-visible memory at \(ProcessorIdentity.hex(address), privacy: .public), where no blob is mapped, from PC \(pc, privacy: .public) (syndrome \(ProcessorIdentity.hex(syndrome), privacy: .public)): such pages get a scratch page (ADR-0193)"
+        )
+    }
+
+    // A data abort on a device register, with ISV (ARM DDI 0487, ESR_EL2.ISS for data aborts).
+    private func accessDevice(syndrome: UInt64, address: UInt64) throws {
         let width = 1 << Int((syndrome >> 22) & 3)
         let signExtends = syndrome & (1 << 21) != 0
         let register = Int((syndrome >> 16) & 0x1F)
@@ -1185,6 +1217,8 @@ private final class Reply<Value: Sendable>: @unchecked Sendable {
 // What a vCPU needs from the machine around it.
 protocol MachineContext: AnyObject, Sendable {
     var bus: MMIOBus { get }
+    // The accelerated GPU's, which takes faults the bus does not.
+    var hostVisible: HostVisibleRegion? { get }
     var gate: MachineGate { get }
     // How many times the machine has reset.
     var resets: Int { get }
