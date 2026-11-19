@@ -210,3 +210,4 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0206 | [A Windows display on the engine reaches a 5K screen's size at Windows' own 200%, and HDR shows a guest's 16-bit floating-point scanout in EDR](0206-retina-and-hdr-displays-for-windows.md) | proposed |
 | 0207 | [A Windows Server ISO is refused as Windows Server until Microsoft publishes Windows Server for Arm, and FreeBSD runs on the engine from its cloud image without the guest agent](0207-windows-server-and-freebsd-on-the-engine.md) | proposed |
 | 0208 | [The engine streams each isochronous endpoint of a device of the Mac's through a bounded ring, at the Mac's frames](0208-isochronous-usb-devices-on-the-engine.md) | proposed |
+| 0209 | [A bridged machine is on a vmnet interface its worker opens in bridged mode, without root; a root helper is the fallback](0209-bridged-networks-without-root.md) | proposed |
