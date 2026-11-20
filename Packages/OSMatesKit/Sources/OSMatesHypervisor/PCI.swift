@@ -364,6 +364,9 @@ class PCIFunction: @unchecked Sendable {
         }
     }
 
+    // Every BAR that decodes on the bus, before any of them decodes at a new place, with the host's `decoding` held.
+    func barsWillDecode(_ bars: [(address: UInt64, size: UInt64)]) {}
+
     // Configuration registers a subclass serves itself: nil leaves the access to the header and capabilities.
     func readDeviceConfiguration(at offset: Int, width: Int) -> UInt64? { nil }
     func writeDeviceConfiguration(_ value: UInt64, at offset: Int, width: Int) -> Bool { false }
@@ -640,14 +643,18 @@ final class PCIHost: MMIODevice, Resettable, @unchecked Sendable {
         return nil
     }
 
-    // The order is `decoding`, then a function's lock: nothing takes them the other way.
+    // The order is `decoding`, a function's lock, then what `barsWillDecode` takes: nothing takes them the other way.
     private func decode() {
         decoding.withLock { _ in
+            var decoded: [(function: PCIFunction, bars: [(index: Int, address: UInt64, size: UInt64)])] = []
             for function in functions.values {
-                set(function.decodedBARs, of: function)
+                decoded.append((function, function.decodedBARs))
                 guard let port = function as? PCIRootPort else { continue }
-                set(port.below.decodedBARs.filter { port.forwards($0.address, size: $0.size) }, of: port.below)
+                decoded.append((port.below, port.below.decodedBARs.filter { port.forwards($0.address, size: $0.size) }))
             }
+            let bars = decoded.flatMap { $0.bars.map { (address: $0.address, size: $0.size) } }
+            for entry in decoded { entry.function.barsWillDecode(bars) }
+            for entry in decoded { set(entry.bars, of: entry.function) }
         }
     }
 

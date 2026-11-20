@@ -216,9 +216,42 @@ import Testing
             try VirtualCPU.route(dataAbort: 0x9200_004F, at: 0x4_0500_0000, hostVisible: region)
         }
         region.place(at: nil)
+        region.withdraw(.conventionalReset)
         #expect(throws: HypervisorError.unhandledException(syndrome: store, address: 0x4_03E1_3C24)) {
             try VirtualCPU.route(dataAbort: store, at: 0x4_03E1_3C24, hostVisible: region)
         }
         #expect(region.scratchFaults == 2 && space.current.violations.isEmpty)
+    }
+
+    // ADR-0193: a Windows restart turned BAR 2's decoding off 14 ms after a scratch page, then wrote the page again.
+    @Test func routesStaleAccessesToBAR2sLastPlaceWhileItDoesNotDecode() throws {
+        let window = MemoryMap.highPCIMemory(memorySize: 8 << 30)
+        let space = RecordedAddressSpace()
+        let region = HostVisibleRegion(window: window, space: space.space)
+        region.place(at: window.lowerBound)
+        let store: UInt64 = 0x9200_0046
+        #expect(
+            try VirtualCPU.route(dataAbort: 0x9389_0046, at: 0x4_0FD5_4030, hostVisible: region)
+                == .again(.scratch(isFirst: true)))
+        region.place(at: nil)
+        #expect(
+            try VirtualCPU.route(dataAbort: store, at: 0x4_0FD5_40CC, hostVisible: region)
+                == .again(.stale(isFirst: false)))
+        #expect(
+            space.takeCalls() == [
+                .map(address: 0x4_0FD5_4000, length: 16384), .unmap(address: 0x4_0FD5_4000, length: 16384),
+                .map(address: 0x4_0FD5_4000, length: 16384),
+            ])
+        for address: UInt64 in [0x5_0000_0000, 0x3_FFFF_FFFC, 0x1000_0000] {
+            #expect(throws: HypervisorError.unhandledException(syndrome: store, address: address), "\(address)") {
+                try VirtualCPU.route(dataAbort: store, at: address, hostVisible: region)
+            }
+        }
+        region.barsWillDecode([(0x4_02D3_8000, 16384)])
+        #expect(throws: HypervisorError.unhandledException(syndrome: store, address: 0x4_02D3_80CC)) {
+            try VirtualCPU.route(dataAbort: store, at: 0x4_02D3_80CC, hostVisible: region)
+        }
+        #expect(region.scratchFaults == 2 && region.staleFaults == 1)
+        #expect(space.current.mapped.isEmpty && space.current.violations.isEmpty)
     }
 }

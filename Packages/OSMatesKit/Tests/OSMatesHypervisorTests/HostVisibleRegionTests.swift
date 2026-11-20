@@ -365,8 +365,8 @@ import Testing
         #expect(region.scratchFaults == 3)
     }
 
-    // A blob Hypervisor.framework did not map where the BAR moved is no hole: the vCPU's usual handling takes it.
-    @Test func aBlobThatDidNotFollowTheBARGetsNoScratchPage() {
+    // Its scratch pages stay behind when the BAR moves, so the blob can reach the new place.
+    @Test func aBlobThatDidNotFollowTheBARGetsTheScratchPage() {
         let space = RecordedAddressSpace()
         let memory = Self.pages(1)
         defer { memory.deallocate() }
@@ -376,10 +376,16 @@ import Testing
         region.place(at: moved)
         space.update { $0.refusesMaps = false }
         _ = space.takeCalls()
-        #expect(region.fault(at: moved + 2 * Self.page) == nil && space.takeCalls().isEmpty)
+        #expect(region.fault(at: moved + 2 * Self.page) == .scratch(isFirst: true))
+        #expect(space.takeCalls() == [.map(address: moved + 2 * Self.page, length: Self.page)])
+        #expect(region.fault(at: moved + 2 * Self.page + 0x40) == .mapped)
         region.place(at: Self.window.lowerBound)
-        #expect(space.takeCalls() == [.map(address: Self.window.lowerBound + 2 * Self.page, length: Self.page)])
-        #expect(region.fault(at: Self.window.lowerBound + 2 * Self.page) == .mapped)
+        #expect(
+            space.takeCalls() == [
+                .unmap(address: moved + 2 * Self.page, length: Self.page),
+                .map(address: Self.window.lowerBound + 2 * Self.page, length: Self.page),
+            ])
+        #expect(region.scratchPages.isEmpty && region.fault(at: Self.window.lowerBound + 2 * Self.page) == .mapped)
         let answers = Answers()
         region.place(at: moved)
         space.update { $0.refusesMaps = true }
@@ -387,7 +393,7 @@ import Testing
         _ = space.takeCalls()
         region.unmap(at: 2 * Self.page, length: Self.page, done: answers.done)
         #expect(answers.taken() == [nil] && space.takeCalls().isEmpty, "nothing to unmap from the guest")
-        #expect(region.mapped.isEmpty && region.scratchFaults == 0 && space.current.violations.isEmpty)
+        #expect(region.mapped.isEmpty && region.scratchFaults == 1 && space.current.violations.isEmpty)
     }
 
     // A scratch page is no mapping to unmap or overlap, and a refused one leaves the fault to the vCPU.
@@ -411,5 +417,266 @@ import Testing
         space.update { $0.refusesMaps = true }
         #expect(region.fault(at: base + 9 * Self.page) == nil)
         #expect(region.scratchPages == [8 * Self.page] && region.scratchFaults == 1)
+    }
+
+    // The state line's durations, which depend on when the test ran.
+    static func steady(_ text: String?) -> String? {
+        text?.replacing(#/[0-9]+ ms/#, with: "N ms")
+    }
+
+    // A blob's page gets it as a hole does, and the next fault there finds it.
+    @Test func aFaultInTheLastPlaceWhileTheBARDoesNotDecodeMapsTheScratchPage() throws {
+        let space = RecordedAddressSpace()
+        let memory = Self.pages(1)
+        defer { memory.deallocate() }
+        let region = Self.placedWithABlob(space, memory: memory)
+        let base = Self.window.lowerBound
+        region.place(at: nil)
+        #expect(space.takeCalls() == [.unmap(address: base + 2 * Self.page, length: Self.page)])
+        #expect(region.fault(at: base + 5 * Self.page + 0x30) == .stale(isFirst: true))
+        #expect(region.fault(at: base + 2 * Self.page + 0xCC) == .stale(isFirst: false), "the blob's page")
+        #expect(
+            space.takeCalls() == [
+                .map(address: base + 5 * Self.page, length: Self.page),
+                .map(address: base + 2 * Self.page, length: Self.page),
+            ])
+        #expect(region.fault(at: base + 5 * Self.page + 0xCC) == .mapped)
+        let scratch = try #require(space.current.mapped[base + 5 * Self.page]?.host)
+        #expect(space.current.mapped[base + 2 * Self.page]?.host == scratch && scratch != UInt(bitPattern: memory))
+        #expect(region.guestAddress == nil && region.scratchPages == [2 * Self.page, 5 * Self.page])
+        #expect(region.scratchFaults == 2 && region.staleFaults == 2 && region.mapped == [2 * Self.page: Self.page])
+        #expect(space.current.violations.isEmpty)
+    }
+
+    // Past the last place, in the window's other half, outside the window, or before the BAR ever decoded.
+    @Test func aFaultOutsideTheLastPlaceMapsNothing() {
+        let space = RecordedAddressSpace()
+        let region = HostVisibleRegion(size: 64 * Self.page, window: Self.window, space: space.space)
+        let base = Self.window.lowerBound
+        #expect(region.fault(at: base) == nil && region.state(at: base) == nil, "never placed")
+        region.place(at: base)
+        region.place(at: nil)
+        let outside = [base + 64 * Self.page, base + (4 << 30), base - 1, Self.window.upperBound, UInt64(0x1000_0000)]
+        for address in outside {
+            #expect(region.fault(at: address) == nil && region.state(at: address) == nil, "\(address)")
+        }
+        #expect(space.takeCalls().isEmpty && region.scratchFaults == 0)
+    }
+
+    // Decoding again at the same place restores its blobs and holes; decoding elsewhere leaves nothing at the last one.
+    @Test func placingTheBARAgainDropsTheStaleScratchPages() {
+        let space = RecordedAddressSpace()
+        let memory = Self.pages(1)
+        defer { memory.deallocate() }
+        let region = Self.placedWithABlob(space, memory: memory)
+        let base = Self.window.lowerBound
+        region.place(at: nil)
+        _ = region.fault(at: base + 5 * Self.page)
+        _ = region.fault(at: base + 2 * Self.page)
+        _ = space.takeCalls()
+        region.place(at: base)
+        #expect(
+            space.takeCalls() == [
+                .unmap(address: base + 2 * Self.page, length: Self.page),
+                .unmap(address: base + 5 * Self.page, length: Self.page),
+                .map(address: base + 2 * Self.page, length: Self.page),
+            ])
+        #expect(region.scratchPages.isEmpty && region.guestAddress == base)
+        #expect(region.fault(at: base + 5 * Self.page) == .scratch(isFirst: false), "the hole faults again")
+        #expect(region.fault(at: base + 2 * Self.page) == .mapped)
+        region.place(at: nil)
+        _ = region.fault(at: base + 7 * Self.page)
+        _ = space.takeCalls()
+        let moved = base + (4 << 30)
+        region.place(at: moved)
+        #expect(
+            space.takeCalls() == [
+                .unmap(address: base + 7 * Self.page, length: Self.page),
+                .map(address: moved + 2 * Self.page, length: Self.page),
+            ])
+        #expect(region.scratchPages.isEmpty && region.fault(at: base + 7 * Self.page) == nil)
+        #expect(space.current.mapped.keys.sorted() == [moved + 2 * Self.page] && space.current.violations.isEmpty)
+    }
+
+    // Straight from decoding or after decoding off, as the region shows nothing there.
+    @Test func decodingOutsideTheWindowTakesTheLastPlace() {
+        let space = RecordedAddressSpace()
+        let memory = Self.pages(1)
+        defer { memory.deallocate() }
+        let region = Self.placedWithABlob(space, memory: memory)
+        let base = Self.window.lowerBound
+        let outside = Self.window.upperBound - 32 * Self.page
+        region.place(at: nil)
+        #expect(region.fault(at: base + 5 * Self.page) == .stale(isFirst: true))
+        _ = space.takeCalls()
+        region.place(at: outside)
+        #expect(space.takeCalls() == [.unmap(address: base + 5 * Self.page, length: Self.page)])
+        #expect(region.scratchPages.isEmpty && region.fault(at: base + 5 * Self.page) == nil)
+        #expect(
+            Self.steady(region.state(at: base + 5 * Self.page))
+                == "BAR 2 stopped decoding at 0x200000000 N ms before; the page at offset 0x14000 is a hole; stale "
+                + "accesses get no scratch page since BAR 2 decoding outside the window N ms before")
+        region.place(at: base)
+        #expect(space.takeCalls() == [.map(address: base + 2 * Self.page, length: Self.page)])
+        #expect(region.fault(at: base + 5 * Self.page) == .scratch(isFirst: false))
+        _ = space.takeCalls()
+        region.place(at: outside)
+        #expect(
+            space.takeCalls() == [
+                .unmap(address: base + 5 * Self.page, length: Self.page),
+                .unmap(address: base + 2 * Self.page, length: Self.page),
+            ])
+        #expect(region.guestAddress == nil && region.fault(at: base + 5 * Self.page) == nil)
+        #expect(
+            Self.steady(region.state(at: base + 2 * Self.page))?.hasSuffix(
+                "is a blob's; stale accesses get no scratch page since BAR 2 decoding outside the window N ms before")
+                == true)
+        #expect(region.scratchFaults == 2 && region.staleFaults == 1)
+        #expect(space.current.mapped.isEmpty && space.current.violations.isEmpty)
+    }
+
+    // Each takes the scratch pages until the BAR decodes again, and the state line names which.
+    @Test func resetsAndAnotherBARWithdrawTheLastPlace() {
+        let space = RecordedAddressSpace()
+        let base = Self.window.lowerBound
+        let withdrawals: [((HostVisibleRegion) -> Void, String)] = [
+            ({ $0.dropScratchPages() }, "the device's reset"),
+            ({ $0.withdraw(.conventionalReset) }, "a conventional reset"),
+            ({ $0.barsWillDecode([(base + 3 * Self.page, Self.page)]) }, "another BAR decoding there"),
+        ]
+        for (withdraw, reason) in withdrawals {
+            let region = HostVisibleRegion(size: 64 * Self.page, window: Self.window, space: space.space)
+            region.place(at: base)
+            region.place(at: nil)
+            #expect(region.fault(at: base + 3 * Self.page) == .stale(isFirst: true))
+            region.barsWillDecode([
+                (base + 64 * Self.page, Self.page), (base - Self.page, Self.page), (0xFFFF_FFFF_0000_0000, 4 << 30),
+            ])
+            #expect(region.scratchPages == [3 * Self.page], "no BAR over the last place")
+            _ = space.takeCalls()
+            withdraw(region)
+            #expect(space.takeCalls() == [.unmap(address: base + 3 * Self.page, length: Self.page)], "\(reason)")
+            #expect(region.scratchPages.isEmpty && region.fault(at: base + 3 * Self.page) == nil)
+            #expect(
+                Self.steady(region.state(at: base + 3 * Self.page + 0xCC))
+                    == "BAR 2 stopped decoding at 0x200000000 N ms before; the page at offset 0xc000 is a hole; stale "
+                    + "accesses get no scratch page since \(reason) N ms before")
+            region.place(at: base)
+            #expect(region.fault(at: base + 3 * Self.page) == .scratch(isFirst: false))
+            region.place(at: nil)
+            #expect(space.current.mapped.isEmpty && space.current.violations.isEmpty)
+        }
+    }
+
+    // For each page and reason a fault got none, and for the place the BAR moved from.
+    @Test func saysWhatTheRegionHoldsWhereAFaultGotNoPage() {
+        let space = RecordedAddressSpace()
+        let memory = Self.pages(1)
+        defer { memory.deallocate() }
+        let region = Self.placedWithABlob(space, memory: memory)
+        let base = Self.window.lowerBound
+        _ = region.fault(at: base + 4 * Self.page)
+        #expect(
+            Self.steady(region.state(at: base + 4 * Self.page + 8))
+                == "BAR 2 decodes at 0x200000000, placed N ms before; the page at offset 0x10000 has a scratch page; a "
+                + "translation fault there gets a page")
+        #expect(
+            Self.steady(region.state(at: base + 2 * Self.page))
+                == "BAR 2 decodes at 0x200000000, placed N ms before; the page at offset 0x8000 is a blob's; a "
+                + "translation fault there gets a page")
+        space.update { $0.refusesMaps = true }
+        #expect(region.fault(at: base + 9 * Self.page + 0xCC) == nil)
+        #expect(
+            Self.steady(region.state(at: base + 9 * Self.page + 0xCC))
+                == "BAR 2 decodes at 0x200000000, placed N ms before; the page at offset 0x24000 is a hole; "
+                + "Hypervisor.framework refused its scratch page: Refused()")
+        let moved = base + (4 << 30)
+        region.place(at: moved)
+        #expect(region.fault(at: base + 4 * Self.page) == nil)
+        #expect(
+            Self.steady(region.state(at: base + 4 * Self.page))
+                == "BAR 2 left 0x200000000 N ms before for 0x300000000, where it decodes; a fault there gets no page")
+        #expect(region.fault(at: moved + 2 * Self.page) == nil)
+        #expect(
+            Self.steady(region.state(at: moved + 2 * Self.page))
+                == "BAR 2 decodes at 0x300000000, placed N ms before; the page at offset 0x8000 is a blob's that did "
+                + "not reach BAR 2's place; Hypervisor.framework refused its scratch page: Refused()")
+        region.place(at: nil)
+        #expect(region.fault(at: moved + 5 * Self.page) == nil)
+        #expect(
+            Self.steady(region.state(at: moved + 5 * Self.page))
+                == "BAR 2 stopped decoding at 0x300000000 N ms before; the page at offset 0x14000 is a hole; "
+                + "Hypervisor.framework refused its scratch page: Refused()")
+        region.withdraw(.deviceReset)
+        #expect(
+            Self.steady(region.state(at: moved + 2 * Self.page))
+                == "BAR 2 stopped decoding at 0x300000000 N ms before; the page at offset 0x8000 is a blob's; stale "
+                + "accesses get no scratch page since the device's reset N ms before")
+        #expect(
+            Self.steady(region.state(at: base + 2 * Self.page))
+                == "BAR 2 left 0x200000000 N ms before for 0x300000000, where it stopped decoding; a fault there gets "
+                + "no page")
+        #expect(region.state(at: base - Self.page) == nil && region.state(at: moved + (4 << 30)) == nil)
+        #expect(region.scratchFaults == 1 && space.current.violations.isEmpty)
+    }
+
+    // Through the device, with the driver's reset and a conventional reset.
+    @Test func theDevicesResetsWithdrawTheLastPlace() throws {
+        let harness = try AcceleratedGPUHarness()
+        defer { harness.device.stop() }
+        harness.start()
+        let base = harness.window.lowerBound
+        harness.placeRegion(at: base)
+        let region = try #require(harness.device.hostVisible)
+        harness.device.writeConfiguration(0b100, at: 0x04, width: 2)
+        #expect(region.fault(at: base + Self.page) == .stale(isFirst: true))
+        harness.driver.setCommon(0x14, 0, width: 1)
+        harness.device.finishWork()
+        #expect(region.scratchPages.isEmpty && harness.space.current.mapped.isEmpty)
+        #expect(region.fault(at: base + Self.page) == nil)
+        #expect(Self.steady(region.state(at: base))?.hasSuffix("since the device's reset N ms before") == true)
+        harness.device.writeConfiguration(0b110, at: 0x04, width: 2)
+        harness.device.writeConfiguration(0b100, at: 0x04, width: 2)
+        #expect(region.fault(at: base + Self.page) == .stale(isFirst: false))
+        harness.device.reset()
+        harness.device.finishWork()
+        #expect(region.scratchPages.isEmpty && harness.space.current.mapped.isEmpty)
+        #expect(region.fault(at: base + Self.page) == nil)
+        #expect(Self.steady(region.state(at: base))?.hasSuffix("since a conventional reset N ms before") == true)
+        #expect(region.scratchFaults == 2 && region.staleFaults == 2 && harness.space.current.violations.isEmpty)
+    }
+
+    // Through the bus: only once that BAR decodes, and before any access reaches it there.
+    @Test func anotherFunctionsBAROverTheLastPlaceTakesIt() throws {
+        let harness = try AcceleratedGPUHarness()
+        defer { harness.device.stop() }
+        let other = PCIExpressTests.PowerFunction()
+        let host = PCIHost(devices: [2: harness.device, 3: other])
+        let gpu: UInt64 = 2 << 15
+        let function: UInt64 = 3 << 15
+        let base = harness.window.lowerBound
+        host.write(base & 0xFFFF_FFFF, at: gpu + 0x18, width: 4)
+        host.write(base >> 32, at: gpu + 0x1C, width: 4)
+        host.write(0b110, at: gpu + 0x04, width: 2)
+        let region = try #require(harness.device.hostVisible)
+        #expect(region.guestAddress == base)
+        host.write(0b100, at: gpu + 0x04, width: 2)
+        #expect(region.guestAddress == nil)
+        #expect(region.fault(at: base + 3 * Self.page + 0xCC) == .stale(isFirst: true))
+        func placeOther(at address: UInt64) {
+            host.write(0b100, at: function + 0x04, width: 2)
+            host.write(address & 0xFFFF_FFFF, at: function + 0x10, width: 4)
+            host.write(address >> 32, at: function + 0x14, width: 4)
+        }
+        placeOther(at: base + (4 << 30))
+        host.write(0b110, at: function + 0x04, width: 2)
+        #expect(region.scratchPages == [3 * Self.page], "elsewhere in the window")
+        placeOther(at: base + 3 * Self.page)
+        #expect(region.scratchPages == [3 * Self.page], "placed there, but not decoding")
+        host.write(0b110, at: function + 0x04, width: 2)
+        #expect(region.scratchPages.isEmpty && harness.space.current.mapped.isEmpty)
+        #expect(host.target(base + 3 * Self.page + 0xCC)?.0 === other)
+        #expect(region.fault(at: base + 3 * Self.page + 0xCC) == nil && region.fault(at: base + 9 * Self.page) == nil)
+        #expect(harness.space.current.violations.isEmpty)
     }
 }
