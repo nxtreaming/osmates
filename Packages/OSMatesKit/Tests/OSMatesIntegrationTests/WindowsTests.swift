@@ -2272,8 +2272,24 @@ extension IntegrationTests {
                 "input_actions", ["vm": name, "actions": [["action": "left_click", "coordinate": [960, 600]]]])
             let latency = ContinuousClock.now - clicked
             let report = MCPSession.text(of: click)
+            func milliseconds(_ duration: Duration) -> String { String(format: "%.0f ms", duration.seconds * 1000) }
+            print("Click: a new frame after \(milliseconds(latency)), host load \(Self.hostLoad()).")
             #expect(report.contains("Verified"), "\(report)")
             #expect(latency < .milliseconds(200), "a new frame after \(latency)")
+            if latency >= .milliseconds(200) {
+                // Whether only the first click was slow: five more, each on a still screen, none of them checked.
+                let left: [String: Any] = ["action": "left_click", "coordinate": [960, 600]]
+                var clicks = ["1: \(milliseconds(latency)), \(report)"]
+                for index in 2...6 {
+                    _ = try? session.call("screen_wait", ["vm": name, "until": "stable", "screenshot": false])
+                    let again = ContinuousClock.now
+                    let answer = try? session.call("input_actions", ["vm": name, "actions": [left]])
+                    let took = ContinuousClock.now - again
+                    let said = answer.map { MCPSession.text(of: $0) } ?? "no answer"
+                    clicks.append("\(index): \(milliseconds(took)), \(said)")
+                }
+                print("Click latencies, host load \(Self.hostLoad()):\n\(clicks.joined(separator: "\n"))")
+            }
         }
 
         // A program streams 1 GiB both ways, and files go in at 40 MB/s or more.

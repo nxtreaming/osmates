@@ -1654,8 +1654,20 @@ extension IntegrationTests {
                 let took = ContinuousClock.now - sent
                 _ = try? await sending.value
                 if !woke {
-                    // The screen and the console a minute after the input, and the worker's lines since the start.
+                    // Two samples a minute apart tell a guest spinning in its resume from a worker stuck on a lock.
+                    let pid = try? environment.status(of: spec)?.workerProcessIdentifier
+                    func keepTheWorker(as label: String) {
+                        let tail = Self.text(of: environment.console(of: spec)).split(separator: "\n").suffix(40)
+                        print(
+                            "Cycle \(cycle) did not wake, \(label); worker \(pid.map { "\($0)" } ?? "unknown"), the "
+                                + "console's last lines:\n\(tail.joined(separator: "\n"))")
+                        if let pid {
+                            environment.keepASample(ofWorker: pid, as: "\(spec.name)-cycle-\(cycle)-\(label)")
+                        }
+                    }
+                    keepTheWorker(as: "at-30-s")
                     try await Task.sleep(for: .seconds(60))
+                    keepTheWorker(as: "at-90-s")
                     environment.keepTheScreen(of: spec.name, as: "cycle-\(cycle)-after-60-s")
                     Attachment.record(
                         Self.text(of: environment.console(of: spec)),

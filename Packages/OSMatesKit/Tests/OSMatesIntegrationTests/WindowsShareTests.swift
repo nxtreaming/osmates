@@ -110,6 +110,11 @@ extension IntegrationTests.Windows {
         try FileManager.default.copyItem(
             at: probes.appending(path: "arch-probe-admin.exe"), to: folder.appending(path: "admin.exe"))
         let written = folder.appending(path: "elevated.txt")
+        // The probe also writes its line on the system's drive, naming there a share's file it could not open.
+        let onDisk = "C:\\Users\\Public\\osmates-elevated.txt"
+        let removeOnDisk = { _ = try? environment.guestOutput(name, "cmd.exe", "/c", "del", "/f", "/q", onDisk) }
+        removeOnDisk()
+        defer { removeOnDisk() }
         // Defender's cloud protection can take the unsigned probe for unwanted software (os error 225).
         let excluded = try environment.guestOutput(
             name, "powershell.exe", "-NoProfile", "-Command",
@@ -122,26 +127,69 @@ extension IntegrationTests.Windows {
                 "Remove-MpPreference -ExclusionPath '\(root)work' -ErrorAction SilentlyContinue")
         }
         let asking = try environment.lastEvent(of: name)
+        // -Wait alone hides how the probe ended.
+        let start =
+            "try { $p = Start-Process '\(root)work\\admin.exe' -ArgumentList '\(root)work\\elevated.txt','\(onDisk)' "
+            + "-Verb RunAs -Wait -PassThru -ErrorAction Stop; \"admin.exe exit code $($p.ExitCode)\" } "
+            + "catch { \"Start-Process failed: $_\"; exit 1 }"
         let job = try environment.detach(
-            name,
-            [
-                "powershell.exe", "-NoProfile", "-Command",
-                "Start-Process '\(root)work\\admin.exe' -ArgumentList '\(root)work\\elevated.txt' -Verb RunAs -Wait",
-            ], options: ["--desktop"])
+            name, ["powershell.exe", "-NoProfile", "-Command", start], options: ["--desktop"])
         defer { _ = try? environment.run(environment.cli, "job", "cancel", job) }
-        #expect(
-            try await answerConsent(shownAfter: asking, with: "alt+y", in: name, environment) != nil,
-            "Run as administrator raised no consent prompt")
+        let consent = try await answerConsent(shownAfter: asking, with: "alt+y", in: name, environment)
+        #expect(consent != nil, "Run as administrator raised no consent prompt")
+        if consent == nil {
+            keepsTheElevation(of: name, in: environment)
+        }
         let ran = try await environment.eventually(timeout: .seconds(60)) {
             FileManager.default.fileExists(atPath: written.path(percentEncoded: false))
         }
+        let report = await elevationReport(job, onDisk: onDisk, of: name, in: environment)
+        print("Run as administrator from the share: \(report)")
         guard ran else {
-            let status = try environment.run(environment.cli, "job", "status", job)
-            Issue.record("the program in the share did not run as administrator: \(status)")
+            Issue.record("the program in the share did not run as administrator: \(report)")
             return
         }
         let line = try String(contentsOf: written, encoding: .utf8)
         #expect(line.hasPrefix("arm64 ") && line.contains("elevated=1"), "\(line)")
+    }
+
+    // A prompt the event missed would show on the screen and as consent.exe in the guest's processes.
+    func keepsTheElevation(of name: String, in environment: IntegrationEnvironment) {
+        environment.keepTheScreen(of: name, as: "run-as-administrator")
+        let reads: [(String, () throws -> String)] = [
+            ("events", { try environment.run(environment.cli, "vm", "events", name) }),
+            ("tasklist", { try environment.guestOutput(name, "tasklist.exe", "/v") }),
+        ]
+        for (kind, read) in reads {
+            let said: String
+            do { said = try read() } catch { said = "\(error)" }
+            Attachment.record(said, named: "\(name)-run-as-administrator-\(kind).txt")
+        }
+    }
+
+    func elevationReport(_ job: String, onDisk: String, of name: String, in environment: IntegrationEnvironment)
+        async -> String
+    {
+        let decoder = PublishedJSON.decoder()
+        var status: JobStatus?
+        _ = try? await environment.eventually(timeout: .seconds(15)) {
+            status = try decoder.decode(
+                JobStatus.self, from: Data(environment.run(environment.cli, "job", "status", job, "--json").utf8))
+            return status?.state.isFinal == true
+        }
+        let ended =
+            switch (status?.state, status?.result) {
+            case (.succeeded?, .process(let process)?):
+                "powershell.exe exited \(process.exitCode.map(String.init) ?? "without a code")"
+            case (let state?, _): "the job is \(state.rawValue)"
+            case (nil, _): "job status did not answer"
+            }
+        let printed =
+            (try? IntegrationEnvironment.finished(environment.cli, ["job", "output", job])).map {
+                ($0.output + $0.errors).trimmingCharacters(in: .whitespacesAndNewlines)
+            } ?? "job output did not run"
+        let line = (try? environment.guestOutput(name, "cmd.exe", "/c", "type", onDisk)) ?? "missing"
+        return "\(ended), printing \"\(printed)\"; \(onDisk): \(line)"
     }
 
     // Each open of a small file costs the share's round trips.
