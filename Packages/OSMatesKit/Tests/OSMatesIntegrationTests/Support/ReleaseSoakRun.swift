@@ -85,12 +85,7 @@ final class ReleaseSoakRun {
         let settings = Settings.current
         let selection = try Plan.select(settings.only)
         let iso = try #require(settings.iso, "make soak sets OSMATES_WINDOWS_ISO")
-        let tree = try Tree.read(app: environment.app)
-        guard tree.appVersion == tree.version else {
-            throw UnmetNeed(
-                description: "\(environment.app.path) is OSMates \(tree.appVersion), and this tree's MARKETING_VERSION "
-                    + "is \(tree.version): soak the release of this tree's version, or check out its tag")
-        }
+        let tree = try Tree.read(soaking: environment.app)
         let hostSession = try #require(HostReads.string("kern.bootsessionuuid"), "kern.bootsessionuuid")
         let inputs = try await WindowsLibrary.inputs(iso: iso)
         let asked = Plan.Request(
@@ -137,19 +132,9 @@ final class ReleaseSoakRun {
     static func preflight(
         _ environment: IntegrationEnvironment, _ settings: Settings, selection: [Plan.Phase], own: String?
     ) throws {
-        var unmet: [String] = []
-        if HostReads.string("hw.machine") != "arm64" {
-            unmet.append("an Apple silicon Mac; this is \(HostReads.string("hw.machine") ?? "unknown")")
-        }
-        let memory = ProcessInfo.processInfo.physicalMemory
-        if memory < Plan.minimumMemory {
-            unmet.append("\(Plan.minimumMemory >> 30) GiB of memory or more; this Mac has \(memory >> 30) GiB")
-        }
-        if let free = HostReads.freeBytes(), free < Plan.minimumFreeBytes {
-            unmet.append(
-                "\(Plan.minimumFreeBytes / 1_000_000_000) GB free on the library's volume beside the base, the ISO and "
-                    + "the update; it has \(free / 1_000_000_000) GB: free some space first")
-        }
+        var unmet = try hostNeeds(
+            environment, memory: Plan.minimumMemory, free: Plan.minimumFreeBytes,
+            beside: "beside the base, the ISO and the update", own: own)
         if selection.contains(where: { $0.kind == .cumulativeUpdate }) {
             let folder = settings.update
             let packages = folder.flatMap {
@@ -163,28 +148,62 @@ final class ReleaseSoakRun {
                         + "scripts/test/fetch-test-tools.sh")
             }
         }
-        let others = try environment.runningMachines().map(\.name).filter { $0 != own }
-        if !others.isEmpty {
-            unmet.append("no other machine running, for one guest at a time; stop \(others.joined(separator: ", "))")
-        }
         guard unmet.isEmpty else {
             throw UnmetNeed(description: "the release soak needs " + unmet.joined(separator: "; "))
         }
     }
 
+    // No machine running but its own, for one guest at a time (ADR-0118, ADR-0211).
+    static func hostNeeds(
+        _ environment: IntegrationEnvironment, memory minimum: UInt64, free bound: Int64, beside: String, own: String?
+    ) throws -> [String] {
+        var unmet: [String] = []
+        if HostReads.string("hw.machine") != "arm64" {
+            unmet.append("an Apple silicon Mac; this is \(HostReads.string("hw.machine") ?? "unknown")")
+        }
+        let memory = ProcessInfo.processInfo.physicalMemory
+        if memory < minimum {
+            unmet.append("\(minimum >> 30) GiB of memory or more; this Mac has \(memory >> 30) GiB")
+        }
+        if let free = HostReads.freeBytes(), free < bound {
+            unmet.append(
+                "\(bound / 1_000_000_000) GB free on the library's volume \(beside); it has \(free / 1_000_000_000) GB: "
+                    + "free some space first")
+        }
+        let others = try environment.runningMachines().map(\.name).filter { $0 != own }
+        if !others.isEmpty {
+            unmet.append("no other machine running, for one guest at a time; stop \(others.joined(separator: ", "))")
+        }
+        return unmet
+    }
+
     static func latestCheckpoint(in folder: URL) -> (URL, Plan.Checkpoint)? {
+        latest(Plan.Checkpoint.self, in: folder)
+    }
+
+    static func latest<Checkpoint: SoakCheckpoint>(_ type: Checkpoint.Type, in folder: URL) -> (URL, Checkpoint)? {
         let runs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        return runs.compactMap { run -> (URL, Plan.Checkpoint)? in
+        return runs.compactMap { run -> (URL, Checkpoint)? in
             guard let data = try? Data(contentsOf: run.appending(path: checkpointName)),
-                let checkpoint = try? Plan.decoder.decode(Plan.Checkpoint.self, from: data)
+                let checkpoint = try? Plan.decoder.decode(Checkpoint.self, from: data)
             else { return nil }
             return (run, checkpoint)
         }.max { $0.1.written < $1.1.written }
     }
 
-    // Its report gets the host's finding, its clone goes, and it is never resumed.
     static func abandon(
         _ checkpoint: Plan.Checkpoint, in folder: URL, _ reason: Plan.Abandon, environment: IntegrationEnvironment
+    ) -> Plan.Abandoned {
+        abandon(checkpoint, of: "Release soak", in: folder, reason, environment: environment) { report, folder in
+            try report.encoded().write(to: folder.appending(path: "report.json"), options: .atomic)
+            try report.junit.xml().write(to: folder.appending(path: "junit.xml"), options: .atomic)
+        }
+    }
+
+    // Its report gets the host's finding, its clone goes, and it is never resumed.
+    static func abandon<Checkpoint: SoakCheckpoint>(
+        _ checkpoint: Checkpoint, of soak: String, in folder: URL, _ reason: Plan.Abandon,
+        environment: IntegrationEnvironment, writes: (Checkpoint.Report, URL) throws -> Void
     ) -> Plan.Abandoned {
         var checkpoint = checkpoint
         let finding = Plan.Finding(.host, "abandoned: \(reason)")
@@ -194,10 +213,9 @@ final class ReleaseSoakRun {
         checkpoint.finished = true
         checkpoint.written = .now
         try? checkpoint.encoded().write(to: folder.appending(path: checkpointName), options: .atomic)
-        try? checkpoint.report.encoded().write(to: folder.appending(path: "report.json"), options: .atomic)
-        try? checkpoint.report.junit.xml().write(to: folder.appending(path: "junit.xml"), options: .atomic)
+        try? writes(checkpoint.report, folder)
         environment.delete(checkpoint.report.machine)
-        print("Release soak: abandoned run \(checkpoint.report.run): \(reason); deleted \(checkpoint.report.machine).")
+        print("\(soak): abandoned run \(checkpoint.report.run): \(reason); deleted \(checkpoint.report.machine).")
         return Plan.Abandoned(run: checkpoint.report.run, findings: [finding])
     }
 
@@ -272,13 +290,7 @@ final class ReleaseSoakRun {
     // 6 GiB before the first start and the disk the plan names; keep-awake once the agent answers; then the first
     // probe, which only takes the event ids, and what the end compares with.
     func prepareTheClone() async throws {
-        try environment.run(environment.cli, "vm", "set", name, "--memory", "\(Plan.guestMemory >> 30)G")
-        if try windows.configuration().diskSize < Plan.diskSize {
-            try environment.run(environment.cli, "vm", "set", name, "--disk", "\(Plan.diskSize >> 30)G")
-        }
-        try await windows.answers()
-        try environment.run(environment.cli, "vm", "set", name, "--keep-awake")
-        try await windows.checksTheHardware()
+        try await Self.setsUp(windows)
         checkpoint.devices = try await WindowsLibrary.devices(of: name, in: environment)
         checkpoint.daemon = try environment.daemonProcessIdentifier()
         checkpoint.auditProblems = try auditProblems()
@@ -301,6 +313,17 @@ final class ReleaseSoakRun {
             }
         }
         try write()
+    }
+
+    static func setsUp(_ windows: WindowsRun) async throws {
+        let (environment, name) = (windows.environment, windows.name)
+        try environment.run(environment.cli, "vm", "set", name, "--memory", "\(Plan.guestMemory >> 30)G")
+        if try windows.configuration().diskSize < Plan.diskSize {
+            try environment.run(environment.cli, "vm", "set", name, "--disk", "\(Plan.diskSize >> 30)G")
+        }
+        try await windows.answers()
+        try environment.run(environment.cli, "vm", "set", name, "--keep-awake")
+        try await windows.checksTheHardware()
     }
 
     // MARK: - Running
@@ -1350,7 +1373,39 @@ struct Tree {
             commit: commit, clean: clean, version: version,
             appVersion: info?["CFBundleShortVersionString"] as? String ?? "")
     }
+
+    static func read(soaking app: URL) throws -> Tree {
+        let tree = try read(app: app)
+        guard tree.appVersion == tree.version else {
+            throw UnmetNeed(
+                description: "\(app.path) is OSMates \(tree.appVersion), and this tree's MARKETING_VERSION "
+                    + "is \(tree.version): soak the release of this tree's version, or check out its tag")
+        }
+        return tree
+    }
 }
+
+// What both soaks' checkpoints share, for finding the latest run and abandoning it.
+protocol SoakCheckpoint: Decodable {
+    associatedtype Report: SoakReport
+    var report: Report { get set }
+    var finished: Bool { get set }
+    var written: Date { get set }
+    func encoded() throws -> Data
+}
+
+protocol SoakReport {
+    var run: String { get }
+    var machine: String { get }
+    var findings: [ReleaseSoakPlan.Finding] { get set }
+    var wasAbandoned: Bool { get set }
+    mutating func conclude(at date: Date)
+}
+
+extension ReleaseSoakPlan.Checkpoint: SoakCheckpoint {}
+extension ReleaseSoakPlan.Report: SoakReport {}
+extension WeekSoakPlan.Checkpoint: SoakCheckpoint {}
+extension WeekSoakPlan.Report: SoakReport {}
 
 // What the soak reads of the Mac: its facts for the record, its boot, its room, load and reports.
 enum HostReads {
@@ -1385,20 +1440,29 @@ enum HostReads {
     }
 
     static func sample(into cycle: inout ReleaseSoakPlan.Cycle) {
-        var loads = [Double](repeating: 0, count: 3)
-        if getloadavg(&loads, 3) == 3 {
-            cycle.load = loads[0]
-        }
-        cycle.swapUsed = value("vm.swapusage", xsw_usage()).map { $0.xsu_used }
+        cycle.load = load()
+        cycle.swapUsed = swapUsed()
         cycle.free = freeBytes()
-        cycle.thermal =
-            switch ProcessInfo.processInfo.thermalState {
-            case .nominal: "nominal"
-            case .fair: "fair"
-            case .serious: "serious"
-            case .critical: "critical"
-            @unknown default: "unknown"
-            }
+        cycle.thermal = thermal()
+    }
+
+    static func load() -> Double? {
+        var loads = [Double](repeating: 0, count: 3)
+        return getloadavg(&loads, 3) == 3 ? loads[0] : nil
+    }
+
+    static func swapUsed() -> UInt64? {
+        value("vm.swapusage", xsw_usage()).map { $0.xsu_used }
+    }
+
+    static func thermal() -> String {
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: "nominal"
+        case .fair: "fair"
+        case .serious: "serious"
+        case .critical: "critical"
+        @unknown default: "unknown"
+        }
     }
 
     // Reports of OSMates' own processes since the run began.

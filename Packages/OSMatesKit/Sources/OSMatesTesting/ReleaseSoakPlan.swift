@@ -165,6 +165,8 @@ public enum ReleaseSoakPlan {
     public enum Check: String, Codable, Hashable, Sendable, CaseIterable {
         case bootManager, agent, loginScreen, worker, restarted, recovery, signIn, stop, display, network, disk, clock,
             devices, identity, events, bugcheck, daemon, crash, keepAwake, update, end, audit, host, memory
+        // The week's soak's own (ADR-0211).
+        case growth, stall, copy, share, pause
     }
 
     public struct Finding: Codable, Hashable, Sendable, CustomStringConvertible {
@@ -1032,6 +1034,8 @@ extension ReleaseSoakPlan {
         public enum Cause: String, Codable, Hashable, Sendable {
             // The test process ended within one boot of the Mac: a time limit, a kill or a crash.
             case processEnded
+            // The Mac restarted under the run, which only the week's soak goes on after (ADR-0211).
+            case hostRestarted
         }
 
         public var phase: String

@@ -69,11 +69,13 @@ SCREENSHOT_FRAMES ?=
 ACCENTED = $(filter accented,$(OSMATES_PSEUDOLANGUAGE))
 ACCENTED_BUNDLES = .build/accented
 
-# An installed release that `make soak` and `make windows-base` run instead of this tree's build; its version must be
-# MARKETING_VERSION (ADR-0118).
+# An installed release that `make soak`, `make soak-week` and `make windows-base` run instead of this tree's build; its
+# version must be MARKETING_VERSION (ADR-0118).
 SOAK_APP      ?=
 SOAK_RELEASE  := $(DERIVED_DATA)/Build/Products/Release/OSMates.app
 SOAK_RUN_APP  := $(if $(SOAK_APP),$(SOAK_APP),$(SOAK_RELEASE))
+# How long `make soak-week` runs, in hours: 168 by default, 336 at most (ADR-0211).
+SOAK_HOURS    ?= 168
 
 # What `make release` makes and `make publish` uploads: VERSION is MARKETING_VERSION, CHANNEL=beta for a beta.
 VERSION       ?=
@@ -113,8 +115,9 @@ SBOM_OUTPUT   ?= $(dir $(DMG))
 
 .PHONY: help all build edition build-tests agent agent-variant update-variant libtpms virgl test fuzz fuzz-names fuzz-swift \
 	fuzz-agent integration windows-base macos-base screenshots \
-	uitest contract soak benchmark mcp-conformance format lint check clean integration-locked windows-base-locked \
-	macos-base-locked uitest-locked contract-locked soak-locked benchmark-locked mcp-conformance-locked release publish \
+	uitest contract soak soak-week benchmark mcp-conformance format lint check clean integration-locked \
+	windows-base-locked macos-base-locked uitest-locked contract-locked soak-locked soak-week-locked benchmark-locked \
+	mcp-conformance-locked release publish \
 	announce sbom docs-reference api-baseline cask-check shell-check
 
 all: build ## Build the app.
@@ -311,10 +314,11 @@ macos-base: ## Install or find the macOS test base.
 uitest: ## Run the app’s UI tests.
 contract: ## Run the MCP client contract tests.
 soak: ## Run the Windows release soak.
+soak-week: ## Run one Windows clone for SOAK_HOURS and judge its worker's memory.
 benchmark: ## Measure one guest on clones of BENCH_MACHINE.
 mcp-conformance: ## Check osmates mcp with the MCP SDK's client.
 
-integration windows-base macos-base uitest contract soak benchmark mcp-conformance:
+integration windows-base macos-base uitest contract soak soak-week benchmark mcp-conformance:
 	@lockf -ks -t 0 "$(INTEGRATION_LOCK)" true || echo "Waiting for the integration run of $$(cat "$(INTEGRATION_LOCK)")."
 	@OSMATES_INTEGRATION_LOCK="$(INTEGRATION_LOCK)" lockf -k "$(INTEGRATION_LOCK)" sh -c \
 		'echo "$(CURDIR) pid $$$$ since $$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$$OSMATES_INTEGRATION_LOCK" && exec "$$0" "$$@"' \
@@ -324,8 +328,9 @@ integration: $(TEST_GUEST)/Image $(ARCH_PROBES)/arch-probe-arm64x.exe $(GRAPHICS
 	$(ALSA_DEBS)/fetched $(WEBVIEW2_SDK)/fetched $(EDK2_OTHER)/fetched $(WINDOWS_TOOLS)
 windows-base macos-base uitest contract: $(TEST_GUEST)/Image
 # swift test links libtpms and virglrenderer, which a build makes first unless SOAK_APP skips it.
-windows-base soak: $(LIBTPMS) $(VIRGL)
+windows-base soak soak-week: $(LIBTPMS) $(VIRGL)
 soak: $(TEST_GUEST)/Image $(WINDOWS_UPDATE)/build.txt
+soak-week: $(TEST_GUEST)/Image
 benchmark: $(BENCH_TOOLS)/macos/iperf3 $(FIO_MSI) $(METAL_PROBE)
 
 ## Registers the LaunchAgent for the run and unregisters it afterwards.
@@ -341,7 +346,7 @@ integration-locked: build agent-variant $(STATE_PROBE) ## Run integration while 
 		scripts/test/integration.sh
 
 # Checked as make reads the file, before any prerequisite builds.
-ifneq ($(filter windows-base soak,$(MAKECMDGOALS)),)
+ifneq ($(filter windows-base soak soak-week,$(MAKECMDGOALS)),)
 ifeq ($(strip $(OSMATES_WINDOWS_ISO)),)
 $(error Set OSMATES_WINDOWS_ISO)
 endif
@@ -400,6 +405,21 @@ soak-locked: ## Run soak while the integration lock is held.
 		OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" OSMATES_WINDOWS_ISO="$(OSMATES_WINDOWS_ISO)" \
 		OSMATES_WINDOWS_BASE=auto OSMATES_WINDOWS_UPDATE="$(abspath $(WINDOWS_UPDATE))" \
 		swift test --package-path $(PACKAGE) --filter 'IntegrationTests/ReleaseSoak' \
+		--attachments-path "$(abspath $(ATTACHMENTS))"
+
+## The week's soak of one Windows clone on the engine, SOAK_HOURS long: this tree's Release build, or SOAK_APP, on a
+## clone of the base make windows-base names, its worker's memory read every 5 minutes. It holds the integration lock for
+## the whole run, as no other run may register its own osmatesd meanwhile; a run cut short, also by a restart of the
+## Mac, goes on at the next make soak-week of the same request. Its report, JUnit and memory series are in
+## .build/soak-week/<run> (ADR-0211).
+soak-week-locked: ## Run soak-week while the integration lock is held.
+	$(if $(SOAK_APP),,$(MAKE) --no-print-directory build CONFIGURATION=Release)
+	mkdir -p .build/soak-week $(ATTACHMENTS)
+	OSMATES_SOAK_WEEK=1 OSMATES_SOAK_WEEK_HOURS="$(SOAK_HOURS)" OSMATES_SOAK_FOLDER="$(abspath .build/soak-week)" \
+		OSMATES_SOAK_BUILD=$(if $(SOAK_APP),installed,release) OSMATES_APP="$(abspath $(SOAK_RUN_APP))" \
+		OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" OSMATES_WINDOWS_ISO="$(OSMATES_WINDOWS_ISO)" \
+		OSMATES_WINDOWS_BASE=auto \
+		swift test --package-path $(PACKAGE) --filter 'IntegrationTests/WeekSoak' \
 		--attachments-path "$(abspath $(ATTACHMENTS))"
 
 contract-locked: build ## Run contract while the integration lock is held.
