@@ -11,7 +11,7 @@ extension ReleaseSoakPlan.Report {
             var cases = mine.map { cycle in
                 JUnitCase(
                     name: "\(phase.id) \(cycle.index)", classname: phase.id, time: cycle.awake + cycle.slept,
-                    result: Self.result(of: cycle.findings),
+                    result: ReleaseSoakPlan.junitResult(of: cycle.findings),
                     systemOut: cycle.notes.isEmpty ? nil : cycle.notes.joined(separator: "\n"))
             }
             let reached = Set(mine.map(\.index))
@@ -21,7 +21,7 @@ extension ReleaseSoakPlan.Report {
             }
             return JUnitSuite(name: phase.id, timestamp: mine.first?.started, cases: cases)
         }
-        var whole = JUnitCase(name: "run", classname: "run", result: Self.result(of: findings))
+        var whole = JUnitCase(name: "run", classname: "run", result: ReleaseSoakPlan.junitResult(of: findings))
         if let interrupted, findings.isEmpty {
             whole.result = .error(message: JUnitReport.line(interrupted), type: "interrupted", detail: interrupted)
         }
@@ -37,8 +37,10 @@ extension ReleaseSoakPlan.Report {
         return JUnitReport(
             name: "release soak \(run)", suites: suites, time: ended.map { $0.timeIntervalSince(started) })
     }
+}
 
-    private static func result(of findings: [ReleaseSoakPlan.Finding]) -> JUnitCase.Result {
+extension ReleaseSoakPlan {
+    static func junitResult(of findings: [Finding]) -> JUnitCase.Result {
         guard let first = findings.first else { return .passed }
         let message = findings.count == 1 ? first.description : "\(findings.count) checks failed, first \(first)"
         return .failure(
