@@ -10,7 +10,7 @@ The first run downloads Alpine Linux into `.cache/` to build the test guest.
 Use `INTEGRATION_FILTER` to select a suite or test. See the [test target list](testing.md#test-targets).
 
 `make integration`, `make windows-base`, `make macos-base`, `make contract`, `make uitest`, `make soak`,
-`make benchmark` and `make mcp-conformance` share your
+`make soak-week`, `make benchmark` and `make mcp-conformance` share your
 `osmatesd`, its LaunchAgent and your library, so one runs at a time per user, its build included: a second names the
 checkout and process using the lock and waits ([ADR-0055](../adr/0055-windows-suite-on-a-base-install.md)). Each
 registration of `osmatesd` runs its login job, which in a login session that had no login run yet starts the machines
@@ -717,6 +717,36 @@ record <run folder>` copies a passed, full record of a tree with no uncommitted 
 whose code is the release's; notes, known issues and records may change after the soak. On another Apple silicon Mac,
 `scripts/release/release-soak.sh --app <OSMates.app>` soaks a published release from the repository at its tag, which needs
 about 110 GB free with the base's install; its record says `installed` and documents that chip only.
+
+## Week soak
+
+`OSMATES_WINDOWS_ISO=<the ISO> make soak-week` runs one throwaway clone `it-week-<run>` of the Windows base for a week
+and judges its worker's memory ([ADR-0211](../adr/0211-week-long-soak-of-one-machine.md)). It takes this tree's
+Release build, or `SOAK_APP`, as `make soak` does. `SOAK_HOURS` sets the length, 168 by default and 336 at most; a run
+under 168 hours, such as `SOAK_HOURS=2` to try the harness, is partial.
+
+The clone has 6 GiB, no window and a share of the run's folder. Before the week starts, the guest writes every page of
+its free memory once, so the worker already holds the guest's memory at the first read. Then:
+
+- every 5 minutes the run reads `vm info --json`, the worker's memory, `osmatesd`'s process and the clone's events;
+- every 15 minutes it runs `cmd /c ver` in the guest;
+- every hour it copies 16 MiB in and out with `vm copy`, passes 16 MiB through the share both ways, fetches 16 MiB
+  from the Mac, resizes the display and pauses the machine for 30 seconds;
+- once a day it restarts `osmatesd`, which the worker rejoins.
+
+The run fails on any `memoryOverBudget` event, a worker whose footprint grows more than 64 MiB from the first day to the
+last, a new worker, a restart of the guest or of `osmatesd` that it did not make, a stall of `vm info` or the agent, and
+any failed check of the hourly round. It needs 16 GiB of memory and 30 GB free beside the base, and stops as the host's,
+not as a failure, under 10 GB free, after 10 minutes of critical memory pressure, or when the clone is held paused for
+the volume's room. A clone paused while the Mac sleeps is read again at the next tick; any other pause ends the run.
+
+The week holds the integration lock from start to end. Run it on a Mac where no other integration run happens that week:
+the Mac runs one guest at a time, and every other run registers its own build's `osmatesd`, the one launchd job and Mach
+services that Debug and Release share, which the week's worker would then rejoin. A run cut short, by its time limit, a
+killed process or a restart of the Mac, goes on at the next `make soak-week` with the same commit, build, app and
+length. After a restart of the Mac the clone starts on a new worker, the guest writes its free memory again, and the run
+no longer counts as a full week. The report, `junit.xml`, `memory.csv` with the series, and the clone's diagnostics are
+in `.build/soak-week/<run>`.
 
 ## Release install tests
 

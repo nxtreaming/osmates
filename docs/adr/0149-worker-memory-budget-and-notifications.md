@@ -164,6 +164,9 @@ peak above the guest's memory per machine, the growth per restart, and the frame
 ## Amendments
 
 - The 7-day soak uses [ADR-0118](0118-windows-overnight-soak-before-release.md)'s harness.
+- Point 7 is amended on 2026-11-21 by [ADR-0211](0211-week-long-soak-of-one-machine.md): the 7-day soak is its own
+  run of one clone, which reads `MachineInfo.memory` every 5 minutes, fails on any `memoryOverBudget`, and bounds the
+  growth of its worker's footprint from the first day to the last at 64 MiB.
 - This decision changes decision 7 of [ADR-0097](0097-guest-memory-counted-once.md): `vm info`, `vm_info`, the `info`
   resource and the library show the worker's footprint against its budget;
 - This decision changes points 4, 6, 9 and 10 of
