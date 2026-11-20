@@ -73,11 +73,16 @@ class HarborEnvironmentTests(unittest.TestCase):
         self.assertEqual(fake.tools()[-2:], ["vm_stop", "vm_delete"])
 
     def test_commands_run_in_the_workdir_when_the_task_names_none(self) -> None:
-        fake = FakeTransport().answer("vm_exec", exec_result("Done!\n"))
+        fake = (
+            FakeTransport()
+            .answer("vm_exec", {"job": "job-1", "state": "running"})
+            .answer("job_status", exec_result("Done!\n"))
+        )
         env = environment(fake, self.folder, workdir="/app")
         env.machine = env.client.machine("harbor-x")
         asyncio.run(env.exec("bash /solution/solve.sh"))
         self.assertEqual(fake.arguments("vm_exec")[0]["cwd"], "/app")
+        self.assertIs(fake.arguments("vm_exec")[0]["background"], True)
 
     def test_keep_leaves_the_clone(self) -> None:
         fake = FakeTransport().answer("vm_info", {"status": {"state": "stopped"}})
