@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesApplication
+import OSMatesDomain
 import Testing
 
 final class WindowsNetworkEvidence {
@@ -91,8 +92,40 @@ final class WindowsNetworkEvidence {
             Attachment.record(try Data(contentsOf: local), named: "\(machine)-host-sleep.etl")
             return "Trace kept at \(local.path) and \(guestTrace)"
         }
+        // The trace's packets as pcapng, which tcpdump reads on the Mac: each DHCP message Windows sent and took.
+        let guestCapture = guestTrace.replacingOccurrences(of: ".etl", with: ".pcapng")
+        record("trace-pcapng") {
+            try environment.guestOutput(machine, "pktmon.exe", "etl2pcap", guestTrace, "--out", guestCapture)
+        }
+        record("dhcp-packets") {
+            let local = environment.workDirectory.appending(path: "\(machine)-host-sleep.pcapng")
+            try environment.run(environment.cli, "vm", "copy", "\(machine):\(guestCapture)", local.path)
+            Attachment.record(try Data(contentsOf: local), named: "\(machine)-host-sleep.pcapng")
+            return try environment.run(
+                URL(filePath: "/usr/sbin/tcpdump"), "-n", "-v", "-r", local.path, "udp port 67 or udp port 68")
+        }
+        hostDHCP()
         for (label, text) in records {
             Attachment.record(text, named: "\(machine)-\(label).txt")
         }
+    }
+
+    // Whether the guest's DHCP messages reached bootpd and where its answers went, read without an administrator.
+    private func hostDHCP() {
+        record("host-bootpd-log") {
+            try environment.run(
+                URL(filePath: "/usr/bin/log"), "show", "--start", "@\(Int(began.timeIntervalSince1970.rounded(.down)))",
+                "--info", "--debug", "--style", "compact", "--predicate", "process == \"bootpd\"")
+        }
+        record("host-dhcpd-lease") {
+            let leases = try String(contentsOf: URL(filePath: "/var/db/dhcpd_leases"), encoding: .utf8)
+            guard let mac = try environment.info(of: machine).configuration?.network?.macAddress else { return leases }
+            // bootpd writes each byte without its leading zero.
+            let hardware = "hw_address=1," + mac.bytes.map { String($0, radix: 16) }.joined(separator: ":")
+            let blocks = leases.components(separatedBy: "}").filter { $0.contains(hardware + "\n") }
+            return blocks.isEmpty ? "no lease has \(hardware)" : blocks.joined(separator: "}") + "}"
+        }
+        record("host-interfaces") { try environment.run(URL(filePath: "/sbin/ifconfig"), "-a") }
+        record("host-arp") { try environment.run(URL(filePath: "/usr/sbin/arp"), "-a", "-n") }
     }
 }
