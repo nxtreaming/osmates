@@ -342,9 +342,44 @@ date: 2026-11-12
   `HostVisibleRegionTests.anUnmapLeavesAHoleThatFaultsAgain`,
   `HostVisibleRegionTests.aMovedBARTakesTheScratchPagesAndOneThatStopsDecodingDropsThem`,
   `HostVisibleRegionTests.decodingOffAndResetsLeaveNoScratchPages`,
-  `HostVisibleRegionTests.aBlobThatDidNotFollowTheBARGetsNoScratchPage`,
+  `HostVisibleRegionTests.aBlobThatDidNotFollowTheBARGetsTheScratchPage`,
   `HostVisibleRegionTests.scratchPagesChangeNoRefusal`,
   `VirtualCPUTests.routesDataAbortsInTheGPUsRegionToItsScratchPage`.
+- Point 7 is amended again on 2026-11-20: while BAR 2 does not decode, a fault in its last place gets the scratch page
+  too. With the first amendment, Windows with a test build of the 3D driver still stopped 2 of 5 shutdowns or restarts
+  with "does not handle", 1 to 14 ms after a write that got a scratch page, once on that same page: BAR 2 had left that
+  place in between, which dropped the scratch page, and a process still wrote there. No refused map was logged, so
+  decoding went off or the BAR moved; the worker logged no decode change, as nothing logged one. On a PCI bus a write
+  that no device decodes is dropped, and such a read returns all ones.
+  - While the BAR does not decode, a stage 2 translation fault in its last place, on a blob's page or a hole, maps the
+    region's one zeroed scratch page there, and the vCPU runs the instruction again. It is that page and not one of all
+    ones: the guest's writes land on it, so no page keeps all ones, and the engine already reads 0 from a BAR that does
+    not decode.
+  - Those pages stay until the BAR decodes again, anywhere, even outside the window, which drops them first, so decoding
+    again at the same place leaves blobs and holes as the first amendment does. They go, and stale accesses there get
+    none until the BAR decodes again, at the device's reset, at a conventional reset, and before any BAR of any function
+    decodes over that place. `PCIHost` hands every function the BARs about to decode before it routes any of them, on
+    each configuration write, reset and restore, the only paths that place a BAR or turn its decoding on (the Command
+    register, a BAR register, PMCSR, a root port's window). The high window holds nothing but BARs, so no other device's
+    registers ever sit behind a scratch page.
+  - A blob Hypervisor.framework did not map where the BAR moved, the only blob that did not follow the BAR, now gets a
+    scratch page as a hole does. Such pages stay behind when the BAR moves, so that the blob can reach its next place.
+  - Logging as in the first amendment: stale faults count with the scratch faults, the run's first gets the one notice,
+    which then says BAR 2 no longer decodes there, and the GPU's stop line says how many came while it did not decode.
+    A data abort the vCPU still stops the machine for inside BAR 2's place, its last one while it does not decode, or
+    the one it moved from, first logs the region's state on one line: the place, whether the BAR decodes there and
+    since when, the page's state (a blob's, a scratch page or a hole), and why the fault got no page (stale accesses
+    withdrawn and by what, or Hypervisor.framework's refusal).
+
+  Tests: `HostVisibleRegionTests.aFaultInTheLastPlaceWhileTheBARDoesNotDecodeMapsTheScratchPage`,
+  `HostVisibleRegionTests.aFaultOutsideTheLastPlaceMapsNothing`,
+  `HostVisibleRegionTests.placingTheBARAgainDropsTheStaleScratchPages`,
+  `HostVisibleRegionTests.decodingOutsideTheWindowTakesTheLastPlace`,
+  `HostVisibleRegionTests.resetsAndAnotherBARWithdrawTheLastPlace`,
+  `HostVisibleRegionTests.saysWhatTheRegionHoldsWhereAFaultGotNoPage`,
+  `HostVisibleRegionTests.theDevicesResetsWithdrawTheLastPlace`,
+  `HostVisibleRegionTests.anotherFunctionsBAROverTheLastPlaceTakesIt`,
+  `VirtualCPUTests.routesStaleAccessesToBAR2sLastPlaceWhileItDoesNotDecode`.
 
 Tests: `AcceleratedVirtioGPUTests`, `HostVisibleRegionTests`, `EngineGraphicsTests`, `HighPCIWindowTests`,
 `VirglDeviceScanoutTests`, `VirglGPUScanoutTests`, `VirglDeviceScanoutBlobTests`,

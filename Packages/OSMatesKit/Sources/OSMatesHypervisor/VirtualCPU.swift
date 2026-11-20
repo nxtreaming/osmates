@@ -388,7 +388,7 @@ final class VirtualCPU: @unchecked Sendable {
             let address = exception.physical_address
             switch try Self.route(dataAbort: syndrome, at: address, hostVisible: machine.hostVisible) {
             case .again(let fault):
-                if fault == .scratch(isFirst: true) { noteScratch(syndrome: syndrome, address: address) }
+                if fault.isFirst { noteScratch(fault, syndrome: syndrome, address: address) }
             case .device:
                 try accessDevice(syndrome: syndrome, address: address)
                 try advance()
@@ -427,21 +427,32 @@ final class VirtualCPU: @unchecked Sendable {
         -> DataAbort
     {
         // Translation faults only (DFSC 0b0001xx): any other fault on a page the region maps would come back at once.
-        if syndrome & 0x3C == 0x04, let fault = hostVisible?.fault(at: address) {
+        let isTranslation = syndrome & 0x3C == 0x04
+        if isTranslation, let fault = hostVisible?.fault(at: address) {
             return .again(fault)
         }
         guard syndrome & (1 << 24) != 0 else {
+            if let state = hostVisible?.state(at: address) {
+                let kind = isTranslation ? "" : ", not a translation fault,"
+                Self.logger.notice(
+                    "The guest's data abort at \(ProcessorIdentity.hex(address), privacy: .public) (syndrome \(ProcessorIdentity.hex(syndrome), privacy: .public))\(kind, privacy: .public) stops the machine in the GPU's host-visible memory: \(state, privacy: .public) (ADR-0193)"
+                )
+            }
             throw HypervisorError.unhandledException(syndrome: syndrome, address: address)
         }
         return .device
     }
 
     // Once a run, as a guest can repeat the fault; the stop's line counts them (ADR-0193).
-    private func noteScratch(syndrome: UInt64, address: UInt64) {
+    private func noteScratch(_ fault: HostVisibleRegion.Fault, syndrome: UInt64, address: UInt64) {
         let access = syndrome & (1 << 6) != 0 ? "wrote" : "read"
         let pc = (try? get(.pc)).map(ProcessorIdentity.hex) ?? "unknown"
+        let rule =
+            fault == .stale(isFirst: true)
+            ? "BAR 2 no longer decodes there, so such accesses get a scratch page as a PCI bus drops them"
+            : "such pages get a scratch page"
         Self.logger.notice(
-            "vCPU \(self.index) \(access, privacy: .public) the GPU's host-visible memory at \(ProcessorIdentity.hex(address), privacy: .public), where no blob is mapped, from PC \(pc, privacy: .public) (syndrome \(ProcessorIdentity.hex(syndrome), privacy: .public)): such pages get a scratch page (ADR-0193)"
+            "vCPU \(self.index) \(access, privacy: .public) the GPU's host-visible memory at \(ProcessorIdentity.hex(address), privacy: .public), where no blob is mapped, from PC \(pc, privacy: .public) (syndrome \(ProcessorIdentity.hex(syndrome), privacy: .public)): \(rule, privacy: .public) (ADR-0193)"
         )
     }
 

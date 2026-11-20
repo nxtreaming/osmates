@@ -190,15 +190,20 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
         }
     }
 
-    // A conventional reset leaves the BARs unassigned, so the region shows nothing until the firmware places it again.
+    // Withdrawn before the device's reset inside it, so the log names a conventional reset.
     override func resetDevice() {
-        super.resetDevice()
         followBAR()
+        hostVisible?.withdraw(.conventionalReset)
+        super.resetDevice()
     }
 
     // The BARs may have moved, or decoding turned on or off.
     override func configurationWritten(_ value: UInt64, at offset: Int, width: Int) {
         followBAR()
+    }
+
+    override func barsWillDecode(_ bars: [(address: UInt64, size: UInt64)]) {
+        hostVisible?.barsWillDecode(bars)
     }
 
     private func followBAR() {
@@ -383,9 +388,9 @@ final class AcceleratedVirtioGPU: VirtioPCIFunction, StatefulDevice, MachineGPU,
         gpu.onDisplayRead(nil)
         work.sync {}
         deviceLock.withLock { ram = nil }
-        if let faults = hostVisible?.scratchFaults, faults > 0 {
+        if let hostVisible, hostVisible.scratchFaults > 0 {
             Self.logger.notice(
-                "The accelerated GPU stopped after \(faults) guest faults on its host-visible memory where no blob was mapped, each given a scratch page (ADR-0193)"
+                "The accelerated GPU stopped after \(hostVisible.scratchFaults) guest faults on its host-visible memory where no blob was mapped, \(hostVisible.staleFaults) of them while BAR 2 did not decode, each given a scratch page (ADR-0193)"
             )
         }
     }
