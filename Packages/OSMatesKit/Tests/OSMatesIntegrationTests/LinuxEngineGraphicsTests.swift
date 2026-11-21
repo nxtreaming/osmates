@@ -108,8 +108,9 @@ extension IntegrationTests.LinuxOnTheEngine {
 }
 
 // Venus on the engine needs Linux 7.2 and Mesa 26.2.4, which no cloud image of the catalog has yet; an Omarchy disk
-// prepared on Virtualization.framework, with `nvme` in its initramfs and Mesa's Venus driver installed, has both
-// (ADR-0166, ADR-0193). OSMATES_ENGINE_DESKTOP_DISK names that disk, OSMATES_ENGINE_DESKTOP_USER its desktop's user.
+// prepared on Virtualization.framework, with `nvme` in its initramfs, Mesa's Venus driver and the programs below
+// installed (kmscube built from its source, which Omarchy does not package), has both (ADR-0166, ADR-0193).
+// OSMATES_ENGINE_DESKTOP_DISK names that disk, OSMATES_ENGINE_DESKTOP_USER its desktop's user.
 extension IntegrationTests.LinuxOnTheEngine {
     static var desktopDisk: URL? {
         ProcessInfo.processInfo.environment["OSMATES_ENGINE_DESKTOP_DISK"].map { URL(filePath: $0) }
@@ -126,11 +127,12 @@ extension IntegrationTests.LinuxOnTheEngine {
         defer { try? FileManager.default.removeItem(at: work) }
         let disk = work.appending(path: "disk.img")
         try FileManager.default.copyItem(at: source, to: disk)
+        // With a place for its memory, so that the suspend's refusal below is the GPU's, not the spec file's.
         var (spec, _) = try await environment.makeFirmwareMachine(
             named: "it-engine-desktop", disks: [DiskSpec(image: disk)],
             network: .nat(macAddress: .randomLocallyAdministered()),
             display: DisplaySpec(width: 2880, height: 1800, scale: 2), cpuCount: 4, memorySize: 8 << 30,
-            directory: work)
+            directory: work, suspension: work.appending(path: "suspension", directoryHint: .isDirectory))
         spec.guestSystem = .linux
         spec.acceleratedGraphics = true
         try JSONEncoder().encode(spec).write(to: work.appending(path: "spec.json"))
@@ -160,6 +162,13 @@ extension IntegrationTests.LinuxOnTheEngine {
         ] {
             #expect(venus.contains(try Regex("\\b\(feature) += true")), "\(feature) on the Venus device")
         }
+
+        // The agent answers before Hyprland has opened its Wayland display.
+        let display = ["sh", "-c", "ls /run/user/$(id -u)/wayland-?"]
+        #expect(
+            try await environment.eventually(timeout: .seconds(120), every: .seconds(2)) {
+                (try? environment.exec(spec.name, display, options: ["--user", user]).exitCode) == 0
+            }, "the desktop's Wayland display")
 
         // vkcube on the desktop's Wayland display, 600 frames presented through Mesa's software path.
         let wayland =
