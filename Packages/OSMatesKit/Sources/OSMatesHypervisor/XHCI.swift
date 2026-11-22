@@ -285,22 +285,25 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         var size: Int
     }
 
+    struct SavedEventRing: Codable, Equatable, Sendable {
+        var segments: [SavedSegment]
+        var segment: Int
+        var index: Int
+        var cycle: Bool
+        var eventsPending: Bool
+        var backlog: [SavedEvent]
+    }
+
     struct SavedInterrupter: Codable, Equatable, Sendable {
         var management: UInt32
         var moderation: UInt32
         var tableSize: UInt32
         var tableBase: UInt64
         var dequeue: UInt64
-        var segments: [SavedSegment]
-        var segment: Int
-        var index: Int
-        var cycle: Bool
-        var backlog: [SavedEvent]
+        var ring: SavedEventRing
     }
 
-    // The registers, the command ring, the slots with their endpoints' progress, the interrupter with the events that
-    // wait for room, the guest's counter at Run/Stop, from which the microframe index counts, and each port's slot and
-    // device. Times by the guest's counter go on from the saved counter as they are.
+    // Times by the guest's counter go on from the saved counter as they are.
     struct SavedState: Codable, Equatable, Sendable {
         var function: PCIFunction.SavedState
         var command: UInt32
@@ -313,6 +316,7 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         var ports: [UInt32]
         var slots: [SavedSlot]
         var interrupter: SavedInterrupter
+        var restorable: SavedEventRing?
         var started: Duration?
         var lastWrap: Int64
         var suspendedAt: [Duration?]
@@ -348,15 +352,9 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
                 interrupter: SavedInterrupter(
                     management: interrupter.management, moderation: interrupter.moderation,
                     tableSize: interrupter.tableSize, tableBase: interrupter.tableBase, dequeue: interrupter.dequeue,
-                    segments: interrupter.segments.map { SavedSegment(base: $0.base, size: $0.size) },
-                    segment: interrupter.segment,
-                    index: interrupter.index, cycle: interrupter.cycle,
-                    backlog: interrupter.backlog.map {
-                        SavedEvent(
-                            parameter: $0.0.parameter, status: $0.0.status, control: $0.0.control,
-                            interrupt: $0.interrupt)
-                    }),
-                started: state.started, lastWrap: state.lastWrap, suspendedAt: state.suspendedAt,
+                    ring: Self.saved(interrupter.ring)),
+                restorable: state.restorable.map(Self.saved), started: state.started, lastWrap: state.lastWrap,
+                suspendedAt: state.suspendedAt,
                 owners: state.owners, devices: [])
             return (saved, devices)
         }
@@ -391,31 +389,15 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
             "has another number of ports")
         try check(
             zip(saved.devices, devices).allSatisfy { ($0 == nil) == ($1 == nil) }, "had devices on other ports")
-        let entries = 1 << Self.segmentTableMax
         let saving = saved.interrupter
-        try check(
-            saving.segments.count <= entries && saving.backlog.count <= Self.backlogLimit
-                && saving.segments.allSatisfy { (16...4096).contains($0.size) }
-                && (saving.segments.isEmpty
-                    || saving.segments.indices.contains(saving.segment)
-                        && (0..<saving.segments[saving.segment].size).contains(saving.index)),
-            "has an event ring it cannot have")
         var interrupter = Interrupter()
         interrupter.management = saving.management
         interrupter.moderation = saving.moderation
         interrupter.tableSize = saving.tableSize
         interrupter.tableBase = saving.tableBase
         interrupter.dequeue = saving.dequeue
-        for segment in saving.segments {
-            try check(memory.host(segment.base, count: segment.size * 16) != nil, "has an event ring outside memory")
-            interrupter.segments.append((segment.base, segment.size))
-        }
-        interrupter.segment = saving.segment
-        interrupter.index = saving.index
-        interrupter.cycle = saving.cycle
-        interrupter.backlog = saving.backlog.map {
-            (TRB(parameter: $0.parameter, status: $0.status, control: $0.control), $0.interrupt)
-        }
+        interrupter.ring = try eventRing(saving.ring, check: check)
+        let restorable = try saved.restorable.map { try eventRing($0, check: check) }
         // A slot whose device was unplugged stays until software disables it, and owns nothing.
         func emptied(_ port: Int) -> Bool {
             Self.comesAndGoes(port) && devices[port - 1] == nil
@@ -472,6 +454,7 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
             restored.configuration = saved.configuration
             restored.slots = slots
             restored.interrupter = interrupter
+            restored.restorable = restorable
             restored.started = saved.started
             restored.lastWrap = saved.lastWrap
             restored.suspendedAt = saved.suspendedAt
@@ -486,6 +469,41 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
             isQuiesced = true
             deferredWakes = Set(1...Self.portCount)
         }
+    }
+
+    private static func saved(_ ring: EventRing) -> SavedEventRing {
+        SavedEventRing(
+            segments: ring.segments.map { SavedSegment(base: $0.base, size: $0.size) }, segment: ring.segment,
+            index: ring.index, cycle: ring.cycle, eventsPending: ring.eventsPending,
+            backlog: ring.backlog.map {
+                SavedEvent(
+                    parameter: $0.0.parameter, status: $0.0.status, control: $0.0.control, interrupt: $0.interrupt)
+            })
+    }
+
+    // Checked as ERSTBA's write would have left it.
+    private func eventRing(_ saved: SavedEventRing, check: (Bool, String) throws -> Void) throws -> EventRing {
+        try check(
+            saved.segments.count <= 1 << Self.segmentTableMax && saved.backlog.count <= Self.backlogLimit
+                && saved.segments.allSatisfy { (16...4096).contains($0.size) }
+                && (saved.segments.isEmpty
+                    ? saved.segment == 0 && saved.index == 0
+                    : saved.segments.indices.contains(saved.segment)
+                        && (0..<saved.segments[saved.segment].size).contains(saved.index)),
+            "has an event ring it cannot have")
+        var ring = EventRing()
+        for segment in saved.segments {
+            try check(memory.host(segment.base, count: segment.size * 16) != nil, "has an event ring outside memory")
+            ring.segments.append((segment.base, segment.size))
+        }
+        ring.segment = saved.segment
+        ring.index = saved.index
+        ring.cycle = saved.cycle
+        ring.eventsPending = saved.eventsPending
+        ring.backlog = saved.backlog.map {
+            (TRB(parameter: $0.parameter, status: $0.status, control: $0.control), $0.interrupt)
+        }
+        return ring
     }
 
     // The saved placements against the TDs that the restored memory holds from the dequeue pointer on.
@@ -584,17 +602,14 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         var endpoints: [Int: Endpoint] = [:]
     }
 
-    private struct Interrupter {
-        var management: UInt32 = 0
-        var moderation: UInt32 = 0x0FA0
-        var tableSize: UInt32 = 0
-        var tableBase: UInt64 = 0
-        var dequeue: UInt64 = 0
+    // The event ring's state machine (4.9.4), which ERSTBA's write starts over and Restore State puts back.
+    private struct EventRing {
         var segments: [(base: UInt64, size: Int)] = []
         var segment = 0
         var index = 0
         var cycle = true
-        // Events that wait for room on a full event ring (4.9.4).
+        // IPE (4.17.5).
+        var eventsPending = false
         var backlog: [(TRB, interrupt: Bool)] = []
 
         var enqueue: UInt64 { segments[segment].base + UInt64(index * 16) }
@@ -603,10 +618,27 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
             index + 1 < segments[segment].size ? (segment, index + 1) : ((segment + 1) % segments.count, 0)
         }
 
+        func hasSameSegments(as other: EventRing) -> Bool {
+            segments.elementsEqual(other.segments) { $0 == $1 }
+        }
+    }
+
+    private struct Interrupter {
+        var management: UInt32 = 0
+        var moderation: UInt32 = 0x0FA0
+        var tableSize: UInt32 = 0
+        var tableBase: UInt64 = 0
+        var dequeue: UInt64 = 0
+        var ring = EventRing()
+
         var isFull: Bool {
-            guard !segments.isEmpty else { return false }
-            let next = next
-            return segments[next.segment].base + UInt64(next.index * 16) == dequeue & ~0xF
+            guard !ring.segments.isEmpty else { return false }
+            let next = ring.next
+            return ring.segments[next.segment].base + UInt64(next.index * 16) == dequeue & ~0xF
+        }
+
+        var isEmpty: Bool {
+            ring.segments.isEmpty || ring.enqueue == dequeue & ~0xF
         }
     }
 
@@ -621,6 +653,8 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         var ports: [UInt32]
         var slots: [Int: Slot] = [:]
         var interrupter = Interrupter()
+        // What the last Save State kept, until the controller runs again (4.23.2).
+        var restorable: EventRing?
         // The guest's counter at Run/Stop, from which MFINDEX counts, and the last wrap posted.
         var started: Duration?
         var lastWrap: Int64 = 0
@@ -646,6 +680,7 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         static let halted: UInt32 = 1 << 0
         static let eventInterrupt: UInt32 = 1 << 3
         static let portChange: UInt32 = 1 << 4
+        static let saveRestoreError: UInt32 = 1 << 10
         static let writeOneToClear: UInt32 = 1 << 2 | 1 << 3 | 1 << 4 | 1 << 10
     }
 
@@ -851,9 +886,15 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         }
         let wasRunning = state.running
         let wrapped = state.wrapsEnabled
-        // Run/Stop, Interrupter Enable, Host System Error Enable and Enable Wrap Event; CSS and CRS save nothing.
+        // Run/Stop, Interrupter Enable, Host System Error Enable and Enable Wrap Event.
         state.command = value & (1 | 1 << 2 | 1 << 3 | 1 << 10)
+        // CSS and CRS act on a controller halted before and after the write, and complete at once (5.4.1).
+        if !wasRunning, !state.running {
+            if value & 1 << 8 != 0 { saveState() }
+            if value & 1 << 9 != 0 { restoreState() }
+        }
         if state.running, !wasRunning {
+            state.restorable = nil
             state.status &= ~Status.halted
             state.started = guestClock()
             state.lastWrap = 0
@@ -870,6 +911,22 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
             state.lastWrap = IsochronousSchedule.lastWrap(atOrBefore: microframe(now: guestClock()))
             armWrap()
         }
+    }
+
+    // Slots and endpoints keep their state until HCRST, so Save State keeps only the event ring (4.23.2).
+    private func saveState() {
+        state.status &= ~Status.saveRestoreError
+        state.restorable = state.interrupter.ring
+    }
+
+    // SRE without a save, after the controller ran, after HCRST or over another segment table (4.23.2.1).
+    private func restoreState() {
+        state.status &= ~Status.saveRestoreError
+        guard let saved = state.restorable, saved.hasSameSegments(as: state.interrupter.ring) else {
+            state.status |= Status.saveRestoreError
+            return
+        }
+        state.interrupter.ring = saved
     }
 
     // While the ring runs, only Command Stop and Command Abort count (5.4.5).
@@ -1075,7 +1132,7 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
     }
 
     private var eventsBackUp: Bool {
-        !state.interrupter.backlog.isEmpty || state.interrupter.isFull
+        !state.interrupter.ring.backlog.isEmpty || state.interrupter.isFull
     }
 
     // A Port Status Change Event when a change bit goes from 0 to 1, only while the controller runs (4.19.2); PCD
@@ -1118,28 +1175,24 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
 
     // MARK: - Event ring
 
+    // ERSTBA's write: PCS 1 at the first segment, IPE clear (4.9.4, 4.17.5).
     private func resetEventRing() {
-        var interrupter = state.interrupter
-        interrupter.segments = []
-        interrupter.backlog = []
-        let count = min(Int(interrupter.tableSize), 1 << Self.segmentTableMax)
+        var ring = EventRing()
+        let count = min(Int(state.interrupter.tableSize), 1 << Self.segmentTableMax)
         for entry in 0..<count {
-            let address = interrupter.tableBase + UInt64(entry * 16)
+            let address = state.interrupter.tableBase + UInt64(entry * 16)
             // A segment outside RAM is refused as one of a bad size is, so every event's address is in RAM.
             guard let base = memory.load(UInt64.self, at: address),
                 let size = memory.load(UInt32.self, at: address + 8),
                 (16...4096).contains(Int(size & 0xFFFF)),
                 memory.host(base & ~0x3F, count: Int(size & 0xFFFF) * 16) != nil
             else {
-                interrupter.segments = []
+                ring.segments = []
                 break
             }
-            interrupter.segments.append((base & ~0x3F, Int(size & 0xFFFF)))
+            ring.segments.append((base & ~0x3F, Int(size & 0xFFFF)))
         }
-        interrupter.segment = 0
-        interrupter.index = 0
-        interrupter.cycle = true
-        state.interrupter = interrupter
+        state.interrupter.ring = ring
     }
 
     private func writeEventDequeue(low value: UInt32) {
@@ -1152,28 +1205,27 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         flushEvents()
     }
 
-    // Posts what waited for room, then interrupts again while events stay unread (4.17.2).
+    // An empty ring clears IPE; otherwise IPE sets IP again once EHB is clear (4.17.2, 4.17.5).
     private func flushEvents() {
-        while !state.interrupter.backlog.isEmpty, !state.interrupter.isFull {
-            let (event, interrupt) = state.interrupter.backlog.removeFirst()
+        while !state.interrupter.ring.backlog.isEmpty, !state.interrupter.isFull {
+            let (event, interrupt) = state.interrupter.ring.backlog.removeFirst()
             write(event, interrupt: interrupt)
         }
         if state.isochronousHeld, !eventsBackUp {
             scheduler?.wake()
         }
-        let interrupter = state.interrupter
-        if !interrupter.segments.isEmpty, interrupter.dequeue & 0b1000 == 0,
-            interrupter.enqueue != interrupter.dequeue & ~0xF
-        {
+        if state.interrupter.isEmpty {
+            state.interrupter.ring.eventsPending = false
+        } else if state.interrupter.ring.eventsPending, state.interrupter.dequeue & 0b1000 == 0 {
             raisePending()
         }
     }
 
     private func post(_ event: TRB, interrupt: Bool = true) {
-        guard !state.interrupter.segments.isEmpty else { return }
-        if !state.interrupter.backlog.isEmpty || state.interrupter.isFull {
-            if state.interrupter.backlog.count < Self.backlogLimit {
-                state.interrupter.backlog.append((event, interrupt))
+        guard !state.interrupter.ring.segments.isEmpty else { return }
+        if !state.interrupter.ring.backlog.isEmpty || state.interrupter.isFull {
+            if state.interrupter.ring.backlog.count < Self.backlogLimit {
+                state.interrupter.ring.backlog.append((event, interrupt))
             }
             return
         }
@@ -1181,14 +1233,17 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
     }
 
     private func write(_ event: TRB, interrupt: Bool) {
-        var interrupter = state.interrupter
-        memory.write(event, at: interrupter.enqueue, cycle: interrupter.cycle)
-        let next = interrupter.next
+        var ring = state.interrupter.ring
+        memory.write(event, at: ring.enqueue, cycle: ring.cycle)
+        let next = ring.next
         if next.segment == 0, next.index == 0 {
-            interrupter.cycle.toggle()
+            ring.cycle.toggle()
         }
-        (interrupter.segment, interrupter.index) = next
-        state.interrupter = interrupter
+        (ring.segment, ring.index) = next
+        if interrupt {
+            ring.eventsPending = true
+        }
+        state.interrupter.ring = ring
         if interrupt {
             raisePending()
         }

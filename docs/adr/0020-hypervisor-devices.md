@@ -107,5 +107,16 @@ EDK2's ArmVirtQemu firmware and Windows already have drivers for QEMU's virt dev
 - Point 5 is amended by [ADR-0198](0198-usb-camera-on-the-engine.md) on 2026-11-13: the root hub has 28 ports; port 11
   takes the camera and port 12 the security key while their settings are on, and the Mac's devices take 13 to 20 and 21
   to 28.
+- Point 5 is amended on 2026-11-22 (xHCI 1.2, 4.9.4, 4.17.5 and 4.23.2):
+  - The interrupter keeps IPE: an event that interrupts sets it, and an empty ring or a write of ERSTBA clears it.
+    Clearing EHB sets IP again only while IPE is set and the ring holds events.
+  - CSS on a halted controller saves the event ring's state machine: the segments ERSTBA's write read, the enqueue
+    pointer, PCS, IPE and the events that wait for room. CRS on a halted controller puts it back over the same segment
+    table, after the driver's write of ERSTBA started the ring over. Both finish at once, so SSS and RSS read 0.
+  - CRS sets SRE when nothing was saved, when Run/Stop was set after the save, after HCRST, or over another segment
+    table. A save or a restore clears SRE first.
+  - Before, CSS and CRS did nothing. Linux's resume from suspend to idle writes ERSTBA and then CRS, so the ring
+    started over at its first TRB while Linux's dequeue pointer stayed where it was. Each ERDP write found the ring not
+    empty and interrupted again, without end.
 
-Tests: `IntegrationTests.HypervisorEngine`, `XHCITests`, `NVMeTests`, `FirmwareConfigurationTests`.
+Tests: `IntegrationTests.HypervisorEngine`, `XHCITests`, `NVMeTests`, `FirmwareConfigurationTests`, `XHCITests.restoresItsEventRingAcrossD3hot`, `XHCITests.keepsTheLineDownAfterAnsweringAcrossD3hot`, `XHCITests.reportsASaveRestoreErrorWithoutASavedState`, `XHCITests.keepsTheSavedRingInAMemorySnapshot`.

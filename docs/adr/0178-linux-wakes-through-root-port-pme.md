@@ -108,6 +108,12 @@ each other's level.
   status, features and queues. In D3hot a function's BARs decode nothing, the GPU's host-visible memory leaves the
   guest's space until D0, and an MSI-X message waits until D0; work the host finishes meanwhile still lands in the
   used rings. A Windows machine's functions stay without the capability, as point 1 keeps Windows' layout.
+- 2026-11-22: the controller's Save State and Restore State now keep its event ring across the sleep
+  ([ADR-0020](0020-hypervisor-devices.md)'s amendment of that date). `xhci_resume` writes ERSTBA, which starts the ring
+  over, then sets CRS. Before, nothing gave the ring back: the first event after the wake went where Linux did not
+  look, and each ERDP write raised IP again. CPU 0 took 1,635,179 interrupts in 30 s and a resume took 12 s or never
+  returned. The function's state across D3hot was right: MSI-X stayed on and unmasked, and Interrupt Disable stayed as
+  Linux set it.
 
 Tests: `PCIExpressTests`, `XHCITests.wakesASuspendedGuestWithAPME`, `sendsNoPMEWhileTheControllerRuns`,
 `signalsAWakeThatCameWhilePMEWasOffOnceItIsOn`, `hasNoPMEOnBusZero`, `DeviceIdentifiersTests`,

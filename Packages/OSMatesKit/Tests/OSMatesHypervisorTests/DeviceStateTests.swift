@@ -546,7 +546,7 @@ extension XHCITests {
             Issue.record("not the controller's state")
             return
         }
-        saved.interrupter.segments[0].base = Self.base + (1 << 20)
+        saved.interrupter.ring.segments[0].base = Self.base + (1 << 20)
         #expect(throws: HypervisorError.self) { try controller.restore(.xhci(saved)) }
     }
 }
