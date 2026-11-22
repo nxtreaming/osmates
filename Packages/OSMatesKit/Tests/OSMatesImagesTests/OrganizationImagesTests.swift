@@ -127,6 +127,26 @@ import Testing
         #expect(fake.requests.contains { $0.path == "/v2/acme/base/manifests/sha256-\(digest.hex)" })
     }
 
+    // cosign 3.0.3 gives its tag schema entry the config's type, not the bundle's.
+    @Test func aTagSchemaEntryOfTheConfigsTypeListsAndPullsAsSigned() async throws {
+        let digest = try await push("1.0")
+        fake.serveReferrers(false)
+        try requireSignatures()
+        repositories.setRepositories([repository])
+        try signer.sign(digest, in: "acme/base", of: fake, tagSchema: true)
+        let tag = "sha256-\(digest.hex)"
+        var index = try OCIIndex.decode(try #require(fake.manifest(in: "acme/base", tag)))
+        for entry in index.manifests.indices {
+            index.manifests[entry].artifactType = OCIMediaType.empty
+        }
+        fake.putManifest(try index.encoded(), mediaType: OCIMediaType.imageIndex, in: "acme/base", as: tag)
+
+        let listing = try await images().organizationImages(credentials: [:])
+        #expect(listing.images.map(\.signature) == [.verified(by: try signer.key())])
+        _ = try await pull(repository.pinned(to: digest))
+        #expect(await copy()?.pulledFrom?.signedBy == (try signer.key().id))
+    }
+
     @Test func aPullOutsideTheOrganizationsRepositoriesAsksNothingOfTheRegistry() async throws {
         var managed = ManagedPolicy()
         managed.imageRepositories = [RegistryReference(registry: fake.host, repository: "acme/other")]

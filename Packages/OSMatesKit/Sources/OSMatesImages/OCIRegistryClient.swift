@@ -187,7 +187,9 @@ actor OCIRegistryClient: ImageRegistry {
 
     static let tagListLimit = 1 << 20
     static let indexLimit = MachineImageFormat.largestManifest
+    static let referrerLimit = CosignSignature.largestReferrer
     static let mostPages = 16
+    static let mostReferrerReads = CosignSignature.mostReferrers
 
     // end-8b, `?n=` with the `Link` header's next page, as long as it stays on the registry.
     func tags(limit: Int) async throws -> [String] {
@@ -231,7 +233,7 @@ actor OCIRegistryClient: ImageRegistry {
             let (data, response) = try await send(
                 "GET", page, headers: ["Accept": OCIMediaType.imageIndex], limit: Self.indexLimit, idempotent: true)
             if pages == 1, [404, 405].contains(response.statusCode) {
-                return try await taggedReferrers(of: digest).filter { $0.artifactType == artifactType }
+                return try await taggedReferrers(of: digest, artifactType: artifactType)
             }
             guard response.statusCode == 200 else { throw failure(data, response) }
             found += try index(data).manifests
@@ -240,15 +242,46 @@ actor OCIRegistryClient: ImageRegistry {
         return found.filter { $0.artifactType == artifactType }
     }
 
-    // The referrers tag schema: an index tagged `sha256-<hex>`, which a client keeps where the registry has no API.
-    private func taggedReferrers(of digest: OCIDigest) async throws -> [OCIDescriptor] {
+    // The referrers tag schema's `sha256-<hex>` index; an entry of another type is typed by the manifest it names.
+    private func taggedReferrers(of digest: OCIDigest, artifactType: String) async throws -> [OCIDescriptor] {
         let (data, response) = try await send(
             "GET", url("manifests", "sha256-\(digest.hex)"),
             headers: ["Accept": [OCIMediaType.imageIndex, OCIMediaType.imageManifest].joined(separator: ", ")],
             limit: Self.indexLimit, idempotent: true)
         if response.statusCode == 404 { return [] }
         guard response.statusCode == 200 else { throw failure(data, response) }
-        return try index(data).manifests
+        var found: [OCIDescriptor] = []
+        var reads = 0
+        for entry in try index(data).manifests {
+            if entry.artifactType == artifactType {
+                found.append(entry)
+            } else if entry.size <= UInt64(Self.referrerLimit), reads < Self.mostReferrerReads {
+                reads += 1
+                if let referrer = try await referrer(entry, of: digest), referrer.artifactType == artifactType {
+                    found.append(referrer)
+                }
+            }
+        }
+        return found
+    }
+
+    // The entry typed as end-12a types a referrer, nil when its manifest is gone or names another subject.
+    private func referrer(_ entry: OCIDescriptor, of digest: OCIDigest) async throws -> OCIDescriptor? {
+        let fetched: FetchedManifest
+        do {
+            fetched = try await manifest(entry.digest.description, limit: Self.referrerLimit)
+        } catch ServiceError.imageTransfer(.notFound) {
+            return nil
+        }
+        guard fetched.digest == entry.digest else {
+            throw ServiceError.imageTransfer(
+                .digestMismatch(reference: reference.description, digest: entry.digest.description))
+        }
+        guard let named = try? OCIManifest.decode(fetched.data), named.subject?.digest == digest else { return nil }
+        return OCIDescriptor(
+            mediaType: entry.mediaType, digest: entry.digest, size: UInt64(fetched.data.count),
+            annotations: named.annotations,
+            artifactType: named.artifactType.flatMap { $0.isEmpty ? nil : $0 } ?? named.config.mediaType)
     }
 
     private func index(_ data: Data) throws -> OCIIndex {

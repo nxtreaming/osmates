@@ -174,6 +174,158 @@ import Testing
         #expect(storage.requests.allSatisfy { $0.authorization == nil })
     }
 
+    // MARK: - The referrers tag schema (ADR-0197)
+
+    // cosign 3.0.3's tag schema index and the manifest its entry names, byte for byte, from a registry without the API.
+    static let cosignIndex =
+        #"{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[{"mediaType":"application/vnd.oci.image.manifest.v1+json","size":879,"digest":"sha256:957c968cd5cc793d17a63812a322104ec960ab45d6ed538c42e06f9ce9cbd2cd","artifactType":"application/vnd.oci.empty.v1+json"}]}"#
+    static let cosignReferrer =
+        #"{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.empty.v1+json","size":2,"digest":"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a","artifactType":"application/vnd.dev.sigstore.bundle.v0.3+json"},"layers":[{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json","size":647,"digest":"sha256:a3ae3975377d9b1a250ba2cbd1858076a539cb3c7bd989b84aca7f9a83375ee8"}],"annotations":{"dev.sigstore.bundle.content":"dsse-envelope","dev.sigstore.bundle.predicateType":"https://sigstore.dev/cosign/sign/v1","org.opencontainers.image.created":"2026-11-21T18:27:56Z"},"subject":{"mediaType":"application/vnd.oci.image.manifest.v1+json","size":13450,"digest":"sha256:687aa4e5ae5d5397ab3ef052b995686daeff679bac7d98f7a762fce6d68bfb6e"},"artifactType":"application/vnd.dev.sigstore.bundle.v0.3+json"}"#
+
+    static let subject = OCIDigest.of(Data("the signed image's manifest".utf8))
+
+    // A referrer's manifest kept in the fake, and its descriptor without a type, as a tag schema entry starts.
+    static func referrer(
+        of subject: OCIDigest, in fake: FakeOCIRegistry, artifactType: String? = CosignSignature.bundleMediaType,
+        config: String = OCIMediaType.empty, note: String = "1"
+    ) throws -> OCIDescriptor {
+        let empty = Data("{}".utf8)
+        let manifest = try OCIManifest(
+            artifactType: artifactType,
+            config: OCIDescriptor(mediaType: config, digest: OCIDigest.of(empty), size: 2),
+            layers: [], subject: OCIDescriptor(mediaType: OCIMediaType.imageManifest, digest: subject, size: 1),
+            annotations: ["note": note]
+        ).encoded()
+        let digest = OCIDigest.of(manifest)
+        fake.putManifest(manifest, mediaType: OCIMediaType.imageManifest, in: "acme/base", as: "\(digest)")
+        return OCIDescriptor(mediaType: OCIMediaType.imageManifest, digest: digest, size: UInt64(manifest.count))
+    }
+
+    static func listed(_ entry: OCIDescriptor, as artifactType: String?) -> OCIDescriptor {
+        var entry = entry
+        entry.artifactType = artifactType
+        return entry
+    }
+
+    static func tag(_ entries: [OCIDescriptor], of subject: OCIDigest, in fake: FakeOCIRegistry) throws {
+        fake.serveReferrers(false)
+        fake.putManifest(
+            try OCIIndex(manifests: entries).encoded(), mediaType: OCIMediaType.imageIndex, in: "acme/base",
+            as: "sha256-\(subject.hex)")
+    }
+
+    func manifestReads(_ fake: FakeOCIRegistry, of entries: [OCIDescriptor]) -> Int {
+        let paths = Set(entries.map { "/v2/acme/base/manifests/\($0.digest)" })
+        return fake.requests.filter { $0.method == "GET" && paths.contains($0.path) }.count
+    }
+
+    @Test func readsCosignsTagSchemaEntryByTheManifestItNames() async throws {
+        let fake = FakeOCIRegistry()
+        fake.serveReferrers(false)
+        let index = Data(Self.cosignIndex.utf8)
+        let referrer = Data(Self.cosignReferrer.utf8)
+        #expect(OCIDigest.of(index).hex == "e3e98107570d7c17fcc7b209b7b4624e1caf4f5b0f87e52691ba1178e20e555d")
+        #expect(OCIDigest.of(referrer).hex == "957c968cd5cc793d17a63812a322104ec960ab45d6ed538c42e06f9ce9cbd2cd")
+        let subject = try #require(
+            OCIDigest("sha256:687aa4e5ae5d5397ab3ef052b995686daeff679bac7d98f7a762fce6d68bfb6e"))
+        fake.putManifest(index, mediaType: OCIMediaType.imageIndex, in: "acme/base", as: "sha256-\(subject.hex)")
+        fake.putManifest(
+            referrer, mediaType: OCIMediaType.imageManifest, in: "acme/base", as: "\(OCIDigest.of(referrer))")
+
+        let found = try await repository(fake).referrers(of: subject, artifactType: CosignSignature.bundleMediaType)
+        #expect(found.map(\.digest) == [OCIDigest.of(referrer)])
+        #expect(found.first?.artifactType == CosignSignature.bundleMediaType)
+        #expect(found.first?.size == 879)
+        #expect(found.first?.annotations?["dev.sigstore.bundle.predicateType"] == CosignSignature.predicateType)
+        #expect(try await repository(fake).referrers(of: subject, artifactType: "application/other").isEmpty)
+    }
+
+    @Test func anEntryWithoutATypeTakesItsManifestsElseItsConfigs() async throws {
+        let fake = FakeOCIRegistry()
+        let typed = try Self.referrer(of: Self.subject, in: fake, note: "typed")
+        let byConfig = try Self.referrer(
+            of: Self.subject, in: fake, artifactType: nil, config: CosignSignature.bundleMediaType, note: "config")
+        let emptyType = try Self.referrer(
+            of: Self.subject, in: fake, artifactType: "", config: CosignSignature.bundleMediaType, note: "empty")
+        let image = try Self.referrer(
+            of: Self.subject, in: fake, artifactType: nil, config: "application/vnd.oci.image.config.v1+json",
+            note: "image")
+        try Self.tag([typed, byConfig, emptyType, image], of: Self.subject, in: fake)
+
+        let found = try await repository(fake).referrers(
+            of: Self.subject, artifactType: CosignSignature.bundleMediaType)
+        #expect(found.map(\.digest) == [typed.digest, byConfig.digest, emptyType.digest])
+        #expect(found.allSatisfy { $0.artifactType == CosignSignature.bundleMediaType })
+    }
+
+    @Test func anEntryOfAnotherSubjectOrWithoutItsManifestIsLeftOut() async throws {
+        let fake = FakeOCIRegistry()
+        let signature = try Self.referrer(of: Self.subject, in: fake, note: "this image")
+        let other = try Self.referrer(of: OCIDigest.of(Data("another image".utf8)), in: fake, note: "another image")
+        let gone = OCIDescriptor(
+            mediaType: OCIMediaType.imageManifest, digest: OCIDigest.of(Data("deleted".utf8)), size: 7)
+        try Self.tag(
+            [signature, other, gone].map { Self.listed($0, as: OCIMediaType.empty) }, of: Self.subject, in: fake)
+
+        let found = try await repository(fake).referrers(
+            of: Self.subject, artifactType: CosignSignature.bundleMediaType)
+        #expect(found.map(\.digest) == [signature.digest])
+    }
+
+    // An entry of the type asked for is kept as it is; its subject is checked when the caller reads it.
+    @Test func anEntryOfTheTypeAskedForIsKeptWithoutReadingItsManifest() async throws {
+        let fake = FakeOCIRegistry()
+        let entry = Self.listed(
+            OCIDescriptor(mediaType: OCIMediaType.imageManifest, digest: OCIDigest.of(Data("unread".utf8)), size: 6),
+            as: CosignSignature.bundleMediaType)
+        try Self.tag([entry], of: Self.subject, in: fake)
+
+        let found = try await repository(fake).referrers(
+            of: Self.subject, artifactType: CosignSignature.bundleMediaType)
+        #expect(found == [entry])
+        #expect(manifestReads(fake, of: [entry]) == 0)
+    }
+
+    @Test func readsAtMostSoManyManifestsOfAnIndexEachWithinItsLimit() async throws {
+        let fake = FakeOCIRegistry()
+        let large = Self.listed(
+            OCIDescriptor(
+                mediaType: OCIMediaType.imageManifest,
+                digest: try Self.referrer(of: Self.subject, in: fake, note: "large").digest,
+                size: UInt64(OCIRegistryClient.referrerLimit + 1)),
+            as: OCIMediaType.empty)
+        let entries = try (0..<OCIRegistryClient.mostReferrerReads + 4).map {
+            Self.listed(try Self.referrer(of: Self.subject, in: fake, note: "\($0)"), as: OCIMediaType.empty)
+        }
+        try Self.tag([large] + entries, of: Self.subject, in: fake)
+
+        let found = try await repository(fake).referrers(
+            of: Self.subject, artifactType: CosignSignature.bundleMediaType)
+        #expect(found.map(\.digest) == entries.prefix(OCIRegistryClient.mostReferrerReads).map(\.digest))
+        #expect(manifestReads(fake, of: entries) == OCIRegistryClient.mostReferrerReads)
+        #expect(manifestReads(fake, of: [large]) == 0)
+    }
+
+    @Test func anEntrysManifestIsCheckedAgainstItsDigest() async throws {
+        let fake = FakeOCIRegistry()
+        let named = OCIDigest.of(Data("the manifest the entry names".utf8))
+        let served = try Self.referrer(of: Self.subject, in: fake, note: "served")
+        fake.putManifest(
+            try #require(fake.manifest(in: "acme/base", "\(served.digest)")), mediaType: OCIMediaType.imageManifest,
+            in: "acme/base", as: "\(named)")
+        let entry = Self.listed(
+            OCIDescriptor(mediaType: OCIMediaType.imageManifest, digest: named, size: served.size),
+            as: OCIMediaType.empty)
+        try Self.tag([entry], of: Self.subject, in: fake)
+
+        await #expect(
+            throws: ServiceError.imageTransfer(
+                .digestMismatch(reference: fake.reference("acme/base").description, digest: "\(named)"))
+        ) {
+            _ = try await repository(fake).referrers(of: Self.subject, artifactType: CosignSignature.bundleMediaType)
+        }
+    }
+
     @Test func readsAChallengesParameters() {
         let challenges = OCIRegistryClient.challenges(
             in:
