@@ -7,8 +7,6 @@ extension MachineImages: OrganizationImageService {
     // The tags a repository's listing reads, and the newest it shows.
     static let tagsRead = 1000
     static let tagsShown = 30
-    // A signature's referrer manifest is a few hundred bytes.
-    static let largestReferrer = 64 << 10
 
     public func imageRepositories() async throws -> ImageRepositoryList {
         ImageRepositoryList(
@@ -178,10 +176,11 @@ extension MachineImages: OrganizationImageService {
     private static func verify(
         _ referrer: OCIDescriptor, of digest: OCIDigest, in registry: any ImageRegistry, keys: [ImageSigningKey]
     ) async throws -> ImageSigningKey {
-        guard referrer.size <= UInt64(largestReferrer) else {
-            throw ImageSignatureFailure.unreadable("its referrer is larger than \(largestReferrer) bytes")
+        let largest = CosignSignature.largestReferrer
+        guard referrer.size <= UInt64(largest) else {
+            throw ImageSignatureFailure.unreadable("its referrer is larger than \(largest) bytes")
         }
-        let fetched = try await registry.manifest(referrer.digest.description, limit: largestReferrer)
+        let fetched = try await registry.manifest(referrer.digest.description, limit: largest)
         guard fetched.digest == referrer.digest, let manifest = try? OCIManifest.decode(fetched.data) else {
             throw ImageSignatureFailure.unreadable("its referrer is not the manifest its digest names")
         }

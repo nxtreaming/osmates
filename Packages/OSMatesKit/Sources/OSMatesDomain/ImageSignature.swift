@@ -86,6 +86,8 @@ public enum CosignSignature {
     public static let largestBundle = 256 << 10
     // The referrers read for one image, newest first as a registry lists them.
     public static let mostReferrers = 16
+    // A signature's referrer manifest is a few hundred bytes.
+    public static let largestReferrer = 64 << 10
     static let mostSignatures = 8
 
     // The bundle layer of a referrer's manifest, which must name the image as its subject.

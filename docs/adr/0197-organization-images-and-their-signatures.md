@@ -118,7 +118,17 @@ date: 2026-11-13
 - A new MCP tool for the listing: agents clone the library's templates, and a pull stays the person's (ADR-0186
   point 7).
 
-Tests: `ImageSignatureTests`, `OrganizationImageTests`, `OrganizationImagesTests`, `ManagedProfileTests`,
-`ManagedPreferencesTests`, `EditionTests.proAddsTheDecidedFeaturesOnly`,
+## Amendments
+
+- 2026-11-22, point 4. On a registry without the referrers API, cosign 3.0.3 gives its entry in the tag schema's index
+  the config's type, `application/vnd.oci.empty.v1+json`, not the bundle's, so a signed image listed as not signed. In
+  the tag schema's index only, an entry of another type now takes its type as end-12a gives a referrer's: the
+  `artifactType` of the manifest it names, else, when that is missing or empty, the manifest's config `mediaType`. It
+  is kept only when that manifest names the image as its `subject`; one that is gone is left out. The manifest is read
+  only for an entry whose type does not already match, at most 16 an index, each of at most 64 KiB and checked against
+  its digest. end-12a's answers are read as before: the registry types them.
+
+Tests: `ImageSignatureTests`, `OrganizationImageTests`, `OrganizationImagesTests`, `OCIRegistryClientTests`,
+`ManagedProfileTests`, `ManagedPreferencesTests`, `EditionTests.proAddsTheDecidedFeaturesOnly`,
 `DaemonRequestAuditTests.recordsTheImageRepositoriesAndNeverALogin`, `TemplateTextTests`,
 `MachineCreatorModelTests` (the organization's images), `DomainFuzzTests` (`image-signature`), `GuideTests`.
