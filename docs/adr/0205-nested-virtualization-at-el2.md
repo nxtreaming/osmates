@@ -137,5 +137,23 @@ node's `interrupts` with the maintenance interrupt, PPI 9, and the MADT's GICC s
   decide what to do with EL2 as they start.
 - A setting for each engine: the guest's need is the same, and so are the person's words for it.
 
+## Amendments
+
+- 2026-11-22, point 6. At EL2 the framework masks the virtual timer from the vCPU's second entry and never reports it,
+  and `hv_vcpu_get_sys_reg` gives CNTV_CTL_EL0 with ISTATUS clear whatever the count. The engine's raise reached the
+  guest: GICR_ISPENDR0 had INTID 27 set after the raise and clear at the next exit, with nothing active, and ELR_EL2 and
+  SPSR_EL2 held an IRQ taken at the PC of the raise. EDK2's tick handler reloads CVAL only while ISTATUS is set, so the
+  firmware's time stood still at its first wait, with about 240 raises a second.
+  - Before each entry at EL2 with the timer enabled, the vCPU sets ISTATUS to whether the count has reached CVAL,
+    through `hv_vcpu_set_sys_reg`, as the timer would show it. The raise of point 6 stays as it was.
+  - The count at EL2 is the guest's physical count less the guest's own CNTVOFF_EL2, which a guest hypervisor such as
+    KVM sets for its guest's timer. Counted without it, KVM's guest timer looked days late at every exit at EL2.
+  - With both, Debian 13 with the setting on reaches its agent in about 20 s, starts every CPU at EL2 and runs a nested
+    KVM guest. The alternative of an EDK2 built with the physical counter is not needed.
+- 2026-11-22, point 5. After a machine with EL2 restores its memory, from a suspend or a revert to a snapshot with
+  memory, every hypervisor call of the guest's kernel fails, and its first nested guest panics it with an SError. A
+  cold start runs the nested guest. Not fixed yet.
+
 Tests: `NestedVirtualizationSettingTests`, `NestedVirtualizationRefusalTests`, `MachineSettingsNestedVirtualizationTests`,
-`GuestEL2Tests`, `VirtualMachineConfigurationBuilderTests`, `EngineChoiceTests`.
+`GuestEL2Tests`, `VirtualMachineConfigurationBuilderTests`, `EngineChoiceTests`, `GuestEL2Tests.showsTheTimerConditionInISTATUS`,
+`GuestEL2Tests.countsTheTimerFromTheGuestsOwnOffset`.

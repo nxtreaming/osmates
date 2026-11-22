@@ -596,18 +596,35 @@ final class VirtualCPU: @unchecked Sendable {
         timerInjected = true
     }
 
-    // At EL2 the GIC may not deliver the virtual timer (ADR-0205): once the vCPU is at EL2 with its timer due, it
-    // comes out of the guest after the deadline's grace, and raises the interrupt when the GIC has it neither pending
-    // nor active. A vCPU below EL2, or without a timer due, arms nothing.
+    // At EL2 ISTATUS follows the count before each entry, and a late timer gets INTID 27 (ADR-0205).
     private func watchLateTimer() throws {
         guard let lateTimer else { return }
-        guard GuestEL2.isAtEL2(cpsr: try get(.cpsr)), let deadline = try timerDeadline() else {
+        guard GuestEL2.isAtEL2(cpsr: try get(.cpsr)) else {
             lateTimer.arm(at: nil)
             return
         }
-        var offset: UInt64 = 0
-        try check(hv_vcpu_get_vtimer_offset(handle, &offset), "hv_vcpu_get_vtimer_offset")
+        var control: UInt64 = 0
+        var compare: UInt64 = 0
+        try check(hv_vcpu_get_sys_reg(handle, HV_SYS_REG_CNTV_CTL_EL0, &control), "hv_vcpu_get_sys_reg")
+        try check(hv_vcpu_get_sys_reg(handle, HV_SYS_REG_CNTV_CVAL_EL0, &compare), "hv_vcpu_get_sys_reg")
+        guard control & LateTimerWatch.enable != 0 else {
+            lateTimer.arm(at: nil)
+            return
+        }
+        var frameworkOffset: UInt64 = 0
+        var guestOffset: UInt64 = 0
+        try check(hv_vcpu_get_vtimer_offset(handle, &frameworkOffset), "hv_vcpu_get_vtimer_offset")
+        try check(hv_vcpu_get_sys_reg(handle, HV_SYS_REG_CNTVOFF_EL2, &guestOffset), "hv_vcpu_get_sys_reg")
+        let offset = LateTimerWatch.offset(framework: frameworkOffset, guest: guestOffset)
         let now = mach_absolute_time() &- offset
+        let shown = LateTimerWatch.control(control, compare: compare, now: now)
+        if shown != control {
+            try check(hv_vcpu_set_sys_reg(handle, HV_SYS_REG_CNTV_CTL_EL0, shown), "hv_vcpu_set_sys_reg")
+        }
+        guard let deadline = LateTimerWatch.deadline(control: control, compare: compare) else {
+            lateTimer.arm(at: nil)
+            return
+        }
         if LateTimerWatch.isLate(deadline: deadline, now: now), try !isTimerInterruptHeld() {
             try check(
                 hv_gic_set_redistributor_reg(handle, HV_GIC_REDISTRIBUTOR_REG_GICR_ISPENDR0, 1 << Self.timerInterrupt),
@@ -668,7 +685,7 @@ final class VirtualCPU: @unchecked Sendable {
         var compare: UInt64 = 0
         try check(hv_vcpu_get_sys_reg(handle, HV_SYS_REG_CNTV_CTL_EL0, &control), "hv_vcpu_get_sys_reg")
         try check(hv_vcpu_get_sys_reg(handle, HV_SYS_REG_CNTV_CVAL_EL0, &compare), "hv_vcpu_get_sys_reg")
-        return control & 0b11 == 0b01 ? compare : nil
+        return LateTimerWatch.deadline(control: control, compare: compare)
     }
 
     // Hypervisor.framework sets the offset only on the vCPU's own thread (ADR-0046).

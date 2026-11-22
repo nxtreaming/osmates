@@ -190,6 +190,25 @@ final class LateTimerWatch: @unchecked Sendable {
         deadline &+ grace <= now
     }
 
+    // At EL2 the timer counts the guest's physical count less the guest's own CNTVOFF_EL2.
+    static func offset(framework: UInt64, guest: UInt64) -> UInt64 {
+        framework &+ guest
+    }
+
+    // CNTV_CTL_EL0's ENABLE, IMASK and ISTATUS (ARM DDI 0487).
+    static let enable: UInt64 = 1 << 0
+    static let interruptMask: UInt64 = 1 << 1
+    static let status: UInt64 = 1 << 2
+
+    static func deadline(control: UInt64, compare: UInt64) -> UInt64? {
+        control & (enable | interruptMask) == enable ? compare : nil
+    }
+
+    // ISTATUS as the timer shows it, which the framework leaves clear at EL2.
+    static func control(_ control: UInt64, compare: UInt64, now: UInt64) -> UInt64 {
+        compare <= now ? control | status : control & ~status
+    }
+
     // On the vCPU's thread.
     func arm(at hostTime: UInt64?) {
         guard hostTime != armed else { return }

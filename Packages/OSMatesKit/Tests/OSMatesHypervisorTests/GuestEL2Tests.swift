@@ -147,6 +147,27 @@ import Testing
         #expect(LateTimerWatch.nextCheck(deadline: 5000, now: now) == now + LateTimerWatch.recheck)
     }
 
+    // EDK2's tick handler reloads CVAL only while ISTATUS is set.
+    @Test func showsTheTimerConditionInISTATUS() {
+        let (enable, mask, status) = (LateTimerWatch.enable, LateTimerWatch.interruptMask, LateTimerWatch.status)
+        #expect(LateTimerWatch.control(enable, compare: 5000, now: 5000) == enable | status, "the count reached CVAL")
+        #expect(LateTimerWatch.control(enable, compare: 5000, now: 4999) == enable)
+        #expect(LateTimerWatch.control(enable | status, compare: 5000, now: 4999) == enable, "CVAL moved on")
+        #expect(LateTimerWatch.control(enable | mask, compare: 5000, now: 6000) == enable | mask | status)
+        #expect(LateTimerWatch.deadline(control: enable, compare: 5000) == 5000)
+        #expect(LateTimerWatch.deadline(control: enable | status, compare: 5000) == 5000)
+        #expect(LateTimerWatch.deadline(control: enable | mask, compare: 5000) == nil, "masked")
+        #expect(LateTimerWatch.deadline(control: 0, compare: 5000) == nil, "off")
+    }
+
+    // KVM at EL2 loads its guest's CVAL with that guest's CNTVOFF_EL2.
+    @Test func countsTheTimerFromTheGuestsOwnOffset() {
+        let offset = LateTimerWatch.offset(framework: 1000, guest: 4000)
+        #expect(offset == 5000)
+        #expect(!LateTimerWatch.isLate(deadline: 5000, now: 10_000 - offset))
+        #expect(LateTimerWatch.offset(framework: .max, guest: 2) == 1, "the counter's arithmetic wraps")
+    }
+
     // MARK: - The device tree
 
     static func tree(el2: GuestEL2?) -> DeviceTreeNode {
