@@ -150,10 +150,21 @@ node's `interrupts` with the maintenance interrupt, PPI 9, and the MADT's GICC s
     KVM sets for its guest's timer. Counted without it, KVM's guest timer looked days late at every exit at EL2.
   - With both, Debian 13 with the setting on reaches its agent in about 20 s, starts every CPU at EL2 and runs a nested
     KVM guest. The alternative of an EDK2 built with the physical counter is not needed.
-- 2026-11-22, point 5. After a machine with EL2 restores its memory, from a suspend or a revert to a snapshot with
-  memory, every hypervisor call of the guest's kernel fails, and its first nested guest panics it with an SError. A
-  cold start runs the nested guest. Not fixed yet.
+- 2026-11-22, point 5. After a machine with EL2 restored its memory, from a suspend or a revert to a snapshot with
+  memory, every call of the guest's KVM, in nVHE mode, into EL2 failed, and its first nested guest panicked the machine
+  with an SError that KVM made up from the failed call's result. A cold start ran the nested guest. After the restore
+  every register read back as saved, yet ELR_EL2 and ESR_EL2 kept their saved values through the failed calls and no
+  vCPU exited at EL2: no call reached the guest's EL2. A new vCPU's CPSR is 0, EL0t, and the restore wrote the system
+  registers there. Hypervisor.framework reads back EL2's registers written below EL2, but the guest's calls into EL2
+  then fail; its documentation names no order for them.
+  - A restore puts a vCPU with EL2 at EL2h, CPSR `0x3C9` as at its start, before it writes the system registers; the
+    general registers then give it its saved CPSR. A machine without EL2 restores as before.
+  - Measured on Debian 13 with the setting on, reverting to one snapshot with memory three times: with the system
+    registers written at EL0t or at EL1h the nested guest panicked the machine; written at EL2h it ran, and vCPU 1
+    exited at EL2 562,974 times as KVM ran it. With the change, the nested guest runs after a revert and after a
+    suspend and a start.
 
 Tests: `NestedVirtualizationSettingTests`, `NestedVirtualizationRefusalTests`, `MachineSettingsNestedVirtualizationTests`,
 `GuestEL2Tests`, `VirtualMachineConfigurationBuilderTests`, `EngineChoiceTests`, `GuestEL2Tests.showsTheTimerConditionInISTATUS`,
-`GuestEL2Tests.countsTheTimerFromTheGuestsOwnOffset`.
+`GuestEL2Tests.countsTheTimerFromTheGuestsOwnOffset`, `GuestEL2Tests.writesTheSystemRegistersAtEL2ThenTheSavedCPSR`,
+`GuestEL2Tests.aVCPUWithoutEL2WritesOnlyItsSystemRegisters`.

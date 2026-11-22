@@ -1028,11 +1028,7 @@ extension VirtualCPU {
     // `counterOffset`, so their counters agree. The vCPU then starts where it was, without the warm reset's registers,
     // as of this machine's last reset, which stands for the saved machine's.
     func restoreState(_ saved: SavedState, savedAtReset savedResets: Int, counterOffset: UInt64) throws {
-        for entry in saved.systemRegisters {
-            let register = hv_sys_reg_t(rawValue: UInt16(truncatingIfNeeded: entry.id))
-            try check(
-                hv_vcpu_set_sys_reg(handle, register, entry.value), "hv_vcpu_set_sys_reg(\(Self.name(of: register)))")
-        }
+        try write(Self.systemRegisterWrites(of: saved, hasEL2: hasEL2))
         // Setting SME's state zeroes the Z and P registers and sets FPSR's flags, so it comes before them.
         if let matrix = saved.matrix {
             try restoreSME(matrix)
@@ -1048,9 +1044,7 @@ extension VirtualCPU {
                 try check(hv_vcpu_set_simd_fp_reg(handle, Self.vector(number), value), "hv_vcpu_set_simd_fp_reg")
             }
         }
-        for (register, value) in zip(Self.generalRegisters, saved.registers) {
-            try check(hv_vcpu_set_reg(handle, register, value), "hv_vcpu_set_reg")
-        }
+        try write(Self.generalRegisterWrites(of: saved))
         // A register already at its value is left alone: SRE, for one, may take no write.
         for entry in saved.interface {
             let register = hv_gic_icc_reg_t(rawValue: UInt16(truncatingIfNeeded: entry.id))
@@ -1080,6 +1074,37 @@ extension VirtualCPU {
             isOn = false
             start = saved.power.start(atReset: savedResets).map { ($0, resets) }
             condition.broadcast()
+        }
+    }
+
+    enum RegisterWrite: Equatable {
+        case general(hv_reg_t, UInt64)
+        case system(hv_sys_reg_t, UInt64)
+    }
+
+    // With EL2, at EL2h: EL2's registers written below it read back, yet the guest's calls into EL2 fail (ADR-0205).
+    static func systemRegisterWrites(of saved: SavedState, hasEL2: Bool) -> [RegisterWrite] {
+        let atEL2: [RegisterWrite] = hasEL2 ? [.general(HV_REG_CPSR, GuestEL2.startState)] : []
+        return atEL2
+            + saved.systemRegisters.map {
+                .system(hv_sys_reg_t(rawValue: UInt16(truncatingIfNeeded: $0.id)), $0.value)
+            }
+    }
+
+    // CPSR among them, which puts the vCPU back at the level it was saved at.
+    static func generalRegisterWrites(of saved: SavedState) -> [RegisterWrite] {
+        zip(generalRegisters, saved.registers).map { .general($0, $1) }
+    }
+
+    private func write(_ writes: [RegisterWrite]) throws {
+        for write in writes {
+            switch write {
+            case .general(let register, let value):
+                try check(hv_vcpu_set_reg(handle, register, value), "hv_vcpu_set_reg")
+            case .system(let register, let value):
+                try check(
+                    hv_vcpu_set_sys_reg(handle, register, value), "hv_vcpu_set_sys_reg(\(Self.name(of: register)))")
+            }
         }
     }
 
