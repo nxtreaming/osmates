@@ -133,12 +133,17 @@ import Testing
 }
 
 extension CloudInitSeedTests {
-    @Test func sealsOnlyATemplatesSetUp() {
+    @Test func sealsOnlyATemplatesSetUp() throws {
         var sealing = seed
         sealing.sealsTemplate = true
 
         let files = Self.writtenFiles(sealing.userData)
         #expect(files.last?.path == "/usr/local/lib/osmates/template-seal" && files.last?.permissions == "0755")
+        // Each clone's link comes up without duplicate address detection, so networkd configures it at the DHCP answer.
+        let sysctl = try #require(files.dropLast().last)
+        #expect(sysctl.path == "/etc/sysctl.d/60-osmates-template.conf" && sysctl.permissions == "0644")
+        #expect(sealing.userData.contains("    content: \"net.ipv6.conf.en*.accept_dad = 0\\n\"\n"))
+        #expect(!seed.userData.contains("accept_dad"), "only the template and its clones")
         #expect(
             sealing.userData.hasSuffix(
                 """
