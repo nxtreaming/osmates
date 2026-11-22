@@ -321,7 +321,7 @@ import Testing
         let seed = CloudInitSeed(
             instanceID: "i", hostname: "dev", user: "dat", macAddress: mac, console: .pl011)
         let script = try #require(seed.files["user-data"])
-        #expect(script.contains("console=ttyAMA0 console=tty0"))
+        #expect(script.contains("console=ttyAMA0 console=tty0 systemd.tty.rows.ttyAMA0=24"))
         #expect(!script.contains("hvc0"))
         let framework = CloudInitSeed(instanceID: "i", hostname: "dev", user: "dat", macAddress: mac)
         #expect(try #require(framework.files["user-data"]).contains("console=hvc0 console=tty0"))

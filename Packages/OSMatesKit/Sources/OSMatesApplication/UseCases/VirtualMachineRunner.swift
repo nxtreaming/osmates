@@ -784,6 +784,8 @@ public actor VirtualMachineRunner {
                     // The guest read the real-time clock's whole seconds as it started again.
                     clockFellBehind()
                     forgetReadiness()
+                    // The first session after it says loginScreen or signedIn, which osmatesd waits for.
+                    observation.session = nil
                     restartedAt = .now
                     quiet.started(at: .now)
                     notedSilentStart = false
@@ -2354,14 +2356,15 @@ public actor VirtualMachineRunner {
         observation.stillSince = nil
         observation.reportedLost = false
         observation.reportedUnresponsive = false
-        for event in Self.changes(from: observation.session, to: session) {
+        let previous = observation.session
+        observation.session = session
+        for event in Self.changes(from: previous, to: session) {
             await record(event)
             await follow(event)
         }
         if session.user != nil, !session.showsLoginScreen, session.dialogs.isEmpty {
             await resizing?.desktopReturned()
         }
-        observation.session = session
         await noteGuestMemory(session, connection: connections)
         await noteClipboard(session)
         agentChanged()

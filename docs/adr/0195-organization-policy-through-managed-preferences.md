@@ -137,6 +137,10 @@ Some facts shape the decision:
   keys in PEM. A name or a key that doesn't parse is left out with a `ManagedProblem`; `ImageSigningKeys` of the wrong
   type is none, and set, even empty, it requires a signature on every pull. A test profile that can't be read closes
   them too. `osmates policy` prints the repositories and the keys' IDs.
+- Point 5 is amended on 2026-11-22: a network change narrows only when it changes the machine's mode or rules and lets
+  out nothing more. One that leaves them as they were, such as `--mode open` on a machine made open before the
+  profile, is checked like any other, so it is refused by its key while the machine is wider than the keys. A guest
+  check saw it taken and printed as Open, although each start narrows it.
 
 Tests: `ManagedPolicyTests`, `ManagedProfileTests`, `ManagedPreferencesTests`, `SupervisorManagedPolicyTests`,
 `RemoteManagedPolicyTests`, `VirtualMachineRunnerTests.dragAndDropOffRefusesDropsAndDragsByItsKey`, `PolicyTextTests`,

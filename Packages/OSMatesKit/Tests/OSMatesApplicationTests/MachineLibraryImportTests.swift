@@ -190,8 +190,7 @@ import Testing
                 rejoinGrace: .seconds(10), workerExit: .milliseconds(200), powerOffTimeout: .milliseconds(100),
                 forceQuitTimeout: .milliseconds(100)))
         let jobs = JobQueue(
-            service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem(),
-            progressInterval: .milliseconds(10))
+            service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
         importer.holdConversion(true)
         let job = try await jobs.startJob(.createMachine(request()), media: try source())
         for _ in 0..<300 where importer.conversions.isEmpty {

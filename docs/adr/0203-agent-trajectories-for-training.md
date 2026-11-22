@@ -144,10 +144,21 @@ date: 2026-11-13
 - **Grants for each clone.** A sheet per clone, or a client the run cannot name before the agent's first call.
 - **A run job in osmatesd.** The agent is a program of the person's on the Mac; osmatesd starts none.
 
+## Amendments
+
+- Point 5's deletion is amended on 2026-11-22: the run stops its clone, and osmatesd deletes an ephemeral clone once
+  it stopped, so the run's own delete can meet that one and be refused with `machineBeingDeleted`. The delete, which
+  a GitLab job's stages share ([ADR-0184](0184-ci-jobs-in-throwaway-clones.md)), then reads the library every half
+  second and counts the clone deleted once it is gone there, within its stop's bound of 200 seconds; one still listed
+  after that fails the delete with an error that says so. A guest check had reported two such clones as stayed
+  although they went.
+
 Tests: `TrajectoryEntryTests`, `TrajectorySchemaTests`, `TrajectoryBatchTests`, `TrajectoryExportTests`,
 `TrajectoryCaptureTests`, `HostAgentProgramsTests`, `VirtualMachineRunnerTests.notesEachInputOfTheSessionOnItsVideo`,
 `VirtualMachineRunnerTests.notesNothingOnAVideoThatKeepsNoInputs`, `RecordingIndexTests.roundTripsEveryLineType`,
 `SessionRecorderTests.asksTheWorkerToTimeInputsOnATrajectorysVideo`,
 `SessionRecorderTests.keepsTheInputsTheWorkerTimedBesideTheirVideo`,
 `SessionRecorderTests.readsATreeOfTheScreenAfterAStepThatChangedIt`, `AgentAccessTests.aRunsCloneLendsTheSourcesAccess`,
-`EditionTests.proAddsTheDecidedFeaturesOnly`, `TestMatrixPlanTests.countsClonesOfOneMachineThatRunAtOnce`.
+`EditionTests.proAddsTheDecidedFeaturesOnly`, `TestMatrixPlanTests.countsClonesOfOneMachineThatRunAtOnce`,
+`VirtualMachineSupervisorTests.aJobsDeleteOfACloneOsmatesdIsDeletingEndsOnceItIsGone`,
+`VirtualMachineSupervisorTests.aJobsDeleteSaysWhenACloneOsmatesdIsDeletingStays`.

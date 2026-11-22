@@ -16,7 +16,7 @@ public final class FakeTrajectoryMachines: TrajectoryMachines, Sendable {
         var mostAtOnce = 0
         var cloneFailures: Set<String> = []
         var startFailures: Set<String> = []
-        var deleteFailures: Set<String> = []
+        var deleteFailures: [String: ServiceError?] = [:]
         var checkExit: [String: Int32] = [:]
         var checks: [(machine: String, script: Data)] = []
         var startDelay = Duration.zero
@@ -45,8 +45,9 @@ public final class FakeTrajectoryMachines: TrajectoryMachines, Sendable {
         state.withLock { _ = $0.startFailures.insert(machine) }
     }
 
-    public func failDelete(_ machine: String) {
-        state.withLock { _ = $0.deleteFailures.insert(machine) }
+    // Fails each delete of it with `error`, else with an error of no service's.
+    public func failDelete(_ machine: String, with error: ServiceError? = nil) {
+        state.withLock { $0.deleteFailures[machine] = .some(error) }
     }
 
     public func setCheckExit(_ code: Int32, for machine: String) {
@@ -103,7 +104,9 @@ public final class FakeTrajectoryMachines: TrajectoryMachines, Sendable {
 
     public func delete(_ machine: String) async throws -> Bool {
         try state.withLock { state in
-            guard !state.deleteFailures.contains(machine) else { throw Failure(description: "the delete failed") }
+            if let failure = state.deleteFailures[machine] {
+                throw failure.map { $0 as any Error } ?? Failure(description: "the delete failed")
+            }
             guard let id = state.existing.removeValue(forKey: machine) else { return false }
             state.deleted.append(machine)
             let opened = Date(timeIntervalSince1970: 1_700_000_000)

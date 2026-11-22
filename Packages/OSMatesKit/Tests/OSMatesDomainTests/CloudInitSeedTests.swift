@@ -329,12 +329,25 @@ import Testing
         return String(decoding: data, as: UTF8.self)
     }
 
+    // systemd asks a console for its size, through a cursor position report nothing answers, only when none is set.
+    @Test func aConsoleHasItsSizeOnTheCommandLine() {
+        #expect(
+            LinuxConsole.virtio.kernelArguments
+                == "console=hvc0 console=tty0 systemd.tty.rows.hvc0=24 systemd.tty.columns.hvc0=80")
+        #expect(
+            LinuxConsole.pl011.kernelArguments
+                == "console=ttyAMA0 console=tty0 systemd.tty.rows.ttyAMA0=24 systemd.tty.columns.ttyAMA0=80")
+    }
+
     // ADR-0073: grubby puts the consoles in place of the image's; the grub.d settings take the image's out and add
     // them last. tty0 stays /dev/console.
     @Test func logsTheKernelConsoleFromTheSecondBoot() {
         let script = CloudInitSeed.consoleScript
         #expect(script.hasPrefix("#!/bin/sh\n"))
-        #expect(script.contains(#"grubby --update-kernel=ALL --args="console=hvc0 console=tty0""#))
+        #expect(
+            script.contains(
+                #"grubby --update-kernel=ALL --args="console=hvc0 console=tty0 "#
+                    + #"systemd.tty.rows.hvc0=24 systemd.tty.columns.hvc0=80""#))
         #expect(
             script.contains(
                 "    cat > /etc/default/grub.d/90-osmates-console.cfg << 'EOF'\n"
@@ -380,7 +393,8 @@ import Testing
         #expect(arguments.filter { $0.hasPrefix("console=") } == ["console=hvc0", "console=tty0"], "\(line)")
         #expect(
             arguments.filter { !$0.hasPrefix("console=") }
-                == "\(linux) \(linuxDefault)".split(separator: " ").filter { !$0.hasPrefix("console=") })
+                == "\(linux) \(linuxDefault)".split(separator: " ").filter { !$0.hasPrefix("console=") }
+                + ["systemd.tty.rows.hvc0=24", "systemd.tty.columns.hvc0=80"])
     }
 
     @Test func networkConfigMatchesTheDeviceAndAddsNameServers() {

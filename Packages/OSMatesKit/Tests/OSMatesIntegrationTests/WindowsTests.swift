@@ -2250,7 +2250,9 @@ extension IntegrationTests {
             [System.Windows.Forms.Application]::Run($f)
             """
 
-        // A click shows in a new frame within 200 ms.
+        // A click shows in a new frame within 200 ms. Five more clicks, each on a still screen, are not checked. Each
+        // click's time is split, from the signposts, into the input's delivery, the first changed frame's arrival in
+        // the worker and the verify's return, on every run.
         func showsAClick(_ run: WindowsRun) async throws {
             let (environment, name) = (run.environment, run.name)
             let target = try detach(
@@ -2262,33 +2264,61 @@ extension IntegrationTests {
                         name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command",
                         "@(Get-Process powershell | ? MainWindowTitle -eq 'Click Target').Count") == "1"
                 }, "the window to click")
+            let stream = try? SignpostStream(into: environment.workDirectory.appending(path: "\(name)-click.ndjson"))
+            defer { stream?.stop() }
+            var streamed = false
+            do {
+                try await stream?.waitUntilLive()
+                streamed = stream != nil
+            } catch {
+                print("Click split: not recorded: \(error)")
+            }
             let session = try MCPSession(environment: environment, machine: name)
             defer { session.close() }
             _ = try session.call("screen_wait", ["vm": name, "until": "stable", "screenshot": false])
             // The session's first change takes the lease and a snapshot of the disks, which the click should not time.
             _ = try session.call("control_acquire", ["vm": name])
-            let clicked = ContinuousClock.now
-            let click = try session.call(
-                "input_actions", ["vm": name, "actions": [["action": "left_click", "coordinate": [960, 600]]]])
-            let latency = ContinuousClock.now - clicked
-            let report = MCPSession.text(of: click)
+            let left: [String: Any] = ["action": "left_click", "coordinate": [960, 600]]
             func milliseconds(_ duration: Duration) -> String { String(format: "%.0f ms", duration.seconds * 1000) }
+            var clicks: [(took: Duration, said: String)] = []
+            for index in 1...6 {
+                if index > 1 {
+                    _ = try? session.call("screen_wait", ["vm": name, "until": "stable", "screenshot": false])
+                }
+                let clicked = ContinuousClock.now
+                let answer: [String: Any]?
+                if index == 1 {
+                    answer = try session.call("input_actions", ["vm": name, "actions": [left]])
+                } else {
+                    answer = try? session.call("input_actions", ["vm": name, "actions": [left]])
+                }
+                clicks.append((ContinuousClock.now - clicked, answer.map { MCPSession.text(of: $0) } ?? "no answer"))
+            }
+            let (latency, report) = clicks[0]
             print("Click: a new frame after \(milliseconds(latency)), host load \(Self.hostLoad()).")
             #expect(report.contains("Verified"), "\(report)")
             #expect(latency < .milliseconds(200), "a new frame after \(latency)")
-            if latency >= .milliseconds(200) {
-                // Whether only the first click was slow: five more, each on a still screen, none of them checked.
-                let left: [String: Any] = ["action": "left_click", "coordinate": [960, 600]]
-                var clicks = ["1: \(milliseconds(latency)), \(report)"]
-                for index in 2...6 {
-                    _ = try? session.call("screen_wait", ["vm": name, "until": "stable", "screenshot": false])
-                    let again = ContinuousClock.now
-                    let answer = try? session.call("input_actions", ["vm": name, "actions": [left]])
-                    let took = ContinuousClock.now - again
-                    let said = answer.map { MCPSession.text(of: $0) } ?? "no answer"
-                    clicks.append("\(index): \(milliseconds(took)), \(said)")
+            print(
+                "Click latencies, host load \(Self.hostLoad()):\n"
+                    + clicks.enumerated().map {
+                        "\($0.offset + 1): \(milliseconds($0.element.took)), \($0.element.said)"
+                    }
+                    .joined(separator: "\n"))
+            guard streamed, let stream else { return }
+            stream.stop()
+            do {
+                let intervals = try stream.intervals().closed
+                let calls = intervals.filter { $0.phase == "call" && $0.message == "input_actions" }
+                if calls.count != clicks.count {
+                    print("Click split: \(calls.count) input_actions calls in the signposts for \(clicks.count) clicks")
                 }
-                print("Click latencies, host load \(Self.hostLoad()):\n\(clicks.joined(separator: "\n"))")
+                for (index, call) in calls.enumerated() {
+                    let client = index < clicks.count ? milliseconds(clicks[index].took) : "unknown"
+                    let split = InputLatency(call: call, among: intervals).map(String.init(describing:))
+                    print("Click split \(index + 1): \(client) at the client; \(split ?? "no synthesize in \(call)")")
+                }
+            } catch {
+                print("Click split: the signposts did not read: \(error)")
             }
         }
 

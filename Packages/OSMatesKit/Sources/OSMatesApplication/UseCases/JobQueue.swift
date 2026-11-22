@@ -22,8 +22,6 @@ public actor JobQueue {
     private let host: any HostFileSystem
     private let retention: Duration
     private let startTimeout: Duration
-    // How often a creation's step is copied into its job's progress.
-    private let progressInterval: Duration
     // A drain of an update takes no new job (ADR-0093 point 7).
     private let gate: UpdateGate
     private let audit: (any AuditRecorder)?
@@ -38,7 +36,7 @@ public actor JobQueue {
     public init(
         service: VirtualMachineSupervisor, output: any JobOutputStore, host: any HostFileSystem,
         retention: Duration = .seconds(60 * 60), startTimeout: Duration = .seconds(180),
-        progressInterval: Duration = .seconds(1), gate: UpdateGate = UpdateGate(),
+        gate: UpdateGate = UpdateGate(),
         audit: (any AuditRecorder)? = nil, recording: (any SessionRecording)? = nil,
         macOSUpdates: MacOSUpdates? = nil, images: MachineImages? = nil
     ) {
@@ -52,7 +50,6 @@ public actor JobQueue {
         self.host = host
         self.retention = retention
         self.startTimeout = startTimeout
-        self.progressInterval = progressInterval
     }
 
     static let maximumWait = Duration.seconds(30)
@@ -166,21 +163,23 @@ public actor JobQueue {
         switch request {
         case .createMachine(let machine):
             await progress(JobProgress(.preparing))
-            let watcher = Task { await followCreation(of: id, progress: progress) }
-            defer { watcher.cancel() }
-            return .machine(MachineDetails(try await service.createMachine(machine, media: media, job: id)))
+            let made = try await following(id) { [service] steps in
+                try await service.createMachine(machine, media: media, job: id, progress: steps)
+            }
+            return .machine(MachineDetails(made))
         case .resumeCreation(let name):
             await progress(JobProgress(.preparing))
-            let watcher = Task { await followCreation(of: id, progress: progress) }
-            defer { watcher.cancel() }
-            return .machine(MachineDetails(try await service.resumeCreation(named: name, media: media, job: id)))
+            let made = try await following(id) { [service] steps in
+                try await service.resumeCreation(named: name, media: media, job: id, progress: steps)
+            }
+            return .machine(MachineDetails(made))
         case .cloneMachine(var clone):
             // A clone that names no machine takes the template for agents, made first when there is none (ADR-0162).
             let source: String
             if let named = clone.source {
                 source = named
             } else {
-                source = try await agentTemplate(making: id, progress: progress)
+                source = try await agentTemplate(making: id)
                 clone.source = source
             }
             await progress(JobProgress(message: "Cloning \(host: source) as \(host: clone.name)"))
@@ -208,7 +207,7 @@ public actor JobQueue {
             return .process(try await execute(process, input: input, in: running(machine), job: id, output: write))
         case .run(var run):
             if run.source == nil {
-                run.source = try await agentTemplate(making: id, progress: progress)
+                run.source = try await agentTemplate(making: id)
             }
             let disposable = DisposableRun(service: service, host: host, startTimeout: startTimeout)
             let steps = DisposableRun.Steps(
@@ -311,10 +310,10 @@ public actor JobQueue {
     }
 
     // Its creation's steps are the job's progress while it is made.
-    private func agentTemplate(making id: JobID, progress: @escaping FileTransfers.Progress) async throws -> String {
-        let watcher = Task { await followCreation(of: id, progress: progress) }
-        defer { watcher.cancel() }
-        return try await service.agentTemplate(making: id, progress: progress).name
+    private func agentTemplate(making id: JobID) async throws -> String {
+        try await following(id) { [service] steps in
+            try await service.agentTemplate(making: id, progress: steps).name
+        }
     }
 
     // The client's file comes as the job's one handed file, kept open for the job's life (ADR-0147 point 8).
@@ -389,16 +388,29 @@ public actor JobQueue {
         }
     }
 
-    // The creation's step, which the supervisor keeps, is the job's progress.
-    private func followCreation(of job: JobID, progress: FileTransfers.Progress) async {
-        var last: JobProgress?
-        while !Task.isCancelled {
-            if let current = await service.creationProgress(of: job), current != last {
-                last = current
-                await progress(current)
+    // Each step the creation reports is the job's progress in turn, none sampled away, and joins the job's steps; the
+    // last stays the job's progress until the job ends.
+    private func following<Made: Sendable>(
+        _ id: JobID, _ creation: (@escaping VirtualMachineSupervisor.CreationProgress) async throws -> Made
+    ) async throws -> Made {
+        let (updates, reporter) = AsyncStream.makeStream(of: JobProgress.self, bufferingPolicy: .unbounded)
+        let applying = Task {
+            for await update in updates {
+                setProgress(update, of: id)
+                if let step = update.step, entries[id]?.status.state == .running {
+                    entries[id]?.status.note(step)
+                }
             }
-            try? await Task.sleep(for: progressInterval)
         }
+        let made: Result<Made, any Error>
+        do {
+            made = .success(try await creation { reporter.yield($0) })
+        } catch {
+            made = .failure(error)
+        }
+        reporter.finish()
+        await applying.value
+        return try made.get()
     }
 
     // MARK: - Updates (ADR-0093)

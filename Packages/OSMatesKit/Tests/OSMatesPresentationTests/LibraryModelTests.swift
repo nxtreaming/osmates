@@ -34,8 +34,7 @@ import Testing
             processes: processes,
             processIdentifier: 1, version: "1", startedAt: Date(timeIntervalSince1970: 1000), timing: Self.timing)
         jobs = JobQueue(
-            service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem(),
-            progressInterval: .milliseconds(10))
+            service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
         service = ForwardingService(supervisor)
         (reconnections, reconnect) = AsyncStream.makeStream(of: Void.self)
     }

@@ -82,7 +82,7 @@ public struct KickstartAnswers: Hashable, Sendable {
     static let defaultLocale = "en_US.UTF-8"
     static let defaultTimeZone = "Etc/UTC"
     // The kernel's messages reach serial.log from the first boot, and tty0 stays /dev/console (ADR-0073).
-    static let kernelConsoles = "console=hvc0 console=tty0"
+    static let kernelConsoles = LinuxConsole.virtio.kernelArguments
 
     public var files: [String: String] {
         [

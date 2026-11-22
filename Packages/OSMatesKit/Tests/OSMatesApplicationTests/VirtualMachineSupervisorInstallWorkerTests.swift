@@ -38,11 +38,14 @@ extension VirtualMachineSupervisorTests {
         return (id, assignment)
     }
 
-    func installingWindows(_ supervisor: VirtualMachineSupervisor, job: JobID? = nil) async throws
-        -> (Task<MachineConfiguration, any Error>, VirtualMachineID)
-    {
-        let media = try Self.windowsMedia()
-        let creation = Task { try await supervisor.createMachine(Self.windowsRequest, media: media, job: job) }
+    func installingWindows(
+        _ supervisor: VirtualMachineSupervisor, job: JobID? = nil,
+        progress: VirtualMachineSupervisor.CreationProgress? = nil
+    ) async throws -> (Task<MachineConfiguration, any Error>, VirtualMachineID) {
+        let media = HandedSource(try Self.windowsMedia())
+        let creation = Task {
+            try await supervisor.createMachine(Self.windowsRequest, media: media, job: job, progress: progress)
+        }
         let id = try await launchedWorker()
         _ = try await supervisor.checkIn(id, worker: 9, control: control)
         try await supervisor.report(.running, detail: nil, for: id)
@@ -251,12 +254,15 @@ extension VirtualMachineSupervisorTests {
     @Test func theCreationShowsStoppingWhileItsWorkerEnds() async throws {
         let supervisor = makeSupervisor()
         let job = JobID()
-        let (creation, id) = try await installingWindows(supervisor, job: job)
+        let progress = Locked<[JobProgress]>([])
+        let (creation, id) = try await installingWindows(supervisor, job: job) { update in
+            progress.withLock { $0.append(update) }
+        }
 
         creation.cancel()
 
         try await until { try await state(of: "win", in: supervisor) == .inProgress(step: .stopping, job: job) }
-        #expect(await supervisor.creationProgress(of: job)?.message == "Stopping the installation")
+        #expect(progress.value.last?.message == "Stopping the installation")
         await #expect(throws: ServiceError.creationExists("win", interrupted: false)) {
             try await supervisor.resumeCreation(named: "win")
         }

@@ -1,6 +1,8 @@
 #cloud-config
 # KDE Plasma row on Fedora 44: Plasma on Wayland under Plasma Login Manager, or SDDM where it is missing, signed
 # in by itself as the test's account `osmates`, without lock, blanking, sleep or Plasma Welcome, then a reboot into it.
+# cloud-init's output also reaches the console, which the test keeps when the session does not come.
+output: {all: "| tee -a /var/log/cloud-init-output.log /dev/hvc0"}
 write_files:
   # Qt and Firefox register on the accessibility bus only while IsEnabled is true, as the Xfce image sets it.
   - path: /etc/xdg/autostart/osmates-accessibility.desktop

@@ -60,7 +60,7 @@ public actor VirtualMachineSupervisor {
         var keptScreens: Set<String> = []
         // The machine's took effect only at Windows' next start, which the next try waits for.
         var screenWaitsForRestart = false
-        // The account the agent last said is at the screen, until a login screen shows.
+        // The account the agent last said is at the screen, until a login screen shows or the guest restarts.
         var signedIn: String?
         // Why its start failed, as osmatesd worded the worker's report, which an installation fails with (ADR-0104).
         var startError: ServiceError?
@@ -88,6 +88,9 @@ public actor VirtualMachineSupervisor {
         var step: CreationStep
         var job: JobID?
         var task: Task<MachineConfiguration, any Error>?
+        // Its job's, which hears each step and pause as it comes.
+        var progress: CreationProgress?
+        var published: JobProgress?
     }
 
     // A library machine in a worker of another build, as its announcements say (ADR-0093 point 14).
@@ -311,6 +314,8 @@ public actor VirtualMachineSupervisor {
     private var claimedResumes: [VirtualMachineID: JobID?] = [:]
     private var thumbnails: [VirtualMachineID: Thumbnail] = [:]
     private var reporters: [VirtualMachineID: AsyncStream<CreationStep>.Continuation] = [:]
+    // What applies each creation's reported steps, in their order.
+    private var stepFollowers: [VirtualMachineID: Task<Void, Never>] = [:]
     // The layout of each library machine's disk image, counted off the request path, and the count under way
     // (ADR-0053).
     private var layouts: [VirtualMachineID: DiskLayout] = [:]
@@ -647,6 +652,7 @@ public actor VirtualMachineSupervisor {
         let after = record.status
         if after.state != before.state || after.detail != before.detail {
             append(.state(after.state, detail: after.detail), for: id, name: after.name)
+            publishProgress(of: id)
         }
         if after.state.isFinal, !before.state.isFinal {
             let networks = networks
@@ -3404,10 +3410,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // Runs a new creation to its machine; only jobs call it, JobQueue's and a run's or a clone's that makes the template
-    // for agents, so that a creation is always a job.
-    public func createMachine(_ request: MachineRequest, media: HandedSource? = nil, job: JobID? = nil) async throws
-        -> MachineConfiguration
-    {
+    // for agents, so that a creation is always a job. `progress` hears each of its steps.
+    public func createMachine(
+        _ request: MachineRequest, media: HandedSource? = nil, job: JobID? = nil, progress: CreationProgress? = nil
+    ) async throws -> MachineConfiguration {
         // Every creation ends in a process or a file of the bundle (ADR-0093 point 5).
         try await gate.allowLaunch()
         if imageCacheMove != nil {
@@ -3452,7 +3458,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         // Its task is a creation the image cache's move sees from here on.
         creationsStarting[starting] = nil
-        return try await run(creation, media: media, job: job)
+        return try await run(creation, media: media, job: job, progress: progress)
     }
 
     func isWorkedOn(_ id: VirtualMachineID) -> Bool {
@@ -3472,9 +3478,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // Runs a recorded creation again: a download goes on from its partial file, an installation starts over, and a
     // copy that was cut takes the file again. A file that was refused stays refused until another comes (ADR-0104).
-    public func resumeCreation(named name: String, media: HandedSource? = nil, job: JobID? = nil) async throws
-        -> MachineConfiguration
-    {
+    public func resumeCreation(
+        named name: String, media: HandedSource? = nil, job: JobID? = nil, progress: CreationProgress? = nil
+    ) async throws -> MachineConfiguration {
         guard let creation = try await library.creation(named: name) else { throw ServiceError.noSuchMachine(name) }
         if deleting.contains(creation.id) {
             throw ServiceError.machineBeingDeleted(creation.name)
@@ -3510,18 +3516,22 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw error
         }
         interruptions[creation.id] = nil
-        return try await run(resumed, media: media, job: job, resuming: true)
+        return try await run(resumed, media: media, job: job, resuming: true, progress: progress)
     }
 
-    // The creation's work runs in a task of its own, which a cancelled job and a deleted creation both cancel.
-    private func run(_ creation: MachineCreation, media: HandedSource?, job: JobID?, resuming: Bool = false)
-        async throws -> MachineConfiguration
-    {
-        let (steps, reporter) = AsyncStream.makeStream(of: CreationStep.self, bufferingPolicy: .bufferingNewest(16))
+    // The creation's work runs in a task of its own, which a cancelled job and a deleted creation both cancel. Every
+    // step its reporter sends is applied in order, none dropped.
+    private func run(
+        _ creation: MachineCreation, media: HandedSource?, job: JobID?, resuming: Bool = false,
+        progress: CreationProgress? = nil
+    ) async throws -> MachineConfiguration {
+        let (steps, reporter) = AsyncStream.makeStream(of: CreationStep.self, bufferingPolicy: .unbounded)
         let task = Task {
             try await self.perform(creation, media: media, resuming: resuming) { reporter.yield($0) }
         }
-        activeCreations[creation.id] = ActiveCreation(record: creation, step: .preparing, job: job, task: task)
+        activeCreations[creation.id] = ActiveCreation(
+            record: creation, step: .preparing, job: job, task: task, progress: progress)
+        publishProgress(of: creation.id)
         claimedResumes[creation.id] = nil
         reporters[creation.id] = reporter
         append(.creationStarted, for: creation.id, name: creation.name)
@@ -3530,10 +3540,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 self.setStep(step, of: creation.id)
             }
         }
+        stepFollowers[creation.id] = following
         defer {
             reporter.finish()
             following.cancel()
             reporters[creation.id] = nil
+            stepFollowers[creation.id] = nil
         }
         return try await withTaskCancellationHandler {
             try await task.value
@@ -3542,16 +3554,29 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
     }
 
-    // What the creation a job runs does now, and why its machine is paused, which the job's progress shows.
-    public func creationProgress(of job: JobID) -> JobProgress? {
-        guard let active = activeCreations.values.first(where: { $0.job == job }) else { return nil }
-        return JobProgress(active.step, pauseReason: installationPause(of: active.record.id))
-    }
+    // Hears each step and each pause of the creation a job runs, on the supervisor, in order.
+    public typealias CreationProgress = @Sendable (JobProgress) -> Void
 
     // A step its reporter sent before the creation began to stop comes too late.
     private func setStep(_ step: CreationStep, of id: VirtualMachineID) {
         guard activeCreations[id]?.step != .stopping else { return }
         activeCreations[id]?.step = step
+        publishProgress(of: id)
+    }
+
+    private func publishProgress(of id: VirtualMachineID) {
+        guard let active = activeCreations[id], let progress = active.progress else { return }
+        let current = JobProgress(active.step, pauseReason: installationPause(of: id))
+        guard current != active.published else { return }
+        activeCreations[id]?.published = current
+        progress(current)
+    }
+
+    // The steps the creation reported before it ended, applied before it leaves the list, so that its job's last
+    // progress is its last step.
+    private func settleSteps(of id: VirtualMachineID) async {
+        reporters.removeValue(forKey: id)?.finish()
+        await stepFollowers.removeValue(forKey: id)?.value
     }
 
     private func setRecord(_ record: MachineCreation) {
@@ -3564,6 +3589,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let id = creation.id
         do {
             let machine = try await make(creation, media: media, resuming: resuming, progress: progress)
+            await settleSteps(of: id)
             activeCreations[id] = nil
             append(.created, for: id, name: machine.name, configuration: machine)
             return machine
@@ -6039,7 +6065,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // The same, made first within `job` when there is none, by a creation that ends as a template. One creation makes
     // it: a request that finds one under way waits for it, and one that finds it interrupted resumes it.
-    func agentTemplate(making job: JobID, progress: @escaping FileTransfers.Progress) async throws
+    func agentTemplate(making job: JobID, progress: @escaping CreationProgress) async throws
         -> MachineConfiguration
     {
         var waited = false
@@ -6049,11 +6075,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             let creations = try await library.creations()
             if let creation = creations.first(where: AgentTemplate.isMaking) {
                 guard isWorkedOn(creation.id) else {
-                    return try await resumeCreation(named: creation.name, job: job)
+                    return try await resumeCreation(named: creation.name, job: job, progress: progress)
                 }
                 if !waited {
                     waited = true
-                    await progress(
+                    progress(
                         JobProgress(message: "Waiting for \(host: creation.name), the template for agents, to be made"))
                 }
                 try await Task.sleep(for: Self.agentTemplatePoll)
@@ -6062,7 +6088,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             let name = AgentTemplate.name(avoiding: Set(machines.map(\.name) + creations.map(\.name)))
             do {
                 return try await createMachine(
-                    MachineRequest(template: try library.template(named: AgentTemplate.image), name: name), job: job)
+                    MachineRequest(template: try library.template(named: AgentTemplate.image), name: name), job: job,
+                    progress: progress)
             } catch ServiceError.creationExists {
                 // Another request began it after the look above.
                 try await Task.sleep(for: Self.agentTemplatePoll)
@@ -6866,6 +6893,8 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         case .restarted:
             records[id]?.displayFellBack = false
             records[id]?.screenWaitsForRestart = false
+            // Its agent answers again before the runner hears the login screen.
+            records[id]?.signedIn = nil
         case .signedIn(let user): records[id]?.signedIn = user
         case .loginScreen: records[id]?.signedIn = nil
         default: break

@@ -152,3 +152,4 @@ For the full workflow, see [Code with an agent in its own machine](code.md).
 
 - Deleted files in a shared folder go unreported: [Shared folder doesn't report deleted files](known-issues.md#shared-folder-doesnt-report-deleted-files).
 - Reads from a Windows share fail now and then: [Reading from a Windows shared folder fails](known-issues.md#reading-from-a-windows-shared-folder-fails).
+- A program in a Windows share won't run as administrator: [Program in a Windows shared folder won't run as administrator](known-issues.md#program-in-a-windows-shared-folder-wont-run-as-administrator).

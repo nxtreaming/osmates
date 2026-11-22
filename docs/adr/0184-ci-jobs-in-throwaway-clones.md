@@ -128,5 +128,14 @@ date: 2026-11-12
   and GitLab Runner reaching each guest over SSH or WinRM with keys of its own.
 - **Speaking GitHub's or GitLab's runner protocols ourselves.** The vendors' runners do it, and keep up with it.
 
+## Amendments
+
+- Point 6 is amended on 2026-11-22: prepare's and cleanup's delete stop the clone, and osmatesd deletes an ephemeral
+  clone once it stopped, so their own delete can be refused with `machineBeingDeleted`. They then read the library
+  every half second and count the clone deleted once it is gone there, within the stop's bound of 200 seconds, as a
+  trajectory run's delete does ([ADR-0203](0203-agent-trajectories-for-training.md)).
+
 Tests: `CIRunnerPoolTests`, `CIRunnerPoolsTests`, `SupervisorCIRunnerMachinesTests`, `GitLabExecutorTests`,
-`URLSessionGitHubRunnersTests`, `FileCIRunnerStoreTests`, `DaemonRequestAuditTests.recordsRunnerPoolsByTheirNames`.
+`URLSessionGitHubRunnersTests`, `FileCIRunnerStoreTests`, `DaemonRequestAuditTests.recordsRunnerPoolsByTheirNames`,
+`VirtualMachineSupervisorTests.aJobsDeleteOfACloneOsmatesdIsDeletingEndsOnceItIsGone`,
+`VirtualMachineSupervisorTests.aJobsDeleteSaysWhenACloneOsmatesdIsDeletingStays`.

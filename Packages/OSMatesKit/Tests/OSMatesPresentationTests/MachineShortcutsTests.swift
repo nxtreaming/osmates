@@ -31,8 +31,7 @@ import Testing
                 workerExit: .milliseconds(200), powerOffTimeout: .milliseconds(100),
                 forceQuitTimeout: .milliseconds(100)))
         jobs = JobQueue(
-            service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem(),
-            progressInterval: .milliseconds(10))
+            service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
         service = ForwardingService(supervisor)
     }
 
@@ -496,8 +495,7 @@ import Testing
             hostNetwork: FakeHostNetwork(), processes: FakeProcessMonitor(), processIdentifier: 1, version: "1",
             editions: .over(FakeEditionSource(.free(.account))))
         jobs = JobQueue(
-            service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem(),
-            progressInterval: .milliseconds(10))
+            service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
         service = ForwardingService(supervisor)
     }
 

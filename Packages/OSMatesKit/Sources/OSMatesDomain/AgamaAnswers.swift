@@ -17,13 +17,14 @@ public struct AgamaAnswers: Hashable, Sendable {
     // label and starts the installation.
     public static let volumeName = "OEMDRV"
     public static let profileName = "autoinst.json"
-    // Leap 16.0's product in Agama's products.d.
-    static let product = "Leap_16.0"
+    // Leap's product in Agama's list on the ISO.
+    static let product = "openSUSE_Leap"
+    static let watchName = "osmates-profile-watch"
     static let sudoersPath = "/etc/sudoers.d/90-osmates"
     // Agama writes the account's password as given: `!` is shadow's locked one, as Agama gives root without a password.
     static let lockedPassword = "!"
     // The kernel's messages reach serial.log from the first boot, and tty0 stays /dev/console (ADR-0073).
-    static let kernelConsoles = "console=hvc0 console=tty0"
+    static let kernelConsoles = LinuxConsole.virtio.kernelArguments
 
     // Layouts from xkeyboard-config with no console keymap of the same name in Agama 17's list, which takes US.
     static let keymapsAgamaLacks: Set<String> = [
@@ -55,12 +56,17 @@ public struct AgamaAnswers: Hashable, Sendable {
             "storage": storage,
             "bootloader": .object(["extraKernelParams": .string(Self.kernelConsoles)]),
             "scripts": .object([
+                "pre": .list([
+                    .object([
+                        "name": .string(Self.watchName), "content": .string(Self.profileWatchStart),
+                    ])
+                ]),
                 "post": .list([
                     .object([
                         "name": .string(InstallerAnswers.setUpScriptName), "chroot": .bool(false),
                         "content": .string("#!/bin/sh\n" + Self.setUpCommand + "\n"),
                     ])
-                ])
+                ]),
             ]),
         ]
         if let localization {
@@ -116,6 +122,34 @@ public struct AgamaAnswers: Hashable, Sendable {
         let parts = LinuxKeyboards.parts(of: first)
         return parts.variant.isEmpty ? parts.layout : "\(parts.layout)-\(parts.variant)"
     }
+
+    // Agama sits at its login prompt when it refuses the profile, so a unit that outlives the pre-script says why.
+    static let profileWatchStart = #"""
+        #!/bin/sh
+        cat > /run/osmates-profile-watch << 'WATCH'
+        \#(profileWatch)WATCH
+        systemd-run --unit=\#(watchName) --collect sh /run/osmates-profile-watch > /dev/null 2>&1
+        exit 0
+
+        """#
+
+    // Agama's reason is in its web server's journal, and the failure line ends the creation at once.
+    static let profileWatch = #"""
+        #!/bin/sh
+        console=/dev/hvc0
+        while systemctl -q is-active agama-autoinstall.service; do
+            sleep 2
+        done
+        skipped=$(journalctl -u agama-autoinstall.service -o cat --no-pager \
+            | grep -F 'Skipping the auto-installation' | tail -n 1)
+        [ -n "$skipped" ] || exit 0
+        why=$(journalctl -u agama-web-server.service -o cat --no-pager \
+            | sed -n 's/^Server return error //p' | tail -n 1)
+        [ -n "$why" ] || why=$skipped
+        why=$(printf '%s' "$why" | tr -cd ' -~' | cut -c 1-150)
+        printf '\n\#(LinuxDesktop.consolePrefix)failed Agama did not take the profile: %s\n' "$why" > "$console"
+
+        """#
 
     // The post-installation script's one line, in the installer's system: the disc Agama read the profile from holds
     // the rest.

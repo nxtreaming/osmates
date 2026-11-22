@@ -104,20 +104,44 @@ import Virtualization
         return spec
     }
 
+    // The run's sound decides only the host objects, on Linux as on macOS.
+    @Test func aLinuxDesktopsDevicesAreTheSameWhateverTheSettings() throws {
+        for sound in [FrameworkSound(plays: false, records: true, source: false), .silent] {
+            var spec = Self.linux(.standard)
+            spec.frameworkSound = sound
+            let (output, input) = try Self.linuxStreams(Self.builder.audioDevices(for: spec))
+            #expect(output.sink == nil && input.source == nil)
+        }
+    }
+
     @Test func aLinuxMachineHasNoSoundDevice() throws {
         let configuration = try Self.builder.assemble(for: Self.linux(nil), networkAttachment: nil)
 
         #expect(configuration.audioDevices.isEmpty)
     }
 
-    // A Linux desktop gets the macOS machine's device, and the other devices stay as they were: the framework keeps
-    // the network device's slot ahead of them all.
-    @Test func aLinuxDesktopHasTheSameDeviceAndKeepsTheOthers() throws {
+    // Each stream is a device of its own, the output's first: Linux makes each device a card whose first PCM device
+    // is its one stream, which is the one a sound server opens.
+    static func linuxStreams(_ devices: [VZAudioDeviceConfiguration]) throws
+        -> (output: VZVirtioSoundDeviceOutputStreamConfiguration, input: VZVirtioSoundDeviceInputStreamConfiguration)
+    {
+        #expect(devices.count == 2)
+        let first = try #require(devices.first as? VZVirtioSoundDeviceConfiguration)
+        let second = try #require(devices.last as? VZVirtioSoundDeviceConfiguration)
+        #expect(first.streams.count == 1 && second.streams.count == 1)
+        let output = try #require(first.streams.first as? VZVirtioSoundDeviceOutputStreamConfiguration)
+        let input = try #require(second.streams.first as? VZVirtioSoundDeviceInputStreamConfiguration)
+        return (output, input)
+    }
+
+    // A Linux desktop gets an output device, then an input device, and the other devices stay as they were: the
+    // framework keeps the network device's slot ahead of them all.
+    @Test func aLinuxDesktopHasAnOutputDeviceThenAnInputDeviceAndKeepsTheOthers() throws {
         let without = try Self.builder.assemble(for: Self.linux(nil), networkAttachment: VZNATNetworkDeviceAttachment())
         let with = try Self.builder.assemble(
             for: Self.linux(.standard), networkAttachment: VZNATNetworkDeviceAttachment())
 
-        let (input, output) = try Self.streams(with.audioDevices)
+        let (output, input) = try Self.linuxStreams(with.audioDevices)
         #expect(output.sink is VZHostAudioOutputStreamSink && input.source is VZHostAudioInputStreamSource)
         #expect(with.networkDevices.count == 1 && without.networkDevices.count == 1)
         #expect(with.storageDevices.count == without.storageDevices.count)

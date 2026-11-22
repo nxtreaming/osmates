@@ -34,8 +34,7 @@ extension LibraryModelTests {
             hostNetwork: FakeHostNetwork(), processes: processes, processIdentifier: 1, version: "1",
             startedAt: Date(timeIntervalSince1970: 1000), timing: Self.timing)
         let jobs = JobQueue(
-            service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem(),
-            progressInterval: .milliseconds(10))
+            service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
         return ImageCacheWorld(
             root: root, files: files, supervisor: supervisor, jobs: jobs,
             drive: drive.url.appending(path: "OSMates Images", directoryHint: .isDirectory))

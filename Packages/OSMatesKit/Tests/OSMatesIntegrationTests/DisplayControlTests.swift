@@ -307,7 +307,9 @@ extension IntegrationTests {
             defer { stop(spec, in: environment) }
 
             let refusal = environment.failure(["vm", "resize", spec.name, "1280x800", "--scale", "2"])
-            #expect(refusal?.contains("without a scale") == true, "\(String(describing: refusal))")
+            #expect(
+                refusal?.contains(DisplayError.scaleUnavailable(2).description) == true,
+                "\(String(describing: refusal))")
             let failure = environment.failure(["vm", "resize", spec.name, "1280x800"])
             #expect(failure == nil, "\(String(describing: failure))")
             let shown = DisplaySpec(width: 1280, height: 800)
@@ -337,6 +339,9 @@ extension IntegrationTests {
             let environment = try #require(environment)
             let spec = try await startMachine(named: "ui03-pause", in: environment)
             defer { stop(spec, in: environment) }
+            // The Mac's frames can trail what the guest drew; the pattern is whole once none comes.
+            try environment.run(
+                environment.cli, "vm", "wait", spec.name, "--until", "stable", "--quiet", "1000", "--timeout", "20")
 
             try environment.run(environment.cli, "vm", "pause", spec.name)
 
@@ -348,8 +353,12 @@ extension IntegrationTests {
             // The window's paused overlay is a child window, which screenshots leave out.
             let file = environment.workDirectory.appending(path: "ui03-pause.png")
             try environment.run(environment.cli, "vm", "screenshot", spec.name, "--output", file.path)
-            let paused = try TestPattern.image(fromPNG: Data(contentsOf: file))
-            #expect(try TestPattern.yellowSquare(in: paused) == CGRect(x: 200, y: 100, width: 100, height: 100))
+            let png = try Data(contentsOf: file)
+            let square = try TestPattern.yellowSquare(in: try TestPattern.image(fromPNG: png))
+            if square != CGRect(x: 200, y: 100, width: 100, height: 100) {
+                Attachment.record(png, named: "\(spec.name)-paused.png")
+            }
+            #expect(square == CGRect(x: 200, y: 100, width: 100, height: 100), "\(String(describing: square))")
             try environment.run(environment.cli, "vm", "resume", spec.name)
             #expect(try environment.status(of: spec)?.state == .running)
             let typed = try await events(from: "key", "a", on: spec, in: environment)

@@ -117,9 +117,30 @@ date: 2026-11-09
 
 ## Measurements
 
-Pending `IntegrationTests.TemplateForAgents`: the set-up boot's length; 20 runs of `osmates run -- true` on the
-template, the median and 95th percentile from command to exit; the worker's footprint against ADR-0149's budget; and
-three runs at once without the Mac swapping.
+Measured on 2026-11-21 on `75402121`: 20 runs of `osmates run -- true` on a template the library already had, one
+after the other, at a load of 3 to 5. Each exit waits for the clone's stop and delete (Amendments):
+
+| Build | Median to exit | 95th percentile | Fastest | Slowest |
+|---|---|---|---|---|
+| Release | 8.89 s | 9.29 s | 8.49 s | 9.37 s |
+| Debug | 9.22 s | 9.63 s | 8.69 s | 9.71 s |
+
+The Release runs split by the command's lines, as the median and 95th percentile of each part:
+
+| Part | From | To | Median | 95th percentile |
+|---|---|---|---|---|
+| Clone | the command | `Starting` | 1.16 s | 1.18 s |
+| Boot | `Starting` | `Running` | 5.31 s | 5.35 s |
+| Discard | `Running` | exit | 2.41 s | 2.84 s |
+
+The median from the command to `Running` was 6.47 s, so the clone and its boot alone miss point 7's target of a
+median under 5 seconds before the discard begins. The Debug runs kept no lines. 8 of the 20 Release runs printed "the
+guest's network: no name service: none of the guest's name servers answered: 127.0.0.53 failed (response code 2)"
+between `Running` and the exit. On the Debug build, a clone's worker peaked at 52 MiB of
+[ADR-0149](0149-worker-memory-budget-and-notifications.md)'s 512 MiB budget.
+
+Still to measure in `IntegrationTests.TemplateForAgents`: the set-up boot's length, which this run did not time since
+the template was there, and three runs at once without the Mac swapping.
 
 ## Amendments
 

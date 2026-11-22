@@ -411,15 +411,22 @@ public struct ManagedPolicy: Codable, Hashable, Sendable {
 
     // MARK: - Requests
 
-    // A change the organization forbids; turning something off or narrowing the network never is.
+    // A change the organization forbids; turning something off or narrowing the network never is. An edit that leaves
+    // the network as it was narrows nothing, so on a machine outside the keys it is refused like a widening.
     public func refusal(of change: MachineSettingChange, current: EgressPolicy) -> ManagedKey? {
         switch change {
         case .clipboard(let sharing) where sharing != .off && !allows(.allowClipboard): .allowClipboard
         case .share where !allows(.allowShares): .allowShares
         case .shareReadOnly(_, false) where !allows(.allowShares): .allowShares
-        case .egress(let edit) where !edit.narrows(current): refusal(of: edit.applied(to: current))
+        case .egress(let edit):
+            Self.changes(edit.applied(to: current), current) && edit.narrows(current)
+                ? nil : refusal(of: edit.applied(to: current))
         default: nil
         }
+    }
+
+    private static func changes(_ result: EgressPolicy, _ current: EgressPolicy) -> Bool {
+        result.mode != current.mode || Set(result.rules) != Set(current.rules)
     }
 
     // A new machine's request: a clipboard or network access it names that the organization forbids, or the template

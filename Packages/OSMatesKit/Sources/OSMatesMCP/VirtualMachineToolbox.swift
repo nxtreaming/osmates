@@ -207,10 +207,14 @@ public struct VirtualMachineToolbox: MCPToolbox {
     func follow(_ id: JobID, for wait: Duration, progress: MCPCallContext.Progress?) async throws -> JobStatus {
         let deadline = ContinuousClock.now + wait
         var status = try await jobs.job(id, waiting: .zero)
+        var follower = JobProgressFollower()
         var reports = 0.0
         while !status.state.isFinal, ContinuousClock.now < deadline {
             status = try await jobs.job(id, waiting: min(deadline - ContinuousClock.now, .seconds(1)))
-            if let progress, let current = status.progress {
+            guard let progress else { continue }
+            // Each step since the last read, or the progress again, which tells the client the job still runs.
+            let news = follower.news(in: status)
+            for current in news.isEmpty ? (status.progress.map { [$0] } ?? []) : news {
                 reports += 1
                 let message = GuestData.text(current.message)
                 if let fraction = current.fraction {
