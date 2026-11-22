@@ -36,8 +36,7 @@ import Testing
             hostNetwork: FakeHostNetwork(), processes: FakeProcessMonitor(), processIdentifier: 1, version: "1",
             timing: VirtualMachineSupervisor.Timing(rejoinGrace: .milliseconds(10)))
         jobs = JobQueue(
-            service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem(),
-            progressInterval: .milliseconds(10))
+            service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
     }
 
     deinit {

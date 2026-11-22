@@ -24,8 +24,7 @@ import Testing
                 rejoinGrace: .seconds(10), workerExit: .milliseconds(200), powerOffTimeout: .milliseconds(100),
                 forceQuitTimeout: .milliseconds(100)))
         jobs = JobQueue(
-            service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem(),
-            progressInterval: .milliseconds(10))
+            service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
     }
 
     let linux = MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30)
@@ -128,6 +127,53 @@ import Testing
         try await until { try await progress(of: job)?.message == "Installing Windows" }
         try await jobs.cancelJob(job.id)
         _ = try await jobs.job(job.id, waiting: .seconds(10))
+    }
+
+    static let burst: [CreationStep] = [
+        .downloading(received: 0, total: 100), .downloading(received: 40, total: 100),
+        .downloading(received: 100, total: 100), .verifying, .unpacking,
+    ]
+
+    // The image reports its steps at once, and the creation finishes right after the last: the supervisor hands the job
+    // each one, in order.
+    @Test func theSupervisorHandsEveryStepToTheJobInOrder() async throws {
+        await images.setSteps(Self.burst)
+        let heard = Locked<[JobProgress]>([])
+
+        _ = try await supervisor.createMachine(linux, job: JobID()) { progress in heard.withLock { $0.append(progress) }
+        }
+
+        #expect(heard.value.map(\.step) == ([.preparing] + Self.burst + [.finishing]).map(Optional.some))
+        #expect(heard.value.last == JobProgress(.finishing))
+    }
+
+    // Steps that come faster than a second apart, the last right before the creation ends: the job's progress is the
+    // last one when the job ends, which a follower's final read prints, and the job keeps each of them.
+    @Test func theLastStepStaysTheJobsProgressUntilItEnds() async throws {
+        await images.setSteps(Self.burst)
+
+        let job = try await jobs.startJob(.createMachine(linux))
+        let status = try await jobs.job(job.id, waiting: .seconds(10))
+
+        #expect(status.state == .succeeded)
+        #expect(status.progress?.step == .finishing, "\(String(describing: status.progress))")
+        #expect(
+            status.creationSteps == [
+                .preparing, .downloading(received: 100, total: 100), .verifying, .unpacking, .finishing,
+            ])
+    }
+
+    // A step the creation stays at is the job's progress and its last step until the next comes.
+    @Test func aHeldStepIsTheJobsProgress() async throws {
+        await images.setSteps(Self.burst)
+        await images.holdRequests()
+
+        let job = try await jobs.startJob(.createMachine(linux))
+        try await until { try await progress(of: job)?.step == Self.burst[0] }
+
+        #expect(try await jobs.job(job.id, waiting: .zero).creationSteps == [.preparing, Self.burst[0]])
+        await images.release()
+        #expect(try await jobs.job(job.id, waiting: .seconds(10)).progress?.step == .finishing)
     }
 
     @Test func resumeCreationFinishesAnInterruptedCreation() async throws {

@@ -37,8 +37,7 @@ import Testing
                 workerExit: .milliseconds(200), powerOffTimeout: .milliseconds(100),
                 forceQuitTimeout: .milliseconds(100)))
         jobs = JobQueue(
-            service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem(),
-            progressInterval: .milliseconds(10))
+            service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
         service = ForwardingService(supervisor)
         library = LibraryModel(
             service: service, jobs: jobs, reconnections: AsyncStream { _ in }, ssh: SSHRecorder().setup(),

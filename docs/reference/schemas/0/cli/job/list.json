@@ -1898,6 +1898,12 @@
           "format": "date-time",
           "type": "string"
         },
+        "creationSteps": {
+          "items": {
+            "$ref": "#/$defs/CreationStep"
+          },
+          "type": "array"
+        },
         "failure": {
           "$ref": "#/$defs/ServiceFailure"
         },

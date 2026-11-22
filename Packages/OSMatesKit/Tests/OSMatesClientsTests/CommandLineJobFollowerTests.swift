@@ -10,12 +10,13 @@ import Testing
     let launcher = FakeWorkerLauncher()
     let store = FakeMachineStore()
     let control = FakeMachineControl()
+    let images = FakeImageProvider()
     let supervisor: VirtualMachineSupervisor
     let jobs: JobQueue
 
     init() {
         supervisor = VirtualMachineSupervisor(
-            networks: FakeNetworkProvider(), launcher: launcher, library: .fake(store: store),
+            networks: FakeNetworkProvider(), launcher: launcher, library: .fake(store: store, images: images),
             hostNetwork: FakeHostNetwork(), processes: FakeProcessMonitor(), processIdentifier: 1, version: "1",
             timing: VirtualMachineSupervisor.Timing(rejoinGrace: .milliseconds(10)))
         jobs = JobQueue(
@@ -68,6 +69,26 @@ import Testing
         #expect(!zip(shown, shown.dropFirst()).contains { $0 == $1 }, "\(shown)")
         let order = [waiting, installing, ended].compactMap { shown.firstIndex(of: $0) }
         #expect(order.count == 3 && order == order.sorted(), "\(shown)")
+    }
+
+    // The image's steps come at once and the creation ends before the follower's first read, a second later: each is
+    // still shown, once, in order.
+    @Test func everyStepOfACreationIsShownThoughItEndedBetweenReads() async throws {
+        await images.setSteps([.downloading(received: 0, total: 100 << 20), .verifying, .unpacking])
+        let job = try await jobs.startJob(
+            .createMachine(
+                MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30)))
+
+        let lines = Locked<[String]>([])
+        let status = try await CommandLineJobFollower.follow(job, in: jobs) { line in
+            lines.withLock { $0.append(line) }
+        }
+
+        #expect(status.state == .succeeded)
+        #expect(
+            lines.value == [
+                "Preparing", "Downloading 0 of 100 MiB (0%)", "Verifying the image", "Unpacking the image", "Finishing",
+            ], "\(lines.value)")
     }
 
     @Test func aPercentIsPartOfTheLine() {

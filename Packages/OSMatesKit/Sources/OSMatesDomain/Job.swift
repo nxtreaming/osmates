@@ -323,14 +323,17 @@ public struct JobStatus: Codable, Hashable, Sendable, Identifiable {
     public var output: [GuestOutputStream: UInt64]
     // A throwaway run's steps so far, in order; nil for other jobs (ADR-0185).
     public var steps: [JobStep]?
+    // A creation's steps so far, in order, with a step that only moves its fraction kept once at its newest, so that a
+    // follower that reads once a second still sees each; nil for other jobs.
+    public var creationSteps: [CreationStep]?
     public var createdAt: Date
     public var updatedAt: Date
 
     public init(
         id: JobID, kind: JobKind, summary: String, machine: String, state: JobState = .running,
         progress: JobProgress? = nil, result: JobResult? = nil, failure: ServiceFailure? = nil,
-        output: [GuestOutputStream: UInt64] = [:], steps: [JobStep]? = nil, createdAt: Date = .now,
-        updatedAt: Date = .now
+        output: [GuestOutputStream: UInt64] = [:], steps: [JobStep]? = nil, creationSteps: [CreationStep]? = nil,
+        createdAt: Date = .now, updatedAt: Date = .now
     ) {
         self.id = id
         self.kind = kind
@@ -342,8 +345,53 @@ public struct JobStatus: Codable, Hashable, Sendable, Identifiable {
         self.failure = failure
         self.output = output
         self.steps = steps
+        self.creationSteps = creationSteps
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+    }
+}
+
+extension JobStatus {
+    public static let creationStepLimit = 64
+
+    // A step of another kind follows the last; one of the same kind, such as a newer fraction, takes its place.
+    public mutating func note(_ step: CreationStep) {
+        var steps = creationSteps ?? []
+        if let last = steps.indices.last, steps[last].encodedCase == step.encodedCase {
+            steps[last] = step
+        } else {
+            steps.append(step)
+        }
+        creationSteps = Array(steps.suffix(Self.creationStepLimit))
+    }
+}
+
+// What a follower of a job shows at each read: each creation step it has not shown or whose value moved on, then the
+// progress, never the same twice in a row.
+public struct JobProgressFollower: Sendable {
+    private var steps: [JobProgress] = []
+    private var last: JobProgress?
+
+    public init() {}
+
+    public mutating func news(in status: JobStatus) -> [JobProgress] {
+        var news: [JobProgress] = []
+        for (index, step) in (status.creationSteps ?? []).map({ JobProgress($0) }).enumerated() {
+            if index < steps.count {
+                guard steps[index] != step else { continue }
+                steps[index] = step
+            } else {
+                steps.append(step)
+            }
+            news.append(step)
+        }
+        news += status.progress.map { [$0] } ?? []
+        var shown: [JobProgress] = []
+        for progress in news where progress != last {
+            shown.append(progress)
+            last = progress
+        }
+        return shown
     }
 }
 

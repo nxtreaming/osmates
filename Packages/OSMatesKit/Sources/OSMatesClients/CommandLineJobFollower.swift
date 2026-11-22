@@ -15,10 +15,11 @@ public enum CommandLineJobFollower {
         -> JobStatus
     {
         var status = job
+        var follower = JobProgressFollower()
         var shown: String?
         while !status.state.isFinal {
             status = try await jobs.job(job.id, waiting: poll)
-            if let progress = status.progress {
+            for progress in follower.news(in: status) {
                 let line = line(progress)
                 if line != shown {
                     show(line)
