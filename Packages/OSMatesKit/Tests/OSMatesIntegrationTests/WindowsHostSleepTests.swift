@@ -33,7 +33,7 @@ extension IntegrationTests.Windows {
 
         let evidence = WindowsNetworkEvidence(machine: name, environment: environment)
         var evidenceFinished = false
-        defer { if !evidenceFinished { evidence.finish(keeping: true) } }
+        defer { if !evidenceFinished { evidence.finish() } }
         let stream = try GuestStream(machine: name, GuestStream.windows, in: environment)
         defer { stream.stop() }
         try await Task.sleep(for: .seconds(5))
@@ -103,7 +103,7 @@ extension IntegrationTests.Windows {
         let route = try system("@(Get-NetRoute -DestinationPrefix 0.0.0.0/0 -ErrorAction SilentlyContinue).Count")
         let hasRoute = (Int(route) ?? 0) > 0
         #expect(hasRoute, "Windows has its default route again: \(route)")
-        evidence.finish(keeping: !joined || !connected || !hasRoute)
+        evidence.finish()
         evidenceFinished = true
         let answers = try sleep.answers(of: name, since: began, in: environment)
         #expect(answers.count == 5 && answers.allSatisfy { $0.milliseconds < 5000 && $0.outcome == "held" })

@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
 import Testing
 
@@ -38,14 +39,27 @@ extension IntegrationTests {
             }
 
             try environment.run(environment.cli, "vm", "start", name)
+            // The console, read while the machine exists, of a run that ends early or whose sign-in fails.
+            var kept = false
+            func keepConsole() {
+                guard !kept else { return }
+                kept = true
+                let console = (try? Self.console(of: name, in: environment)) ?? "the console was not read"
+                Attachment.record(console, named: "\(name)-console.txt")
+            }
+            var stopped = false
+            defer {
+                if !stopped { keepConsole() }
+            }
             // The first boot may upgrade the base packages and restart once; the last lease is the one sshd serves.
             var address: String?
-            #expect(
-                try await environment.eventually(timeout: .seconds(1500), every: .seconds(10)) {
-                    let console = try environment.run(environment.cli, "vm", "logs", name, "--source", "console")
-                    address = Self.lastLease(in: console)
-                    return address != nil && console.contains("\nlogin:")
-                }, "\(name) reached no login prompt")
+            let reachedLogin = try await environment.eventually(timeout: .seconds(1500), every: .seconds(10)) {
+                let console = try Self.console(of: name, in: environment)
+                address = Self.lastLease(in: console)
+                return address != nil && console.contains("\nlogin:")
+            }
+            if !reachedLogin { keepConsole() }
+            #expect(reachedLogin, "\(name) reached no login prompt")
             let host = try #require(address, "the console shows no DHCP lease")
             func signedIn(_ command: String) throws -> IntegrationEnvironment.Finished {
                 try IntegrationEnvironment.finished(
@@ -56,12 +70,13 @@ extension IntegrationTests {
                     ], timeout: .seconds(60))
             }
             var system = ""
-            #expect(
-                try await environment.eventually(timeout: .seconds(600), every: .seconds(10)) {
-                    let ran = try signedIn("uname -sr")
-                    system = ran.output
-                    return ran.worked
-                }, "ssh with the person's key: \(system)")
+            let signsIn = try await environment.eventually(timeout: .seconds(600), every: .seconds(10)) {
+                let ran = try signedIn("uname -sr")
+                system = ran.output
+                return ran.worked
+            }
+            if !signsIn { keepConsole() }
+            #expect(signsIn, "ssh with the person's key: \(system)")
             #expect(system.hasPrefix("FreeBSD 15.1-RELEASE"), "\(system)")
             #expect(try signedIn("id -Gn").output.split(separator: " ").contains("wheel"))
             #expect(try signedIn("su -m root -c 'id -u'").output.trimmingCharacters(in: .whitespacesAndNewlines) == "0")
@@ -81,7 +96,14 @@ extension IntegrationTests {
 
             // Shut Down presses the power button, which acpi_button turns into a shutdown.
             try await environment.stopsAndWaits(name)
+            stopped = true
             try environment.run(environment.cli, "vm", "delete", name)
+        }
+
+        static func console(of name: String, in environment: IntegrationEnvironment) throws -> String {
+            try environment.run(
+                environment.cli, "vm", "logs", name, "--source", "console", "--bytes",
+                "\(VirtualMachineSupervisor.maximumLog)")
         }
 
         // dhclient(8) prints "bound to <address> -- renewal in <seconds> seconds."

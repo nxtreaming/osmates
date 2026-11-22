@@ -4,9 +4,9 @@ import OSMatesTesting
 import Testing
 
 // A Linux desktop plays and records from its first start, with nothing set up by hand (ADR-0144 point 10). The sound
-// device leaves the network device in slot 1, the guest's sound server takes the virtio card, a quiet tone through it
-// runs the Mac's output and comes back through the sink's monitor, and with the microphone off the card records silence
-// while the Mac's input never runs and nothing asks for it.
+// devices leave the network device in slot 1, the guest's sound server takes the output card and the input card, a
+// quiet tone through the first runs the Mac's output and comes back through the sink's monitor, and with the
+// microphone off the input card records silence while the Mac's input never runs and nothing asks for it.
 extension IntegrationTests.LinuxDesktop {
     // Run as the account at the screen; each writes its file, then a marker the test waits for.
     static func playAndRecordBack(_ id: String) -> String {
@@ -46,11 +46,19 @@ extension IntegrationTests.LinuxDesktop {
         let route = try guest(name, "ip route show default", in: environment)
         #expect(route.contains("dev enp0s1"), "\(route)")
 
-        // (1) virtio_snd took the device, and the sound server lists its card by the PCI address.
-        let device = try guest(name, "readlink -f /sys/bus/virtio/drivers/virtio_snd/virtio*", in: environment)
-        let address = try #require(
-            device.firstMatch(of: /0000:00:[0-9a-f]{2}\.[0-7]/).map { String($0.output) }, "virtio_snd: \(device)")
-        print("Linux desktop sound: \(name) virtio_snd at \(address), the network device at \(nic)")
+        // (1) virtio_snd took both devices, one card with a playback PCM device and one with a capture PCM device, and the
+        // sound server lists the cards by their PCI addresses.
+        let devices = try guest(name, Self.soundDevices, in: environment)
+        func device(_ direction: String) throws -> String {
+            let line = devices.split(separator: "\n").first { $0.hasPrefix("\(direction) ") } ?? ""
+            return try #require(
+                line.firstMatch(of: /0000:00:[0-9a-f]{2}\.[0-7]/).map { String($0.output) },
+                "virtio_snd \(direction): \(devices)")
+        }
+        let address = try device("p")
+        let input = try device("c")
+        #expect(address != input, "an output card and an input card: \(devices)")
+        print("Linux desktop sound: \(name) virtio_snd output at \(address), input at \(input), network at \(nic)")
         print("Linux desktop sound: \(try guest(name, "cat /proc/asound/cards", in: environment))")
         let card = "alsa_card.pci-" + address.replacing(":", with: "_")
         var cards = ""
@@ -75,6 +83,13 @@ extension IntegrationTests.LinuxDesktop {
             return defaultSink.hasPrefix(cardSink)
         }
         #expect(onTheCard, "the default sink is \(defaultSink), not \(cardSink)*")
+        let cardSource = "alsa_input.pci-" + input.replacing(":", with: "_")
+        var defaultSource = ""
+        #expect(
+            try await environment.eventually(timeout: .seconds(10)) {
+                defaultSource = (try? desktop(name, "pactl get-default-source", in: environment)) ?? defaultSource
+                return defaultSource.hasPrefix(cardSource)
+            }, "the default source is \(defaultSource), not \(cardSource)*")
 
         // A person's machine plays from its creation, with the microphone off.
         let sound = try #require(try environment.info(of: name).sound, "sound in vm info")
@@ -126,22 +141,34 @@ extension IntegrationTests.LinuxDesktop {
         _ = try guest(name, "rm -f /var/tmp/osmates-*-\(id).*", in: environment)
     }
 
-    // The tone straight to each of card 0's playback devices, past the sound server, with the device's hw_params
+    // Each virtio_snd device's PCI path and the direction of each PCM device of its card: p or c.
+    static let soundDevices = #"""
+        for d in /sys/bus/virtio/drivers/virtio_snd/virtio*; do
+          p=$(readlink -f "$d")
+          for pcm in "$p"/sound/card*/pcmC*; do
+            [ -e "$pcm" ] && echo "${pcm##*[0-9]} $p"
+          done
+        done
+        """#
+
+    // The tone straight to each playback device of every card, past the sound server, with the device's hw_params
     // while it plays and whether the Mac's output ran.
     private func keepEachPlaybackDevice(of name: String, playing tone: String, in environment: IntegrationEnvironment)
         async throws
     {
         let pcm = (try? guest(name, "cat /proc/asound/pcm", in: environment)) ?? ""
         let devices = pcm.split(separator: "\n").filter { $0.contains("playback") }.compactMap { line in
-            line.firstMatch(of: /^00-(\d+):/).flatMap { Int($0.output.1) }
+            line.firstMatch(of: /^(\d+)-(\d+):/).flatMap { match in
+                Int(match.output.1).flatMap { card in Int(match.output.2).map { (card, $0) } }
+            }
         }
-        var kept = ["/proc/asound/pcm:\n\(pcm)", "playback devices of card 0: \(devices)"]
-        for device in devices {
+        var kept = ["/proc/asound/pcm:\n\(pcm)", "playback devices: \(devices.map { "hw:\($0),\($1)" })"]
+        for (card, device) in devices {
             let script = """
-                aplay -D hw:0,\(device) \(tone) > /var/tmp/osmates-aplay.txt 2>&1 &
+                aplay -D hw:\(card),\(device) \(tone) > /var/tmp/osmates-aplay.txt 2>&1 &
                 player=$!
                 sleep 1
-                cat /proc/asound/card0/pcm\(device)p/sub0/hw_params
+                cat /proc/asound/card\(card)/pcm\(device)p/sub0/hw_params
                 wait $player
                 echo "aplay exit $?"
                 cat /var/tmp/osmates-aplay.txt
@@ -152,7 +179,7 @@ extension IntegrationTests.LinuxDesktop {
             }
             _ = try? environment.run(environment.cli, "job", "status", job, "--wait", "--json", timeout: .seconds(30))
             let output = try? environment.run(environment.cli, "job", "output", job)
-            kept.append("hw:0,\(device): the Mac's output ran \(ran)\n\(output ?? "no job output")")
+            kept.append("hw:\(card),\(device): the Mac's output ran \(ran)\n\(output ?? "no job output")")
         }
         Attachment.record(kept.joined(separator: "\n\n"), named: "\(name)-aplay-hw.txt")
     }

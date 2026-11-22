@@ -7,8 +7,9 @@ import Testing
 // ADR-0043: viofs and WinFsp, which the answer file installed, are attestation-signed and load; virtiofs.exe
 // runs as the service upstream sets up, restarted when it fails, after a stop and a start; shares come and go while the
 // machine runs, under a drive the agent names, for the service and for the user's desktop alike; a 1 GiB file round
-// trips, a rename stays inside its share, names are found ignoring case, a program in a share runs as administrator,
-// 1,000 small files read as on the machine's disk, and a read-only share answers Access denied.
+// trips, a rename stays inside its share, names are found ignoring case, Run as administrator refuses a program in a
+// share and takes its copy on the machine's disk, 1,000 small files read as on the machine's disk, and a read-only
+// share answers Access denied.
 // shares-reads: two readers and an agent copy of one file at once, every read hash-checked (ADR-0062).
 extension IntegrationTests.Windows {
     static let viofsReads: Comment =
@@ -71,7 +72,7 @@ extension IntegrationTests.Windows {
         Quarantine.expectNone(work.appending(path: "moved.bin"))
         #expect(
             try readsTheShare(name, ["cmd.exe", "/c", "type", "\(root)work\\readme.txt"], in: environment) == "read me")
-        try await runsAProgramInTheShareAsAdministrator(run, root: root, folder: work)
+        try await refusesToElevateAProgramInTheShare(run, root: root, folder: work)
         try readsSmallFiles(name, root: root, folder: work, in: environment)
 
         try environment.run(
@@ -101,56 +102,100 @@ extension IntegrationTests.Windows {
         try environment.run(environment.cli, "vm", "set", name, "--unshare", "work")
     }
 
-    // An elevated program sees the system's drives, not the user's, and upstream needs NTFS for it (ADR-0043 point 2).
-    func runsAProgramInTheShareAsAdministrator(_ run: WindowsRun, root: String, folder: URL) async throws {
+    // Windows refuses Run as administrator on a program in a share before any consent prompt, with
+    // ERROR_UNRECOGNIZED_VOLUME, although the volume says NTFS. The same program copied to the machine's disk is
+    // elevated (ADR-0043 point 2, as amended). Each run prints the volume's information and whether the elevated copy
+    // wrote the share's file.
+    func refusesToElevateAProgramInTheShare(_ run: WindowsRun, root: String, folder: URL) async throws {
         let (environment, name) = (run.environment, run.name)
         guard let probes = IntegrationEnvironment.archProbes else {
             return run.note("Run as administrator from a share needs OSMATES_ARCH_PROBES")
         }
         try FileManager.default.copyItem(
             at: probes.appending(path: "arch-probe-admin.exe"), to: folder.appending(path: "admin.exe"))
+        let shared = "\(root)work\\admin.exe"
         let written = folder.appending(path: "elevated.txt")
         // The probe also writes its line on the system's drive, naming there a share's file it could not open.
         let onDisk = "C:\\Users\\Public\\osmates-elevated.txt"
-        let removeOnDisk = { _ = try? environment.guestOutput(name, "cmd.exe", "/c", "del", "/f", "/q", onDisk) }
+        let files = ["\(root)work\\elevated.txt", onDisk]
+        let copyFolder = "C:\\Users\\Public\\osmates-share-admin"
+        let removeOnDisk = {
+            _ = try? environment.guestOutput(name, "cmd.exe", "/c", "del", "/f", "/q", onDisk)
+            _ = try? environment.guestOutput(name, "cmd.exe", "/c", "rmdir", "/s", "/q", copyFolder)
+        }
         removeOnDisk()
         defer { removeOnDisk() }
         // Defender's cloud protection can take the unsigned probe for unwanted software (os error 225).
         let excluded = try environment.guestOutput(
             name, "powershell.exe", "-NoProfile", "-Command",
-            "try { Add-MpPreference -ExclusionPath '\(root)work' -ErrorAction Stop; 'excluded' } "
+            "try { Add-MpPreference -ExclusionPath '\(root)work','\(copyFolder)' -ErrorAction Stop; 'excluded' } "
                 + "catch { \"Defender: $_\" }")
         print("The share's program for Run as administrator: \(excluded)")
         defer {
             _ = try? environment.guestOutput(
                 name, "powershell.exe", "-NoProfile", "-Command",
-                "Remove-MpPreference -ExclusionPath '\(root)work' -ErrorAction SilentlyContinue")
+                "Remove-MpPreference -ExclusionPath '\(root)work','\(copyFolder)' -ErrorAction SilentlyContinue")
         }
-        let asking = try environment.lastEvent(of: name)
-        // -Wait alone hides how the probe ended.
-        let start =
-            "try { $p = Start-Process '\(root)work\\admin.exe' -ArgumentList '\(root)work\\elevated.txt','\(onDisk)' "
-            + "-Verb RunAs -Wait -PassThru -ErrorAction Stop; \"admin.exe exit code $($p.ExitCode)\" } "
-            + "catch { \"Start-Process failed: $_\"; exit 1 }"
-        let job = try environment.detach(
-            name, ["powershell.exe", "-NoProfile", "-Command", start], options: ["--desktop"])
-        defer { _ = try? environment.run(environment.cli, "job", "cancel", job) }
-        let consent = try await answerConsent(shownAfter: asking, with: "alt+y", in: name, environment)
-        #expect(consent != nil, "Run as administrator raised no consent prompt")
+        let volume = try? environment.guestOutput(name, "fsutil.exe", "fsinfo", "volumeinfo", String(root.prefix(2)))
+        print("The share's volume: \(volume ?? "fsutil did not answer")")
+
+        let fromShare = try environment.lastEvent(of: name)
+        let refused = try environment.detach(
+            name, ["powershell.exe", "-NoProfile", "-Command", Self.elevation(of: shared, writing: files)],
+            options: ["--desktop"])
+        defer { _ = try? environment.run(environment.cli, "job", "cancel", refused) }
+        let report = await elevationReport(refused, onDisk: onDisk, of: name, in: environment)
+        print("Run as administrator from the share: \(report)")
+        let prompt = try environment.event("a system prompt shows: elevation", of: name, after: fromShare)
+        if prompt != nil {
+            keepsTheElevation(of: name, in: environment)
+            _ = try? environment.run(environment.cli, "vm", "key", name, "escape")
+        }
+        #expect(prompt == nil, "Run as administrator on the share's program raised a consent prompt: \(report)")
+        #expect(report.contains(Self.unrecognizedVolume), "\(report)")
+        #expect(!FileManager.default.fileExists(atPath: written.path(percentEncoded: false)), "\(report)")
+
+        let copied = "\(copyFolder)\\admin.exe"
+        _ = try environment.guestOutput(
+            name, "powershell.exe", "-NoProfile", "-Command",
+            "New-Item -ItemType Directory -Force '\(copyFolder)' | Out-Null; Copy-Item '\(shared)' '\(copied)'")
+        let fromDisk = try environment.lastEvent(of: name)
+        let elevated = try environment.detach(
+            name, ["powershell.exe", "-NoProfile", "-Command", Self.elevation(of: copied, writing: files)],
+            options: ["--desktop"])
+        defer { _ = try? environment.run(environment.cli, "job", "cancel", elevated) }
+        let consent = try await answerConsent(shownAfter: fromDisk, with: "alt+y", in: name, environment)
+        #expect(consent != nil, "Run as administrator on the copy raised no consent prompt")
         if consent == nil {
             keepsTheElevation(of: name, in: environment)
         }
         let ran = try await environment.eventually(timeout: .seconds(60)) {
-            FileManager.default.fileExists(atPath: written.path(percentEncoded: false))
+            (try? environment.guestOutput(name, "cmd.exe", "/c", "type", onDisk))?.contains("elevated=") == true
         }
-        let report = await elevationReport(job, onDisk: onDisk, of: name, in: environment)
-        print("Run as administrator from the share: \(report)")
+        let copyReport = await elevationReport(elevated, onDisk: onDisk, of: name, in: environment)
+        let sharedFile = FileManager.default.fileExists(atPath: written.path(percentEncoded: false))
+        print("Run as administrator from the machine's disk: \(copyReport); the share's file written: \(sharedFile)")
         guard ran else {
-            Issue.record("the program in the share did not run as administrator: \(report)")
+            Issue.record("the program copied to the machine's disk did not run as administrator: \(copyReport)")
             return
         }
-        let line = try String(contentsOf: written, encoding: .utf8)
+        let line = try environment.guestOutput(name, "cmd.exe", "/c", "type", onDisk)
         #expect(line.hasPrefix("arm64 ") && line.contains("elevated=1"), "\(line)")
+    }
+
+    // What the script prints when Start-Process fails with ERROR_UNRECOGNIZED_VOLUME, whose words it reads in the
+    // guest's own language.
+    static let unrecognizedVolume = "Start-Process refused it with Windows error 1005"
+
+    // -Wait alone hides how the program ended.
+    static func elevation(of program: String, writing files: [String]) -> String {
+        let arguments = files.map { "'\($0)'" }.joined(separator: ",")
+        return "$unrecognized = ((New-Object ComponentModel.Win32Exception 1005).Message -split \"`r?`n\")[0]; "
+            + "try { $p = Start-Process '\(program)' -ArgumentList \(arguments) -Verb RunAs -Wait -PassThru "
+            + "-ErrorAction Stop; \"admin.exe exit code $($p.ExitCode)\" } catch { "
+            + "if ($unrecognized -and \"$_\".Contains($unrecognized)) { '\(unrecognizedVolume)' } "
+            + "else { \"Start-Process failed: $_\" }; "
+            + "exit 1 }"
     }
 
     // A prompt the event missed would show on the screen and as consent.exe in the guest's processes.

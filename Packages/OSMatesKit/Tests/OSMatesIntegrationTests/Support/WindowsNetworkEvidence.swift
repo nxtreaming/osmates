@@ -3,12 +3,54 @@ import OSMatesApplication
 import OSMatesDomain
 import Testing
 
+// PktMon's own capture of the guest's DHCP and ARP frames on its network adapter: `pktmon etl2pcap` reads only PktMon's
+// events, so a netsh trace converts to an empty pcapng.
+struct PacketCapture {
+    // In the guest, as LocalSystem writes it.
+    let trace: String
+
+    init(trace: String = #"C:\Users\Public\osmates-dhcp-"# + UUID().uuidString + ".etl") {
+        self.trace = trace
+    }
+
+    var capture: String { String(trace.dropLast(".etl".count)) + ".pcapng" }
+
+    // A packet that one filter matches is kept: DHCP's server and client ports, and ARP, which shows whether the
+    // adapter answers on the link at all.
+    static let filters = [
+        ["pktmon.exe", "filter", "add", "OSMatesDHCPServer", "-t", "UDP", "-p", "67"],
+        ["pktmon.exe", "filter", "add", "OSMatesDHCPClient", "-t", "UDP", "-p", "68"],
+        ["pktmon.exe", "filter", "add", "OSMatesARP", "-d", "ARP"],
+    ]
+    static let removeFilters = ["pktmon.exe", "filter", "remove"]
+
+    // Whole packets, on the network adapters only, so each frame shows once.
+    var start: [[String]] {
+        [Self.removeFilters] + Self.filters + [
+            ["pktmon.exe", "start", "--capture", "--comp", "nics", "--pkt-size", "0", "--file-name", trace]
+        ]
+    }
+
+    static let stop = ["pktmon.exe", "stop"]
+
+    var conversion: [String] { ["pktmon.exe", "etl2pcap", trace, "--out", capture] }
+
+    // tcpdump's words for each frame of the pcapng on the Mac, its addresses and DHCP options among them.
+    static func reading(_ file: String) -> [String] {
+        ["-n", "-e", "-v", "-r", file, "udp port 67 or udp port 68 or arp"]
+    }
+
+    static func packets(in file: URL) throws -> String {
+        try IntegrationEnvironment.run(URL(filePath: "/usr/sbin/tcpdump"), reading(file.path(percentEncoded: false)))
+    }
+}
+
 final class WindowsNetworkEvidence {
     let environment: IntegrationEnvironment
     let machine: String
     let began = Date.now
-    let guestTrace = #"C:\Users\Public\osmates-network-"# + UUID().uuidString + ".etl"
-    private var tracing = false
+    let capture = PacketCapture()
+    private var capturing = false
     private var records: [(String, String)] = []
 
     init(machine: String, environment: IntegrationEnvironment) {
@@ -38,28 +80,20 @@ final class WindowsNetworkEvidence {
                 machine, "wevtutil.exe", "set-log", "Microsoft-Windows-Dhcp-Client/Operational", "/enabled:true")
         }
         snapshot("before-route-deletion")
-        record("trace-start") {
-            let result = try environment.guestOutput(
-                machine, "netsh.exe", "trace", "start", "scenario=NetConnection", "capture=yes",
-                "provider=Microsoft-Windows-Dhcp-Client", "level=5",
-                "provider=Microsoft-Windows-NDIS", "level=5", "report=no", "persistent=no",
-                "maxsize=128", "tracefile=\(guestTrace)")
-            tracing = true
-            return result
+        record("capture-start") {
+            let said = try capture.start.map { try environment.guestOutput(machine, $0) }
+            capturing = true
+            return said.joined(separator: "\n")
         }
     }
 
-    func finish(keeping: Bool) {
-        if tracing {
-            record("trace-stop") { try environment.guestOutput(machine, "netsh.exe", "trace", "stop") }
-            tracing = false
+    // Kept on every run: the capture holds DHCP and ARP alone, a few kilobytes.
+    func finish() {
+        if capturing {
+            record("capture-stop") { try environment.guestOutput(machine, PacketCapture.stop) }
+            capturing = false
         }
-        guard keeping else {
-            record("trace-delete") {
-                try environment.guestOutput(machine, "cmd.exe", "/c", "del", guestTrace)
-            }
-            return
-        }
+        record("capture-filters-removed") { try environment.guestOutput(machine, PacketCapture.removeFilters) }
         snapshot("after-rebind")
         record("network-events") {
             try environment.guestOutput(
@@ -86,23 +120,19 @@ final class WindowsNetworkEvidence {
             }
         }
         record("machine-info") { try environment.run(environment.cli, "vm", "info", machine, "--json") }
-        record("trace-copy") {
+        record("capture-copy") {
             let local = environment.workDirectory.appending(path: "\(machine)-host-sleep.etl")
-            try environment.run(environment.cli, "vm", "copy", "\(machine):\(guestTrace)", local.path)
+            try environment.run(environment.cli, "vm", "copy", "\(machine):\(capture.trace)", local.path)
             Attachment.record(try Data(contentsOf: local), named: "\(machine)-host-sleep.etl")
-            return "Trace kept at \(local.path) and \(guestTrace)"
+            return "Capture kept at \(local.path) and \(capture.trace)"
         }
-        // The trace's packets as pcapng, which tcpdump reads on the Mac: each DHCP message Windows sent and took.
-        let guestCapture = guestTrace.replacingOccurrences(of: ".etl", with: ".pcapng")
-        record("trace-pcapng") {
-            try environment.guestOutput(machine, "pktmon.exe", "etl2pcap", guestTrace, "--out", guestCapture)
-        }
+        // Each DHCP message and ARP frame Windows sent and took, which tcpdump reads on the Mac.
+        record("capture-pcapng") { try environment.guestOutput(machine, capture.conversion) }
         record("dhcp-packets") {
             let local = environment.workDirectory.appending(path: "\(machine)-host-sleep.pcapng")
-            try environment.run(environment.cli, "vm", "copy", "\(machine):\(guestCapture)", local.path)
+            try environment.run(environment.cli, "vm", "copy", "\(machine):\(capture.capture)", local.path)
             Attachment.record(try Data(contentsOf: local), named: "\(machine)-host-sleep.pcapng")
-            return try environment.run(
-                URL(filePath: "/usr/sbin/tcpdump"), "-n", "-v", "-r", local.path, "udp port 67 or udp port 68")
+            return try PacketCapture.packets(in: local)
         }
         hostDHCP()
         for (label, text) in records {

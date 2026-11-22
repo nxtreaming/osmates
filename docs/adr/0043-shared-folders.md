@@ -281,8 +281,13 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
 ## Measurements
 
 Still to measure in the Windows suite's `shares` step on a clone of the Windows base: 1,000 files of 1 to 2 KB read
-twice in a share and twice in a copy on the machine's disk, and whether a program in a share starts through Run as
-administrator (point 2).
+twice in a share and twice in a copy on the machine's disk.
+
+Run as administrator on a program in a share (point 2), on a clone of the Windows base, Windows 11 build 26300,
+2026-11-21: `Start-Process -Verb RunAs` failed before any consent prompt with "This command cannot be run due to the
+error: The volume does not contain a recognized file system" (`ERROR_UNRECOGNIZED_VOLUME`, 1005). `FileSystemName` was
+`NTFS`, `virtiofs.exe` ran as LocalSystem, no `consent.exe` ran, and the program wrote nothing. An earlier run saw the
+same failure without its text. The amendment of 2026-11-22 below records the answer.
 
 ## Amendments
 
@@ -368,5 +373,11 @@ administrator (point 2).
 - Point 7 is amended by [ADR-0168](0168-writable-shares-report-return-paths.md) on 2026-11-10: `osmatesd` reads a
   writable share's folder for the files the Mac runs, so macOS asks once for OSMates too, and names the writable
   shares that hold a git repository.
+- Point 2 is amended on 2026-11-22 with the answer it left to measure: `FileSystemName` `NTFS` does not let a program
+  in a share start through Run as administrator. Windows refuses it before the consent prompt, saying the volume has
+  no recognized file system (Measurements). The guide's known issues tell the person to copy such a program to the
+  machine's disk and run it from there. The `shares` step expects the refusal, and checks that the same program copied
+  to the machine's disk is elevated after the prompt. Whether the cause is WinFsp's volume or `virtiofs.exe` is not
+  known; the step prints `fsutil fsinfo volumeinfo` of the drive and whether the elevated copy could write the share.
 
 Tests: `FUSEServerTests`, `VirtioFileSystemTests`, `FramebufferDropTests`, `PCISlotsTests`, `SharedFolderTests`, `MachineSettingChangeTests`, `WindowsAnswerFileTests`, `WindowsDriverTests`, `FileMachineStoreTests`, `HostFilesTests`, `GuestAgentClientTests`, `VirtualMachineRunnerTests`, `VirtualMachineRunnerDisplayTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`, `ClipboardFilesTests`, `ClipboardSyncTests`, `MessageEnvelopeTests`, `VirtualMachineToolboxShareTests`, `takes_absolute_windows_paths_on_the_display`, `refuses_what_is_not_a_drop`, `names_the_effect_as_the_host_reads_it`, `a_drop_round_trips_and_its_reply_is_checked`, `takes_a_point_on_the_display`, `a_drag_round_trips_and_its_reply_is_checked`, `every_method_refuses_unknown_fields`, `drops_files_on_the_window_at_the_point`, `drops_files_in_an_explorer_window`, `drops_nothing_on_a_window_that_takes_no_files`, `takes_the_files_of_a_drag_at_the_pointer`, `IntegrationTests.HypervisorEngine`, `servesSharesThroughVirtioFS`, `osmates-agent tests`, `MachineSettingChangeTests.flipsOnlyTheReadOnlyFlagOfTheNamedShare`, `VirtualMachineSupervisorTests.flipsReadOnlyAndKeepsTheFolder`, `VirtualMachineRunnerTests.flipsReadOnlyWhileItRuns`, `MachineSettingsModelTests`, `readOnlySendsOnlyTheFlag`, `aRunningMachineTakesReadOnlyLive`, `anotherFolderUnderTheSameNameIsAnotherRow`, `takes_absolute_macos_paths_on_the_display`, `ready_takes_nothing`, `macos_refuses_a_windows_path_before_its_helper`, `helper::macos::drags::tests`, `a_drop_crosses_to_the_helpers_window_and_back`, `a_take_answers_its_files_before_its_window_goes`, `a_locked_screen_takes_no_drop_or_drag`, `drag_calls_refuse_unknown_fields`, `makes_a_class_at_run_time`, `dropsInAMacOSGuestAtTheHostsPress`, `aMacOSDropWithoutItsWindowPressesNothing`, `aMacOSDropTellsWhyItsHelperRefusedIt`, `aLockedMacOSGuestSaysSoForADragOut`, `dragsOutOfAMacOSGuestOnceItsWindowWaits`, `copiesAFileDraggedOutOfAMacOSGuest`, `takesAMacOSGuestsDraggedFiles`, `refusesMacOSDraggedFilesThatAreNoPaths`, `waitsForTheHelpersWindow`, `FileDragMachineViewTests`.

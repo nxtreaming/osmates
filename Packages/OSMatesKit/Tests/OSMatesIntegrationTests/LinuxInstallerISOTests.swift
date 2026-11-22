@@ -50,7 +50,7 @@ extension IntegrationTests.LinuxInstaller {
         let again = ContinuousClock.now
         try environment.run(environment.cli, "vm", "start", name, "--wait", "agent", timeout: .seconds(300))
         print("Linux installer \(label) restart to agent: \((ContinuousClock.now - again).components.seconds) s")
-        #expect(try guest(name, "systemctl is-system-running || true", in: environment) == "running")
+        #expect(try guest(name, Self.systemState, in: environment) == "running")
         #expect(try guest(name, "systemctl --failed --no-legend --plain", in: environment) == "")
         #expect(try guest(name, "grep -o 'console=hvc0' /proc/cmdline", in: environment) == "console=hvc0")
         #expect(try guest(name, "getenforce", in: environment) == "Enforcing")

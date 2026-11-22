@@ -1,6 +1,8 @@
 #cloud-config
 # GNOME row on Ubuntu 26.04: GNOME on Wayland under GDM, signed in by itself as the test's account `osmates`,
-# without lock, blanking, sleep or first-login windows, then a reboot into it.
+# without lock, blanking, sleep or first-login windows, then a reboot into it. cloud-init's output also reaches the
+# console, which the test keeps when the session does not come.
+output: {all: "| tee -a /var/log/cloud-init-output.log /dev/hvc0"}
 package_update: true
 packages:
   - ubuntu-desktop-minimal

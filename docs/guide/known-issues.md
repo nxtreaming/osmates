@@ -101,6 +101,12 @@ A read can fail with "Error performing inpage operation", mostly during concurre
 
 Workaround: read the file again, or repeat the folder copy. `osmates vm copy` and `osmates vm clipboard read --files` retry for you. A folder copy can still fail.
 
+## Program in a Windows shared folder won't run as administrator
+
+**Run as administrator** on a program in a shared folder fails before Windows asks for permission. Windows says "The volume does not contain a recognized file system."
+
+Workaround: copy the program to the machine's disk, for example to your Downloads folder, and run it as administrator from there.
+
 ## Windows stalls around snapshots
 
 Snapshots, clones, `osmates run` and deletion can stall a busy Windows machine with a fragmented disk. After about 40 seconds, reads fail and programs can end. If a critical program ends, Windows stops with bugcheck `0xEF`.

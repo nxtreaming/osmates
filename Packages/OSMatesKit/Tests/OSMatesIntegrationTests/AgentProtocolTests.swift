@@ -64,6 +64,10 @@ extension IntegrationTests {
                 try await environment.waitForConsole(machine.spec, containing: "OSMATES-TEST-GUEST input-device event1")
             )
             try await Task.sleep(for: .seconds(2))
+            // The Mac's frames can trail what the guest drew; the pattern is whole once none comes.
+            try environment.run(
+                environment.cli, "vm", "wait", machine.spec.name, "--until", "stable", "--quiet", "1000", "--timeout",
+                "20")
             return machine.spec
         }
 
@@ -97,10 +101,15 @@ extension IntegrationTests {
             let capture = try #require(responses[3]?["result"] as? [String: Any])
             let content = try #require(capture["content"] as? [[String: Any]])
             let encoded = try #require(content.first { $0["type"] as? String == "image" }?["data"] as? String)
-            let image = try TestPattern.image(fromPNG: try #require(Data(base64Encoded: encoded)))
+            let png = try #require(Data(base64Encoded: encoded))
+            let image = try TestPattern.image(fromPNG: png)
             #expect(image.width == 512 && image.height == 384)
-            let square = try #require(try TestPattern.yellowSquare(in: image))
-            #expect(abs(square.minX - 100) <= 1 && abs(square.minY - 50) <= 1, "Square at \(square)")
+            let square = try TestPattern.yellowSquare(in: image)
+            let isInPlace = square.map { abs($0.minX - 100) <= 1 && abs($0.minY - 50) <= 1 } == true
+            if !isInPlace {
+                Attachment.record(png, named: "\(spec.name)-capture.png")
+            }
+            #expect(isInPlace, "Square at \(String(describing: square))")
             // Codex drops images that come with structured content, so the scale is in the text.
             #expect(capture["structuredContent"] == nil)
             let caption = content.compactMap { $0["text"] as? String }.joined()

@@ -2099,12 +2099,16 @@ extension IntegrationTests {
             Attachment.record(console, named: "\(spec.name)-console.txt")
             for line in [
                 "secureboot: Secure boot enabled", "TPMEventLog=", "ACPI: SPCR: console: pl011",
-                "ACPI: PCI Root Bridge [PCI0]", "OS now controls", "nvme0n1: p1", "SMBIOS 3.1.0 present.",
+                "ACPI: PCI Root Bridge [PCI0]", "OS now controls", "SMBIOS 3.1.0 present.",
                 "DMI: OSMates Virtual Machine Arm64/Virtual Machine Arm64, BIOS \(firmware.version) ",
                 "DMI: Memory slots populated: 1/1",
             ] {
                 #expect(console.contains(line), "\(line)")
             }
+            // Each disk is an NVMe controller of its own, and Linux numbers them as they come up, the boot disk either.
+            #expect(
+                console.contains(/nvme[0-9]+n1: p1/),
+                "\(console.split(separator: "\n").filter { $0.contains("nvme") })")
             let tpm = TPMProbe(console: console)
             print("Debian's TPM: \(tpm.summary)")
             #expect(tpm["driver"] == "tpm_crb", "\(tpm.summary)")

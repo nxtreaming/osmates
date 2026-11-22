@@ -3,8 +3,8 @@ import OSMatesDomain
 import Testing
 
 // ADR-0198: Ubuntu's uvcvideo streams OSMates Camera, with a Debug worker's TestCamera pattern in place of the Mac's
-// camera, so the frames are known and macOS is never asked. The probe installs v4l-utils and the kernel's extra
-// modules over the machine's network.
+// camera, so the frames are known and macOS is never asked. The probe installs v4l-utils, and the kernel's extra
+// modules where uvcvideo is one of them, over the machine's network.
 extension IntegrationTests.HypervisorEngine {
     static let testCamera = (domain: "com.osmates.OSMates.Worker", key: "TestCamera")
 
@@ -19,8 +19,15 @@ extension IntegrationTests.HypervisorEngine {
             done
             export DEBIAN_FRONTEND=noninteractive
             apt-get update -q > /tmp/apt.log 2>&1
-            apt-get install -y -q v4l-utils "linux-modules-extra-$(uname -r)" >> /tmp/apt.log 2>&1
-            say "CAMERA apt $?"
+            apt-get install -y -q v4l-utils >> /tmp/apt.log 2>&1
+            apt=$?
+            # The extra modules are a package of their own only on some of Ubuntu's kernels.
+            if [ "$apt" = 0 ] && ! modinfo uvcvideo > /dev/null 2>&1; then
+              apt-get install -y -q "linux-modules-extra-$(uname -r)" >> /tmp/apt.log 2>&1
+              apt=$?
+            fi
+            [ "$apt" = 0 ] || tail -n 20 /tmp/apt.log | while IFS= read -r line; do say "CAMERA apt: $line"; done
+            say "CAMERA apt $apt"
             modprobe uvcvideo
             sleep 3
             say "CAMERA name $(cat /sys/class/video4linux/video0/name)"

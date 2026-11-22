@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import OSMatesApplication
 import OSMatesDomain
 import Synchronization
 import Testing
@@ -108,6 +109,13 @@ extension IntegrationTests {
             }
             let machine = try Self.decoder.decode(MachineDetails.self, from: Data(json.utf8))
             let seconds = Double((ContinuousClock.now - started).components.seconds)
+            // The listing is read once a second and the last steps can come in less; the job keeps each of them.
+            let job = try Self.decoder.decode(
+                [JobStatus].self, from: Data(environment.run(environment.cli, "job", "list", "--json").utf8)
+            ).last { ($0.kind == .createMachine || $0.kind == .resumeCreation) && $0.machine == name }
+            if let kept = job?.creationSteps {
+                steps = kept
+            }
             return Created(
                 machine: machine, steps: steps, seconds: seconds, setUpWorkerFound: setUpWorkerFound, windows: windows)
         }
@@ -592,6 +600,29 @@ extension IntegrationTests {
             }
         }
 
+        // What a desktop row without its session did, read while the machine runs: a stop ends the worker's log, and the
+        // set-up's own log is on the guest's disk alone, which ssh reads without an agent.
+        private func keepTheSetUp(of name: String, since started: Date, in environment: IntegrationEnvironment) {
+            let worker = (try? environment.workerLog(of: name, since: started).joined(separator: "\n")) ?? ""
+            Attachment.record(worker.isEmpty ? "no worker log" : worker, named: "\(name)-worker.txt")
+            let console =
+                (try? environment.run(
+                    environment.cli, "vm", "logs", name, "--source", "console", "--bytes",
+                    "\(VirtualMachineSupervisor.maximumLog)")) ?? "the console was not read"
+            Attachment.record(console, named: "\(name)-console.txt")
+            let setUp =
+                (try? IntegrationEnvironment.finished(
+                    environment.cli,
+                    [
+                        "ssh", name, "--", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-n",
+                        "sudo -n sh -c 'cloud-init status --long; tail -c 65536 /var/log/cloud-init-output.log'",
+                    ], timeout: .seconds(180))).map {
+                    $0.worked ? $0.output : "ssh did not read it: \($0.output)\($0.errors)"
+                }
+                ?? "ssh did not run"
+            Attachment.record(setUp, named: "\(name)-cloud-init-output.txt")
+        }
+
         // Compare the time to a session, the display manager, the session's type and user, first-login windows,
         // lock or blank after 10 idle minutes, the dialog, the resize and the power key's stop.
         @Test(.timeLimit(.minutes(80)), arguments: WaylandRow.selected)
@@ -606,6 +637,7 @@ extension IntegrationTests {
                 ], name: name, timeout: .seconds(600), in: environment)
             print("Linux desktop \(row.rawValue) creation: \(created.seconds) s")
             let started = ContinuousClock.now
+            let startedAt = Date.now
             // The fixture installs the desktop before cloud-final installs the agent, then reboots.
             try environment.run(environment.cli, "vm", "start", name, "--no-window")
             let signedIn = try await environment.eventually(timeout: .seconds(2400), every: .seconds(10)) {
@@ -614,6 +646,9 @@ extension IntegrationTests {
             print(
                 "Linux desktop \(row.rawValue) start to a session: \((ContinuousClock.now - started).components.seconds) s"
             )
+            if !signedIn {
+                keepTheSetUp(of: name, since: startedAt, in: environment)
+            }
             #expect(signedIn, "\(row.rawValue): the account's session")
             guard signedIn else { return }
             let manager = try guest(
