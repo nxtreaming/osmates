@@ -406,8 +406,9 @@ import Testing
         #expect(host[file: "/Users/dat/result.txt"] == Data("out".utf8))
         #expect(host.fromGuest.map(\.path) == ["/Users/dat/result.txt"], "copied out through the quarantining call")
         #expect(try await output.read(.standardOutput, of: job.id, at: 0, length: 10) == Data("ran".utf8))
-        // The clone was stopped and, being ephemeral, deleted once its worker said so and ended, before the job ended.
-        #expect(control.stopCount > 0)
+        // The clone was turned off and, being ephemeral, deleted once its worker said so and ended, before the job
+        // ended.
+        #expect(control.powerOffCount > 0)
         #expect(await store.configurations[id] == nil)
         #expect(await store.configurations[source.id] != nil)
     }

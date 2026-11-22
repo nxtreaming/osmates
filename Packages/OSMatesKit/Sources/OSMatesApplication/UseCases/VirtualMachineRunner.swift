@@ -1878,7 +1878,8 @@ public actor VirtualMachineRunner {
         var isTheAgents: Bool
     }
 
-    static let guestAgentRetryInterval = Duration.milliseconds(500)
+    // A connection to a port nobody listens on yet fails at once, so a booting guest's agent is asked often.
+    static let guestAgentRetryInterval = Duration.milliseconds(100)
 
     // The time the guest ran since `start`: the Mac's sleep and the host's holds stand it still (ADR-0071, ADR-0109).
     func guestTime(since start: SuspendingClock.Instant) -> Duration {

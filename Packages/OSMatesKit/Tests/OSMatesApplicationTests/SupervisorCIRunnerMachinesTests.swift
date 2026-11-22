@@ -58,9 +58,9 @@ import Testing
         return id
     }
 
-    // Stopped, then deleted once its worker said so and ended.
+    // Turned off, then deleted once its worker said so and ended.
     func isDeleted(_ id: VirtualMachineID) async throws {
-        try await eventually { control.stopCount > 0 }
+        try await eventually { control.powerOffCount > 0 }
         try await eventually { await store.configurations[id] == nil }
     }
 

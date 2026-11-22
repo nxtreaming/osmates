@@ -28,7 +28,7 @@ import Testing
     }
 
     // Checks in each clone's worker with a guest whose programs exit as `exitCode` says for the clone's name, and
-    // ends the worker once osmatesd stops the clone, as a worker does.
+    // ends the worker once osmatesd stops the clone or turns it off, as a worker does.
     func workers(exitCode: @escaping @Sendable (String) -> Int32) -> Task<Void, Never> {
         let (launcher, store, supervisor) = (launcher, store, supervisor)
         return Task {
@@ -50,7 +50,8 @@ import Testing
                     try? await supervisor.report(.running, detail: nil, for: id)
                     checked[id] = (worker, control)
                 }
-                for (id, entry) in checked where entry.control.stopCount > 0 && !ended.contains(id) {
+                for (id, entry) in checked
+                where entry.control.stopCount + entry.control.powerOffCount > 0 && !ended.contains(id) {
                     try? await supervisor.report(.stopped, detail: nil, for: id)
                     launcher.exit(entry.worker)
                     ended.insert(id)

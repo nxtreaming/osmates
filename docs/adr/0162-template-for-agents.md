@@ -117,35 +117,76 @@ date: 2026-11-09
 
 ## Measurements
 
-Measured on 2026-11-21 on `75402121`: 20 runs of `osmates run -- true` on a template the library already had, one
-after the other, at a load of 3 to 5. Each exit waits for the clone's stop and delete (Amendments):
+20 runs of `osmates run -- true` from command to exit, on a Mac shared with other builds, each build on a template it
+made, the image cached. Load is the load average over the minute and the five minutes before the runs began. The
+set-up boot, `vm create --image agent-linux`, took 10.6 to 21.1 s.
 
-| Build | Median to exit | 95th percentile | Fastest | Slowest |
+| Build | How it ran | Release median (p95) | Debug median (p95) | Release lines: Starting, Running |
 |---|---|---|---|---|
-| Release | 8.89 s | 9.29 s | 8.49 s | 9.37 s |
-| Debug | 9.22 s | 9.63 s | 8.69 s | 9.71 s |
+| 2026-11-21, main at 75402121, on a template of 2026-11-14 | Load not noted | 8.89 s (9.29 s) | 9.22 s (9.63 s) | 1.16 s, 6.47 s |
+| main at 2bd9d0b7, before the amendments of 2026-11-22 | Alone, load 33 to 50 | 9.25 s (14.38 s) | not run | 1.15 s, 6.41 s |
+| main at 2bd9d0b7 | One build after the other: Release at load 36 to 68, Debug 9 to 29 | 9.28 s (14.79 s) | 9.20 s (9.53 s) | 1.31 s, 6.60 s |
+| With the amendments of 2026-11-22 | One build after the other: Release at load 5 to 13, Debug 29 to 46 | 4.25 s (10.89 s) | 9.45 s (13.37 s) | 1.16 s, 4.29 s |
+| main at 2bd9d0b7 | Side by side, load 10 to 70 | 9.74 s (18.07 s) | 9.51 s (11.19 s) | 1.34 s, 7.61 s |
+| With the amendments of 2026-11-22 | Side by side, load 10 to 70 | 5.03 s (14.55 s) | 5.10 s (14.93 s) | 1.30 s, 5.02 s |
 
-The Release runs split by the command's lines, as the median and 95th percentile of each part:
+Side by side, five runs of each build went in turn, four rounds, so the Mac's load fell on both. Load over about 40
+slows any guest's boot: each build had a fast group and a slow one, 8.9 to 10.4 s against 13.6 to 18.5 s before, 3.9
+to 4.8 s against 8.2 to 15.0 s after. The amended Release build's 4.25 s at load 5 to 13 is the median under the
+target; five more of its runs took 4.16 to 4.57 s at load 17 to 23. Starting and Running are the CLI's lines, which
+it polls once a second.
 
-| Part | From | To | Median | 95th percentile |
-|---|---|---|---|---|
-| Clone | the command | `Starting` | 1.16 s | 1.18 s |
-| Boot | `Starting` | `Running` | 5.31 s | 5.35 s |
-| Discard | `Running` | exit | 2.41 s | 2.84 s |
+Where a run's time goes, as medians of the same 20 runs per build from the audit trail's records of each clone:
 
-The median from the command to `Running` was 6.47 s, so the clone and its boot alone miss point 7's target of a
-median under 5 seconds before the discard begins. The Debug runs kept no lines. 8 of the 20 Release runs printed "the
-guest's network: no name service: none of the guest's name servers answered: 127.0.0.53 failed (response code 2)"
-between `Running` and the exit. On the Debug build, a clone's worker peaked at 52 MiB of
-[ADR-0149](0149-worker-memory-budget-and-notifications.md)'s 512 MiB budget.
+| Part | Before | After |
+|---|---|---|
+| The command to the clone's record: the CLI, its job, the template, the clone | 0.39 s | 0.35 s |
+| The clone to its start | 0.06 s | 0.07 s |
+| The start: the worker, the configuration, the framework's start | 0.40 s | 0.41 s |
+| The boot to the verdict on the guest's network | 5.24 s | 3.24 s |
+| The program, from the verdict to the clone's stop | 0.87 s | 0.24 s |
+| The stop | 2.72 s | 0.11 s |
+| The delete | 0.06 s | 0.06 s |
+| The delete to the exit | 0.16 s | 0.12 s |
 
-Still to measure in `IntegrationTests.TemplateForAgents`: the set-up boot's length, which this run did not time since
-the template was there, and three runs at once without the Mac swapping.
+On a quieter Mac the boot of the amended build splits into the firmware, shim, GRUB and loading the 37 MB kernel and
+37 MB initrd, 1.20 to 1.30 s from the framework's start to the kernel's, then 1.79 to 1.90 s from the kernel to the
+agent's first answer, of which userspace is 1.67 s: cloud-init's single process and local stage 0.58 s, the network
+to the DHCP answer, cloud-init's network stage 0.26 s with the SSH host keys 0.14 s, then `sysinit.target` and the
+agent. Before, networkd's wait for the link-local address held `sysinit.target` 1.8 s more, and the agent answered
+3.8 s after the kernel started.
+
+A template made by an earlier build: each clone's agent updated itself at its first connection, within the second
+its events name, and a run took 5.85 s (load 4 to 17), most of the difference being that template's DAD wait. Right
+after the update the readiness check's lookup through `127.0.0.53` can meet the old agent's resolved drop-in before
+the worker carries DNS to the new one, so the run warns "no name service: 127.0.0.53 failed (response code 2)", as
+8 of the 20 Release runs of 2026-11-21 did on its template of 2026-11-14; no run on a template of its own build warned.
+
+Not measured here: three runs at once (one guest at a time); a clone's worker peaked at 52 MiB of its 512 MiB on
+2026-11-21.
 
 ## Amendments
 
 - Point 7 is amended on 2026-11-19: a run's exit now waits for its clone's stop and delete
   ([ADR-0033](0033-clones-and-runs.md) point 7), so the median from command to exit includes the clone's shutdown.
+- Point 2 is amended on 2026-11-22: the creation's seed also writes `/etc/sysctl.d/60-osmates-template.conf`,
+  `net.ipv6.conf.en*.accept_dad = 0`, so a clone's Ethernet link skips duplicate address detection (RFC 4862 section
+  5.4). networkd keeps a link unconfigured until its link-local address has left DAD, and cloud-init's network stage,
+  `sysinit.target` and so the agent waited for that: 1.8 seconds of each run after the DHCP answer. Each clone has a
+  MAC address of its own, so its link-local address is its own too. A template turned back into a machine keeps the
+  file; a template made before this keeps the wait until it is made again.
+- Point 7 is amended on 2026-11-22: a run's clone is turned off at once instead of shut down
+  ([ADR-0033](0033-clones-and-runs.md) point 7, amended), the worker tries a booting guest's agent every 100 ms where
+  it waited 500 ms between tries, and a run looks for the worker's verdict on the guest's network every 100 ms where
+  it looked every 500 ms. A clone's per-boot script reloads systemd no more and its console script rebuilds no GRUB
+  menu ([ADR-0090](0090-linux-machines-from-arm-disk-images.md) point 11 and
+  [ADR-0073](0073-guest-disk-space-and-kernel-faults.md) point 7, amended), which took the guest's two vCPUs while
+  its agent answered and the program ran: three reloads of 66 to 75 ms, 0.26 s from the first's start to the last's
+  end, 3.6 s into a clone's boot, and about 0.35 s of `update-grub`. The two polls were not measured alone: a look
+  comes on average half its interval after what it waits for, so each saves about 0.2 s, of the boot's 2.0 s cut (the
+  rest is point 2's DAD wait) and of the program's 0.63 s cut (the rest is the reloads and the menu). The stop went
+  from 2.72 s to 0.11 s. The target is met on a Mac that is not busy: 4.25 s on the Release build at load 5 to 13.
+  Side by side with main at load 10 to 70 the median was 5.03 s (Measurements).
 
 Tests: `AgentTemplateTests`, `CloudInitSeedTests.sealsOnlyATemplatesSetUp`,
 `VirtualMachineSupervisorTests.makesTheTemplateForAgentsInOneSetUpBoot`,
@@ -158,5 +199,7 @@ Tests: `AgentTemplateTests`, `CloudInitSeedTests.sealsOnlyATemplatesSetUp`,
 `VirtualMachineSupervisorTests.aNewOneIsNumberedPastAMachineOfItsName`,
 `AgentGateTests.namesTheTemplateForAgentsOrRefuses`, `AgentGateTests.refusesMakingTheTemplateForAgents`,
 `VirtualMachineToolboxAgentTemplateTests`, `ExplanationTextTests.kindsSayWhetherToTryAgainOrHandOverAnotherFile`,
-`DomainFuzzTests` (`template-seal-console`),
-`IntegrationTests.TemplateForAgents`.
+`DomainFuzzTests` (`template-seal-console`), `DisposableRunDiscardTests`,
+`VirtualMachineSupervisorTests.readinessTakesTheVerdictSoonAfterItComes`,
+`RunnerSilentStartTests.aBootingGuestsAgentIsTriedOften`, `CloudInitSeedTests.aBootThatFindsItsUnitsReloadsNothing`,
+`CloudInitSeedTests.aCloneKeepsTheMenuItsSourceMade`, `IntegrationTests.TemplateForAgents`.

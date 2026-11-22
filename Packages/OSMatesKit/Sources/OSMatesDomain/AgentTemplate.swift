@@ -31,6 +31,13 @@ public enum TemplateSeal {
     public static let consolePrefix = "OSMATES-TEMPLATE "
     static let scriptPath = "/usr/local/lib/osmates/template-seal"
 
+    // A clone's Ethernet link skips duplicate address detection (RFC 4862 section 5.4, accept_dad in the kernel's
+    // ip-sysctl): each clone has a MAC address of its own, so its link-local address is too, and networkd holds the
+    // link unconfigured until that address leaves DAD, a second or two after the DHCP answer. cloud-init's network
+    // stage, sysinit.target and the agent wait for that.
+    static let sysctlPath = "/etc/sysctl.d/60-osmates-template.conf"
+    static let sysctl = "net.ipv6.conf.en*.accept_dad = 0\n"
+
     // The serial getty's prompt and systemd's terminal resets end without a newline, so each line starts on its own.
     static func script(user: String) -> String {
         """

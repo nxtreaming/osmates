@@ -13,6 +13,9 @@ public struct ReadyGuest: Sendable {
 }
 
 extension VirtualMachineService {
+    // The worker's verdict comes a moment after the agent's answer; the command waits for it.
+    static var readinessPoll: Duration { .milliseconds(100) }
+
     // Waits for the agent by `GuestWait.readiness(timeout)`, which waits longer for a booting guest that writes to its
     // disks (ADR-0071), then returns as soon as the worker has a verdict on the guest's network, whatever it is, and
     // otherwise what the agent reports once `timeout` from the call has passed.
@@ -31,7 +34,7 @@ extension VirtualMachineService {
                 return ReadyGuest(info: latest, readiness: readiness)
             }
             guard SuspendingClock.now < deadline else { return ReadyGuest(info: latest, readiness: nil) }
-            try await Task.sleep(for: .milliseconds(500))
+            try await Task.sleep(for: Self.readinessPoll)
         }
     }
 }

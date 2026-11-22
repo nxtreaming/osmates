@@ -75,9 +75,9 @@ import Testing
         #expect(script.contains("\nuser='dat'\nif id \"$user\""))
         #expect(script.contains("if [ -d /run/systemd/system ]; then"))
         #expect(
-            script.contains("cat > /etc/systemd/system/osmates-agent.service << 'EOF'\n\(CloudInitSeed.agentUnit)EOF\n")
-        )
-        #expect(script.contains("systemctl enable osmates-agent.service"))
+            script.contains(
+                "write_unit /etc/systemd/system/osmates-agent.service << 'EOF'\n\(CloudInitSeed.agentUnit)EOF\n"))
+        #expect(script.contains(Self.enablesBoth))
         #expect(script.contains("elif command -v openrc-run > /dev/null; then"))
         #expect(script.contains("cat > /etc/init.d/osmates-agent << 'EOF'\n\(CloudInitSeed.openRCScript)EOF\n"))
         #expect(script.contains("rc-update add osmates-agent default"))
@@ -116,9 +116,8 @@ import Testing
         #expect(systemd.count == 2)
         #expect(
             systemd[0].contains(
-                "cat > /etc/systemd/system/osmates-rosetta.service << 'EOF'\n\(CloudInitSeed.rosettaUnit)EOF\n"))
-        #expect(systemd[0].contains("systemctl daemon-reload\n    systemctl enable osmates-agent.service\n"))
-        #expect(systemd[0].contains("systemctl enable osmates-rosetta.service\n"))
+                "write_unit /etc/systemd/system/osmates-rosetta.service << 'EOF'\n\(CloudInitSeed.rosettaUnit)EOF\n"))
+        #expect(systemd[0].contains(Self.enablesBoth))
         #expect(!systemd[1].contains("rosetta"), "OpenRC guests register when the agent connects")
         #expect(!seed.userData.contains("osmates-rosetta.service\"\n"), "no unit in write_files")
     }
@@ -163,14 +162,116 @@ import Testing
         #expect(shell.terminationStatus == 0)
     }
 
+    static let enablesBoth =
+        "    if [ -n \"$units\" ]; then\n"
+        + "        systemctl reenable --no-reload osmates-agent.service osmates-rosetta.service\n"
+        + "        systemctl daemon-reload\n"
+        + "    else\n"
+        + "        for unit in osmates-agent.service osmates-rosetta.service; do\n"
+        + "            systemctl is-enabled -q \"$unit\" || systemctl enable --no-reload \"$unit\"\n"
+        + "        done\n"
+        + "    fi\n"
+
+    // Runs `script` with /bin/sh in `folder`, its PATH starting with `folder/bin`.
+    static func runShell(_ script: String, in folder: URL) throws -> Int32 {
+        let shell = Process()
+        shell.executableURL = URL(filePath: "/bin/sh")
+        shell.arguments = ["-c", script]
+        shell.currentDirectoryURL = folder
+        shell.environment = ["PATH": folder.appending(path: "bin").path + ":/usr/bin:/bin"]
+        try shell.run()
+        shell.waitUntilExit()
+        return shell.terminationStatus
+    }
+
+    static func tool(_ name: String, _ body: String, in folder: URL) throws {
+        let bin = folder.appending(path: "bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let file = bin.appending(path: name)
+        try Data("#!/bin/sh\n\(body)\n".utf8).write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+    }
+
+    // A clone's boot finds the units its source wrote, so systemd reloads nothing while its agent starts. Units that
+    // changed are written, linked afresh and reloaded once; a unit found disabled is enabled without a reload.
+    @Test(.timeLimit(.minutes(1))) func aBootThatFindsItsUnitsReloadsNothing() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-units-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Self.tool(
+            "systemctl",
+            """
+            echo "$*" >> "$PWD/calls"
+            case $1 in
+            is-enabled) [ -f "$PWD/enabled-$3" ] ;;
+            enable | reenable) for unit in "$@"; do case $unit in *.service) touch "$PWD/enabled-$unit" ;; esac; done ;;
+            esac
+            """, in: folder)
+        let script = CloudInitSeed.installScript(user: nil)
+        let start = try #require(script.range(of: "    units=\n"))
+        let end = try #require(script.range(of: "    # cloud-init's timezone module"))
+        let boot =
+            "set -eu\n"
+            + script[start.lowerBound..<end.lowerBound].replacingOccurrences(
+                of: "/etc/systemd/system/", with: folder.path + "/")
+        let calls = folder.appending(path: "calls")
+        func booted() throws -> String {
+            #expect(try Self.runShell(boot, in: folder) == 0)
+            defer { try? FileManager.default.removeItem(at: calls) }
+            return try String(contentsOf: calls, encoding: .utf8)
+        }
+        let relinked = "reenable --no-reload osmates-agent.service osmates-rosetta.service\ndaemon-reload\n"
+        let asked = "is-enabled -q osmates-agent.service\nis-enabled -q osmates-rosetta.service\n"
+
+        #expect(try booted() == relinked)
+        #expect(try booted() == asked)
+        let unit = folder.appending(path: "osmates-agent.service")
+        #expect(try String(contentsOf: unit, encoding: .utf8) == CloudInitSeed.agentUnit)
+
+        try Data("[Unit]\n".utf8).write(to: unit)
+        #expect(try booted() == relinked)
+        #expect(try String(contentsOf: unit, encoding: .utf8) == CloudInitSeed.agentUnit)
+        #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "osmates-agent.service.new").path))
+
+        try FileManager.default.removeItem(at: folder.appending(path: "enabled-osmates-rosetta.service"))
+        #expect(try booted() == asked + "enable --no-reload osmates-rosetta.service\n")
+    }
+
+    // A clone's new instance finds the console settings and a menu made after them, so update-grub does not run again;
+    // settings that changed, or a menu older than them, run it.
+    @Test(.timeLimit(.minutes(1))) func aCloneKeepsTheMenuItsSourceMade() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-grub-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let menu = folder.appending(path: "grub.cfg").path
+        // The menu update-grub writes is an hour newer than the settings, whatever the clock's resolution.
+        try Self.tool(
+            "update-grub", "echo ran >> \"$PWD/updates\"; touch -t \"$(date -v+1H +%Y%m%d%H%M)\" \"\(menu)\"",
+            in: folder)
+        try Self.tool("findmnt", "echo /", in: folder)
+        try Self.tool("fsfreeze", "exit 0", in: folder)
+        let script = CloudInitSeed.consoleScript
+            .replacingOccurrences(of: "/etc/default/grub.d", with: folder.appending(path: "grub.d").path)
+            .replacingOccurrences(of: "/boot/grub/grub.cfg", with: menu)
+        let updates = folder.appending(path: "updates")
+
+        #expect(try Self.runShell(script, in: folder) == 0)
+        #expect(try Self.runShell(script, in: folder) == 0)
+        #expect(try String(contentsOf: updates, encoding: .utf8) == "ran\n")
+
+        try Data("GRUB_CMDLINE_LINUX_DEFAULT=quiet\n".utf8)
+            .write(to: folder.appending(path: "grub.d/90-osmates-console.cfg"))
+        #expect(try Self.runShell(script, in: folder) == 0)
+        #expect(try String(contentsOf: updates, encoding: .utf8) == "ran\nran\n")
+    }
+
     // The OSMATES disc's copy, for an imported machine: no account is touched (ADR-0147 point 3).
     @Test func aScriptWithoutAccountLeavesAccountsAlone() {
         let script = CloudInitSeed.installScript(user: nil)
         for account in ["user=", "usermod", "doas", "getent"] {
             #expect(!script.contains(account), "\(account)")
         }
-        #expect(script.contains("systemctl enable osmates-agent.service"))
-        #expect(script.contains("systemctl enable osmates-rosetta.service"))
+        #expect(script.contains(Self.enablesBoth))
         #expect(script.contains("rc-update add osmates-agent default"))
     }
 
@@ -350,8 +451,8 @@ import Testing
                     + #"systemd.tty.rows.hvc0=24 systemd.tty.columns.hvc0=80""#))
         #expect(
             script.contains(
-                "    cat > /etc/default/grub.d/90-osmates-console.cfg << 'EOF'\n"
-                    + "\(CloudInitSeed.consoleGrubSettings)EOF\n    update-grub\n"))
+                "    cat > \"$settings.new\" << 'EOF'\n\(CloudInitSeed.consoleGrubSettings)EOF\n"))
+        #expect(script.contains("    mv \"$settings.new\" \"$settings\"\n    update-grub\nfi\n"))
         // ADR-0079: GRUB, which reads the disk without the journal, finds the new menu after a power cut.
         #expect(
             script.hasSuffix(

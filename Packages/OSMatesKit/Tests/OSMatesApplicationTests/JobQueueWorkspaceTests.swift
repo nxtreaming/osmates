@@ -94,7 +94,7 @@ import Testing
             try await eventually { control.guest.startedProcesses.count >= 2 }
             try await jobs.cancelJob(job.id)
         }
-        try await eventually { control.stopCount > 0 }
+        try await eventually { control.stopCount + control.powerOffCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: clone)
         launcher.exit(21)
         return (try await jobs.job(job.id, waiting: .seconds(10)), clone)
@@ -118,6 +118,7 @@ import Testing
         #expect(
             result.workspace?.patchPath == "/Users/dat/out/run.patch" && host[file: "/Users/dat/out/run.patch"] != nil)
         #expect(diffs() == 1, "the stop took no second diff")
+        #expect(control.powerOffCount == 1 && control.stopCount == 0, "the run took its diff: turned off at once")
         try await eventually { await store.configurations[clone] == nil }
     }
 
@@ -143,7 +144,48 @@ import Testing
                 source: "base", process: GuestProcessRequest(["make"]),
                 workspace: WorkspaceRequest(folder: "/Users/dat/app")))
         #expect(status.state == .failed && diffs() == 2)
+        #expect(control.stopCount == 1 && control.powerOffCount == 0, "the guest ran until its stop took the diff")
         try await eventually { await store.configurations[clone] == nil }
+    }
+
+    // A clone the run could not discard is the job's last progress, with the agent's words a piece apart (ADR-0102).
+    // The host holds the clone, so its stop takes no diff and asks the guest, which refuses in words of its own.
+    @Test func aDiscardFailureKeepsTheAgentsWordsApart() async throws {
+        _ = try await source()
+        control.guest.endless = ["make"]
+        control.onStop = { throw ServiceError.guestRequestFailed(HostileGuest.hostile) }
+        guest.changes.withLock { $0 = GuestCommandResult(exitCode: 1, standardError: Data("broken".utf8)) }
+        let job = try await jobs.startJob(
+            .run(
+                RunRequest(
+                    source: "base", process: GuestProcessRequest(["make"]),
+                    workspace: WorkspaceRequest(folder: "/Users/dat/app"))))
+        try await eventually { !launcher.launched.isEmpty }
+        let clone = try #require(launcher.launched.last)
+        _ = try await supervisor.checkIn(clone, worker: 21, control: control)
+        try await supervisor.report(.running, detail: nil, for: clone)
+        let agent = control.guest
+        func program() -> String? { agent.startedProcesses.first { agent.request(of: $0)?.arguments == ["make"] } }
+        try await eventually { program() != nil }
+        let make = try #require(program())
+        let hold = PauseReason.volumeLow(path: "/Users/dat/Library", resumesAt: 6 << 30)
+        try await supervisor.report(.paused, detail: hold.description, pauseReason: hold, for: clone)
+        control.guest.end(make, exitCode: 0)
+        let status = try await jobs.job(job.id, waiting: .seconds(10))
+
+        #expect(status.state == .failed, "\(status)")
+        #expect(control.stopCount == 1 && control.powerOffCount == 0, "a hold of the host's: the guest is asked")
+        let message = try #require(status.progress?.message, "\(status)")
+        guard case .host(let opening)? = message.pieces.first else {
+            Issue.record("\(message)")
+            return
+        }
+        #expect(opening.hasPrefix("base-run-") && opening.contains(" could not be stopped and deleted: "))
+        let guests = message.pieces.compactMap { if case .guest(let words) = $0 { words } else { nil } }
+        #expect(guests.contains { $0.contains("OSMCANARY") }, "\(message)")
+        #expect(
+            !message.pieces.contains { if case .host(let words) = $0 { words.contains("OSMCANARY") } else { false } })
+        #expect(status.steps?.last?.step == .delete && status.steps?.last?.problem != nil, "\(status)")
     }
 
     @Test func discardsTheWorkspaceWhenCancelled() async throws {

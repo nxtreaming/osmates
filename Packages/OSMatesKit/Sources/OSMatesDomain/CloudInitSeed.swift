@@ -135,7 +135,11 @@ public struct CloudInitSeed: Hashable, Sendable {
                 (Self.agentInstallScriptPath, "0755", Self.installScript(user: user)),
                 (Self.consoleScriptPath, "0755", Self.consoleScript(for: console)),
             ] + (desktop?.files(user: user) ?? [])
-            + (sealsTemplate ? [(TemplateSeal.scriptPath, "0755", TemplateSeal.script(user: user))] : [])
+            + (sealsTemplate
+                ? [
+                    (TemplateSeal.sysctlPath, "0644", TemplateSeal.sysctl),
+                    (TemplateSeal.scriptPath, "0755", TemplateSeal.script(user: user)),
+                ] : [])
         let merge: [(String, YAML)] =
             merging
             ? [
@@ -280,13 +284,31 @@ public struct CloudInitSeed: Hashable, Sendable {
         fi
         [ -f "$agent" ] || exit 0
         if [ -d /run/systemd/system ]; then
-            cat > \(agentUnitPath) << 'EOF'
+            # A boot that finds the units as they are reloads nothing: a reload holds systemd's other requests, the
+            # agent's among them.
+            units=
+            write_unit() {
+                cat > "$1.new"
+                if cmp -s "$1.new" "$1"; then
+                    rm -f "$1.new"
+                else
+                    mv "$1.new" "$1"
+                    units=changed
+                fi
+            }
+            write_unit \(agentUnitPath) << 'EOF'
         \(agentUnit)EOF
-            cat > \(rosettaUnitPath) << 'EOF'
+            write_unit \(rosettaUnitPath) << 'EOF'
         \(rosettaUnit)EOF
-            systemctl daemon-reload
-            systemctl enable osmates-agent.service
-            systemctl enable osmates-rosetta.service
+            # Changed units get their links afresh, so a changed [Install] section takes.
+            if [ -n "$units" ]; then
+                systemctl reenable --no-reload osmates-agent.service osmates-rosetta.service
+                systemctl daemon-reload
+            else
+                for unit in osmates-agent.service osmates-rosetta.service; do
+                    systemctl is-enabled -q "$unit" || systemctl enable --no-reload "$unit"
+                done
+            fi
             # cloud-init's timezone module links /etc/localtime behind systemd-timedated, which keeps the zone it read
             # at its start while asked within 30 s, as the agent is (ADR-0165).
             systemctl try-restart systemd-timedated.service 2> /dev/null || true
@@ -389,8 +411,15 @@ public struct CloudInitSeed: Hashable, Sendable {
             grubby --update-kernel=ALL --args="\(console.kernelArguments)"
         elif command -v update-grub > /dev/null; then
             mkdir -p /etc/default/grub.d
-            cat > /etc/default/grub.d/90-osmates-console.cfg << 'EOF'
+            settings=/etc/default/grub.d/90-osmates-console.cfg
+            cat > "$settings.new" << 'EOF'
         \(consoleGrubSettings(for: console))EOF
+            # A clone is a new instance of a disk whose menu has the settings already.
+            if cmp -s "$settings.new" "$settings" && [ /boot/grub/grub.cfg -nt "$settings" ]; then
+                rm -f "$settings.new"
+                exit 0
+            fi
+            mv "$settings.new" "$settings"
             update-grub
         fi
         boot=$(findmnt -n -o TARGET -T /boot)

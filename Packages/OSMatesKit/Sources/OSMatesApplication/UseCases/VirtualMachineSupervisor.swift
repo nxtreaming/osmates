@@ -7578,11 +7578,14 @@ extension VirtualMachineSupervisor {
     }
 
     // A running clone is deleted once it stops, a stopped one at once, but for one that keeps a workspace whose diff
-    // the stop was to take.
+    // the stop was to take. Nothing of the guest is kept, so its worker turns it off at once; a stop that takes the
+    // workspace's diff first, or a worker that has not checked in, stops as any ephemeral machine's.
     private func discardClone(_ id: VirtualMachineID, workspace: WorkspaceAtStop) async throws {
         reapExitedWorkers()
-        if records[id]?.status.state.isFinal == false {
-            _ = try await stop(id, force: false, workspace: workspace)
+        let hasWorkspace = await library.machine(id: id)?.workspace != nil
+        let takesDiff = workspace == .take && hasWorkspace
+        if let record = records[id], !record.status.state.isFinal {
+            _ = try await stop(id, force: record.control != nil && !takesDiff, workspace: workspace)
         } else if let clone = try await library.machines().first(where: { $0.id == id }) {
             if workspace == .take, clone.workspace != nil { return }
             try await deleteMachine(named: clone.name)
