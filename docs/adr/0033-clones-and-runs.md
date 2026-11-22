@@ -116,5 +116,10 @@ keeps its source's addresses collides with it on the network.
   ([ADR-0104](0104-shared-errors-and-recovery-actions.md)). A clone still there once its forced stop
   ([ADR-0060](0060-stops-wait-for-windows-servicing.md)) and its worker's exit are past their bounds is the delete
   step's problem, and the job keeps the program's result. A cancelled run does not wait for its clone.
+- Point 7 is amended on 2026-11-22: a run's clone is turned off at once, as by a forced stop, since nothing of its
+  guest is kept; one whose stop takes its workspace's diff, or whose worker has not checked in, stops as before. The
+  exit still waits for the delete, so the next run finds the clone's place free. On the template for agents the stop
+  went from a median 2.72 s of each run to 0.11 s, over 20 runs of each build
+  ([ADR-0162](0162-template-for-agents.md)).
 
-Tests: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`, `IntegrationTests.AgentCore`, `clonesRunningMachines`, `runsInAThrowawayClone`, `DisposableRunDiscardTests`.
+Tests: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`, `IntegrationTests.AgentCore`, `clonesRunningMachines`, `runsInAThrowawayClone`, `DisposableRunDiscardTests`, `JobQueueTests.aRefusedPowerOffEndsTheWorkerAndKeepsTheAgentsWordsOut`, `JobQueueWorkspaceTests.deletesTheCloneWhenItsStopTakesTheDiff`.
