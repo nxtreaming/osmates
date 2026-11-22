@@ -5,11 +5,17 @@ import Synchronization
 // The custom executor's machines through the person's own requests to osmatesd, as `osmates vm clone --ephemeral
 // --owner-pid`, `vm start --wait agent --queue`, `vm exec --stdin` and `vm delete` make them (ADR-0184).
 public struct ServiceGitLabJobMachines: GitLabJobMachines {
-    private let service: any VirtualMachineService & JobService
+    private let service: any VirtualMachineService
+    private let jobs: any JobService
     private let stopBound: Duration
 
     public init(service: any VirtualMachineService & JobService, stopBound: Duration = .seconds(200)) {
+        self.init(service: service, jobs: service, stopBound: stopBound)
+    }
+
+    init(service: any VirtualMachineService, jobs: any JobService, stopBound: Duration) {
         self.service = service
+        self.jobs = jobs
         self.stopBound = stopBound
     }
 
@@ -29,11 +35,11 @@ public struct ServiceGitLabJobMachines: GitLabJobMachines {
     }
 
     public func start(_ machine: String, progress: @escaping @Sendable (String) async -> Void) async throws {
-        let job = try await service.startJob(
+        let job = try await jobs.startJob(
             .startMachine(name: machine, readiness: .agent, options: StartOptions(opensWindow: false, queue: true)))
         var told: String?
         while true {
-            let status = try await service.job(job.id, waiting: .seconds(10))
+            let status = try await jobs.job(job.id, waiting: .seconds(10))
             if let message = status.progress?.message.description, message != told {
                 told = message
                 await progress(message)
@@ -68,26 +74,34 @@ public struct ServiceGitLabJobMachines: GitLabJobMachines {
         return exit
     }
 
-    // An ephemeral clone goes once it stops; one that stopped already, or is not ephemeral, is deleted.
+    // osmatesd deletes an ephemeral clone once it stops; a delete it began ends when the library no longer lists it.
     public func delete(_ machine: String) async throws -> Bool {
         guard let status = try await listed(machine) else { return false }
         if !status.state.isFinal {
             _ = try await service.stop(status.id, force: true, workspace: .discard, discardingMemory: true)
         }
-        let deadline = ContinuousClock.now + stopBound
+        var deadline = ContinuousClock.now + stopBound
+        var deletedByOsmatesd = false
         while let current = try await listed(machine), ContinuousClock.now < deadline {
-            if current.state.isFinal {
+            if current.state.isFinal, !deletedByOsmatesd {
                 do {
                     try await service.deleteMachine(named: machine)
+                    return true
                 } catch ServiceError.noSuchMachine {
                     return true
+                } catch ServiceError.machineBeingDeleted {
+                    deletedByOsmatesd = true
+                    deadline = ContinuousClock.now + stopBound
                 }
-                return true
             }
             try await Task.sleep(for: .milliseconds(500))
         }
         guard try await listed(machine) == nil else {
-            throw ServiceError.controlFailed("\(machine) did not stop within \(stopBound.components.seconds) seconds.")
+            let seconds = stopBound.components.seconds
+            throw ServiceError.controlFailed(
+                deletedByOsmatesd
+                    ? "\(machine) was still in the library \(seconds) seconds after osmatesd began deleting it."
+                    : "\(machine) did not stop within \(seconds) seconds.")
         }
         return true
     }

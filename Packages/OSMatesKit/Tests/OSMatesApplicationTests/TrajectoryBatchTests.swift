@@ -181,6 +181,17 @@ import Testing
         #expect(result.clones[0].problems.contains { $0.contains("could not be deleted") })
     }
 
+    // The error's own sentence ends at its period, which the rest of the problem does not repeat.
+    @Test func saysWhyACloneCouldNotBeDeletedInWholeSentences() async throws {
+        machines.failDelete("traj-test-1", with: .machineBeingReverted("traj-test-1"))
+        let batch = batch(FakeAgentPrograms())
+        let result = await batch.run(try await plan(batch, request(count: 1)))
+        let problem = try #require(result.clones[0].problems.first)
+        #expect(problem.hasPrefix("traj-test-1 could not be deleted: traj-test-1 is being reverted"), "\(problem)")
+        #expect(problem.hasSuffix(". osmatesd deletes it once this run ends, as its owner."), "\(problem)")
+        #expect(!problem.contains(".."), "\(problem)")
+    }
+
     @Test func writesAnEntryForEachRecordedSessionTheFirstWithTheAgentsOutput() async throws {
         machines.setSessions(2)
         let batch = batch(FakeAgentPrograms())
