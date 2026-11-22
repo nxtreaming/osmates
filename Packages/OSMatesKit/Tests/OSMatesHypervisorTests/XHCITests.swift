@@ -17,6 +17,7 @@ import Testing
     let checks = Checks()
     let notices = Notices()
     let powerEvents = PowerEvents()
+    let messages = Messages()
     // The ports with a device, from 1.
     let connected: [UInt64]
     static let base: UInt64 = 0x4000_0000
@@ -52,6 +53,11 @@ import Testing
 
     // The PM_PME messages the controller sent.
     final class PowerEvents: Sendable {
+        let count = Mutex(0)
+    }
+
+    // The MSI-X messages the controller sent.
+    final class Messages: Sendable {
         let count = Mutex(0)
     }
 
@@ -155,7 +161,7 @@ import Testing
         let pointer = UnsafeMutableRawPointer.allocate(byteCount: memorySize, alignment: 4096)
         pointer.initializeMemory(as: UInt8.self, repeating: 0, count: memorySize)
         memory = GuestMemory(base: Self.base, size: UInt64(memorySize), pointer: pointer)
-        let (line, clock, checks, notices) = (line, clock, checks, notices)
+        let (line, clock, checks, notices, messages) = (line, clock, checks, notices, messages)
         let guestClock: @Sendable () -> Duration
         if onItsOwnQueue {
             guestClock = { Duration.nanoseconds(Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW))) }
@@ -171,7 +177,8 @@ import Testing
         connected = devices.indices.filter { devices[$0] != nil }.map { UInt64($0 + 1) }
         controller = XHCIController(
             memory: memory, devices: devices, switched: switched,
-            interruptLine: { level in line.level.withLock { $0 = level } }, sendMessage: { _, _ in },
+            interruptLine: { level in line.level.withLock { $0 = level } },
+            sendMessage: { _, _ in messages.count.withLock { $0 += 1 } },
             guestClock: guestClock, after: onItsOwnQueue ? nil : after,
             notice: { line in notices.lines.withLock { $0.append(line) } }, isochronousThread: isochronousThread,
             expressEndpoint: expressEndpoint)
@@ -1101,6 +1108,179 @@ import Testing
         checks.fire()
         #expect(linkState(1) == 15)
         #expect(powerEvents.count.withLock { $0 } == 0)
+    }
+
+    // MARK: - Save and Restore State (xHCI 4.23.2)
+
+    // What xhci_suspend reads once the controller is halted, in 4.23.2's order.
+    struct DriverRegisters {
+        var command: UInt64
+        var notification: UInt64
+        var contexts: UInt64
+        var configuration: UInt64
+        var tableSize: UInt64
+        var tableBase: UInt64
+        var dequeue: UInt64
+        var management: UInt64
+        var moderation: UInt64
+    }
+
+    func register64(_ offset: UInt64) -> UInt64 {
+        controller.readBAR(0, at: offset, width: 8)
+    }
+
+    // As Linux's lo_hi_writeq.
+    func setDwords(_ offset: UInt64, _ value: UInt64) {
+        set(offset, value & 0xFFFF_FFFF)
+        set(offset + 4, value >> 32)
+    }
+
+    // MSI-X on, its one vector unmasked.
+    func useMessages() {
+        controller.writeConfiguration(1 << 15, at: 0x42, width: 2)
+        set(0x3000 + 12, 0)
+    }
+
+    var sentMessages: Int { messages.count.withLock { $0 } }
+
+    // xhci_suspend: Run/Stop off, the registers, CSS; then the PCI core's D3hot with PME.
+    func saveAndSleep() throws -> DriverRegisters {
+        for number in connected {
+            set(portRegister(Int(number)), 0x7F << 17 | 1 << 9)
+        }
+        set(0x40, register(0x40) & ~1)
+        #expect(register(0x44) & 1 == 1, "halted")
+        let saved = DriverRegisters(
+            command: register(0x40), notification: register(0x54), contexts: register64(0x70),
+            configuration: register(0x78), tableSize: register(0x1028), tableBase: register64(0x1030),
+            dequeue: register64(0x1038), management: register(0x1020), moderation: register(0x1024))
+        set(0x40, saved.command | 1 << 8)
+        #expect(register(0x44) & (1 << 8 | 1 << 10) == 0, "saved, without SRE")
+        let capability = try #require(controller.powerManagement)
+        controller.writeConfiguration(1 << 8 | 0b11, at: capability + 4, width: 2)
+        #expect(controller.powerState == .d3hot)
+        return saved
+    }
+
+    // The PCI core's D0, then xhci_resume: the registers back in 4.23.2's order, then CRS, still halted.
+    func wakeAndRestore(_ saved: DriverRegisters) throws {
+        let capability = try #require(controller.powerManagement)
+        controller.writeConfiguration(1 << 15, at: capability + 4, width: 2)
+        #expect(controller.powerState == .d0)
+        set(0x40, saved.command)
+        set(0x54, saved.notification)
+        setDwords(0x70, saved.contexts)
+        set(0x78, saved.configuration)
+        set(0x1028, saved.tableSize)
+        setDwords(0x1030, saved.tableBase)
+        setDwords(0x1038, saved.dequeue)
+        set(0x1020, saved.management)
+        set(0x1024, saved.moderation)
+        set(0x40, register(0x40) | 1 << 9)
+    }
+
+    // What xhci_irq does with an interrupt whose ring shows no new event: it moves nothing and clears EHB.
+    func answerWithoutEvents() {
+        set(0x1038, eventRing.base + UInt64(eventRing.index * 16) | 0b1000, width: 8)
+    }
+
+    // Without CRS giving the ring back after ERSTBA's write, every ERDP write interrupted again.
+    @Test func restoresItsEventRingAcrossD3hot() throws {
+        let fixture = XHCITests(onItsOwnQueue: false, expressEndpoint: true)
+        fixture.useMessages()
+        fixture.start()
+        for _ in 0..<3 {
+            #expect(fixture.command(23)?.status == 1 << 24)
+        }
+        let saved = try fixture.saveAndSleep()
+        let before = fixture.sentMessages
+        try fixture.wakeAndRestore(saved)
+        #expect(fixture.register(0x44) & 1 << 10 == 0, "no SRE")
+        #expect(fixture.sentMessages == before, "the ring the restore set up holds no event of its own")
+        #expect(fixture.register64(0x1038) == saved.dequeue)
+
+        fixture.set(0x40, fixture.register(0x40) | 1)
+        fixture.set(fixture.portRegister(1), 1 << 4 | 1 << 9)
+        #expect(fixture.sentMessages == before + 1)
+        let event = try #require(fixture.nextEvent(), "the event is at the driver's dequeue pointer")
+        #expect(event.kind == .portStatusChange && event.parameter >> 24 == 1)
+        #expect(fixture.nextEvent() == nil)
+        for _ in 0..<3 {
+            fixture.answerWithoutEvents()
+        }
+        #expect(fixture.sentMessages == before + 1, "one interrupt for one event")
+        #expect(fixture.register(0x1020) & 1 == 0)
+    }
+
+    // The same with the legacy line.
+    @Test func keepsTheLineDownAfterAnsweringAcrossD3hot() throws {
+        let fixture = XHCITests(onItsOwnQueue: false, expressEndpoint: true)
+        fixture.start()
+        #expect(fixture.command(23)?.status == 1 << 24)
+        fixture.set(0x1020, 0b11)
+        try fixture.wakeAndRestore(try fixture.saveAndSleep())
+        #expect(!fixture.line.level.withLock { $0 })
+        fixture.set(0x40, fixture.register(0x40) | 1)
+        fixture.set(fixture.portRegister(1), 1 << 4 | 1 << 9)
+        #expect(fixture.line.level.withLock { $0 })
+        #expect(fixture.nextEvent()?.kind == .portStatusChange)
+        fixture.set(0x1020, 0b11)
+        fixture.answerWithoutEvents()
+        #expect(!fixture.line.level.withLock { $0 })
+        #expect(fixture.register(0x1020) & 1 == 0)
+    }
+
+    // SRE (5.4.2, 4.23.2.1); a Save State while running saves nothing.
+    @Test func reportsASaveRestoreErrorWithoutASavedState() throws {
+        start()
+        set(0x40, 0b100)
+        set(0x40, 0b100 | 1 << 9)
+        #expect(register(0x44) & 1 << 10 != 0, "nothing saved")
+        set(0x44, 1 << 10)
+        #expect(register(0x44) & 1 << 10 == 0)
+
+        set(0x40, 0b100 | 1 << 8)
+        set(0x40, 0b101)
+        set(0x40, 0b100)
+        set(0x40, 0b100 | 1 << 9)
+        #expect(register(0x44) & 1 << 10 != 0, "the controller ran after the save")
+        set(0x40, 0b100 | 1 << 8)
+        #expect(register(0x44) & 1 << 10 == 0, "a save starts without it")
+        set(0x40, 0b100 | 1 << 9)
+        #expect(register(0x44) & 1 << 10 == 0)
+
+        set(0x40, 0b100 | 1 << 8)
+        set(0x40, 0b10)
+        restart(eventRing)
+        start()
+        set(0x40, 0b100)
+        set(0x40, 0b100 | 1 << 9)
+        #expect(register(0x44) & 1 << 10 != 0, "HCRST dropped the save")
+
+        set(0x44, 1 << 10)
+        set(0x40, 0b101)
+        set(0x40, 0b101 | 1 << 8)
+        set(0x40, 0b100)
+        set(0x40, 0b100 | 1 << 9)
+        #expect(register(0x44) & 1 << 10 != 0, "a running controller saved nothing")
+    }
+
+    // A memory snapshot taken while the guest sleeps keeps what Save State saved (ADR-0064).
+    @Test func keepsTheSavedRingInAMemorySnapshot() throws {
+        let fixture = XHCITests(onItsOwnQueue: false, expressEndpoint: true)
+        fixture.start()
+        #expect(fixture.command(23)?.status == 1 << 24)
+        let registers = try fixture.saveAndSleep()
+        fixture.controller.quiesce()
+        let snapshot = try fixture.controller.capture()
+        fixture.controller.reset()
+        try fixture.controller.restore(snapshot)
+        fixture.controller.resume()
+        try fixture.wakeAndRestore(registers)
+        #expect(fixture.register(0x44) & 1 << 10 == 0)
+        fixture.set(0x40, fixture.register(0x40) | 1)
+        fixture.set(fixture.portRegister(1), 1 << 4 | 1 << 9)
+        #expect(fixture.nextEvent()?.kind == .portStatusChange)
     }
 
     // MARK: - Input at the endpoint's interval
