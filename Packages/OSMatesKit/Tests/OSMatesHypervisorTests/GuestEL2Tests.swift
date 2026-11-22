@@ -295,6 +295,30 @@ import Testing
         #expect(decoded.problems(on: Self.host()).isEmpty)
     }
 
+    static func writes(of registers: [RegisterValue]) -> [VirtualCPU.RegisterWrite] {
+        registers.map { .system(hv_sys_reg_t(rawValue: UInt16($0.id)), $0.value) }
+    }
+
+    // Written below EL2, EL2's registers read back, yet KVM's calls into EL2 fail after the restore.
+    @Test func writesTheSystemRegistersAtEL2ThenTheSavedCPSR() throws {
+        var saved = Self.withEL2(SavedStates.cpu(0))
+        let cpsr = try #require(VirtualCPU.generalRegisters.firstIndex(of: HV_REG_CPSR))
+        saved.registers[cpsr] = 0x6140_0005
+        let system = VirtualCPU.systemRegisterWrites(of: saved, hasEL2: true)
+        #expect(system.first == .general(HV_REG_CPSR, GuestEL2.startState), "at EL2h first")
+        #expect(Array(system.dropFirst()) == Self.writes(of: saved.systemRegisters))
+        #expect(system.last == .system(HV_SYS_REG_HCR_EL2, 0x8000_0001))
+        let general = VirtualCPU.generalRegisterWrites(of: saved)
+        #expect(general.count == VirtualCPU.generalRegisters.count)
+        #expect(general[cpsr] == .general(HV_REG_CPSR, 0x6140_0005), "back at EL1h, where it was saved")
+        #expect(!general.contains(.general(HV_REG_CPSR, GuestEL2.startState)))
+    }
+
+    @Test func aVCPUWithoutEL2WritesOnlyItsSystemRegisters() {
+        let saved = SavedStates.cpu(1)
+        #expect(VirtualCPU.systemRegisterWrites(of: saved, hasEL2: false) == Self.writes(of: saved.systemRegisters))
+    }
+
     @Test func aStateWithoutEL2HoldsNoneOfIt() throws {
         let state = SavedStates.state()
         #expect(state.cpus.allSatisfy { $0.hypervisorInterface == nil })
