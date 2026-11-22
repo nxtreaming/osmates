@@ -45,12 +45,13 @@ extension JobQueueTests {
         _ = try await jobs.cancelJob(job.id)
     }
 
-    // A clone the run could not discard is the job's last progress, with the agent's words a piece apart.
-    @Test func aDiscardFailureKeepsTheAgentsWordsApart() async throws {
+    // A worker that refuses to turn the run's clone off, with the guest's words: it is terminated, the clone goes and
+    // the words show nowhere.
+    @Test func aRefusedPowerOffEndsTheWorkerAndKeepsTheAgentsWordsOut() async throws {
         let source = try await supervisor.createMachine(
             MachineRequest(name: "base", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
-        control.onStop = { throw ServiceError.guestRequestFailed(HostileGuest.hostile) }
-        defer { control.onStop = {} }
+        control.onPowerOff = { throw ServiceError.guestRequestFailed(HostileGuest.hostile) }
+        defer { control.onPowerOff = {} }
 
         let job = try await jobs.startJob(.run(RunRequest(source: "base", process: GuestProcessRequest(["true"]))))
         var clone: VirtualMachineID?
@@ -64,15 +65,11 @@ extension JobQueueTests {
         try await supervisor.report(.running, detail: nil, for: id)
         let status = try await finished(job)
 
-        let message = try #require(status.progress?.message, "\(status)")
-        guard case .host(let opening)? = message.pieces.first else {
-            Issue.record("\(message)")
-            return
-        }
-        #expect(opening.hasPrefix("base-run-") && opening.contains(" could not be stopped and deleted: "))
-        let guests = message.pieces.compactMap { if case .guest(let words) = $0 { words } else { nil } }
-        #expect(guests.contains { $0.contains("OSMCANARY") }, "\(message)")
-        #expect(
-            !message.pieces.contains { if case .host(let words) = $0 { words.contains("OSMCANARY") } else { false } })
+        #expect(status.state == .succeeded, "\(status)")
+        #expect(status.steps?.last?.step == .delete && status.steps?.last?.problem == nil, "\(status)")
+        #expect(launcher.forceTerminated == [21])
+        #expect(await store.configurations[id] == nil)
+        let words = (status.progress?.message.pieces ?? []) + (status.failure?.text.pieces ?? [])
+        #expect(!words.contains { "\($0)".contains("OSMCANARY") }, "\(words)")
     }
 }

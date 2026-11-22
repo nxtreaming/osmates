@@ -33,9 +33,9 @@ extension VirtualMachineSupervisorTests {
             state: .running, worker: 8, control: control)
     }
 
-    // The worker reports the stop, lets go of the bundle and exits, as one does.
+    // The worker reports the stop, or the forced stop of a run's clone, lets go of the bundle and exits, as one does.
     func stopsAndExits(_ clone: MachineConfiguration, in supervisor: VirtualMachineSupervisor) async throws {
-        try await eventually { control.stopCount > 0 }
+        try await eventually { control.stopCount + control.powerOffCount > 0 }
         bundleLock.setHolder(Int32?.none, at: library.machineLock(of: clone.id))
         launcher.exit(8)
         try await supervisor.report(.stopped, detail: nil, for: clone.id)
@@ -141,6 +141,7 @@ extension VirtualMachineSupervisorTests {
         try await stopsAndExits(clone, in: successor)
 
         try await eventually { await store.configurations[clone.id] == nil }
+        #expect(control.powerOffCount == 1 && control.stopCount == 0)
     }
 
     // The person kept it from their own session's agent, which is gone too: it stays until nobody sees it.
@@ -154,9 +155,9 @@ extension VirtualMachineSupervisorTests {
         try await Task.sleep(for: .milliseconds(100))
 
         #expect(assignment.keptForThePerson)
-        #expect(control.stopCount == 0)
+        #expect(control.powerOffCount == 0)
         try await successor.record(.keptCloneUnseen, for: clone.id)
-        #expect(control.stopCount == 1)
+        #expect(control.powerOffCount == 1)
     }
 
     // The person held it when its osmatesd ended, before the run could keep it; the worker hears it is kept with
@@ -173,9 +174,9 @@ extension VirtualMachineSupervisorTests {
 
         #expect(assignment.control?.isPaused == true)
         #expect(assignment.keptForThePerson)
-        #expect(control.stopCount == 0)
+        #expect(control.powerOffCount == 0)
         try await successor.record(.keptCloneUnseen, for: clone.id)
-        #expect(control.stopCount == 1)
+        #expect(control.powerOffCount == 1)
     }
 
     // A hold whose agent's process went too is not adopted, so the worker would never hear the clone is kept: it goes
@@ -192,7 +193,7 @@ extension VirtualMachineSupervisorTests {
         #expect(assignment.control == nil)
         #expect(!assignment.keptForThePerson)
         try await eventually { await store.configurations[clone.id] == nil }
-        #expect(control.stopCount == 1)
+        #expect(control.powerOffCount == 1)
     }
 
     // A session-bound clone stops when its session ends, held or not, as before (ADR-0033 point 6).

@@ -58,10 +58,11 @@ import Testing
     @Test func aRunEndsOnceItsCloneIsDeleted() async throws {
         let (supervisor, jobs) = queue()
         let (job, clone) = try await run(on: supervisor, in: jobs)
-        try await eventually { control.stopCount > 0 }
+        try await eventually { control.powerOffCount > 0 }
+        #expect(control.stopCount == 0, "nothing of the guest is kept: turned off, not shut down")
 
         try await Task.sleep(for: .milliseconds(300))
-        #expect(try await jobs.job(job.id, waiting: .zero).state == .running, "its clone still shuts down")
+        #expect(try await jobs.job(job.id, waiting: .zero).state == .running, "its clone has not stopped yet")
         #expect(await store.configurations[clone] != nil)
 
         try await supervisor.report(.stopped, detail: nil, for: clone)
@@ -91,7 +92,7 @@ import Testing
         let problem = try #require(delete.problem, "\(ended)")
         #expect(problem.hasPrefix("base-run-"), "\(problem)")
         #expect(problem.contains(" could not be stopped and deleted: it did not stop within "), "\(problem)")
-        #expect(control.powerOffCount == 1, "the stop was forced first")
+        #expect(control.powerOffCount == 1, "the clone was turned off at once")
         #expect(await store.configurations[clone] != nil)
     }
 

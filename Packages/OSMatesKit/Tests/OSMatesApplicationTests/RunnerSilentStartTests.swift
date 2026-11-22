@@ -63,6 +63,27 @@ import Testing
         await stop(task)
     }
 
+    // A booting guest's agent is tried every 100 ms, so five refused tries cost about half a second, where the
+    // half-second wait between tries made them two and a half (ADR-0162).
+    @Test func aBootingGuestsAgentIsTriedOften() async throws {
+        let (task, coordinator) = run(Self.spec(secureBoot: nil), guestAgentWait: .seconds(10))
+        let deadline = ContinuousClock.now + .seconds(20)
+        while coordinator.reportedStates != [.running], ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let machine = try #require(engine.machines.first)
+        machine.refuseGuestAgentConnections(5)
+        let listens = ContinuousClock.now
+        machine.guest.isReachable = true
+        while machine.guestAgentConnections == 0, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let took = ContinuousClock.now - listens
+        #expect(machine.guestAgentConnections > 0)
+        #expect(took < .milliseconds(1500), "\(took)")
+        await stop(task)
+    }
+
     // A wait well over a loaded host's gap between the start and the first write.
     @Test func aGuestThatWritesIsNotLogged() async throws {
         let (task, coordinator) = run(Self.spec(secureBoot: nil), guestAgentWait: .seconds(2))

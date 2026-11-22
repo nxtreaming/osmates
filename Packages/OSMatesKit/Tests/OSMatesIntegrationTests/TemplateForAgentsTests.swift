@@ -3,9 +3,10 @@ import OSMatesDomain
 import Testing
 
 // ADR-0162: the template for agents, which the first run that names no machine makes; then one command per run,
-// timed from the command to its exit, each clone's identity, the worker's footprint against ADR-0149's budget, and
-// three runs at once without the Mac swapping. One guest at a time but the last step, which runs only with
-// OSMATES_TWO_GUESTS=1 (ADR-0055 point 11).
+// timed from the command to its exit, with its median under 5 seconds on a Release app, each clone's identity, the
+// worker's footprint against ADR-0149's budget, and three runs at once without the Mac swapping. A library that has a
+// template for agents gets one of this build for the test, as an earlier build's would update each clone's agent. One
+// guest at a time but the last step, which runs only with OSMATES_TWO_GUESTS=1 (ADR-0055 point 11).
 extension IntegrationTests {
     @Suite(.serialized) struct TemplateForAgents {
         let environment = IntegrationEnvironment.current
@@ -45,26 +46,28 @@ extension IntegrationTests {
             let running = try environment.virtualMachines().filter { $0.state != .stopped }
             try #require(running.isEmpty, "\(running.map(\.name)) run, and the suite runs one guest at a time")
 
-            // Made by this test unless the library has one, and then deleted at its end.
-            var template = try agentTemplate(in: environment)
-            let made = template == nil
-            if made {
+            // Made by this test, by the first run when the library has none, and deleted at its end.
+            let made: String
+            if try agentTemplate(in: environment) == nil {
                 let first = try run(["true"], in: environment, timeout: .seconds(2700))
                 try #require(first.worked, "\(first.errors)")
-                template = try agentTemplate(in: environment)
+                made = try #require(try agentTemplate(in: environment)).name
                 print("The first run made the template for agents in \(Self.seconds(first.took)) s.")
+            } else {
+                made = "agent-linux-it-\(UUID().uuidString.prefix(6).lowercased())"
+                let started = ContinuousClock.now
+                _ = try environment.run(
+                    environment.cli, "vm", "create", made, "--image", AgentTemplate.image, timeout: .seconds(2700))
+                print("vm create made \(made) in \(Self.seconds(ContinuousClock.now - started)) s.")
             }
-            let agents = try #require(template)
-            defer {
-                if made { environment.remove(agents.name) }
-            }
+            defer { environment.remove(made) }
+            let agents = try #require(try agentTemplate(in: environment))
+            try #require(agents.name == made, "the runs take \(agents.name), not this build's template")
             #expect(agents.cpuCount == 2 && agents.memorySize == 1 << 30 && agents.diskSize == 8 << 30)
             #expect(agents.display == nil && agents.isTemplate && agents.source?.image == AgentTemplate.image)
-            if made {
-                let console = MachineBundle(library: IntegrationTests.CloudImages.library, id: agents.id).serialLog
-                let log = (try? String(contentsOf: console, encoding: .utf8)) ?? ""
-                #expect(log.contains(TemplateSeal.consolePrefix + "sealed"), "\(console.path) has no seal line")
-            }
+            let console = MachineBundle(library: IntegrationTests.CloudImages.library, id: agents.id).serialLog
+            let log = (try? String(contentsOf: console, encoding: .utf8)) ?? ""
+            #expect(log.contains(TemplateSeal.consolePrefix + "sealed"), "\(console.path) has no seal line")
 
             var took: [Double] = []
             for _ in 1...Self.runs {
@@ -75,9 +78,14 @@ extension IntegrationTests {
             let sorted = took.sorted()
             let median = Self.percentile(sorted, 0.5)
             let tail = Self.percentile(sorted, 0.95)
+            // ADR-0171: only a Release build's numbers are the published ones.
+            let configuration = environment.app.deletingLastPathComponent().lastPathComponent
             print(
-                "\(Self.runs) runs of osmates run -- true: p50 \(median) s, p95 \(tail) s, all \(took) "
-                    + "(target: p50 under 5 s).")
+                "\(Self.runs) runs of osmates run -- true on the \(configuration) app: p50 \(median) s, p95 \(tail) s, "
+                    + "all \(took) (target: p50 under 5 s on Release).")
+            if configuration == "Release" {
+                #expect(median < 5, "ADR-0162 point 7: the median from command to exit is \(median) s")
+            }
 
             // Each clone is another machine: its own machine ID, MAC address, host name and SSH host key, and the
             // Mac's time.

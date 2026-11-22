@@ -72,7 +72,7 @@ extension VirtualMachineSupervisorLeaseTests {
 
         try await supervisor.discardRunClone(clone.id, workspace: .taken)
 
-        #expect(world.control.stopCount == 1)
+        #expect(world.control.powerOffCount == 1 && world.control.stopCount == 0)
         #expect(await world.store.configurations[clone.id] == nil)
     }
 
@@ -82,10 +82,10 @@ extension VirtualMachineSupervisorLeaseTests {
 
         try await supervisor.discardRunClone(clone.id, workspace: .taken)
 
-        #expect(world.control.stopCount == 0)
+        #expect(world.control.powerOffCount == 0)
         #expect(world.control.shownControls.last??.discardsOnReturn == true)
         _ = try await supervisor.control(.resume, of: "dev-run")
-        #expect(world.control.stopCount == 1)
+        #expect(world.control.powerOffCount == 1)
     }
 
     @Test func aKeptCloneGoesWhenThePersonClosesItsWindow() async throws {
@@ -95,7 +95,7 @@ extension VirtualMachineSupervisorLeaseTests {
 
         try await supervisor.record(.keptCloneUnseen, for: clone.id)
 
-        #expect(world.control.stopCount == 1)
+        #expect(world.control.powerOffCount == 1)
     }
 
     // Its worker says so once nobody sees it, also after the session ended.
@@ -104,11 +104,11 @@ extension VirtualMachineSupervisorLeaseTests {
         try await supervisor.record(.personTookControl, for: clone.id)
         try await supervisor.discardRunClone(clone.id, workspace: .taken)
         _ = try await supervisor.control(.end, of: "dev-run")
-        #expect(world.control.stopCount == 0)
+        #expect(world.control.powerOffCount == 0)
 
         try await supervisor.record(.keptCloneUnseen, for: clone.id)
 
-        #expect(world.control.stopCount == 1)
+        #expect(world.control.powerOffCount == 1)
     }
 
     // A restarted osmatesd learns from the worker that it kept the clone, and resuming the agent still deletes it.
@@ -125,7 +125,7 @@ extension VirtualMachineSupervisorLeaseTests {
         _ = try await supervisor.control(.resume, of: "dev-run")
 
         #expect(assignment.keptForThePerson)
-        #expect(world.control.stopCount == 1)
+        #expect(world.control.powerOffCount == 1)
     }
 
     // Closing the window of any other machine only hides it.
@@ -134,7 +134,7 @@ extension VirtualMachineSupervisorLeaseTests {
 
         try await supervisor.record(.keptCloneUnseen, for: clone.id)
 
-        #expect(world.control.stopCount == 0)
+        #expect(world.control.stopCount == 0 && world.control.powerOffCount == 0)
     }
 }
 
@@ -203,7 +203,7 @@ extension VirtualMachineSupervisorWorkspaceTests {
 
         try await supervisor.record(.keptCloneUnseen, for: machine.id)
 
-        try await eventually { control.stopCount > 0 }
+        try await eventually { control.powerOffCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         launcher.exit(7)
         try await eventually { await isGone(machine) }

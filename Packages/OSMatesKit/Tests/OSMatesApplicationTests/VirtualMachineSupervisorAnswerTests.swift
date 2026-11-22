@@ -377,6 +377,30 @@ extension VirtualMachineSupervisorTests {
         #expect(info == FakeGuestAgent.info)
     }
 
+    // The worker's verdict comes a moment after the agent's answer, and a run takes it at its next look, well within
+    // the half second it once waited between looks (ADR-0162). The bound on the time is loose: a loaded test run
+    // stretches the looks.
+    @Test func readinessTakesTheVerdictSoonAfterItComes() async throws {
+        #expect(VirtualMachineSupervisor.readinessPoll < .milliseconds(500))
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        try await run(machine, in: supervisor)
+        control.readiness = nil
+        let verdict = GuestReadiness(network: .connected, clock: .synced(offset: .milliseconds(3)))
+        let started = ContinuousClock.now
+        let checks = Task {
+            try? await Task.sleep(for: .milliseconds(50))
+            control.readiness = verdict
+        }
+        defer { checks.cancel() }
+
+        let ready = try await supervisor.readyGuest(machine.id, timeout: .seconds(5))
+
+        let took = ContinuousClock.now - started
+        #expect(ready.readiness == verdict)
+        #expect(took >= .milliseconds(50) && took < .seconds(4), "\(took)")
+    }
+
     // The wait ends at its rule's bound, not at its next note 30 s on.
     @Test func aWaitForTheAgentEndsAtItsBound() async throws {
         let supervisor = makeSupervisor()
