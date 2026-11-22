@@ -386,7 +386,7 @@ public struct CloudInitSeed: Hashable, Sendable {
         #!/bin/sh
         set -eu
         if command -v grubby > /dev/null; then
-            grubby --update-kernel=ALL --args="console=\(console.rawValue) console=tty0"
+            grubby --update-kernel=ALL --args="\(console.kernelArguments)"
         elif command -v update-grub > /dev/null; then
             mkdir -p /etc/default/grub.d
             cat > /etc/default/grub.d/90-osmates-console.cfg << 'EOF'
@@ -408,7 +408,7 @@ public struct CloudInitSeed: Hashable, Sendable {
         """
         GRUB_CMDLINE_LINUX="$(printf %s "${GRUB_CMDLINE_LINUX-}" | sed -E 's/(^| )console=[^ ]*//g')"
         GRUB_CMDLINE_LINUX_DEFAULT="$(printf %s "${GRUB_CMDLINE_LINUX_DEFAULT-}" | sed -E 's/(^| )console=[^ ]*//g')"
-        GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT console=\(console.rawValue) console=tty0"
+        GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT \(console.kernelArguments)"
 
         """
     }
@@ -439,6 +439,11 @@ public enum LinuxConsole: String, Codable, Hashable, Sendable, CaseIterable {
 
     public init(engine: VirtualMachineEngineKind) {
         self = engine == .hypervisor ? .pl011 : .virtio
+    }
+
+    // With a size given, systemd does not ask this console for one, which nothing would answer (ADR-0073).
+    public var kernelArguments: String {
+        "console=\(rawValue) console=tty0 systemd.tty.rows.\(rawValue)=24 systemd.tty.columns.\(rawValue)=80"
     }
 }
 

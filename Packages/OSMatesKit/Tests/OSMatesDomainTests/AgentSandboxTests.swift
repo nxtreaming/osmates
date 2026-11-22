@@ -135,6 +135,18 @@ import Testing
         #expect(script.contains(#"HKCU:\Software\Policies\Microsoft\Windows\Control Panel\Desktop"#))
     }
 
+    // Windows PowerShell under -EncodedCommand otherwise exits 1 when the last command left $? false, as the account
+    // script's read of a policy key that is absent does.
+    @Test func bothWindowsScriptsEndWithAnExplicitExit() throws {
+        let machine = try #require(SandboxScreen.machineCommands(for: .windows).first)
+        let account = try #require(try SandboxScreen.accountCommands(for: .windows, user: "dat").first)
+        for command in [machine, account] {
+            let lines = try Self.script(of: command).split(whereSeparator: \.isNewline)
+            #expect(lines.last?.trimmingCharacters(in: .whitespaces) == "exit 0")
+            #expect(lines.dropLast().last?.trimmingCharacters(in: .whitespaces) == "}", "after the try and catch")
+        }
+    }
+
     // The account's name is the last argument, outside the script.
     @Test func theMacOSAccountCommandTakesTheNameAsAnArgument() throws {
         let commands = try SandboxScreen.accountCommands(for: .macOS, user: "dat")

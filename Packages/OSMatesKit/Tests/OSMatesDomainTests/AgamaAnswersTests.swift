@@ -28,7 +28,7 @@ import Testing
     // first keyboard. The post-installation script runs in the installer's system.
     @Test func theProfileIsTheInstallersAlone() throws {
         let expected: NSDictionary = [
-            "product": ["id": "Leap_16.0"],
+            "product": ["id": "openSUSE_Leap"],
             "hostname": ["static": "srv"],
             "user": ["fullName": "dat", "userName": "dat", "password": "!", "hashedPassword": true],
             "network": [
@@ -44,16 +44,20 @@ import Testing
                     ["search": "/dev/vda", "partitions": [["filesystem": ["path": "/"], "size": ["min": "5 GiB"]]]]
                 ]
             ],
-            "bootloader": ["extraKernelParams": "console=hvc0 console=tty0"],
+            "bootloader": [
+                "extraKernelParams":
+                    "console=hvc0 console=tty0 systemd.tty.rows.hvc0=24 systemd.tty.columns.hvc0=80"
+            ],
             "localization": ["language": "de_DE.UTF-8", "timezone": "Europe/Berlin", "keyboard": "us"],
             "scripts": [
+                "pre": [["name": "osmates-profile-watch", "content": AgamaAnswers.profileWatchStart]],
                 "post": [
                     [
                         "name": "osmates-setup", "chroot": false,
                         "content": "#!/bin/sh\n" + #"d=$(findfs LABEL=OEMDRV) && mkdir -p /run/osmates && "#
                             + #"mount -o ro "$d" /run/osmates && sh /run/osmates/osmates-setup"# + "\n",
                     ]
-                ]
+                ],
             ],
         ]
         #expect(try profile(answers) == expected)
@@ -131,7 +135,10 @@ import Testing
         let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-agama-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        for (name, text) in [("osmates-setup", answers.setUpScript), ("post", AgamaAnswers.setUpCommand)] {
+        for (name, text) in [
+            ("osmates-setup", answers.setUpScript), ("post", AgamaAnswers.setUpCommand),
+            ("pre", AgamaAnswers.profileWatchStart), ("watch", AgamaAnswers.profileWatch),
+        ] {
             let script = folder.appending(path: name)
             try Data(text.utf8).write(to: script)
             let shell = Process()
@@ -141,6 +148,74 @@ import Testing
             shell.waitUntilExit()
             #expect(shell.terminationStatus == 0, "\(name)")
         }
+    }
+
+    // The watch script, run with fakes of systemctl and journalctl, with what its journal holds.
+    func watch(journal: [String: String]) throws -> DesktopSetUpReport {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-agama-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func write(_ text: String, as name: String) throws {
+            let file = folder.appending(path: name)
+            try Data(text.utf8).write(to: file)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        }
+        // The automatic installation has ended.
+        try write("#!/bin/sh\nexit 3\n", as: "systemctl")
+        let cases = journal.map { unit, lines in "*\(unit)*) cat << 'LINES'\n\(lines)\nLINES\n;;" }.sorted()
+        try write("#!/bin/sh\ncase \"$*\" in\n\(cases.joined(separator: "\n"))\nesac\n", as: "journalctl")
+        let console = folder.appending(path: "console")
+        try write(
+            AgamaAnswers.profileWatch.replacingOccurrences(
+                of: "console=/dev/hvc0", with: "console=\(console.path)"), as: "watch")
+        let shell = Process()
+        shell.executableURL = URL(filePath: "/bin/sh")
+        shell.arguments = [folder.appending(path: "watch").path]
+        shell.environment = ["PATH": "\(folder.path):/usr/bin:/bin"]
+        try shell.run()
+        shell.waitUntilExit()
+        #expect(shell.terminationStatus == 0)
+        var report = DesktopSetUpReport()
+        let written = (try? String(contentsOf: console, encoding: .utf8)) ?? ""
+        for line in written.split(separator: "\n") {
+            report.read(line: line)
+        }
+        return report
+    }
+
+    // Agama 17's service goes on to its login prompt when a profile it refuses is all there is, and says why only in
+    // its journals; the pre-script's unit says it on the console, where the creation reads a failure.
+    @Test(.timeLimit(.minutes(1))) func agamasRefusalFailsTheCreation() throws {
+        let refused = try watch(journal: [
+            "agama-autoinstall": """
+            Could not load the configuration from label://OEMDRV/autoinst.json
+            Skipping the auto-installation: No configuration was found
+            """,
+            "agama-web-server": """
+            response for 6756498952683548: 400 Bad Request 101.071438ms
+            Server return error Agama service error: Could not perform action 'Unknown product. Available products: \
+            '["openSUSE_Leap", "openSUSE_Leap_Micro"]''
+            """,
+        ])
+        let failure = try #require(refused.failure)
+        #expect(
+            failure.hasPrefix("Agama did not take the profile: Agama service error: Could not perform action"),
+            "\(failure)")
+        #expect(failure.contains("openSUSE_Leap_Micro"), "\(failure)")
+
+        let bare = try watch(journal: [
+            "agama-autoinstall": "Skipping the auto-installation: No configuration was found"
+        ])
+        #expect(
+            bare.failure == "Agama did not take the profile: Skipping the auto-installation: No configuration was found"
+        )
+    }
+
+    // An installation that started, or ended with its machine, leaves the console as it is.
+    @Test(.timeLimit(.minutes(1))) func anAutomaticInstallationThatStartsReportsNothing() throws {
+        let started = try watch(journal: ["agama-autoinstall": "Configuration loaded from label://OEMDRV/autoinst.json"]
+        )
+        #expect(started == DesktopSetUpReport())
     }
 
     // The installed system's first boot ends through its agent, as Anaconda's does.

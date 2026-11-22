@@ -203,25 +203,37 @@ struct VirtualMachineConfigurationBuilder {
         return devices
     }
 
-    // The same device and streams whatever the run plays and records, so that saved memory holds the same hardware; no
-    // sink swallows the guest's sound, and no source gives the guest silence without opening the Mac's input
-    // (ADR-0144). The engine hands in the set it built; an installer's spec has silent streams.
+    // Linux sound servers open a card's first PCM only, so each stream gets its own device there (ADR-0144).
     func audioDevices(for spec: VirtualMachineSpec) -> [VZAudioDeviceConfiguration] {
-        spec.takesSound ? [soundDevice(for: spec.frameworkSound ?? .silent)] : []
+        guard spec.takesSound else { return [] }
+        let sound = spec.frameworkSound ?? .silent
+        guard spec.guestSystem == .linux else {
+            return [Self.device([Self.inputStream(for: sound), Self.outputStream(for: sound)])]
+        }
+        return [Self.device([Self.outputStream(for: sound)]), Self.device([Self.inputStream(for: sound)])]
     }
 
-    func soundDevice(for sound: FrameworkSound) -> VZVirtioSoundDeviceConfiguration {
+    private static func device(_ streams: [VZVirtioSoundDeviceStreamConfiguration]) -> VZVirtioSoundDeviceConfiguration
+    {
+        let device = VZVirtioSoundDeviceConfiguration()
+        device.streams = streams
+        return device
+    }
+
+    private static func inputStream(for sound: FrameworkSound) -> VZVirtioSoundDeviceInputStreamConfiguration {
         let input = VZVirtioSoundDeviceInputStreamConfiguration()
         if sound.source == true {
             input.source = VZHostAudioInputStreamSource()
         }
+        return input
+    }
+
+    private static func outputStream(for sound: FrameworkSound) -> VZVirtioSoundDeviceOutputStreamConfiguration {
         let output = VZVirtioSoundDeviceOutputStreamConfiguration()
         if sound.plays {
             output.sink = VZHostAudioOutputStreamSink()
         }
-        let device = VZVirtioSoundDeviceConfiguration()
-        device.streams = [input, output]
-        return device
+        return output
     }
 
     // What a suspend keeps of the platform's identifier, which only a spec without an identifier file needs (ADR-0064

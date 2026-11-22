@@ -62,8 +62,7 @@ public enum SandboxScreen {
         return "\(program) \(ended)" + (said.isEmpty ? "" : ": \(said)")
     }
 
-    // Microsoft documents that a change to "Interactive logon: Machine inactivity limit" needs a restart. Reasons go
-    // out as UTF-8, as Windows PowerShell writes in the console's OEM code page.
+    // Say writes UTF-8, as PowerShell writes the OEM code page; the closing exit 0 stops a false $? exiting 1.
     static let windowsMachineScript = #"""
         function Say([string] $text) {
           $bytes = [Text.Encoding]::UTF8.GetBytes($text)
@@ -109,6 +108,7 @@ public enum SandboxScreen {
           Say $_.Exception.Message
           exit 1
         }
+        exit 0
         """#
 
     // SystemParametersInfo changes the running session too, which the registry value alone would not until sign-in.
@@ -147,5 +147,6 @@ public enum SandboxScreen {
           Say $_.Exception.Message
           exit 1
         }
+        exit 0
         """#
 }

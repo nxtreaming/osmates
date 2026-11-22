@@ -13,6 +13,9 @@ const TAG: &str = "rosetta";
 const MOUNT_POINT: &str = "/run/osmates/rosetta";
 #[cfg(any(target_os = "linux", all(test, unix)))]
 const INTERPRETER: &str = "/run/osmates/rosetta/rosetta";
+// SELinux reads the share as unlabeled_t, which container_t may not map; container_ro_file_t it may.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+const SELINUX_CONTEXT: &str = "system_u:object_r:container_ro_file_t:s0";
 
 // Apple's magic and mask for x86_64 ELF programs, with preserve, credentials (which implies open-binary) and
 // fix-binary, so that containers and chroots find the runtime opened at registration.
@@ -93,7 +96,10 @@ trait System {
     fn remove_entry(&self) -> std::io::Result<()>;
     // /proc/self/mounts.
     fn mounts(&self) -> std::io::Result<String>;
-    fn mount_share(&self) -> std::io::Result<()>;
+    // Whether SELinux runs and its policy has the context; false without SELinux.
+    fn selinux_knows(&self, context: &str) -> bool;
+    // `data` is mount(2)'s, such as an SELinux context.
+    fn mount_share(&self, data: Option<&str>) -> std::io::Result<()>;
     fn detach_share(&self) -> std::io::Result<()>;
     fn write_conf(&self, line: &str) -> std::io::Result<()>;
     fn register(&self, line: &str) -> std::io::Result<()>;
@@ -111,7 +117,7 @@ fn register_with(system: &impl System, again: bool) -> Result<Outcome, RpcError>
     // A machine without the share is told by the mount alone, so binfmt_misc stays untouched there.
     if !again
         && share_mounts(&mounts(system)?).next().is_none()
-        && let Err(error) = system.mount_share()
+        && let Err(error) = mount_share(system)
     {
         return share_refusal(error);
     }
@@ -146,7 +152,7 @@ fn register_with(system: &impl System, again: bool) -> Result<Outcome, RpcError>
             .map_err(|error| RpcError::system(&format!("cannot detach {MOUNT_POINT}"), &error))?;
     }
     if !is_mounted(&mounts(system)?)
-        && let Err(error) = system.mount_share()
+        && let Err(error) = mount_share(system)
     {
         return share_refusal(error);
     }
@@ -167,6 +173,20 @@ fn register_with(system: &impl System, again: bool) -> Result<Outcome, RpcError>
             "cannot register Rosetta with binfmt_misc",
             &error,
         )),
+    }
+}
+
+// An unlabeled share still serves programs outside containers, so a policy that refuses the label gets that one.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn mount_share(system: &impl System) -> std::io::Result<()> {
+    if !system.selinux_knows(SELINUX_CONTEXT) {
+        return system.mount_share(None);
+    }
+    match system.mount_share(Some(&format!("context=\"{SELINUX_CONTEXT}\""))) {
+        Err(error) if matches!(error.raw_os_error(), Some(libc::EACCES | libc::EPERM)) => {
+            system.mount_share(None)
+        }
+        mounted => mounted,
     }
 }
 
@@ -286,6 +306,7 @@ mod platform {
     use super::MOUNT_POINT;
 
     const BINFMT_MISC: &str = "/proc/sys/fs/binfmt_misc";
+    const SELINUX_FS: &str = "/sys/fs/selinux";
     const CONF_FOLDER: &str = "/run/binfmt.d";
     const CONF: &str = "/run/binfmt.d/zz-osmates-rosetta.conf";
 
@@ -297,7 +318,7 @@ mod platform {
         }
 
         fn mount_binfmt_misc(&self) -> io::Result<()> {
-            mount(c"binfmt_misc", BINFMT_MISC, c"binfmt_misc", 0)
+            mount(c"binfmt_misc", BINFMT_MISC, c"binfmt_misc", 0, None)
         }
 
         fn entry(&self) -> io::Result<Option<String>> {
@@ -316,17 +337,37 @@ mod platform {
             std::fs::read_to_string("/proc/self/mounts")
         }
 
-        fn mount_share(&self) -> io::Result<()> {
+        // As libselinux's security_check_context does: selinuxfs's context node takes a context the policy has.
+        fn selinux_knows(&self, context: &str) -> bool {
+            if !std::path::Path::new(SELINUX_FS).join("enforce").exists() {
+                return false;
+            }
+            let mut written = context.as_bytes().to_vec();
+            written.push(0);
+            std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(format!("{SELINUX_FS}/context"))
+                .and_then(|mut node| io::Write::write_all(&mut node, &written))
+                .is_ok()
+        }
+
+        fn mount_share(&self, data: Option<&str>) -> io::Result<()> {
             std::fs::DirBuilder::new()
                 .recursive(true)
                 .mode(0o755)
                 .create(MOUNT_POINT)?;
             let tag = CString::new(super::TAG).map_err(|_| io::ErrorKind::InvalidInput)?;
+            let data = data
+                .map(CString::new)
+                .transpose()
+                .map_err(|_| io::ErrorKind::InvalidInput)?;
             mount(
                 &tag,
                 MOUNT_POINT,
                 c"virtiofs",
                 libc::MS_RDONLY | libc::MS_NOSUID | libc::MS_NODEV,
+                data.as_deref(),
             )
         }
 
@@ -367,18 +408,15 @@ mod platform {
         point: &str,
         kind: &std::ffi::CStr,
         flags: libc::c_ulong,
+        data: Option<&std::ffi::CStr>,
     ) -> io::Result<()> {
         let point = CString::new(point).map_err(|_| io::ErrorKind::InvalidInput)?;
-        // SAFETY: the strings are NUL-terminated and the data pointer may be null.
-        let mounted = unsafe {
-            libc::mount(
-                source.as_ptr(),
-                point.as_ptr(),
-                kind.as_ptr(),
-                flags,
-                std::ptr::null(),
-            )
-        };
+        let data = data.map_or(std::ptr::null(), |data| {
+            data.as_ptr().cast::<libc::c_void>()
+        });
+        // SAFETY: the strings are NUL-terminated and the data pointer is null or one of them.
+        let mounted =
+            unsafe { libc::mount(source.as_ptr(), point.as_ptr(), kind.as_ptr(), flags, data) };
         if mounted != 0 {
             return Err(io::Error::last_os_error());
         }
@@ -406,6 +444,10 @@ mod tests {
         register_refusal: Option<i32>,
         // What another registers between the conf and the agent's write, as systemd-binfmt does.
         registered_meanwhile: Option<String>,
+        // The contexts SELinux's policy has; none without SELinux.
+        selinux_policy: Vec<&'static str>,
+        // What a mount with a label is refused with.
+        labeled_mount_refusal: Option<i32>,
     }
 
     impl Default for FakeSystem {
@@ -421,6 +463,8 @@ mod tests {
                 mount_refusal: None,
                 register_refusal: None,
                 registered_meanwhile: None,
+                selinux_policy: Vec::new(),
+                labeled_mount_refusal: None,
             }
         }
     }
@@ -463,8 +507,18 @@ mod tests {
             Ok(self.mounts.borrow().clone())
         }
 
-        fn mount_share(&self) -> io::Result<()> {
-            self.call("mount share");
+        fn selinux_knows(&self, context: &str) -> bool {
+            self.selinux_policy.contains(&context)
+        }
+
+        fn mount_share(&self, data: Option<&str>) -> io::Result<()> {
+            match data {
+                Some(data) => self.call(&format!("mount share {data}")),
+                None => self.call("mount share"),
+            }
+            if let (Some(errno), Some(_)) = (self.labeled_mount_refusal, data) {
+                return Err(io::Error::from_raw_os_error(errno));
+            }
             if let Some(errno) = self.mount_refusal {
                 return Err(io::Error::from_raw_os_error(errno));
             }
@@ -535,6 +589,65 @@ mod tests {
                 format!("register {LINE}"),
             ]
         );
+    }
+
+    // container_t may map and execute container_ro_file_t, as unconfined processes may, so a container finds the
+    // runtime binfmt_misc opened for it.
+    #[test]
+    fn mounts_the_share_with_a_label_containers_map_under_selinux() {
+        let system = FakeSystem {
+            selinux_policy: vec!["system_u:object_r:container_ro_file_t:s0"],
+            ..FakeSystem::default()
+        };
+        assert_eq!(register_with(&system, false), registered(false));
+        assert_eq!(
+            system.calls()[0],
+            r#"mount share context="system_u:object_r:container_ro_file_t:s0""#
+        );
+
+        // After a restore the share is mounted anew, with the label again.
+        assert_eq!(register_with(&system, true), registered(false));
+        assert!(
+            system.calls().contains(
+                &r#"mount share context="system_u:object_r:container_ro_file_t:s0""#.to_string()
+            ),
+            "{:?}",
+            system.calls()
+        );
+    }
+
+    // A guest without SELinux, or whose policy lacks the label or refuses it to the agent, mounts the share as it
+    // was, so that Rosetta stays for programs outside containers.
+    #[test]
+    fn mounts_the_share_without_a_label_otherwise() {
+        let system = FakeSystem {
+            selinux_policy: vec!["system_u:object_r:bin_t:s0"],
+            ..FakeSystem::default()
+        };
+        assert_eq!(register_with(&system, false), registered(false));
+        assert_eq!(system.calls()[0], "mount share");
+
+        let refused = FakeSystem {
+            selinux_policy: vec!["system_u:object_r:container_ro_file_t:s0"],
+            labeled_mount_refusal: Some(libc::EACCES),
+            ..FakeSystem::default()
+        };
+        assert_eq!(register_with(&refused, false), registered(false));
+        assert_eq!(
+            &refused.calls()[..2],
+            [
+                r#"mount share context="system_u:object_r:container_ro_file_t:s0""#,
+                "mount share"
+            ]
+        );
+
+        // A labeled mount refused because the tag is missing is no share, as without the label.
+        let missing = FakeSystem {
+            selinux_policy: vec!["system_u:object_r:container_ro_file_t:s0"],
+            labeled_mount_refusal: Some(libc::EINVAL),
+            ..FakeSystem::default()
+        };
+        assert_eq!(register_with(&missing, false), Ok(Outcome::NoShare));
     }
 
     #[test]

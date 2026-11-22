@@ -141,7 +141,8 @@ extension VirtualMachineSupervisorTests {
     }
 
     // A source whose machine inactivity limit and screen saver policy lock it: both are said, the account's is tried
-    // again at the next answer, and the machine's only once Windows started again.
+    // again at the next answer, and the machine's only once Windows started again, the account's once it signed in
+    // again.
     @Test func aWindowsSourceThatLocksWhenIdleIsSaidAndTriedAgainAfterARestart() async throws {
         let supervisor = makeSupervisor()
         _ = try await windowsMachine(supervisor)
@@ -175,11 +176,44 @@ extension VirtualMachineSupervisorTests {
         control.guest.responder = nil
         try await supervisor.record(.restarted(inARow: nil), for: sandbox.id)
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: sandbox.id)
+        try await supervisor.record(.signedIn(user: "dat"), for: sandbox.id)
         try await until {
             let kinds = try await events(of: sandbox.id, in: supervisor)
             return kinds.contains(.screenKeptOn(account: nil)) && kinds.contains(.screenKeptOn(account: "dat"))
         }
         #expect(screenStarts().filter { $0 == machine }.count == 2)
+    }
+
+    // A restarted Windows shows its login screen before its account signs in again, after its agent's answer: that
+    // answer runs nothing on the account's desktop, and the next sign-in does.
+    @Test func aRestartedSandboxWaitsForItsAccountToSignInAgain() async throws {
+        let supervisor = makeSupervisor()
+        _ = try await windowsMachine(supervisor)
+        let sandbox = try await sandbox(of: "win", in: supervisor)
+        try await run(sandbox, in: supervisor, worker: 11)
+        let policy = "a Group Policy turns the screen saver on"
+        control.guest.responder = { command in
+            command.runsOnDesktop
+                ? GuestCommandResult(exitCode: 1, standardError: Data(policy.utf8)) : GuestCommandResult(exitCode: 0)
+        }
+        control.guest.signIn("dat")
+        let account = try #require(
+            try SandboxScreen.accountCommands(for: .windows, user: "dat").first.map(Self.started))
+
+        try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: sandbox.id)
+        try await supervisor.record(.signedIn(user: "dat"), for: sandbox.id)
+        try await until { try await screenNotKeptOn(sandbox.id, in: supervisor).count == 1 }
+        control.guest.responder = nil
+        try await supervisor.record(.restarted(inARow: nil), for: sandbox.id)
+        try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: sandbox.id)
+        try await supervisor.record(.loginScreen, for: sandbox.id)
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(screenStarts().filter { $0 == account }.count == 1, "nothing on the login screen")
+        #expect(try await screenNotKeptOn(sandbox.id, in: supervisor) == ["powershell.exe exited with 1: \(policy)"])
+        try await supervisor.record(.signedIn(user: "dat"), for: sandbox.id)
+        try await until { try await events(of: sandbox.id, in: supervisor).contains(.screenKeptOn(account: "dat")) }
+        #expect(screenStarts().filter { $0 == account }.count == 2)
     }
 
     @Test func aMacOSSandboxTurnsSleepAndItsAccountsScreenSaverOff() async throws {

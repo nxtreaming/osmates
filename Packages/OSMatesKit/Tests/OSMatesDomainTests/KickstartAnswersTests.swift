@@ -43,7 +43,8 @@ import Testing
                     "clearpart --all --initlabel --drives='vda'",
                     "reqpart",
                     "part / --fstype=ext4 --grow --ondisk='vda'",
-                    "bootloader --append='console=hvc0 console=tty0'",
+                    "bootloader --append='console=hvc0 console=tty0 systemd.tty.rows.hvc0=24 "
+                        + "systemd.tty.columns.hvc0=80'",
                     "rootpw --lock",
                     "user --name='dat' --uid=501 --shell=/bin/bash --lock",
                     "sshkey --username='dat' 'ssh-ed25519 AAAA dat@mac'",

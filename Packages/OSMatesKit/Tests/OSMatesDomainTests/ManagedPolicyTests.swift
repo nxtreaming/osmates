@@ -213,6 +213,38 @@ import Testing
         #expect(policy.refusal(of: CloneRequest(source: "dev", name: "c", egress: .open)) == .requiredEgress)
     }
 
+    // A machine made open before the profile: an edit that leaves it open is no narrowing, so it names the key, and one
+    // that narrows is taken, also when the result is still wider than the key.
+    @Test func anEditThatLeavesAMachineOutsideTheKeysAsItWasIsRefused() throws {
+        let policy = ManagedPolicy(requiredEgress: .allowlist)
+        let kept = try Self.rules("example.com", "github.com")
+        let open = EgressPolicy(mode: .open, rules: kept)
+
+        #expect(policy.refusal(of: .egress(.mode(.open)), current: open) == .requiredEgress)
+        #expect(policy.refusal(of: .egress(.mode(.open)), current: .open) == .requiredEgress)
+        #expect(policy.refusal(of: .egress(.replace(open)), current: open) == .requiredEgress)
+        #expect(
+            policy.refusal(of: .egress(.replace(EgressPolicy(mode: .open, rules: kept.reversed()))), current: open)
+                == .requiredEgress)
+        #expect(policy.refusal(of: .egress(.allow([kept[0]])), current: open) == .requiredEgress)
+        #expect(policy.refusal(of: .egress(.mode(.allowlist)), current: open) == nil)
+        #expect(policy.refusal(of: .egress(.mode(.blocked)), current: open) == nil)
+        #expect(policy.refusal(of: .egress(.remove([kept[1]])), current: open) == nil, "narrower, still open")
+        let allowlist = EgressPolicy(mode: .allowlist, rules: kept)
+        #expect(policy.refusal(of: .egress(.mode(.allowlist)), current: allowlist) == nil, "inside the key")
+        #expect(policy.refusal(of: .egress(.replace(allowlist)), current: allowlist) == nil)
+    }
+
+    @Test func anAllowlistWiderThanEgressRulesTakesOnlyANarrowing() throws {
+        let policy = ManagedPolicy(egressRules: try Self.rules("example.com"))
+        let wide = EgressPolicy(mode: .allowlist, rules: try Self.rules("example.com", "0.0.0.0/0", "github.com"))
+
+        #expect(policy.refusal(of: .egress(.mode(.allowlist)), current: wide) == .egressRules)
+        #expect(policy.refusal(of: .egress(.allow(try Self.rules("github.com"))), current: wide) == .egressRules)
+        #expect(policy.refusal(of: .egress(.remove(try Self.rules("github.com"))), current: wide) == nil)
+        #expect(policy.refusal(of: .egress(.remove(try Self.rules("0.0.0.0/0", "github.com"))), current: wide) == nil)
+    }
+
     @Test func requiredBlockedBlocksEveryWiderRun() throws {
         let policy = ManagedPolicy(requiredEgress: .blocked)
         for mode in [EgressMode.open, .allowlist] {

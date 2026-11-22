@@ -599,6 +599,20 @@ import Testing
         #expect(VirtualMachineRunner.changes(from: nil, to: GuestSessionState(isGraphical: false)).isEmpty)
     }
 
+    // An automatic sign-in can end between two heartbeats, so no login screen comes between.
+    @Test func saysTheSameAccountSignedInAgainAfterARestart() async throws {
+        let (_, machine, run, coordinator) = try await runningMachine()
+        try await eventually { coordinator.events.contains(.signedIn(user: "dat")) }
+
+        machine.emit(.restarted(lastScreen: nil))
+
+        try await eventually { coordinator.events.contains(.restarted(inARow: nil)) }
+        try await eventually { coordinator.events.filter { $0 == .signedIn(user: "dat") }.count == 2 }
+        #expect(!coordinator.events.contains(.loginScreen))
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
     @Test func readsTheWorkersLog() async throws {
         let (runner, machine, run, _) = try await runningMachine()
 
