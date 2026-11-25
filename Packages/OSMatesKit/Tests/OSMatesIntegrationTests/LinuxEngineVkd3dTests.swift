@@ -5,6 +5,7 @@ import Testing
 // Venus passes what the Direct3D 12 driver needs only as a whole, which no host run shows.
 extension IntegrationTests.LinuxOnTheEngine {
     static let vkd3dVersion = "v3.1"
+    static let mingwVersion = "v14.0.0"
     static let vkd3dFolder = "/opt/vkd3d-proton"
     static let d3d12Tests = "\(vkd3dFolder)/build/tests/d3d12"
 
@@ -63,29 +64,37 @@ extension IntegrationTests.LinuxOnTheEngine {
         #expect(kernel.isEmpty, "\(kernel)")
     }
 
-    // The packages the native build needs, with widl from Wine where the distribution has none, then the pinned
-    // vkd3d-proton. About half an hour, as jobs of the guest's own that a lost connection leaves running.
+    // Detached jobs, as a lost connection leaves them running; widl is mingw-w64's, as Arch Linux ARM has no Wine.
     private func buildsTheTests(in name: String, environment: IntegrationEnvironment) async throws {
         try await finishes(
             """
-            pacman -Sy --noconfirm --needed base-devel git meson ninja glslang && (pacman -S --noconfirm --needed wine || true)
-            command -v widl > /dev/null || { cd /root && rm -rf wine \
-                && git clone --depth 1 https://gitlab.winehq.org/wine/wine.git && cd wine \
-                && ./configure --without-x --without-freetype --without-mingw --disable-tests > /root/wine-configure.log 2>&1 \
-                && make -j4 tools/widl/widl > /root/widl.log 2>&1 && install -m 0755 tools/widl/widl /usr/local/bin/widl; }
+            exec 2>&1
+            pacman -Sy --noconfirm --needed base-devel git meson ninja glslang || exit 1
+            command -v widl > /dev/null || {
+                cd /root && rm -rf mingw-w64 \
+                    && git clone --depth 1 --branch \(Self.mingwVersion) https://github.com/mingw-w64/mingw-w64.git \
+                    && cd mingw-w64/mingw-w64-tools/widl || exit 1
+                ./configure --target=x86_64-w64-mingw32 --prefix=/usr/local > /root/widl-configure.log 2>&1 \
+                    || { tail -30 /root/widl-configure.log; exit 1; }
+                make -j4 > /root/widl.log 2>&1 || { tail -30 /root/widl.log; exit 1; }
+                make install && ln -sf x86_64-w64-mingw32-widl /usr/local/bin/widl || exit 1
+            }
+            widl -V
             """, named: "packages", in: name, within: .seconds(2400), environment: environment)
         try await finishes(
             """
+            exec 2>&1
             cd /opt && rm -rf vkd3d-proton \
                 && git clone --recursive --depth 1 --branch \(Self.vkd3dVersion) \
                     https://github.com/HansKristian-Work/vkd3d-proton.git \
-                && cd vkd3d-proton \
-                && meson setup build --buildtype release -Denable_tests=true -Denable_trace=true > setup.log 2>&1 \
-                && ninja -C build tests/d3d12 > build.log 2>&1
+                && cd vkd3d-proton || exit 1
+            meson setup build --buildtype release -Denable_tests=true -Denable_trace=true > setup.log 2>&1 \
+                || { tail -30 setup.log; exit 1; }
+            ninja -C build tests/d3d12 > build.log 2>&1 || { tail -30 build.log; exit 1; }
             """, named: "vkd3d-proton", in: name, within: .seconds(4800), environment: environment)
     }
 
-    // A detached command that ends with exit 0.
+    // A detached command that ends with exit 0. The test stops on any other end: every later step needs what it made.
     private func finishes(
         _ script: String, named title: String, in name: String, within limit: Duration,
         environment: IntegrationEnvironment
@@ -100,13 +109,13 @@ extension IntegrationTests.LinuxOnTheEngine {
         }
         let output = (try? environment.run(environment.cli, "job", "output", job)) ?? "no output"
         Attachment.record(output, named: "\(name)-\(title).txt")
-        #expect(ended, "\(title) ended in \(limit): \(output.suffix(2000))")
+        try #require(ended, "\(title) ended in \(limit): \(output.suffix(2000))")
         let process = try #require(
             try status().result.flatMap { result -> GuestProcessState? in
                 guard case .process(let state) = result else { return nil }
                 return state
             }, "\(title): \(output.suffix(2000))")
-        #expect(process.exitCode == 0, "\(title): \(output.suffix(2000))")
+        try #require(process.exitCode == 0, "\(title): \(output.suffix(2000))")
     }
 
     // Each group's output, cut to its end, under the group's name. `capabilities` is the trace's lines that name what
