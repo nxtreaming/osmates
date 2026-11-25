@@ -116,6 +116,8 @@ public actor VirtualMachineRunner {
         var hostTime: @Sendable () -> Date = { .now }
         // The clock the network check's wait for the guest's answer counts on, which tests move.
         var probeClock: any Clock<Duration> = SuspendingClock()
+        // The clock the wait before the agent's next try runs on, which tests move.
+        var agentRetryClock: any Clock<Duration> = SuspendingClock()
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),
@@ -1987,7 +1989,7 @@ public actor VirtualMachineRunner {
                 }
             }
             if let limit, guestTime(since: limit.since) + Self.guestAgentRetryInterval >= limit.wait { return nil }
-            try? await Task.sleep(for: Self.guestAgentRetryInterval)
+            try? await timing.agentRetryClock.sleep(for: Self.guestAgentRetryInterval)
         }
         return nil
     }
