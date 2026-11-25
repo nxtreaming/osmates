@@ -108,6 +108,8 @@ public actor VirtualMachineRunner {
         // waits while the screen shows update work (ADR-0172).
         public var windowsBootPoll: Duration
         public var windowsLongestBoot: Duration
+        // The clock the host's holds and the guest's time are read on, which tests move.
+        var guestClock: @Sendable () -> SuspendingClock.Instant = { .now }
         // The clock WinFsp's tries count the guest's time on, which tests move.
         var installerClock: @Sendable () -> SuspendingClock.Instant = { .now }
         // The Mac's time a read-back of the guest's clock brackets, which tests fix.
@@ -349,7 +351,7 @@ public actor VirtualMachineRunner {
     private var agent = AgentState.unavailable(problem: nil)
     private var connectStep: Task<Void, Never>?
     private var finishedConnectSteps = 0
-    private var agentWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    private(set) var agentWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     private var failedUpdates: [UpdatePair: FailedUpdate] = [:]
     // The agent the events last said connected. An update clears it, so the agent after it is announced even when
     // it is the build that served before.
@@ -697,7 +699,7 @@ public actor VirtualMachineRunner {
             await startForwards(assignment.spec.forwards ?? [])
             let started = ContinuousClock.now
             restarts.machineStarted(at: .now)
-            quiet.started(at: .now)
+            quiet.started(at: guestNow)
             notedSilentStart = false
             if isPoweredOff, !isForcingStop {
                 await forceStop()
@@ -787,7 +789,7 @@ public actor VirtualMachineRunner {
                     // The first session after it says loginScreen or signedIn, which osmatesd waits for.
                     observation.session = nil
                     restartedAt = .now
-                    quiet.started(at: .now)
+                    quiet.started(at: guestNow)
                     notedSilentStart = false
                     hasPanicked = false
                     guestRestarts += 1
@@ -883,7 +885,7 @@ public actor VirtualMachineRunner {
         pauseReason = reason
         hostSleep.pauseChanges += 1
         let change = hostSleep.pauseChanges
-        quiet.hold(reason.description, at: .now)
+        quiet.hold(reason.description, at: guestNow)
         holdReadinessCheck()
         if reason.refusesWaitsForTheGuest {
             agentChanged()
@@ -900,7 +902,7 @@ public actor VirtualMachineRunner {
     func leavePause() async {
         guard pauseReason != nil else { return }
         pauseReason = nil
-        quiet.hold(isTakingSnapshot ? Self.takingSnapshot : nil, at: .now)
+        quiet.hold(isTakingSnapshot ? Self.takingSnapshot : nil, at: guestNow)
         await clipboard.sync?.observePause(nil)
         guard !isShuttingDown else { return }
         await resizing?.guestResumed()
@@ -1722,7 +1724,7 @@ public actor VirtualMachineRunner {
     // Paused, or held for a snapshot: neither its display driver nor its agent answers (ADR-0053).
     var isGuestHeld: Bool { pauseReason != nil || isTakingSnapshot || isSuspending }
 
-    var heldTime: Duration { quiet.held(at: .now) }
+    var heldTime: Duration { quiet.held(at: guestNow) }
 
     // What the display did while the guest was held is taken up now that it runs again.
     func takeUpHeldDisplay() async {
@@ -1883,8 +1885,10 @@ public actor VirtualMachineRunner {
 
     // The time the guest ran since `start`: the Mac's sleep and the host's holds stand it still (ADR-0071, ADR-0109).
     func guestTime(since start: SuspendingClock.Instant) -> Duration {
-        quiet.span(from: start, to: .now)
+        quiet.span(from: start, to: guestNow)
     }
+
+    var guestNow: SuspendingClock.Instant { timing.guestClock() }
 
     // Waits for an agent of the app's build, `wait` of the guest's time. A guest request also waits for an update in
     // progress. The person's pause, the Mac's sleep and a snapshot stand the wait still; the host's other holds end it
@@ -1896,7 +1900,7 @@ public actor VirtualMachineRunner {
         guard let machine else { throw ServiceError.workerNotReady(id) }
         try refuseWithoutGuestAgent()
         let wait = wait ?? timing.guestAgentWait
-        let started = SuspendingClock.now
+        let started = guestNow
         let steps = finishedConnectSteps
         while true {
             guard await machine.isRunning else { throw ServiceError.workerNotReady(id) }
@@ -2071,7 +2075,7 @@ public actor VirtualMachineRunner {
         renewAccessibilityEpoch()
         // The pass's replies are the agent's, and it serves once the pass ended (ADR-0114).
         if driverPassIsDue {
-            setAgent(.installingDrivers(agent, identity, since: .now))
+            setAgent(.installingDrivers(agent, identity, since: guestNow))
             await installDrivers(with: agent)
             guard agent.isConnected else { return false }
             // A restart cut it: the guest's next agent takes it up.
@@ -2108,7 +2112,7 @@ public actor VirtualMachineRunner {
         on machine: any RunningMachine
     ) async -> Bool {
         let pair = UpdatePair(from: from.build, to: package.agentBuild)
-        let since = SuspendingClock.now
+        let since = guestNow
         setAgent(.updating(from: from, to: package, since: since))
         announcedAgent = nil
         await record(.agentUpdating(from: from.description, to: package.description))
@@ -2249,7 +2253,7 @@ public actor VirtualMachineRunner {
     }
 
     private func watchGuest(_ machine: any RunningMachine) async {
-        quiet.wrote(await machine.diskWrites, at: .now)
+        quiet.wrote(await machine.diskWrites, at: guestNow)
         noteSilentStart()
         hearAgent()
         if isGuestHeld {
@@ -2291,7 +2295,7 @@ public actor VirtualMachineRunner {
     // Facts only: where such a guest stopped is for its screenshot and console to show.
     private func noteSilentStart() {
         guard !notedSilentStart, installation == nil, let spec = assignment?.spec, spec.guestSystem == .linux,
-            quiet.showsNothing(for: timing.guestAgentWait, at: .now)
+            quiet.showsNothing(for: timing.guestAgentWait, at: guestNow)
         else { return }
         notedSilentStart = true
         let secureBoot = if case .uefi(let boot) = spec.boot, boot.secureBoot == true { "on" } else { "off" }
@@ -2389,7 +2393,7 @@ public actor VirtualMachineRunner {
 
     func silence() -> GuestSilence {
         hearAgent()
-        return quiet.silence(at: .now)
+        return quiet.silence(at: guestNow)
     }
 
     // The agent is lost after `agentLostAfter` of silence; the guest is unresponsive once its screen also stood still
@@ -2973,7 +2977,7 @@ extension VirtualMachineRunner: MachineControl {
             // A request in flight would time out in the hold and read as the guest's own failure.
             let heldCheck = wasRunning && holdReadinessCheck()
             if wasRunning {
-                quiet.hold(Self.takingSnapshot, at: .now)
+                quiet.hold(Self.takingSnapshot, at: guestNow)
                 showSnapshotLater()
             }
             // With memory too: its disks then boot on their own should the memory not load (ADR-0079).
@@ -2990,7 +2994,7 @@ extension VirtualMachineRunner: MachineControl {
                 }
             }
             isTakingSnapshot = false
-            quiet.hold(pauseReason?.description, at: .now)
+            quiet.hold(pauseReason?.description, at: guestNow)
             await endSnapshotNotice()
             if wasRunning {
                 // A clock step that began before the hold and ends after it leaves the clock to be set again.
@@ -3339,7 +3343,7 @@ extension VirtualMachineRunner: MachineControl {
     // The agent for the machine's tunnels once it answers, within `wait` of the guest's running time: a pause, a
     // snapshot's hold and the Mac's sleep do not count (ADR-0084, ADR-0109).
     func tunnelAgent(waiting wait: Duration = .seconds(10)) async throws -> any GuestAgent {
-        let started = SuspendingClock.now
+        let started = guestNow
         while true {
             let left = wait - guestTime(since: started)
             guard left > .zero else { throw ServiceError.guestAgentSilent(silence()) }

@@ -21,7 +21,7 @@ extension VirtualMachineRunner {
             await record(.windowsDriversInstalling(set: pass.name, snapshot: pass.snapshotName))
         }
         let started = ContinuousClock.now
-        var passed = DriverPass(set: driverSet, restarts: guestRestarts, since: .now)
+        var passed = DriverPass(set: driverSet, restarts: guestRestarts, since: guestNow)
         let end: DriverPass.End
         do {
             end = .installed(try await install(pass, with: agent, in: &passed))
@@ -305,7 +305,7 @@ extension VirtualMachineRunner {
 
     // Whether the GPU shows within `wait` of guest time; a run without a display never does.
     private func gpuShows(within wait: Duration, in passed: DriverPass) async -> Bool {
-        let since = SuspendingClock.now
+        let since = guestNow
         while guestTime(since: since) < wait {
             guard let machine, await machine.isRunning, !isShuttingDown, guestRestarts == passed.restarts else {
                 return true
