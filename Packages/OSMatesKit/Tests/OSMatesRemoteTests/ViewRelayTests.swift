@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
@@ -188,5 +189,79 @@ import Testing
         await running.value
         try await eventually { host.connections.contains { $0.1 == .view && !$0.2 } }
         await listener.close()
+    }
+
+    // The host speaks first on a view, so its opening can come in the read that brings its 101.
+    @Test func anOpeningInTheReadOfTheUpgradeReachesTheDial() async throws {
+        let opening = DeviceFrames.encode(DeviceViewControl.opened(host: "Studio"))
+        let studio = try UpgradeThenFrame(frame: opening)
+        let connection = try await dialer.connect(
+            RemoteDial(address: "127.0.0.1:\(studio.port)", pin: nil, mac: nil, route: .view(machine: "dev")))
+
+        #expect(await StreamReader(connection.channel).next(within: .seconds(5)) == opening)
+        await connection.channel.leave()
+    }
+}
+
+// A host that sends its 101 and `frame` in one write, so that both reach the dial in one read.
+final class UpgradeThenFrame: Sendable {
+    let port: Int
+    private let listener: Int32
+    private let connection = Shared<Int32?>(nil)
+
+    init(frame: Data) throws {
+        precondition(frame.count < 126)
+        let listener = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let bound = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(listener, $0, length) == 0 && Darwin.listen(listener, 1) == 0
+                    && getsockname(listener, $0, &length) == 0
+            }
+        }
+        guard bound else {
+            close(listener)
+            throw POSIXError(.EADDRNOTAVAIL)
+        }
+        self.listener = listener
+        port = Int(UInt16(bigEndian: address.sin_port))
+        let connection = connection
+        DispatchQueue.global().async { Self.answer(on: listener, keeping: connection, with: frame) }
+    }
+
+    deinit {
+        close(listener)
+        if let connection = connection.withLock({ $0 }) {
+            close(connection)
+        }
+    }
+
+    private static func answer(on listener: Int32, keeping connection: Shared<Int32?>, with frame: Data) {
+        let accepted = accept(listener, nil, nil)
+        guard accepted >= 0 else { return }
+        connection.withLock { $0 = accepted }
+        var request = Data()
+        var chunk = [UInt8](repeating: 0, count: 4096)
+        while request.range(of: Data("\r\n\r\n".utf8)) == nil {
+            let count = chunk.withUnsafeMutableBytes { recv(accepted, $0.baseAddress, $0.count, 0) }
+            guard count > 0 else { return }
+            request.append(contentsOf: chunk[..<count])
+        }
+        let field = "sec-websocket-key:"
+        let key =
+            String(decoding: request, as: UTF8.self).components(separatedBy: "\r\n")
+            .first { $0.lowercased().hasPrefix(field) }
+            .map { $0.dropFirst(field.count).trimmingCharacters(in: .whitespaces) } ?? ""
+        let proof = Data(Insecure.SHA1.hash(data: Data((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").utf8)))
+        var answer = Data(
+            ("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                + "Sec-WebSocket-Accept: \(proof.base64EncodedString())\r\n\r\n").utf8)
+        answer.append(contentsOf: [0x81, UInt8(frame.count)])
+        answer.append(frame)
+        _ = answer.withUnsafeBytes { write(accepted, $0.baseAddress, $0.count) }
     }
 }

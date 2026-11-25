@@ -59,7 +59,9 @@ public final class DeviceDialer: Sendable {
                 return channel.eventLoop.makeSucceededVoidFuture()
             }
             return channel.eventLoop.makeCompletedFuture {
+                // The view's opening can come in the read that brings the 101.
                 try channel.pipeline.syncOperations.addHTTPClientHandlers(
+                    leftOverBytesStrategy: .forwardBytes,
                     withClientUpgrade: (upgraders: [upgrader], completionHandler: { _ in }))
             }
         }
