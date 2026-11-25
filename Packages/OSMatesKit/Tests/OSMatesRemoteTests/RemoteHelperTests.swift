@@ -65,10 +65,10 @@ import Testing
             listens.withLock { $0 += 1 }
             return self.listener
         }
-        let running = Task { await helper.run() }
+        async let running = helper.run()
         try await eventually { listens.value == 1 }
         service.change { $0.settings.local = false }
-        #expect(await running.value == .nothingOn)
+        #expect(await running == .nothingOn)
         #expect(listener.closed == 1 && listens.value == 1)
     }
 
@@ -83,21 +83,21 @@ import Testing
     @Test func exitsWhenOsmatesdIsSilentAndHandsItsSessionsOver() async throws {
         let endpoint = endpoint()
         let helper = helper(endpoint) { self.listener }
-        let running = Task { await helper.run() }
+        async let running = helper.run()
         try await modernRequest(endpoint)
         service.fail(with: XPCLikeFailure())
-        #expect(await running.value == .osmatesdSilent)
+        #expect(await running == .osmatesdSilent)
         #expect(service.handed.count == 1 && service.handed.first?.map(\.id) == daemon.opened.map(\.session.id))
     }
 
     @Test func exitsWhenOsmatesdNeverAnswersItsWait() async throws {
         let endpoint = endpoint()
         let helper = helper(endpoint) { self.listener }
-        let running = Task { await helper.run() }
+        async let running = helper.run()
         try await modernRequest(endpoint)
         service.goSilent()
         let started = ContinuousClock.now
-        #expect(await running.value == .osmatesdSilent)
+        #expect(await running == .osmatesdSilent)
         #expect(ContinuousClock.now - started < .seconds(5))
         #expect(listener.closed == 1 && service.handed.first?.count == 1)
     }
@@ -106,10 +106,10 @@ import Testing
     @Test func drainOnUpdate() async throws {
         let endpoint = endpoint()
         let helper = helper(endpoint) { self.listener }
-        let running = Task { await helper.run() }
+        async let running = helper.run()
         try await modernRequest(endpoint)
         service.fail(with: ServiceError.otherBuild(ServiceIdentity.sample))
-        #expect(await running.value == .otherBuild)
+        #expect(await running == .otherBuild)
         #expect(RemoteHelper.Exit.otherBuild.status == 0)
         #expect(listener.closed == 1)
         let handed = try #require(service.handed.first)
@@ -125,11 +125,11 @@ import Testing
             listens.withLock { $0 += 1 }
             return self.listener
         }
-        let running = Task { await helper.run() }
+        async let running = helper.run()
         try await eventually { listens.value == 1 }
         try await modernRequest(endpoint)
         await helper.drain()
-        #expect(await running.value == .drained)
+        #expect(await running == .drained)
         #expect(service.handed.first?.count == 1 && listener.closed == 1)
         #expect(await endpoint.sessionCount == 0)
     }
@@ -140,25 +140,30 @@ import Testing
             id: RemoteSessionID(), credential: .token(RemoteTokenID()), era: .modern, address: "")
         let endpoint = FakeRemoteEndpoint(sessions: [kept])
         let listens = Locked(0)
-        let helper = helper(endpoint) {
-            listens.withLock { $0 += 1 }
-            return self.listener
-        }
+        // A held hand-off past its silence is cut short, which load could make happen before the release.
+        var patient = timing
+        patient.silence = .seconds(10)
+        let helper = RemoteHelper(
+            daemon: service, endpoint: endpoint,
+            listen: {
+                listens.withLock { $0 += 1 }
+                return self.listener
+            }, timing: patient)
         let returned = Locked<RemoteHelper.Exit?>(nil)
-        let running = Task {
+        async let running: RemoteHelper.Exit = {
             let exit = await helper.run()
             returned.withLock { $0 = exit }
             return exit
-        }
+        }()
         try await eventually { listens.value == 1 }
         service.holdHandOffs()
-        let draining = Task { await helper.drain() }
+        async let draining: Void = helper.drain()
         try await eventually { service.handOffsWaiting == 1 }
         try await Task.sleep(for: .milliseconds(200))
         #expect(returned.value == nil, "run waits for the hand-over")
         service.releaseHandOffs()
-        await draining.value
-        #expect(await running.value == .drained)
+        await draining
+        #expect(await running == .drained)
         #expect(service.handed == [[kept]] && listener.closed == 1)
     }
 
@@ -174,10 +179,10 @@ import Testing
             listen: { _, _ in FakeRemoteListener() })
         let helper = RemoteHelper(
             daemon: off, endpoint: endpoint(), listen: { self.listener }, cloud: cloud, timing: timing)
-        let running = Task { await helper.run() }
+        async let running = helper.run()
         try await eventually { funnel.steps == [.remove(record)] && clients.calls.records == [nil] }
         off.change { $0.cloud = CloudHelperState() }
-        #expect(await running.value == .nothingOn)
+        #expect(await running == .nothingOn)
     }
 
     func eventually(_ condition: () -> Bool) async throws {

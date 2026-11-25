@@ -119,7 +119,7 @@ public final class FakeRemoteHelperService: RemoteHelperService, Sendable {
         var failure: (any Error & Sendable)?
         var silent = false
         var holdingHandOffs = false
-        var handOffs: [CheckedContinuation<Void, Never>] = []
+        var handOffs: [UUID: CheckedContinuation<Bool, Never>] = [:]
     }
 
     private let current: Mutex<State>
@@ -149,7 +149,7 @@ public final class FakeRemoteHelperService: RemoteHelperService, Sendable {
         current.withLock { $0.silent = true }
     }
 
-    // Hand-offs wait from now until `releaseHandOffs`, and those waiting are counted.
+    // Hand-offs wait from now until `releaseHandOffs` or their cancellation, and those waiting are counted.
     public func holdHandOffs() {
         current.withLock { $0.holdingHandOffs = true }
     }
@@ -158,12 +158,12 @@ public final class FakeRemoteHelperService: RemoteHelperService, Sendable {
         let waiting = current.withLock { state in
             defer {
                 state.holdingHandOffs = false
-                state.handOffs = []
+                state.handOffs = [:]
             }
-            return state.handOffs
+            return state.handOffs.values
         }
         for continuation in waiting {
-            continuation.resume()
+            continuation.resume(returning: true)
         }
     }
 
@@ -190,16 +190,23 @@ public final class FakeRemoteHelperService: RemoteHelperService, Sendable {
     }
 
     public func handOff(_ sessions: [RemoteDetachedSession]) async throws {
-        await withCheckedContinuation { continuation in
-            let now = current.withLock { state in
-                guard state.holdingHandOffs else { return true }
-                state.handOffs.append(continuation)
-                return false
+        let id = UUID()
+        let released = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let now: Bool? = current.withLock { state in
+                    guard state.holdingHandOffs else { return true }
+                    guard !Task.isCancelled else { return false }
+                    state.handOffs[id] = continuation
+                    return nil
+                }
+                if let now {
+                    continuation.resume(returning: now)
+                }
             }
-            if now {
-                continuation.resume()
-            }
+        } onCancel: {
+            current.withLock { $0.handOffs.removeValue(forKey: id) }?.resume(returning: false)
         }
+        guard released else { throw CancellationError() }
         current.withLock { $0.handed.append(sessions) }
     }
 
