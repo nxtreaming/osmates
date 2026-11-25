@@ -51,16 +51,23 @@ final class DisplayVideoTests {
             frames: { display.frame(after: $0) })
     }
 
+    func eventually(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !condition(), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(condition())
+    }
+
     @Test func looksOnlyWhileNotHeld() async throws {
         let display = Display()
         let video = try video(display)
         try await Task.sleep(for: .milliseconds(150))
         #expect(display.looks == 0, "it starts held")
         await video.hold(false)
-        try await Task.sleep(for: .milliseconds(300))
+        try await eventually { display.looks > 2 }
         await video.hold(true)
         let looks = display.looks
-        #expect(looks > 2)
         try await Task.sleep(for: .milliseconds(200))
         #expect(display.looks <= looks + 1, "held, it looks at nothing")
         let summary = await video.finish(.closed)
@@ -72,9 +79,10 @@ final class DisplayVideoTests {
         let display = Display(moves: false)
         let video = try video(display)
         await video.hold(false)
-        try await Task.sleep(for: .milliseconds(300))
+        // A look begins after the one before it took its frame.
+        try await eventually { display.looks > 3 }
         let summary = await video.finish(.closed)
-        #expect(display.looks > 3 && summary.frames == 1, "\(summary), \(display.looks) looks")
+        #expect(summary.frames == 1, "\(summary), \(display.looks) looks")
     }
 
     @Test func looksAtMostFiveTimesASecond() async throws {
@@ -94,10 +102,12 @@ final class DisplayVideoTests {
         let display = Display(moves: false)
         let video = try video(display)
         await video.hold(false)
-        try await Task.sleep(for: .milliseconds(100))
+        try await eventually { display.looks > 1 }
         await video.hold(true)
+        let looks = display.looks
         await video.hold(false)
-        try await Task.sleep(for: .milliseconds(100))
+        // The look the hold cut can still count once.
+        try await eventually { display.looks > looks + 2 }
         let summary = await video.finish(.closed)
         #expect(summary.frames == 2, "\(summary)")
     }

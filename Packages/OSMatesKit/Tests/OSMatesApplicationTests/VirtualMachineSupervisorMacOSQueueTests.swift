@@ -352,8 +352,10 @@ import Testing
             WorkerReport(.failed, detail: "refused", startFailure: .machineLimit, worker: 9), for: id)
         world.launcher.exit(9)
 
+        // The wait after the installation's step: until that step shows, the job may still show the first wait.
         try await world.eventually {
-            try await world.jobs.job(job.id, waiting: .zero).progress?.step == .waitingForMacOS
+            let steps = try await world.jobs.job(job.id, waiting: .zero).creationSteps ?? []
+            return steps.suffix(2) == [.installingMacOS(fraction: 0), .waitingForMacOS]
         }
         try await Task.sleep(for: .milliseconds(300))
         #expect(world.launcher.launched.count == 3, "it waits for mac2 to stop, not at once")

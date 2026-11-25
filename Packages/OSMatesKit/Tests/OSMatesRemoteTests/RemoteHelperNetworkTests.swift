@@ -30,12 +30,14 @@ import Testing
         }
     }
 
-    // Unless `answer`, hosts say nothing and their dials wait until cancelled.
+    // Unless `answer`, hosts say nothing and their dials wait until cancelled. Answered, a dial's connection runs until
+    // `end`, and one made after it ends at once.
     final class Dials: Sendable {
         let answer: Bool
         let started = Mutex<[RemoteDialID]>([])
         let cancelled = Mutex<[RemoteDialID]>([])
-        let release = Mutex<[CheckedContinuation<Void, Never>]>([])
+        // Nil once `end` ran.
+        let release = Mutex<[CheckedContinuation<Void, Never>]?>([])
 
         init(answer: Bool = true) {
             self.answer = answer
@@ -52,15 +54,22 @@ import Testing
             }
             await answering()
             await withCheckedContinuation { continuation in
+                // Kept before it shows as started, so an `end` that follows resumes it.
+                let runs = release.withLock { waiters in
+                    waiters?.append(continuation)
+                    return waiters != nil
+                }
                 started.withLock { $0.append(dial.id) }
-                release.withLock { $0.append(continuation) }
+                if !runs {
+                    continuation.resume()
+                }
             }
         }
 
         func end() {
             for waiter in release.withLock({ waiters in
-                defer { waiters = [] }
-                return waiters
+                defer { waiters = nil }
+                return waiters ?? []
             }) {
                 waiter.resume()
             }
@@ -217,15 +226,14 @@ import Testing
         let dial = RemoteDial(address: "studio.local", pin: nil, mac: nil, route: .events)
         service.change { $0.dials = [dial] }
         try await eventually { dials.started.withLock { $0 } == [dial.id] }
+        // osmatesd drops a dial once it has its socket; the helper may dial it again from a state it took before.
+        service.change { $0.dials = [] }
         dials.end()
 
         keychain.answer()
         try await eventually { devices.keysDone.map(\.0) == [request] }
         #expect(devices.keysDone.first?.1 == .ready(DeviceFingerprint(spki: Data("this Mac".utf8))))
-        service.change {
-            $0.keyRequest = nil
-            $0.dials = []
-        }
+        service.change { $0.keyRequest = nil }
         try await eventually { devices.reports == [.keyRefused(.needsPermission), .listening] }
         service.change { $0.settings = RemoteSettings() }
         #expect(await running.value == .nothingOn)
