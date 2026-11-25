@@ -96,7 +96,7 @@ import Testing
         #expect(await store.configurations[clone] != nil)
     }
 
-    // A cancelled run leaves its clone's stop to go on.
+    // A cancelled run leaves its clone's stop to go on: the cancel cuts neither the power-off nor the worker short.
     @Test func aCancelledRunDoesNotWaitForItsClone() async throws {
         let (supervisor, jobs) = queue()
         control.guest.endless = ["sleep"]
@@ -106,6 +106,11 @@ import Testing
         try await jobs.cancelJob(job.id)
 
         #expect(try await jobs.job(job.id, waiting: .seconds(20)).state == .cancelled)
+        #expect(control.powerOffCount == 1)
+        #expect(launcher.forceTerminated.isEmpty, "a worker that turned its machine off is not force-quit")
         #expect(await store.configurations[clone] != nil, "the job ended before its clone")
+        try await supervisor.report(.stopped, detail: nil, for: clone)
+        launcher.exit(21)
+        try await eventually { await store.configurations[clone] == nil }
     }
 }
