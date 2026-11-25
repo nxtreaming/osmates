@@ -16,53 +16,119 @@ import Testing
     .serialized, .timeLimit(.minutes(5)),
     .enabled(if: ProcessInfo.processInfo.environment["OSMATES_ACTIVITY_TIMING"] != nil, "make test runs it alone"))
 struct ActivityTableTimingTests {
-    // Main-thread CPU time tells its own work from cores the Mac gave to other processes.
+    // Splits each ping's wait into the main thread's CPU time, its waits on something else and its waits for a core.
     final class MainThreadProbe: Sendable {
         struct Ping {
             var asked: Double
             var answered: Double
             var busy: Double
+            var blocked: Double
+            var uninterruptible: Double
+            var starvedBefore: Double
         }
 
         struct Held {
             var late: Double
             var busy: Double
+            var blocked: Double
+            var uninterruptible: Double
+            var own: Double
             var pings: Int
         }
 
+        struct Sample {
+            var at: Double
+            var cpu: Double
+            var state: Int32
+
+            var isWaiting: Bool { state == TH_STATE_WAITING || state == TH_STATE_UNINTERRUPTIBLE }
+        }
+
         private let pings = Mutex<[Ping]>([])
-        private let running = Mutex(true)
+        private let running = Atomic(true)
+        private let answered = Atomic(-1)
+        // Nanoseconds since the probe began, atomics as a lock the main thread waited for would count.
+        private let blocked = Atomic<UInt64>(0)
+        private let uninterruptible = Atomic<UInt64>(0)
 
         static var now: Double { ProcessInfo.processInfo.systemUptime }
 
         @MainActor
         init() {
             let main = mach_thread_self()
-            Thread { [self] in
-                while running.withLock({ $0 }) {
-                    let asked = Self.now
-                    let cpu = Self.cpuTime(of: main)
+            let thread = Thread { [self] in
+                var last = Self.sample(of: main)
+                var sent = -1
+                var starved: UInt64 = 0
+                while running.load(ordering: .relaxed) {
+                    var sample = Self.sample(of: main)
+                    // Coalesced timers wake a polling main thread with the probe: 200 µs later it waits again.
+                    if !sample.isWaiting {
+                        usleep(200)
+                        let again = Self.sample(of: main)
+                        if again.isWaiting {
+                            sample = again
+                        }
+                    }
+                    // A ping waiting since `last` keeps the main thread from its run loop's idle wait.
+                    if sent >= 0, answered.load(ordering: .relaxed) < sent {
+                        let gap = UInt64(max(0, (sample.at - last.at) - (sample.cpu - last.cpu)) * 1e9)
+                        let ran = sample.cpu > last.cpu
+                        // A wait at one sample it ran past without answering, as a poll's, counts as a wait at both.
+                        if last.isWaiting && (sample.isWaiting || ran) || sample.isWaiting && ran {
+                            blocked.add(gap, ordering: .relaxed)
+                            if last.state == TH_STATE_UNINTERRUPTIBLE || sample.state == TH_STATE_UNINTERRUPTIBLE {
+                                uninterruptible.add(gap, ordering: .relaxed)
+                            }
+                        } else if !last.isWaiting, !sample.isWaiting {
+                            starved += gap
+                        }
+                    }
+                    last = sample
+                    sent += 1
+                    let index = sent
+                    let blockedBefore = blocked.load(ordering: .relaxed)
+                    let uninterruptibleBefore = uninterruptible.load(ordering: .relaxed)
+                    let starvedBefore = Double(starved) / 1e9
                     DispatchQueue.main.async {
-                        let ping = Ping(asked: asked, answered: Self.now, busy: Self.cpuTime(of: main) - cpu)
+                        let answer = Self.sample(of: main)
+                        self.answered.store(index, ordering: .relaxed)
+                        let ping = Ping(
+                            asked: sample.at, answered: answer.at, busy: answer.cpu - sample.cpu,
+                            blocked: Double(self.blocked.load(ordering: .relaxed) - blockedBefore) / 1e9,
+                            uninterruptible: Double(
+                                self.uninterruptible.load(ordering: .relaxed) - uninterruptibleBefore) / 1e9,
+                            starvedBefore: starvedBefore)
                         self.pings.withLock { $0.append(ping) }
                     }
                     usleep(5000)
                 }
             }
-            .start()
+            thread.qualityOfService = .userInteractive
+            thread.start()
         }
 
         func stop() {
-            running.withLock { $0 = false }
+            running.store(false, ordering: .relaxed)
         }
 
-        // Late is infinite when no ping was answered.
+        // Late and own are infinite when no ping was answered.
         func held(from start: Double, to end: Double) -> Held {
             pings.withLock { pings in
                 let within = pings.filter { $0.answered >= start && $0.asked <= end }
                 return Held(
                     late: within.map { $0.answered - $0.asked }.max() ?? .infinity, busy: within.map(\.busy).max() ?? 0,
-                    pings: within.count)
+                    blocked: within.map(\.blocked).max() ?? 0,
+                    uninterruptible: within.map(\.uninterruptible).max() ?? 0,
+                    own: within.map { $0.busy + $0.blocked }.max() ?? .infinity, pings: within.count)
+            }
+        }
+
+        // How long the main thread waited for a core between two times, once both are drained.
+        func starved(from start: Double, to end: Double) -> Double {
+            pings.withLock { pings in
+                func before(_ time: Double) -> Double { pings.last { $0.asked <= time }?.starvedBefore ?? 0 }
+                return before(end) - before(start)
             }
         }
 
@@ -74,7 +140,8 @@ struct ActivityTableTimingTests {
             }
         }
 
-        private static func cpuTime(of thread: thread_act_t) -> Double {
+        private static func sample(of thread: thread_act_t) -> Sample {
+            let at = now
             var info = thread_basic_info()
             var count = mach_msg_type_number_t(MemoryLayout<thread_basic_info>.size / MemoryLayout<integer_t>.size)
             let result = withUnsafeMutablePointer(to: &info) {
@@ -82,9 +149,12 @@ struct ActivityTableTimingTests {
                     thread_info(thread, thread_flavor_t(THREAD_BASIC_INFO), $0, &count)
                 }
             }
-            guard result == KERN_SUCCESS else { return 0 }
+            guard result == KERN_SUCCESS else { return Sample(at: at, cpu: 0, state: TH_STATE_RUNNING) }
             let user = Double(info.user_time.seconds) + Double(info.user_time.microseconds) / 1_000_000
-            return user + Double(info.system_time.seconds) + Double(info.system_time.microseconds) / 1_000_000
+            return Sample(
+                at: at,
+                cpu: user + Double(info.system_time.seconds) + Double(info.system_time.microseconds) / 1_000_000,
+                state: info.run_state)
         }
     }
 
@@ -105,11 +175,21 @@ struct ActivityTableTimingTests {
     static let stall = 0.25
 
     static func words(_ held: MainThreadProbe.Held) -> String {
-        "main thread late at most \(ms(held.late)), busy at most \(ms(held.busy)), \(held.pings) pings, \(load)"
+        "main thread held at most \(ms(held.own)) (busy \(ms(held.busy)), blocked \(ms(held.blocked)), "
+            + "uninterruptible \(ms(held.uninterruptible))), late at most \(ms(held.late)), \(held.pings) pings, "
+            + load
     }
 
-    // The 250 ms is the product's bound (ADR-0107 point 7), on the wall clock, which other processes on the Mac's cores
-    // move too: each step says the load it ran under.
+    // ADR-0107 point 7 bounds the main thread's own time; how late it answers also counts cores other processes had.
+    static func expectNotHeld(
+        _ name: String, _ held: MainThreadProbe.Held, sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        #expect(held.pings > 0, "\(name): the main thread answered no ping", sourceLocation: sourceLocation)
+        #expect(
+            held.own < stall, "\(name) held the main thread \(ms(held.own)), \(words(held))",
+            sourceLocation: sourceLocation)
+    }
+
     static var load: String {
         var averages = [Double](repeating: 0, count: 3)
         guard getloadavg(&averages, 3) == 3 else { return "load unknown" }
@@ -135,6 +215,8 @@ struct ActivityTableTimingTests {
     let ids = names.map { _ in VirtualMachineID() }
 
     init() {
+        // As an app's main thread runs; a command line process's runs at default, which builds share.
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
         let clock = clock
         trail = AuditTrail(
             store: store, heads: heads,
@@ -229,12 +311,11 @@ struct ActivityTableTimingTests {
                 _ = (row as? NSAccessibilityProtocol)?.accessibilityChildren()
             }
         }
-        // Once every ping asked until `end` was answered: at least one, the slowest within 250 ms.
+        // Once every ping asked until `end` was answered: at least one, none held 250 ms.
         func measure(_ name: String, from start: Double, to end: Double) async throws -> MainThreadProbe.Held {
             try await probe.drain(after: end)
             let held = probe.held(from: start, to: end)
-            #expect(held.pings > 0, "\(name): the main thread answered no ping")
-            #expect(held.late < Self.stall, "\(name) held the main thread \(Self.ms(held.late)), \(Self.load)")
+            Self.expectNotHeld(name, held)
             return held
         }
         // From the change, which it returns the time of, to a second after the table showed it.
@@ -264,8 +345,13 @@ struct ActivityTableTimingTests {
                 try await Task.sleep(for: .milliseconds(5))
             }
             let held = try await measure(name, from: start, to: settled)
-            report.append("\(name): \(model.rows.count) rows shown after \(Self.ms(shown)), " + Self.words(held))
-            #expect(shown < Self.shown, "\(name) showed after \(Self.ms(shown))")
+            let starved = shownAt.map { probe.starved(from: start, to: $0) } ?? 0
+            report.append(
+                "\(name): \(model.rows.count) rows shown after \(Self.ms(shown)), \(Self.ms(starved)) of it waiting "
+                    + "for a core, " + Self.words(held))
+            #expect(
+                shown - starved < Self.shown,
+                "\(name) showed after \(Self.ms(shown)), \(Self.ms(starved)) of it the main thread waiting for a core")
             return start
         }
 
@@ -287,7 +373,9 @@ struct ActivityTableTimingTests {
         defer { tail.cancel() }
         try await Task.sleep(for: .milliseconds(200))
         let written = Mutex<[Double]>([])
+        let wrote = Mutex<Double?>(nil)
         let writing = Task {
+            defer { wrote.withLock { $0 = MainThreadProbe.now } }
             for index in 0..<150 {
                 try await call(10_000 + index, "tail-\(index)")
                 written.withLock { $0.append(MainThreadProbe.now) }
@@ -296,7 +384,8 @@ struct ActivityTableTimingTests {
         }
         let tailStart = MainThreadProbe.now
         var shownAt: [Double] = []
-        while shownAt.count < 150, MainThreadProbe.now < tailStart + 45 {
+        // Until every call shows, or a second after the writer ended, however long its writes took.
+        while shownAt.count < 150, wrote.withLock({ $0.map { MainThreadProbe.now < $0 + Self.shown } ?? true }) {
             update()
             if let top = model.rows.first?.tool?.call, top.hasPrefix("tail-"), let index = Int(top.dropFirst(5)),
                 table.tableView.numberOfRows == model.rows.count
@@ -310,14 +399,20 @@ struct ActivityTableTimingTests {
         }
         try await writing.value
         let tailEnd = MainThreadProbe.now
-        let delays = zip(shownAt, written.withLock { $0 }).map { $0 - $1 }
         let next = shownAt.count
         let tailHeld = try await measure("the tail", from: tailStart, to: tailEnd)
+        let delays = zip(shownAt, written.withLock { $0 }).map { shown, wrote in
+            (all: shown - wrote, starved: probe.starved(from: wrote, to: shown))
+        }
+        let slowest = delays.max { $0.all - $0.starved < $1.all - $1.starved } ?? (0, 0)
         report.append(
             "the tail, 5 calls a second for 30 s: \(next) of 150 shown, the slowest after "
-                + "\(Self.ms(delays.max() ?? 0)), " + Self.words(tailHeld))
+                + "\(Self.ms(delays.map(\.all).max() ?? 0)), less the main thread's waits for a core "
+                + "\(Self.ms(slowest.all - slowest.starved)), " + Self.words(tailHeld))
         #expect(next == 150, "\(next) of 150 tail calls shown")
-        #expect((delays.max() ?? 0) < Self.shown, "a tail call showed after \(Self.ms(delays.max() ?? 0))")
+        #expect(
+            slowest.all - slowest.starved < Self.shown,
+            "a tail call showed after \(Self.ms(slowest.all)), \(Self.ms(slowest.starved)) of it waiting for a core")
         tail.cancel()
 
         try await step(
@@ -448,6 +543,24 @@ struct ActivityTableTimingTests {
         defer { probe.stop() }
         var report: [String] = []
 
+        // AppKit loads its text input at a process's first focused text field, whichever it is (ADR-0107 point 7).
+        try await Task.sleep(for: .milliseconds(20))
+        let typing = MainThreadProbe.now
+        let field = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 200, height: 40), styleMask: [.borderless], backing: .buffered,
+            defer: false)
+        field.isReleasedWhenClosed = false
+        field.contentView = NSTextField()
+        field.makeFirstResponder(field.contentView)
+        field.close()
+        let typed = MainThreadProbe.now
+        try await probe.drain(after: typed)
+        let input = probe.held(from: typing, to: typed)
+        report.append(
+            "AppKit's text input, at the first focused text field: busy \(Self.ms(input.busy)), blocked "
+                + "\(Self.ms(input.blocked)), uninterruptible \(Self.ms(input.uninterruptible)), late "
+                + "\(Self.ms(input.late)), \(Self.load)")
+
         func update() {
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
@@ -477,8 +590,7 @@ struct ActivityTableTimingTests {
             report.append(
                 "\(name): \(model.rows.count) rows, \(model.machines.choices.count) choices, shown after "
                     + "\(Self.ms(shown)), " + Self.words(held))
-            #expect(held.pings > 0, "\(name): the main thread answered no ping")
-            #expect(held.late < Self.stall, "\(name) held the main thread \(Self.ms(held.late)), \(Self.load)")
+            Self.expectNotHeld(name, held)
             #expect(shownAt != nil, "\(name) never showed")
         }
 
@@ -602,12 +714,76 @@ struct ActivityTableTimingTests {
         let held = probe.held(from: start, to: end)
         #expect(model.isCapped && model.records == 100_000 && model.rows.isEmpty)
         #expect(model.listingRowsRead == model.loadedRows, "\(model.listingRowsRead) rows read for \(model.loadedRows)")
-        #expect(held.late < Self.stall, "paging held the main thread \(Self.ms(held.late)), \(Self.load)")
+        Self.expectNotHeld("paging", held)
         write(
             [
                 "paging to the cap, a filter that keeps nothing: \(model.loadedRows) rows, \(model.listingRowsRead) "
                     + "read, after \(Self.ms(end - start)), " + Self.words(held)
             ], as: "paging")
+    }
+
+    // The probe reads a main thread held 300 ms as held whatever holds it, and an idle one as not held.
+    @Test func theProbeReadsEachWayTheMainThreadIsHeld() async throws {
+        let probe = MainThreadProbe()
+        defer { probe.stop() }
+        let lock = NSLock()
+        let ways: [(String, () -> Void)] = [
+            (
+                "computing",
+                {
+                    let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+                    while clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) < start + 300_000_000 {}
+                }
+            ),
+            ("one sleep", { usleep(300_000) }),
+            (
+                "a lock another thread holds",
+                {
+                    let holding = DispatchSemaphore(value: 0)
+                    Thread {
+                        lock.lock()
+                        holding.signal()
+                        usleep(300_000)
+                        lock.unlock()
+                    }
+                    .start()
+                    holding.wait()
+                    lock.lock()
+                    lock.unlock()
+                }
+            ),
+            (
+                "a 1 ms polling sleep",
+                {
+                    let end = MainThreadProbe.now + 0.3
+                    while MainThreadProbe.now < end {
+                        usleep(1_000)
+                    }
+                }
+            ),
+        ]
+        var report: [String] = []
+        func read(_ name: String, from start: Double, to end: Double) async throws -> MainThreadProbe.Held {
+            try await probe.drain(after: end)
+            let held = probe.held(from: start, to: end)
+            report.append(
+                "\(name): read as \(Self.ms(held.own)) (busy \(Self.ms(held.busy)), blocked \(Self.ms(held.blocked)), "
+                    + "uninterruptible \(Self.ms(held.uninterruptible))), late at most \(Self.ms(held.late)), "
+                    + "\(held.pings) pings, \(Self.load)")
+            return held
+        }
+        for (name, hold) in ways {
+            try await Task.sleep(for: .milliseconds(50))
+            let start = MainThreadProbe.now
+            hold()
+            let held = try await read(name, from: start, to: MainThreadProbe.now)
+            #expect(held.own >= 0.25, "\(name) read as \(Self.ms(held.own)), \(Self.words(held))")
+        }
+        let start = MainThreadProbe.now
+        try await Task.sleep(for: .milliseconds(300))
+        let idle = try await read("idle", from: start, to: MainThreadProbe.now)
+        #expect(idle.own < Self.stall, "idle read as \(Self.ms(idle.own)), \(Self.words(idle))")
+        write(report, as: "probe")
     }
 }
 

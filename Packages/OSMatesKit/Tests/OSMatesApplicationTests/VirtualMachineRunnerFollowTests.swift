@@ -155,6 +155,7 @@ extension VirtualMachineRunnerTests {
     // A request about a program goes only to an agent that answers; it says what the guest does instead.
     @Test func repeatableRequestsWaitForASilentAgent() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine(answerWait: .milliseconds(300))
+        try await agentServes(runner)
         machine.guest.endless = ["cat"]
         let process = GuestProcessID.makeProcess()
         _ = try await runner.guest(.startProcess(GuestProcessRequest(["cat"]), id: process, again: false))
@@ -187,6 +188,7 @@ extension VirtualMachineRunnerTests {
     // The start's answer was lost and the agent restarted: the start sent again starts nothing.
     @Test func neverStartsAProgramTwice() async throws {
         let (runner, machine, run, _) = try await runningMachine(answerWait: .milliseconds(300))
+        try await agentServes(runner)
         machine.guest.loseAnswers(of: "process/start")
         let id = GuestProcessID.makeProcess()
         let request = GuestProcessRequest(["dism.exe", "/online"])
@@ -198,6 +200,7 @@ extension VirtualMachineRunnerTests {
         }
         machine.guest.restartAgent()
         try await eventually { machine.guestAgentConnections >= 2 }
+        try await agentServes(runner)
 
         await #expect {
             try await runner.guest(.startProcess(request, id: id, again: true))
@@ -339,7 +342,10 @@ extension VirtualMachineRunnerTests {
 
     // Until the agent first answers, the wait says what the guest writes; then the agent.
     @Test func waitsForTheAgentWithProgress() async throws {
-        let (runner, machine, run, _) = try await runningMachine { $0.isReachable = false }
+        let clock = Locked(SuspendingClock.now)
+        let (runner, machine, run, _) = try await runningMachine(
+            before: { $0.isReachable = false }, guestClock: { clock.value })
+        clock.withLock { $0 += .seconds(2) }
         let writes = Task {
             var count: UInt64 = 0
             while !Task.isCancelled {
@@ -349,11 +355,13 @@ extension VirtualMachineRunnerTests {
             }
         }
         defer { writes.cancel() }
+        try await eventually { await runner.silence().sinceWrite != nil }
 
         let silent = try await runner.waitForAgent(upTo: .milliseconds(300))
         #expect(silent.agent == nil)
         #expect(!silent.silence.answeredSinceStart)
-        #expect(try #require(silent.silence.sinceWrite) < .seconds(1))
+        #expect(silent.silence.agentSilentFor == .seconds(2))
+        #expect(silent.silence.sinceWrite == .zero)
         #expect(silent.silence.problem != nil)
 
         machine.guest.isReachable = true

@@ -22,31 +22,35 @@ import Testing
         agentPointerLimit: Duration = InputAction.approachLimit, approachBudget: Duration = InputAction.approachBudget,
         approachWindow: Duration = InputAction.maximumTypingDuration, suspendFlush: Duration = .seconds(5),
         snapshotFlush: Duration = .seconds(2), videoRoomCheck: Duration = .seconds(10),
-        videoEndLimit: Duration = .seconds(2), hostLocale: (any HostLocaleSource)? = nil
+        videoEndLimit: Duration = .seconds(2), hostLocale: (any HostLocaleSource)? = nil,
+        guestClock: (@Sendable () -> SuspendingClock.Instant)? = nil
     ) -> VirtualMachineRunner {
-        VirtualMachineRunner(
+        var timing = VirtualMachineRunner.Timing(
+            guestAgentWait: guestAgentWait, heartbeatInterval: .milliseconds(20),
+            heartbeatTimeout: heartbeatTimeout, heartbeatReplyDeadline: heartbeatReplyDeadline,
+            answerWait: answerWait, startedProcessKept: startedProcessKept, programClock: programClock,
+            agentLostAfter: .milliseconds(100),
+            unresponsiveAfter: .milliseconds(200), agentUpdateWait: agentUpdateWait, pasteWait: pasteWait,
+            snapshotShownAfter: snapshotShownAfter, snapshotWait: snapshotWait,
+            agentPointerLimit: agentPointerLimit, approachBudget: approachBudget, approachWindow: approachWindow,
+            suspendFlush: suspendFlush, snapshotFlush: snapshotFlush, startNetworkWindow: .zero,
+            videoRoomCheck: videoRoomCheck, videoEndLimit: videoEndLimit)
+        if let guestClock { timing.guestClock = guestClock }
+        return VirtualMachineRunner(
             id: spec.id, worker: 77, coordinator: coordinator, engine: engine, hostNetwork: FakeHostNetwork(),
-            retryDelays: [.milliseconds(1)],
-            timing: VirtualMachineRunner.Timing(
-                guestAgentWait: guestAgentWait, heartbeatInterval: .milliseconds(20),
-                heartbeatTimeout: heartbeatTimeout, heartbeatReplyDeadline: heartbeatReplyDeadline,
-                answerWait: answerWait, startedProcessKept: startedProcessKept, programClock: programClock,
-                agentLostAfter: .milliseconds(100),
-                unresponsiveAfter: .milliseconds(200), agentUpdateWait: agentUpdateWait, pasteWait: pasteWait,
-                snapshotShownAfter: snapshotShownAfter, snapshotWait: snapshotWait,
-                agentPointerLimit: agentPointerLimit, approachBudget: approachBudget, approachWindow: approachWindow,
-                suspendFlush: suspendFlush, snapshotFlush: snapshotFlush, startNetworkWindow: .zero,
-                videoRoomCheck: videoRoomCheck, videoEndLimit: videoEndLimit),
+            retryDelays: [.milliseconds(1)], timing: timing,
             guestAgents: guestAgents, workerLog: { "worker log" }, capacity: capacity, hostLocale: hostLocale)
     }
 
     // Up to 30 seconds, so that a loaded host passes too; the suite's limit ends a wait for what never comes.
-    func eventually(_ condition: () async -> Bool) async throws {
+    func eventually(
+        _ condition: () async -> Bool, sourceLocation: SourceLocation = #_sourceLocation
+    ) async throws {
         let deadline = ContinuousClock.now + .seconds(30)
         while !(await condition()), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
-        #expect(await condition())
+        #expect(await condition(), sourceLocation: sourceLocation)
     }
 
     @Test func checkInPassesTheWorkerProcessIdentifier() async throws {
@@ -356,7 +360,8 @@ import Testing
         agentPointerLimit: Duration = InputAction.approachLimit, approachBudget: Duration = InputAction.approachBudget,
         approachWindow: Duration = InputAction.maximumTypingDuration, suspendFlush: Duration = .seconds(5),
         snapshotFlush: Duration = .seconds(2), videoRoomCheck: Duration = .seconds(10),
-        videoEndLimit: Duration = .seconds(2), hostLocale: (any HostLocaleSource)? = nil
+        videoEndLimit: Duration = .seconds(2), hostLocale: (any HostLocaleSource)? = nil,
+        guestClock: (@Sendable () -> SuspendingClock.Instant)? = nil
     ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
         let spec = spec ?? self.spec
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
@@ -367,7 +372,8 @@ import Testing
             startedProcessKept: startedProcessKept, guestAgents: guestAgents, capacity: capacity,
             programClock: programClock, agentPointerLimit: agentPointerLimit, approachBudget: approachBudget,
             approachWindow: approachWindow, suspendFlush: suspendFlush, snapshotFlush: snapshotFlush,
-            videoRoomCheck: videoRoomCheck, videoEndLimit: videoEndLimit, hostLocale: hostLocale)
+            videoRoomCheck: videoRoomCheck, videoEndLimit: videoEndLimit, hostLocale: hostLocale,
+            guestClock: guestClock)
         engine.prepareGuest = start
         let made = engine.machines.count
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
@@ -375,6 +381,11 @@ import Testing
         // A test may run a second machine on the same engine.
         let machine = try #require(engine.machines.dropFirst(made).first)
         return (runner, machine, run, coordinator)
+    }
+
+    // Asks nothing: a loaded host connects the agent later than a short answer wait.
+    func agentServes(_ runner: VirtualMachineRunner) async throws {
+        try await eventually { (try? await runner.waitForAgent(upTo: .zero))?.agent != nil }
     }
 
     @Test func runsGuestRequestsOverOneAgentConnection() async throws {

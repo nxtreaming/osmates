@@ -142,18 +142,23 @@ import Testing
         #expect(world.coordinator.reports.last == .init(state: .stopped))
     }
 
-    // A request waits `guestAgentWait` of the guest's time for an agent that does not answer yet; the hold is not
-    // counted.
+    // A request waits `guestAgentWait` of the guest's time; the hold is not counted. The guest's clock moves only as
+    // the test moves it.
     @Test func aRequestOutlastsTheHoldWhileTheAgentIsAway() async throws {
-        let world = HostSleepWorld(guestAgentWait: .milliseconds(300))
+        let wait = Duration.milliseconds(300)
+        let clock = Locked(SuspendingClock.now)
+        let world = HostSleepWorld(guestAgentWait: wait, guestClock: { clock.value })
         let (machine, run) = try await world.run { $0.isReachable = false }
 
         let request = Task { try await world.runner.guest(.info) }
-        try await Task.sleep(for: .milliseconds(50))
+        try await eventually { await !world.runner.agentWaiters.isEmpty }
+        clock.withLock { $0 += wait / 2 }
         await sleep(world)
-        try await Task.sleep(for: .milliseconds(550))
+        clock.withLock { $0 += wait * 10 }
+        // A new wait after the move: the request looked at the clock again and waits on.
+        let waiting = Set(await world.runner.agentWaiters.keys)
+        try await eventually { await !Set(world.runner.agentWaiters.keys).isSubset(of: waiting) }
         machine.guest.isReachable = true
-        try await Task.sleep(for: .milliseconds(500))
         await world.runner.hostAwoke()
 
         guard case .info = try await request.value else {
@@ -184,17 +189,21 @@ import Testing
         await run.value
     }
 
+    // The guest's clock moves only as the test moves it, so the update's window runs out only on a hold that counts.
     @Test func theUpdateWindowStandsStillWhileHeld() async throws {
-        let world = HostSleepWorld(agentUpdateWait: .milliseconds(200))
+        let window = Duration.milliseconds(200)
+        let clock = Locked(SuspendingClock.now)
+        let world = HostSleepWorld(agentUpdateWait: window, guestClock: { clock.value })
         let (machine, run) = try await world.run { guest in
             guest.identity = FakeGuestAgent.identity(FakeGuestAgent.build(0x01))
             guest.updateOutcomes = [.restarts]
             guest.holdUpdates()
         }
         try await eventually { await world.runner.agentStatus().update != nil }
+        clock.withLock { $0 += window / 2 }
 
         await sleep(world)
-        try await Task.sleep(for: .milliseconds(500))
+        clock.withLock { $0 += window * 10 }
         await world.runner.hostAwoke()
         machine.guest.releaseUpdates()
 

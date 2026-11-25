@@ -52,6 +52,7 @@ extension VirtualMachineRunnerTests {
     // then the request says that the machine is paused, and its follower asks again (ADR-0071).
     @Test(.timeLimit(.minutes(1))) func refusesTheGuestsClipboardRequestsWhilePaused() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine(answerWait: .milliseconds(200))
+        try await agentServes(runner)
         machine.guest.endless = ["cat"]
         let process = GuestProcessID.makeProcess()
         _ = try await runner.guest(.startProcess(GuestProcessRequest(["cat"]), id: process, again: false))
@@ -76,6 +77,7 @@ extension VirtualMachineRunnerTests {
         }
         machine.emit(.resumed)
         try await eventually { coordinator.reportedStates.last == .running }
+        try await agentServes(runner)
         guard case .processState(let state) = try await runner.guest(.waitForProcess(process: process, wait: .zero))
         else { throw ServiceError.controlFailed("no state") }
         #expect(state.isRunning)

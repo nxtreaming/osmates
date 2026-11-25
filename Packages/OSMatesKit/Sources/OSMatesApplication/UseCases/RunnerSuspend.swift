@@ -161,7 +161,7 @@ extension VirtualMachineRunner {
             let networkPath = savedNetworkPath
             isSuspending = true
             publish { $0.isSuspending = true }
-            quiet.hold(Self.savingToSuspend, at: .now)
+            quiet.hold(Self.savingToSuspend, at: guestNow)
             let heldCheck = holdReadinessCheck()
             let wasPaused = pauseReason
             await report(.stopping, detail: Self.savingToSuspend)
@@ -188,7 +188,7 @@ extension VirtualMachineRunner {
                 suspensions.discardStaged(place)
                 isSuspending = false
                 publish { $0.isSuspending = false }
-                quiet.hold(pauseReason?.description, at: .now)
+                quiet.hold(pauseReason?.description, at: guestNow)
                 if isForcingStop {
                     // The run loop reports the forced stop that turned the machine off during the save.
                     log("The machine was turned off during its suspend: \(error)")

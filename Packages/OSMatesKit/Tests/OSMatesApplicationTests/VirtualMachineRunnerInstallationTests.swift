@@ -248,18 +248,23 @@ extension VirtualMachineRunnerTests {
 
     // Its creation's end gives the worker 10 seconds, too few for a late read of the stop code.
     @Test(.timeLimit(.minutes(1))) func anInstallationsRestartLoopDoesNotWaitForALateRead() async throws {
-        let recognizer = FakeTextRecognizer(answers: [.delayed(.seconds(3), Self.stopCode)])
+        let recognizer = FakeTextRecognizer(answers: [.held(Self.stopCode)])
         let (_, machine, run, coordinator) = try await windowsMachine(
             recognizer: recognizer,
-            timing: Self.windowsTiming(restartReadWait: .milliseconds(100), screenReadWait: .seconds(5)),
+            timing: Self.windowsTiming(restartReadWait: .milliseconds(100), screenReadWait: .seconds(45)),
             installation: Self.installation
         ) { $0.isReachable = false }
-        let started = ContinuousClock.now
+        let ended = Locked(false)
+        let watch = Task {
+            await run.value
+            ended.withLock { $0 = true }
+        }
 
         try await restart(machine, times: 5)
-        await run.value
+        try await eventually { ended.value }
+        recognizer.releaseHeldReads()
+        await watch.value
 
-        #expect(ContinuousClock.now - started < .seconds(2))
         #expect(machine.stops == 1)
         #expect(
             coordinator.reports.last

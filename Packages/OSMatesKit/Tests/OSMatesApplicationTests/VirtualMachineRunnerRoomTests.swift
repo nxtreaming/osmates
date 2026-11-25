@@ -179,6 +179,7 @@ extension VirtualMachineRunnerTests {
     // A start sent again after its first reached the agent may have started the program: it waits (ADR-0071 point 7).
     @Test(.timeLimit(.minutes(1))) func refusesANewProgramWhilePausedForRoom() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine(answerWait: .milliseconds(200))
+        try await agentServes(runner)
         machine.guest.loseAnswers(of: "process/start")
         let request = GuestProcessRequest(["make"])
         let sent = GuestProcessID.makeProcess()
@@ -205,6 +206,7 @@ extension VirtualMachineRunnerTests {
         }
         machine.emit(.resumed)
         try await eventually { coordinator.reportedStates.last == .running }
+        try await agentServes(runner)
         guard case .process(let started) = try await runner.guest(.startProcess(request, id: sent, again: true))
         else { throw ServiceError.controlFailed("no start") }
         #expect(started.process == sent)

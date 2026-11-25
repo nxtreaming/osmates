@@ -125,12 +125,14 @@ extension VirtualMachineRunnerDisplayTests {
         let (runner, coordinator, run) = try await running(Self.linuxDesktop, guestStep: .milliseconds(300))
         try await settled(coordinator)
         let machine = try machine
+        // The start's step has ended, and a loaded host may end the next before a look sees it open.
+        try await eventually { machine.guestStepMarks.last == .ended(answered: true) }
         let marks = machine.guestStepMarks.count
         machine.guest.displaySetHangs = true
 
         let resize = Task { try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000)) }
-        try await eventually { machine.guestStepMarks.count == marks + 1 }
-        #expect(machine.guestStepMarks.last == .began(within: .milliseconds(300)))
+        try await eventually { machine.guestStepMarks.count > marks }
+        #expect(machine.guestStepMarks[marks] == .began(within: .milliseconds(300)))
         #expect(machine.resizes.last == DisplaySpec(width: 1600, height: 1000), "after the device's request")
         _ = try await resize.value
 

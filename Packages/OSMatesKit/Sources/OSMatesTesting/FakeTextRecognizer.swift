@@ -10,6 +10,8 @@ public final class FakeTextRecognizer: TextRecognizer {
         case failure
         // Answers after the delay, which a read cut at its deadline does not wait for.
         case delayed(Duration, [ScreenText])
+        // Answers once `releaseHeldReads()` lets it, later than any wait of the worker's.
+        case held([ScreenText])
     }
 
     public struct RecognitionFailed: Error {}
@@ -18,6 +20,8 @@ public final class FakeTextRecognizer: TextRecognizer {
         var answers: [Answer]
         var reads = 0
         var preparations = 0
+        var holdsReads = true
+        var heldReads: [UUID: CheckedContinuation<Void, Never>] = [:]
     }
 
     private let state: Mutex<State>
@@ -61,6 +65,34 @@ public final class FakeTextRecognizer: TextRecognizer {
         case .delayed(let delay, let lines):
             try await Task.sleep(for: delay)
             return lines
+        case .held(let lines):
+            let token = UUID()
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    let holds = state.withLock { state in
+                        let holds = state.holdsReads && !Task.isCancelled
+                        if holds { state.heldReads[token] = continuation }
+                        return holds
+                    }
+                    if !holds { continuation.resume() }
+                }
+            } onCancel: {
+                state.withLock { $0.heldReads.removeValue(forKey: token) }?.resume()
+            }
+            try Task.checkCancellation()
+            return lines
+        }
+    }
+
+    // The held reads answer, and later ones answer at once.
+    public func releaseHeldReads() {
+        let held = state.withLock { state in
+            state.holdsReads = false
+            defer { state.heldReads = [:] }
+            return Array(state.heldReads.values)
+        }
+        for read in held {
+            read.resume()
         }
     }
 

@@ -1317,9 +1317,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         records[id]?.poweringOff = true
         update(id) { $0.state = .stopping }
-        if await powerOff(control) != nil {
-            await forceQuit(worker)
-        }
+        // Its own task: a cancelled caller would cut the power-off short and force-quit the worker.
+        await Task {
+            if await self.powerOff(control) != nil {
+                await self.forceQuit(worker)
+            }
+        }.value
     }
 
     // The worker turns the machine off at once, the one path of a forced stop and of a creation's end (ADR-0060,

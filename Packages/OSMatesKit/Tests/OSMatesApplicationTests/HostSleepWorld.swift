@@ -21,7 +21,8 @@ struct HostSleepWorld {
         spec: VirtualMachineSpec = Fixtures.spec(), guestAgentWait: Duration = .seconds(10),
         agentUpdateWait: Duration = .seconds(10), wakeRecheck: Duration = .milliseconds(20),
         pathSteady: Duration = .milliseconds(20), pathWait: Duration = .milliseconds(500),
-        lossJoinEvery: Duration = .seconds(60), heartbeatTimeout: Duration = .milliseconds(200), windows: Bool = false
+        lossJoinEvery: Duration = .seconds(60), heartbeatTimeout: Duration = .milliseconds(200), windows: Bool = false,
+        guestClock: (@Sendable () -> SuspendingClock.Instant)? = nil
     ) {
         var spec = spec
         if windows {
@@ -34,19 +35,22 @@ struct HostSleepWorld {
         }
         self.spec = spec
         coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+        var timing = VirtualMachineRunner.Timing(
+            guestAgentWait: guestAgentWait, heartbeatInterval: .milliseconds(20),
+            heartbeatTimeout: heartbeatTimeout, agentLostAfter: .milliseconds(100),
+            unresponsiveAfter: .milliseconds(200), agentUpdateWait: agentUpdateWait,
+            shutDownRequestShown: .milliseconds(400), snapshotWait: .seconds(1),
+            shutdownWatch: .milliseconds(200), windowsShutdownStall: .seconds(30), lateAgentEvery: .seconds(60),
+            screenReadWait: .seconds(1), stopReadPause: .milliseconds(20), displayWake: .zero,
+            addressWithin: .milliseconds(200), addressPoll: .milliseconds(10), addressRecheck: .milliseconds(20),
+            readinessRecheck: .seconds(30), probeTimeout: .milliseconds(100), startNetworkWindow: .zero,
+            wakeRecheck: wakeRecheck, pathSteady: pathSteady, pathWait: pathWait, lossJoinEvery: lossJoinEvery)
+        if let guestClock {
+            timing.guestClock = guestClock
+        }
         runner = VirtualMachineRunner(
             id: spec.id, worker: 77, coordinator: coordinator, engine: engine, hostNetwork: host,
-            retryDelays: [.milliseconds(1)],
-            timing: VirtualMachineRunner.Timing(
-                guestAgentWait: guestAgentWait, heartbeatInterval: .milliseconds(20),
-                heartbeatTimeout: heartbeatTimeout, agentLostAfter: .milliseconds(100),
-                unresponsiveAfter: .milliseconds(200), agentUpdateWait: agentUpdateWait,
-                shutDownRequestShown: .milliseconds(400), snapshotWait: .seconds(1),
-                shutdownWatch: .milliseconds(200), windowsShutdownStall: .seconds(30), lateAgentEvery: .seconds(60),
-                screenReadWait: .seconds(1), stopReadPause: .milliseconds(20), displayWake: .zero,
-                addressWithin: .milliseconds(200), addressPoll: .milliseconds(10), addressRecheck: .milliseconds(20),
-                readinessRecheck: .seconds(30), probeTimeout: .milliseconds(100), startNetworkWindow: .zero,
-                wakeRecheck: wakeRecheck, pathSteady: pathSteady, pathWait: pathWait, lossJoinEvery: lossJoinEvery),
+            retryDelays: [.milliseconds(1)], timing: timing,
             guestAgents: .success(FakeGuestAgent.packages), screenReader: windows ? FakeTextRecognizer() : nil,
             idleSleep: idleSleep, internetPath: path)
     }
