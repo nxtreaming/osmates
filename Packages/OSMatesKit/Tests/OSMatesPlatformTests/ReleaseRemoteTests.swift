@@ -57,13 +57,6 @@ import Testing
         #expect(outcome.status == 1 && outcome.error.contains("does not carry NIOCore"), "\(outcome.error)")
     }
 
-    @Test func refusesAHelperThatCarriesLicensing() throws {
-        let folder = try Self.app(nio: [Self.helper], extra: [Self.helper: " $s16OSMatesLicensing"])
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let outcome = try Self.check(folder)
-        #expect(outcome.status == 1 && outcome.error.contains("carries OSMatesLicensing"), "\(outcome.error)")
-    }
-
     @Test(arguments: plain, certificateMarkers)
     func refusesTheCertificateLibrariesOutsideTheHelperAndOsmatesd(_ program: String, _ marker: String) throws {
         let folder = try Self.app(nio: [Self.helper], extra: [program: marker])

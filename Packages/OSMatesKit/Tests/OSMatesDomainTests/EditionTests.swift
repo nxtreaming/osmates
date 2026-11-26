@@ -79,6 +79,22 @@ import Testing
         #expect(Entitlement.free(.account).features.isEmpty)
     }
 
+    // The account names each feature in snake_case, as its products list them; a code this build lacks reads as none.
+    @Test func eachFeatureHasTheCodeTheAccountUses() {
+        #expect(
+            EditionFeature.allCases.map(\.code) == [
+                "more_machines", "start_at_login", "keep_mac_awake", "unattended_update", "watchdog",
+                "recording_export", "proxy_credentials", "agent_sandbox", "templates", "template_push", "test_matrix",
+                "ci_runners", "trajectories", "managed_policy", "audit_export", "shared_images",
+            ])
+        for feature in EditionFeature.allCases {
+            #expect(EditionFeature(code: feature.code) == feature, "\(feature)")
+        }
+        for unknown in ["", "moreMachines", "More_Machines", "more-machines", " more_machines", "remote"] {
+            #expect(EditionFeature(code: unknown) == nil, "\(unknown)")
+        }
+    }
+
     @Test func aGateTurnsOnWithTheFeatureAndOffAlways() {
         let free = Entitlement.free(.account, lapse: .ended(on: Self.now))
         for feature in EditionFeature.allCases {
@@ -147,7 +163,7 @@ import Testing
         let entitlement = Entitlement(
             edition: .pro, basis: .account, features: [.watchdog, .agentSandbox, .moreMachines],
             updatesThrough: Self.now, validThrough: Self.now, lapse: nil,
-            renewalPrice: RenewalPrice(amount: Decimal(string: "49.99") ?? 0, currency: "USD"))
+            renewalPrice: RenewalPrice(amount: Decimal(string: "12.34") ?? 0, currency: "USD"))
         #expect(entitlement.features == [.agentSandbox, .moreMachines, .watchdog])
         for value in [
             entitlement, .beta, .free(.builtFromSource), .free(.account, lapse: .ended(on: Self.now)),

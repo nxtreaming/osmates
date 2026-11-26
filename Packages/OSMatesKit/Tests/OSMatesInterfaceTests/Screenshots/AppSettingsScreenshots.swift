@@ -100,7 +100,7 @@ struct AppSettingsScreenshots {
         let end = Date(timeIntervalSince1970: 1_800_000_000)
         let updates = SettingsFixtures.Updates(channel: nil)
         var pro = Entitlement.pro(updatesThrough: end)
-        pro.renewalPrice = RenewalPrice(amount: 49, currency: "USD")
+        pro.renewalPrice = RenewalPrice(amount: 10, currency: "USD")
         let account = AccountModel(source: FakeEditionSource(pro), updater: updates.updater)
         await account.refresh()
         _ = updates.updater.mayCheck(inBackground: true)
