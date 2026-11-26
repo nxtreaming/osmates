@@ -28,7 +28,7 @@ follow [Troubleshooting](troubleshooting.md).
 | `make virgl` | Build the [renderer of accelerated Linux guests](#renderer-for-accelerated-linux-guests), with Vulkan. |
 | `make format` | Format Swift with `swift-format` and Rust with `cargo fmt` and `rustfmt` for fuzz targets. |
 | `make lint` | Check shell syntax, ADR indexing, formatting, interface rules, catalog keys and the agent with clippy. |
-| `make docs-reference` | Generate `docs/reference`, including CLI and MCP reference, `api.json` and schemas. |
+| `make docs-reference` | Generate `docs/reference`: CLI and MCP reference, `api.json`, schemas and feature codes. |
 | `make api-baseline` | Fetch the last release's API reference into `.build/api-baseline`. |
 | `make cask-check` | Run Homebrew style, audit and livecheck on the cask. Requires Homebrew. |
 | `make release VERSION=0.2.0 CHANNEL=beta` | Create a signed, notarized beta and appcast in `.build/release/0.2.0`. |
@@ -48,7 +48,10 @@ before 1.0.0 included.
 The official app adds a private package, which only the official build's checkout has, at
 `Packages/OSMatesEdition/Pro`, a submodule of a private repository. It is a SwiftPM package with the product and
 module `OSMatesPro`, which depends on `../../OSMatesKit` and exports
-`OSMatesPro.editionSource(for: EditionBuild) -> any EditionSource`. With it:
+`OSMatesPro.account(_ context: AccountContext) -> any OfficialAccount`: the account that decides the edition, which
+`osmatesd` hands its keychain service, this Mac's identity and `~/Library/Application Support/OSMates/Account`.
+Without it, `osmatesd` reports that the build has no account, and refuses sign-in, the Macs, refresh and import with
+`accountUnavailable`. With it:
 
 1. `git submodule update --init Packages/OSMatesEdition/Pro` checks it out.
 2. `make edition` builds in `.build/xcode-official`, apart from builds without it, and checks that `osmatesd` carries
