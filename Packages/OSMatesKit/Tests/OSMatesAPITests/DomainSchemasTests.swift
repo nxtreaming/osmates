@@ -38,6 +38,32 @@ import Testing
         try Self.check([RecordingID()])
         try Self.check([FrameID(epoch: DisplayEpoch(rawValue: 0x5e0c_9b21), number: 1287)])
         try Self.check([try GuestAgentBuild(String(repeating: "ab", count: 32))])
+        try Self.check([FakeAccountService.thisMac.id, FakeAccountService.otherMac.id])
+        try Self.check([try #require(FakeAccountService.accountID)])
+    }
+
+    // What the account's commands will print meets the schema its types describe.
+    @Test func accountValues() throws {
+        let status = try SchemaValidator(try TypeSchema.document(for: AccountStatus.self, context: .commandLine))
+        var problem = FakeAccountService.signedIn
+        problem.problem = .unreachable(since: Date(timeIntervalSince1970: 1_800_000_000))
+        problem.teams = ["Acme"]
+        for sample in [FakeAccountService.signedIn, FakeAccountService.signedOut, .notInThisBuild, problem] {
+            let violations = try status.violations(of: Self.encoder(.escaped).encode(sample), mode: .strict)
+            #expect(violations.isEmpty, "\(violations)")
+        }
+        let outcome = try SchemaValidator(
+            try TypeSchema.document(for: AccountDeviceCodeOutcome.self, context: .commandLine))
+        for sample in [
+            AccountDeviceCodeOutcome.waiting, .signedIn(FakeAccountService.signedIn), .failed(.refused(code: "x")),
+            .failed(.denied),
+        ] {
+            let violations = try outcome.violations(of: Self.encoder(.escaped).encode(sample), mode: .strict)
+            #expect(violations.isEmpty, "\(violations)")
+        }
+        let macs = try SchemaValidator(try TypeSchema.document(for: [AccountMac].self, context: .commandLine))
+        let listed = try Self.encoder(.escaped).encode([FakeAccountService.thisMac, FakeAccountService.otherMac])
+        #expect(try macs.violations(of: listed, mode: .strict).isEmpty)
     }
 
     @Test func addresses() throws {

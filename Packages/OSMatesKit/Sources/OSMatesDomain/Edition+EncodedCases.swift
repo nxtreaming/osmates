@@ -2,7 +2,7 @@ import Foundation
 
 extension EditionLapse: EncodedCases {
     public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
-        case ended, unconfirmed, releaseAfterUpdates, unreadable
+        case ended, unconfirmed, releaseAfterUpdates, unreadable, macLimit, removedFromAccount, accountLocked
     }
 
     public var encodedCase: EncodedCase {
@@ -11,6 +11,9 @@ extension EditionLapse: EncodedCases {
         case .unconfirmed: .unconfirmed
         case .releaseAfterUpdates: .releaseAfterUpdates
         case .unreadable: .unreadable
+        case .macLimit: .macLimit
+        case .removedFromAccount: .removedFromAccount
+        case .accountLocked: .accountLocked
         }
     }
 }
@@ -23,12 +26,21 @@ extension EditionLapse {
         case .unconfirmed: self = .unconfirmed(since: try coded.value("since"))
         case .releaseAfterUpdates: self = .releaseAfterUpdates(updatesThrough: try coded.value("updatesThrough"))
         case .unreadable: self = .unreadable
+        case .macLimit: self = .macLimit(holders: try coded.value("holders"))
+        case .removedFromAccount: self = .removedFromAccount(on: try coded.value("on"))
+        case .accountLocked: self = .accountLocked
         }
     }
 
     public func encode(to encoder: any Encoder) throws {
         switch self {
-        case .unreadable: try CaseEncoder.name(encodedCase, to: encoder)
+        case .unreadable, .accountLocked: try CaseEncoder.name(encodedCase, to: encoder)
+        case .macLimit(let holders):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(holders, "holders")
+        case .removedFromAccount(let on):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(on, "on")
         case .ended(let on):
             var values = CaseEncoder.values(encodedCase, to: encoder)
             try values.encode(on, "on")

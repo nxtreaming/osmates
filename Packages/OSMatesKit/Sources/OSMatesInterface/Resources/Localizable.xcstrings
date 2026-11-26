@@ -845,6 +845,9 @@
     "All Sessions" : {
 
     },
+    "All of the account’s Macs are in use, so this Mac runs Free. Machines that run keep running, and removing one of the account’s Macs turns its plan on here." : {
+
+    },
     "Allow" : {
 
     },
@@ -6336,6 +6339,9 @@
     "This Mac waits until %@." : {
 
     },
+    "This Mac was signed out by its account on %@, so it runs Free. Machines that run keep running, and signing in again turns its plan on." : {
+
+    },
     "This Mac's Keyboards (%@)" : {
 
     },
@@ -6382,6 +6388,9 @@
 
     },
     "This Mac’s account gives it everything Pro adds." : {
+
+    },
+    "This Mac’s account is locked, so it runs Free. Machines that run keep running." : {
 
     },
     "This Mac’s key is gone from the login keychain. A new key works once every paired Mac pairs again." : {

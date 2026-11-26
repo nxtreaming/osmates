@@ -70,7 +70,7 @@ Some facts shape the seam:
    (`EditionBuild.installed(at:version:)`).
 6. **The private package.** The official app's private package is a SwiftPM package at
    `Packages/OSMatesEdition/Pro`, a submodule of a private repository, with the product and module `OSMatesPro`,
-   depending on `../../OSMatesKit`. It exports `OSMatesPro.editionSource(for: EditionBuild) -> any EditionSource`.
+   depending on `../../OSMatesKit`. It exports `OSMatesPro.account(_:)`, as amended on 2026-11-26.
    `Packages/OSMatesEdition` is a second local package of the project, which only osmatesd links: its manifest adds
    `Pro` and the condition `OSMATES_OFFICIAL_EDITION` when `Pro/Package.swift` is there, and its one file,
    `OfficialEdition`, returns the private source under that condition and nil otherwise. A checkout without the
@@ -285,6 +285,12 @@ Some facts shape the seam:
   every edition.
 - Point 2 is amended by [ADR-0203](0203-agent-trajectories-for-training.md) (2026-11-13): Pro adds `trajectories`,
   `osmates trajectory run`, `capture` and `export`.
+- Points 3 and 6 are amended on 2026-11-26: the private package exports
+  `OSMatesPro.account(_ context: AccountContext) -> any OfficialAccount`, the account that is also the edition's
+  source, in place of an edition source for a build, and `OfficialEdition.account(_:)` returns it. osmatesd composes
+  the account beside the edition, `UnavailableAccount` in a build without it, and hands waiting starts on when the
+  account's word changes. `XPCVirtualMachineService` implements `AccountService` over the account's requests, which
+  only the app and the person send; an agent's session reads the edition alone.
 
 Tests: `EditionTests`, `EditionsTests`, `InstalledEditionBuildTests`, `ReleaseStageTests`,
 `PeerRoleTests.theAppThePersonAndAgentsReadTheEdition`, `DaemonRequestAuditTests`, `scripts/test/test-release.sh`,

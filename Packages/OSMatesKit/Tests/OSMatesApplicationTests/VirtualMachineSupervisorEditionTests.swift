@@ -256,6 +256,71 @@ import Testing
         try await world.eventually { launches(of: dev3) == 1 }
     }
 
+    // The line's own check sleeps on a clock that never moves here, so only the change hands the start on.
+    @Test func aChangeHandsOnWaitingStarts() async throws {
+        let check = ManualClock()
+        var timing = UpdateWorld.timing
+        timing.queueWatchClock = check
+        let clock = clock
+        let world = UpdateWorld(timing: timing, editions: .over(edition, now: { clock.value }))
+        for (index, name) in ["dev1", "dev2"].enumerated() {
+            _ = try await world.run(try await world.createMachine(name), worker: Int32(7 + index))
+        }
+        let dev3 = try await world.createMachine("dev3")
+        let waiting = try await world.supervisor.startMachine(named: "dev3", options: StartOptions(queue: true))
+        #expect(waiting.startWait?.place == 1)
+        try await world.eventually { check.sleepers == 1 }
+        edition.set(.pro())
+
+        await world.supervisor.editionChanged()
+
+        try await world.eventually { world.launcher.launched.contains(dev3.id) }
+        #expect(try await world.supervisor.info(of: "dev3").status.startWait == nil)
+    }
+
+    @Test func aChangeToFreeStopsNothingAndKeepsTheLine() async throws {
+        let check = ManualClock()
+        var timing = UpdateWorld.timing
+        timing.queueWatchClock = check
+        let clock = clock
+        let world = UpdateWorld(timing: timing, editions: .over(edition, now: { clock.value }))
+        edition.set(.pro())
+        var machines: [MachineConfiguration] = []
+        for (index, name) in ["dev1", "dev2", "dev3"].enumerated() {
+            machines.append(try await world.createMachine(name))
+            _ = try await world.run(machines[index], worker: Int32(7 + index))
+        }
+        let dev4 = try await world.createMachine("dev4")
+        func runs() async throws -> Bool {
+            var states: [VirtualMachineState] = []
+            for name in ["dev1", "dev2", "dev3"] {
+                states.append(try await world.supervisor.info(of: name).status.state)
+            }
+            return states == [.running, .running, .running]
+        }
+
+        edition.set(.free(.account, lapse: .macLimit(holders: ["Build Mac", "Studio"])))
+        await world.supervisor.editionChanged()
+
+        #expect(try await runs())
+        let waiting = try await world.supervisor.startMachine(named: "dev4", options: StartOptions(queue: true))
+        #expect(waiting.startWait?.place == 1)
+        try await world.eventually { check.sleepers == 1 }
+
+        edition.set(.free(.account, lapse: .removedFromAccount(on: Self.ended)))
+        let reads = edition.reads
+        await world.supervisor.editionChanged()
+
+        try await world.eventually { edition.reads > reads }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(try await runs())
+        #expect(!world.launcher.launched.contains(dev4.id))
+        #expect(try await world.supervisor.info(of: "dev4").status.startWait?.place == 1)
+        try await world.supervisor.report(.stopped, detail: nil, for: machines[0].id)
+        try await world.supervisor.report(.stopped, detail: nil, for: machines[1].id)
+        try await world.eventually { world.launcher.launched.contains(dev4.id) }
+    }
+
     // A source that fails leaves the Mac Free, and what waits stays in line.
     @Test func aSourceThatFailsKeepsTheLimit() async throws {
         edition.set(.pro())

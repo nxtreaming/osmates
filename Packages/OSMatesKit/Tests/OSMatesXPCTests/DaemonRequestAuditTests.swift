@@ -134,7 +134,18 @@ import Testing
             CloudTokenRequest(clientID: "c", secret: "oss_x", grant: .refresh(token: "osr_secret", scope: nil))),
         .checkCloudToken(RemoteTokenDigest(of: "osa_x")), .cloudGrants, .revokeCloudGrant(cloudGrant),
         .cloudConsents(after: nil, wait: .zero), .answerCloudConsent(CloudConsentID(), allow: true),
+        .account, .beginBrowserSignIn, .finishBrowserSignIn(flow: flow, callback: callback), .beginDeviceCode,
+        .deviceCodeOutcome(flow: flow, wait: .seconds(25)), .cancelSignIn(flow: flow),
+        .signOutAccount(removeThisMac: true), .accountMacs, .removeAccountMac(mac), .refreshAccount,
+        .importAccountFile(activationFile),
     ]
+
+    static let flow = AccountFlowID()
+    static let authorizationCode = "c0d3-7f3a9e"
+    static let callback = URL(
+        string: "com.osmates:/oauth/callback?code=\(authorizationCode)&state=s1&iss=https://account.osmates.com")!
+    static let mac = AccountMacID("dev_01jbvh7pn9e3sv4bzq4rqk4kzh")!
+    static let activationFile = Data("eyJhbGciOiJFZDI1NTE5In0.e30.c2ln".utf8)
 
     static let cloudGrant = CloudGrantID()
     static let cloudConsent = CloudConsentRequest(
@@ -186,7 +197,8 @@ import Testing
             .allowDeviceKey, .renewDeviceKey, .addCredential, .changeCredential, .removeCredential, .grantCredential,
             .revokeCredential, .trustCredentialAuthority, .invitePasskey, .registerPasskey, .addPushSubscription,
             .removePushSubscription, .openRemoteView, .addCIRunner, .removeCIRunner, .requestCloudConsent,
-            .answerCloudConsent, .revokeCloudGrant, .changeAuditExportSchedule, .setImageRepositories:
+            .answerCloudConsent, .revokeCloudGrant, .changeAuditExportSchedule, .setImageRepositories,
+            .finishBrowserSignIn, .beginDeviceCode, .signOutAccount, .removeAccountMac, .importAccountFile:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log, .usbDevices:
             .read
@@ -213,7 +225,8 @@ import Testing
             .passkeySignedIn, .remoteViewEnded, .sessionUndo, .remoteViewers, .ciRunners, .auditExportSchedule,
             .reportCloud,
             .recordFunnel, .registerCloudClient, .cloudClient, .cloudToken, .checkCloudToken, .cloudGrants,
-            .cloudConsents, .imageRepositories, .organizationImages:
+            .cloudConsents, .imageRepositories, .organizationImages, .account, .beginBrowserSignIn,
+            .deviceCodeOutcome, .cancelSignIn, .accountMacs, .refreshAccount:
             .none
         }
     }
@@ -224,7 +237,7 @@ import Testing
 
     @Test func coversEveryRequest() {
         let names = Set(Self.samples.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
-        #expect(names.count == Self.samples.count && Self.samples.count == 157, "every request but guest, once")
+        #expect(names.count == Self.samples.count && Self.samples.count == 168, "every request but guest, once")
         #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 19)
     }
 
@@ -256,6 +269,53 @@ import Testing
             CloudTokenRequest(clientID: "c", secret: "oss_x", grant: .refresh(token: "osr_secret", scope: nil)))
         #expect(token.auditCall(by: .remote) == nil && !token.keepsErrorText)
         #expect(DaemonReply.cloudCode("osc_x").auditOutcome(keepingText: true).1.isEmpty)
+    }
+
+    // Never the browser's answer, its code, an activation file or the account's address.
+    @Test func recordsTheAccountByItsIDAlone() throws {
+        let signIn = try #require(
+            DaemonRequest.finishBrowserSignIn(flow: Self.flow, callback: Self.callback).auditCall(by: .app))
+        #expect(signIn.op == "finishBrowserSignIn" && signIn.machine == nil && signIn.detail.isEmpty)
+        #expect(!signIn.keepsErrorText && !"\(signIn)".contains(Self.authorizationCode))
+        let imported = try #require(DaemonRequest.importAccountFile(Self.activationFile).auditCall(by: .person))
+        #expect(imported.op == "importAccountFile" && imported.detail.isEmpty && !imported.keepsErrorText)
+        #expect(try #require(DaemonRequest.beginDeviceCode.auditCall(by: .person)).detail.isEmpty)
+        let signOut = DaemonRequest.signOutAccount(removeThisMac: false)
+        #expect(signOut.auditCall(by: .person)?.detail == ["removeThisMac": false])
+        #expect(
+            DaemonRequest.removeAccountMac(Self.mac).auditCall(by: .app)?.detail == [
+                "mac": "dev_01jbvh7pn9e3sv4bzq4rqk4kzh"
+            ])
+        for request in [
+            DaemonRequest.account, .accountMacs, .refreshAccount, .beginBrowserSignIn, .cancelSignIn(flow: Self.flow),
+            .deviceCodeOutcome(flow: Self.flow, wait: .zero),
+        ] {
+            #expect(request.auditCall(by: .person) == nil && request.auditCall(by: .app) == nil, "\(request)")
+        }
+
+        let id = try #require(AccountID("acct_01jbvh7pn9e3sv4bzq4rqk4kzh"))
+        let signedIn = AccountStatus(
+            availability: .signedIn, accountID: id, email: "ada@example.com", teams: ["Acme"], macsInUse: 1,
+            macLimit: 3, machineID: String(repeating: "ab", count: 32))
+        #expect(DaemonReply.account(signedIn).auditOutcome(keepingText: true).1 == ["account": AuditValue(id.rawValue)])
+        let signedOut = AccountStatus(availability: .signedOut, problem: .revokeFailed)
+        #expect(DaemonReply.account(signedOut).auditOutcome(keepingText: true).1 == ["problem": "revokeFailed"])
+        let codeSignedIn = DaemonReply.accountDeviceCodeOutcome(.signedIn(signedIn))
+        #expect(codeSignedIn.auditOutcome(keepingText: true).1 == ["account": AuditValue(id.rawValue)])
+        let wait = DaemonRequest.deviceCodeOutcome(flow: Self.flow, wait: .zero)
+        #expect(wait.deviceCodeSignIn(answered: codeSignedIn) == Self.flow)
+        for reply in [
+            DaemonReply.accountDeviceCodeOutcome(.waiting), .accountDeviceCodeOutcome(.failed(.expired)),
+            .accountDeviceCodeOutcome(.failed(.cancelled)), .account(signedIn),
+        ] {
+            #expect(wait.deviceCodeSignIn(answered: reply) == nil, "\(reply)")
+        }
+        #expect(DaemonRequest.beginDeviceCode.deviceCodeSignIn(answered: codeSignedIn) == nil)
+        #expect(Self.samples.filter(\.actsOnTheAccount).map(\.caseName) == ["signOutAccount", "removeAccountMac"])
+        let code = AccountDeviceCode(
+            flow: Self.flow, userCode: "BCDF-GHJK", verificationURI: URL(string: "https://account.osmates.com/device")!,
+            expiresAt: .now)
+        #expect(DaemonReply.accountDeviceCode(code).auditOutcome(keepingText: true).1.isEmpty)
     }
 
     // A runner pool's requests are the app's and the person's, and the trail names the pool, its source, GitHub's
@@ -467,6 +527,8 @@ import Testing
             // A cloud client's code, refresh token or secret.
             .cloudToken(
                 CloudTokenRequest(clientID: "c", secret: "oss_x", grant: .refresh(token: "osr_secret", scope: nil))),
+            // The account's authorization code, and an activation file.
+            .finishBrowserSignIn(flow: Self.flow, callback: Self.callback), .importAccountFile(Self.activationFile),
         ]
         let secretGuests: [GuestRequest] = [
             .startProcess(Self.process, id: "ab", again: false),
@@ -479,7 +541,7 @@ import Testing
         let keeping = Self.everything.filter(\.keepsErrorText).count
         #expect(secret.allSatisfy { !$0.keepsErrorText })
         #expect(secretGuests.allSatisfy { !DaemonRequest.guest($0, machine: Self.id).keepsErrorText })
-        #expect(keeping == Self.everything.count - 7 - secretGuests.count, "only these drop their text")
+        #expect(keeping == Self.everything.count - 9 - secretGuests.count, "only these drop their text")
         #expect(DaemonRequest.setPassword("pw-7f3a", machine: "dev").auditCall(by: .app)?.detail.isEmpty == true)
     }
 

@@ -1,0 +1,68 @@
+{
+  "features": [
+    {
+      "code": "agent_sandbox",
+      "edition": "pro"
+    },
+    {
+      "code": "audit_export",
+      "edition": "team"
+    },
+    {
+      "code": "ci_runners",
+      "edition": "pro"
+    },
+    {
+      "code": "keep_mac_awake",
+      "edition": "pro"
+    },
+    {
+      "code": "managed_policy",
+      "edition": "team"
+    },
+    {
+      "code": "more_machines",
+      "edition": "pro"
+    },
+    {
+      "code": "proxy_credentials",
+      "edition": "pro"
+    },
+    {
+      "code": "recording_export",
+      "edition": "pro"
+    },
+    {
+      "code": "shared_images",
+      "edition": "team"
+    },
+    {
+      "code": "start_at_login",
+      "edition": "pro"
+    },
+    {
+      "code": "template_push",
+      "edition": "pro"
+    },
+    {
+      "code": "templates",
+      "edition": "pro"
+    },
+    {
+      "code": "test_matrix",
+      "edition": "pro"
+    },
+    {
+      "code": "trajectories",
+      "edition": "pro"
+    },
+    {
+      "code": "unattended_update",
+      "edition": "pro"
+    },
+    {
+      "code": "watchdog",
+      "edition": "pro"
+    }
+  ]
+}

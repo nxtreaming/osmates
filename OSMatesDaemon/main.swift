@@ -245,18 +245,25 @@ let authorityFolder: URL
         path: "OSMates/Credentials", directoryHint: .isDirectory)
 #endif
 let credentialLibrary = CredentialLibrary(store: credentialStore)
-// What this Mac may run: the official app's account in a build with its client, on any version and channel; without it,
-// everything before 1.0.0 and Free from it. osmatesd decides at each check, and its clients ask it (ADR-0164).
+// The official account decides the edition where the build has one; without it, Free from 1.0.0 (ADR-0164).
 let editionBuild = EditionBuild.installed(at: application, version: version)
+let accountLogger = Logger(subsystem: "com.osmates.OSMates", category: "account")
+let officialAccount = OfficialEdition.account(
+    AccountContext(
+        build: editionBuild, secrets: KeychainSecretStore(service: "com.osmates.OSMates.account", quiet: true),
+        machine: SystemHostIdentity(),
+        directory: URL.applicationSupportDirectory.appending(path: "OSMates/Account", directoryHint: .isDirectory),
+        log: { accountLogger.notice("\($0, privacy: .public)") }))
+let account: any AccountService = officialAccount ?? UnavailableAccount()
 let editionSource: any EditionSource
 #if DEBUG
     if let test = TestEdition.named() {
         editionSource = test
     } else {
-        editionSource = EditionSources.choose(for: editionBuild, official: OfficialEdition.source(for: editionBuild))
+        editionSource = EditionSources.choose(for: editionBuild, official: officialAccount)
     }
 #else
-    editionSource = EditionSources.choose(for: editionBuild, official: OfficialEdition.source(for: editionBuild))
+    editionSource = EditionSources.choose(for: editionBuild, official: officialAccount)
 #endif
 let editions = Editions(
     source: editionSource, build: editionBuild,
@@ -312,6 +319,14 @@ let supervisor = VirtualMachineSupervisor(
     policy: policy,
     networkRecords: FileNetworkRecordStore()
 )
+// A sign-in, a refresh or an import that changes the account's word hands waiting starts on at once.
+if let officialAccount {
+    Task {
+        for await _ in officialAccount.changes {
+            await supervisor.editionChanged()
+        }
+    }
+}
 // A recording copies its machine's egress log lines from the folder the workers write them to (ADR-0101 point 17).
 let recorder = SessionRecorder(
     store: recordingStore, source: supervisor, audit: trail, egress: (FileEgressLog(), egressFolder))
@@ -567,6 +582,7 @@ do {
             views: supervisor, cloud: remote, cloudHelper: remote),
         credentials: supervisor,
         editions: editions,
+        account: account,
         policy: policy,
         ciRunners: ciRunners,
         auditExports: auditExports,

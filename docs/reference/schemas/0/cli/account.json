@@ -104,6 +104,54 @@
             "unreadable"
           ],
           "type": "string"
+        },
+        {
+          "properties": {
+            "macLimit": {
+              "properties": {
+                "holders": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "holders"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "macLimit"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "removedFromAccount": {
+              "properties": {
+                "on": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "on"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "removedFromAccount"
+          ],
+          "type": "object"
+        },
+        {
+          "enum": [
+            "accountLocked"
+          ],
+          "type": "string"
         }
       ]
     },

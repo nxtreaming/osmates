@@ -66,6 +66,7 @@ import Testing
             "guestAgentSilent", "diskBeingCompacted", "diskBeingGrown", "machineBeingReverted", "updatePending",
             "otherBuild", "approvalPending", "approvalExpired", "controlHeld", "controlPausedByPerson",
             "machineOffline", "machineBeingMoved", "editionMachineLimit", "machineIdentifierInUse",
+            "accountUnreachable", "accountKeychainUnavailable",
         ]
         let wrongInput: Set<String> = [
             "installationMediaRefused", "restoreImageRefused", "unsupportedImage", "imageChecksumRequired",
@@ -74,6 +75,7 @@ import Testing
             "sessionSnapshotChanged", "agentSandbox", "noSuchCredential", "credentialExists", "invalidCredential",
             "credentialNotGranted", "credentialNeedsAllowlist", "credentialHostNotAllowed", "credentialsStillGranted",
             "machineIsTemplate", "notATemplate", "noAgentTemplate", "secureBootNeedsSignedLoader", "identifierNotKept",
+            "accountFileRefused",
         ]
         for error in ServiceErrorSamples.all {
             let expected: ProblemKind =
@@ -123,6 +125,11 @@ import Testing
                 continue
             default:
                 break
+            }
+            // A sign-in that met no answer can work later; one the account or this Mac ended failed.
+            if case .accountSignInFailed(let problem) = error {
+                #expect(error.explanation.kind == (problem == .unreachable ? .temporary : .failed), "\(problem)")
+                continue
             }
             // ADR-0159: a volume that is away can come back; any other refusal of a volume is the wrong one.
             if case .volumeRefused(let problem) = error {

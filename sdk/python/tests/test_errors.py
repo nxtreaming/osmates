@@ -33,6 +33,15 @@ class ErrorCodeTests(unittest.TestCase):
         self.assertIs(type(error), errors.OSMatesError)
         self.assertIsNone(error.code)
 
+    def test_an_account_code_is_an_osmates_error(self) -> None:
+        # No agent's session gets the account's requests, so their codes have no class of their own.
+        error = errors.error_from(
+            {"error": {"code": "accountKeychainUnavailable", "kind": "temporary", "message": "x", "actions": []}}
+        )
+        self.assertIs(type(error), errors.OSMatesError)
+        self.assertIn("accountKeychainUnavailable", errors.ERROR_CODES)
+        self.assertTrue(error.temporary)
+
     def test_an_unknown_kind_reads_as_failed(self) -> None:
         error = errors.error_from({"error": {"code": "invalidInput", "kind": "odd", "message": "x", "actions": []}})
         self.assertEqual(error.kind, "failed")

@@ -205,6 +205,158 @@ import Testing
         #expect(decoded == .free(.account, lapse: .unreadable))
     }
 
+    static let accountRequests: [DaemonRequest] = DaemonRequestAuditTests.samples.filter {
+        [
+            "account", "beginBrowserSignIn", "finishBrowserSignIn", "beginDeviceCode", "deviceCodeOutcome",
+            "cancelSignIn", "signOutAccount", "accountMacs", "removeAccountMac", "refreshAccount", "importAccountFile",
+        ].contains($0.caseName)
+    }
+
+    // A wait for a device code only watches, so it is sent again like a read.
+    @Test func onlyTheAppAndThePersonReachTheAccount() async throws {
+        #expect(Self.accountRequests.count == 11)
+        for request in Self.accountRequests {
+            let browser = ["beginBrowserSignIn", "finishBrowserSignIn"].contains(request.caseName)
+            #expect(request.allowedCallers == (browser ? [.app] : [.app, .person]), "\(request.caseName)")
+        }
+        #expect(
+            Set(Self.accountRequests.filter(\.isReadOnly).map(\.caseName)) == [
+                "account", "deviceCodeOutcome", "accountMacs",
+            ])
+
+        var router = router
+        let account = FakeAccountService()
+        router.account = account
+        let agent = await agentPeer()
+        for request in Self.accountRequests {
+            let refused = await router.respond(to: .success((request, nil)), from: agent, isFirst: agent.receive()).0
+            guard case .notPermitted(let denial)? = Self.refusal(refused) else {
+                Issue.record("An agent's session sent \(request.caseName).")
+                continue
+            }
+            #expect(denial.reason == .personOnly)
+            for role in [PeerRole.worker, .remote] {
+                let other = peer(role)
+                let reply = await router.respond(to: .success((request, nil)), from: other, isFirst: other.receive()).0
+                #expect(Self.refusal(reply) != nil, "\(request.caseName) from the \(role)")
+            }
+        }
+        let person = peer(.commandLine)
+        let browser = await router.respond(
+            to: .success((.beginBrowserSignIn, nil)), from: person, isFirst: person.receive()
+        ).0
+        #expect(Self.refusal(browser) == .invalidInput("osmatesd does not take beginBrowserSignIn from the person."))
+        #expect(account.calls.isEmpty, "no refused request reached the account")
+    }
+
+    // An osmatesd without the official app's account says it has none and refuses the rest.
+    @Test func aBuildWithoutTheAccountSaysSoAndRefusesTheRest() async throws {
+        guard case .account(let status) = await send(.account, from: peer(.app)) else {
+            Issue.record("The app reads no account.")
+            return
+        }
+        #expect(status == .notInThisBuild)
+        guard case .account(let signedOut) = await send(.signOutAccount(removeThisMac: true), from: peer(.commandLine))
+        else {
+            Issue.record("A sign-out without an account answers no status.")
+            return
+        }
+        #expect(signedOut == .notInThisBuild)
+        for request in [DaemonRequest.accountMacs, .beginDeviceCode, .refreshAccount] {
+            #expect(Self.refusal(await send(request, from: peer(.commandLine))) == .accountUnavailable, "\(request)")
+        }
+    }
+
+    // A code's sign-in is recorded once, by the first wait that sees it.
+    @Test func theRouterServesTheAccountAndRecordsItByItsID() async throws {
+        let account = FakeAccountService()
+        let recorder = FakeAuditRecorder()
+        var router = router
+        router.account = account
+        router.audit = recorder
+        func send(_ request: DaemonRequest, from peer: Peer) async -> DaemonReply {
+            await router.respond(to: .success((request, nil)), from: peer, isFirst: peer.receive()).0
+        }
+        let app = peer(.app)
+        guard case .accountBrowserSignIn(let browser) = await send(.beginBrowserSignIn, from: app) else {
+            Issue.record("The app begins no sign-in.")
+            return
+        }
+        let callback = try #require(URL(string: "com.osmates:/oauth/callback?code=c0d3-7f3a9e&state=s&iss=x"))
+        guard
+            case .account(let signedIn) = await send(
+                .finishBrowserSignIn(flow: browser.flow, callback: callback), from: app)
+        else {
+            Issue.record("The browser's answer signs in no account.")
+            return
+        }
+        #expect(signedIn == FakeAccountService.signedIn)
+        #expect(account.calls.contains(.finishBrowserSignIn(browser.flow, callback: callback)))
+
+        let person = peer(.commandLine)
+        guard case .accountDeviceCode(let code) = await send(.beginDeviceCode, from: person) else {
+            Issue.record("The person gets no code.")
+            return
+        }
+        guard
+            case .accountDeviceCodeOutcome(.waiting) = await send(
+                .deviceCodeOutcome(flow: code.flow, wait: .milliseconds(20)), from: person)
+        else {
+            Issue.record("A code nobody entered signs in.")
+            return
+        }
+        account.settle(code.flow, as: .signedIn(FakeAccountService.signedIn))
+        for _ in 0..<2 {
+            guard
+                case .accountDeviceCodeOutcome(.signedIn) = await send(
+                    .deviceCodeOutcome(flow: code.flow, wait: .seconds(5)), from: person)
+            else {
+                Issue.record("The code's sign-in did not end.")
+                return
+            }
+        }
+        guard case .accountMacs(let macs) = await send(.accountMacs, from: person) else {
+            Issue.record("The person lists no Macs.")
+            return
+        }
+        #expect(macs == [FakeAccountService.thisMac, FakeAccountService.otherMac])
+        guard case .done = await send(.removeAccountMac(FakeAccountService.otherMac.id), from: person) else {
+            Issue.record("The person removes no Mac.")
+            return
+        }
+        guard case .account(let signedOut) = await send(.signOutAccount(removeThisMac: false), from: app) else {
+            Issue.record("The app signs out of no account.")
+            return
+        }
+        #expect(signedOut.availability == .signedOut)
+
+        let id = AuditValue("acct_01jbvh7pn9e3sv4bzq4rqk4kzh")
+        #expect(
+            recorder.calls.map(\.call.op) == [
+                "finishBrowserSignIn", "beginDeviceCode", "deviceCodeOutcome", "removeAccountMac", "signOutAccount",
+            ])
+        #expect(
+            recorder.calls.map(\.call.detail) == [
+                [:], [:], [:], ["mac": AuditValue(FakeAccountService.otherMac.id.rawValue), "account": id],
+                ["removeThisMac": false, "account": id],
+            ])
+        let results = recorder.entries.compactMap { if case .result(_, _, let detail) = $0 { detail } else { nil } }
+        #expect(results == [["account": id], [:], ["account": id], [:], [:]])
+        let trail = "\(recorder.entries)"
+        for secret in ["c0d3-7f3a9e", "ada@example.com", code.userCode] {
+            #expect(!trail.contains(secret), "\(secret)")
+        }
+
+        let replies: [DaemonReply] = [
+            .account(signedIn), .accountBrowserSignIn(browser), .accountDeviceCode(code),
+            .accountDeviceCodeOutcome(.failed(.refused(code: "access_denied"))), .accountMacs(macs),
+        ]
+        let crossed = try replies.map {
+            try MessageEnvelope.decode(DaemonReply.self, from: try MessageEnvelope.encode($0)).body
+        }
+        #expect(crossed.map { "\($0)" } == replies.map { "\($0)" }, "each reply crosses XPC whole")
+    }
+
     @Test func anAgentSessionCannotReachPersonOnlyRequests() async throws {
         let peer = await agentPeer()
         #expect(peer.caller == .agent)

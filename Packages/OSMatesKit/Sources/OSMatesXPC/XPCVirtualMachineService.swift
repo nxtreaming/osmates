@@ -490,6 +490,67 @@ extension XPCVirtualMachineService: EditionSource {
     }
 }
 
+// This Mac's account as osmatesd holds it, for the app and the command line.
+extension XPCVirtualMachineService: AccountService {
+    public func accountStatus() async throws -> AccountStatus {
+        try await send(.account, "account") { if case .account(let status) = $0 { status } else { nil } }
+    }
+
+    public func beginBrowserSignIn() async throws -> AccountBrowserSignIn {
+        try await send(.beginBrowserSignIn, "beginBrowserSignIn") {
+            if case .accountBrowserSignIn(let signIn) = $0 { signIn } else { nil }
+        }
+    }
+
+    public func finishBrowserSignIn(_ flow: AccountFlowID, callback: URL) async throws -> AccountStatus {
+        try await send(.finishBrowserSignIn(flow: flow, callback: callback), "finishBrowserSignIn") {
+            if case .account(let status) = $0 { status } else { nil }
+        }
+    }
+
+    public func beginDeviceCode() async throws -> AccountDeviceCode {
+        try await send(.beginDeviceCode, "beginDeviceCode") {
+            if case .accountDeviceCode(let code) = $0 { code } else { nil }
+        }
+    }
+
+    public func deviceCodeOutcome(_ flow: AccountFlowID, waitingUpTo wait: Duration) async throws
+        -> AccountDeviceCodeOutcome
+    {
+        try await send(.deviceCodeOutcome(flow: flow, wait: wait), "deviceCodeOutcome") {
+            if case .accountDeviceCodeOutcome(let outcome) = $0 { outcome } else { nil }
+        }
+    }
+
+    public func cancelSignIn(_ flow: AccountFlowID) async throws {
+        try await perform(.cancelSignIn(flow: flow), "cancelSignIn")
+    }
+
+    public func signOut(removingThisMac: Bool) async throws -> AccountStatus {
+        try await send(.signOutAccount(removeThisMac: removingThisMac), "signOutAccount") {
+            if case .account(let status) = $0 { status } else { nil }
+        }
+    }
+
+    public func macs() async throws -> [AccountMac] {
+        try await send(.accountMacs, "accountMacs") { if case .accountMacs(let macs) = $0 { macs } else { nil } }
+    }
+
+    public func removeMac(_ id: AccountMacID) async throws {
+        try await perform(.removeAccountMac(id), "removeAccountMac")
+    }
+
+    public func refresh() async throws -> AccountStatus {
+        try await send(.refreshAccount, "refreshAccount") { if case .account(let status) = $0 { status } else { nil } }
+    }
+
+    public func importFile(_ file: Data) async throws -> AccountStatus {
+        try await send(.importAccountFile(file), "importAccountFile") {
+            if case .account(let status) = $0 { status } else { nil }
+        }
+    }
+}
+
 // What the organization set, as osmatesd reads it, for the app, the command line and MCP (ADR-0195).
 extension XPCVirtualMachineService: ManagedPolicySource {
     public func managedPolicy() async throws -> ManagedPolicy {

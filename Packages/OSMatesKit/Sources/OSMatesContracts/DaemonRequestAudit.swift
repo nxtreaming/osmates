@@ -28,7 +28,8 @@ extension DaemonRequest {
             .allowDeviceKey, .renewDeviceKey, .addCredential, .changeCredential, .removeCredential, .grantCredential,
             .revokeCredential, .trustCredentialAuthority, .invitePasskey, .registerPasskey, .addPushSubscription,
             .removePushSubscription, .openRemoteView, .addCIRunner, .removeCIRunner, .requestCloudConsent,
-            .answerCloudConsent, .revokeCloudGrant, .changeAuditExportSchedule, .setImageRepositories:
+            .answerCloudConsent, .revokeCloudGrant, .changeAuditExportSchedule, .setImageRepositories,
+            .finishBrowserSignIn, .beginDeviceCode, .signOutAccount, .removeAccountMac, .importAccountFile:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log, .usbDevices:
             .read
@@ -54,7 +55,8 @@ extension DaemonRequest {
             .remoteDialed, .deviceConnection, .deviceKeyDone, .credentials, .edition, .managedPolicy, .reportTailnet,
             .passkeySignedIn, .remoteViewEnded, .sessionUndo, .remoteViewers, .ciRunners, .reportCloud,
             .recordFunnel, .registerCloudClient, .cloudClient, .cloudToken, .checkCloudToken, .cloudGrants,
-            .cloudConsents, .imageRepositories, .organizationImages:
+            .cloudConsents, .imageRepositories, .organizationImages, .account, .beginBrowserSignIn,
+            .deviceCodeOutcome, .cancelSignIn, .accountMacs, .refreshAccount:
             .none
         // The router records a paired Mac's request as its own, by the Mac (ADR-0151 point 7).
         case .asDevice:
@@ -145,7 +147,9 @@ extension DaemonRequest {
             .addPushSubscription, .removePushSubscription, .invitePasskey, .remoteViewers, .ciRunners, .addCIRunner,
             .removeCIRunner, .reportCloud, .recordFunnel, .registerCloudClient, .cloudClient, .requestCloudConsent,
             .cloudToken, .checkCloudToken, .cloudGrants, .revokeCloudGrant, .cloudConsents, .answerCloudConsent,
-            .imageRepositories, .setImageRepositories, .organizationImages:
+            .imageRepositories, .setImageRepositories, .organizationImages, .account, .beginBrowserSignIn,
+            .finishBrowserSignIn, .beginDeviceCode, .deviceCodeOutcome, .cancelSignIn, .signOutAccount, .accountMacs,
+            .removeAccountMac, .refreshAccount, .importAccountFile:
             nil
         }
     }
@@ -276,6 +280,9 @@ extension DaemonRequest {
                     change.off ? ("off", AuditValue(true)) : nil,
                 ].compactMap(\.self))
         case .setImageRepositories(let repositories): ["repositories": .texts(repositories.map(\.description))]
+        // Never the browser's answer, which carries the code, nor an activation file; the router adds the account ID.
+        case .signOutAccount(let removeThisMac): ["removeThisMac": AuditValue(removeThisMac)]
+        case .removeAccountMac(let id): ["mac": AuditValue(id.rawValue)]
         case .suspendMachine, .pause, .resume, .listVirtualMachines, .info, .remountShares, .usbDevices, .screenshot,
             .displayState, .waitForDisplay, .showWindow, .waitForGuestAgent, .setPassword, .listTemplates,
             .latestRestoreImage, .library, .thumbnail, .inspectInstallationFile, .inspectDiskImage, .surveyImport,
@@ -297,7 +304,9 @@ extension DaemonRequest {
             .invitePasskey,
             .openRemoteView, .remoteViewEnded, .sessionUndo, .remoteViewers, .ciRunners, .reportCloud,
             .recordFunnel, .registerCloudClient, .cloudClient, .cloudToken, .checkCloudToken, .cloudGrants,
-            .cloudConsents, .imageRepositories, .organizationImages:
+            .cloudConsents, .imageRepositories, .organizationImages, .account, .beginBrowserSignIn,
+            .finishBrowserSignIn, .beginDeviceCode, .deviceCodeOutcome, .cancelSignIn, .accountMacs, .refreshAccount,
+            .importAccountFile:
             [:]
         }
     }
@@ -326,12 +335,13 @@ extension DaemonRequest {
         }
     }
 
-    // A request that carries a secret keeps its error's case only: programs, creations, clipboard copies, input, a
-    // password, signing in, and the guest's process, file writes and clipboard.
+    // A request that carries a secret keeps its error's case only.
     public var keepsErrorText: Bool {
         switch self {
         case .startJob(let request, _): AuditDetail.keepsErrorText(of: request.kind)
-        case .perform, .setPassword, .signIn, .addCredential, .changeCredential, .registerPasskey, .cloudToken: false
+        case .perform, .setPassword, .signIn, .addCredential, .changeCredential, .registerPasskey, .cloudToken,
+            .finishBrowserSignIn, .importAccountFile:
+            false
         case .guest(let request, _):
             switch request {
             case .startProcess, .writeInput, .writeFile, .stageClipboard, .setClipboard, .readClipboard,
@@ -341,6 +351,22 @@ extension DaemonRequest {
             }
         default: true
         }
+    }
+
+    // Only osmatesd knows the account these act on, so the router names it by the ID it reads before serving them.
+    public var actsOnTheAccount: Bool {
+        switch self {
+        case .signOutAccount, .removeAccountMac: true
+        default: false
+        }
+    }
+
+    // A device code signs in inside osmatesd's flow, so the first answer that reports it is the sign-in.
+    public func deviceCodeSignIn(answered reply: DaemonReply) -> AccountFlowID? {
+        guard case .deviceCodeOutcome(let flow, _) = self, case .accountDeviceCodeOutcome(.signedIn) = reply else {
+            return nil
+        }
+        return flow
     }
 }
 
@@ -389,6 +415,16 @@ extension DaemonReply {
         case .count(let count): (.ok, ["count": AuditValue(count)])
         case .log(let text): (.ok, ["bytes": AuditValue(text.utf8.count)])
         case .stopped(let diff): (.ok, diff.map { ["workspaceDiff": AuditValue($0)] } ?? [:])
+        // The account by its ID alone, never its address, and why its word may be stale.
+        case .account(let status), .accountDeviceCodeOutcome(.signedIn(let status)):
+            (
+                .ok,
+                Dictionary(
+                    uniqueKeysWithValues: [
+                        status.accountID.map { ("account", AuditValue($0.rawValue)) },
+                        status.problem.map { ("problem", AuditValue($0.encodedCase.rawValue)) },
+                    ].compactMap(\.self))
+            )
         default: (.ok, [:])
         }
     }

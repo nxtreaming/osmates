@@ -85,6 +85,8 @@ import Testing
         Entitlement(edition: .pro, basis: .account, features: Set(EditionFeature.allCases)),
         .free(.account, lapse: .ended(on: day)), .free(.account, lapse: .unconfirmed(since: day)),
         .free(.account, lapse: .releaseAfterUpdates(updatesThrough: day)), .free(.account, lapse: .unreadable),
+        .free(.account, lapse: .macLimit(holders: ["Studio"])), .free(.account, lapse: .removedFromAccount(on: day)),
+        .free(.account, lapse: .accountLocked),
     ]
 
     // Why the Mac runs what it runs, with no price, trial or countdown; Free's limit as a number.

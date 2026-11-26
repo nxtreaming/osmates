@@ -302,6 +302,19 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case machineIdentifierInUse(machine: String, running: String)
     // A push of a template to an OCI registry, or a pull of one, that the registry or the image refused (ADR-0186).
     case imageTransfer(ImageTransferProblem)
+    // A build without the official app's private package, which has no account (ADR-0164).
+    case accountUnavailable
+    case accountSignInFailed(AccountSignInProblem)
+    // What this Mac had from the account holds until it runs out.
+    case accountUnreachable
+    // The login keychain is locked or would have to ask, as over SSH with nobody logged in at the Mac.
+    case accountKeychainUnavailable
+    // The Macs, by name, that hold all the account's places.
+    case accountMacLimit([String])
+    // A Mac whose activation file holds keeps its place until the file runs out.
+    case accountMacHeldOffline(name: String, until: Date)
+    case accountSignInRequired
+    case accountFileRefused(AccountFileProblem)
 }
 
 public struct PermissionDenial: Codable, Hashable, Sendable {
@@ -1250,6 +1263,36 @@ extension ServiceError: CustomStringConvertible {
                 suggestion: Self.toGetPro(entitlement, for: feature.edition), actions: Self.editionActions(entitlement))
         case .editionMachineLimit(let machine, let running, let entitlement, let canWait):
             Self.editionLimit(machine, running: running, entitlement, canWait: canWait)
+        case .accountUnavailable:
+            Explanation(
+                problem: "This copy of OSMates has no account sign-in.",
+                suggestion: "The official app from osmates.com signs in.", actions: [.openPage(.plans)])
+        case .accountSignInFailed(let problem):
+            Self.signInFailed(problem)
+        case .accountUnreachable:
+            Self.waits(
+                "OSMates couldn't reach the account service. This Mac keeps what the account last said until it runs "
+                    + "out.",
+                "Check the Mac's internet connection, then try again.")
+        case .accountKeychainUnavailable:
+            Self.waits(
+                "The login keychain is locked, or won't give OSMates this Mac's sign-in without asking.",
+                "Log in at the Mac once, or use an activation file, which needs no keychain.")
+        case .accountMacLimit(let holders):
+            Explanation(
+                problem: Self.macsInUse(holders), suggestion: "Remove one of them from the account, then try again.",
+                actions: [.accountSettings])
+        case .accountMacHeldOffline(let name, let until):
+            Explanation(
+                problem: "\(name) can't be removed from the account until "
+                    + "\(until.formatted(.iso8601.year().month().day())), when its activation file runs out.",
+                suggestion: "Remove it after that day.")
+        case .accountSignInRequired:
+            Explanation(
+                problem: "This Mac isn't signed in to an account.", suggestion: "Sign in, then try again.",
+                actions: [.accountSettings])
+        case .accountFileRefused(let problem):
+            Self.fileRefused(problem)
         case .installationMediaRefused(let creation, let file, let problem):
             problem.explanation(file: file, creation: creation)
         case .notTypeable(let refusal, nil):
@@ -1427,9 +1470,19 @@ extension ServiceError: CustomStringConvertible {
             "Its settings stay, and it works again once OSMates confirms the Mac's account."
         case (.releaseAfterUpdates?, _):
             "Its settings stay. Renew Pro's updates, or install a release from before that date."
+        // The account has Pro or Team and gives this Mac none of it, so the step is the account's, never a plan.
+        case (.macLimit(let holders)?, _): "Its settings stay, and it works again \(Self.onceAMacIsRemoved(holders))."
+        case (.removedFromAccount?, _): "Its settings stay, and it works again once this Mac signs in again."
+        case (.accountLocked?, _): "Its settings stay, and it works again once the account is unlocked."
         case (nil, .builtFromSource): "OSMates \(edition.title) comes with the app from osmates.com."
         case (nil, _): edition == .team ? "OSMates Team adds it." : "OSMates Pro and Team add it."
         }
+    }
+
+    private static func onceAMacIsRemoved(_ holders: [String]) -> String {
+        holders.isEmpty
+            ? "once one of the account's Macs is removed"
+            : "once one of the account's Macs is removed: \(alternatives(holders))"
     }
 
     private static func editionLimit(_ machine: String, running: [String], _ entitlement: Entitlement, canWait: Bool)
@@ -1439,10 +1492,81 @@ extension ServiceError: CustomStringConvertible {
         let during = running.isEmpty ? "" : " while \(names(running)) run"
         let lapse = entitlement.lapse == nil && entitlement.basis != .builtFromSource ? "" : " \(entitlement.standing)"
         let wait: [RecoveryAction] = canWait ? [.start(machine: machine, withoutNetwork: false, queue: true)] : []
+        let more =
+            switch entitlement.lapse {
+            case .macLimit(let holders)?: "This Mac runs any number again \(onceAMacIsRemoved(holders))."
+            case .removedFromAccount?: "This Mac runs any number again once it signs in again."
+            case .accountLocked?: "This Mac runs any number again once the account is unlocked."
+            case .ended?, .unconfirmed?, .releaseAfterUpdates?, .unreadable?, nil: "OSMates Pro runs any number."
+            }
         return Explanation(
             problem: "\(machine) can't start\(during): OSMates Free runs \(StartWait.count(limit)) at once.\(lapse)",
-            suggestion: "Shut one of them down, or wait for one to stop. OSMates Pro runs any number.",
+            suggestion: "Shut one of them down, or wait for one to stop. \(more)",
             actions: wait + editionActions(entitlement), kind: .temporary)
+    }
+
+    private static func macsInUse(_ holders: [String]) -> String {
+        switch holders.count {
+        case 0: "The account's Macs are all in use."
+        case 1: "The account's Mac is in use: \(names(holders))."
+        default: "The account's \(holders.count) Macs are in use: \(names(holders))."
+        }
+    }
+
+    private static func alternatives(_ names: [String]) -> String {
+        guard let last = names.last, names.count > 1 else { return names.first ?? "" }
+        return names.dropLast().joined(separator: ", ") + " or " + last
+    }
+
+    private static func signInFailed(_ problem: AccountSignInProblem) -> Explanation {
+        let again = "Sign in again."
+        return switch problem {
+        case .denied:
+            Explanation(
+                problem: "The sign-in was refused on the account's page.",
+                suggestion: "Sign in again if you started it.")
+        case .expired: Explanation(problem: "The sign-in wasn't finished within 10 minutes.", suggestion: again)
+        case .cancelled: Explanation(problem: "The sign-in was cancelled.")
+        case .notOpen:
+            Explanation(
+                problem: "That sign-in isn't open any more: it ended, or osmatesd started again since.",
+                suggestion: again)
+        case .callbackRefused:
+            Explanation(
+                problem: "The browser's answer isn't the one to the sign-in this Mac started, so OSMates ignored it.",
+                suggestion: "Sign in again from this Mac.")
+        case .refused(let code):
+            Explanation(problem: "The account service refused the sign-in (\(code)).", suggestion: again)
+        case .unreachable:
+            Self.waits(
+                "The sign-in couldn't reach the account service.",
+                "Check the Mac's internet connection, then sign in again.")
+        }
+    }
+
+    private static func fileRefused(_ problem: AccountFileProblem) -> Explanation {
+        let make =
+            "Make one for this Mac's machine ID on account.osmates.com, in Account > Macs > Add a Mac without internet."
+        return switch problem {
+        case .otherMac:
+            Explanation(
+                problem: "The activation file was made for another Mac.", suggestion: make,
+                actions: [.accountSettings], kind: .wrongInput)
+        case .expired(let date):
+            Explanation(
+                problem: "The activation file expired on \(date.formatted(.iso8601.year().month().day())).",
+                suggestion: make, actions: [.accountSettings], kind: .wrongInput)
+        case .damaged:
+            Explanation(
+                problem: "The activation file is damaged: its signature or its form doesn't check out.",
+                suggestion: "Download it again from account.osmates.com.", kind: .wrongInput)
+        case .notOSMates:
+            Explanation(
+                problem: "The file isn't an OSMates activation file.",
+                suggestion: "Import the file that account.osmates.com makes in Account > Macs > Add a Mac without "
+                    + "internet.",
+                kind: .wrongInput)
+        }
     }
 
     // No step of OSMates' fixes it, and System Settings' panes are no action (ADR-0104). A Mac older than the one the

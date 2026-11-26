@@ -3,7 +3,8 @@ set -euo pipefail
 
 # Usage: docs-reference.sh <osmates> <folder>
 # Writes cli.json and mcp.json, the CLI and MCP reference that osmates.com renders, from a built osmates (ADR-0092).
-# api.json and schemas/<major>/ hold the API's statuses, codes and schemas (ADR-0130). None needs osmatesd or the home.
+# api.json and schemas/<major>/ hold the API's statuses, codes and schemas (ADR-0130), and edition-features.json the
+# codes the account service names each edition's features by (ADR-0164). None needs osmatesd or the home.
 # It also checks that help and --version exit 0 and a wrong command line 64.
 
 die() {
@@ -197,6 +198,7 @@ jq -S --arg major "$MAJOR" --slurpfile tools "$WORK/mcp.json" '
     | .mcp.error = "\($folder)mcp/error.json"
     | .mcp.resources |= map({uriTemplate, schema: "\($folder)mcp/resources/\(.uriTemplate | split("/") | last).json"})
     | .files |= map(.schema = "\($folder)files/\(.name).json")
+    | del(.editionFeatures)
     | (.mcp.tools | map({(.name): (.output != null)}) | add) as $outputs
     | .mcp.tools = [$tools[0].tools[] | {name, input: "\($folder)mcp/tools/\(.name)/input.json"}
         + (if $outputs[.name] then {output: "\($folder)mcp/tools/\(.name)/output.json"} else {} end)]' \
@@ -206,9 +208,12 @@ jq -S --slurpfile api "$WORK/api-reference.json" '
     | .tools |= map(if $outputs[.name] then . + {outputSchema: $outputs[.name]} else . end)' \
     "$WORK/mcp.json" >"$WORK/mcp-outputs.json"
 mv "$WORK/mcp-outputs.json" "$WORK/mcp.json"
+jq -S '{features: .editionFeatures}' "$WORK/api-reference.json" >"$WORK/edition-features.json"
+jq -e '.features | length > 0' "$WORK/edition-features.json" >/dev/null ||
+    die "osmates api-reference lists no edition feature"
 
 # Only the current major's folder: an earlier major's stays as its last release left it.
 rm -rf "${FOLDER:?}/schemas/$MAJOR"
 mkdir -p "$FOLDER/schemas"
 mv "$SCHEMAS" "$FOLDER/schemas/$MAJOR"
-mv "$WORK/cli.json" "$WORK/mcp.json" "$WORK/api.json" "$FOLDER/"
+mv "$WORK/cli.json" "$WORK/mcp.json" "$WORK/api.json" "$WORK/edition-features.json" "$FOLDER/"

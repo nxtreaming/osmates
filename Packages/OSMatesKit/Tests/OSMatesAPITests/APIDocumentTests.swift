@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesAPI
 import OSMatesApplication
+import OSMatesDomain
 import Testing
 
 // What `osmates api-reference` prints (ADR-0130 point 10).
@@ -30,6 +31,25 @@ import Testing
         #expect(document.errorCodes.contains("machineNotRunning") && document.errorCodes.contains("serviceUnreachable"))
         #expect(document.errorKinds == ["failed", "temporary", "wrongInput"])
         #expect(document.cli.commands.map(\.command) == ["audit show", "vm exec"])
+    }
+
+    // docs/reference/edition-features.json is this list as the build has it.
+    @Test func listsEveryEditionFeatureByItsCode() throws {
+        struct Published: Decodable {
+            var features: [APIDocument.EditionFeatureEntry]
+        }
+        let document = try APIDocument(version: "0.1.0", cli: Self.cli, mcp: Self.mcp)
+        #expect(document.editionFeatures.map(\.code) == EditionFeature.allCases.map(\.code).sorted())
+        #expect(
+            document.editionFeatures.filter { $0.edition == .team }.map(\.code) == [
+                "audit_export", "managed_policy", "shared_images",
+            ])
+        #expect(document.editionFeatures.allSatisfy { $0.edition != .free })
+        let file = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "docs/reference/edition-features.json")
+        let published = try JSONDecoder().decode(Published.self, from: Data(contentsOf: file))
+        #expect(published.features == document.editionFeatures)
     }
 
     @Test func aCommandWithoutJSONHasNoForm() throws {

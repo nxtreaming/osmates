@@ -6,6 +6,14 @@ from typing import Any
 # The `code` values docs/reference/api.json lists; tests/test_errors.py keeps the two the same.
 ERROR_CODES: frozenset[str] = frozenset(
     {
+        "accountFileRefused",
+        "accountKeychainUnavailable",
+        "accountMacHeldOffline",
+        "accountMacLimit",
+        "accountSignInFailed",
+        "accountSignInRequired",
+        "accountUnavailable",
+        "accountUnreachable",
         "agentSandbox",
         "alreadyRunning",
         "ambiguousSnapshot",

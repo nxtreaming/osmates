@@ -131,6 +131,7 @@ public final class DaemonListener: Sendable {
         remote: Remote? = nil,
         credentials: (any CredentialService)? = nil,
         editions: (any EditionSource)? = nil,
+        account: any AccountService = UnavailableAccount(),
         policy: (any ManagedPolicySource)? = nil,
         ciRunners: (any CIRunnerService)? = nil,
         auditExports: (any AuditExportService)? = nil,
@@ -144,7 +145,8 @@ public final class DaemonListener: Sendable {
             build: build, host: host, restart: restart, audit: audit, auditing: auditing,
             commandLineClient: commandLineClient, recording: recording, recordings: recordings, notices: notices,
             daemonLog: daemonLog, startAtLogin: startAtLogin, remote: remote, credentials: credentials,
-            editions: editions, policy: policy, ciRunners: ciRunners, auditExports: auditExports, images: images)
+            editions: editions, account: account, policy: policy, ciRunners: ciRunners, auditExports: auditExports,
+            images: images)
         // A session ends with its process, not with a connection (ADR-0143).
         whenAgentSessionsEnd { await router.agentSessionEnded($0) }
         func listen(_ role: PeerRole) throws -> XPCListener {
@@ -403,6 +405,16 @@ final class AgentInputs: Sendable {
     }
 }
 
+// The device codes whose sign-in the trail holds, so another wait that sees it records nothing.
+final class DeviceSignIns: Sendable {
+    private let flows = Mutex<Set<AccountFlowID>>([])
+
+    // True for the flow's first sign-in only.
+    func first(_ flow: AccountFlowID) -> Bool {
+        flows.withLock { $0.insert(flow).inserted }
+    }
+}
+
 struct Router: Sendable {
     let person: DaemonListener.Services
     let coordinator: any WorkerCoordinator
@@ -426,6 +438,8 @@ struct Router: Sendable {
     var credentials: (any CredentialService)? = nil
     // What this Mac may run, which osmatesd decides (ADR-0164).
     var editions: (any EditionSource)? = nil
+    // This Mac's account; a build without the official app's client has none.
+    var account: any AccountService = UnavailableAccount()
     // What the organization set through its MDM (ADR-0195).
     var policy: (any ManagedPolicySource)? = nil
     // The person's GitHub Actions runner pools (ADR-0184).
@@ -435,6 +449,7 @@ struct Router: Sendable {
     // The organization's images (ADR-0197).
     var images: (any OrganizationImageService)? = nil
     let agentInputs = AgentInputs()
+    let deviceSignIns = DeviceSignIns()
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "xpc")
 
@@ -533,8 +548,18 @@ struct Router: Sendable {
             return reply
         }
         let firstOfCall = tool.map { peer.see($0.call) } ?? false
-        guard let call = body.auditCall(by: caller) ?? (firstOfCall ? body.auditSummary : nil) else {
-            return await serve(request, from: peer, isFirst: isFirst, process: process)
+        guard var call = body.auditCall(by: caller) ?? (firstOfCall ? body.auditSummary : nil) else {
+            let reply = await serve(request, from: peer, isFirst: isFirst, process: process)
+            if let flow = body.deviceCodeSignIn(answered: reply.0), deviceSignIns.first(flow) {
+                let actor = await actor(of: peer, caller, process: process, origin: origin)
+                let ticket = try? await audit.begin(AuditCall(op: body.caseName), by: actor, tool: nil)
+                let (outcome, detail) = reply.0.auditOutcome(keepingText: true)
+                await audit.end(ticket, outcome, detail: detail)
+            }
+            return reply
+        }
+        if body.actsOnTheAccount, let id = try? await account.accountStatus().accountID {
+            call.detail["account"] = AuditValue(id.rawValue)
         }
         let ticket: AuditTicket?
         let interval = inputPathSignposter.beginInterval("audit", id: inputPathSignposter.makeSignpostID())
@@ -1079,6 +1104,30 @@ struct Router: Sendable {
                 return (.edition(try await editions.entitlement()), nil)
             case .managedPolicy:
                 return (.managedPolicy(try await policy?.managedPolicy() ?? .unmanaged), nil)
+            case .account:
+                return (.account(try await account.accountStatus()), nil)
+            case .beginBrowserSignIn:
+                return (.accountBrowserSignIn(try await account.beginBrowserSignIn()), nil)
+            case .finishBrowserSignIn(let flow, let callback):
+                return (.account(try await account.finishBrowserSignIn(flow, callback: callback)), nil)
+            case .beginDeviceCode:
+                return (.accountDeviceCode(try await account.beginDeviceCode()), nil)
+            case .deviceCodeOutcome(let flow, let wait):
+                return (.accountDeviceCodeOutcome(try await account.deviceCodeOutcome(flow, waitingUpTo: wait)), nil)
+            case .cancelSignIn(let flow):
+                try await account.cancelSignIn(flow)
+                return (.done, nil)
+            case .signOutAccount(let removeThisMac):
+                return (.account(try await account.signOut(removingThisMac: removeThisMac)), nil)
+            case .accountMacs:
+                return (.accountMacs(try await account.macs()), nil)
+            case .removeAccountMac(let id):
+                try await account.removeMac(id)
+                return (.done, nil)
+            case .refreshAccount:
+                return (.account(try await account.refresh()), nil)
+            case .importAccountFile(let file):
+                return (.account(try await account.importFile(file)), nil)
             case .ciRunners:
                 return (.ciRunners(try await runners().ciRunners()), nil)
             case .addCIRunner(let pool):
