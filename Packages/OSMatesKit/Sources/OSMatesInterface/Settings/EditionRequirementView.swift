@@ -17,7 +17,7 @@ public struct EditionRequirementView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: EditionWords.requiresPro)
+            Text(verbatim: EditionWords.requires(requirement.feature))
                 .foregroundStyle(.primary)
                 .accessibilityIdentifier("\(identifier).requirement")
             ButtonRow {

@@ -72,6 +72,7 @@ import Testing
             + QuitChoice.allCases.map(SettingsWords.quit)
             + ReportProcess.allCases.map { SettingsWords.report(.crash($0)) }
             + Edition.allCases.map(EditionWords.edition) + EditionFeature.allCases.map(EditionWords.feature)
+            + EditionFeature.allCases.map(EditionWords.requires)
             + Self.standings.map(EditionWords.standing)
         for word in words {
             #expect(!word.contains("\u{2014}") && !word.contains("\u{00B7}"), "\(word)")
@@ -96,7 +97,16 @@ import Testing
         #expect(EditionWords.standing(.free(.builtFromSource)).contains("built from source"))
         #expect(EditionWords.machinesAtOnce(.free(.account)) == 2.formatted())
         #expect(EditionWords.machinesAtOnce(.beta) == "Any number")
-        #expect(EditionWords.requiresPro == "Requires OSMates Pro.")
         #expect(Set(EditionFeature.allCases.map(EditionWords.feature)).count == EditionFeature.allCases.count)
+    }
+
+    // A control left out names the edition that adds it: Team's own features never say Pro.
+    @Test func aFooterNamesTheEditionThatAddsTheFeature() {
+        for feature in EditionFeature.allCases {
+            let expected = feature.edition == .team ? "Requires OSMates Team." : "Requires OSMates Pro."
+            #expect(EditionWords.requires(feature) == expected, "\(feature)")
+        }
+        #expect(EditionWords.requires(.keepMacAwake) == "Requires OSMates Pro.")
+        #expect(EditionWords.requires(.auditExport) == "Requires OSMates Team.")
     }
 }

@@ -71,7 +71,7 @@ public struct RecordingView: View {
                 .help(
                     exportRequirement == nil
                         ? String(localized: "Save the recording as a folder others can read", bundle: .module)
-                        : EditionWords.requiresPro
+                        : EditionWords.requires(.recordingExport)
                 )
                 .accessibilityIdentifier("agents.recording.export")
             }

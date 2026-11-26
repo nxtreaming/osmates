@@ -72,7 +72,11 @@ enum EditionWords {
         entitlement.machineLimit.map { $0.formatted() } ?? String(localized: "Any number", bundle: .module)
     }
 
-    static let requiresPro = String(localized: "Requires OSMates Pro.", bundle: .module)
+    static func requires(_ feature: EditionFeature) -> String {
+        feature.edition == .team
+            ? String(localized: "Requires OSMates Team.", bundle: .module)
+            : String(localized: "Requires OSMates Pro.", bundle: .module)
+    }
 
     static func day(_ date: Date) -> String {
         date.formatted(.dateTime.day().month().year())

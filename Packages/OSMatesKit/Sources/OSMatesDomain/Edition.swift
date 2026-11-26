@@ -112,6 +112,34 @@ public enum EditionFeature: String, Codable, Hashable, Sendable, CaseIterable, C
         }
     }
 
+    // The account service's name for it, in its products and entitlements; spelled out so renaming a case keeps it.
+    public var code: String {
+        switch self {
+        case .moreMachines: "more_machines"
+        case .startAtLogin: "start_at_login"
+        case .keepMacAwake: "keep_mac_awake"
+        case .unattendedUpdate: "unattended_update"
+        case .watchdog: "watchdog"
+        case .recordingExport: "recording_export"
+        case .proxyCredentials: "proxy_credentials"
+        case .agentSandbox: "agent_sandbox"
+        case .templates: "templates"
+        case .templatePush: "template_push"
+        case .testMatrix: "test_matrix"
+        case .ciRunners: "ci_runners"
+        case .trajectories: "trajectories"
+        case .managedPolicy: "managed_policy"
+        case .auditExport: "audit_export"
+        case .sharedImages: "shared_images"
+        }
+    }
+
+    // Nil for a code this build doesn't know, such as one a later release gates on.
+    public init?(code: String) {
+        guard let feature = Self.allCases.first(where: { $0.code == code }) else { return nil }
+        self = feature
+    }
+
     public static func < (lhs: EditionFeature, rhs: EditionFeature) -> Bool {
         lhs.rawValue < rhs.rawValue
     }

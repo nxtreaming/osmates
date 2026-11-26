@@ -72,6 +72,23 @@ import Testing
         }
     }
 
+    // Every feature is in the help under the edition that adds it, so a new one needs no new words there.
+    @Test func accountsHelpListsWhatEachEditionAdds() {
+        let lines = AccountText.help.split(separator: "\n", omittingEmptySubsequences: false)
+        #expect(
+            lines.filter { $0.hasPrefix("OSMates Free") || $0.hasPrefix("Pro adds") || $0.hasPrefix("Team adds") } == [
+                "OSMates Free runs two machines at once.",
+                "Pro adds: More than two machines at once, Start at Login, Keep the Mac awake, Updates finished "
+                    + "without the app, Watchdog restarts, Recording export, Credentials, Agent sandboxes, Making "
+                    + "templates, Pushing templates, Test matrix, CI runners, Trajectories.",
+                "Team adds to Pro: Organization policy, Audit export, Organization images.",
+            ])
+        for feature in EditionFeature.allCases {
+            #expect(AccountText.help.contains(feature.title), "\(feature)")
+        }
+        #expect(AccountText.help.hasSuffix("what needs Pro or Team is refused from then on."))
+    }
+
     @Test func accountPrintsTheEditionWhyAndHowABuildGetsAnAccount() {
         #expect(
             AccountText.lines(.free(.builtFromSource)) == [
