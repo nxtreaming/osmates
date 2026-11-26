@@ -794,6 +794,14 @@
     ]
   },
   "errorCodes": [
+    "accountFileRefused",
+    "accountKeychainUnavailable",
+    "accountMacHeldOffline",
+    "accountMacLimit",
+    "accountSignInFailed",
+    "accountSignInRequired",
+    "accountUnavailable",
+    "accountUnreachable",
     "agentSandbox",
     "alreadyRunning",
     "ambiguousSnapshot",

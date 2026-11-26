@@ -2,6 +2,14 @@ import type { JSONObject, JSONValue } from './types.ts';
 
 // The `code` values docs/reference/api.json lists; test/errors.test.ts keeps the two the same.
 export const ERROR_CODES: ReadonlySet<string> = new Set([
+    'accountFileRefused',
+    'accountKeychainUnavailable',
+    'accountMacHeldOffline',
+    'accountMacLimit',
+    'accountSignInFailed',
+    'accountSignInRequired',
+    'accountUnavailable',
+    'accountUnreachable',
     'agentSandbox',
     'alreadyRunning',
     'ambiguousSnapshot',

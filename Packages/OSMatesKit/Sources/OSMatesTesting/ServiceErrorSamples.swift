@@ -25,6 +25,10 @@ public enum ServiceErrorSamples {
         .free(.account, lapse: .unconfirmed(since: Date(timeIntervalSince1970: 1_796_083_200))),
         .free(.account, lapse: .releaseAfterUpdates(updatesThrough: Date(timeIntervalSince1970: 1_796_083_200))),
         .free(.account, lapse: .unreadable),
+        .free(.account, lapse: .macLimit(holders: ["Build Mac", "Studio", "Ada's MacBook Pro"])),
+        .free(.account, lapse: .macLimit(holders: [])),
+        .free(.account, lapse: .removedFromAccount(on: Date(timeIntervalSince1970: 1_796_083_200))),
+        .free(.account, lapse: .accountLocked),
     ]
 
     // The user names the agent reported, which only the guest's words carry.
@@ -485,6 +489,29 @@ public enum ServiceErrorSamples {
             [
                 .macOSMachineLimit(machine: machine, running: ["mac1", "mac2"], othersHoldSlots: false, canWait: true),
                 .macOSMachineLimit(machine: machine, running: ["mac1"], othersHoldSlots: true, canWait: false),
+            ]
+        case .accountUnavailable: [.accountUnavailable]
+        case .accountSignInFailed:
+            [
+                .accountSignInFailed(.denied), .accountSignInFailed(.expired), .accountSignInFailed(.cancelled),
+                .accountSignInFailed(.notOpen), .accountSignInFailed(.callbackRefused),
+                .accountSignInFailed(.refused(code: "invalid_grant")), .accountSignInFailed(.unreachable),
+            ]
+        case .accountUnreachable: [.accountUnreachable]
+        case .accountKeychainUnavailable: [.accountKeychainUnavailable]
+        case .accountMacLimit:
+            [
+                .accountMacLimit(["Build Mac", "Studio", "Ada's MacBook Pro"]), .accountMacLimit(["Studio"]),
+                .accountMacLimit([]),
+            ]
+        case .accountMacHeldOffline:
+            [.accountMacHeldOffline(name: "Studio", until: Date(timeIntervalSince1970: 1_827_619_200))]
+        case .accountSignInRequired: [.accountSignInRequired]
+        case .accountFileRefused:
+            [
+                .accountFileRefused(.otherMac),
+                .accountFileRefused(.expired(on: Date(timeIntervalSince1970: 1_796_083_200))),
+                .accountFileRefused(.damaged), .accountFileRefused(.notOSMates),
             ]
         case .editionRequired:
             EditionFeature.allCases.map { .editionRequired($0, .free(.account)) }

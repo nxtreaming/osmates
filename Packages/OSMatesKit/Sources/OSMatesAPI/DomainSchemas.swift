@@ -39,6 +39,16 @@ extension RecordingID: SchemaDescribed {
     public static var schemaPlaceholder: RecordingID { known(RecordingID("rec-000000000000")) }
 }
 
+extension AccountMacID: SchemaDescribed {
+    public static func schema(in types: TypeSchema) -> JSONSchema { .string }
+    public static var schemaPlaceholder: AccountMacID { known(AccountMacID("dev_00000000000000000000000000")) }
+}
+
+extension AccountID: SchemaDescribed {
+    public static func schema(in types: TypeSchema) -> JSONSchema { .string }
+    public static var schemaPlaceholder: AccountID { known(AccountID("acct_00000000000000000000000000")) }
+}
+
 extension FrameID: SchemaDescribed {
     public static func schema(in types: TypeSchema) -> JSONSchema { .string }
     public static var schemaPlaceholder: FrameID { FrameID(epoch: DisplayEpoch(rawValue: 0), number: 0) }

@@ -54,6 +54,16 @@ describe('errors', () => {
         assert.equal(later.temporary, true);
     });
 
+    // No agent's session gets the account's requests, so their codes have no class of their own.
+    test('an account code is an OSMatesError', () => {
+        const error = errorFrom({
+            error: { code: 'accountKeychainUnavailable', kind: 'temporary', message: 'x', actions: [] },
+        });
+        assert.equal(error.constructor, OSMatesError);
+        assert.ok(ERROR_CODES.has('accountKeychainUnavailable'));
+        assert.equal(error.temporary, true);
+    });
+
     test('a failed job names its job and state', () => {
         const error = errorFrom({
             error: { code: 'jobCancelled', kind: 'failed', message: 'Cancelled.', actions: [] },

@@ -54,6 +54,20 @@ enum EditionWords {
         case (.unreadable?, _):
             String(
                 localized: "OSMates couldn’t read this Mac’s account, so it runs Free until it can.", bundle: .module)
+        case (.macLimit?, _):
+            String(
+                localized:
+                    "All of the account’s Macs are in use, so this Mac runs Free. Machines that run keep running, and removing one of the account’s Macs turns its plan on here.",
+                bundle: .module)
+        case (.removedFromAccount(let date)?, _):
+            String(
+                localized:
+                    "This Mac was signed out by its account on \(day(date)), so it runs Free. Machines that run keep running, and signing in again turns its plan on.",
+                bundle: .module)
+        case (.accountLocked?, _):
+            String(
+                localized: "This Mac’s account is locked, so it runs Free. Machines that run keep running.",
+                bundle: .module)
         case (nil, .builtFromSource):
             String(
                 localized:

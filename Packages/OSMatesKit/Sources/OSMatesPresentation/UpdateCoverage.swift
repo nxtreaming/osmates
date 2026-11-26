@@ -11,10 +11,10 @@ public enum UpdateCoverage: Equatable, Sendable {
     case every
     case through(Date)
 
-    // Nil when the edition can't tell its year: the account's word ran out or could not be read.
+    // Nil when the account's word lapsed, can't be read, or gives this Mac no plan.
     public init?(_ entitlement: Entitlement) {
         switch entitlement.lapse {
-        case .unconfirmed?, .unreadable?: return nil
+        case .unconfirmed?, .unreadable?, .macLimit?, .removedFromAccount?, .accountLocked?: return nil
         case .ended?, .releaseAfterUpdates?, nil: break
         }
         self = entitlement.updatesThrough.map(Self.through) ?? .every

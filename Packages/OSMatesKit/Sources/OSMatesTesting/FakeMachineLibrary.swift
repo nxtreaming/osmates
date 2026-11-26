@@ -1861,17 +1861,42 @@ public final class FakeRestoreImageCatalog: RestoreImageCatalog {
     }
 }
 
-public final class FakeSecretStore: SecretStore {
+public final class FakeSecretStore: ReplaceableSecretStore {
     // What a locked or refusing keychain throws.
     public struct Refusal: Error, Hashable, Sendable {}
 
     private let secrets = Mutex<[String: String]>([:])
     private let refusals = Mutex<(reads: Bool, removals: Bool)>((false, false))
+    private let lock = Mutex((locked: false, skips: false))
+    private let replacements = Mutex(0)
 
     public init() {}
 
     public var keys: Set<String> {
         secrets.withLock { Set($0.keys) }
+    }
+
+    // Reads and replacements throw SecretLocked, as a keychain that would have to ask the person.
+    public var isLocked: Bool {
+        get { lock.withLock { $0.locked } }
+        set { lock.withLock { $0.locked = newValue } }
+    }
+
+    // Skips every secret, as a quiet keychain search skips one it would ask about.
+    public var skipsSecrets: Bool {
+        get { lock.withLock { $0.skips } }
+        set { lock.withLock { $0.skips = newValue } }
+    }
+
+    // How many replacements changed a secret, each in place.
+    public var replaced: Int {
+        replacements.withLock { $0 }
+    }
+
+    public func replaceSecret(_ secret: String, for key: String) throws {
+        if isLocked || (skipsSecrets && secrets.withLock { $0[key] != nil }) { throw SecretLocked(key: key) }
+        secrets.withLock { $0[key] = secret }
+        replacements.withLock { $0 += 1 }
     }
 
     public var refusesReads: Bool {
@@ -1890,11 +1915,14 @@ public final class FakeSecretStore: SecretStore {
 
     public func secret(for key: String) throws -> String? {
         if refusesReads { throw Refusal() }
+        if isLocked { throw SecretLocked(key: key) }
+        if skipsSecrets { return nil }
         return secrets.withLock { $0[key] }
     }
 
     public func removeSecret(for key: String) throws {
         if refusesRemovals { throw Refusal() }
+        if skipsSecrets { return }
         _ = secrets.withLock { $0.removeValue(forKey: key) }
     }
 }

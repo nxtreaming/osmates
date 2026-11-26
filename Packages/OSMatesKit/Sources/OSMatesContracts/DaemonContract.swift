@@ -298,6 +298,22 @@ public indirect enum DaemonRequest: Codable, Sendable {
     // What the organization set through its MDM, as osmatesd reads it (ADR-0195).
     case managedPolicy
 
+    // osmatesd alone holds the account's tokens; the app runs the browser step and hands back the redirect address.
+    case account
+    case beginBrowserSignIn
+    case finishBrowserSignIn(flow: AccountFlowID, callback: URL)
+    // A code for the account's page on any device, which osmatesd polls for until the sign-in ends.
+    case beginDeviceCode
+    // Only watches the sign-in osmatesd polls for, so a wait cut short ends nothing.
+    case deviceCodeOutcome(flow: AccountFlowID, wait: Duration)
+    case cancelSignIn(flow: AccountFlowID)
+    case signOutAccount(removeThisMac: Bool)
+    case accountMacs
+    case removeAccountMac(AccountMacID)
+    case refreshAccount
+    // An activation file the account's page made for this Mac's machine ID.
+    case importAccountFile(Data)
+
     // The person's GitHub Actions runner pools, for the app and the command line only (ADR-0184).
     case ciRunners
     case addCIRunner(CIRunnerPool)
@@ -319,7 +335,7 @@ public indirect enum DaemonRequest: Codable, Sendable {
             .remoteHelperState, .checkRemoteToken,
             .remoteStatus, .remoteTokens, .remoteConnections, .remoteDevices, .pairingStatus, .credentials, .edition,
             .managedPolicy, .sessionUndo, .remoteViewers, .ciRunners, .cloudClient, .checkCloudToken, .cloudGrants,
-            .cloudConsents, .imageRepositories, .organizationImages:
+            .cloudConsents, .imageRepositories, .organizationImages, .account, .deviceCodeOutcome, .accountMacs:
             true
         default:
             false
@@ -413,6 +429,13 @@ public indirect enum DaemonRequest: Codable, Sendable {
             [.app, .person]
         // A login goes to the registry; an agent's session lists the library's templates instead (ADR-0197).
         case .imageRepositories, .setImageRepositories, .organizationImages:
+            [.app, .person]
+        // Only the app shows the account's page and takes its answer.
+        case .beginBrowserSignIn, .finishBrowserSignIn:
+            [.app]
+        // The person's account: an agent's session reads the edition alone, and no paired Mac or worker reaches it.
+        case .account, .beginDeviceCode, .deviceCodeOutcome, .cancelSignIn, .signOutAccount, .accountMacs,
+            .removeAccountMac, .refreshAccount, .importAccountFile:
             [.app, .person]
         }
     }
@@ -512,6 +535,11 @@ public enum DaemonReply: Codable, Sendable {
     case credentialRoutes(CredentialRoutes?)
     case edition(Entitlement)
     case managedPolicy(ManagedPolicy)
+    case account(AccountStatus)
+    case accountBrowserSignIn(AccountBrowserSignIn)
+    case accountDeviceCode(AccountDeviceCode)
+    case accountDeviceCodeOutcome(AccountDeviceCodeOutcome)
+    case accountMacs([AccountMac])
     case imageRepositories(ImageRepositoryList)
     case organizationImages(OrganizationImageListing)
     case ciRunners([CIRunnerPoolStatus])

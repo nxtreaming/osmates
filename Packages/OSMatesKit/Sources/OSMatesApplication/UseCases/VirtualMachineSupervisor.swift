@@ -183,6 +183,8 @@ public actor VirtualMachineSupervisor {
         // The time leases expire at, and the clock the lease watch sleeps on between sweeps, which tests replace.
         var leaseTime: @Sendable () -> Date = { .now }
         var leaseWatchClock: any Clock<Duration> = ContinuousClock()
+        // The clock the start line's check sleeps on, which tests replace.
+        var queueWatchClock: any Clock<Duration> = ContinuousClock()
         // The clock a request's wait for a machine that is starting counts on, which tests move.
         var startClock: any Clock<Duration> = SuspendingClock()
         // The clock a worker's answer and a forced stop's power-off count their bounds on, which tests move.
@@ -8004,6 +8006,11 @@ extension VirtualMachineSupervisor {
         }
     }
 
+    // Looks at what waits in line now, not at the line's next check (ADR-0164 point 11).
+    public func editionChanged() {
+        handOnPlace()
+    }
+
     private func handOnPlace() {
         guard !startLine.isEmpty else { return }
         guard !handingOn else {
@@ -8075,9 +8082,10 @@ extension VirtualMachineSupervisor {
     // change of the edition too.
     private func watchQueue() {
         guard queueWatch == nil else { return }
+        let clock = timing.queueWatchClock
         queueWatch = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: Self.queueCheck)
+                try? await clock.sleep(for: Self.queueCheck)
                 guard let self, await self.checkQueue() else { return }
             }
         }

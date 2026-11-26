@@ -79,6 +79,9 @@ import Testing
         #expect(UpdateCoverage(.free(.account, lapse: .releaseAfterUpdates(updatesThrough: Self.end))) == .every)
         #expect(UpdateCoverage(.free(.account, lapse: .unconfirmed(since: Self.end))) == nil)
         #expect(UpdateCoverage(.free(.account, lapse: .unreadable)) == nil)
+        #expect(UpdateCoverage(.free(.account, lapse: .macLimit(holders: ["Studio"]))) == nil)
+        #expect(UpdateCoverage(.free(.account, lapse: .removedFromAccount(on: Self.end))) == nil)
+        #expect(UpdateCoverage(.free(.account, lapse: .accountLocked)) == nil)
     }
 
     // The coverage rule the offers follow is the one that keeps Pro on a release (Entitlement.covers).

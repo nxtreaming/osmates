@@ -156,12 +156,25 @@ public struct APIDocument: Codable, Hashable, Sendable {
         }
     }
 
+    // A feature by the code the account service's products and entitlements name it by, and the edition that adds it.
+    public struct EditionFeatureEntry: Codable, Hashable, Sendable {
+        public var code: String
+        public var edition: Edition
+
+        public init(code: String, edition: Edition) {
+            self.code = code
+            self.edition = edition
+        }
+    }
+
     public var major: Int
     public var cli: CLI
     public var mcp: MCP
     public var files: [File]
     public var errorCodes: [String]
     public var errorKinds: [String]
+    // docs-reference.sh writes them to edition-features.json, apart from api.json.
+    public var editionFeatures: [EditionFeatureEntry]
 
     public enum Failure: Error, Hashable, Sendable, CustomStringConvertible {
         case notSemanticVersion(String)
@@ -184,6 +197,8 @@ public struct APIDocument: Codable, Hashable, Sendable {
         self.mcp = mcp
         errorCodes = ServiceError.EncodedCase.allCases.map(\.rawValue).sorted()
         errorKinds = ProblemKind.allCases.map(\.rawValue)
+        editionFeatures = EditionFeature.allCases.map { EditionFeatureEntry(code: $0.code, edition: $0.edition) }
+            .sorted { $0.code < $1.code }
     }
 
     // MARKETING_VERSION is <major>.<minor>.<patch>; a beta's tag adds -beta.<n> to it (ADR-0083).

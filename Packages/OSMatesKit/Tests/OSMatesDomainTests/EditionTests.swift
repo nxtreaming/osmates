@@ -169,13 +169,16 @@ import Testing
             entitlement, .beta, .free(.builtFromSource), .free(.account, lapse: .ended(on: Self.now)),
             .free(.account, lapse: .unconfirmed(since: Self.now)),
             .free(.account, lapse: .releaseAfterUpdates(updatesThrough: Self.now)), .free(.account, lapse: .unreadable),
+            .free(.account, lapse: .macLimit(holders: ["Studio", "Mini"])),
+            .free(.account, lapse: .removedFromAccount(on: Self.now)), .free(.account, lapse: .accountLocked),
         ] {
             let decoded = try JSONDecoder().decode(Entitlement.self, from: JSONEncoder().encode(value))
             #expect(decoded == value)
         }
         #expect(
             Set(EditionLapse.EncodedCase.allCases.map(\.rawValue)) == [
-                "ended", "unconfirmed", "releaseAfterUpdates", "unreadable",
+                "ended", "unconfirmed", "releaseAfterUpdates", "unreadable", "macLimit", "removedFromAccount",
+                "accountLocked",
             ])
     }
 

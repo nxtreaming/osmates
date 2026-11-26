@@ -190,6 +190,11 @@ public enum EditionLapse: Codable, Hashable, Sendable, CustomStringConvertible {
     case releaseAfterUpdates(updatesThrough: Date)
     // The account's word on this Mac could not be read.
     case unreadable
+    // The account's Macs, by name, hold all its places, so this one holds none.
+    case macLimit(holders: [String])
+    // The account ended this Mac's sign-in then: the Mac was removed, or the sign-in was used twice.
+    case removedFromAccount(on: Date)
+    case accountLocked
 
     public var description: String {
         switch self {
@@ -198,6 +203,9 @@ public enum EditionLapse: Codable, Hashable, Sendable, CustomStringConvertible {
         case .releaseAfterUpdates(let date):
             "this release came out after the updates through \(date.formatted(.iso8601))"
         case .unreadable: "the account's word on this Mac could not be read"
+        case .macLimit(let holders): "the account's Macs are all in use (\(holders.count))"
+        case .removedFromAccount(let date): "the account signed this Mac out on \(date.formatted(.iso8601))"
+        case .accountLocked: "the account is locked"
         }
     }
 }
@@ -302,9 +310,20 @@ public struct Entitlement: Codable, Hashable, Sendable, CustomStringConvertible 
         case (.releaseAfterUpdates(let date)?, _):
             return "\(runs): this release came out after its Pro updates ended on \(day(date))."
         case (.unreadable?, _): return "\(runs): its account couldn't be read."
+        case (.macLimit(let holders)?, _): return "\(runs): \(Self.inUse(holders.count))."
+        case (.removedFromAccount(let date)?, _): return "\(runs): it was signed out by its account on \(day(date))."
+        case (.accountLocked?, _): return "\(runs): its account is locked."
         case (nil, .builtFromSource): return "\(runs): this copy is built from source."
         case (nil, .beta): return "\(runs): before 1.0, a copy without account sign-in runs everything."
         case (nil, .account): return "\(runs)."
+        }
+    }
+
+    private static func inUse(_ macs: Int) -> String {
+        switch macs {
+        case 0: "the account's Macs are all in use"
+        case 1: "the account's Mac is in use"
+        default: "the account's \(macs) Macs are in use"
         }
     }
 }

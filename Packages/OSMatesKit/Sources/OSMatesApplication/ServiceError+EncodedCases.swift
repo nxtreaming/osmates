@@ -45,6 +45,8 @@ extension ServiceError: EncodedCases {
         case machineIsTemplate, templateRefused, notATemplate, noAgentTemplate, macOSUpdate, firmwareUpdate
         case identifierNotKept, machineIdentifierInUse
         case imageTransfer
+        case accountUnavailable, accountSignInFailed, accountUnreachable, accountKeychainUnavailable, accountMacLimit
+        case accountMacHeldOffline, accountSignInRequired, accountFileRefused
     }
 
     public var encodedCase: EncodedCase {
@@ -218,6 +220,14 @@ extension ServiceError: EncodedCases {
         case .identifierNotKept: .identifierNotKept
         case .machineIdentifierInUse: .machineIdentifierInUse
         case .imageTransfer: .imageTransfer
+        case .accountUnavailable: .accountUnavailable
+        case .accountSignInFailed: .accountSignInFailed
+        case .accountUnreachable: .accountUnreachable
+        case .accountKeychainUnavailable: .accountKeychainUnavailable
+        case .accountMacLimit: .accountMacLimit
+        case .accountMacHeldOffline: .accountMacHeldOffline
+        case .accountSignInRequired: .accountSignInRequired
+        case .accountFileRefused: .accountFileRefused
         }
     }
 }
