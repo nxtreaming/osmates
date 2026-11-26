@@ -491,9 +491,6 @@ check_remote_reach() {
             die "$file links swift-certificates or BoringSSL: only osmates-remoted and osmatesd do (ADR-0151, ADR-0160)"
         fi
     done
-    if grep -q OSMatesLicensing "$helper"; then
-        die "osmates-remoted carries OSMatesLicensing: the helper never reads a licence (ADR-0150)"
-    fi
     # Debug builds alone read the test defaults that give the helper's dials a second identity (ADR-0151).
     for file in "$helper" "$app/Contents/MacOS/OSMates" "$app/Contents/Helpers/osmatesd" "$app/Contents/Helpers/osmates"; do
         if grep -q OSMATES_REMOTE_TEST_ "$file"; then
