@@ -23,6 +23,13 @@ extension VirtualMachineSupervisorTests {
     static let desktopStoppedEarly = ServiceError.installationFailed(
         "The desktop's set-up stopped before it finished; the console log has what it printed.")
 
+    static func turnedOff(after grace: String) -> VirtualMachineEvent.Kind {
+        .state(
+            .running,
+            detail: "The guest did not turn itself off within \(grace) of saying it was installed, so osmatesd turns "
+                + "it off.")
+    }
+
     // systemd's lines as a guest powers off, `count` of them: Fedora Workstation printed 20 KB after `installed`.
     static func shutdownLines(_ count: Int) -> String {
         String(
@@ -141,6 +148,44 @@ extension VirtualMachineSupervisorTests {
             try await state(of: "desk", in: supervisor) == .interrupted(.failed(Self.desktopStoppedEarly.explanation)))
     }
 
+    // A guest that hangs in its power-off after `installed`, as a Debian 13 desktop's did.
+    @Test func aGuestThatDoesNotStopAfterInstalledIsTurnedOff() async throws {
+        let supervisor = makeSupervisor(desktopStopGrace: .seconds(1))
+        let (creation, id, _) = try await installingDesktop(supervisor)
+        let said = ContinuousClock.now
+        store.setConsole(Self.desktopConsole("progress 100", "installed"), of: id)
+
+        try await until { try await desktopStep(in: supervisor) == .finishing && control.powerOffCount == 1 }
+        #expect(ContinuousClock.now - said >= .seconds(1), "the guest had its grace")
+        #expect(control.stopCount == 0)
+        launcher.exit(9)
+
+        let machine = try await creation.value
+        #expect(machine.source?.image == "debian-13-desktop")
+        #expect(await store.configurations[id] == machine)
+        #expect(await store.staged.isEmpty)
+        let events = try await events(of: id, in: supervisor)
+        #expect(events.filter { $0 == Self.turnedOff(after: "1 second") }.count == 1)
+        #expect(events.last == .created)
+    }
+
+    @Test func progressOneHundredWithoutInstalledStillTimesOut() async throws {
+        let supervisor = makeSupervisor(desktopSetUpTimeout: .seconds(3), desktopStopGrace: .milliseconds(100))
+        exitsOnPowerOff()
+        let (creation, id, _) = try await installingDesktop(supervisor)
+        store.setConsole(Self.desktopConsole("progress 100"), of: id)
+        try await until { try await desktopStep(in: supervisor) == .installingDesktop(fraction: 1) }
+
+        await #expect(throws: ServiceError.installationFailed("The desktop was not installed in time.")) {
+            try await creation.value
+        }
+        #expect(await store.configurations[id] == nil)
+        let notices = try await events(of: id, in: supervisor).filter {
+            if case .state(.running, let detail?) = $0 { detail.contains("turn itself off") } else { false }
+        }
+        #expect(notices.isEmpty)
+    }
+
     @Test func resumeStagesTheDesktopAgain() async throws {
         let supervisor = makeSupervisor()
         exitsOnPowerOff()
@@ -220,14 +265,15 @@ extension VirtualMachineSupervisorTests {
     }
 
     enum AdoptedEnd: String, CaseIterable, Sendable {
-        case installed, failedLine, stoppedEarly
+        case installed, installedAndRunning, failedLine, stoppedEarly
     }
 
-    // The same step, console check, limit and outcome as a set-up started here.
+    // The same step, console check, limit, grace and outcome as a set-up started here.
     @Test(arguments: AdoptedEnd.allCases)
     func adoptedDesktopCreationKeepsItsChecks(_ end: AdoptedEnd) async throws {
         let (id, assignment) = try await desktopLeftBehind()
-        let restarted = makeSupervisor(rejoinGrace: .seconds(10))
+        let restarted = makeSupervisor(
+            rejoinGrace: .seconds(10), desktopStopGrace: end == .installedAndRunning ? .seconds(1) : .seconds(2 * 60))
         await restarted.resume()
         exitsOnPowerOff()
 
@@ -243,6 +289,13 @@ extension VirtualMachineSupervisorTests {
             launcher.exit(9)
             // The library keeps the machine before osmatesd records its creation.
             try await until { try await events(of: id, in: restarted).last == .created }
+            #expect(await store.configurations[id] != nil)
+        case .installedAndRunning:
+            let powerOffs = control.powerOffCount
+            store.setConsole(Self.desktopConsole("progress 40", "progress 100", "installed"), of: id)
+            try await until { try await events(of: id, in: restarted).last == .created }
+            #expect(control.powerOffCount == powerOffs + 1)
+            #expect(try await events(of: id, in: restarted).contains(Self.turnedOff(after: "1 second")))
             #expect(await store.configurations[id] != nil)
         case .failedLine:
             let started = ContinuousClock.now

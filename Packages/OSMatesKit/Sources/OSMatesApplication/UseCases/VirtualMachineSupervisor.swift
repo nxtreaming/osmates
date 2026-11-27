@@ -129,6 +129,9 @@ public actor VirtualMachineSupervisor {
         // A desktop's set-up boot, counted as installTimeout: about 4 minutes when measured, the rest for slow mirrors
         // (ADR-0136).
         public var desktopSetUpTimeout: Duration
+        // How long a desktop's guest has after `installed` to turn itself off, counted as installTimeout; then its
+        // worker turns it off.
+        public var desktopStopGrace: Duration
         // An installer's boot: about a minute when measured, from its ISO with no downloads (ADR-0156).
         public var installerSetUpTimeout: Duration
         // A template's set-up boot, cloud-init's first boot with no downloads, counted as installTimeout (ADR-0162).
@@ -197,6 +200,7 @@ public actor VirtualMachineSupervisor {
             thumbnailReuse: Duration = .seconds(2), thumbnailSaving: Duration = .seconds(30),
             finalThumbnail: Duration = .seconds(2), installTimeout: Duration = .seconds(2 * 60 * 60),
             setUpTimeout: Duration = .seconds(30 * 60), desktopSetUpTimeout: Duration = .seconds(60 * 60),
+            desktopStopGrace: Duration = .seconds(2 * 60),
             installerSetUpTimeout: Duration = .seconds(20 * 60), templateSetUpTimeout: Duration = .seconds(10 * 60),
             xcodeBootWait: Duration = .seconds(10 * 60), xcodePoll: Duration = .seconds(2),
             xcodeStopWait: Duration = .seconds(5 * 60),
@@ -242,6 +246,7 @@ public actor VirtualMachineSupervisor {
             self.installTimeout = installTimeout
             self.setUpTimeout = setUpTimeout
             self.desktopSetUpTimeout = desktopSetUpTimeout
+            self.desktopStopGrace = desktopStopGrace
             self.installerSetUpTimeout = installerSetUpTimeout
             self.templateSetUpTimeout = templateSetUpTimeout
             self.xcodeBootWait = xcodeBootWait
@@ -3786,12 +3791,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // Goes on once the machine stopped by itself and the worker has exited, showing `next` meanwhile. `installed`
-    // judges a stop the guest made by itself.
+    // judges a stop the guest made by itself, or a guest still running `stopGrace` after it `finished`.
     private func install(
         _ system: String, with spec: VirtualMachineSpec, showing running: CreationStep, then next: CreationStep,
         opensWindow: Bool = true, within limit: Duration? = nil, progress: (CreationStep) -> Void,
         afterStart: () async throws -> Void = {}, failure: () -> ServiceError? = { nil },
-        late: () -> String? = { nil }, installed: () throws -> Void = {}
+        late: () -> String? = { nil }, finished: () -> Bool = { false }, stopGrace: Duration = .zero,
+        installed: () throws -> Void = {}
     ) async throws {
         try await takePlace(for: spec, progress: progress)
         defer { releasePlace(of: spec.id) }
@@ -3805,7 +3811,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 opensWindow: opensWindow)
             try await afterStart()
             try await waitUntilInstalled(
-                spec.id, system: system, within: limit, failure: failure, late: late, installed: installed)
+                spec.id, system: system, within: limit, failure: failure, late: late, finished: finished,
+                stopGrace: stopGrace, installed: installed)
         }
         try await endWorker(of: spec.id, name: spec.name, showing: next, progress: progress)
     }
@@ -3820,6 +3827,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             "The desktop", with: spec, showing: first, then: .finishing, opensWindow: false, within: limit,
             progress: progress,
             failure: { self.desktopSetUpFailure(of: spec, progress: progress) },
+            finished: { self.desktopSaidInstalled(spec.id) }, stopGrace: timing.desktopStopGrace,
             installed: { try self.desktopSetUpOutcome(of: spec, progress: progress) })
     }
 
@@ -3915,6 +3923,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 "The desktop's set-up stopped before it finished; the console log has what it printed.")
         }
         show(report, of: spec.id, progress: progress)
+    }
+
+    // As of the last read, which comes at most once a second.
+    private func desktopSaidInstalled(_ id: VirtualMachineID) -> Bool {
+        desktopReads[id]?.console.report.installed == true
     }
 
     private func show(_ report: DesktopSetUpReport, of id: VirtualMachineID, progress: (CreationStep) -> Void) {
@@ -4155,20 +4168,30 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // A start failure osmatesd worded from the worker's report, as a refused restore image, fails it as is (ADR-0104).
+    // A guest still running `stopGrace` after it `finished` is judged as one that stopped, and the worker's end turns
+    // it off.
     private func waitUntilInstalled(
         _ id: VirtualMachineID, system: String, within limit: Duration? = nil, failure: () -> ServiceError? = { nil },
-        late: () -> String? = { nil }, installed: () throws -> Void = {}
+        late: () -> String? = { nil }, finished: () -> Bool = { false }, stopGrace: Duration = .zero,
+        installed: () throws -> Void = {}
     ) async throws {
-        try await waitUntilStopped(
+        let stoppedItself = try await waitUntilStopped(
             id, within: limit ?? timing.installTimeout, late: late() ?? "\(system) was not installed in time.",
-            failure: failure
+            failure: failure, finished: finished, grace: stopGrace
         ) { status in
             guard status.state == .stopped else {
                 throw records[id]?.startError
                     ?? ServiceError.installationFailed(HostText(host: status.detail ?? "\(system) was not installed."))
             }
-            try installed()
         }
+        if !stoppedItself {
+            update(id) { $0.detail = Self.stillRunning(after: stopGrace) }
+        }
+        try installed()
+    }
+
+    private static func stillRunning(after grace: Duration) -> String {
+        "The guest did not turn itself off within \(grace.spoken) of saying it was installed, so osmatesd turns it off."
     }
 
     // The set-up's own stop counts once its worker reported the last step before it (ADR-0080). A start failure
@@ -4186,14 +4209,17 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
     }
 
-    // Throws once cancelled, once its machine stopped other than by itself, and once `failure` says why.
+    // Throws once cancelled, once its machine stopped other than by itself, and once `failure` says why. False when
+    // the machine still runs `grace` after `finished` first said the guest is done; `limit` no longer counts then.
+    @discardableResult
     private func waitUntilStopped(
         _ id: VirtualMachineID, within limit: Duration, late: @autoclosure () -> String,
-        failure: () -> ServiceError? = { nil },
+        failure: () -> ServiceError? = { nil }, finished: () -> Bool = { false }, grace: Duration = .zero,
         outcome: (VirtualMachineStatus) throws -> Void
-    ) async throws {
+    ) async throws -> Bool {
         var running = Duration.zero
         var checked = SuspendingClock.now
+        var finishedAt: Duration?
         while true {
             reapExitedWorkers()
             if let stopped = stopOnRequest(of: id) {
@@ -4207,14 +4233,22 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             }
             let status = records[id]?.status
             if let status, status.state.isFinal {
-                return try outcome(status)
+                try outcome(status)
+                return true
             }
             let now = SuspendingClock.now
             if status?.state != .paused {
                 running += now - checked
             }
             checked = now
-            guard running < limit else { throw ServiceError.installationFailed(HostText(host: late())) }
+            if finishedAt == nil, finished() {
+                finishedAt = running
+            }
+            if let finishedAt {
+                if running - finishedAt >= grace { return false }
+            } else {
+                guard running < limit else { throw ServiceError.installationFailed(HostText(host: late())) }
+            }
             try await Task.sleep(for: .milliseconds(250))
         }
     }
@@ -4315,12 +4349,14 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 guard let spec = records[id]?.spec else {
                     throw ServiceError.installationFailed("The desktop's set-up stopped before it finished.")
                 }
-                // The same checks and limit as a set-up started here, counted again from the adoption (ADR-0136).
+                // The same checks, limit and grace as a set-up started here, counted again from the adoption
+                // (ADR-0136).
                 defer { desktopReads[id] = nil }
                 let limit = desktopLimit(of: try? library.template(named: creation.request.image))
                 try await waitUntilInstalled(
                     id, system: "The desktop", within: limit,
                     failure: { self.desktopSetUpFailure(of: spec, progress: progress) },
+                    finished: { self.desktopSaidInstalled(id) }, stopGrace: timing.desktopStopGrace,
                     installed: { try self.desktopSetUpOutcome(of: spec, progress: progress) })
                 try await endWorker(of: id, name: creation.name, showing: .finishing, progress: progress)
             } else {
