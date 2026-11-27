@@ -216,6 +216,11 @@ public enum AccountSignInProblem: Codable, Hashable, Sendable {
     case unreachable
 }
 
+// The account's page makes a signed token of a few KiB, so anything larger is no activation file.
+public enum AccountFile {
+    public static let maximumSize = 16 * 1024
+}
+
 public enum AccountFileProblem: Codable, Hashable, Sendable {
     case otherMac
     case expired(on: Date)

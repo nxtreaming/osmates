@@ -1,5 +1,6 @@
 import AppIntents
 import AppKit
+import OSMatesContracts
 import OSMatesDomain
 import OSMatesInterface
 import OSMatesPlatform
@@ -69,7 +70,7 @@ nonisolated enum IntentRun {
         switch action {
         case .openLoginItems: OSMatesApp.launchAgent.openLoginItemsSettings()
         case .openPage(let link): NSWorkspace.shared.open(link.url)
-        case .accountSettings: AppLinkOpener.open(AccountModel.settingsLink, in: Bundle.main.bundleURL)
+        case .accountSettings: AppLinkOpener.open(AccountLink.settings.url, in: Bundle.main.bundleURL)
         default: break
         }
     }

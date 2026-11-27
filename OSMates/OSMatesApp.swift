@@ -105,7 +105,9 @@ struct OSMatesApp: App {
         notifications.notices.library = library
         // Read at launch and again once osmatesd is registered, so Sparkle's own checks know the year of updates; a
         // check that finds none reads it again (ADR-0164 point 19).
-        let account = AccountModel(source: Self.editionSource(service), updater: Self.updater)
+        let account = AccountModel(
+            source: Self.editionSource(service), account: service, web: SystemWebAuthentication(),
+            updater: Self.updater)
         _account = State(initialValue: account)
         // The organization's keys as osmatesd reads them, for the controls they manage (ADR-0195).
         _managedPolicy = State(initialValue: ManagedPolicyModel(source: service))

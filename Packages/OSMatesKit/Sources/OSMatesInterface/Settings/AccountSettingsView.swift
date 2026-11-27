@@ -1,11 +1,19 @@
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// What this Mac runs, why, how long its year of updates covers it, and what Free and Pro hold; no badge, countdown or
-// nag (ADR-0164 point 18). The account's sign-in comes with the official app's private package.
+// No badge, countdown or nag, and no token: osmatesd signs in (ADR-0164 point 18).
 public struct AccountSettingsView: View {
+    enum Sheet: String, Identifiable {
+        case macs, activate, signOut
+
+        var id: String { rawValue }
+    }
+
     @Environment(AccountModel.self) private var account
+    @Environment(\.openURL) private var openURL
+    @State private var sheet: Sheet?
     private let licenseAgreement: URL
 
     // `licenseAgreement`: the official app's terms on osmates.com.
@@ -43,6 +51,14 @@ public struct AccountSettingsView: View {
             }
         }
         .task { await account.refresh() }
+        .sheet(item: $sheet) { sheet in
+            switch sheet {
+            case .macs: AccountMacsSheet().environment(account)
+            case .activate: ActivateWithoutInternetSheet().environment(account)
+            case .signOut: AccountSignOutSheet().environment(account)
+            }
+        }
+        .accountFailure(account, isActive: sheet == nil)
     }
 
     private func form(_ entitlement: Entitlement) -> some View {
@@ -53,7 +69,7 @@ public struct AccountSettingsView: View {
                         .accessibilityIdentifier("settings.account.edition")
                 } label: {
                     Text("Edition", bundle: .module)
-                    Text(verbatim: EditionWords.standing(entitlement))
+                    Text(verbatim: EditionWords.standing(entitlement, signedIn: account.isSignedIn))
                         .foregroundStyle(.primary)
                         .accessibilityIdentifier("settings.account.standing")
                 }
@@ -63,6 +79,9 @@ public struct AccountSettingsView: View {
                 } label: {
                     Text("Machines at once", bundle: .module)
                 }
+            }
+            if let status = account.status {
+                accountSection(status, entitlement)
             }
             if entitlement.updatesThrough != nil || entitlement.validThrough != nil {
                 coverage(entitlement)
@@ -105,6 +124,174 @@ public struct AccountSettingsView: View {
         .formStyle(.grouped)
     }
 
+    @ViewBuilder private func accountSection(_ status: AccountStatus, _ entitlement: Entitlement) -> some View {
+        Section {
+            switch status.availability {
+            case .notInThisBuild:
+                Label {
+                    Text(
+                        "This copy has no account sign-in. The official app from osmates.com signs in.",
+                        bundle: .module)
+                } icon: {
+                    Image(systemName: "info.circle")
+                }
+                .accessibilityIdentifier("settings.account.noSignIn")
+            case .signedOut:
+                signedOut(status)
+            case .signedIn:
+                signedIn(status)
+            }
+        } header: {
+            Text("Account", bundle: .module)
+        } footer: {
+            if let problem = status.problem, !Self.lapseSays(problem, entitlement) {
+                Warning(
+                    Text(
+                        verbatim: AccountWords.problem(
+                            problem, holdsUntil: entitlement.edition == .free ? nil : entitlement.validThrough))
+                )
+                .foregroundStyle(.primary)
+                .accessibilityIdentifier("settings.account.problem")
+            }
+        }
+    }
+
+    @ViewBuilder private func signedOut(_ status: AccountStatus) -> some View {
+        LabeledContent {
+            if account.isSigningIn {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel(Text("Waiting for the Sign-In", bundle: .module))
+                    Button {
+                        account.cancelSignIn()
+                    } label: {
+                        Text("Cancel", bundle: .module)
+                    }
+                    .accessibilityIdentifier("settings.account.cancelSignIn")
+                }
+            } else {
+                Button {
+                    Task { await account.signIn() }
+                } label: {
+                    Text("Sign In…", bundle: .module)
+                }
+                .disabled(account.isBusy)
+                .accessibilityIdentifier("settings.account.signIn")
+            }
+        } label: {
+            Text("Not signed in", bundle: .module)
+            Text(verbatim: AccountWords.signedOut(activatedUntil: account.activatedUntil))
+                .foregroundStyle(.primary)
+                .accessibilityIdentifier("settings.account.signedOutDetail")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("settings.account.signedOut")
+        ButtonRow(alignment: .trailing) {
+            Button {
+                sheet = .activate
+            } label: {
+                Text("Activate Without Internet…", bundle: .module)
+            }
+            .disabled(status.machineID == nil || account.isBusy || account.isSigningIn)
+            .help(Text("Activate this Mac with a file made for it on account.osmates.com", bundle: .module))
+            .accessibilityIdentifier("settings.account.activate")
+        }
+    }
+
+    @ViewBuilder private func signedIn(_ status: AccountStatus) -> some View {
+        LabeledContent {
+            if let page = status.manageURL {
+                Button {
+                    openURL(page)
+                } label: {
+                    Text("Manage Account", bundle: .module)
+                }
+                .help(Text("Open the account’s page in your browser", bundle: .module))
+                .accessibilityIdentifier("settings.account.manage")
+            }
+        } label: {
+            if let email = status.email {
+                Text(verbatim: email)
+                    .accessibilityIdentifier("settings.account.email")
+                Text(verbatim: AccountWords.signedIn(teams: status.teams))
+                    .foregroundStyle(.primary)
+            } else {
+                Text(verbatim: AccountWords.signedIn(teams: status.teams))
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("settings.account.signedIn")
+        LabeledContent {
+            HStack(alignment: .firstTextBaseline) {
+                if let mac = status.thisMac {
+                    Text(verbatim: mac.name)
+                        .accessibilityIdentifier("settings.account.thisMacName")
+                }
+                Button {
+                    sheet = .macs
+                } label: {
+                    Text("Macs…", bundle: .module)
+                }
+                .accessibilityIdentifier("settings.account.macs")
+            }
+        } label: {
+            Text("This Mac", bundle: .module)
+            let detail = AccountWords.thisMac(status, heldUntil: account.thisMacOfflineUntil)
+            if !detail.isEmpty {
+                Text(verbatim: detail)
+                    .foregroundStyle(.primary)
+                    .accessibilityIdentifier("settings.account.thisMac")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        LabeledContent {
+            if account.isBusy {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel(Text("Waiting for the Account", bundle: .module))
+            } else {
+                Button {
+                    Task { await account.refreshAccount() }
+                } label: {
+                    Text("Check Now", bundle: .module)
+                }
+                .help(Text("Ask the account service now rather than at the next daily check", bundle: .module))
+                .accessibilityIdentifier("settings.account.checkNow")
+            }
+        } label: {
+            Text("Last confirmed", bundle: .module)
+            lastConfirmed(status)
+                .foregroundStyle(.primary)
+                .accessibilityIdentifier("settings.account.lastConfirmed")
+        }
+        ButtonRow(alignment: .trailing) {
+            Button {
+                sheet = .signOut
+            } label: {
+                Text("Sign Out…", bundle: .module)
+            }
+            .disabled(account.isBusy)
+            .accessibilityIdentifier("settings.account.signOut")
+        }
+    }
+
+    private func lastConfirmed(_ status: AccountStatus) -> Text {
+        if let date = status.lastConfirmed {
+            Text(date, format: .dateTime)
+        } else {
+            Text("Not yet", bundle: .module)
+        }
+    }
+
+    // The standing already says what this problem says.
+    private static func lapseSays(_ problem: AccountProblem, _ entitlement: Entitlement) -> Bool {
+        switch (problem, entitlement.lapse) {
+        case (.unreachable, .unconfirmed?): true
+        default: false
+        }
+    }
+
     private func coverage(_ entitlement: Entitlement) -> some View {
         Section {
             if let through = entitlement.updatesThrough {
@@ -126,7 +313,7 @@ public struct AccountSettingsView: View {
                         .accessibilityIdentifier("settings.account.validThrough")
                 } label: {
                     Text("Confirmed through", bundle: .module)
-                    Text("OSMates confirms the account again before then while the Mac is online.", bundle: .module)
+                    Text(verbatim: AccountWords.confirmedThrough(activated: account.activatedUntil != nil))
                         .foregroundStyle(.primary)
                 }
             }
@@ -141,6 +328,44 @@ public struct AccountSettingsView: View {
         } icon: {
             Image(systemName: isIncluded ? "checkmark.circle" : "minus.circle")
                 .accessibilityHidden(true)
+        }
+    }
+}
+
+extension View {
+    // A step of the pane or of one of its sheets that failed, presented by whichever is on top.
+    func accountFailure(_ account: AccountModel, isActive: Bool = true) -> some View {
+        modifier(AccountFailureAlert(account: account, isActive: isActive))
+    }
+}
+
+private struct AccountFailureAlert: ViewModifier {
+    let account: AccountModel
+    let isActive: Bool
+    @Environment(\.openURL) private var openURL
+
+    func body(content: Content) -> some View {
+        content.alert(
+            isPresented: Binding(
+                get: { isActive && account.failure != nil }, set: { if !$0 { account.failure = nil } }),
+            error: account.failure.map {
+                RecoverableFailure(title: AccountWords.failure($0.action), error: $0.error, performing: [.openPage])
+            }
+        ) { failure in
+            Button(role: .cancel) {
+            } label: {
+                Text("OK", bundle: .module)
+            }
+            .keyboardShortcut(.defaultAction)
+            ForEach(failure.actions, id: \.self) { action in
+                Button(action.title()) {
+                    if case .openPage(let link) = action {
+                        openURL(link.url)
+                    }
+                }
+            }
+        } message: { failure in
+            Text(verbatim: failure.recoverySuggestion ?? "")
         }
     }
 }

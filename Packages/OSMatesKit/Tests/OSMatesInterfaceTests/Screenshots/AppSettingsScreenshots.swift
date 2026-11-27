@@ -2,15 +2,14 @@ import AppKit
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
-import OSMatesInterface
 import OSMatesPresentation
 import OSMatesTesting
 import SwiftUI
 import Testing
 
-// Each pane at the Settings window's ideal and smallest widths, as tall as its form; the Reports sheet at its ideal and
-// smallest sizes. The window's toolbar tabs, the confirmation dialogs, the sheet's presentation and the Agents tab,
-// which holds the app's Apps view, do not draw here.
+@testable import OSMatesInterface
+
+// Each pane and sheet at its ideal and smallest widths; toolbar tabs, dialogs and the browser page do not draw here.
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(5)))
 struct AppSettingsScreenshots {
@@ -69,16 +68,9 @@ struct AppSettingsScreenshots {
         try await shoot(refused.view(), "settings-updates", "beta-failure")
     }
 
-    // What the Mac runs and why, with its coverage, and what Pro adds (ADR-0164 point 18).
+    // A build without the private package, which signs nothing in (ADR-0164 point 18).
     @Test func account() async throws {
-        let end = Date(timeIntervalSince1970: 1_800_000_000)
-        let states: [(String, Entitlement)] = [
-            ("free-from-source", .free(.builtFromSource)), ("beta", .beta), ("free", .free(.account)),
-            ("pro", .pro(validThrough: end.addingTimeInterval(-300 * 86_400), updatesThrough: end)),
-            ("ended", .free(.account, lapse: .ended(on: end))),
-            ("release-after-updates", .free(.account, lapse: .releaseAfterUpdates(updatesThrough: end))),
-        ]
-        for (state, entitlement) in states {
+        for (state, entitlement) in [("free-from-source", Entitlement.free(.builtFromSource)), ("beta", .beta)] {
             let account = AccountModel(source: FakeEditionSource(entitlement))
             await account.refresh()
             try await shoot(Self.account(account), "settings-account", state)
@@ -88,6 +80,64 @@ struct AppSettingsScreenshots {
         let unavailable = AccountModel(source: failing)
         await unavailable.refresh()
         try await shoot(Self.account(unavailable), "settings-account", "unavailable")
+    }
+
+    // The official app's account: signed out, signed in to Pro or Team, each lapse and each problem of the status.
+    @Test func accountSignedInAndOut() async throws {
+        for (state, status, entitlement) in AccountFixtures.states {
+            let account = await AccountFixtures.model(status, entitlement)
+            try await shoot(Self.account(account), "settings-account", state)
+        }
+    }
+
+    // Sign In… while osmatesd's page is open in the browser's sheet, which draws only in the app.
+    @Test func accountSigningIn() async throws {
+        let account = await AccountFixtures.model(FakeAccountService.signedOut, .free(.account))
+        let signIn = Task { await account.signIn() }
+        for _ in 0..<500 where !account.isSigningIn {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(account.isSigningIn)
+        try await shoot(Self.account(account), "settings-account", "signing-in")
+        account.cancelSignIn()
+        await signIn.value
+    }
+
+    @Test func accountMacs() async throws {
+        let listed = await AccountFixtures.model(FakeAccountService.signedIn, .pro(), macs: AccountFixtures.macs)
+        await listed.readMacs()
+        try await shootSheet(
+            AccountMacsSheet().environment(listed), "account-macs-sheet", "list", ideal: AccountMacsSheet.idealWidth,
+            smallest: AccountMacsSheet.minimumWidth)
+
+        let service = FakeAccountService(status: FakeAccountService.signedIn, entitlement: .pro())
+        service.fail(.macs, with: ServiceError.accountUnreachable)
+        let failed = AccountModel(source: service, account: service, web: FakeWebAuthentication(.open))
+        await failed.refresh()
+        await failed.readMacs()
+        try #require(failed.macsProblem != nil)
+        try await shootSheet(
+            AccountMacsSheet().environment(failed), "account-macs-sheet", "failed",
+            ideal: AccountMacsSheet.idealWidth, smallest: AccountMacsSheet.minimumWidth)
+    }
+
+    @Test func activateWithoutInternet() async throws {
+        let account = await AccountFixtures.model(FakeAccountService.signedOut, .free(.account))
+        try await shootSheet(
+            ActivateWithoutInternetSheet().environment(account), "activate-without-internet-sheet", "machine-id",
+            ideal: ActivateWithoutInternetSheet.idealWidth, smallest: ActivateWithoutInternetSheet.minimumWidth)
+    }
+
+    // Also remove this Mac, and the same sheet while this Mac's activation file holds its place.
+    @Test func accountSignOut() async throws {
+        let removable = await AccountFixtures.model(FakeAccountService.signedIn, .pro())
+        try await shootSheet(
+            AccountSignOutSheet().environment(removable), "account-sign-out-sheet", "remove-offered",
+            ideal: AccountSignOutSheet.idealWidth, smallest: AccountSignOutSheet.minimumWidth)
+        let held = await AccountFixtures.model(AccountFixtures.heldOffline, .pro(validThrough: AccountFixtures.held))
+        try await shootSheet(
+            AccountSignOutSheet().environment(held), "account-sign-out-sheet", "held-offline",
+            ideal: AccountSignOutSheet.idealWidth, smallest: AccountSignOutSheet.minimumWidth)
     }
 
     static func account(_ model: AccountModel) -> some View {
@@ -161,6 +211,18 @@ struct AppSettingsScreenshots {
         let shots = LibraryShots(screenshots: screenshots, surface: "reports-sheet")
         try await shots.expect(view, state, size: ReportsSheet.idealSize)
         try await shots.expect(view, state, small: true, size: ReportsSheet.minimumSize)
+    }
+
+    // A sheet at its ideal and smallest widths, as tall as it asks to be.
+    private func shootSheet(
+        _ view: some View, _ surface: String, _ state: String, ideal: CGFloat, smallest: CGFloat
+    ) async throws {
+        for (width, small) in [(ideal, false), (smallest, true)] {
+            let height = NSHostingView(rootView: view.frame(width: width)).fittingSize.height
+            let size = CGSize(width: width, height: min(max(height, 240), 900))
+            let shots = LibraryShots(screenshots: screenshots, surface: surface)
+            try await shots.expect(view, state, small: small, size: size)
+        }
     }
 
     private func expectDrawn(_ shots: [Screenshots.Shot]) throws {
@@ -397,6 +459,95 @@ struct SettingsFixtures {
             }
             return OutboxReport(id: envelope.id, kind: kind, date: date, data: (try? envelope.encoded()) ?? Data())
         }
+    }
+}
+
+// Synthetic accounts and Macs: example.com addresses, made-up team and Mac names, a sample machine ID.
+@MainActor
+enum AccountFixtures {
+    nonisolated static let now = Date(timeIntervalSince1970: 1_800_000_000)
+    nonisolated static let held = now.addingTimeInterval(200 * 86_400)
+
+    static func model(
+        _ status: AccountStatus, _ entitlement: Entitlement,
+        macs: [AccountMac] = [FakeAccountService.thisMac, FakeAccountService.otherMac]
+    ) async -> AccountModel {
+        let service = FakeAccountService(status: status, entitlement: entitlement, macs: macs)
+        let model = AccountModel(source: service, account: service, web: FakeWebAuthentication(.open), now: { now })
+        await model.refresh()
+        return model
+    }
+
+    static func signedIn(_ change: (inout AccountStatus) -> Void) -> AccountStatus {
+        var status = FakeAccountService.signedIn
+        change(&status)
+        return status
+    }
+
+    static var heldOffline: AccountStatus {
+        signedIn { $0.thisMac?.offlineUntil = held }
+    }
+
+    static var macs: [AccountMac] {
+        let attic = AccountMac(
+            id: mac("dev_01jbvh7pn9e3sv4bzq4rqk4m01"), name: "Attic", lastSeen: now.addingTimeInterval(-40 * 86_400),
+            licensedSince: now.addingTimeInterval(-90 * 86_400), offlineUntil: held)
+        let office = AccountMac(
+            id: mac("dev_01jbvh7pn9e3sv4bzq4rqk4m02"), name: "Office", lastSeen: now.addingTimeInterval(-3 * 86_400))
+        return [FakeAccountService.thisMac, FakeAccountService.otherMac, attic, office]
+    }
+
+    static var states: [(String, AccountStatus, Entitlement)] {
+        let updates = now.addingTimeInterval(300 * 86_400)
+        let confirmed = now.addingTimeInterval(14 * 86_400)
+        let pro = Self.pro(validThrough: confirmed, updatesThrough: updates)
+        let team = Entitlement(
+            edition: .team, basis: .account, features: Set(EditionFeature.allCases), validThrough: confirmed)
+        let full = signedIn {
+            $0.thisMac = nil
+            $0.macsInUse = 3
+        }
+        return [
+            ("signed-out", FakeAccountService.signedOut, .free(.account)),
+            ("pro", FakeAccountService.signedIn, pro),
+            ("team", signedIn { $0.teams = ["Acme"] }, team),
+            ("signed-in-free", FakeAccountService.signedIn, .free(.account)),
+            ("held-offline", heldOffline, Self.pro(validThrough: held, updatesThrough: updates)),
+            ("activated-offline", FakeAccountService.signedOut, Self.pro(validThrough: held, updatesThrough: updates)),
+            ("ended", FakeAccountService.signedIn, .free(.account, lapse: .ended(on: now))),
+            (
+                "release-after-updates", FakeAccountService.signedIn,
+                .free(.account, lapse: .releaseAfterUpdates(updatesThrough: now))
+            ),
+            ("mac-limit", full, .free(.account, lapse: .macLimit(holders: ["Studio", "Attic", "Office"]))),
+            (
+                "removed", FakeAccountService.signedOut,
+                .free(.account, lapse: .removedFromAccount(on: now.addingTimeInterval(-2 * 86_400)))
+            ),
+            ("locked", FakeAccountService.signedIn, .free(.account, lapse: .accountLocked)),
+            (
+                "unreachable", signedIn { $0.problem = .unreachable(since: now.addingTimeInterval(-3 * 86_400)) },
+                pro
+            ),
+            ("keychain-unavailable", signedIn { $0.problem = .keychainUnavailable }, pro),
+            (
+                "revoke-failed",
+                AccountStatus(availability: .signedOut, machineID: FakeHostIdentity.sampleID, problem: .revokeFailed),
+                .free(.account)
+            ),
+        ]
+    }
+
+    // Pro's own features, since an entitlement with a Team feature is Team.
+    static func pro(validThrough: Date, updatesThrough: Date) -> Entitlement {
+        Entitlement(
+            edition: .pro, basis: .account, features: Set(EditionFeature.allCases.filter { $0.edition == .pro }),
+            updatesThrough: updatesThrough, validThrough: validThrough)
+    }
+
+    private static func mac(_ id: String) -> AccountMacID {
+        guard let mac = AccountMacID(id) else { preconditionFailure("A sample Mac's ID.") }
+        return mac
     }
 }
 

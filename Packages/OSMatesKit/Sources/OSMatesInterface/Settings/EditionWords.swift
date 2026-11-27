@@ -33,8 +33,8 @@ enum EditionWords {
         }
     }
 
-    // Why this Mac runs what it runs, and what changes it.
-    static func standing(_ entitlement: Entitlement) -> String {
+    // Why this Mac runs what it runs, and what changes it. Free signed in is the account's own word.
+    static func standing(_ entitlement: Entitlement, signedIn: Bool = false) -> String {
         switch (entitlement.lapse, entitlement.basis) {
         case (.ended(let date)?, _):
             String(
@@ -54,6 +54,11 @@ enum EditionWords {
         case (.unreadable?, _):
             String(
                 localized: "OSMates couldn’t read this Mac’s account, so it runs Free until it can.", bundle: .module)
+        case (.macLimit(let holders)?, _) where !holders.isEmpty:
+            String(
+                localized:
+                    "The account’s Macs are all in use: \(names(holders)). This Mac runs Free until one of them is removed from the account, and machines that run keep running.",
+                bundle: .module)
         case (.macLimit?, _):
             String(
                 localized:
@@ -76,10 +81,23 @@ enum EditionWords {
         case (nil, .beta):
             String(localized: "Before OSMates 1.0, a copy without account sign-in runs everything.", bundle: .module)
         case (nil, .account):
-            entitlement.edition == .free
-                ? String(localized: "OSMates Free needs no account and sends nothing.", bundle: .module)
-                : String(localized: "This Mac’s account gives it everything Pro adds.", bundle: .module)
+            switch (entitlement.edition, signedIn) {
+            case (.free, false):
+                String(
+                    localized: "OSMates Free needs no account. Signed out, OSMates sends nothing to an account.",
+                    bundle: .module)
+            case (.free, true):
+                String(localized: "The account has no Pro or Team plan, so this Mac runs Free.", bundle: .module)
+            case (.pro, _): String(localized: "This Mac’s account gives it everything Pro adds.", bundle: .module)
+            case (.team, _):
+                String(localized: "This Mac’s account gives it everything Pro and Team add.", bundle: .module)
+            }
         }
+    }
+
+    // Mac and team names as a sentence lists them: “Studio” and “Attic”.
+    static func names(_ names: [String]) -> String {
+        names.map { "“\($0)”" }.formatted(.list(type: .and))
     }
 
     static func machinesAtOnce(_ entitlement: Entitlement) -> String {

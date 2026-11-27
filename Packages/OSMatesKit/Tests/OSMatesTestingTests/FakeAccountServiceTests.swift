@@ -37,7 +37,7 @@ import Testing
         #expect(
             try await account.deviceCodeOutcome(code.flow, waitingUpTo: .seconds(5))
                 == .signedIn(FakeAccountService.signedIn))
-        #expect(await account.accountStatus() == FakeAccountService.signedIn)
+        #expect(try await account.accountStatus() == FakeAccountService.signedIn)
     }
 
     @Test func aCancelEndsAWaitingCode() async throws {

@@ -122,6 +122,8 @@ public final class FakeWebAuthentication: WebAuthentication {
         case otherState(code: String)
         case link(URL)
         case failure(WebAuthenticationError)
+        // The page stays open until the sign-in's task is cancelled, as a session closes then.
+        case open
     }
 
     private let state: Mutex<(answer: Answer, opened: [URL], schemes: [String])>
@@ -170,6 +172,9 @@ public final class FakeWebAuthentication: WebAuthentication {
             return url
         case .failure(let error):
             throw error
+        case .open:
+            try? await Task.sleep(for: .seconds(3_600))
+            throw WebAuthenticationError.cancelled
         }
     }
 }
