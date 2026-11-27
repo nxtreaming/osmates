@@ -577,7 +577,8 @@ daemon independently checks permission and machine leases for every protected op
 ### `OSMatesClients`
 
 Clients contains `ClientRegistrar`, `ClientListing` and `SSHConfigEditor` for integrating OSMates with other local
-tools. It depends on API, Application and Domain. `SchemaContext.commandLine` names the command line's error object for
+tools, and `AccountCommandLine`, the account's commands over the `AccountService` port. It depends on API, Application,
+Contracts, for the app's sign-in link, and Domain. `SchemaContext.commandLine` names the command line's error object for
 its schemas. It edits client configuration and the person's SSH include without putting those formats into the daemon's
 service contract. The app and command line share these adapters. Configuration changes must preserve surrounding user
 content and use the supported format of each client ([ADR-0036](adr/0036-mcp-surface.md), [ADR-0056](adr/0056-ssh.md),

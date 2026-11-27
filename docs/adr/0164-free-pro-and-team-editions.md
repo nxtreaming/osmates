@@ -291,6 +291,19 @@ Some facts shape the seam:
   the account beside the edition, `UnavailableAccount` in a build without it, and hands waiting starts on when the
   account's word changes. `XPCVirtualMachineService` implements `AccountService` over the account's requests, which
   only the app and the person send; an agent's session reads the edition alone.
+- Point 14 is amended on 2026-11-27: `osmates account` reaches the account as Settings > Account does.
+  - `account`, its default `show`, prints the account beside the edition; `--json` prints `AccountOverview`, the
+    `AccountStatus` and the `Entitlement`.
+  - `sign-in` opens `osmates://account/sign-in` in the app at the Mac's screen and waits for the account to report
+    signed in. Over SSH, or with `--device`, it prints only the device code's page and code, and Control-C ends
+    osmatesd's flow with `cancelSignIn`. Control-C only stops the wait for the app's page, whose flow the app holds.
+  - `sign-out [--remove-this-mac]`, `macs`, `remove-mac`, `refresh`, `machine-id` and `import <file>` do what the
+    pane does. Removing this Mac while its activation file holds its place is refused before osmatesd hears of it,
+    with `accountMacHeldOffline` and the sign-out that keeps the place, as the pane's option is off then.
+  - A build without the private package shows that it has no account, and every other subcommand answers
+    `accountUnavailable`.
+  - Point 16 now reads: the device grant and its polling stay in the private package, and the MIT command line
+    prints only the page and code that osmatesd's account returns.
 
 Tests: `EditionTests`, `EditionsTests`, `InstalledEditionBuildTests`, `ReleaseStageTests`,
 `PeerRoleTests.theAppThePersonAndAgentsReadTheEdition`, `DaemonRequestAuditTests`, `scripts/test/test-release.sh`,
@@ -303,4 +316,4 @@ Tests: `EditionTests`, `EditionsTests`, `InstalledEditionBuildTests`, `ReleaseSt
 `AccountSettingsUITests`, `MachineWindowModelTests.anEditionRefusalOffersThePlansAndTheAccountAsTheLibraryDoes`,
 `SBOMBuilderTests.theOfficialAppDeclaresItsLicenseAgreement`, `LicensePolicyTests.allowsGPLv3OnlyWhenContained`,
 `ComponentManifestTests.everyGPLComponentHasItsSourceBesideTheRelease`, `GuideTests`, `scripts/test/test-appcast.sh`,
-`scripts/test/test-release.sh`, `SoftwareUpdaterTests`.
+`scripts/test/test-release.sh`, `SoftwareUpdaterTests`, `AccountCommandTests`, `IntegrationTests.AccountCommands`.

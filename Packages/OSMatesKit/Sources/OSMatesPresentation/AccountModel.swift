@@ -71,19 +71,17 @@ public final class AccountModel {
 
     public var offersSignIn: Bool { status?.availability == .signedOut }
 
-    // While a Mac's activation file holds, the account can't remove it.
     public func heldOffline(_ mac: AccountMac) -> Date? {
-        mac.offlineUntil.flatMap { $0 > now() ? $0 : nil }
+        mac.heldOffline(at: now())
     }
 
     public var thisMacOfflineUntil: Date? {
         status?.thisMac.flatMap(heldOffline)
     }
 
-    // Signed out, only an activation file gives this Mac Pro or Team.
     public var activatedUntil: Date? {
-        guard offersSignIn, let entitlement, entitlement.edition != .free else { return nil }
-        return thisMacOfflineUntil ?? entitlement.validThrough
+        guard let entitlement else { return nil }
+        return status?.activatedUntil(entitlement, at: now())
     }
 
     public var canRemoveThisMacOnSignOut: Bool {
@@ -131,10 +129,9 @@ public final class AccountModel {
         await readEdition()
     }
 
-    // This Mac first, then the most recently seen.
     public func readMacs() async {
         do {
-            macs = try await account.macs().sorted(by: Self.listed)
+            macs = try await account.macs().listed()
             macsProblem = nil
         } catch {
             macsProblem = error
@@ -152,7 +149,7 @@ public final class AccountModel {
                 action: .removeMac, error: ServiceError.accountMacHeldOffline(name: mac.name, until: until))
             return
         }
-        let placeless = holdsNoPlace
+        let placeless = status?.holdsNoPlace(entitlement) ?? false
         var removed = false
         await perform(.removeMac) {
             try await account.removeMac(mac.id)
@@ -182,7 +179,7 @@ public final class AccountModel {
     public func importFile(at file: URL) async -> Bool {
         var imported = false
         await perform(.importFile) {
-            status = try await account.importFile(try Self.contents(of: file))
+            status = try await account.importFile(try AccountFile.contents(of: file))
             macs = nil
             imported = true
         }
@@ -217,11 +214,6 @@ public final class AccountModel {
                 reading = .failed((error as? any LocalizedError)?.errorDescription ?? String(describing: error))
             }
         }
-    }
-
-    private var holdsNoPlace: Bool {
-        if case .macLimit? = entitlement?.lapse { return true }
-        return isSignedIn && status?.thisMac == nil
     }
 
     private func readStatus() async {
@@ -285,29 +277,6 @@ public final class AccountModel {
         default:
             failure = Failure(action: action, error: error)
         }
-    }
-
-    private static func listed(_ first: AccountMac, _ second: AccountMac) -> Bool {
-        if first.isThisMac != second.isThisMac {
-            return first.isThisMac
-        }
-        if first.lastSeen != second.lastSeen {
-            return (first.lastSeen ?? .distantPast) > (second.lastSeen ?? .distantPast)
-        }
-        return first.name.localizedStandardCompare(second.name) == .orderedAscending
-    }
-
-    // Read no further than the official client takes, so a large file is refused unread.
-    private static func contents(of file: URL) throws -> Data {
-        let accessing = file.startAccessingSecurityScopedResource()
-        defer {
-            if accessing { file.stopAccessingSecurityScopedResource() }
-        }
-        let handle = try FileHandle(forReadingFrom: file)
-        defer { try? handle.close() }
-        let data = try handle.read(upToCount: AccountFile.maximumSize + 1) ?? Data()
-        guard data.count <= AccountFile.maximumSize else { throw ServiceError.accountFileRefused(.notOSMates) }
-        return data
     }
 }
 

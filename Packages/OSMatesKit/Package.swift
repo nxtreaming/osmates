@@ -89,7 +89,9 @@ let package = Package(
             dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesGPU", "OSMatesScanout"]),
         .target(name: "OSMatesPlatform", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesMCP", dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain"]),
-        .target(name: "OSMatesClients", dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain"]),
+        .target(
+            name: "OSMatesClients",
+            dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesContracts", "OSMatesDomain"]),
         // ACP's JSON-RPC over MCP's own JSON values and messages (ADR-0200).
         .target(name: "OSMatesACP", dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesMCP"]),
         .target(name: "OSMatesStorage", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
@@ -181,7 +183,7 @@ let package = Package(
             resources: [.copy("Fixtures")]),
         .testTarget(
             name: "OSMatesClientsTests",
-            dependencies: ["OSMatesClients", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
+            dependencies: ["OSMatesClients", "OSMatesAPI", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(
             name: "OSMatesACPTests",
             dependencies: ["OSMatesACP", "OSMatesApplication", "OSMatesDomain", "OSMatesMCP", "OSMatesTesting"]),

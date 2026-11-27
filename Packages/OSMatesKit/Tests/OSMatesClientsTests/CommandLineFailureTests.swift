@@ -45,6 +45,8 @@ import Testing
             (.interrupted(ServiceError.jobCancelled(JobID()).explanation), 130),
             (.checkFailed(failed), 1),
             (.otherBuild(failed, steps: [], status: 125), 125),
+            (.withSteps(failed, steps: [CommandLineStep(purpose: "sign out", command: "osmates account sign-out")]), 1),
+            (.withSteps(ServiceError.accountUnreachable.explanation, steps: []), 75),
         ]
         for (failure, status) in cases {
             #expect(CommandLineRecovery.render(failure, json: false).status == status, "\(failure)")

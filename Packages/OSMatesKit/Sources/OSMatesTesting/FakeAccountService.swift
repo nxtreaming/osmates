@@ -31,6 +31,9 @@ public final class FakeAccountService: OfficialAccount {
         var revokeFails = false
         var browserFlows: Set<AccountFlowID> = []
         var deviceFlows: [AccountFlowID: AccountDeviceCodeOutcome] = [:]
+        var deviceCodes: [AccountFlowID] = []
+        var whileBeginning: (@Sendable () -> Void)?
+        var forgetsCancelledFlows = false
         var refreshed: (status: AccountStatus, entitlement: Entitlement)?
         var calls: [Call] = []
     }
@@ -75,6 +78,21 @@ public final class FakeAccountService: OfficialAccount {
 
     public var accountMacs: [AccountMac] {
         state.withLock { $0.macs }
+    }
+
+    // The flows of the codes begun, oldest first, for a test to settle as the person at the page would.
+    public var deviceCodes: [AccountFlowID] {
+        state.withLock { $0.deviceCodes }
+    }
+
+    // Runs inside the next code's begin, before its caller has the flow.
+    public func whileBeginningDeviceCode(_ body: @escaping @Sendable () -> Void) {
+        state.withLock { $0.whileBeginning = body }
+    }
+
+    // As osmatesd may, a cancel drops the code's flow, so a wait for it answers notOpen.
+    public func forgetCancelledFlows() {
+        state.withLock { $0.forgetsCancelledFlows = true }
     }
 
     // A change of the entitlement yields on `changes`, as the official account's refresh does.
@@ -157,7 +175,13 @@ public final class FakeAccountService: OfficialAccount {
 
     public func beginDeviceCode() async throws -> AccountDeviceCode {
         let flow = AccountFlowID()
-        try call(.beginDeviceCode, .beginDeviceCode) { $0.deviceFlows[flow] = .waiting }
+        let whileBeginning = try call(.beginDeviceCode, .beginDeviceCode) { state in
+            state.deviceFlows[flow] = .waiting
+            state.deviceCodes.append(flow)
+            defer { state.whileBeginning = nil }
+            return state.whileBeginning
+        }
+        whileBeginning?()
         return AccountDeviceCode(
             flow: flow, userCode: "BCDF-GHJK", verificationURI: Self.page("device"),
             expiresAt: Date.now.addingTimeInterval(600))
@@ -184,7 +208,9 @@ public final class FakeAccountService: OfficialAccount {
         state.withLock { state in
             state.calls.append(.cancelSignIn(flow))
             state.browserFlows.remove(flow)
-            if state.deviceFlows[flow] == .waiting {
+            if state.forgetsCancelledFlows {
+                state.deviceFlows[flow] = nil
+            } else if state.deviceFlows[flow] == .waiting {
                 state.deviceFlows[flow] = .failed(.cancelled)
             }
         }

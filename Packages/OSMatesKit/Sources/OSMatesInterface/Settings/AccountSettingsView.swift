@@ -144,7 +144,7 @@ public struct AccountSettingsView: View {
         } header: {
             Text("Account", bundle: .module)
         } footer: {
-            if let problem = status.problem, !Self.lapseSays(problem, entitlement) {
+            if let problem = status.problem(besides: entitlement) {
                 Warning(
                     Text(
                         verbatim: AccountWords.problem(
@@ -281,14 +281,6 @@ public struct AccountSettingsView: View {
             Text(date, format: .dateTime)
         } else {
             Text("Not yet", bundle: .module)
-        }
-    }
-
-    // The standing already says what this problem says.
-    private static func lapseSays(_ problem: AccountProblem, _ entitlement: Entitlement) -> Bool {
-        switch (problem, entitlement.lapse) {
-        case (.unreachable, .unconfirmed?): true
-        default: false
         }
     }
 

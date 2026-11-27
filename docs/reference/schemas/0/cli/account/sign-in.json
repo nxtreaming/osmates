@@ -1,0 +1,353 @@
+{
+  "$defs": {
+    "AccountAvailability": {
+      "enum": [
+        "notInThisBuild",
+        "signedOut",
+        "signedIn"
+      ],
+      "type": "string"
+    },
+    "AccountID": {
+      "type": "string"
+    },
+    "AccountMac": {
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/AccountMacID"
+        },
+        "isThisMac": {
+          "type": "boolean"
+        },
+        "lastSeen": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "licensedSince": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "offlineUntil": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "isThisMac",
+        "name"
+      ],
+      "type": "object"
+    },
+    "AccountMacID": {
+      "type": "string"
+    },
+    "AccountProblem": {
+      "oneOf": [
+        {
+          "properties": {
+            "unreachable": {
+              "properties": {
+                "since": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "since"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "unreachable"
+          ],
+          "type": "object"
+        },
+        {
+          "enum": [
+            "keychainUnavailable"
+          ],
+          "type": "string"
+        },
+        {
+          "enum": [
+            "revokeFailed"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "AccountStatus": {
+      "properties": {
+        "accountID": {
+          "$ref": "#/$defs/AccountID"
+        },
+        "availability": {
+          "$ref": "#/$defs/AccountAvailability"
+        },
+        "email": {
+          "type": "string"
+        },
+        "lastConfirmed": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "macLimit": {
+          "type": "integer"
+        },
+        "machineID": {
+          "type": "string"
+        },
+        "macsInUse": {
+          "type": "integer"
+        },
+        "manageURL": {
+          "format": "uri",
+          "type": "string"
+        },
+        "problem": {
+          "$ref": "#/$defs/AccountProblem"
+        },
+        "teams": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "thisMac": {
+          "$ref": "#/$defs/AccountMac"
+        }
+      },
+      "required": [
+        "availability",
+        "teams"
+      ],
+      "type": "object"
+    },
+    "Edition": {
+      "enum": [
+        "free",
+        "pro",
+        "team"
+      ],
+      "type": "string"
+    },
+    "EditionBasis": {
+      "enum": [
+        "builtFromSource",
+        "beta",
+        "account"
+      ],
+      "type": "string"
+    },
+    "EditionFeature": {
+      "enum": [
+        "moreMachines",
+        "startAtLogin",
+        "keepMacAwake",
+        "unattendedUpdate",
+        "watchdog",
+        "recordingExport",
+        "proxyCredentials",
+        "agentSandbox",
+        "templates",
+        "templatePush",
+        "testMatrix",
+        "ciRunners",
+        "trajectories",
+        "managedPolicy",
+        "auditExport",
+        "sharedImages"
+      ],
+      "type": "string"
+    },
+    "EditionLapse": {
+      "oneOf": [
+        {
+          "properties": {
+            "ended": {
+              "properties": {
+                "on": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "on"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ended"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "unconfirmed": {
+              "properties": {
+                "since": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "since"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "unconfirmed"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "releaseAfterUpdates": {
+              "properties": {
+                "updatesThrough": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "updatesThrough"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "releaseAfterUpdates"
+          ],
+          "type": "object"
+        },
+        {
+          "enum": [
+            "unreadable"
+          ],
+          "type": "string"
+        },
+        {
+          "properties": {
+            "macLimit": {
+              "properties": {
+                "holders": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "holders"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "macLimit"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "removedFromAccount": {
+              "properties": {
+                "on": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "on"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "removedFromAccount"
+          ],
+          "type": "object"
+        },
+        {
+          "enum": [
+            "accountLocked"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "Entitlement": {
+      "properties": {
+        "basis": {
+          "$ref": "#/$defs/EditionBasis"
+        },
+        "edition": {
+          "$ref": "#/$defs/Edition"
+        },
+        "features": {
+          "items": {
+            "$ref": "#/$defs/EditionFeature"
+          },
+          "type": "array"
+        },
+        "lapse": {
+          "$ref": "#/$defs/EditionLapse"
+        },
+        "renewalPrice": {
+          "$ref": "#/$defs/RenewalPrice"
+        },
+        "updatesThrough": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "validThrough": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "basis",
+        "edition",
+        "features"
+      ],
+      "type": "object"
+    },
+    "RenewalPrice": {
+      "properties": {
+        "amount": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "amount",
+        "currency"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/account/sign-in.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "account": {
+      "$ref": "#/$defs/AccountStatus"
+    },
+    "entitlement": {
+      "$ref": "#/$defs/Entitlement"
+    }
+  },
+  "required": [
+    "account",
+    "entitlement"
+  ],
+  "type": "object"
+}

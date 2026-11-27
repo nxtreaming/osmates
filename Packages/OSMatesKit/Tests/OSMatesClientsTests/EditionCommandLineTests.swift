@@ -89,9 +89,10 @@ import Testing
         #expect(AccountText.help.hasSuffix("what needs Pro or Team is refused from then on."))
     }
 
+    // A build without the account says how one gets an account; a signed-in Mac shows its plan's year and word.
     @Test func accountPrintsTheEditionWhyAndHowABuildGetsAnAccount() {
         #expect(
-            AccountText.lines(.free(.builtFromSource)) == [
+            AccountText.lines(AccountOverview(account: .notInThisBuild, entitlement: .free(.builtFromSource))) == [
                 "This Mac runs OSMates Free: this copy is built from source.",
                 "Machines at once: 2",
                 "Pro features: none",
@@ -99,7 +100,7 @@ import Testing
                 "A build from source has no account. OSMates Pro and Team come with the app from osmates.com.",
             ])
         #expect(
-            AccountText.lines(.beta) == [
+            AccountText.lines(AccountOverview(account: .notInThisBuild, entitlement: .beta)) == [
                 "This Mac runs OSMates Pro: before 1.0, a copy without account sign-in runs everything.",
                 "Machines at once: any number",
                 "Pro features: Agent sandboxes, CI runners, Keep the Mac awake, More than two machines at once, "
@@ -113,15 +114,23 @@ import Testing
         let pro = Entitlement(
             edition: .pro, basis: .account, features: [.moreMachines], updatesThrough: Self.ended,
             validThrough: Self.ended)
+        let signedIn = AccountStatus(
+            availability: .signedIn, email: "ada@example.com",
+            thisMac: AccountMac(id: FakeAccountService.thisMac.id, name: "Build Mac", isThisMac: true), macsInUse: 1,
+            macLimit: 3, lastConfirmed: Self.ended)
         #expect(
-            AccountText.lines(pro) == [
+            AccountText.lines(AccountOverview(account: signedIn, entitlement: pro), now: Self.ended) == [
                 "This Mac runs OSMates Pro.",
+                "Signed in as ada@example.com.",
+                "This Mac: Build Mac. 1 of 3 Macs in use.",
+                "Last confirmed: 2026-12-01",
                 "Machines at once: any number",
                 "Pro features: More than two machines at once",
                 "Team features: none",
                 "Pro on releases through: 2026-12-01",
                 "Account confirmed through: 2026-12-01",
-                "OSMates Pro and Team come with an OSMates account, which the app from osmates.com signs in to.",
+                "To list the account's Macs: osmates account macs",
+                "To sign out: osmates account sign-out",
             ])
     }
 }

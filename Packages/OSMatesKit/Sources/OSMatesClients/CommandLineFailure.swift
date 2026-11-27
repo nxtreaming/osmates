@@ -17,11 +17,13 @@ public enum CommandLineFailure: Error, Sendable {
     case checkFailed(Explanation)
     // osmatesd of another build, with the commands that reach the one that runs, and the status ADR-0127 gives.
     case otherBuild(Explanation, steps: [CommandLineStep], status: Int32)
+    // As `explained`, with what the command line can do instead, which no RecoveryAction names.
+    case withSteps(Explanation, steps: [CommandLineStep])
 
     public var explanation: Explanation {
         switch self {
         case .explained(let explanation), .ownFailure(let explanation), .interrupted(let explanation),
-            .checkFailed(let explanation), .otherBuild(let explanation, _, _):
+            .checkFailed(let explanation), .otherBuild(let explanation, _, _), .withSteps(let explanation, _):
             explanation
         case .refused(let reason):
             Explanation(problem: reason, kind: .wrongInput)
@@ -30,7 +32,8 @@ public enum CommandLineFailure: Error, Sendable {
 
     public var status: Int32 {
         switch self {
-        case .explained(let explanation): CommandLineRecovery.exitStatus(for: explanation.kind)
+        case .explained(let explanation), .withSteps(let explanation, _):
+            CommandLineRecovery.exitStatus(for: explanation.kind)
         case .refused: ExitStatus.wrongInput.status
         case .ownFailure: ExitStatus.ownFailure.status
         case .interrupted: ExitStatus.interrupted.status
@@ -40,7 +43,10 @@ public enum CommandLineFailure: Error, Sendable {
     }
 
     public var steps: [CommandLineStep] {
-        if case .otherBuild(_, let steps, _) = self { steps } else { [] }
+        switch self {
+        case .otherBuild(_, let steps, _), .withSteps(_, let steps): steps
+        default: []
+        }
     }
 }
 

@@ -1284,8 +1284,8 @@ extension ServiceError: CustomStringConvertible {
                 actions: [.accountSettings])
         case .accountMacHeldOffline(let name, let until):
             Explanation(
-                problem: "\(name) can't be removed from the account until "
-                    + "\(until.formatted(.iso8601.year().month().day())), when its activation file runs out.",
+                problem: "\(guest: name) can't be removed from the account until "
+                    + "\(host: until.formatted(.iso8601.year().month().day())), when its activation file runs out.",
                 suggestion: "Remove it after that day.")
         case .accountSignInRequired:
             Explanation(
@@ -1505,12 +1505,12 @@ extension ServiceError: CustomStringConvertible {
             actions: wait + editionActions(entitlement), kind: .temporary)
     }
 
-    private static func macsInUse(_ holders: [String]) -> String {
-        switch holders.count {
-        case 0: "The account's Macs are all in use."
-        case 1: "The account's Mac is in use: \(names(holders))."
-        default: "The account's \(holders.count) Macs are in use: \(names(holders))."
-        }
+    // Each Mac reports its own name to the account service.
+    private static func macsInUse(_ holders: [String]) -> HostText {
+        let named = holders.map { HostText(guest: $0) }
+        guard let last = named.last else { return "The account's Macs are all in use." }
+        guard named.count > 1 else { return "The account's Mac is in use: \(last)." }
+        return "The account's \(named.count) Macs are in use: \(named.dropLast().joined(separator: ", ")) and \(last)."
     }
 
     private static func alternatives(_ names: [String]) -> String {

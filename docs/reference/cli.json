@@ -13165,31 +13165,323 @@
         ]
       },
       {
-        "abstract": "Show this Mac's edition, why it runs it, and what it adds to OSMates Free.",
-        "arguments": [
+        "abstract": "Show this Mac's edition and account, sign in or out, and activate it without internet.",
+        "arguments": [],
+        "commandName": "account",
+        "defaultSubcommand": "show",
+        "discussion": "osmatesd decides the edition at each check. The app from osmates.com with account sign-in follows its account on every version, betas included. A copy without account sign-in, such as a build from source, has no account: it runs everything before 1.0 and OSMates Free from 1.0.\n\nOnly osmatesd signs in and holds the account's tokens. At the Mac's screen, `sign-in` opens the sign-in in OSMates. Over SSH, or with --device, it prints a page and a code to enter in any browser. A Mac without internet imports an activation file made for its machine ID on account.osmates.com.\n\nOSMates Free runs two machines at once.\nPro adds: More than two machines at once, Start at Login, Keep the Mac awake, Updates finished without the app, Watchdog restarts, Recording export, Credentials, Agent sandboxes, Making templates, Pushing templates, Test matrix, CI runners, Trajectories.\nTeam adds to Pro: Organization policy, Audit export, Organization images.\n\nNothing that runs stops when a license ends: its settings stay, and what needs Pro or Team is refused from then on.",
+        "shouldDisplay": true,
+        "subcommands": [
           {
-            "abstract": "Print machine-readable JSON.",
-            "isOptional": true,
-            "isRepeating": false,
-            "kind": "flag",
-            "names": [
+            "abstract": "Show this Mac's edition, why it runs it, and its account.",
+            "arguments": [
               {
-                "kind": "long",
-                "name": "json"
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
               }
             ],
-            "parsingStrategy": "default",
-            "preferredName": {
-              "kind": "long",
-              "name": "json"
-            },
+            "commandName": "show",
             "shouldDisplay": true,
-            "valueName": "json"
+            "superCommands": [
+              "osmates",
+              "account"
+            ]
+          },
+          {
+            "abstract": "Sign this Mac in to its OSMates account.",
+            "arguments": [
+              {
+                "abstract": "Sign in with a code entered in any browser, also at the Mac's screen.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "device"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "device"
+                },
+                "shouldDisplay": true,
+                "valueName": "device"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "sign-in",
+            "discussion": "At the Mac's screen, OSMates opens its sign-in page, and the command waits up to 10 minutes for the sign-in to finish there. Over SSH, or with --device, it prints the account's page and a code: open the page in any browser and enter the code. Control-C cancels a sign-in with a code, and stops the wait for the page OSMates opened. Over SSH while nobody is logged in at the Mac's screen, the login keychain is locked and the sign-in fails: log in at the Mac once, or use `osmates account import`, which needs no keychain.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "account"
+            ]
+          },
+          {
+            "abstract": "Sign this Mac out of its account.",
+            "arguments": [
+              {
+                "abstract": "Also remove this Mac from the account, which frees its place for another Mac.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "remove-this-mac"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "remove-this-mac"
+                },
+                "shouldDisplay": true,
+                "valueName": "remove-this-mac"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "sign-out",
+            "discussion": "This Mac then runs OSMates Free until it signs in again, unless an activation file holds its plan, and machines that run keep running. It keeps its place on the account unless --remove-this-mac frees it. The account can't remove a Mac while its activation file holds, so --remove-this-mac is refused until this Mac's file runs out.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "account"
+            ]
+          },
+          {
+            "abstract": "List the Macs that use the account, this Mac first.",
+            "arguments": [
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "macs",
+            "discussion": "The account's plan runs on a few Macs at a time. A Mac activated without internet keeps its place until its file runs out.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "account"
+            ]
+          },
+          {
+            "abstract": "Remove a Mac from the account, which frees its place for another Mac.",
+            "arguments": [
+              {
+                "abstract": "The Mac's name or ID, as `osmates account macs` lists it.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "mac"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "remove-mac",
+            "discussion": "The Mac signs out the next time it checks the account. Removing this Mac signs it out at once, as `osmates account sign-out --remove-this-mac` does. A Mac activated without internet can't be removed until its file runs out. When this Mac held none of the account's places, it takes the one freed.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "account"
+            ]
+          },
+          {
+            "abstract": "Ask the account service now rather than at osmatesd's next daily check.",
+            "arguments": [
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "refresh",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "account"
+            ]
+          },
+          {
+            "abstract": "Print the machine ID that an activation file is made for.",
+            "arguments": [
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "machine-id",
+            "discussion": "The machine ID is derived from the Mac's hardware UUID, which never leaves the Mac. On account.osmates.com, Account > Macs > Add a Mac without internet makes an activation file for it, and `osmates account import` takes the file.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "account"
+            ]
+          },
+          {
+            "abstract": "Activate this Mac without internet with an activation file.",
+            "arguments": [
+              {
+                "abstract": "The activation file.",
+                "completionKind": {
+                  "file": {
+                    "extensions": [
+                      "jwt"
+                    ]
+                  }
+                },
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "file"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "import",
+            "discussion": "On account.osmates.com, Account > Macs > Add a Mac without internet makes the file for this Mac's machine ID, which `osmates account machine-id` prints. The file holds the account's plan until it runs out, signed in or not, and needs no keychain.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "account"
+            ]
           }
         ],
-        "commandName": "account",
-        "discussion": "osmatesd decides the edition at each check. The app from osmates.com with account sign-in follows its account on every version, betas included. A copy without account sign-in, such as a build from source, has no account: it runs everything before 1.0 and OSMates Free from 1.0.\n\nOSMates Free runs two machines at once.\nPro adds: More than two machines at once, Start at Login, Keep the Mac awake, Updates finished without the app, Watchdog restarts, Recording export, Credentials, Agent sandboxes, Making templates, Pushing templates, Test matrix, CI runners, Trajectories.\nTeam adds to Pro: Organization policy, Audit export, Organization images.\n\nNothing that runs stops when a license ends: its settings stay, and what needs Pro or Team is refused from then on.",
-        "shouldDisplay": true,
         "superCommands": [
           "osmates"
         ]

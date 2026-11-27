@@ -21,9 +21,15 @@ import Testing
         #expect(explanation.kind == .temporary)
     }
 
+    // Each Mac reports its own name, so the names are the guest's words, which every surface marks.
     @Test func theMacLimitNamesTheMacsThatHoldIt() {
         let explanation = ServiceError.accountMacLimit(["Build Mac", "Studio", "Mini"]).explanation
-        #expect(explanation.problem == "The account's 3 Macs are in use: Build Mac, Studio and Mini.")
+        #expect(
+            explanation.problem
+                == "The account's 3 Macs are in use: \(guest: "Build Mac"), \(guest: "Studio") and \(guest: "Mini").")
+        #expect(
+            ServiceError.accountMacLimit(["Studio"]).explanation.problem
+                == "The account's Mac is in use: \(guest: "Studio").")
         #expect(explanation.suggestion == "Remove one of them from the account, then try again.")
         #expect(explanation.actions == [.accountSettings])
         #expect(ServiceError.accountMacLimit([]).explanation.problem == "The account's Macs are all in use.")
@@ -34,7 +40,8 @@ import Testing
         let explanation = ServiceError.accountMacHeldOffline(name: "Studio", until: until).explanation
         #expect(
             explanation.problem
-                == "Studio can't be removed from the account until 2027-12-01, when its activation file runs out.")
+                == "\(guest: "Studio") can't be removed from the account until 2027-12-01, when its activation file "
+                + "runs out.")
         #expect(explanation.kind == .failed)
     }
 

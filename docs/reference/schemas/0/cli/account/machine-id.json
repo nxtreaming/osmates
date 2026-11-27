@@ -1,0 +1,13 @@
+{
+  "$id": "https://osmates.com/schemas/0/cli/account/machine-id.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "machineID": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "machineID"
+  ],
+  "type": "object"
+}
