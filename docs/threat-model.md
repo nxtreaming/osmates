@@ -780,9 +780,9 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   `remoteHandoff`; anything else is refused and recorded by `remote`. The helper's own Mach service,
   `com.osmates.OSMates.Remote`, is advertised in the person's session; it takes only `osmatesd`'s signature, and a
   lookup by another process only starts the helper, which exits 0 when nothing is on ([ADR-0150](adr/0150-local-mcp-over-authenticated-http.md)).
-- Entry points: `OSMatesContracts/AppLink.swift`, `OSMatesDomain/Approval.swift` (`ApprovalID.init?(url:)`),
-  `OSMatesDomain/CloudClients.swift` (`CloudConsentID.init?(url:)`), `OSMatesPresentation/UpdateModel.swift`
-  (`UpdateModel.isLink`), `OSMatesPlatform/LoopbackListeners.swift`,
+- Entry points: `OSMatesContracts/AppLink.swift`, `OSMatesContracts/AccountLink.swift`, `OSMatesDomain/Approval.swift`
+  (`ApprovalID.init?(url:)`), `OSMatesDomain/CloudClients.swift` (`CloudConsentID.init?(url:)`),
+  `OSMatesPresentation/UpdateModel.swift` (`UpdateModel.isLink`), `OSMatesPlatform/LoopbackListeners.swift`,
   `OSMatesDomain/CrashSummary.swift`, `OSMatesReports/FileReportOutbox.swift`; `LibraryView.open(_:)` and
   `ChosenFiles.opened(_:as:)` in the app for files.
 - Process: the app for links and files; the worker for forwards.
@@ -791,7 +791,10 @@ timing of the CPU's caches. OSMates does not try to close that channel.
 - Controls: the app takes only the links a machine window makes, a question's link, a cloud client's approval link,
   which only brings up the Cloud Client window for an id that waits and answers nothing
   ([ADR-0194](adr/0194-cloud-clients-through-tailscale-funnel.md)), and `osmates://update`, which only opens the
-  library with the update's sheet, where the person chooses ([ADR-0111](adr/0111-running-machines-in-menu-bar.md));
+  library with the update's sheet, where the person chooses ([ADR-0111](adr/0111-running-machines-in-menu-bar.md)),
+  and `osmates://account`, which only opens Settings > Account, and `osmates://account/sign-in`, which also opens the
+  account's page in the browser's sheet, where the person signs in or closes it, each in exactly the spelling the app
+  makes ([ADR-0164](adr/0164-free-pro-and-team-editions.md));
   forwards listen on loopback only ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)). The app reads
   no byte of a file opened with it or dropped on it: it tells an ISO or IPSW by its type once an alias or a symlink
   is followed and opens only those, `osmatesd` reads an ISO in its `--read-windows-media` child. Nothing is created
@@ -1015,7 +1018,7 @@ output, events, the trail or a log; a line of output that holds it is left out
 | A request to the Funnel name's endpoint: Host, Origin, Content-Type and Content-Length, the path, a bearer token, the discovery documents' GETs, registrations, token requests and MCP, after NIOHTTP1's decoder | `OSMatesRemote/CloudEndpoint.swift`, `OSMatesMCP/MCPEndpoint.swift` | anyone on the internet, through the Funnel | `osmates-remoted` | the cloud clients' sessions | `cloud-http` |
 | A request to the browser's endpoint at the tailnet name: Host, Origin, Content-Type and Content-Length, the cookie, the path and a question's id, the JSON bodies of passkey options, registrations, sign-ins, push subscriptions, answers and a machine's control, the authorization page's request, answer and poll for a cloud client, and a view's upgrade and its machine, after NIOHTTP1's decoder | `OSMatesRemote/WebEndpoint.swift`, `WebControl.swift`, `WebSessions.swift`, `CloudAuthorizer.swift` | a computer in the person's tailnet | `osmates-remoted` | that browser's session | `tailnet-http` |
 | A view's messages: frames, streams, marks, input and its answers, held reasons and ends; on the viewing Mac, the frames' H.264 the app's decoder takes | `OSMatesDomain/RemoteView.swift`, `ViewInput.swift`, `ViewOutput.swift`, through `OSMatesPlatform/ViewSocket.swift`, `OSMatesRemote/ViewRelay.swift`, `OSMatesApplication/UseCases/RemoteViewSession.swift`, `OSMatesApplication/UseCases/ViewReceiver.swift`, `OSMatesPresentation/RemoteMachineModel.swift` and `OSMatesVideo/RendererFrames.swift` | a paired Mac, a paired host, a signed-in browser, the machine's worker | `osmates-remoted`, the worker, the app | that view | `view-message` |
-| `osmates://` links: a question's, a cloud client's approval, the update's and a machine window's | `OSMatesDomain/Approval.swift`, `OSMatesDomain/CloudClients.swift`, `OSMatesPresentation/UpdateModel.swift`, `OSMatesContracts/AppLink.swift`, through `LibraryView.open(_:)` | any local app | `OSMates.app` | its windows | `app-links` |
+| `osmates://` links: a question's, a cloud client's approval, the update's, the account's and a machine window's | `OSMatesDomain/Approval.swift`, `OSMatesDomain/CloudClients.swift`, `OSMatesPresentation/UpdateModel.swift`, `OSMatesContracts/AccountLink.swift`, `OSMatesContracts/AppLink.swift`, through `LibraryView.open(_:)` | any local app | `OSMates.app` | its windows | `app-links` |
 | The host's frames to the agent | `osmates-agent/src/protocol.rs` (`read_message`, `read_message_within`) | the host, or whatever holds the channel | the agent | its requests in flight | `agent_frame` |
 | A program's DNS query on 127.79.83.53:53, over UDP or TCP: one question of the Internet class without compression, at most an OPT whose options fit it, within 4,096 bytes; the worker's frames on the DNS connection, each answer checked against the query it answers, its names pointing only back, within the size the query's transport takes, and the Mac's search domains as host names ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md), amended) | `osmates-agent/src/dns_wire.rs`, `dns.rs` | any program in the guest; the host, or whatever holds the channel | the agent | the guest's names until the agent starts again | `agent_dns` |
 | The worker's input events on the input connection: whole 8-byte events, each a key, a button, a wheel or an axis the agent's keyboard and tablet have, within their ranges, or `SYN_REPORT`; the connection's end lets go of what it pressed | `osmates-agent/src/input_wire.rs`, `input.rs` | the host, or whatever holds the channel | the agent | the machine's keyboard and pointer until the agent starts again | `agent_input` |

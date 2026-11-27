@@ -409,9 +409,7 @@ takes "" "" "" sources_in 1.0.0 "$official"
 takes "$GATED_FEED" "$GATED_FILES" beta sources_in 1.2.0 "$official"
 takes "$GATED_FEED" "$GATED_FILES" beta sources_in 0.4.0 "$official"
 
-# check_edition_reach <version> <private package>: osmatesd alone carries the private module, the official app's must,
-# a beta before 1.0.0 with the private package included, the app's SPDX document declares the license agreement exactly
-# then, and no Release build reads TestEdition.
+# check_edition_reach <version> <private package>: only osmatesd carries the private module; Release never reads TestEdition or TestAccount.
 reach_of() {
     VERSION="$1"
     PRIVATE_EDITION="$2"
@@ -445,6 +443,16 @@ refuses "osmates carries OSMatesPro" "" "" "" reach_of 1.0.0 "$official"
 echo program >"$reach/Contents/Helpers/osmates"
 echo TestEdition >>"$reach/Contents/Helpers/osmatesd"
 refuses "reads the TestEdition default" "" "" "" reach_of 1.0.0 "$official"
+echo '$s10OSMatesPro0B7EditionV' >"$reach/Contents/Helpers/osmatesd"
+echo '$s13OSMatesDaemon11TestAccountV' >>"$reach/Contents/Helpers/osmatesd"
+refuses "reads the TestAccount default" "" "" "" reach_of 1.0.0 "$official"
+refuses "reads the TestAccount default" "$GATED_FEED" "$GATED_FILES" beta reach_of 1.2.0 "$official"
+echo osmatesd >"$reach/Contents/Helpers/osmatesd"
+echo TestAccount >>"$reach/Contents/Helpers/osmatesd"
+echo '{"licenseDeclared": "MIT"}' >"$spdx"
+refuses "reads the TestAccount default" "$GATED_FEED" "$GATED_FILES" beta reach_of 0.4.0 "$from_source"
+echo osmatesd >"$reach/Contents/Helpers/osmatesd"
+takes "$GATED_FEED" "$GATED_FILES" beta reach_of 0.4.0 "$from_source"
 
 # The notes link the SBOM, the source archive and the release before under OSMATES_DOWNLOADS.
 notes_in() {

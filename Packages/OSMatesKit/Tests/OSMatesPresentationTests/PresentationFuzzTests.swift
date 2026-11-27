@@ -63,10 +63,7 @@ enum PresentationFuzzTargets {
     }
 }
 
-// An `osmates://` link as LibraryView.open takes it: the beta's callback, which it drops, a question's, a paired Mac's
-// question's, a cloud client's approval, the update's, then a machine window's; and the callback as the beta's link
-// reads it. At most one takes a link, and what one takes is the link it would make itself (ADR-0077, ADR-0079,
-// ADR-0111, ADR-0151, ADR-0154, ADR-0194).
+// At most one handler takes an osmates:// link, and only the link it would make itself (ADR-0154, ADR-0164).
 enum AppLinksFuzz {
     static let machine = VirtualMachineID(UUID(uuid: (0x6F, 0x1C, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)))
     static let state = "c3RhdGUtb2YtdGhlLWxpbmstMDEyMzQ1Njc4OWFiY2RlZmc"
@@ -79,7 +76,7 @@ enum AppLinksFuzz {
             "/activity", "/recordings", "/agent", "?pane=", "#", "@", ":80", "%2F", "%00", machine.description, "mac/",
             "mac-0123456789ab", "/approval/", "beta/linked", "?", "&", "=", "code=", "state=", "error=",
             "access_denied", "temporarily_unavailable", state, code, "~", ".", "%7E", "+", "cloud-client/", "cns-",
-            "cns-0123456789ab",
+            "cns-0123456789ab", "account", "/sign-in", "sign-in", "%2D",
         ].map { Array($0.utf8) },
         seeds: seeds
     ) { bytes in
@@ -89,8 +86,11 @@ enum AppLinksFuzz {
         let remote = RemoteApprovalLink(url: url)
         let consent = CloudConsentID(url: url)
         let update = UpdateModel.isLink(url)
+        let account = AccountLink(url)
         let link = AppLink(url)
-        guard [beta, approval != nil, remote != nil, consent != nil, update, link != nil].count(where: \.self) <= 1
+        guard
+            [beta, approval != nil, remote != nil, consent != nil, update, account != nil, link != nil].count(
+                where: \.self) <= 1
         else {
             fatalError("app-links: more than one reader takes \(url.absoluteString)")
         }
@@ -114,6 +114,15 @@ enum AppLinksFuzz {
             else { fatalError("app-links: a cloud client's id that is not cns- and 12 hex digits") }
             guard CloudConsentID(url: consent.url) == consent else {
                 fatalError("app-links: a cloud client's approval link that reads back otherwise")
+            }
+        }
+        if let account {
+            // Exact: the one spelling it makes, but for the scheme's case.
+            var taken = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            let scheme = taken?.scheme?.lowercased()
+            taken?.scheme = scheme
+            guard AccountLink(account.url) == account, taken?.url?.absoluteString == account.url.absoluteString else {
+                fatalError("app-links: an account's link that reads back otherwise")
             }
         }
         if let link, AppLink(link.url) != link {
@@ -171,6 +180,17 @@ enum AppLinksFuzz {
             ("cloud-consent-uppercase", "osmates://cloud-client/cns-0123456789AB"),
             ("cloud-consent-trailing", "osmates://cloud-client/cns-0123456789ab/"),
             ("update", UpdateModel.link.absoluteString),
+            ("account", AccountLink.settings.url.absoluteString),
+            ("account-sign-in", AccountLink.signIn.url.absoluteString),
+            ("account-sign-in-uppercase-scheme", "OSMATES://account/sign-in"),
+            ("account-sign-in-uppercase-host", "osmates://ACCOUNT/sign-in"),
+            ("account-sign-in-escaped", "osmates://account/sign%2Din"),
+            ("account-sign-in-trailing", "osmates://account/sign-in/"),
+            ("account-sign-in-query", "osmates://account/sign-in?flow=0123"),
+            ("account-sign-in-fragment", "osmates://account/sign-in#x"),
+            ("account-sign-in-port", "osmates://account:80/sign-in"),
+            ("account-slash", "osmates://account/"),
+            ("account-empty-query", "osmates://account?"),
             ("uppercase-scheme", "OSMATES://machine/\(machine)/snapshots"),
             ("port", "osmates://machine:80/\(machine)/activity"),
             ("beta-code", "osmates://beta/linked?code=\(code)&state=\(state)"),

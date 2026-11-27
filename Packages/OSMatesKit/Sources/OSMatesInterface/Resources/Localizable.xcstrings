@@ -480,6 +480,16 @@
     "%lld more waiting" : {
 
     },
+    "%lld of %lld Macs in use." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld Macs in use."
+          }
+        }
+      }
+    },
     "%lld of each kind" : {
 
     },
@@ -669,6 +679,9 @@
     "A script" : {
 
     },
+    "A seat in %@" : {
+
+    },
     "A system UUID is Windows'; this machine keeps its identity or takes a new one." : {
 
     },
@@ -710,6 +723,18 @@
 
     },
     "Action" : {
+
+    },
+    "Activate Without Internet" : {
+
+    },
+    "Activate Without Internet…" : {
+
+    },
+    "Activate this Mac with a file made for it on account.osmates.com" : {
+
+    },
+    "Activated without internet until %@." : {
 
     },
     "Activity" : {
@@ -985,6 +1010,9 @@
     "Allow…" : {
 
     },
+    "Also remove this Mac from the account" : {
+
+    },
     "Alt+Print Screen" : {
 
     },
@@ -1080,6 +1108,9 @@
 
     },
     "Ask an Administrator to Trust It…" : {
+
+    },
+    "Ask the account service now rather than at the next daily check" : {
 
     },
     "Ask the machine’s system to shut down" : {
@@ -1307,6 +1338,9 @@
 
     },
     "Can’t Read Reports" : {
+
+    },
+    "Can’t Read the Account’s Macs" : {
 
     },
     "Can’t be reached" : {
@@ -1835,6 +1869,9 @@
 
     },
     "Copy the Workspace" : {
+
+    },
+    "Copy the machine ID to paste it on account.osmates.com" : {
 
     },
     "Copy to the clipboard" : {
@@ -2409,6 +2446,9 @@
     "Found “%@” beside the image" : {
 
     },
+    "Free its place for another Mac" : {
+
+    },
     "FreeBSD" : {
 
     },
@@ -2627,6 +2667,9 @@
     "High priority" : {
 
     },
+    "Holds none of the account’s places." : {
+
+    },
     "Host" : {
 
     },
@@ -2682,7 +2725,13 @@
     "Import" : {
 
     },
+    "Import Activation File…" : {
+
+    },
     "Import a machine" : {
+
+    },
+    "Importing the Activation File" : {
 
     },
     "In Progress" : {
@@ -2890,6 +2939,9 @@
     "It reaches this Mac’s services at every address but loopback." : {
 
     },
+    "It runs OSMates Free until it signs in again, and machines that run keep running." : {
+
+    },
     "It runs as OSMates Free: two machines at once and none of Pro’s features. Machines and their settings stay, and renewing Pro’s updates turns Pro on again." : {
 
     },
@@ -2909,6 +2961,12 @@
 
     },
     "Its Key" : {
+
+    },
+    "Its activation file keeps its place until %@." : {
+
+    },
+    "Its activation file keeps its plan until %@." : {
 
     },
     "Its browsers are signed out now and get no more notifications. Add it again to sign in." : {
@@ -2966,6 +3024,12 @@
 
     },
     "Its passkeys stay in this machine on this Mac: a clone gets none, and turning the key off or deleting the machine erases them. Shut the machine down to change this." : {
+
+    },
+    "Its place is free for another Mac, and “%@” signs out the next time it checks the account." : {
+
+    },
+    "Its place on the account is free for another Mac." : {
 
     },
     "Its saved memory holds the drive: start it, or start it from its disk." : {
@@ -3120,6 +3184,12 @@
 
     },
     "Last checked" : {
+
+    },
+    "Last confirmed" : {
+
+    },
+    "Last seen %@." : {
 
     },
     "Last sent" : {
@@ -3352,6 +3422,9 @@
     "Machine" : {
 
     },
+    "Machine ID" : {
+
+    },
     "Machine Settings…" : {
 
     },
@@ -3380,6 +3453,9 @@
 
     },
     "Macs you pair with this one see its machines and answer its questions, on the same network or through your own VPN. Your machines can’t reach it." : {
+
+    },
+    "Macs…" : {
 
     },
     "Made by %@." : {
@@ -3422,6 +3498,9 @@
 
     },
     "Making the token" : {
+
+    },
+    "Manage Account" : {
 
     },
     "Manage the passkeys on the security key?" : {
@@ -3816,7 +3895,13 @@
     "Not signed" : {
 
     },
+    "Not signed in" : {
+
+    },
     "Not started at login" : {
+
+    },
+    "Not yet" : {
 
     },
     "Notes" : {
@@ -3913,7 +3998,7 @@
     "OSMates Free" : {
 
     },
-    "OSMates Free needs no account and sends nothing." : {
+    "OSMates Free needs no account. Signed out, OSMates sends nothing to an account." : {
 
     },
     "OSMates Free runs every system with snapshots, clones, shares, networks and the egress allowlist. Agents get the command line, MCP and every tool. Team gives Pro to each named seat." : {
@@ -3992,6 +4077,9 @@
     "OSMates couldn’t save “%@”." : {
 
     },
+    "OSMates couldn’t tell the account service about the sign-out. This Mac forgot the sign-in anyway, and the service’s copy runs out by itself." : {
+
+    },
     "OSMates deletes ^[%lld automatic snapshot](inflect: true) of “%@” now. You can’t undo this action." : {
       "localizations" : {
         "en" : {
@@ -4016,6 +4104,19 @@
     },
     "OSMates goes online for updates and for the systems you install. It sends crash reports and usage statistics only if you turn them on, here or in Settings > Privacy." : {
 
+    },
+    "OSMates hasn’t reached the account service since %@." : {
+
+    },
+    "OSMates hasn’t reached the account service since %@. This Mac keeps its plan until %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "OSMates hasn’t reached the account service since %1$@. This Mac keeps its plan until %2$@."
+          }
+        }
+      }
     },
     "OSMates is open from a disk image or a temporary copy, so it can’t link osmates. Move OSMates to the Applications folder and open it from there." : {
 
@@ -4122,6 +4223,9 @@
     "On This Mac" : {
 
     },
+    "On a computer or phone with internet, sign in at account.osmates.com and choose Account > Macs > Add a Mac without internet. Enter this Mac’s machine ID there, then import the file it makes." : {
+
+    },
     "On new machines it may only create, clone and run throwaway machines." : {
 
     },
@@ -4207,6 +4311,9 @@
 
     },
     "Open in VS Code" : {
+
+    },
+    "Open the account’s page in your browser" : {
 
     },
     "Open the machine in VS Code over SSH" : {
@@ -4583,6 +4690,9 @@
     "Reading reports…" : {
 
     },
+    "Reading the Account’s Macs" : {
+
+    },
     "Reading the Key" : {
 
     },
@@ -4741,7 +4851,13 @@
     "Remove the passkey “%@”?" : {
 
     },
+    "Remove this Mac from the account?" : {
+
+    },
     "Remove “%@”" : {
+
+    },
+    "Remove “%@” from the account?" : {
 
     },
     "Remove “%@”?" : {
@@ -5187,6 +5303,9 @@
     "Search Recordings" : {
 
     },
+    "Seats in %@" : {
+
+    },
     "Secure Boot" : {
 
     },
@@ -5433,6 +5552,15 @@
     "Sign In" : {
 
     },
+    "Sign In…" : {
+
+    },
+    "Sign Out" : {
+
+    },
+    "Sign Out…" : {
+
+    },
     "Sign in" : {
 
     },
@@ -5447,6 +5575,12 @@
     },
     "Sign in to “%@”?" : {
       "comment" : "The site, as the guest names it"
+    },
+    "Sign in with the account that has your Pro or Team plan to use it on this Mac." : {
+
+    },
+    "Sign this Mac out and free its place for another Mac" : {
+
     },
     "Signal a program" : {
 
@@ -5472,7 +5606,13 @@
     "Signed by its developer" : {
 
     },
+    "Signed in" : {
+
+    },
     "Signed without a developer’s certificate" : {
+
+    },
+    "Signing Out" : {
 
     },
     "Signs in by itself at the screen; the account has no password. OSMates also gives the machine a key of its own, for Open in Terminal and the command line." : {
@@ -5779,10 +5919,16 @@
     "The Access Limit did not change" : {
 
     },
+    "The Account’s Macs" : {
+
+    },
     "The ISO image of Windows 11 for Arm, from Microsoft" : {
 
     },
     "The Image's Language" : {
+
+    },
+    "The Mac couldn’t be removed from the account." : {
 
     },
     "The Mac couldn’t be unpaired." : {
@@ -5836,7 +5982,28 @@
     "The account cannot be root." : {
 
     },
+    "The account couldn’t be checked." : {
+
+    },
+    "The account has no Mac yet." : {
+
+    },
+    "The account has no Pro or Team plan, so this Mac runs Free." : {
+
+    },
     "The account signs in with these SSH keys; it has no password. OSMates also gives the machine a key of its own, for Open in Terminal and the command line." : {
+
+    },
+    "The account’s Macs are all in use: %@. This Mac runs Free until one of them is removed from the account, and machines that run keep running." : {
+
+    },
+    "The account’s plan runs on a few Macs at a time. Removing a Mac frees its place and signs it out. A Mac activated without internet keeps its place until its file runs out." : {
+
+    },
+    "The account’s plan runs on up to %lld Macs. Removing a Mac frees its place and signs it out. A Mac activated without internet keeps its place until its file runs out." : {
+
+    },
+    "The activation file couldn’t be imported." : {
 
     },
     "The address is not the name’s" : {
@@ -6030,7 +6197,13 @@
     "The login keychain doesn’t read this Mac’s key. A new key works once every paired Mac pairs again." : {
 
     },
+    "The login keychain is locked, or won’t give OSMates this Mac’s sign-in without asking, so the account can’t be checked. Log in at this Mac once, or activate it without internet." : {
+
+    },
     "The machine" : {
+
+    },
+    "The machine ID is derived from this Mac’s hardware UUID, which never leaves the Mac. The file holds this Mac’s plan, and its place on the account, until the day it names." : {
 
     },
     "The machine can start again while its disk exports." : {
@@ -6200,6 +6373,9 @@
     "The sheet now shows what it may do there, with your changes on it. Check them, then save again." : {
 
     },
+    "The sign-in didn’t finish." : {
+
+    },
     "The sign-in took too long. Try again." : {
 
     },
@@ -6293,6 +6469,9 @@
     "This Mac connects to it at %@" : {
 
     },
+    "This Mac couldn’t sign out." : {
+
+    },
     "This Mac doesn’t offer nested virtualization. Turn it off to start the machine." : {
 
     },
@@ -6327,6 +6506,9 @@
     "This Mac has too little room for the disk to grow." : {
 
     },
+    "This Mac holds none of the account’s places." : {
+
+    },
     "This Mac is reached only through rules for it" : {
 
     },
@@ -6334,6 +6516,15 @@
 
     },
     "This Mac lacks the layout, so OSMates pastes text there." : {
+
+    },
+    "This Mac signs out of %@." : {
+
+    },
+    "This Mac signs out of its account." : {
+
+    },
+    "This Mac signs out, and its place is free for another Mac. It runs OSMates Free until it signs in again, and machines that run keep running." : {
 
     },
     "This Mac waits until %@." : {
@@ -6378,6 +6569,9 @@
     "This Mac's region format." : {
 
     },
+    "This Mac." : {
+
+    },
     "This Machine Isn’t Listed" : {
 
     },
@@ -6390,7 +6584,13 @@
     "This Mac’s account gives it everything Pro adds." : {
 
     },
+    "This Mac’s account gives it everything Pro and Team add." : {
+
+    },
     "This Mac’s account is locked, so it runs Free. Machines that run keep running." : {
+
+    },
+    "This Mac’s activation file holds its plan until then. Sign in, or import a newer file, to keep it after that." : {
 
     },
     "This Mac’s key is gone from the login keychain. A new key works once every paired Mac pairs again." : {
@@ -6418,6 +6618,9 @@
 
     },
     "This build never checks for updates." : {
+
+    },
+    "This copy has no account sign-in. The official app from osmates.com signs in." : {
 
     },
     "This copy is built from source, so it runs Free with no account. OSMates Pro comes with the app from osmates.com." : {
@@ -7003,6 +7206,12 @@
 
     },
     "Waiting for someone to sign in" : {
+
+    },
+    "Waiting for the Account" : {
+
+    },
+    "Waiting for the Sign-In" : {
 
     },
     "Waiting for the agent in the machine" : {

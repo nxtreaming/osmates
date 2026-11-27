@@ -256,13 +256,7 @@ struct LibraryView: View {
         return LibraryUnavailable(explanation: explanation, waitingFile: requests.creationFile?.name)
     }
 
-    // A question's link opens the Agent Question window at it, a paired Mac's question's too (ADR-0077, ADR-0151
-    // point 7, ADR-0155 point 11), a cloud client's approval the Cloud Client window at it while it waits (ADR-0194
-    // point 4), the update's its sheet (ADR-0111), the account's Settings > Account (ADR-0164 point 18); a machine's
-    // link selects it in the library, in its Snapshots view or Activity or Recordings for it, or opens its Settings
-    // window (ADR-0079, ADR-0155); a file, opened or dropped, waits for the creator (ADR-0122), another app's machine
-    // for its import (ADR-0117). Anything else is dropped. A beta link's callback belongs to its web session, and its
-    // code is never logged (ADR-0154).
+    // Each osmates:// link or dropped file opens its window or sheet; anything else is dropped (ADR-0154, ADR-0164).
     private func open(_ url: URL) {
         if url.isFileURL, url.pathExtension == MachineBundle.pathExtension {
             openBundle(url)
@@ -291,8 +285,11 @@ struct LibraryView: View {
             update.change()
             return
         }
-        if AccountModel.isSettingsLink(url) {
+        if let link = AccountLink(url) {
             SettingsPane.show(.account, with: openSettings)
+            if link == .signIn, let account {
+                Task { await account.signIn() }
+            }
             return
         }
         guard let link = AppLink(url) else {

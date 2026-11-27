@@ -5,7 +5,7 @@ import Synchronization
 
 public final class FakeAccountService: OfficialAccount {
     public enum Request: Hashable, Sendable, CaseIterable {
-        case entitlement, beginBrowserSignIn, finishBrowserSignIn, beginDeviceCode, deviceCodeOutcome, macs
+        case entitlement, status, beginBrowserSignIn, finishBrowserSignIn, beginDeviceCode, deviceCodeOutcome, macs
         case removeMac, refresh, importFile
     }
 
@@ -31,6 +31,7 @@ public final class FakeAccountService: OfficialAccount {
         var revokeFails = false
         var browserFlows: Set<AccountFlowID> = []
         var deviceFlows: [AccountFlowID: AccountDeviceCodeOutcome] = [:]
+        var refreshed: (status: AccountStatus, entitlement: Entitlement)?
         var calls: [Call] = []
     }
 
@@ -89,6 +90,11 @@ public final class FakeAccountService: OfficialAccount {
         }
     }
 
+    // What the account service answers at the next refresh, as when a freed place gives this Mac its plan.
+    public func refreshes(to status: AccountStatus, entitlement: Entitlement) {
+        state.withLock { $0.refreshed = (status, entitlement) }
+    }
+
     public func fail(_ request: Request, with error: any Error & Sendable) {
         state.withLock { $0.failures[request] = error }
     }
@@ -124,8 +130,11 @@ public final class FakeAccountService: OfficialAccount {
         }
     }
 
-    public func accountStatus() async -> AccountStatus {
-        state.withLock { $0.status }
+    public func accountStatus() async throws -> AccountStatus {
+        try state.withLock { state in
+            if let failure = state.failures[.status] { throw failure }
+            return state.status
+        }
     }
 
     public func beginBrowserSignIn() async throws -> AccountBrowserSignIn {
@@ -218,10 +227,18 @@ public final class FakeAccountService: OfficialAccount {
     }
 
     public func refresh() async throws -> AccountStatus {
-        try call(.refresh, .refresh) { state in
+        let (status, answered) = try call(.refresh, .refresh) { state in
             guard state.status.availability == .signedIn else { throw ServiceError.accountSignInRequired }
-            return state.status
+            guard let refreshed = state.refreshed else { return (state.status, false) }
+            state.status = refreshed.status
+            state.entitlement = refreshed.entitlement
+            state.refreshed = nil
+            return (state.status, true)
         }
+        if answered {
+            changed.yield()
+        }
+        return status
     }
 
     // The file signs this Mac in as `signsInAs`.

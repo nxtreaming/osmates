@@ -350,12 +350,9 @@ check_channel() {
     plist_is "$1/Contents/Helpers/OSMatesWorker.app/Contents/Info.plist" OSMatesReleaseChannel "$CHANNEL"
 }
 
-# Only osmatesd decides the edition, and the official app's carries the private package. Xcode reads a package manifest
-# it read before from its cache, by the manifest's text alone, so one read without the private package builds the app
-# from source until the cache goes. `10OSMatesPro` starts the private module's mangled names. The app's SPDX document
-# declares the license agreement exactly when osmatesd carries it. Debug builds alone read TestEdition (ADR-0164).
+# Xcode caches a manifest by its text, so check osmatesd's 10OSMatesPro symbols; only Debug reads TestEdition and TestAccount.
 check_edition_reach() {
-    local app="$1" daemon="$1/Contents/Helpers/osmatesd" file carries=no declares=no
+    local app="$1" daemon="$1/Contents/Helpers/osmatesd" file default carries=no declares=no
     local document="$1/Contents/Resources/Acknowledgments/OSMates.spdx.json"
     if official_app && ! grep -q 10OSMatesPro "$daemon"; then
         die "osmatesd does not carry OSMatesPro: Xcode built from a manifest it had read without the private package." \
@@ -375,9 +372,11 @@ check_edition_reach() {
             die "$file carries OSMatesPro: only osmatesd decides the edition (ADR-0164)"
         fi
     done
-    if grep -q TestEdition "$daemon"; then
-        die "osmatesd reads the TestEdition default, which only a Debug build reads (ADR-0164)"
-    fi
+    for default in TestEdition TestAccount; do
+        if grep -q "$default" "$daemon"; then
+            die "osmatesd reads the $default default, which only a Debug build reads (ADR-0164)"
+        fi
+    done
 }
 
 # macOS 27 or later: LaunchServices refuses the app on an earlier macOS and names the version, so no OSMates code has
