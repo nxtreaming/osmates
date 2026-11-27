@@ -5,21 +5,97 @@ import OSMatesClients
 import OSMatesDomain
 import OSMatesXPC
 
-struct AccountCommand: AsyncParsableCommand, JSONCommand {
+// This Mac's edition and account, which osmatesd alone signs in to and holds the tokens of (ADR-0164).
+struct AccountCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "account",
-        abstract: "Show this Mac's edition, why it runs it, and what it adds to OSMates Free.",
-        discussion: AccountText.help)
+        abstract: "Show this Mac's edition and account, sign in or out, and activate it without internet.",
+        discussion: AccountText.help,
+        subcommands: [
+            Show.self, AccountSignInCommand.self, SignOut.self, AccountMacsCommand.self, AccountRemoveMacCommand.self,
+            Refresh.self, MachineID.self, AccountImportCommand.self,
+        ],
+        defaultSubcommand: Show.self)
 
-    @OptionGroup var output: OutputOptions<Entitlement>
+    static func commandLine() -> AccountCommandLine {
+        let service = makeService()
+        return AccountCommandLine(account: service, edition: service)
+    }
 
-    func run() async throws {
-        let entitlement = try await makeService().entitlement()
-        if output.json {
-            try output.printJSON(entitlement)
+    struct Show: AsyncParsableCommand, JSONCommand {
+        // Named, so that --experimental-dump-help gives it as the default subcommand.
+        static let configuration = CommandConfiguration(
+            commandName: "show", abstract: "Show this Mac's edition, why it runs it, and its account.")
+
+        @OptionGroup var output: OutputOptions<AccountOverview>
+
+        func run() async throws {
+            try output.printOverview(try await AccountCommand.commandLine().overview())
+        }
+    }
+
+    struct SignOut: AsyncParsableCommand, JSONCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "sign-out",
+            abstract: "Sign this Mac out of its account.",
+            discussion: """
+                This Mac then runs OSMates Free until it signs in again, unless an activation file holds its plan, \
+                and machines that run keep running. It keeps its place on the account unless --remove-this-mac frees \
+                it. The account can't remove a Mac while its activation file holds, so --remove-this-mac is refused \
+                until this Mac's file runs out.
+                """)
+
+        @Flag(help: "Also remove this Mac from the account, which frees its place for another Mac.")
+        var removeThisMac = false
+
+        @OptionGroup var output: OutputOptions<AccountOverview>
+
+        func run() async throws {
+            try output.printOverview(try await AccountCommand.commandLine().signOut(removingThisMac: removeThisMac))
+        }
+    }
+
+    struct Refresh: AsyncParsableCommand, JSONCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "refresh", abstract: "Ask the account service now rather than at osmatesd's next daily check.")
+
+        @OptionGroup var output: OutputOptions<AccountOverview>
+
+        func run() async throws {
+            try output.printOverview(try await AccountCommand.commandLine().refresh())
+        }
+    }
+
+    struct MachineID: AsyncParsableCommand, JSONCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "machine-id",
+            abstract: "Print the machine ID that an activation file is made for.",
+            discussion: """
+                The machine ID is derived from the Mac's hardware UUID, which never leaves the Mac. On \
+                account.osmates.com, Account > Macs > Add a Mac without internet makes an activation file for it, \
+                and `osmates account import` takes the file.
+                """)
+
+        @OptionGroup var output: OutputOptions<AccountMachineID>
+
+        func run() async throws {
+            let id = try await AccountCommand.commandLine().machineID()
+            if output.json {
+                try output.printJSON(id)
+                return
+            }
+            printNow(id.machineID)
+        }
+    }
+}
+
+extension JSONOutput where Output == AccountOverview {
+    func printOverview(_ overview: AccountOverview) throws {
+        if json {
+            try printJSON(overview)
             return
         }
-        for line in AccountText.lines(entitlement) {
+        for line in AccountText.lines(overview) {
             printNow(line)
         }
     }

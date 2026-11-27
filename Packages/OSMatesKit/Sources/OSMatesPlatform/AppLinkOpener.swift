@@ -14,4 +14,11 @@ public enum AppLinkOpener {
             }
         }
     }
+
+    // Throws what macOS answered instead of logging it, for a caller that reports it: `osmates account sign-in`.
+    @MainActor
+    public static func opening(_ url: URL, in app: URL) async throws {
+        _ = try await NSWorkspace.shared.open(
+            [url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    }
 }

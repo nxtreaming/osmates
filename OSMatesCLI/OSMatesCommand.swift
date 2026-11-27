@@ -247,7 +247,8 @@ func exitingOnOwnFailure(_ body: () async throws -> Void) async throws {
         throw await CommandBuild.failure(meeting: daemon, runsAProgram: true)
     } catch let failure as CommandLineFailure {
         switch failure {
-        case .explained(let explanation), .ownFailure(let explanation): throw CommandLineFailure.ownFailure(explanation)
+        case .explained(let explanation), .ownFailure(let explanation), .withSteps(let explanation, _):
+            throw CommandLineFailure.ownFailure(explanation)
         case .refused: throw CommandLineFailure.ownFailure(failure.explanation)
         case .interrupted, .checkFailed, .otherBuild: throw failure
         }

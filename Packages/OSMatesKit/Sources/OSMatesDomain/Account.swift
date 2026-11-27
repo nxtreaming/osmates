@@ -46,6 +46,24 @@ public struct AccountStatus: Codable, Hashable, Sendable {
     }
 
     public static let notInThisBuild = AccountStatus(availability: .notInThisBuild)
+
+    // Removing another Mac frees a place that this Mac then takes.
+    public func holdsNoPlace(_ entitlement: Entitlement?) -> Bool {
+        if case .macLimit? = entitlement?.lapse { return true }
+        return availability == .signedIn && thisMac == nil
+    }
+
+    // Signed out, only an activation file gives this Mac Pro or Team.
+    public func activatedUntil(_ entitlement: Entitlement, at now: Date) -> Date? {
+        guard availability == .signedOut, entitlement.edition != .free else { return nil }
+        return thisMac?.heldOffline(at: now) ?? entitlement.validThrough
+    }
+
+    // An unconfirmed edition's standing already says the service is unreachable.
+    public func problem(besides entitlement: Entitlement) -> AccountProblem? {
+        if case .unreachable? = problem, case .unconfirmed? = entitlement.lapse { return nil }
+        return problem
+    }
 }
 
 // Why the account's word may be stale; the last word holds until it runs out.
@@ -143,6 +161,25 @@ public struct AccountMac: Codable, Hashable, Sendable, Identifiable {
         self.licensedSince = licensedSince
         self.offlineUntil = offlineUntil
         self.isThisMac = isThisMac
+    }
+
+    public func heldOffline(at now: Date) -> Date? {
+        offlineUntil.flatMap { $0 > now ? $0 : nil }
+    }
+}
+
+extension [AccountMac] {
+    // This Mac first, then the most recently seen.
+    public func listed() -> [AccountMac] {
+        sorted { first, second in
+            if first.isThisMac != second.isThisMac {
+                return first.isThisMac
+            }
+            if first.lastSeen != second.lastSeen {
+                return (first.lastSeen ?? .distantPast) > (second.lastSeen ?? .distantPast)
+            }
+            return first.name.localizedStandardCompare(second.name) == .orderedAscending
+        }
     }
 }
 

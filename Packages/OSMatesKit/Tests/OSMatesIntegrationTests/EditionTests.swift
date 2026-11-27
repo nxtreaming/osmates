@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesClients
 import OSMatesDomain
 import Testing
 
@@ -32,8 +33,9 @@ extension IntegrationTests {
                 try? restartDaemon()
                 try? FileManager.default.removeItem(at: file)
             }
-            let account = try JSONDecoder().decode(
-                Entitlement.self, from: Data(environment.run(environment.cli, "account", "--json").utf8))
+            let account = try PublishedJSON.decoder().decode(
+                AccountOverview.self, from: Data(environment.run(environment.cli, "account", "--json").utf8)
+            ).entitlement
             #expect(account.edition == .free && account.machineLimit == 2)
 
             let suffix = UUID().uuidString.prefix(4).lowercased()
