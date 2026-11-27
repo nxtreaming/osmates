@@ -248,13 +248,26 @@ let credentialLibrary = CredentialLibrary(store: credentialStore)
 // The official account decides the edition where the build has one; without it, Free from 1.0.0 (ADR-0164).
 let editionBuild = EditionBuild.installed(at: application, version: version)
 let accountLogger = Logger(subsystem: "com.osmates.OSMates", category: "account")
-let officialAccount = OfficialEdition.account(
-    AccountContext(
-        build: editionBuild, secrets: KeychainSecretStore(service: "com.osmates.OSMates.account", quiet: true),
-        machine: SystemHostIdentity(),
-        directory: URL.applicationSupportDirectory.appending(path: "OSMates/Account", directoryHint: .isDirectory),
-        log: { accountLogger.notice("\($0, privacy: .public)") }))
-let account: any AccountService = officialAccount ?? UnavailableAccount()
+let accountContext = AccountContext(
+    build: editionBuild, secrets: KeychainSecretStore(service: "com.osmates.OSMates.account", quiet: true),
+    machine: SystemHostIdentity(),
+    directory: URL.applicationSupportDirectory.appending(path: "OSMates/Account", directoryHint: .isDirectory),
+    log: { accountLogger.notice("\($0, privacy: .public)") })
+let officialAccount: (any OfficialAccount)?
+let account: any AccountService
+#if DEBUG
+    // No official account beside it, so a test account reaches neither the account service nor the keychain.
+    if let test = TestAccount.named() {
+        officialAccount = nil
+        account = test
+    } else {
+        officialAccount = OfficialEdition.account(accountContext)
+        account = officialAccount ?? UnavailableAccount()
+    }
+#else
+    officialAccount = OfficialEdition.account(accountContext)
+    account = officialAccount ?? UnavailableAccount()
+#endif
 let editionSource: any EditionSource
 #if DEBUG
     if let test = TestEdition.named() {

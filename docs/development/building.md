@@ -75,6 +75,12 @@ launchctl kickstart -k gui/$(id -u)/com.osmates.OSMates.Daemon
 own. The UI tests of Settings > Account pass `-TestAppEdition <file>` to a Debug app instead, which then reads that
 file in place of osmatesd's edition and leaves osmatesd's alone.
 
+Tests choose the account the same way, with an `AccountStatus` as JSON in the `TestAccount` default of
+`com.osmates.OSMates.Daemon`. `osmatesd` then answers the account from that file, read at each request, and never
+reaches the account service or the keychain, even with the private package: Sign Out writes a signed-out status to the
+file, and sign-in and import are refused. The edition is then `TestEdition`'s, or the build's own without an account.
+`make release` stops if `osmatesd` reads `TestEdition` or `TestAccount`.
+
 ## Renderer for accelerated Linux guests
 
 `make virgl` runs `scripts/build/build-virgl.sh`, which builds into `Packages/OSMatesKit/Frameworks`:
