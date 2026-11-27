@@ -2,10 +2,52 @@
   "cli": {
     "commands": [
       {
-        "command": "account",
+        "command": "account import",
         "exitStatuses": [],
         "form": "value",
-        "output": "schemas/0/cli/account.json"
+        "output": "schemas/0/cli/account/import.json"
+      },
+      {
+        "command": "account machine-id",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/account/machine-id.json"
+      },
+      {
+        "command": "account macs",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/account/macs.json"
+      },
+      {
+        "command": "account refresh",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/account/refresh.json"
+      },
+      {
+        "command": "account remove-mac",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/account/remove-mac.json"
+      },
+      {
+        "command": "account show",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/account/show.json"
+      },
+      {
+        "command": "account sign-in",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/account/sign-in.json"
+      },
+      {
+        "command": "account sign-out",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/account/sign-out.json"
       },
       {
         "command": "agent act",

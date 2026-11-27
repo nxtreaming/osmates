@@ -1,0 +1,44 @@
+{
+  "$defs": {
+    "AccountMac": {
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/AccountMacID"
+        },
+        "isThisMac": {
+          "type": "boolean"
+        },
+        "lastSeen": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "licensedSince": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "offlineUntil": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "isThisMac",
+        "name"
+      ],
+      "type": "object"
+    },
+    "AccountMacID": {
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/account/macs.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "items": {
+    "$ref": "#/$defs/AccountMac"
+  },
+  "type": "array"
+}
