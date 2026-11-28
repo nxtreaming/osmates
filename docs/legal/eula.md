@@ -40,6 +40,8 @@ Prices, payment and refunds are in the terms of sale at osmates.com. You can get
 - The official app doesn't install such a release by itself. You can choose to install it.
 - You can renew at any time. A renewal adds a year of updates from the end of your current year, or from the day you
   pay if that year has ended.
+- If you renew after your year has ended, a release dated between the end of that year and the day you pay runs as
+  Free.
 - Team has no year of updates. A seat covers every release while you hold it.
 
 ## Activation without internet

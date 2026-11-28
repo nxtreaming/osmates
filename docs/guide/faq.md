@@ -44,7 +44,7 @@ Yes. Make an activation file for the Mac's machine ID at account.osmates.com, th
 
 ## What happens after Pro's year of updates?
 
-Pro stays on every release dated within your year, for good. A later release runs as Free until you renew. You can renew at any time. See [After Pro's year of updates](editions.md#after-pros-year-of-updates).
+Pro stays on every release dated within your year, for good. A later release runs as Free. You can renew at any time. A release dated between the end of your year and a renewal paid after it runs as Free. See [After Pro's year of updates](editions.md#after-pros-year-of-updates).
 
 ## Can I use my machines from another device?
 

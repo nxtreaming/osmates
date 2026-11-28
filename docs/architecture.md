@@ -289,13 +289,13 @@ grants through the `CredentialProxy` port, with values for active grants only, a
 the worker before it records a change. The supervisor puts active grants' placeholders and the authority's file in the
 environment of programs it starts, and the runner has the agent trust the authority while the machine has routes
 ([ADR-0160](adr/0160-proxy-credentials.md)). `EditionSource` says what the Mac may run: `Editions` reads osmatesd's
-source at each check and gives Free once the account's word ran out or the build is past its year of updates;
+source at each check and gives Free once the account's word ran out or no year of updates covers the build's date;
 `EditionSources` takes the official app's account wherever the build carries it, on any version and channel, and
 otherwise `BetaEdition` before 1.0.0 or `FreeEdition` from it. Every start goes through the supervisor's `StartLine`,
 which counts the framework's two macOS places and the places the edition counts, and each Pro feature's gate asks
 `Entitlement.allows` where the feature runs ([ADR-0164](adr/0164-free-pro-and-team-editions.md)). In the app,
 `AccountModel` reads the same port for Settings > Account and the controls the edition leaves out, and gives
-`SoftwareUpdater` the year of updates, whose `UpdateCoverage` decides which releases Sparkle's delegate offers; no
+`SoftwareUpdater` the years of updates, whose `UpdateCoverage` decides which releases Sparkle's delegate offers; no
 check runs before osmatesd answers. `CIRunnerPools` fills each runner pool's slots through the `CIRunnerMachines` port,
 which `SupervisorCIRunnerMachines` serves with throwaway runs, and registers and removes GitHub's runners through
 `GitHubRunnerRegistry`, which Platform's `URLSessionGitHubRunners` implements; Storage's `FileCIRunnerStore` keeps the
