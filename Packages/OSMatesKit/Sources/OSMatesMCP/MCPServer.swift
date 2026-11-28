@@ -348,9 +348,23 @@ public actor MCPServer {
     static let pollInterval = 2000
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "mcp")
 
+    // How long the server waits on what may never answer, such as an osmatesd that launchd cannot spawn (ADR-0012).
+    public struct Limits: Sendable {
+        // The edition and the organization's keys, which the answer to a client's first request waits for.
+        public var instructions: Duration
+        // The calls still running when the input ended; those running after it are answered with an error.
+        public var finish: Duration
+
+        public init(instructions: Duration = .seconds(5), finish: Duration = .seconds(60)) {
+            self.instructions = instructions
+            self.finish = finish
+        }
+    }
+
     private let toolbox: any MCPToolbox
     private let serverInfo: JSONValue
     private let instructions: String
+    private let limits: Limits
     // The Mac's edition, read once when a client first asks for the instructions (ADR-0164).
     private let edition: (any EditionSource)?
     // The organization's keys, read at the same time, which the instructions name (ADR-0195).
@@ -368,6 +382,8 @@ public actor MCPServer {
     private var running: [JSONValue: Task<Void, Never>] = [:]
     // Requests cancelled whose tasks have not ended: their ids stay taken until then, so an id has one task at most.
     private var cancelled: Set<JSONValue> = []
+    // Requests whose answer is on its way, which no error may follow.
+    private var answering: Set<JSONValue> = []
     // A legacy client's subscriptions, which belong to its connection.
     private var subscribed: Set<String> = []
     private var subscriptionStream: Task<Void, Never>?
@@ -387,12 +403,13 @@ public actor MCPServer {
         instructions: String,
         edition: (any EditionSource)? = nil,
         policy: (any ManagedPolicySource)? = nil,
+        limits: Limits = Limits(),
         clientName: @escaping @Sendable (String) -> Void = { _ in },
         send: @escaping @Sendable (JSONValue) async -> Void
     ) {
         self.init(
             toolbox: toolbox, name: name, version: version, instructions: instructions, edition: edition,
-            policy: policy, clientName: clientName, routing: { message, _ in await send(message) })
+            policy: policy, limits: limits, clientName: clientName, routing: { message, _ in await send(message) })
     }
 
     // `routing` also says which exchange each message belongs to.
@@ -403,12 +420,14 @@ public actor MCPServer {
         instructions: String,
         edition: (any EditionSource)? = nil,
         policy: (any ManagedPolicySource)? = nil,
+        limits: Limits = Limits(),
         clientName: @escaping @Sendable (String) -> Void = { _ in },
         routing send: @escaping @Sendable (JSONValue, MCPRoute) async -> Void
     ) {
         self.toolbox = toolbox
         serverInfo = ["name": .string(name), "version": .string(version)]
         self.instructions = instructions
+        self.limits = limits
         self.edition = edition
         self.policy = policy
         reportClient = clientName
@@ -478,6 +497,7 @@ public actor MCPServer {
             }
             // A cancelled request gets no response, nor one the process before a handoff gave.
             if let response, !Task.isCancelled, self.answeredBefore.remove(id) == nil {
+                self.answering.insert(id)
                 await self.send(response, .request(id))
             }
             self.finished(id)
@@ -492,6 +512,7 @@ public actor MCPServer {
 
     private func finished(_ id: JSONValue) {
         running[id] = nil
+        answering.remove(id)
         cancelled.remove(id)
         checkHandoff()
     }
@@ -620,8 +641,7 @@ public actor MCPServer {
         return message.params?["protocolVersion"]?.stringValue
     }
 
-    // Waits for the requests still running, so that a client that closes its end after its last request still
-    // gets every response. Subscriptions end, since nobody listens any more.
+    // A client that closes its end after its last request still gets each response that comes within the limit.
     public func finish() async {
         subscriptionStream?.cancel()
         for completion in completions {
@@ -630,8 +650,27 @@ public actor MCPServer {
         for (id, task) in running where listening.contains(id) {
             task.cancel()
         }
-        while let task = running.values.first {
-            await task.value
+        let clock = SuspendingClock()
+        let deadline = clock.now.advanced(by: limits.finish)
+        while clock.now < deadline, let task = running.values.first {
+            guard (try? await withDeadline(deadline - clock.now, on: clock) { await task.value }) != nil else { break }
+        }
+        await answerRunning(
+            because: "The input ended, and this request did not finish within \(limits.finish.spoken).",
+            except: listening)
+    }
+
+    // All are cancelled before the first error goes, so none of them answers too.
+    private func answerRunning(because reason: String, except kept: Set<JSONValue>) async {
+        let late = running.keys.filter { !kept.contains($0) && !cancelled.contains($0) && !answering.contains($0) }
+        for id in late {
+            running[id]?.cancel()
+            cancelled.insert(id)
+        }
+        for id in late {
+            await send(
+                JSONRPCMessage.error(JSONRPCError(code: JSONRPCError.internalError, message: reason), id: id),
+                .request(id))
         }
     }
 
@@ -668,13 +707,7 @@ public actor MCPServer {
                 if settled.claim() { continuation.resume() }
             }
         }
-        for (id, task) in running where session.listens[id] == nil {
-            task.cancel()
-            cancelled.insert(id)
-            await send(
-                JSONRPCMessage.error(JSONRPCError(code: JSONRPCError.internalError, message: reason), id: id),
-                .request(id))
-        }
+        await answerRunning(because: reason, except: Set(session.listens.keys))
     }
 
     private final class Settled: Sendable {
@@ -1044,17 +1077,19 @@ public actor MCPServer {
         ]
     }
 
-    // A source that cannot be read adds nothing, as no edition limits a build from source's reference run, and no
-    // organization manages it.
+    // A source that fails or is late adds nothing, as a build from source has no edition and no organization.
     private func sessionsInstructions() async -> String {
         guard edition != nil || policy != nil else { return instructions }
         if !editionRead {
             editionRead = true
+            let (edition, policy, limit) = (edition, policy, limits.instructions)
+            async let entitlement = try? withDeadline(limit) { try await edition?.entitlement() }
+            async let managed = try? withDeadline(limit) { try await policy?.managedPolicy() }
             var sentences = [instructions]
-            if let entitlement = try? await edition?.entitlement(), entitlement.machineLimit != nil {
+            if let entitlement = await entitlement, entitlement.machineLimit != nil {
                 sentences.append(VirtualMachineToolbox.limitSentence)
             }
-            if let summary = (try? await policy?.managedPolicy())?.summary {
+            if let summary = await managed?.summary {
                 sentences.append(summary + " " + VirtualMachineToolbox.managedSentence)
             }
             sessionInstructions = sentences.joined(separator: " ")

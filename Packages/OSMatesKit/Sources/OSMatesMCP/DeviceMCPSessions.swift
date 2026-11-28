@@ -120,7 +120,7 @@ public actor DeviceMCPSessions: DeviceSessionEndpoint {
         await sessions[attachment.session]?.receive(line, from: attachment.number)
     }
 
-    // The command's input ended: its running calls answer, then the session ends in osmatesd.
+    // The command's input ended: its running calls get the server's finish limit, then the session ends in osmatesd.
     public func finish(_ attachment: DeviceAttachment) async {
         await sessions[attachment.session]?.finish(from: attachment.number)
     }
@@ -218,7 +218,7 @@ public actor DeviceMCPSessions: DeviceSessionEndpoint {
 actor DeviceMCPSession {
     private enum Phase {
         case open
-        // The command's input ended; its running calls answer.
+        // The command's input ended; its running calls get the server's finish limit to answer.
         case finishing
         // Its calls settle for the next helper.
         case draining
@@ -379,7 +379,7 @@ actor DeviceMCPSession {
             handoff: try? handoff.encoded(), profile: link.session.profile, client: client)
     }
 
-    // The command's input ended: the calls running answer, then the session ends in osmatesd.
+    // The command's input ended: the calls running get the server's finish limit, then the session ends in osmatesd.
     func finish(from attachment: UInt64) async {
         guard attachment == number, phase == .open else { return }
         phase = .finishing
