@@ -161,18 +161,19 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
      - A rotation switches signing to the next key, which every build already carries, and retires the current one. The
        release after it brings a new next key, and after a compromise it lists the old `kid` as revoked.
      - A build older than two rotations stops verifying until it is updated.
-     - Until the production keys are recorded, the set holds test keys, and a build without `DEBUG` that finds one
-       verifies nothing and runs Free.
+     - The set holds the service's two production keys, which AWS KMS keeps. A build without `DEBUG` that finds a
+       test key in it verifies nothing and runs Free.
    - **Mapping to an `Entitlement`,** at each check and with no network:
      - `features` from the `licenses` that are live at the trusted clock and cover this release: no `update_windows`,
-       or a window with `from` at or before the release's date and `until` at or after it. A window starts at its
-       payment, and a renewal paid after the year ended leaves a gap whose releases get no features from that license.
-       Codes this build doesn't know are left out and logged.
+       or a window with `from` at or before the release's date and `until` at or after it. A license's first window
+       starts at 0, so a release dated before the purchase is covered. A renewal paid after the year ended leaves a
+       gap whose releases get no features from that license. Codes this build doesn't know are left out and logged.
      - edition `team` when a feature is Team's own, `pro` when any is left, and `free` otherwise, with basis `account`
      - `updateWindows` are the windows of the licenses that grant a feature, merged where they meet, when every one of
-       them has some; `updatesThrough` is the last one's end, and `validThrough` is `exp`
-     - Free with `releaseAfterUpdates`, `releaseBetweenUpdates` or `releaseBeforeUpdates` when the release is dated
-       after the last window, between two, or before the first
+       them has some; `updatesThrough` is the last one's end, derived and never stored, and `validThrough` is `exp`
+     - Free with `releaseAfterUpdates` or `releaseBetweenUpdates` when the release is dated after the last window or
+       between two, and with `releaseBeforeListedUpdates` when it is dated before the first, which happens only when
+       the token left a license's oldest window out
      - `renewalPrice` is the `discounted_amount` and `currency` of the first plan of `kind` `renewal` in
        `GET /v2/pricing` for the plan of a license with windows, in the currency's minor units; none when the prices
        list no renewal or the call fails
@@ -222,7 +223,8 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
     - `accountLocked`
     - `releaseBetweenUpdates(ended:renewed:)`: this release is dated between a year of updates and a renewal paid after
       it ended, which renewing again doesn't change
-    - `releaseBeforeUpdates(began:)`: this release is dated before the license's first year of updates
+    - `releaseBeforeListedUpdates(from:)`: this release is dated before the oldest year of updates the token lists,
+      which renewing doesn't change either
     Each has its standing and suggestion words. A refusal on such a Mac offers Account Settings first, as on a Mac
     whose Pro lapsed. A network failure keeps the cached word until it expires.
 14. **The XPC surface** (`OSMatesContracts`):
@@ -305,8 +307,8 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
   - Until the app has an associated domain, the browser answers at the private-use scheme, which the session alone
     receives.
   - The release's check of the service's prices waits for the first release that sells.
-  - A release dated before a license's first window, its payment, gets nothing from that license, as the service's
-    format states.
+  - A token cut to fit the service's 4096-byte signing budget leaves out a license's oldest window, and a release
+    dated in it gets nothing from that license. It runs Free with `releaseBeforeListedUpdates`.
 - **Free and builds from source** send nothing and show no sign-in.
 
 ## Alternatives

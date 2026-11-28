@@ -60,11 +60,11 @@ A setting you turned on before stays on, and you can turn it off. Machines that 
 
 ## After Pro's year of updates
 
-Pro comes with a year of updates. Every release dated within that year keeps Pro for good.
+Pro comes with a year of updates. Every release dated up to the end of that year keeps Pro for good.
 
-OSMates doesn't install a later release by itself. **Settings > Updates** says one exists. Click **Install Anyway…** to install it. It runs as Free. A renewal covers releases dated from the day you pay.
+OSMates doesn't install a later release by itself. **Settings > Updates** says one exists. Click **Install Anyway…** to install it. It runs as Free, and renewing doesn't change that. A renewal covers releases dated from the day you pay.
 
-To renew, click **Manage Account** in **Settings > Account**. You can renew at any time. A renewal adds a year to the end of your current year, or starts on the day you pay if that year has ended. Every release dated within one of your years runs as Pro. A release dated between the end of a year and a renewal paid after it runs as Free.
+To renew, click **Manage Account** in **Settings > Account**. You can renew at any time. A renewal adds a year to the end of your current year, or starts on the day you pay if that year has ended. Every release dated up to the end of your first year runs as Pro. So does every release dated within a later year. A release dated between the end of a year and a renewal paid after it runs as Free.
 
 On such a release, **Settings > Account** shows Free. It says the release came out between the end of your Pro updates and your renewal. Renewing again doesn't change that. Install a later release dated within your current year to run Pro.
 

@@ -35,8 +35,8 @@ Prices, payment and refunds are in the terms of sale at osmates.com. You can get
 ## Updates
 
 - Pro comes with a year of updates.
-- Every release dated within that year keeps Pro, for good.
-- A release dated after it runs as Free on your Mac until you renew the updates.
+- Every release dated up to the end of that year keeps Pro, for good.
+- A release dated after it runs as Free on your Mac.
 - The official app doesn't install such a release by itself. You can choose to install it.
 - You can renew at any time. A renewal adds a year of updates from the end of your current year, or from the day you
   pay if that year has ended.
