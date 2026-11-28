@@ -241,7 +241,7 @@ public final class AccountModel {
         }
         let callback: URL
         do {
-            callback = try await web.authenticate(at: begun.authorizationURL, callbackScheme: begun.callbackScheme)
+            callback = try await web.authenticate(at: begun.authorizationURL, callback: begun.callback)
         } catch {
             // A task of its own, so a cancelled sign-in still ends osmatesd's flow rather than its 10 minutes.
             let account = account
@@ -282,7 +282,7 @@ public final class AccountModel {
 
 // A build without the account opens no page: UnavailableAccount refuses the sign-in before one would.
 private struct NoBrowser: WebAuthentication {
-    func authenticate(at url: URL, callbackScheme: String) async throws -> URL {
+    func authenticate(at url: URL, callback: BrowserCallback) async throws -> URL {
         throw WebAuthenticationError.failed("this copy of OSMates has no account sign-in")
     }
 }

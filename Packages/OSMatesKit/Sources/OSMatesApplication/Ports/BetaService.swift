@@ -37,9 +37,9 @@ public enum BetaServiceError: Error, Hashable, Sendable, CustomStringConvertible
     }
 }
 
-// A page in the person's browser that ends at a link of the app's scheme, which only this session receives.
+// A page in the person's browser that ends at the callback's address, which only this session receives.
 public protocol WebAuthentication: Sendable {
-    func authenticate(at url: URL, callbackScheme: String) async throws -> URL
+    func authenticate(at url: URL, callback: BrowserCallback) async throws -> URL
 }
 
 public enum WebAuthenticationError: Error, Hashable, Sendable, CustomStringConvertible {

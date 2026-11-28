@@ -35,7 +35,7 @@ import Testing
             return
         }
         #expect(account.calls == [.beginBrowserSignIn, .finishBrowserSignIn(flow, callback: callback)])
-        #expect(web.opened == [try #require(page(of: flow))] && web.schemes == ["com.osmates"])
+        #expect(web.opened == [try #require(page(of: flow))] && web.callbacks == [FakeAccountService.callback])
         #expect(model.isSignedIn && model.entitlement == .pro() && model.failure == nil && !model.isSigningIn)
     }
 

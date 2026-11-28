@@ -49,7 +49,7 @@ import Testing
 
         #expect(name == "tester")
         #expect(setup.account.token == Self.token)
-        #expect(setup.web.schemes == ["osmates"])
+        #expect(setup.web.callbacks == [.customScheme("osmates")])
         let opened = try #require(setup.web.opened.first)
         let items = URLComponents(url: opened, resolvingAgainstBaseURL: false)?.queryItems ?? []
         #expect(opened.absoluteString.hasPrefix("https://osmates.com/beta/app/authorize?"))

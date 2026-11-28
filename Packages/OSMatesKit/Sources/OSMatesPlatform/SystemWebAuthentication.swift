@@ -1,6 +1,7 @@
 import AppKit
 import AuthenticationServices
 import OSMatesApplication
+import OSMatesDomain
 import Synchronization
 
 // macOS hands the callback to this session alone, also when another app registers the scheme (ADR-0154).
@@ -16,11 +17,19 @@ public final class SystemWebAuthentication: NSObject, WebAuthentication, ASWebAu
         super.init()
     }
 
-    public nonisolated func authenticate(at url: URL, callbackScheme: String) async throws -> URL {
-        try await start(url, callbackScheme)
+    public nonisolated func authenticate(at url: URL, callback: BrowserCallback) async throws -> URL {
+        try await start(url, Self.sessionCallback(callback))
     }
 
-    private func start(_ url: URL, _ scheme: String) async throws -> URL {
+    // An https callback needs the app's associated domain for the host, under webcredentials.
+    nonisolated static func sessionCallback(_ callback: BrowserCallback) -> ASWebAuthenticationSession.Callback {
+        switch callback {
+        case .customScheme(let scheme): .customScheme(scheme)
+        case .https(let host, let path): .https(host: host, path: path)
+        }
+    }
+
+    private func start(_ url: URL, _ callback: ASWebAuthenticationSession.Callback) async throws -> URL {
         let running = Running()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, any Error>) in
@@ -35,10 +44,10 @@ public final class SystemWebAuthentication: NSObject, WebAuthentication, ASWebAu
                     }
                 }
                 // Not the main actor's: the framework may call it on another queue.
-                let session = ASWebAuthenticationSession(url: url, callback: .customScheme(scheme)) {
-                    @Sendable callback, error in
-                    if let callback {
-                        finish(.success(callback))
+                let session = ASWebAuthenticationSession(url: url, callback: callback) {
+                    @Sendable answer, error in
+                    if let answer {
+                        finish(.success(answer))
                     } else if let error = error as? ASWebAuthenticationSessionError, error.code == .canceledLogin {
                         finish(.failure(WebAuthenticationError.cancelled))
                     } else {

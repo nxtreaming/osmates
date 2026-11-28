@@ -1,0 +1,25 @@
+import AuthenticationServices
+import Foundation
+import OSMatesDomain
+import Testing
+
+@testable import OSMatesPlatform
+
+@Suite struct SystemWebAuthenticationTests {
+    @Test func aClaimedHTTPSCallbackTakesOnlyItsHostAndPath() throws {
+        let callback = SystemWebAuthentication.sessionCallback(
+            .https(host: "account.osmates.com", path: "/oauth/callback/macos"))
+        #expect(
+            callback.matchesURL(try #require(URL(string: "https://account.osmates.com/oauth/callback/macos?code=c"))))
+        #expect(!callback.matchesURL(try #require(URL(string: "https://account.osmates.com/oauth/callback?code=c"))))
+        #expect(!callback.matchesURL(try #require(URL(string: "https://example.com/oauth/callback/macos?code=c"))))
+        #expect(!callback.matchesURL(try #require(URL(string: "com.osmates:/oauth/callback?code=c"))))
+    }
+
+    @Test func aSchemeCallbackTakesItsScheme() throws {
+        let callback = SystemWebAuthentication.sessionCallback(.customScheme("com.osmates"))
+        #expect(callback.matchesURL(try #require(URL(string: "com.osmates:/oauth/callback?code=c"))))
+        #expect(!callback.matchesURL(try #require(URL(string: "osmates://beta/linked?code=c"))))
+        #expect(!callback.matchesURL(try #require(URL(string: "https://account.osmates.com/oauth/callback/macos"))))
+    }
+}
