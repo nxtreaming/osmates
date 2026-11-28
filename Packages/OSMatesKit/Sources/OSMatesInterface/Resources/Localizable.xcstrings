@@ -670,6 +670,15 @@
     "A program in the machine, as “%@”" : {
 
     },
+    "A release dated between the end of the year before, %@, and this day runs as Free. Renewing doesn’t change that." : {
+
+    },
+    "A renewal costs %@ and gives Pro to releases dated from the day you pay." : {
+
+    },
+    "A renewal gives Pro to releases dated from the day you pay." : {
+
+    },
     "A restore image you downloaded" : {
 
     },
@@ -2808,6 +2817,12 @@
     "Installed" : {
 
     },
+    "Installed, it runs as OSMates Free, and renewing doesn’t change that. This version keeps Pro." : {
+
+    },
+    "Installed, it runs as OSMates Free. This version keeps Pro." : {
+
+    },
     "Installing" : {
 
     },
@@ -2942,7 +2957,10 @@
     "It runs OSMates Free until it signs in again, and machines that run keep running." : {
 
     },
-    "It runs as OSMates Free: two machines at once and none of Pro’s features. Machines and their settings stay, and renewing Pro’s updates turns Pro on again." : {
+    "It runs as OSMates Free: two machines at once and none of Pro’s features. Machines and their settings stay, and a later release dated within the current year of updates runs as Pro." : {
+
+    },
+    "It runs as OSMates Free: two machines at once and none of Pro’s features. Machines and their settings stay. A renewal gives Pro to releases dated from the day you pay." : {
 
     },
     "It runs your machines, also after you quit OSMates." : {
@@ -3972,12 +3990,32 @@
         }
       }
     },
-    "OSMates %@ came out after this Mac’s Pro updates ended on %@." : {
+    "OSMates %@ came out after this Mac’s year of Pro updates ended on %@." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "OSMates %1$@ came out after this Mac’s Pro updates ended on %2$@."
+            "value" : "OSMates %1$@ came out after this Mac’s year of Pro updates ended on %2$@."
+          }
+        }
+      }
+    },
+    "OSMates %@ came out before the oldest year of Pro updates this Mac’s account lists, from %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "OSMates %1$@ came out before the oldest year of Pro updates this Mac’s account lists, from %2$@."
+          }
+        }
+      }
+    },
+    "OSMates %@ came out between the end of this Mac’s Pro updates on %@ and their renewal on %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "OSMates %1$@ came out between the end of this Mac’s Pro updates on %2$@ and their renewal on %3$@."
           }
         }
       }
@@ -4543,7 +4581,7 @@
     "Privacy Policy" : {
 
     },
-    "Pro stays, for good, on every release dated on or before this day. A later release runs as Free unless you renew." : {
+    "Pro stays, for good, on every release dated up to the end of your first year of updates and within each later one. A later release runs as Free unless you renew before it comes out." : {
 
     },
     "Pro updates through" : {
@@ -4893,13 +4931,10 @@
     "Rename…" : {
 
     },
-    "Renew Pro’s updates for %@ to get it with Pro. Installed without renewing, it runs as OSMates Free. This version keeps Pro." : {
-
-    },
-    "Renew Pro’s updates to get it with Pro. Installed without renewing, it runs as OSMates Free. This version keeps Pro." : {
-
-    },
     "Renew a paired Mac’s key" : {
+
+    },
+    "Renewed late" : {
 
     },
     "Replace the Value" : {
@@ -6677,8 +6712,21 @@
     "This range holds more than 100,000 records. Choose a shorter range to see the oldest." : {
 
     },
-    "This release came out after this Mac’s Pro updates ended on %@, so it runs Free. Renew Pro’s updates, or install a release from before that day." : {
+    "This release came out after this Mac’s year of Pro updates ended on %@, so it runs Free. A renewal gives Pro to releases dated from the day you pay. To run Pro now, install a release from before that day." : {
 
+    },
+    "This release came out before the oldest year of Pro updates this Mac’s account lists, from %@, so it runs Free. Renewing doesn’t change that. A later release dated within the current year of updates runs as Pro." : {
+
+    },
+    "This release came out between the end of this Mac’s Pro updates on %@ and their renewal on %@, so it runs Free. Renewing doesn’t change that. A later release dated within the current year of updates runs as Pro." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This release came out between the end of this Mac’s Pro updates on %1$@ and their renewal on %2$@, so it runs Free. Renewing doesn’t change that. A later release dated within the current year of updates runs as Pro."
+          }
+        }
+      }
     },
     "This run hears the Mac’s microphone until the machine stops" : {
 

@@ -7,9 +7,11 @@ import Testing
 @Suite struct EditionTests {
     static let day: TimeInterval = 86_400
     static let now = Date(timeIntervalSince1970: 1_800_000_000)
+    // The account starts a license's first year at 0.
     static let pro = Entitlement(
         edition: .pro, basis: .account, features: Set(EditionFeature.allCases),
-        updatesThrough: now.addingTimeInterval(200 * day), validThrough: now.addingTimeInterval(14 * day))
+        updateWindows: [UpdateWindow(from: Date(timeIntervalSince1970: 0), until: now.addingTimeInterval(200 * day))],
+        validThrough: now.addingTimeInterval(14 * day))
 
     // Turning a Pro setting on is a new use, turning it off never needs the edition, and a grant renewed changes what
     // is set (ADR-0164 point 9).
@@ -38,6 +40,14 @@ import Testing
         #expect(
             Entitlement.free(.account, lapse: .releaseAfterUpdates(updatesThrough: ended)).standing
                 == "This Mac runs OSMates Free: this release came out after its Pro updates ended on 2026-12-01.")
+        #expect(
+            Entitlement.free(.account, lapse: .releaseBetweenUpdates(ended: ended, renewed: Self.now)).standing
+                == "This Mac runs OSMates Free: this release came out between the end of its Pro updates on 2026-12-01 "
+                + "and their renewal on 2027-01-15.")
+        #expect(
+            Entitlement.free(.account, lapse: .releaseBeforeListedUpdates(from: ended)).standing
+                == "This Mac runs OSMates Free: this release came out before the oldest year of Pro updates its "
+                + "account lists, from 2026-12-01.")
         #expect(
             Entitlement.free(.account, lapse: .unreadable).standing
                 == "This Mac runs OSMates Free: its account couldn't be read.")
@@ -127,11 +137,14 @@ import Testing
         #expect(after.inForce(at: valid.addingTimeInterval(90 * Self.day), released: nil) == after)
     }
 
-    // Pro stays, for good, on every release dated within its year; a later one runs Free (answer 10).
+    // Pro stays, for good, on every release dated up to the end of its year, before the purchase too; a later one runs
+    // Free (answer 10, decided 2026-11-28).
     @Test func proStaysOnTheReleasesOfItsYear() throws {
         let through = try #require(Self.pro.updatesThrough)
+        #expect(through == Self.now.addingTimeInterval(200 * Self.day))
         #expect(Self.pro.covers(released: through))
         #expect(Self.pro.covers(released: through.addingTimeInterval(-300 * Self.day)))
+        #expect(Self.pro.covers(released: through.addingTimeInterval(-3_000 * Self.day)), "dated before the purchase")
         #expect(!Self.pro.covers(released: through.addingTimeInterval(1)))
         #expect(Self.pro.inForce(at: Self.now, released: through) == Self.pro)
         let later = Self.pro.inForce(at: Self.now, released: through.addingTimeInterval(Self.day))
@@ -139,6 +152,57 @@ import Testing
         var settled = Self.pro
         settled.validThrough = nil
         #expect(settled.inForce(at: through.addingTimeInterval(3_000 * Self.day), released: through) == settled)
+    }
+
+    // A renewal paid after the year ended leaves the releases dated in between Free for good, renewing again or not,
+    // and those of the new year Pro (decided 2026-11-28).
+    @Test func aReleaseBetweenAYearAndALateRenewalRunsFree() throws {
+        let ended = Self.now.addingTimeInterval(-40 * Self.day)
+        let renewed = Self.now.addingTimeInterval(-10 * Self.day)
+        var pro = Self.pro
+        pro.updateWindows = [
+            UpdateWindow(from: Date(timeIntervalSince1970: 0), until: ended),
+            UpdateWindow(from: renewed, until: renewed.addingTimeInterval(365 * Self.day)),
+        ]
+        #expect(pro.updatesThrough == renewed.addingTimeInterval(365 * Self.day))
+        #expect(pro.lateRenewals.map(\.ended) == [ended] && pro.lateRenewals.map(\.renewed) == [renewed])
+        let between = EditionLapse.releaseBetweenUpdates(ended: ended, renewed: renewed)
+        for released in [ended.addingTimeInterval(1), Self.now.addingTimeInterval(-20 * Self.day), renewed - 1] {
+            #expect(!pro.covers(released: released))
+            #expect(pro.inForce(at: Self.now, released: released) == .free(.account, lapse: between), "\(released)")
+        }
+        for released in [ended, renewed, Self.now, ended.addingTimeInterval(-3_000 * Self.day)] {
+            #expect(pro.inForce(at: Self.now, released: released) == pro, "\(released)")
+        }
+        let last = try #require(pro.updatesThrough)
+        #expect(
+            pro.inForce(at: Self.now, released: last + 1)
+                == .free(.account, lapse: .releaseAfterUpdates(updatesThrough: last)))
+    }
+
+    // A token cut to fit the service's signing budget leaves out a license's oldest year, so a release dated before
+    // the next one gets nothing and is said to be before the years listed, never after the last.
+    @Test func aReleaseBeforeTheOldestListedYearRunsFree() throws {
+        let renewed = Self.now.addingTimeInterval(-10 * Self.day)
+        let later = Self.now.addingTimeInterval(400 * Self.day)
+        var pro = Self.pro
+        pro.updateWindows = [
+            UpdateWindow(from: renewed, until: renewed.addingTimeInterval(365 * Self.day)),
+            UpdateWindow(from: later, until: later.addingTimeInterval(365 * Self.day)),
+        ]
+        let before = EditionLapse.releaseBeforeListedUpdates(from: renewed)
+        for released in [renewed - 1, Self.now.addingTimeInterval(-500 * Self.day), Date(timeIntervalSince1970: 0)] {
+            #expect(!pro.covers(released: released))
+            #expect(pro.inForce(at: Self.now, released: released) == .free(.account, lapse: before), "\(released)")
+        }
+        #expect(pro.inForce(at: Self.now, released: renewed) == pro)
+        #expect(
+            UpdateWindow.lapse(released: later - 1, in: try #require(pro.updateWindows))
+                == .releaseBetweenUpdates(ended: renewed.addingTimeInterval(365 * Self.day), renewed: later))
+        let last = try #require(pro.updatesThrough)
+        #expect(
+            pro.inForce(at: Self.now, released: last + 1)
+                == .free(.account, lapse: .releaseAfterUpdates(updatesThrough: last)))
     }
 
     // A Debug build or one from source has no release date; Team and the beta have no year of updates.
@@ -162,13 +226,15 @@ import Testing
     @Test func featuresAreSortedOnceAndCrossWhole() throws {
         let entitlement = Entitlement(
             edition: .pro, basis: .account, features: [.watchdog, .agentSandbox, .moreMachines],
-            updatesThrough: Self.now, validThrough: Self.now, lapse: nil,
+            updateWindows: [UpdateWindow(from: Self.now, until: Self.now)], validThrough: Self.now, lapse: nil,
             renewalPrice: RenewalPrice(amount: Decimal(string: "12.34") ?? 0, currency: "USD"))
         #expect(entitlement.features == [.agentSandbox, .moreMachines, .watchdog])
         for value in [
             entitlement, .beta, .free(.builtFromSource), .free(.account, lapse: .ended(on: Self.now)),
             .free(.account, lapse: .unconfirmed(since: Self.now)),
-            .free(.account, lapse: .releaseAfterUpdates(updatesThrough: Self.now)), .free(.account, lapse: .unreadable),
+            .free(.account, lapse: .releaseAfterUpdates(updatesThrough: Self.now)),
+            .free(.account, lapse: .releaseBetweenUpdates(ended: Self.now, renewed: Self.now + Self.day)),
+            .free(.account, lapse: .releaseBeforeListedUpdates(from: Self.now)), .free(.account, lapse: .unreadable),
             .free(.account, lapse: .macLimit(holders: ["Studio", "Mini"])),
             .free(.account, lapse: .removedFromAccount(on: Self.now)), .free(.account, lapse: .accountLocked),
         ] {
@@ -177,9 +243,39 @@ import Testing
         }
         #expect(
             Set(EditionLapse.EncodedCase.allCases.map(\.rawValue)) == [
-                "ended", "unconfirmed", "releaseAfterUpdates", "unreadable", "macLimit", "removedFromAccount",
-                "accountLocked",
+                "ended", "unconfirmed", "releaseAfterUpdates", "releaseBetweenUpdates", "releaseBeforeListedUpdates",
+                "unreadable", "macLimit", "removedFromAccount", "accountLocked",
             ])
+        let encoded = try JSONEncoder().encode(EditionLapse.releaseBetweenUpdates(ended: Self.now, renewed: Self.now))
+        let object = try #require(try JSONSerialization.jsonObject(with: encoded) as? [String: [String: Double]])
+        #expect(object["releaseBetweenUpdates"].map { Set($0.keys) } == ["ended", "renewed"])
+    }
+
+    // `updatesThrough` is the last window's end and never stored, so a file written by hand, such as a Debug
+    // osmatesd's TestEdition, can't make the two disagree.
+    @Test func updatesThroughComesFromTheWindows() throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let windows = #""updateWindows":[{"from":"1970-01-01T00:00:00Z","until":"2027-01-01T00:00:00Z"}]"#
+        let pro = #"{"edition":"pro","basis":"account","features":["watchdog","moreMachines","watchdog"],"#
+        let decoded = try decoder.decode(Entitlement.self, from: Data((pro + windows + "}").utf8))
+        let end = try Date("2027-01-01T00:00:00Z", strategy: .iso8601)
+        #expect(decoded.updatesThrough == end)
+        #expect(decoded.features == [.moreMachines, .watchdog])
+        for written in ["2027-01-01T00:00:00Z", "2026-06-01T00:00:00Z", "2031-01-01T00:00:00Z"] {
+            let text = pro + windows + #","updatesThrough":"\#(written)"}"#
+            let read = try decoder.decode(Entitlement.self, from: Data(text.utf8))
+            #expect(read == decoded && read.updatesThrough == end, "\(written)")
+        }
+        let withoutWindows = try decoder.decode(
+            Entitlement.self, from: Data((pro + #""updatesThrough":"2027-01-01T00:00:00Z"}"#).utf8))
+        #expect(withoutWindows.updatesThrough == nil && withoutWindows.updateWindows == nil)
+        let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(decoded)) as? [String: Any]
+        #expect(encoded?["updatesThrough"] == nil && encoded?["updateWindows"] != nil)
+        var renewed = decoded
+        renewed.updateWindows?.append(
+            UpdateWindow(from: Self.now, until: Self.now.addingTimeInterval(365 * Self.day)))
+        #expect(renewed.updatesThrough == Self.now.addingTimeInterval(365 * Self.day))
     }
 
     // The version alone tells whether a build is before 1.0.0: a beta of Sparkle's channel from 1.0.0 on is not.

@@ -1469,7 +1469,11 @@ extension ServiceError: CustomStringConvertible {
         case (.unconfirmed?, _), (.unreadable?, _):
             "Its settings stay, and it works again once OSMates confirms the Mac's account."
         case (.releaseAfterUpdates?, _):
-            "Its settings stay. Renew Pro's updates, or install a release from before that date."
+            "Its settings stay. A release from before that date turns it on, and a renewal gives Pro to releases "
+                + "dated from the day you pay."
+        case (.releaseBetweenUpdates?, _), (.releaseBeforeListedUpdates?, _):
+            "Its settings stay. Renewing doesn't change this release, and a later one dated within the current year of "
+                + "updates turns it on."
         // The account has Pro or Team and gives this Mac none of it, so the step is the account's, never a plan.
         case (.macLimit(let holders)?, _): "Its settings stay, and it works again \(Self.onceAMacIsRemoved(holders))."
         case (.removedFromAccount?, _): "Its settings stay, and it works again once this Mac signs in again."
@@ -1497,7 +1501,9 @@ extension ServiceError: CustomStringConvertible {
             case .macLimit(let holders)?: "This Mac runs any number again \(onceAMacIsRemoved(holders))."
             case .removedFromAccount?: "This Mac runs any number again once it signs in again."
             case .accountLocked?: "This Mac runs any number again once the account is unlocked."
-            case .ended?, .unconfirmed?, .releaseAfterUpdates?, .unreadable?, nil: "OSMates Pro runs any number."
+            case .ended?, .unconfirmed?, .releaseAfterUpdates?, .releaseBetweenUpdates?, .releaseBeforeListedUpdates?,
+                .unreadable?, nil:
+                "OSMates Pro runs any number."
             }
         return Explanation(
             problem: "\(machine) can't start\(during): OSMates Free runs \(StartWait.count(limit)) at once.\(lapse)",

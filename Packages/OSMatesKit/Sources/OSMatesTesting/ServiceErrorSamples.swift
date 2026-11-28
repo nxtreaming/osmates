@@ -24,6 +24,11 @@ public enum ServiceErrorSamples {
         .free(.account, lapse: .ended(on: Date(timeIntervalSince1970: 1_796_083_200))),
         .free(.account, lapse: .unconfirmed(since: Date(timeIntervalSince1970: 1_796_083_200))),
         .free(.account, lapse: .releaseAfterUpdates(updatesThrough: Date(timeIntervalSince1970: 1_796_083_200))),
+        .free(
+            .account,
+            lapse: .releaseBetweenUpdates(
+                ended: Date(timeIntervalSince1970: 1_796_083_200), renewed: Date(timeIntervalSince1970: 1_797_811_200))),
+        .free(.account, lapse: .releaseBeforeListedUpdates(from: Date(timeIntervalSince1970: 1_797_811_200))),
         .free(.account, lapse: .unreadable),
         .free(.account, lapse: .macLimit(holders: ["Build Mac", "Studio", "Ada's MacBook Pro"])),
         .free(.account, lapse: .macLimit(holders: [])),

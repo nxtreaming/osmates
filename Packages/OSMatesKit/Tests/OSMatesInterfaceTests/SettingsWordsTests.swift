@@ -86,7 +86,9 @@ import Testing
         .free(.builtFromSource), .beta, .free(.account),
         Entitlement(edition: .pro, basis: .account, features: Set(EditionFeature.allCases)),
         .free(.account, lapse: .ended(on: day)), .free(.account, lapse: .unconfirmed(since: day)),
-        .free(.account, lapse: .releaseAfterUpdates(updatesThrough: day)), .free(.account, lapse: .unreadable),
+        .free(.account, lapse: .releaseAfterUpdates(updatesThrough: day)),
+        .free(.account, lapse: .releaseBetweenUpdates(ended: day, renewed: day.addingTimeInterval(20 * 86_400))),
+        .free(.account, lapse: .releaseBeforeListedUpdates(from: day)), .free(.account, lapse: .unreadable),
         .free(.account, lapse: .macLimit(holders: ["Studio"])), .free(.account, lapse: .macLimit(holders: [])),
         .free(.account, lapse: .removedFromAccount(on: day)), .free(.account, lapse: .accountLocked),
         Entitlement(edition: .team, basis: .account, features: Set(EditionFeature.allCases)),
@@ -165,6 +167,27 @@ import Testing
         for entitlement in Self.standings where entitlement.lapse != nil {
             #expect(EditionWords.standing(entitlement) == EditionWords.standing(entitlement, signedIn: true))
         }
+    }
+
+    // A renewal paid now covers releases dated from that day, so it never gives Pro to the release that runs.
+    @Test func aReleasePastTheYearPromisesNoRenewalForIt() {
+        let words = EditionWords.standing(.free(.account, lapse: .releaseAfterUpdates(updatesThrough: Self.day)))
+        #expect(
+            words
+                == "This release came out after this Mac’s year of Pro updates ended on \(EditionWords.day(Self.day)), "
+                + "so it runs Free. A renewal gives Pro to releases dated from the day you pay. To run Pro now, install "
+                + "a release from before that day.")
+        #expect(!words.contains("Renew Pro") && !words.contains("until you renew"))
+    }
+
+    // A release dated in a year the token left out never reads as one past the last year.
+    @Test func aReleaseBeforeTheOldestListedYearSaysRenewingDoesntHelp() {
+        let words = EditionWords.standing(.free(.account, lapse: .releaseBeforeListedUpdates(from: Self.day)))
+        #expect(
+            words
+                == "This release came out before the oldest year of Pro updates this Mac’s account lists, from "
+                + "\(EditionWords.day(Self.day)), so it runs Free. Renewing doesn’t change that. A later release dated "
+                + "within the current year of updates runs as Pro.")
     }
 
     // Who signed in and the teams whose seat gives Team, this Mac among the account's places, and each Mac's row.

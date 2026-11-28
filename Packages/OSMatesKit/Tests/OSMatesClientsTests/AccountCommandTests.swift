@@ -36,7 +36,8 @@ import Testing
     }
 
     static let pro = Entitlement(
-        edition: .pro, basis: .account, features: [.moreMachines], updatesThrough: fileRunsOut,
+        edition: .pro, basis: .account, features: [.moreMachines],
+        updateWindows: [UpdateWindow(from: fileRunsOut.addingTimeInterval(-365 * 86_400), until: fileRunsOut)],
         validThrough: fileRunsOut)
 
     func eventually<Value>(_ read: () -> Value?) async throws -> Value {
@@ -628,6 +629,25 @@ import Testing
         #expect(
             AccountText.lines(AccountOverview(account: Self.heldOffline, entitlement: Self.pro), now: Self.now)[2]
                 == "This Mac: Build Mac. 2 of 3 Macs in use. Activated without internet until 2027-12-01.")
+    }
+
+    // A renewal paid after the year ended names the releases it leaves Free; the JSON carries each year.
+    @Test func aLateRenewalNamesTheReleasesThatRunFree() throws {
+        var pro = Self.pro
+        let ended = Date(timeIntervalSince1970: 1_796_083_200)
+        let renewed = Date(timeIntervalSince1970: 1_798_675_200)
+        pro.updateWindows = [
+            UpdateWindow(from: ended.addingTimeInterval(-365 * 86_400), until: ended),
+            UpdateWindow(from: renewed, until: Self.fileRunsOut),
+        ]
+        let lines = AccountText.lines(
+            AccountOverview(account: FakeAccountService.signedIn, entitlement: pro), now: Self.now)
+        let through = try #require(lines.firstIndex(of: "Pro on releases through: 2027-12-01"))
+        #expect(lines[through + 1] == "Free on releases between: 2026-12-01 and 2026-12-31 (renewed late)")
+        let overview = AccountOverview(account: FakeAccountService.signedIn, entitlement: pro)
+        try Self.check(overview, "show")
+        let free = Entitlement.free(.account, lapse: .releaseBetweenUpdates(ended: ended, renewed: renewed))
+        try Self.check(AccountOverview(account: FakeAccountService.signedIn, entitlement: free), "show")
     }
 
     @Test func signedOutItShowsTheMachineIDAndBothWaysIn() {

@@ -293,10 +293,23 @@ public struct AccountSettingsView: View {
                 } label: {
                     Text("Pro updates through", bundle: .module)
                     Text(
-                        "Pro stays, for good, on every release dated on or before this day. A later release runs as Free unless you renew.",
+                        "Pro stays, for good, on every release dated up to the end of your first year of updates and within each later one. A later release runs as Free unless you renew before it comes out.",
                         bundle: .module
                     )
                     .foregroundStyle(.primary)
+                }
+                ForEach(Array(entitlement.lateRenewals.enumerated()), id: \.offset) { index, late in
+                    LabeledContent {
+                        Text(verbatim: EditionWords.day(late.renewed))
+                            .accessibilityIdentifier("settings.account.renewedLate.\(index)")
+                    } label: {
+                        Text("Renewed late", bundle: .module)
+                        Text(
+                            "A release dated between the end of the year before, \(EditionWords.day(late.ended)), and this day runs as Free. Renewing doesn’t change that.",
+                            bundle: .module
+                        )
+                        .foregroundStyle(.primary)
+                    }
                 }
             }
             if let valid = entitlement.validThrough {

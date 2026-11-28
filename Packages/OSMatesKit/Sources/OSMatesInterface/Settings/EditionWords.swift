@@ -49,7 +49,17 @@ enum EditionWords {
         case (.releaseAfterUpdates(let date)?, _):
             String(
                 localized:
-                    "This release came out after this Mac’s Pro updates ended on \(day(date)), so it runs Free. Renew Pro’s updates, or install a release from before that day.",
+                    "This release came out after this Mac’s year of Pro updates ended on \(day(date)), so it runs Free. A renewal gives Pro to releases dated from the day you pay. To run Pro now, install a release from before that day.",
+                bundle: .module)
+        case (.releaseBetweenUpdates(let ended, let renewed)?, _):
+            String(
+                localized:
+                    "This release came out between the end of this Mac’s Pro updates on \(day(ended)) and their renewal on \(day(renewed)), so it runs Free. Renewing doesn’t change that. A later release dated within the current year of updates runs as Pro.",
+                bundle: .module)
+        case (.releaseBeforeListedUpdates(let from)?, _):
+            String(
+                localized:
+                    "This release came out before the oldest year of Pro updates this Mac’s account lists, from \(day(from)), so it runs Free. Renewing doesn’t change that. A later release dated within the current year of updates runs as Pro.",
                 bundle: .module)
         case (.unreadable?, _):
             String(

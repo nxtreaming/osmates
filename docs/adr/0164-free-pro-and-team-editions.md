@@ -330,6 +330,31 @@ Some facts shape the seam:
     signature names `webcredentials:account.osmates.com` in its associated domains, and `.customScheme("com.osmates")`
     for `com.osmates:/oauth/callback` otherwise. `SystemWebAuthentication` hands either to `ASWebAuthenticationSession`,
     and the app passes the address the session answered at to osmatesd unread.
+- Points 8, 9, 10 and 19 are amended by [ADR-0212](0212-account-sign-in-and-entitlements.md) on 2026-11-28: a renewal
+  paid after Pro's year ended starts on the day it is paid and pays for no time missed, so a release dated between that
+  end and the payment runs Free, renewed or not. A license's first year starts at 0, so a release dated before the
+  purchase runs as Pro.
+  - Point 8: `Entitlement` holds `updateWindows`, Pro's years of updates as `UpdateWindow` values (`from` and `until`,
+    both included), oldest first and apart, in place of a lone end. `updatesThrough` is the last one's `until`, derived
+    and never stored, so the JSON carries the windows alone, and `lateRenewals` names each gap. `renewalPrice` comes
+    with `updateWindows`.
+  - Point 9: `EditionLapse` gains `releaseBetweenUpdates(ended:renewed:)`, a release dated in a gap, and
+    `releaseBeforeListedUpdates(from:)`, one dated before the first year a token lists, which happens only when the
+    token left the oldest out to fit the service's signing budget. Their words say that renewing doesn't change such a
+    release and a later one dated within the current year runs as Pro.
+    `releaseAfterUpdates` is a release dated after the last year. A renewal paid now covers releases dated from its
+    payment on, never one already out, so its words say that a release from before that date runs as Pro and a
+    renewal gives Pro to releases dated from the day it is paid.
+  - Point 10 reads: `covers(released:)` holds when a release is dated within one of `updateWindows`, which keeps Pro on
+    it for good, or when there are none. `UpdateWindow.lapse(released:in:)` names why another runs Free.
+  - Point 19: `UpdateCoverage.within(_:)` carries the years, and Sparkle offers on its own only a release dated within
+    one. A release dated in a gap, before the first year listed or past the last is left out, and Install Anyway takes
+    it as Free. A release Sparkle lists is already out, so no renewal paid now gives it Pro, and Settings > Updates
+    never offers one for it:
+    - For a release in a gap or before the first year listed, it says that renewing doesn't change it, with no price.
+    - For a release past the last year, it says that the release came out after the year of updates ended, so it
+      runs as Free. A sentence of its own says that a renewal gives Pro to releases dated from the day it is paid,
+      with what it costs when the account gives `renewalPrice`.
 
 Tests: `EditionTests`, `EditionsTests`, `InstalledEditionBuildTests`, `ReleaseStageTests`,
 `PeerRoleTests.theAppThePersonAndAgentsReadTheEdition`, `DaemonRequestAuditTests`, `scripts/test/test-release.sh`,

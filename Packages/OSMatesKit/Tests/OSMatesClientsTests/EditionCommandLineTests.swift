@@ -112,7 +112,8 @@ import Testing
                 "This copy has no account sign-in, and needs none before 1.0.",
             ])
         let pro = Entitlement(
-            edition: .pro, basis: .account, features: [.moreMachines], updatesThrough: Self.ended,
+            edition: .pro, basis: .account, features: [.moreMachines],
+            updateWindows: [UpdateWindow(from: Self.ended.addingTimeInterval(-365 * 86_400), until: Self.ended)],
             validThrough: Self.ended)
         let signedIn = AccountStatus(
             availability: .signedIn, email: "ada@example.com",

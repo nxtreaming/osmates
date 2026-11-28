@@ -16,6 +16,8 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
 - Pro is bought once per person for three Macs, with a year of updates and a renewal. Team is Pro for each named
   seat, and each seat holder's account has three Macs too.
 - A renewal can be bought any time. It adds a year of updates from the later of the current end and the payment date.
+  One paid after the year ended pays for no time missed: a release dated between that end and the payment does not
+  run as Pro (decided 2026-11-28).
 - People sign in in the browser, with an email code or link, a passkey or GitHub.
 - A Mac without internet activates with a file made for its machine ID. A Mac without a browser, reached over SSH,
   signs in with a printed code.
@@ -146,6 +148,9 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
    10. `nbf` and `iat` are no more than 5 minutes ahead of the trusted clock.
    11. `exp` is after it.
    12. `exp` minus `iat` is at most 14 days online, or 366 days with `offline`.
+   13. Each license's `update_windows`, when present, is a non-empty list of `[from, until]` pairs, `from` at or before
+       `until`, each `from` after the `until` before it.
+   - Checks 10 to 13 run again at each use of a token read from disk.
    - **Keys:**
      - `Resources/entitlement-keys.json` in the private package is a JWK Set (RFC 7517) of the current and the next key,
        compiled into the code, and each `kid` is its RFC 7638 thumbprint, which a test checks. A retired key carries
@@ -156,15 +161,22 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
      - A rotation switches signing to the next key, which every build already carries, and retires the current one. The
        release after it brings a new next key, and after a compromise it lists the old `kid` as revoked.
      - A build older than two rotations stops verifying until it is updated.
-     - Until the production keys are recorded, the set holds test keys, and a build without `DEBUG` that finds one
-       verifies nothing and runs Free.
+     - The set holds the service's two production keys, which AWS KMS keeps. A build without `DEBUG` that finds a
+       test key in it verifies nothing and runs Free.
    - **Mapping to an `Entitlement`,** at each check and with no network:
-     - `features` from the `licenses` that are live at the trusted clock and cover this release: no `updates_until`, or
-       one on or after the release's date. Codes this build doesn't know are left out and logged.
+     - `features` from the `licenses` that are live at the trusted clock and cover this release: no `update_windows`,
+       or a window with `from` at or before the release's date and `until` at or after it. A license's first window
+       starts at 0, so a release dated before the purchase is covered. A renewal paid after the year ended leaves a
+       gap whose releases get no features from that license. Codes this build doesn't know are left out and logged.
      - edition `team` when a feature is Team's own, `pro` when any is left, and `free` otherwise, with basis `account`
-     - `updatesThrough` is the latest `updates_until` when every license that grants a feature has one, and
-       `validThrough` is `exp`
-     - `renewalPrice` comes from the service's prices once its pricing names the renewal, and stays empty until then
+     - `updateWindows` are the windows of the licenses that grant a feature, merged where they meet, when every one of
+       them has some; `updatesThrough` is the last one's end, derived and never stored, and `validThrough` is `exp`
+     - Free with `releaseAfterUpdates` or `releaseBetweenUpdates` when the release is dated after the last window or
+       between two, and with `releaseBeforeListedUpdates` when it is dated before the first, which happens only when
+       the token left a license's oldest window out
+     - `renewalPrice` is the `discounted_amount` and `currency` of the first plan of `kind` `renewal` in
+       `GET /v2/pricing` for the plan of a license with windows, in the currency's minor units; none when the prices
+       list no renewal or the call fails
 10. **The trusted clock.**
     - A mark is kept in the private package's folder.
     - It rises only from times the service vouches for: a verified `iat`, or the `Date` of an answer from the account
@@ -179,7 +191,8 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
       reports the network back after a failure.
     - A failure tries again after 1 minute, doubling up to 1 hour, or after `Retry-After` when that is later.
     - Order: token refresh, `POST /v2/devices` only when the Mac is new or its name or versions changed, the
-      entitlement, then `GET /v2/me` and `GET /v2/devices`.
+      entitlement, `GET /v2/pricing` without the access token when a live license has update windows, then
+      `GET /v2/me` and `GET /v2/devices`.
     - The cache keeps `entitlement.jwt`, `offline.jwt` and `state.json`, each replaced whole at 0600 and verified again
       on load. No token goes in `state.json`. The valid token with the latest `iat` answers.
     - The service's answers:
@@ -208,6 +221,10 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
     - `macLimit(holders:)`: the account's three Macs are in use
     - `removedFromAccount(on:)`: the service refused this Mac's refresh token after a removal, a lock or a reuse
     - `accountLocked`
+    - `releaseBetweenUpdates(ended:renewed:)`: this release is dated between a year of updates and a renewal paid after
+      it ended, which renewing again doesn't change
+    - `releaseBeforeListedUpdates(from:)`: this release is dated before the oldest year of updates the token lists,
+      which renewing doesn't change either
     Each has its standing and suggestion words. A refusal on such a Mac offers Account Settings first, as on a Mac
     whose Pro lapsed. A network failure keeps the cached word until it expires.
 14. **The XPC surface** (`OSMatesContracts`):
@@ -289,8 +306,9 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
     an update to verify again.
   - Until the app has an associated domain, the browser answers at the private-use scheme, which the session alone
     receives.
-  - `renewalPrice` and the release's check of the service's prices wait until the service's pricing names the
-    renewal.
+  - The release's check of the service's prices waits for the first release that sells.
+  - A token cut to fit the service's 4096-byte signing budget leaves out a license's oldest window, and a release
+    dated in it gets nothing from that license. It runs Free with `releaseBeforeListedUpdates`.
 - **Free and builds from source** send nothing and show no sign-in.
 
 ## Alternatives

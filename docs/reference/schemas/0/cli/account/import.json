@@ -228,6 +228,51 @@
           "type": "object"
         },
         {
+          "properties": {
+            "releaseBetweenUpdates": {
+              "properties": {
+                "ended": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "renewed": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ended",
+                "renewed"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "releaseBetweenUpdates"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "releaseBeforeListedUpdates": {
+              "properties": {
+                "from": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "releaseBeforeListedUpdates"
+          ],
+          "type": "object"
+        },
+        {
           "enum": [
             "unreadable"
           ],
@@ -303,9 +348,11 @@
         "renewalPrice": {
           "$ref": "#/$defs/RenewalPrice"
         },
-        "updatesThrough": {
-          "format": "date-time",
-          "type": "string"
+        "updateWindows": {
+          "items": {
+            "$ref": "#/$defs/UpdateWindow"
+          },
+          "type": "array"
         },
         "validThrough": {
           "format": "date-time",
@@ -331,6 +378,23 @@
       "required": [
         "amount",
         "currency"
+      ],
+      "type": "object"
+    },
+    "UpdateWindow": {
+      "properties": {
+        "from": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "until": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "until"
       ],
       "type": "object"
     }

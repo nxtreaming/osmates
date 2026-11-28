@@ -84,7 +84,8 @@ final class AccountSettingsUITests: UITestCase {
     func testProShowsItsYearOfUpdates() throws {
         try launch(
             Entitlement(
-                edition: .pro, basis: .account, features: Set(EditionFeature.allCases), updatesThrough: Self.day,
+                edition: .pro, basis: .account, features: Set(EditionFeature.allCases),
+                updateWindows: [UpdateWindow(from: Self.day.addingTimeInterval(-365 * 86_400), until: Self.day)],
                 validThrough: Self.day.addingTimeInterval(-300 * 86_400)))
         SettingsUITestSupport.open("Account", in: app)
 
