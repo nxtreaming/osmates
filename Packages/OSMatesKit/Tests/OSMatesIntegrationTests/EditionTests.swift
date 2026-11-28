@@ -30,6 +30,8 @@ extension IntegrationTests {
             try restartDaemon()
             defer {
                 environment.deleteDefault(IntegrationEnvironment.daemonLabel, "TestEdition")
+                // Back to the edition the suites after this one run with.
+                _ = try? environment.setRunEdition()
                 try? restartDaemon()
                 try? FileManager.default.removeItem(at: file)
             }

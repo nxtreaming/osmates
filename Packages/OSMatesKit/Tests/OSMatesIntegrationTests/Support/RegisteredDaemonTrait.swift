@@ -20,6 +20,8 @@ struct RegisteredDaemonTrait: SuiteTrait, TestScoping {
         if !wasRegistered {
             try environment.registerDaemon()
         }
+        let edition = environment.editionBeforeRun
+        defer { environment.putBackEdition(edition) }
         try environment.ensureDaemonRunsFromApp()
         defer {
             if !wasRegistered {
