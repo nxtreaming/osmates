@@ -6,9 +6,6 @@ Packages/*/.build/
 Packages/OSMatesKit/Frameworks/
 DerivedData/
 
-# The official app's private package, a checkout only the official build has (docs/development/building.md#editions).
-/Packages/OSMatesEdition/Pro/
-
 # Per-user Xcode state; the project and its shared data (scheme, workspace settings, Package.resolved) are committed.
 xcuserdata/
 

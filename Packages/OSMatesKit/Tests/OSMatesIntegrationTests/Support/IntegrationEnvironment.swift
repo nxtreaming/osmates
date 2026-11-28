@@ -736,7 +736,13 @@ extension IntegrationEnvironment {
     // Another build with the same bundle identifier, such as Xcode's in DerivedData, can own the LaunchAgent, and
     // its daemon may not understand this build's CLI.
     func ensureDaemonRunsFromApp() throws {
-        if (try? daemonExecutable())?.hasPrefix(app.path) == true, (try? daemonPredatesBuild()) == false { return }
+        let editionChanged = try setRunEdition()
+        if (try? daemonExecutable())?.hasPrefix(app.path) == true, (try? daemonPredatesBuild()) == false {
+            if editionChanged {
+                try run(URL(filePath: "/bin/launchctl"), "kickstart", "-k", "gui/\(getuid())/\(Self.daemonLabel)")
+            }
+            return
+        }
         try run(
             URL(
                 filePath: "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/"
@@ -746,6 +752,54 @@ extension IntegrationEnvironment {
         let executable = try daemonExecutable() ?? "unknown"
         guard executable.hasPrefix(app.path) else {
             throw CommandFailure(command: "osmatesd", output: "runs from \(executable), not from \(app.path)")
+        }
+    }
+
+    // A Debug osmatesd with the private package follows its account, signed out here, so Pro suites need TestEdition.
+    // The default is per user, read by every checkout's Debug osmatesd, so a run sets it only while it lasts.
+    static let carriesPrivatePackage = FileManager.default.fileExists(
+        atPath: repository.appending(path: "Packages/OSMatesEdition/Pro/Package.swift").path)
+
+    static let proEntitlement = Entitlement(
+        edition: .pro, basis: .account, features: Set(EditionFeature.allCases.filter { $0.edition == .pro }))
+
+    var proEdition: URL { workDirectory.appending(path: "pro-edition.json") }
+
+    static func isRunEdition(_ path: String) -> Bool { path.hasSuffix("/integration/pro-edition.json") }
+
+    var testEdition: String? {
+        (try? run(URL(filePath: "/usr/bin/defaults"), "read", Self.daemonLabel, "TestEdition"))?
+            .trimmingCharacters(in: .newlines)
+    }
+
+    // Pro with the private package; without it, no Pro edition that a run cut short left in any checkout. True when
+    // it changed the default, which osmatesd reads at its launch only.
+    func setRunEdition() throws -> Bool {
+        let named = testEdition
+        guard Self.carriesPrivatePackage else {
+            guard let named, Self.isRunEdition(named) else { return false }
+            deleteDefault(Self.daemonLabel, "TestEdition")
+            return true
+        }
+        try FileManager.default.createDirectory(at: workDirectory, withIntermediateDirectories: true)
+        try JSONEncoder().encode(Self.proEntitlement).write(to: proEdition, options: .atomic)
+        guard named != proEdition.path else { return false }
+        try writeDefault(Self.daemonLabel, "TestEdition", proEdition.path)
+        return true
+    }
+
+    // The default before the run, for `putBackEdition(_:)`; a Pro edition a run left counts as none.
+    var editionBeforeRun: String? { testEdition.flatMap { Self.isRunEdition($0) ? nil : $0 } }
+
+    func putBackEdition(_ named: String?) {
+        guard Self.carriesPrivatePackage else { return }
+        if let named {
+            try? writeDefault(Self.daemonLabel, "TestEdition", named)
+        } else {
+            deleteDefault(Self.daemonLabel, "TestEdition")
+        }
+        if isDaemonRegistered {
+            _ = try? run(URL(filePath: "/bin/launchctl"), "kickstart", "-k", "gui/\(getuid())/\(Self.daemonLabel)")
         }
     }
 
