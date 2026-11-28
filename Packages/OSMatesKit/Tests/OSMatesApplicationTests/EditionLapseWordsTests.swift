@@ -77,13 +77,13 @@ import Testing
         }
     }
 
-    // A renewal paid now covers releases dated from that day, so it takes a later release to run Pro again.
-    @Test func aReleasePastTheYearSaysToRenewAndInstallALaterOne() {
+    // A renewal paid now covers releases dated from that day, so it never gives Pro to the release that runs.
+    @Test func aReleasePastTheYearPromisesNoRenewalForIt() {
         let entitlement = Entitlement.free(.account, lapse: .releaseAfterUpdates(updatesThrough: Self.day))
         #expect(
             ServiceError.editionRequired(.keepMacAwake, entitlement).explanation.suggestion
-                == "Its settings stay. Renew Pro's updates and install a later release, or install a release from "
-                + "before that date.")
+                == "Its settings stay. A release from before that date turns it on, and a renewal gives Pro to releases "
+                + "dated from the day you pay.")
     }
 
     // A release dated between a year and a late renewal runs Free for good: renewing is no step, a later release is.
@@ -105,6 +105,21 @@ import Testing
         #expect(limit.explanation.problem.description.hasSuffix(entitlement.standing))
     }
 
+    // A release dated in a year the token left out runs Free whatever is renewed now; a later release is the step.
+    @Test func aReleaseBeforeTheOldestListedYearSaysRenewingDoesntHelp() {
+        let entitlement = Entitlement.free(.account, lapse: .releaseBeforeListedUpdates(from: Self.renewed))
+        #expect(
+            entitlement.standing
+                == "This Mac runs OSMates Free: this release came out before the oldest year of Pro updates its "
+                + "account lists, from 2026-12-21.")
+        let refusal = ServiceError.editionRequired(.keepMacAwake, entitlement).explanation
+        #expect(
+            refusal.suggestion
+                == "Its settings stay. Renewing doesn't change this release, and a later one dated within the current "
+                + "year of updates turns it on.")
+        #expect(refusal.actions == [.accountSettings, .openPage(.plans)])
+    }
+
     // A Mac that never had a plan still hears what adds it.
     @Test func aMacWithoutALapseStillHearsThePlans() {
         let explanation = ServiceError.editionRequired(.keepMacAwake, .free(.account)).explanation
@@ -115,8 +130,8 @@ import Testing
     @Test func everyLapseHasItsOwnStanding() {
         let lapses: [EditionLapse] =
             [.ended(on: Self.day), .unconfirmed(since: Self.day), .releaseAfterUpdates(updatesThrough: Self.day)]
-            + [.releaseBetweenUpdates(ended: Self.day, renewed: Self.renewed), .releaseBeforeUpdates(began: Self.day)]
-            + [.unreadable] + Self.onTheAccount
+            + [.releaseBetweenUpdates(ended: Self.day, renewed: Self.renewed)]
+            + [.releaseBeforeListedUpdates(from: Self.renewed), .unreadable] + Self.onTheAccount
         #expect(Set(lapses.map(\.encodedCase)) == Set(EditionLapse.EncodedCase.allCases))
         let standings = lapses.map { Entitlement.free(.account, lapse: $0).standing }
         #expect(Set(standings).count == lapses.count)

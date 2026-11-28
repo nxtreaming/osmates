@@ -108,16 +108,9 @@ public struct UpdatesSettingsView: View {
                 Text(
                     "Installed, it runs as OSMates Free, and renewing doesn’t change that. This version keeps Pro.",
                     bundle: .module)
-            } else if let price = account?.entitlement?.renewalPrice {
-                Text(
-                    "Installed, it runs as OSMates Free. Renewing Pro’s updates costs \(price.amount, format: .currency(code: price.currency)) and covers releases dated from the day you pay, not this one. This version keeps Pro.",
-                    bundle: .module
-                )
-                .accessibilityIdentifier("settings.updates.renewalPrice")
             } else {
-                Text(
-                    "Installed, it runs as OSMates Free. Renewing Pro’s updates covers releases dated from the day you pay, not this one. This version keeps Pro.",
-                    bundle: .module)
+                Text("Installed, it runs as OSMates Free. This version keeps Pro.", bundle: .module)
+                renewal
             }
             ButtonRow {
                 if yearEnded {
@@ -152,7 +145,7 @@ public struct UpdatesSettingsView: View {
         } message: {
             if yearEnded {
                 Text(
-                    "It runs as OSMates Free: two machines at once and none of Pro’s features. Machines and their settings stay, and a later release dated after you renew runs as Pro.",
+                    "It runs as OSMates Free: two machines at once and none of Pro’s features. Machines and their settings stay. A renewal gives Pro to releases dated from the day you pay.",
                     bundle: .module)
             } else {
                 Text(
@@ -168,16 +161,29 @@ public struct UpdatesSettingsView: View {
             Text(
                 "OSMates \(release.version) came out between the end of this Mac’s Pro updates on \(ended, format: .dateTime.day().month().year()) and their renewal on \(renewed, format: .dateTime.day().month().year()).",
                 bundle: .module)
-        case .releaseBeforeUpdates(let began):
+        case .releaseBeforeListedUpdates(let from):
             Text(
-                "OSMates \(release.version) came out before this Mac’s Pro updates began on \(began, format: .dateTime.day().month().year()).",
+                "OSMates \(release.version) came out before the oldest year of Pro updates this Mac’s account lists, from \(from, format: .dateTime.day().month().year()).",
                 bundle: .module)
         case .releaseAfterUpdates(let end):
             Text(
-                "OSMates \(release.version) came out after this Mac’s Pro updates ended on \(end, format: .dateTime.day().month().year()).",
+                "OSMates \(release.version) came out after this Mac’s year of Pro updates ended on \(end, format: .dateTime.day().month().year()).",
                 bundle: .module)
         case .ended, .unconfirmed, .unreadable, .macLimit, .removedFromAccount, .accountLocked:
             Text(verbatim: release.version)
+        }
+    }
+
+    // A sentence of its own: a renewal never gives Pro to the release listed above (ADR-0164 point 19).
+    @ViewBuilder private var renewal: some View {
+        if let price = account?.entitlement?.renewalPrice {
+            Text(
+                "A renewal costs \(price.amount, format: .currency(code: price.currency)) and gives Pro to releases dated from the day you pay.",
+                bundle: .module
+            )
+            .accessibilityIdentifier("settings.updates.renewalPrice")
+        } else {
+            Text("A renewal gives Pro to releases dated from the day you pay.", bundle: .module)
         }
     }
 

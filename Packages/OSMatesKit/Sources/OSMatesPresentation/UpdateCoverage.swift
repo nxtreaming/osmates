@@ -14,7 +14,7 @@ public enum UpdateCoverage: Equatable, Sendable {
     public init?(_ entitlement: Entitlement) {
         switch entitlement.lapse {
         case .unconfirmed?, .unreadable?, .macLimit?, .removedFromAccount?, .accountLocked?: return nil
-        case .ended?, .releaseAfterUpdates?, .releaseBetweenUpdates?, .releaseBeforeUpdates?, nil: break
+        case .ended?, .releaseAfterUpdates?, .releaseBetweenUpdates?, .releaseBeforeListedUpdates?, nil: break
         }
         self = entitlement.updateWindows.map(Self.within) ?? .every
     }

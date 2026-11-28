@@ -190,8 +190,9 @@ public enum EditionLapse: Codable, Hashable, Sendable, CustomStringConvertible {
     case releaseAfterUpdates(updatesThrough: Date)
     // This release is dated between a year of updates and a renewal paid after it ended, which no renewal covers.
     case releaseBetweenUpdates(ended: Date, renewed: Date)
-    // This release is dated before the license's first year of updates.
-    case releaseBeforeUpdates(began: Date)
+    // This release is dated before the oldest year of updates the account lists: a token cut to fit the service's
+    // signing budget leaves older years out.
+    case releaseBeforeListedUpdates(from: Date)
     // The account's word on this Mac could not be read.
     case unreadable
     // The account's Macs, by name, hold all its places, so this one holds none.
@@ -209,8 +210,8 @@ public enum EditionLapse: Codable, Hashable, Sendable, CustomStringConvertible {
         case .releaseBetweenUpdates(let ended, let renewed):
             "this release came out between the updates through \(ended.formatted(.iso8601)) and their renewal on "
                 + renewed.formatted(.iso8601)
-        case .releaseBeforeUpdates(let began):
-            "this release came out before the updates from \(began.formatted(.iso8601))"
+        case .releaseBeforeListedUpdates(let from):
+            "this release came out before the oldest updates the account lists, from \(from.formatted(.iso8601))"
         case .unreadable: "the account's word on this Mac could not be read"
         case .macLimit(let holders): "the account's Macs are all in use (\(holders.count))"
         case .removedFromAccount(let date): "the account signed this Mac out on \(date.formatted(.iso8601))"
@@ -235,13 +236,14 @@ public struct UpdateWindow: Codable, Hashable, Sendable {
 
     // Why a release outside `windows`, oldest first and apart, runs Free; nil when one covers it or it has no date.
     public static func lapse(released: Date?, in windows: [UpdateWindow]) -> EditionLapse? {
-        guard let released, let last = windows.last, !windows.contains(where: { $0.contains(released) }) else {
-            return nil
-        }
-        guard released < last.until, let next = windows.firstIndex(where: { released < $0.from }) else {
+        guard let released, let first = windows.first, let last = windows.last,
+            !windows.contains(where: { $0.contains(released) })
+        else { return nil }
+        // A first year starts at 0, so only a token that leaves it out lists a later year first.
+        guard first.from <= released else { return .releaseBeforeListedUpdates(from: first.from) }
+        guard let next = windows.firstIndex(where: { released < $0.from }) else {
             return .releaseAfterUpdates(updatesThrough: last.until)
         }
-        guard next > 0 else { return .releaseBeforeUpdates(began: windows[next].from) }
         return .releaseBetweenUpdates(ended: windows[next - 1].until, renewed: windows[next].from)
     }
 }
@@ -268,10 +270,7 @@ public struct Entitlement: Codable, Hashable, Sendable, CustomStringConvertible 
     // Sorted, each once; the only thing a gate reads.
     public var features: [EditionFeature]
     // Pro's years of updates, oldest first and apart; none covers every release (ADR-0164 point 10).
-    public var updateWindows: [UpdateWindow]? {
-        didSet { updatesThrough = updateWindows?.last?.until }
-    }
-    public private(set) var updatesThrough: Date?
+    public var updateWindows: [UpdateWindow]?
     // The account's word holds until then; past it the Mac runs Free until it hears again.
     public var validThrough: Date?
     public var lapse: EditionLapse?
@@ -286,17 +285,16 @@ public struct Entitlement: Codable, Hashable, Sendable, CustomStringConvertible 
         self.basis = basis
         self.features = features.sorted()
         self.updateWindows = updateWindows
-        updatesThrough = updateWindows?.last?.until
         self.validThrough = validThrough
         self.lapse = lapse
         self.renewalPrice = renewalPrice
     }
 
     private enum CodingKeys: String, CodingKey {
-        case edition, basis, features, updateWindows, updatesThrough, validThrough, lapse, renewalPrice
+        case edition, basis, features, updateWindows, validThrough, lapse, renewalPrice
     }
 
-    // `updatesThrough` is written for readers and comes from the windows, so one that disagrees is refused.
+    // Through `init`, so a file written by hand gets its features sorted and each once.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
@@ -307,10 +305,6 @@ public struct Entitlement: Codable, Hashable, Sendable, CustomStringConvertible 
             validThrough: try container.decodeIfPresent(Date.self, forKey: .validThrough),
             lapse: try container.decodeIfPresent(EditionLapse.self, forKey: .lapse),
             renewalPrice: try container.decodeIfPresent(RenewalPrice.self, forKey: .renewalPrice))
-        if let written = try container.decodeIfPresent(Date.self, forKey: .updatesThrough), written != updatesThrough {
-            throw DecodingError.dataCorruptedError(
-                forKey: .updatesThrough, in: container, debugDescription: "It isn't the last update window's end.")
-        }
     }
 
     public static func free(_ basis: EditionBasis, lapse: EditionLapse? = nil) -> Entitlement {
@@ -336,6 +330,11 @@ public struct Entitlement: Codable, Hashable, Sendable, CustomStringConvertible 
         case .add: features.contains(feature)
         case .keep: features.contains(feature) || feature.keepsWhatIsSet
         }
+    }
+
+    // The last year's end, which is never stored, so it can't disagree with the windows.
+    public var updatesThrough: Date? {
+        updateWindows?.last?.until
     }
 
     // A build without a release date, a Debug build or one from source, is covered.
@@ -382,8 +381,9 @@ public struct Entitlement: Codable, Hashable, Sendable, CustomStringConvertible 
         case (.releaseBetweenUpdates(let ended, let renewed)?, _):
             return "\(runs): this release came out between the end of its Pro updates on \(day(ended)) and their "
                 + "renewal on \(day(renewed))."
-        case (.releaseBeforeUpdates(let began)?, _):
-            return "\(runs): this release came out before its Pro updates began on \(day(began))."
+        case (.releaseBeforeListedUpdates(let from)?, _):
+            return "\(runs): this release came out before the oldest year of Pro updates its account lists, from "
+                + "\(day(from))."
         case (.unreadable?, _): return "\(runs): its account couldn't be read."
         case (.macLimit(let holders)?, _): return "\(runs): \(Self.inUse(holders.count))."
         case (.removedFromAccount(let date)?, _): return "\(runs): it was signed out by its account on \(day(date))."

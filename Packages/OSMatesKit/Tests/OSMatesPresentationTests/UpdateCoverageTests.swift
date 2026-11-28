@@ -16,7 +16,8 @@ import Testing
 
     static let day: TimeInterval = 86_400
     static let end = Date(timeIntervalSince1970: 1_800_000_000)
-    static let year = [UpdateWindow(from: end.addingTimeInterval(-365 * day), until: end)]
+    // The account starts a license's first year at 0.
+    static let year = [UpdateWindow(from: Date(timeIntervalSince1970: 0), until: end)]
     static let before = Release(version: 12, released: end.addingTimeInterval(-30 * day))
     static let onTheDay = Release(version: 13, released: end)
     static let after = Release(version: 14, released: end.addingTimeInterval(1))
@@ -92,9 +93,22 @@ import Testing
         #expect(coverage.lapse(released: Self.onTheDay.released) == nil)
         #expect(coverage.lapse(released: Self.after.released) == .releaseAfterUpdates(updatesThrough: Self.end))
         #expect(coverage.lapse(released: nil) == .releaseAfterUpdates(updatesThrough: Self.end))
-        let first = Self.year[0].from
-        #expect(coverage.lapse(released: first - 1) == .releaseBeforeUpdates(began: first))
+        #expect(coverage.lapse(released: Self.end.addingTimeInterval(-3_000 * Self.day)) == nil, "before the purchase")
         #expect(UpdateCoverage.every.lapse(released: Self.after.released) == nil)
+    }
+
+    // A token cut to fit the service's signing budget leaves out the oldest year, so its first lists a later start.
+    @Test func aReleaseBeforeTheOldestListedYearIsLeftOut() {
+        let renewed = Self.end.addingTimeInterval(-100 * Self.day)
+        let coverage = UpdateCoverage.within([UpdateWindow(from: renewed, until: Self.end)])
+        let older = Release(version: 11, released: renewed - 1)
+        #expect(coverage.lapse(released: older.released) == .releaseBeforeListedUpdates(from: renewed))
+        #expect(coverage.lapse(released: renewed) == nil)
+        let newer = Release(version: 12, released: renewed)
+        let (offer, uncovered) = offer(coverage, [older, newer])
+        #expect(item(offer) == newer && uncovered == nil)
+        let lapse = EditionLapse.releaseBeforeListedUpdates(from: renewed)
+        #expect(UpdateCoverage(.free(.account, lapse: lapse)) == .every)
     }
 
     @Test func withoutAYearSparklePicksAsItDoes() {
@@ -113,7 +127,6 @@ import Testing
         #expect(UpdateCoverage(.free(.account)) == .every)
         #expect(UpdateCoverage(.free(.account, lapse: .ended(on: Self.end))) == .every)
         #expect(UpdateCoverage(.free(.account, lapse: .releaseAfterUpdates(updatesThrough: Self.end))) == .every)
-        #expect(UpdateCoverage(.free(.account, lapse: .releaseBeforeUpdates(began: Self.end))) == .every)
         #expect(UpdateCoverage(.free(.account, lapse: .unconfirmed(since: Self.end))) == nil)
         #expect(UpdateCoverage(.free(.account, lapse: .unreadable)) == nil)
         #expect(UpdateCoverage(.free(.account, lapse: .macLimit(holders: ["Studio"]))) == nil)

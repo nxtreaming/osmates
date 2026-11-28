@@ -254,21 +254,21 @@
         },
         {
           "properties": {
-            "releaseBeforeUpdates": {
+            "releaseBeforeListedUpdates": {
               "properties": {
-                "began": {
+                "from": {
                   "format": "date-time",
                   "type": "string"
                 }
               },
               "required": [
-                "began"
+                "from"
               ],
               "type": "object"
             }
           },
           "required": [
-            "releaseBeforeUpdates"
+            "releaseBeforeListedUpdates"
           ],
           "type": "object"
         },
@@ -353,10 +353,6 @@
             "$ref": "#/$defs/UpdateWindow"
           },
           "type": "array"
-        },
-        "updatesThrough": {
-          "format": "date-time",
-          "type": "string"
         },
         "validThrough": {
           "format": "date-time",

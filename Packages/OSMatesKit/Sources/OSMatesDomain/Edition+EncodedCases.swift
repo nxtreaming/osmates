@@ -2,7 +2,7 @@ import Foundation
 
 extension EditionLapse: EncodedCases {
     public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
-        case ended, unconfirmed, releaseAfterUpdates, releaseBetweenUpdates, releaseBeforeUpdates, unreadable,
+        case ended, unconfirmed, releaseAfterUpdates, releaseBetweenUpdates, releaseBeforeListedUpdates, unreadable,
             macLimit, removedFromAccount, accountLocked
     }
 
@@ -12,7 +12,7 @@ extension EditionLapse: EncodedCases {
         case .unconfirmed: .unconfirmed
         case .releaseAfterUpdates: .releaseAfterUpdates
         case .releaseBetweenUpdates: .releaseBetweenUpdates
-        case .releaseBeforeUpdates: .releaseBeforeUpdates
+        case .releaseBeforeListedUpdates: .releaseBeforeListedUpdates
         case .unreadable: .unreadable
         case .macLimit: .macLimit
         case .removedFromAccount: .removedFromAccount
@@ -30,7 +30,7 @@ extension EditionLapse {
         case .releaseAfterUpdates: self = .releaseAfterUpdates(updatesThrough: try coded.value("updatesThrough"))
         case .releaseBetweenUpdates:
             self = .releaseBetweenUpdates(ended: try coded.value("ended"), renewed: try coded.value("renewed"))
-        case .releaseBeforeUpdates: self = .releaseBeforeUpdates(began: try coded.value("began"))
+        case .releaseBeforeListedUpdates: self = .releaseBeforeListedUpdates(from: try coded.value("from"))
         case .unreadable: self = .unreadable
         case .macLimit: self = .macLimit(holders: try coded.value("holders"))
         case .removedFromAccount: self = .removedFromAccount(on: try coded.value("on"))
@@ -60,9 +60,9 @@ extension EditionLapse {
             var values = CaseEncoder.values(encodedCase, to: encoder)
             try values.encode(ended, "ended")
             try values.encode(renewed, "renewed")
-        case .releaseBeforeUpdates(let began):
+        case .releaseBeforeListedUpdates(let from):
             var values = CaseEncoder.values(encodedCase, to: encoder)
-            try values.encode(began, "began")
+            try values.encode(from, "from")
         }
     }
 }
