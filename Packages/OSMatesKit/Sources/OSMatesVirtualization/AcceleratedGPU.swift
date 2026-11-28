@@ -211,12 +211,14 @@ public final class AcceleratedGPU: NSObject, VZCustomVirtioDeviceConfigurationDe
     }
 
     public func customVirtioDeviceWillReset(_ device: VZCustomVirtioDevice) {
+        Self.logger.notice("The guest resets the GPU")
         driverEnded()
         transport.reset()
     }
 
     // Guest memory mappings do not outlive the machine; the renderer waits for a start or `stop`.
     public func customVirtioDeviceWillStop(_ device: VZCustomVirtioDevice) {
+        Self.logger.notice("The GPU stops with the machine")
         driverEnded()
         transport.reset()
     }

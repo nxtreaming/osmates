@@ -194,6 +194,8 @@ public struct LinuxDesktop: Codable, Hashable, Sendable, Identifiable {
         apt-get clean
         fstrim / > "$console" 2>&1
         { mkdir -p "${marker%/*}" && touch "$marker"; } || fail marker $?
+        # osmatesd turns off a guest that has not stopped soon after the line.
+        sync
         say installed
         systemctl --no-block poweroff
 
