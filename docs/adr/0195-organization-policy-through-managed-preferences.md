@@ -141,9 +141,11 @@ Some facts shape the decision:
   out nothing more. One that leaves them as they were, such as `--mode open` on a machine made open before the
   profile, is checked like any other, so it is refused by its key while the machine is wider than the keys. A guest
   check saw it taken and printed as Open, although each start narrows it.
+- Point 8 is amended on 2026-11-28: an MCP session reads the keys within the same 5 seconds as the edition
+  ([ADR-0164](0164-free-pro-and-team-editions.md) point 15); keys not read by then add nothing to its instructions.
 
 Tests: `ManagedPolicyTests`, `ManagedProfileTests`, `ManagedPreferencesTests`, `SupervisorManagedPolicyTests`,
 `RemoteManagedPolicyTests`, `VirtualMachineRunnerTests.dragAndDropOffRefusesDropsAndDragsByItsKey`, `PolicyTextTests`,
 `MCPManagedPolicyTests`, `EditionTests.aLapseKeepsTheProtectionsSetAndStopsTheRestAtTheirNextUse`,
 `DaemonRequestAuditTests`, `MachineSettingsScreenshots.sharingAndNetworkManaged`, `AgentsRemoteScreenshots.remoteManaged`,
-`GuideTests`.
+`GuideTests`, `MCPSilentDaemonTests.discoverAnswersWithinTheLimitWithoutTheEdition`.

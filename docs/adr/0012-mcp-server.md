@@ -86,5 +86,10 @@ It reads a finished task's result from `tasks/get`. Codex 0.167.0 still opens wi
   which waits for the instructions' edition and policy ([ADR-0164](0164-free-pro-and-team-editions.md)). A legacy
   client's next request, sent before that reply, takes the version; it got `-32602` before. A resumed session's
   replayed `initialize` no longer waits for its reply.
+- Point 3 is amended on 2026-11-28: once its input ends, `osmates mcp` gives the calls still running 60 seconds to
+  answer, then answers each one still running with JSON-RPC's -32603 and exits. Before, it waited for every call, so a
+  call `osmatesd` never answered, as when launchd cannot spawn it, kept the process for good. A regular file as
+  standard input is read as lines are asked for, since kqueue never reports a file's end; a pipe, a socket, a terminal
+  or `/dev/null` is read when kqueue says it is readable. Before, `osmates mcp serve < file` never exited.
 
-Tests: `IntegrationTests.AgentProtocol`, `OSMatesMCPTests`, `MCPProtocolTests.cachesForEveryoneOnlyWhatIsTheSameForEveryone`, `IntegrationTests.ClientContract`, `claudeCodeFollowsATaskToItsResult`, `codexSeesTheScreen`, `MCPProtocolTests.aRequestRightAfterInitializeTakesItsVersion`.
+Tests: `IntegrationTests.AgentProtocol`, `OSMatesMCPTests`, `MCPProtocolTests.cachesForEveryoneOnlyWhatIsTheSameForEveryone`, `IntegrationTests.ClientContract`, `claudeCodeFollowsATaskToItsResult`, `codexSeesTheScreen`, `MCPProtocolTests.aRequestRightAfterInitializeTakesItsVersion`, `MCPSilentDaemonTests`, `StdioInputTests`.
