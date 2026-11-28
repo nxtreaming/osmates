@@ -124,6 +124,6 @@ Choose **OSMates > Settings…** (⌘,).
 - **Agents**: [connect agent apps](agents.md#register-osmates-with-your-agent).
 - **Command Line**: [add `osmates` to Terminal](install.md#add-the-command-line) or turn on [ssh by name](ssh.md#reach-machines-by-name).
 - **Remote**: HTTP connections, paired computers and tokens. See [Remote](remote.md).
-- **Account**: your [edition](editions.md) and what Pro adds.
+- **Account**: your [edition](editions.md), what Pro adds, and [your account and its Macs](account.md).
 - **Updates**: automatic checks, beta versions and **Check Now**. See [Update OSMates](install.md#update-osmates).
 - **Privacy**: crash reports and usage statistics. See [Send reports](diagnostics.md#send-crash-reports-and-usage-statistics).

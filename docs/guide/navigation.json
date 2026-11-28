@@ -1,7 +1,7 @@
 [
   {
     "title": "Get started",
-    "pages": ["index", "requirements", "install", "editions", "create-machine", "import-machine", "app"]
+    "pages": ["index", "requirements", "install", "editions", "account", "create-machine", "import-machine", "app"]
   },
   {
     "title": "Use machines",

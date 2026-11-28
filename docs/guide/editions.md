@@ -8,7 +8,7 @@ OSMates comes as Free, Pro and Team. Free needs no account and runs two machines
 |---|---|---|
 | Free | Personal use, learning and teaching, unpaid open-source work, non-profits, public or non-profit schools | 2 |
 | Pro | Work use, by one person on up to 3 Macs | Any number |
-| Team | Work use in an organization, Pro for each named seat | Any number |
+| Team | Work use in an organization, Pro for each named seat on up to 3 Macs | Any number |
 
 Plans and prices are at https://osmates.com/pricing.
 
@@ -50,6 +50,8 @@ osmates account
 
 It shows the edition, how many machines can run at once, and the Pro and Team features. Add `--json` for a script.
 
+To use your plan on this Mac, [sign in to your account](account.md).
+
 ## When a setting needs Pro
 
 A setting that needs Pro is off and dimmed, with **Requires OSMates Pro.** under it. Click **See Plans** to compare editions.
@@ -62,9 +64,13 @@ Pro comes with a year of updates. Every release dated within that year keeps Pro
 
 OSMates doesn't install a later release by itself. **Settings > Updates** says one exists. Click **Install Anyway…** to install it. It runs as Free until you renew the updates.
 
+To renew, click **Manage Account** in **Settings > Account**. You can renew at any time. A renewal adds a year to the end of your current year, or starts on the day you pay if that year has ended. Every release dated on or before the new end runs as Pro.
+
+Team has no year of updates. A seat covers every release while you hold it.
+
 ## Account sign-in
 
-The app with account sign-in follows your edition on every version, beta versions included. Until you sign in, it runs Free.
+The app with account sign-in follows your edition on every version, beta versions included. Until you [sign in](account.md), it runs Free.
 
 A copy that has no account sign-in runs everything before OSMates 1.0. From 1.0, it runs Free.
 

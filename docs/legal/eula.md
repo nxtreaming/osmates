@@ -18,10 +18,19 @@ It doesn't cover OSMates' source code.
   public or non-profit schools.
 - Work use needs OSMates Pro or OSMates Team.
 - Pro is for one person, on up to 3 Macs.
-- Team gives Pro to each named seat of an organization. A seat is one person.
+- Team gives Pro to each named seat of an organization. A seat is one person, on up to 3 Macs.
 - These editions apply to every version of the official app, beta versions included.
 
 Prices, payment and refunds are in the terms of sale at osmates.com. You can get a refund within 14 days of a purchase.
+
+## Your account
+
+- Pro and Team belong to an account at account.osmates.com. Free needs no account.
+- You use your plan on a Mac by signing in to your account in the official app, or by importing an activation file
+  made for that Mac.
+- Each Mac that gets your plan, by signing in or with an activation file, holds one of the 3 places of a person or a
+  seat until you remove it from your account. A Mac with an activation file can't be removed until the file ends.
+- Two users of one Mac signed in to the same account hold one place.
 
 ## Updates
 
@@ -29,6 +38,16 @@ Prices, payment and refunds are in the terms of sale at osmates.com. You can get
 - Every release dated within that year keeps Pro, for good.
 - A release dated after it runs as Free on your Mac until you renew the updates.
 - The official app doesn't install such a release by itself. You can choose to install it.
+- You can renew at any time. A renewal adds a year of updates from the end of your current year, or from the day you
+  pay if that year has ended.
+- Team has no year of updates. A seat covers every release while you hold it.
+
+## Activation without internet
+
+- A Mac without internet can use an activation file, made at account.osmates.com for that Mac's machine ID.
+- The file works only on the Mac it was made for.
+- A Pro file lasts up to a year. A Team file lasts up to 30 days, and you can make a new one while you hold the seat.
+- The Mac holds one of your places until you remove it from your account. You can't remove it before the file ends.
 
 ## What you may and may not do
 
@@ -42,13 +61,26 @@ You may not:
 
 - sell, rent or sublicense the official app or its private part;
 - take the private part out of the official app, or use it in another program;
-- work around the official app's edition checks;
+- work around the official app's edition or account checks, for example by changing, forging or copying an
+  entitlement or an activation file, or by setting a Mac's clock back;
+- use one person's Pro, or one seat, on more Macs than this agreement allows;
 - ship a changed or rebuilt app under the OSMates name or icon, as the [trademark policy](trademarks.md) explains.
 
 ## Your data
 
-The official app sends no data of yours unless you turn it on. The [privacy policy](https://osmates.com/privacy)
-says what it sends when you do.
+The official app sends no data of yours unless you turn it on or sign in to an account. The
+[privacy policy](https://osmates.com/privacy) says what it sends when you do.
+
+When a Mac signs in to an account, and while it stays signed in, the official app sends the account service:
+
+- when you sign in: the Mac's name and the app and macOS versions, beside what you type on the account's page;
+- after you sign in, and when one of them changes: an identifier derived from the Mac's hardware UUID, the Mac's name,
+  and the app and macOS versions;
+- once a day: the Mac's sign-in tokens, the identifier the account gave the Mac, and the app and macOS versions.
+
+Each request carries the IP address any internet connection carries. The app sends nothing about your machines, what
+runs in them or how you use it. A Mac that isn't signed in sends nothing to an account, and an activation file needs no
+network. The hardware UUID itself never leaves the Mac.
 
 ## No warranty
 

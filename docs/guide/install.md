@@ -19,7 +19,7 @@ Move OSMates to **Applications** before you open it. It can't start its backgrou
 
 **Create Debian Machine** makes a machine with the [Debian defaults](requirements.md#what-each-machine-gets), your account name and the public keys in `~/.ssh`. The machine has no desktop. It's meant for Terminal or an agent. Nothing downloads until you click the button.
 
-Crash reports and usage statistics are off. You can turn them on in the welcome window or in **Settings > Privacy**. OSMates goes online only to check for updates and download systems.
+Crash reports and usage statistics are off. You can turn them on in the welcome window or in **Settings > Privacy**. OSMates goes online only to check for updates and download systems, and once a day for [your account](account.md#what-a-signed-in-mac-sends) while you're signed in.
 
 To reopen the welcome window, choose **Help > Welcome to OSMates**.
 
@@ -133,8 +133,9 @@ osmates status
 2. Run `osmates mcp uninstall <client>` for each agent you connected.
 3. If you set up ssh by name, run `osmates ssh-config uninstall`.
 4. Turn off both switches in **Settings > Command Line**. Remove a link you made with `sudo` yourself: `sudo rm /usr/local/bin/osmates`.
-5. In **Settings > General**, click **Unregister…**.
-6. Quit OSMates and move it to the Trash.
+5. If you signed in to an account, [sign out](account.md#sign-out) and remove this Mac to free its place.
+6. In **Settings > General**, click **Unregister…**.
+7. Quit OSMates and move it to the Trash.
 
 Your machines, agent permissions, SSH keys, audit trail and recordings stay in `~/Library/Application Support/OSMates`. Downloaded images stay in `~/Library/Caches/OSMates`, or in the folder you moved them to in **Settings > General**.
 
