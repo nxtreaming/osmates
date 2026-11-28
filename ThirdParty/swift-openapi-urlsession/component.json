@@ -1,0 +1,19 @@
+{
+  "name": "Swift OpenAPI URLSession Transport",
+  "supplier": "Organization: Apple Inc.",
+  "version": {"packageResolved": "swift-openapi-urlsession"},
+  "homepage": "https://github.com/apple/swift-openapi-urlsession",
+  "source": {
+    "url": "https://github.com/apple/swift-openapi-urlsession"
+  },
+  "files": {
+    "LICENSE.txt": "8c6db340475136df3c1201d458fa5755698eace76e510471ecc9d857d6083dac",
+    "NOTICE.txt": "a4c1c6b2846f6fc2704180ca5a1422eec4e8e8a24624c01f871eefb41bf744c3"
+  },
+  "purl": "pkg:swift/github.com/apple/swift-openapi-urlsession",
+  "license": "Apache-2.0",
+  "copyright": "Copyright 2023 The SwiftOpenAPIGenerator Project",
+  "notices": ["LICENSE.txt", "NOTICE.txt"],
+  "usage": ["linkedIntoOSMates"],
+  "officialAppOnly": true
+}

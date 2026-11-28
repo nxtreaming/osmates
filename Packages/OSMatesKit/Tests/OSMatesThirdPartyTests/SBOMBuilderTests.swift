@@ -264,6 +264,30 @@ import Testing
         #expect(throws: ThirdPartyError.self) { try Self.builder.bundle(inputs) }
     }
 
+    // Only the official app's private package links the account client's packages (ADR-0212).
+    @Test func officialAppOnlyComponentsNeedTheAgreement() throws {
+        let only: Set = [
+            "SPDXRef-Component-swift-http-types", "SPDXRef-Component-swift-openapi-runtime",
+            "SPDXRef-Component-swift-openapi-urlsession",
+        ]
+        let folders = ["swift-http-types/", "swift-openapi-runtime/", "swift-openapi-urlsession/"]
+        var inputs = try Self.inputs()
+        let fromSource = try Self.builder.bundle(inputs)
+        inputs.app.agreement = ComponentManifestTests.repository.appending(path: "docs/legal/eula.md")
+        let official = try Self.builder.bundle(inputs)
+
+        #expect(Set(fromSource.document.packages.map(\.spdxID)).isDisjoint(with: only))
+        #expect(!fromSource.files.keys.contains { path in folders.contains { path.hasPrefix($0) } })
+        let linked = Self.related(official.document, OSMatesElement.app, .staticLink)
+        #expect(linked.isSuperset(of: only))
+        #expect(linked.subtracting(only) == Self.related(fromSource.document, OSMatesElement.app, .staticLink))
+        for folder in folders {
+            #expect(official.files["\(folder)LICENSE.txt"] != nil && official.files["\(folder)NOTICE.txt"] != nil)
+        }
+        let transport = official.document.package("SPDXRef-Component-swift-openapi-urlsession")
+        #expect(transport?.licenseDeclared == "Apache-2.0")
+    }
+
     @Test func refusesAComponentOutsideThePolicy() throws {
         let gpl = Crate(
             name: "copyleft", version: "1.0.0", license: try LicenseExpression(parsing: "GPL-3.0-only"),
@@ -317,7 +341,9 @@ import Testing
             byName["serde"]?.first?.usages == [
                 .linkedIntoAgent(.linux), .linkedIntoAgent(.macOS), .linkedIntoAgent(.windows),
             ])
-        #expect(Set(acknowledgments.components.map(\.name)).isSuperset(of: inputs.manifests.map(\.name)))
+        #expect(
+            Set(acknowledgments.components.map(\.name)).isSuperset(
+                of: inputs.manifests.filter { !$0.officialAppOnly }.map(\.name)))
         for component in acknowledgments.components {
             #expect(!(try acknowledgments.notices(of: component)).isEmpty, "\(component.name)")
         }

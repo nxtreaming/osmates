@@ -1,0 +1,19 @@
+{
+  "name": "Swift OpenAPI Generator Runtime",
+  "supplier": "Organization: Apple Inc.",
+  "version": {"packageResolved": "swift-openapi-runtime"},
+  "homepage": "https://github.com/apple/swift-openapi-runtime",
+  "source": {
+    "url": "https://github.com/apple/swift-openapi-runtime"
+  },
+  "files": {
+    "LICENSE.txt": "8c6db340475136df3c1201d458fa5755698eace76e510471ecc9d857d6083dac",
+    "NOTICE.txt": "b54b35c36f1cde851867e5dffc843d379456d202d332f04ae8d877232359925c"
+  },
+  "purl": "pkg:swift/github.com/apple/swift-openapi-runtime",
+  "license": "Apache-2.0",
+  "copyright": "Copyright 2023 The SwiftOpenAPIGenerator Project",
+  "notices": ["LICENSE.txt", "NOTICE.txt"],
+  "usage": ["linkedIntoOSMates"],
+  "officialAppOnly": true
+}

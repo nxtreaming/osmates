@@ -1,0 +1,19 @@
+{
+  "name": "Swift HTTP Types",
+  "supplier": "Organization: Apple Inc.",
+  "version": {"packageResolved": "swift-http-types"},
+  "homepage": "https://github.com/apple/swift-http-types",
+  "source": {
+    "url": "https://github.com/apple/swift-http-types"
+  },
+  "files": {
+    "LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "NOTICE.txt": "eb79190094094bb6ce2b177a7ba7708f50bf873b9a2c5e6e1936a5f391b5ec0f"
+  },
+  "purl": "pkg:swift/github.com/apple/swift-http-types",
+  "license": "Apache-2.0",
+  "copyright": "Copyright 2023 The Swift HTTP Types Project",
+  "notices": ["LICENSE.txt", "NOTICE.txt"],
+  "usage": ["linkedIntoOSMates"],
+  "officialAppOnly": true
+}

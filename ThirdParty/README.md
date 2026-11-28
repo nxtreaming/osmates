@@ -55,6 +55,9 @@ The app carries these Windows guest components unchanged:
 The app updates itself with [Sparkle](https://github.com/sparkle-project/Sparkle).
 Sparkle uses MIT and the other licenses in its `LICENSE`, including bsdiff's BSD license.
 The command-line tool links Swift Argument Parser under Apache 2.0 with its Runtime Library Exception.
+In the official app, `osmatesd` links Swift OpenAPI Generator Runtime, its URLSession transport and Swift HTTP Types,
+under Apache 2.0, for its account client.
+The transport brings in Swift Collections, under Apache 2.0 with its Runtime Library Exception.
 The worker links libtpms and OpenSSL's libcrypto.
 OSMates links musl's SHA-512-crypt, one file carried unchanged, for an installer's password hashes.
 
@@ -83,6 +86,7 @@ Unicode CLDR's `windowsZones` maps your Mac's time zone to Windows' under Unicod
 | `copyright` | the copyright notice |
 | `notices` | the files the window shows, in order, or `{"toolchain": "rust"}` for Rust's `COPYRIGHT-library` |
 | `usage` | `linkedIntoOSMates`, `loadedByOSMates`, `inOSMates`, `onAnswerDisc`, `downloadedOnFirstUse`, or `{"linkedIntoAgent": [<systems>]}` with a `version` of its own when the agents link it at another |
+| `officialAppOnly` | `true` for what only the official app's private package links; the SBOM names it only in a build that carries the license agreement |
 | `binaryTargets` | what it goes into: binary targets of `Packages/OSMatesKit/Package.swift`, or the frameworks and programs the app's bundles embed |
 | `checkedWith` | the `rust` and `llvm-mingw` releases its facts were last checked with |
 
