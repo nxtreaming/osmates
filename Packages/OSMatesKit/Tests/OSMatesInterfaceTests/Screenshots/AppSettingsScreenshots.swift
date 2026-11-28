@@ -148,8 +148,9 @@ struct AppSettingsScreenshots {
     // A Pro Mac whose year of updates ended before the newest release: Sparkle offers it only through Install Anyway.
     @Test func updatesPastTheYear() async throws {
         let end = Date(timeIntervalSince1970: 1_800_000_000)
+        let year = UpdateWindow(from: end.addingTimeInterval(-365 * 86_400), until: end)
         let updates = SettingsFixtures.Updates(channel: nil)
-        var pro = Entitlement.pro(updatesThrough: end)
+        var pro = Entitlement.pro(updateWindows: [year])
         pro.renewalPrice = RenewalPrice(amount: 10, currency: "USD")
         let account = AccountModel(source: FakeEditionSource(pro), updater: updates.updater)
         await account.refresh()
@@ -159,6 +160,25 @@ struct AppSettingsScreenshots {
         updates.updater.checkEnded()
         try #require(updates.updater.uncovered != nil)
         try await shoot(updates.view().environment(account), "settings-updates", "past-the-year")
+    }
+
+    // A renewal paid 60 days after the year ended: the newest release, dated in between, runs Free renewed or not.
+    @Test func updatesBetweenALateRenewal() async throws {
+        let end = Date(timeIntervalSince1970: 1_800_000_000)
+        let renewed = end.addingTimeInterval(60 * 86_400)
+        let windows = [
+            UpdateWindow(from: end.addingTimeInterval(-365 * 86_400), until: end),
+            UpdateWindow(from: renewed, until: renewed.addingTimeInterval(365 * 86_400)),
+        ]
+        let updates = SettingsFixtures.Updates(channel: nil)
+        let account = AccountModel(source: FakeEditionSource(.pro(updateWindows: windows)), updater: updates.updater)
+        await account.refresh()
+        _ = updates.updater.mayCheck(inBackground: true)
+        _ = updates.updater.offer(
+            [end.addingTimeInterval(40 * 86_400)], released: { $0 }, version: { _ in "1.3.0" }, isNewer: { $0 > $1 })
+        updates.updater.checkEnded()
+        try #require(updates.updater.uncovered != nil)
+        try await shoot(updates.view().environment(account), "settings-updates", "between-renewals")
     }
 
     @Test func privacy() async throws {
@@ -498,9 +518,15 @@ enum AccountFixtures {
     }
 
     static var states: [(String, AccountStatus, Entitlement)] {
-        let updates = now.addingTimeInterval(300 * 86_400)
+        let updates = [
+            UpdateWindow(from: now.addingTimeInterval(-65 * 86_400), until: now.addingTimeInterval(300 * 86_400))
+        ]
+        let renewedLate = [
+            UpdateWindow(from: now.addingTimeInterval(-430 * 86_400), until: now.addingTimeInterval(-65 * 86_400)),
+            UpdateWindow(from: now.addingTimeInterval(-20 * 86_400), until: now.addingTimeInterval(345 * 86_400)),
+        ]
         let confirmed = now.addingTimeInterval(14 * 86_400)
-        let pro = Self.pro(validThrough: confirmed, updatesThrough: updates)
+        let pro = Self.pro(validThrough: confirmed, updateWindows: updates)
         let team = Entitlement(
             edition: .team, basis: .account, features: Set(EditionFeature.allCases), validThrough: confirmed)
         let full = signedIn {
@@ -512,12 +538,23 @@ enum AccountFixtures {
             ("pro", FakeAccountService.signedIn, pro),
             ("team", signedIn { $0.teams = ["Acme"] }, team),
             ("signed-in-free", FakeAccountService.signedIn, .free(.account)),
-            ("held-offline", heldOffline, Self.pro(validThrough: held, updatesThrough: updates)),
-            ("activated-offline", FakeAccountService.signedOut, Self.pro(validThrough: held, updatesThrough: updates)),
+            (
+                "renewed-late", FakeAccountService.signedIn,
+                Self.pro(validThrough: confirmed, updateWindows: renewedLate)
+            ),
+            ("held-offline", heldOffline, Self.pro(validThrough: held, updateWindows: updates)),
+            ("activated-offline", FakeAccountService.signedOut, Self.pro(validThrough: held, updateWindows: updates)),
             ("ended", FakeAccountService.signedIn, .free(.account, lapse: .ended(on: now))),
             (
                 "release-after-updates", FakeAccountService.signedIn,
                 .free(.account, lapse: .releaseAfterUpdates(updatesThrough: now))
+            ),
+            (
+                "release-between-updates", FakeAccountService.signedIn,
+                .free(
+                    .account,
+                    lapse: .releaseBetweenUpdates(
+                        ended: now.addingTimeInterval(-65 * 86_400), renewed: now.addingTimeInterval(-20 * 86_400)))
             ),
             ("mac-limit", full, .free(.account, lapse: .macLimit(holders: ["Studio", "Attic", "Office"]))),
             (
@@ -539,10 +576,10 @@ enum AccountFixtures {
     }
 
     // Pro's own features, since an entitlement with a Team feature is Team.
-    static func pro(validThrough: Date, updatesThrough: Date) -> Entitlement {
+    static func pro(validThrough: Date, updateWindows: [UpdateWindow]) -> Entitlement {
         Entitlement(
             edition: .pro, basis: .account, features: Set(EditionFeature.allCases.filter { $0.edition == .pro }),
-            updatesThrough: updatesThrough, validThrough: validThrough)
+            updateWindows: updateWindows, validThrough: validThrough)
     }
 
     private static func mac(_ id: String) -> AccountMacID {

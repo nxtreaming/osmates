@@ -5,8 +5,8 @@ import OSMatesPresentation
 import OSMatesTesting
 import Testing
 
-// Sparkle offers a Pro Mac only the releases its year of updates covers; one past it comes only through Install Anyway,
-// and a build without the private package, Team and Free are never limited (ADR-0164 point 19).
+// Sparkle offers a Pro Mac only the releases its years of updates cover; one past them or between two comes only through
+// Install Anyway, and a build without the private package, Team and Free are never limited (ADR-0164 point 19).
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct UpdateCoverageTests {
     struct Release: Equatable {
@@ -16,6 +16,7 @@ import Testing
 
     static let day: TimeInterval = 86_400
     static let end = Date(timeIntervalSince1970: 1_800_000_000)
+    static let year = [UpdateWindow(from: end.addingTimeInterval(-365 * day), until: end)]
     static let before = Release(version: 12, released: end.addingTimeInterval(-30 * day))
     static let onTheDay = Release(version: 13, released: end)
     static let after = Release(version: 14, released: end.addingTimeInterval(1))
@@ -39,14 +40,14 @@ import Testing
     }
 
     @Test func proIsOfferedTheNewestReleaseOfItsYear() {
-        let (offer, uncovered) = offer(.through(Self.end), [Self.later, Self.before, Self.onTheDay, Self.after])
+        let (offer, uncovered) = offer(.within(Self.year), [Self.later, Self.before, Self.onTheDay, Self.after])
 
         #expect(item(offer) == Self.onTheDay)
         #expect(uncovered == Self.later)
     }
 
     @Test func aYearWithNoNewerReleaseOffersNothing() {
-        let (offer, uncovered) = offer(.through(Self.end), [Self.after, Self.undated])
+        let (offer, uncovered) = offer(.within(Self.year), [Self.after, Self.undated])
 
         guard case .nothing = offer else {
             Issue.record("offered \(offer)")
@@ -56,9 +57,44 @@ import Testing
     }
 
     @Test func installAnywayLetsSparklePickTheNewest() {
-        let (offer, uncovered) = offer(.through(Self.end), [Self.before, Self.later], anyway: true)
+        let (offer, uncovered) = offer(.within(Self.year), [Self.before, Self.later], anyway: true)
 
         #expect(picksItself(offer) && uncovered == Self.later)
+    }
+
+    // A renewal paid after the year ended: a release dated in between is left out as one past the year is, and one
+    // dated within the new year is offered (decided 2026-11-28).
+    @Test func aReleaseBetweenALateRenewalAndTheYearBeforeIsLeftOut() {
+        let renewed = Self.end.addingTimeInterval(50 * Self.day)
+        let windows = Self.year + [UpdateWindow(from: renewed, until: renewed.addingTimeInterval(365 * Self.day))]
+        let coverage = UpdateCoverage.within(windows)
+        let inTheGap = Release(version: 14, released: Self.end.addingTimeInterval(20 * Self.day))
+        let renewedOn = Release(version: 15, released: renewed)
+        let between = EditionLapse.releaseBetweenUpdates(ended: Self.end, renewed: renewed)
+
+        let (gapOnly, uncovered) = offer(coverage, [inTheGap, Self.before])
+        #expect(item(gapOnly) == Self.before && uncovered == inTheGap)
+        #expect(coverage.lapse(released: inTheGap.released) == between)
+
+        let (newer, none) = offer(coverage, [inTheGap, renewedOn, Self.before])
+        #expect(item(newer) == renewedOn)
+        #expect(none == nil, "the newest is covered, so nothing waits for Install Anyway")
+        #expect(coverage.lapse(released: renewedOn.released) == nil)
+
+        let (anyway, left) = offer(coverage, [inTheGap], anyway: true)
+        #expect(picksItself(anyway) && left == inTheGap)
+        #expect(UpdateCoverage(.pro(updateWindows: windows)) == coverage)
+        #expect(UpdateCoverage(.free(.account, lapse: between)) == .every, "a build in the gap has nothing to lose")
+    }
+
+    @Test func aLapseNamesWhyAReleaseIsLeftOut() {
+        let coverage = UpdateCoverage.within(Self.year)
+        #expect(coverage.lapse(released: Self.onTheDay.released) == nil)
+        #expect(coverage.lapse(released: Self.after.released) == .releaseAfterUpdates(updatesThrough: Self.end))
+        #expect(coverage.lapse(released: nil) == .releaseAfterUpdates(updatesThrough: Self.end))
+        let first = Self.year[0].from
+        #expect(coverage.lapse(released: first - 1) == .releaseBeforeUpdates(began: first))
+        #expect(UpdateCoverage.every.lapse(released: Self.after.released) == nil)
     }
 
     @Test func withoutAYearSparklePicksAsItDoes() {
@@ -70,13 +106,14 @@ import Testing
 
     @Test func onlyProsYearLimitsTheUpdates() {
         let team = Entitlement(edition: .team, basis: .account, features: Set(EditionFeature.allCases))
-        #expect(UpdateCoverage(.pro(updatesThrough: Self.end)) == .through(Self.end))
+        #expect(UpdateCoverage(.pro(updateWindows: Self.year)) == .within(Self.year))
         #expect(UpdateCoverage(.free(.builtFromSource)) == .every)
         #expect(UpdateCoverage(.beta) == .every)
         #expect(UpdateCoverage(team) == .every)
         #expect(UpdateCoverage(.free(.account)) == .every)
         #expect(UpdateCoverage(.free(.account, lapse: .ended(on: Self.end))) == .every)
         #expect(UpdateCoverage(.free(.account, lapse: .releaseAfterUpdates(updatesThrough: Self.end))) == .every)
+        #expect(UpdateCoverage(.free(.account, lapse: .releaseBeforeUpdates(began: Self.end))) == .every)
         #expect(UpdateCoverage(.free(.account, lapse: .unconfirmed(since: Self.end))) == nil)
         #expect(UpdateCoverage(.free(.account, lapse: .unreadable)) == nil)
         #expect(UpdateCoverage(.free(.account, lapse: .macLimit(holders: ["Studio"]))) == nil)
@@ -86,9 +123,9 @@ import Testing
 
     // The coverage rule the offers follow is the one that keeps Pro on a release (Entitlement.covers).
     @Test func theOfferFollowsTheRuleThatKeepsPro() {
-        let pro = Entitlement.pro(updatesThrough: Self.end)
+        let pro = Entitlement.pro(updateWindows: Self.year)
         for release in [Self.before, Self.onTheDay, Self.after, Self.later] {
-            let (offer, _) = offer(.through(Self.end), [release])
+            let (offer, _) = offer(.within(Self.year), [release])
             #expect((item(offer) != nil) == pro.covers(released: release.released), "\(release)")
         }
     }
@@ -110,7 +147,7 @@ import Testing
     // A beta with the account client keeps to its account's year of updates, as a release does.
     @Test func aBetaWithAnAccountKeepsToItsYearOfUpdates() {
         let updater = updater(channel: "beta")
-        updater.cover(.pro(updatesThrough: Self.end))
+        updater.cover(.pro(updateWindows: Self.year))
         #expect(updater.mayCheck(inBackground: true))
         let offer = updater.offer(
             [Self.later, Self.before], released: \.released, version: { "1.\($0.version).0" },
@@ -145,8 +182,8 @@ import Testing
         #expect(!updater.mayCheck(inBackground: true))
         #expect(sparkle.resets == 0)
 
-        updater.cover(.pro(updatesThrough: Self.end))
-        #expect(updater.coverage == .through(Self.end))
+        updater.cover(.pro(updateWindows: Self.year))
+        #expect(updater.coverage == .within(Self.year))
         #expect(sparkle.resets == 1)
         #expect(updater.mayCheck(inBackground: true))
     }
@@ -156,13 +193,13 @@ import Testing
         let sparkle = FakeSparkleUpdater()
         let updater = updater(sparkle)
         updater.start(betaToken: nil)
-        let source = FakeEditionSource(.pro(updatesThrough: Self.end))
+        let source = FakeEditionSource(.pro(updateWindows: Self.year))
         let account = AccountModel(source: source, updater: updater)
 
         updater.checkForUpdates()
         #expect(!sparkle.events.contains(.checked) && source.reads == 0, "Sparkle checks after the read")
         try await until { sparkle.events.contains(.checked) }
-        #expect(source.reads == 1 && updater.coverage == .through(Self.end))
+        #expect(source.reads == 1 && updater.coverage == .within(Self.year))
         #expect(updater.mayCheck(inBackground: false))
         let offer = updater.offer(
             [Self.later, Self.before], released: \.released, version: { "\($0.version)" },
@@ -194,7 +231,7 @@ import Testing
 
     @Test func aCheckTellsTheNewestReleaseTheYearLeftOut() {
         let updater = updater()
-        updater.cover(.pro(updatesThrough: Self.end))
+        updater.cover(.pro(updateWindows: Self.year))
 
         #expect(updater.mayCheck(inBackground: true))
         let offer = updater.offer(
@@ -216,7 +253,7 @@ import Testing
         let sparkle = FakeSparkleUpdater()
         let updater = updater(sparkle)
         updater.start(betaToken: nil)
-        updater.cover(.pro(updatesThrough: Self.end))
+        updater.cover(.pro(updateWindows: Self.year))
 
         updater.installAnyway()
         #expect(sparkle.events.last == .checked)
@@ -240,17 +277,17 @@ import Testing
         let sparkle = FakeSparkleUpdater()
         let updater = updater(sparkle)
         updater.start(betaToken: nil)
-        updater.cover(.pro(updatesThrough: Self.end))
+        updater.cover(.pro(updateWindows: Self.year))
         let resets = sparkle.resets
 
         updater.cover(.free(.account, lapse: .unconfirmed(since: Self.end)))
-        #expect(updater.coverage == .through(Self.end) && sparkle.resets == resets)
+        #expect(updater.coverage == .within(Self.year) && sparkle.resets == resets)
 
-        let renewed = Self.end.addingTimeInterval(365 * Self.day)
-        updater.cover(.pro(updatesThrough: renewed))
-        #expect(updater.coverage == .through(renewed) && sparkle.resets == resets + 1)
+        let renewed = [UpdateWindow(from: Self.year[0].from, until: Self.end.addingTimeInterval(365 * Self.day))]
+        updater.cover(.pro(updateWindows: renewed))
+        #expect(updater.coverage == .within(renewed) && sparkle.resets == resets + 1)
 
-        updater.cover(.pro(updatesThrough: renewed))
+        updater.cover(.pro(updateWindows: renewed))
         #expect(sparkle.resets == resets + 1)
     }
 }

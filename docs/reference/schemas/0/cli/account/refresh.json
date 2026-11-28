@@ -228,6 +228,51 @@
           "type": "object"
         },
         {
+          "properties": {
+            "releaseBetweenUpdates": {
+              "properties": {
+                "ended": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "renewed": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ended",
+                "renewed"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "releaseBetweenUpdates"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "releaseBeforeUpdates": {
+              "properties": {
+                "began": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "began"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "releaseBeforeUpdates"
+          ],
+          "type": "object"
+        },
+        {
           "enum": [
             "unreadable"
           ],
@@ -303,6 +348,12 @@
         "renewalPrice": {
           "$ref": "#/$defs/RenewalPrice"
         },
+        "updateWindows": {
+          "items": {
+            "$ref": "#/$defs/UpdateWindow"
+          },
+          "type": "array"
+        },
         "updatesThrough": {
           "format": "date-time",
           "type": "string"
@@ -331,6 +382,23 @@
       "required": [
         "amount",
         "currency"
+      ],
+      "type": "object"
+    },
+    "UpdateWindow": {
+      "properties": {
+        "from": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "until": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "until"
       ],
       "type": "object"
     }

@@ -78,9 +78,9 @@ extension Editions {
 
 extension Entitlement {
     // Pro as an account gives it, which tests make lapse.
-    public static func pro(validThrough: Date? = nil, updatesThrough: Date? = nil) -> Entitlement {
+    public static func pro(validThrough: Date? = nil, updateWindows: [UpdateWindow]? = nil) -> Entitlement {
         Entitlement(
-            edition: .pro, basis: .account, features: Set(EditionFeature.allCases), updatesThrough: updatesThrough,
+            edition: .pro, basis: .account, features: Set(EditionFeature.allCases), updateWindows: updateWindows,
             validThrough: validThrough)
     }
 }

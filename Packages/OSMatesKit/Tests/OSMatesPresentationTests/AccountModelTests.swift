@@ -9,6 +9,7 @@ import Testing
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct AccountModelTests {
     static let day = Date(timeIntervalSince1970: 1_800_000_000)
+    static let year = [UpdateWindow(from: day.addingTimeInterval(-365 * 86_400), until: day)]
     let source = FakeEditionSource()
 
     @Test func readsTheEditionOsmatesdDecided() async {
@@ -99,22 +100,22 @@ import Testing
         await model.refresh()
         #expect(updater.coverage == .unread)
 
-        source.set(.pro(updatesThrough: Self.day))
+        source.set(.pro(updateWindows: Self.year))
         #expect(!updater.mayCheck(inBackground: true))
         try await until { sparkle.resets == 1 }
-        #expect(source.reads == 2 && model.entitlement == .pro(updatesThrough: Self.day))
-        #expect(updater.coverage == .through(Self.day) && updater.mayCheck(inBackground: true))
+        #expect(source.reads == 2 && model.entitlement == .pro(updateWindows: Self.year))
+        #expect(updater.coverage == .within(Self.year) && updater.mayCheck(inBackground: true))
     }
 
     @Test func aReadGivesSparkleTheYearOfUpdates() async {
         let updater = SoftwareUpdater(
             sparkle: FakeSparkleUpdater(), channel: nil, suite: "com.osmates.tests.account.\(UUID().uuidString)")
-        source.set(.pro(updatesThrough: Self.day))
+        source.set(.pro(updateWindows: Self.year))
         let model = AccountModel(source: source, updater: updater)
         #expect(updater.coverage == .unread)
 
         await model.refresh()
-        #expect(updater.coverage == .through(Self.day))
+        #expect(updater.coverage == .within(Self.year))
     }
 }
 

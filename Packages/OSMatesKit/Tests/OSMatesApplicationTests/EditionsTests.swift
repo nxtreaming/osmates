@@ -11,8 +11,12 @@ import Testing
         version: "1.0.0", channel: "", released: Date(timeIntervalSince1970: 1_790_000_000))
     static let pro = Entitlement(
         edition: .pro, basis: .account, features: Set(EditionFeature.allCases),
-        updatesThrough: Date(timeIntervalSince1970: 1_800_000_000),
+        updateWindows: [year(through: Date(timeIntervalSince1970: 1_800_000_000))],
         validThrough: Date(timeIntervalSince1970: 1_795_000_000))
+
+    static func year(through end: Date) -> UpdateWindow {
+        UpdateWindow(from: end.addingTimeInterval(-365 * 86_400), until: end)
+    }
 
     // Each version on each channel: nil and "" are the default channel, as a Debug build and a release write it.
     static func builds(_ versions: [String]) -> [EditionBuild] {
@@ -63,7 +67,7 @@ import Testing
     func aBetaPastTheYearRunsFree(version: String) async {
         let through = Date(timeIntervalSince1970: 1_789_000_000)
         var pro = Self.pro
-        pro.updatesThrough = through
+        pro.updateWindows = [Self.year(through: through)]
         let build = EditionBuild(
             version: version, channel: "beta", released: Date(timeIntervalSince1970: 1_790_000_000))
         let editions = Editions(
@@ -92,7 +96,7 @@ import Testing
     @Test func aReleaseAfterTheYearOfUpdatesRunsFree() async {
         let through = Date(timeIntervalSince1970: 1_789_000_000)
         var pro = Self.pro
-        pro.updatesThrough = through
+        pro.updateWindows = [Self.year(through: through)]
         let editions = Editions(
             source: FakeEditionSource(pro), build: Self.release, now: { Date(timeIntervalSince1970: 1_794_000_000) })
         #expect(await editions.entitlement() == .free(.account, lapse: .releaseAfterUpdates(updatesThrough: through)))
@@ -100,6 +104,23 @@ import Testing
             source: FakeEditionSource(pro), build: EditionBuild(version: "1.0.0", channel: "", released: through),
             now: { Date(timeIntervalSince1970: 1_794_000_000) })
         #expect(await covered.entitlement() == pro)
+    }
+
+    // A renewal paid after the year ended: this build, dated in between, runs Free with why (decided 2026-11-28).
+    @Test func aReleaseDatedBetweenAYearAndALateRenewalRunsFree() async {
+        let ended = Date(timeIntervalSince1970: 1_789_000_000)
+        let renewed = Date(timeIntervalSince1970: 1_791_000_000)
+        var pro = Self.pro
+        pro.updateWindows = [Self.year(through: ended), UpdateWindow(from: renewed, until: renewed + 365 * 86_400)]
+        let editions = Editions(
+            source: FakeEditionSource(pro), build: Self.release, now: { Date(timeIntervalSince1970: 1_794_000_000) })
+        #expect(
+            await editions.entitlement()
+                == .free(.account, lapse: .releaseBetweenUpdates(ended: ended, renewed: renewed)))
+        let later = Editions(
+            source: FakeEditionSource(pro), build: EditionBuild(version: "1.0.1", channel: "", released: renewed),
+            now: { Date(timeIntervalSince1970: 1_794_000_000) })
+        #expect(await later.entitlement() == pro)
     }
 
     // A source that fails leaves the Mac Free and says why in osmatesd's log.

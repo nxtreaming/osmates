@@ -86,7 +86,9 @@ import Testing
         .free(.builtFromSource), .beta, .free(.account),
         Entitlement(edition: .pro, basis: .account, features: Set(EditionFeature.allCases)),
         .free(.account, lapse: .ended(on: day)), .free(.account, lapse: .unconfirmed(since: day)),
-        .free(.account, lapse: .releaseAfterUpdates(updatesThrough: day)), .free(.account, lapse: .unreadable),
+        .free(.account, lapse: .releaseAfterUpdates(updatesThrough: day)),
+        .free(.account, lapse: .releaseBetweenUpdates(ended: day, renewed: day.addingTimeInterval(20 * 86_400))),
+        .free(.account, lapse: .releaseBeforeUpdates(began: day)), .free(.account, lapse: .unreadable),
         .free(.account, lapse: .macLimit(holders: ["Studio"])), .free(.account, lapse: .macLimit(holders: [])),
         .free(.account, lapse: .removedFromAccount(on: day)), .free(.account, lapse: .accountLocked),
         Entitlement(edition: .team, basis: .account, features: Set(EditionFeature.allCases)),
@@ -165,6 +167,15 @@ import Testing
         for entitlement in Self.standings where entitlement.lapse != nil {
             #expect(EditionWords.standing(entitlement) == EditionWords.standing(entitlement, signedIn: true))
         }
+    }
+
+    // A renewal paid now covers releases dated from that day, so it takes a later release to run Pro again.
+    @Test func aReleasePastTheYearNeedsALaterOne() {
+        let words = EditionWords.standing(.free(.account, lapse: .releaseAfterUpdates(updatesThrough: Self.day)))
+        #expect(
+            words.hasSuffix(
+                "Renew Pro’s updates and install a later release, or install a release from before that day."),
+            "\(words)")
     }
 
     // Who signed in and the teams whose seat gives Team, this Mac among the account's places, and each Mac's row.

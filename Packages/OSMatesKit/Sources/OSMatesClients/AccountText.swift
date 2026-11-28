@@ -96,6 +96,9 @@ public enum AccountText {
         if let updatesThrough = entitlement.updatesThrough {
             lines.append("Pro on releases through: \(day(updatesThrough))")
         }
+        for late in entitlement.lateRenewals {
+            lines.append("Free on releases between: \(day(late.ended)) and \(day(late.renewed)) (renewed late)")
+        }
         if let validThrough = entitlement.validThrough {
             lines.append("Account confirmed through: \(day(validThrough))")
         }
