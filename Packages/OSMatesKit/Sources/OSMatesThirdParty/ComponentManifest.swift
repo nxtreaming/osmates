@@ -81,6 +81,8 @@ public struct ComponentManifest: Hashable, Sendable {
     public var copyright: String
     public var notices: [Notice]
     public var usage: [Usage]
+    // Linked only through the official app's private package, so a build without it leaves the component out.
+    public var officialAppOnly: Bool
     // What it goes into: binary targets of Package.swift, or the frameworks and programs a bundle embeds.
     public var binaryTargets: [String]
     // The toolchain releases, by "rust" and "llvm-mingw", its facts were last checked with.
@@ -124,7 +126,7 @@ public struct ComponentManifest: Hashable, Sendable {
 extension ComponentManifest: Decodable {
     enum CodingKeys: String, CodingKey {
         case name, supplier, version, homepage, source, sourceArchive, fork, files, carried, purl, license
-        case licenseComments, copyright, notices, usage, binaryTargets, checkedWith
+        case licenseComments, copyright, notices, usage, officialAppOnly, binaryTargets, checkedWith
     }
 
     // `decode(_:id:)` sets the folder's name.
@@ -171,6 +173,7 @@ extension ComponentManifest: Decodable {
         }
         guard !usage.isEmpty else { throw ThirdPartyError.invalidManifest("", "it names no usage") }
         self.usage = usage
+        officialAppOnly = try container.decodeIfPresent(Bool.self, forKey: .officialAppOnly) ?? false
         binaryTargets = try container.decodeIfPresent([String].self, forKey: .binaryTargets) ?? []
         checkedWith = try container.decodeIfPresent([String: String].self, forKey: .checkedWith) ?? [:]
     }

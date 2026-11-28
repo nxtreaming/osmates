@@ -264,6 +264,13 @@ import Testing
         }
     }
 
+    @Test func onlyTheAccountClientsPackagesAreOfficialAppOnly() throws {
+        #expect(
+            try Self.manifests().filter(\.officialAppOnly).map(\.id) == [
+                "swift-http-types", "swift-openapi-runtime", "swift-openapi-urlsession",
+            ])
+    }
+
     @Test func refusesAnUnknownUsage() {
         let json = """
             {"name": "x", "supplier": "Organization: x", "homepage": "https://x.org", "purl": "pkg:generic/x",

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-01
 ---
 
@@ -98,5 +98,8 @@ or Settings tab of `license` needs to be read.
   OSMates comes as Free, Pro and Team, osmatesd decides each Mac's edition through `EditionSource`, and the app, the
   command line, MCP and the guide may say what each edition holds and who needs which. Prices, checkout and terms stay
   on osmates.com. Point 1 holds: no license file comes back, and the account client lives in the private package.
+- Accepted on 2026-11-28 with [ADR-0212](0212-account-sign-in-and-entitlements.md), which signs the official app in
+  to an account in osmatesd. Point 1 still holds: an activation file is the account's entitlement for one Mac, not a
+  license file.
 
 Tests: `SettingsUITests`, `LicenseUITests`, `GuideTests`, `ReferenceVocabularyTests`, `ThreatModelTests`, `APIBaselineTests`, `IntegrationTests.APIOutputs.theHostsOutputs`, `SettingsUITests.testAKeptTabThatIsGoneOpensGeneral`, `GuideTests.commandsAreInTheReference`, `GuideTests.everyPageIsInTheNavigation`, `GuideTests.siteLinksResolve`, `GuideTests.siteLinkProblemsAreTheSitesPages`.

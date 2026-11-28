@@ -167,7 +167,8 @@ replaced stops launching work and coordinates the update transition ([ADR-0005](
 [ADR-0093](adr/0093-daemon-updates-restore-running-machines.md)). It alone holds credential values, read from the
 Keychain for running machines with active grants, and listens on 127.0.0.1 for their credential proxy
 ([ADR-0160](adr/0160-proxy-credentials.md)). It decides the Mac's edition, which its clients read
-([ADR-0164](adr/0164-free-pro-and-team-editions.md)). It keeps the person's GitHub Actions runner pools filled with
+([ADR-0164](adr/0164-free-pro-and-team-editions.md)), and in the official app it alone signs in to the person's
+account and holds its tokens ([Account](#account)). It keeps the person's GitHub Actions runner pools filled with
 throwaway clones, and sends a pool's token only to GitHub's API ([ADR-0184](adr/0184-ci-jobs-in-throwaway-clones.md)).
 It pushes templates to and pulls them from the OCI registries the person names, with the login the command hands it
 for that job alone ([ADR-0186](adr/0186-templates-through-oci-registries.md)).
@@ -321,10 +322,11 @@ image's cosign bundle against the organization's keys before a pull writes anyth
 
 ### `OSMatesEdition`
 
-The second local package's one module returns the official app's account source, from the private package that only
-the official build's checkout has at `Packages/OSMatesEdition/Pro`, and nil without it. It depends on Application and
-Domain, and on that package's `OSMatesPro` when the manifest finds it. Only `osmatesd` links it; `make release` checks
-that no other program carries `OSMatesPro` ([ADR-0164](adr/0164-free-pro-and-team-editions.md)).
+The second local package's one module returns the official app's account, which is also its edition source, from the
+private package that only the official build's checkout has at `Packages/OSMatesEdition/Pro`, and nil without it. It
+depends on Application and Domain, and on that package's `OSMatesPro` when the manifest finds it. Only `osmatesd`
+links it; `make release` checks that no other program carries `OSMatesPro`
+([ADR-0164](adr/0164-free-pro-and-team-editions.md), [ADR-0212](adr/0212-account-sign-in-and-entitlements.md)).
 
 ### `OSMatesContracts`
 
@@ -869,6 +871,30 @@ to that transport. Remote MCP listeners belong to the remote helper and use thei
 from forwarding a guest port ([ADR-0056](adr/0056-ssh.md),
 [ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md),
 [ADR-0150](adr/0150-local-mcp-over-authenticated-http.md)).
+
+## Account
+
+The official app's account lives in `osmatesd` alone. `OfficialEdition.account(_:)` returns the private package's
+`OSMatesPro.account(_:)`, and `osmatesd` takes that one value as its `EditionSource` and its `AccountService`. A build
+without the package gets `UnavailableAccount` beside `BetaEdition` or `FreeEdition`. `AccountContext` hands the package
+the `EditionBuild`, a quiet `KeychainSecretStore` for `com.osmates.OSMates.account` behind `ReplaceableSecretStore`,
+`SystemHostIdentity` for the machine ID, its folder `~/Library/Application Support/OSMates/Account`, a clock and the
+log. Each element of the account's `changes` calls `VirtualMachineSupervisor.editionChanged()`, which hands waiting
+starts on ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md)).
+
+The app runs only the browser step. `AccountModel` asks `osmatesd` for `beginBrowserSignIn`, hands the page and its
+`BrowserCallback` to the `WebAuthentication` port, which Platform's `SystemWebAuthentication` serves with an
+`ASWebAuthenticationSession`, and passes the address the page answered at to `finishBrowserSignIn` unread. Clients'
+`AccountCommandLine` opens `osmates://account/sign-in` at the Mac's screen, or watches `osmatesd`'s device code flow
+over SSH. The account's requests cross XPC as `DaemonRequest` cases that only the app and the person's command line may
+send; an agent's session reads `edition` alone, and no reply carries a token.
+
+The private package reaches `account.osmates.com` and `api.osmates.com` through one ephemeral `URLSession` and a `/v2`
+client generated ahead of time, on swift-openapi-runtime and swift-openapi-urlsession. It verifies each entitlement
+against the keys it compiles in, judges it at a clock only the service's times raise, keeps `entitlement.jwt`,
+`offline.jwt` and `state.json` in its folder, and refreshes once a day through `NSBackgroundActivityScheduler`. The
+public code reads only the `Entitlement` it maps and the `AccountStatus` it reports. The
+[threat model](threat-model.md#the-account-service-to-osmatesd) lists its inputs and their checks.
 
 ## Security boundaries
 

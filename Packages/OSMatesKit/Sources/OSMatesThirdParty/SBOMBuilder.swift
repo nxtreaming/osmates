@@ -106,7 +106,7 @@ public struct SBOMBuilder: Sendable {
             writer.addAgent(entry)
         }
         writer.addAnswerDisc()
-        for manifest in inputs.manifests {
+        for manifest in inputs.manifests where inputs.app.agreement != nil || !manifest.officialAppOnly {
             try writer.add(manifest, inputs: inputs)
         }
         for system in [GuestOperatingSystem.linux, .macOS, .windows] {

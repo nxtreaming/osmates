@@ -19,7 +19,7 @@ import Testing
         "Browsers in the tailnet to `osmates-remoted`", "The internet to `osmates-remoted` through the Funnel",
         "`osmates-remoted` to the app and the command line",
         "Local programs to `osmates-remoted` over HTTP", "The organization's managed preferences",
-        "Other local users and processes", "Inside the guest",
+        "The account service to `osmatesd`", "Other local users and processes", "Inside the guest",
         "Guest programs to the guest agent", "Guest text to people and models",
     ]
 

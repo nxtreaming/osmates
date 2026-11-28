@@ -218,5 +218,8 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
   names the fork's repository and branch and the upstream commit the branch is on. Its package in the document has
   upstream's supplier as its originator and descends from a package of that upstream commit, which the window does not
   list. No component carries patches, and no script applies any.
+- Point 2 is amended by [ADR-0212](0212-account-sign-in-and-entitlements.md) on 2026-11-28: a manifest's
+  `officialAppOnly` marks a component that only the official app's private package links. The document names it only
+  in a build that carries the license agreement, so a build from source lists only what it links.
 
 Tests: `SPDXDocumentTests`, `AcknowledgmentsTests`, `LicenseExpressionTests`, `LicensePolicyTests`, `CargoMetadataTests`, `ComponentManifestTests`, `SBOMBuilderTests`, `AcknowledgmentsModelTests`, `WindowsDriverTests.matchesTheComponentManifest`, `SecureBootCertificateTests`, `FirmwarePackageTests.matchesTheComponentManifest`, `IntegrationTests.Acknowledgments`, `theBundleCarriesAValidDocument`, `everyFileInWindowsDriversBelongsToAComponent`, `theAgentsCratesMatchCargoTree`, `theAgentPackagesMatchGuestAgentsJSON`, `everyFrameworkInTheBundleIsAComponent`, `theCLIPrintsTheAppsVersion`, `AcknowledgmentsUITests`, `AcknowledgmentsModelTests.searchesWordByWord`, `MenuBarScreenshots.acknowledgments`, `testFindSearchesWordByWord`, `testTheDetailIsAFormAboveTheNotice`.

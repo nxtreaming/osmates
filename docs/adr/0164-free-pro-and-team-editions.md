@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-10
 ---
 
@@ -285,7 +285,8 @@ Some facts shape the seam:
   every edition.
 - Point 2 is amended by [ADR-0203](0203-agent-trajectories-for-training.md) (2026-11-13): Pro adds `trajectories`,
   `osmates trajectory run`, `capture` and `export`.
-- Points 3 and 6 are amended on 2026-11-26: the private package exports
+- Points 3 and 6 are amended by [ADR-0212](0212-account-sign-in-and-entitlements.md) on 2026-11-26: the private
+  package exports
   `OSMatesPro.account(_ context: AccountContext) -> any OfficialAccount`, the account that is also the edition's
   source, in place of an edition source for a build, and `OfficialEdition.account(_:)` returns it. osmatesd composes
   the account beside the edition, `UnavailableAccount` in a build without it, and hands waiting starts on when the
@@ -309,6 +310,26 @@ Some facts shape the seam:
   not answered by then adds nothing for the rest of the session, as one that fails does. The answer to a client's first
   request, `server/discover` or `initialize`, waits for the instructions, and an `osmatesd` that launchd could not spawn
   held it for good.
+- On 2026-11-28 the decision is accepted, with these amendments by
+  [ADR-0212](0212-account-sign-in-and-entitlements.md), which records the account client:
+  - The context's last line reads: the account service exists at `account.osmates.com` and `api.osmates.com`. This
+    repository carries the account's ports, the browser step and the machine ID, and the private package carries the
+    network and token code.
+  - Point 8: a Debug osmatesd also reads `TestAccount`, a JSON `AccountStatus` its default names, and `release.sh`
+    refuses an osmatesd that reads either default.
+  - Point 9: the private package judges `validThrough` against a trusted clock that only the account service's times
+    raise. `EditionLapse` gains `macLimit(holders:)`, `removedFromAccount(on:)` and `accountLocked`, which the account
+    gives from the service's refusals.
+  - Point 13: Account Settings comes first on a Mac whose Pro or Team lapsed, and on one whose account refused it.
+  - Point 16 reads: the only code not here is payment, and the private package's network and token code.
+  - Point 17: the agreement also covers the account, three Macs per person or seat, the renewal of Pro's year,
+    activation files, what a signed-in Mac sends, and the account's checks among those that may not be worked around.
+  - Point 18: the pane signs in and out, lists the account's Macs and imports an activation file.
+  - `AccountBrowserSignIn` carries a `BrowserCallback`, which `WebAuthentication.authenticate(at:callback:)` takes:
+    `.https(host:path:)` for the claimed address `https://account.osmates.com/oauth/callback/macos` when the app's
+    signature names `webcredentials:account.osmates.com` in its associated domains, and `.customScheme("com.osmates")`
+    for `com.osmates:/oauth/callback` otherwise. `SystemWebAuthentication` hands either to `ASWebAuthenticationSession`,
+    and the app passes the address the session answered at to osmatesd unread.
 
 Tests: `EditionTests`, `EditionsTests`, `InstalledEditionBuildTests`, `ReleaseStageTests`,
 `PeerRoleTests.theAppThePersonAndAgentsReadTheEdition`, `DaemonRequestAuditTests`, `scripts/test/test-release.sh`,
@@ -322,4 +343,5 @@ Tests: `EditionTests`, `EditionsTests`, `InstalledEditionBuildTests`, `ReleaseSt
 `SBOMBuilderTests.theOfficialAppDeclaresItsLicenseAgreement`, `LicensePolicyTests.allowsGPLv3OnlyWhenContained`,
 `ComponentManifestTests.everyGPLComponentHasItsSourceBesideTheRelease`, `GuideTests`, `scripts/test/test-appcast.sh`,
 `scripts/test/test-release.sh`, `SoftwareUpdaterTests`, `AccountCommandTests`, `IntegrationTests.AccountCommands`,
-`MCPSilentDaemonTests.discoverAnswersWithinTheLimitWithoutTheEdition`.
+`MCPSilentDaemonTests.discoverAnswersWithinTheLimitWithoutTheEdition`, `AccountCallbackTests`,
+`SystemWebAuthenticationTests`, `EditionLapseWordsTests`.
