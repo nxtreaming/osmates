@@ -54,12 +54,12 @@
         struct Browser: WebAuthentication {
             let answer: String
 
-            func authenticate(at url: URL, callbackScheme: String) async throws -> URL {
+            func authenticate(at url: URL, callback: BrowserCallback) async throws -> URL {
                 let state =
                     URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "state" }?
                     .value ?? ""
                 var components = URLComponents()
-                components.scheme = callbackScheme
+                components.scheme = BetaLink.callbackScheme
                 components.host = "beta"
                 components.path = "/linked"
                 switch answer {

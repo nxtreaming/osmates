@@ -1866,7 +1866,7 @@ public final class FakeSecretStore: ReplaceableSecretStore {
     public struct Refusal: Error, Hashable, Sendable {}
 
     private let secrets = Mutex<[String: String]>([:])
-    private let refusals = Mutex<(reads: Bool, removals: Bool)>((false, false))
+    private let refusals = Mutex<(reads: Bool, writes: Bool, removals: Bool)>((false, false, false))
     private let lock = Mutex((locked: false, skips: false))
     private let replacements = Mutex(0)
 
@@ -1894,7 +1894,9 @@ public final class FakeSecretStore: ReplaceableSecretStore {
     }
 
     public func replaceSecret(_ secret: String, for key: String) throws {
-        if isLocked || (skipsSecrets && secrets.withLock { $0[key] != nil }) { throw SecretLocked(key: key) }
+        if isLocked || refusesWrites || (skipsSecrets && secrets.withLock { $0[key] != nil }) {
+            throw SecretLocked(key: key)
+        }
         secrets.withLock { $0[key] = secret }
         replacements.withLock { $0 += 1 }
     }
@@ -1904,12 +1906,19 @@ public final class FakeSecretStore: ReplaceableSecretStore {
         set { refusals.withLock { $0.reads = newValue } }
     }
 
+    // Reads but takes no new secret, as a keychain that would ask before a change.
+    public var refusesWrites: Bool {
+        get { refusals.withLock { $0.writes } }
+        set { refusals.withLock { $0.writes = newValue } }
+    }
+
     public var refusesRemovals: Bool {
         get { refusals.withLock { $0.removals } }
         set { refusals.withLock { $0.removals = newValue } }
     }
 
     public func store(_ secret: String, for key: String) throws {
+        if refusesWrites { throw SecretLocked(key: key) }
         secrets.withLock { $0[key] = secret }
     }
 

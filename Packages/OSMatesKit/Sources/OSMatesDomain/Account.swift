@@ -203,16 +203,22 @@ public struct AccountFlowID: Hashable, Sendable, Codable, CustomStringConvertibl
     }
 }
 
-// The app opens the page and hands the address it answers on, of this scheme, back to osmatesd (RFC 6749, RFC 7636).
+// Where the browser answers: a private-use scheme, or an https address the app claims (RFC 8252 section 7).
+public enum BrowserCallback: Codable, Hashable, Sendable {
+    case customScheme(String)
+    case https(host: String, path: String)
+}
+
+// The app opens the page and hands the address it answers at back to osmatesd (RFC 6749, RFC 7636).
 public struct AccountBrowserSignIn: Codable, Hashable, Sendable {
     public var flow: AccountFlowID
     public var authorizationURL: URL
-    public var callbackScheme: String
+    public var callback: BrowserCallback
 
-    public init(flow: AccountFlowID, authorizationURL: URL, callbackScheme: String) {
+    public init(flow: AccountFlowID, authorizationURL: URL, callback: BrowserCallback) {
         self.flow = flow
         self.authorizationURL = authorizationURL
-        self.callbackScheme = callbackScheme
+        self.callback = callback
     }
 }
 

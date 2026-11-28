@@ -36,7 +36,7 @@ public final class BetaAccount: Sendable {
         let answer: URL
         do {
             answer = try await web.authenticate(
-                at: link.authorization(at: site), callbackScheme: BetaLink.callbackScheme)
+                at: link.authorization(at: site), callback: .customScheme(BetaLink.callbackScheme))
         } catch WebAuthenticationError.cancelled {
             throw BetaLinkFailure.cancelled
         } catch WebAuthenticationError.failed(let reason) {

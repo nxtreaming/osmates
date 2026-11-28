@@ -97,10 +97,14 @@ import Testing
     @Test func aSignInsStepsCrossWhole() throws {
         let flow = AccountFlowID()
         #expect(try Self.json(flow) == "\"\(flow.uuid.uuidString)\"")
-        let browser = AccountBrowserSignIn(
-            flow: flow, authorizationURL: try #require(URL(string: "https://account.osmates.com/oauth/authorize")),
-            callbackScheme: "com.osmates")
-        #expect(try Self.roundTrip(browser) == browser)
+        let authorize = try #require(URL(string: "https://account.osmates.com/oauth/authorize"))
+        for callback in [
+            BrowserCallback.https(host: "account.osmates.com", path: "/oauth/callback/macos"),
+            .customScheme("com.osmates"),
+        ] {
+            let browser = AccountBrowserSignIn(flow: flow, authorizationURL: authorize, callback: callback)
+            #expect(try Self.roundTrip(browser) == browser)
+        }
         let page = try #require(URL(string: "https://account.osmates.com/device"))
         let code = AccountDeviceCode(flow: flow, userCode: "BCDF-GHJK", verificationURI: page, expiresAt: Self.day)
         #expect(try Self.roundTrip(code) == code)

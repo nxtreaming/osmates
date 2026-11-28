@@ -126,7 +126,7 @@ public final class FakeWebAuthentication: WebAuthentication {
         case open
     }
 
-    private let state: Mutex<(answer: Answer, opened: [URL], schemes: [String])>
+    private let state: Mutex<(answer: Answer, opened: [URL], callbacks: [BrowserCallback])>
 
     public init(_ answer: Answer) {
         state = Mutex((answer, [], []))
@@ -138,12 +138,12 @@ public final class FakeWebAuthentication: WebAuthentication {
     }
 
     public var opened: [URL] { state.withLock { $0.opened } }
-    public var schemes: [String] { state.withLock { $0.schemes } }
+    public var callbacks: [BrowserCallback] { state.withLock { $0.callbacks } }
 
-    public func authenticate(at url: URL, callbackScheme: String) async throws -> URL {
+    public func authenticate(at url: URL, callback: BrowserCallback) async throws -> URL {
         let answer = state.withLock { state in
             state.opened.append(url)
-            state.schemes.append(callbackScheme)
+            state.callbacks.append(callback)
             return state.answer
         }
         let pageState =

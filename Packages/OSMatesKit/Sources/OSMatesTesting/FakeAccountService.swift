@@ -51,6 +51,8 @@ public final class FakeAccountService: OfficialAccount {
         availability: .signedIn, accountID: accountID, email: "ada@example.com", thisMac: thisMac, macsInUse: 2,
         macLimit: 3, machineID: FakeHostIdentity.sampleID, lastConfirmed: Date(timeIntervalSince1970: 1_800_000_000),
         manageURL: page(""))
+    // The account host's claimed address, as the official app's sign-in answers at.
+    public static let callback = BrowserCallback.https(host: "account.example.com", path: "/oauth/callback/macos")
 
     private let state: Mutex<State>
     private let changed: AsyncStream<Void>.Continuation
@@ -159,7 +161,7 @@ public final class FakeAccountService: OfficialAccount {
         let flow = AccountFlowID()
         try call(.beginBrowserSignIn, .beginBrowserSignIn) { _ = $0.browserFlows.insert(flow) }
         return AccountBrowserSignIn(
-            flow: flow, authorizationURL: Self.page("oauth/authorize?state=\(flow)"), callbackScheme: "com.osmates")
+            flow: flow, authorizationURL: Self.page("oauth/authorize?state=\(flow)"), callback: Self.callback)
     }
 
     public func finishBrowserSignIn(_ flow: AccountFlowID, callback: URL) async throws -> AccountStatus {
