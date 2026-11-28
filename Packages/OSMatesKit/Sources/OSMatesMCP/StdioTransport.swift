@@ -5,15 +5,17 @@ import OSMatesDomain
 // Serves an MCP server on the process's standard input and output, one JSON-RPC message per line (the MCP stdio
 // transport). Logs go to standard error, never standard output.
 public enum StdioTransport {
-    // Reads until standard input closes; `handOver` execs the next build's server and returns only why it could not.
+    // Reads until the input ends; `handOver` execs the next build's server and returns only why it could not.
     public static func serve(
+        input descriptor: Int32 = STDIN_FILENO,
+        output: FileHandle = .standardOutput,
         resuming handoff: MCPHandoff? = nil,
         handOver: @escaping @Sendable (MCPHandoff) async -> String = { _ in "this server hands no session over" },
         _ makeServer: (@escaping @Sendable (JSONValue) async -> Void) -> MCPServer
     ) async throws {
-        let output = Output()
+        let output = Output(handle: output)
         let server = makeServer { message in await output.write(message) }
-        let input = LineInput(descriptor: STDIN_FILENO, unread: handoff?.unread ?? Data())
+        let input = LineInput(descriptor: descriptor, unread: handoff?.unread ?? Data())
         if let handoff {
             await server.resume(handoff)
         }
@@ -52,9 +54,15 @@ public enum StdioTransport {
 
     // Writes whole messages, one at a time, so that concurrent responses never interleave.
     private actor Output {
+        private let handle: FileHandle
+
+        init(handle: FileHandle) {
+            self.handle = handle
+        }
+
         func write(_ message: JSONValue) {
             guard let data = StdioTransport.encoded(message) else { return }
-            FileHandle.standardOutput.write(data + Data("\n".utf8))
+            handle.write(data + Data("\n".utf8))
         }
     }
 }
@@ -69,18 +77,27 @@ final class LineInput: @unchecked Sendable {
         case handoff
     }
 
+    static let fileChunk = 1 << 16
+    private static let newline = UInt8(ascii: "\n")
+
     // Sendable because its state is touched only on `queue`, and in deinit, when no other reference is left.
     let queue = DispatchQueue(label: "com.osmates.mcp.input")
     private let descriptor: Int32
+    // kqueue never reports a regular file's end (kqueue(2) EVFILT_READ), so a file is read as lines are asked for.
+    private let waitsForInput: Bool
     private var buffer: Data
     private var source: DispatchSourceRead?
     private var waiting: CheckedContinuation<Next?, Never>?
+    private var reading = false
     private var ended = false
     private var handingOver = false
 
     init(descriptor: Int32, unread: Data = Data()) {
         self.descriptor = descriptor
         buffer = unread
+        var status = stat()
+        let kind = fstat(descriptor, &status) == 0 ? status.st_mode & S_IFMT : 0
+        waitsForInput = kind == S_IFIFO || kind == S_IFSOCK || kind == S_IFCHR
     }
 
     // Only cancel is documented to stop a source's events.
@@ -103,14 +120,18 @@ final class LineInput: @unchecked Sendable {
             if let unread {
                 buffer = unread + buffer
             }
-            guard source == nil, !ended else { return deliver() }
-            let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: queue)
-            source.setEventHandler { [weak self] in
-                guard let self else { return }
-                self.read(available: Int(self.source?.data ?? 1))
+            guard !reading, !ended else { return deliver() }
+            reading = true
+            if waitsForInput {
+                let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: queue)
+                source.setEventHandler { [weak self] in
+                    guard let self else { return }
+                    self.read(upTo: Int(self.source?.data ?? 1))
+                    self.deliver()
+                }
+                self.source = source
+                source.resume()
             }
-            self.source = source
-            source.resume()
             deliver()
         }
     }
@@ -120,6 +141,7 @@ final class LineInput: @unchecked Sendable {
         queue.sync {
             source?.cancel()
             source = nil
+            reading = false
             handingOver = true
             deliver()
         }
@@ -132,28 +154,35 @@ final class LineInput: @unchecked Sendable {
         }
     }
 
-    // As much as the source says is there, so that read(2) never blocks.
-    private func read(available: Int) {
-        let count = max(available, 1)
-        var chunk = [UInt8](repeating: 0, count: min(count, 1 << 20))
+    // No more than the source says is there, so that read(2) of a pipe never blocks.
+    @discardableResult
+    private func read(upTo count: Int) -> ArraySlice<UInt8> {
+        var chunk = [UInt8](repeating: 0, count: min(max(count, 1), 1 << 20))
         let read = chunk.withUnsafeMutableBytes { Darwin.read(descriptor, $0.baseAddress, $0.count) }
         if read > 0 {
             buffer.append(contentsOf: chunk.prefix(read))
-        } else if read == 0 || (errno != EAGAIN && errno != EINTR) {
+            return chunk.prefix(read)
+        }
+        // Only the source says when to try again after EAGAIN.
+        if read == 0 || (errno != EINTR && (errno != EAGAIN || !waitsForInput)) {
             ended = true
+            reading = false
             source?.cancel()
             source = nil
         }
-        deliver()
+        return []
     }
 
     private func deliver() {
         guard let waiting else { return }
+        if reading, !waitsForInput, !handingOver, !buffer.contains(Self.newline) {
+            while !ended, !read(upTo: Self.fileChunk).contains(Self.newline) {}
+        }
         if handingOver {
             handingOver = false
             self.waiting = nil
             waiting.resume(returning: .handoff)
-        } else if let newline = buffer.firstIndex(of: UInt8(ascii: "\n")) {
+        } else if let newline = buffer.firstIndex(of: Self.newline) {
             let line = buffer[buffer.startIndex..<newline]
             buffer = Data(buffer[buffer.index(after: newline)...])
             self.waiting = nil

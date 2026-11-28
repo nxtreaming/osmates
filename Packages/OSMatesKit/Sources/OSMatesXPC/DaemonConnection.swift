@@ -11,8 +11,9 @@ import os
 // launchd starts the daemon on the first message if it is registered and not running. An XPC session ends for
 // good when the daemon exits, so the connection reports each lost session on `interruptions` and opens a new
 // session for the next message, which starts the daemon again. An opening request, such as `osmates mcp`'s agent
-// session, goes first on every session, and the other messages wait for its answer (ADR-0077 point 1). Every message
-// carries this process's build; an osmatesd of another build answers it with the bootstrap's otherBuild (ADR-0093).
+// session, goes first on every session, and the other messages wait for its answer, up to `openingLimit` (ADR-0077
+// point 1). Every message carries this process's build; an osmatesd of another build answers it with the bootstrap's
+// otherBuild (ADR-0093).
 public actor DaemonConnection {
     struct Response: Sendable {
         var reply: DaemonReply
@@ -31,6 +32,8 @@ public actor DaemonConnection {
     static let loginLookupRetry = (every: Duration.seconds(1), within: Duration.seconds(30))
     // osmatesd that answered restarting ends with this session; the next one starts.
     static let restartPause = Duration.milliseconds(500)
+    // An opening osmatesd leaves unanswered, as when launchd cannot spawn it, would hold every message of the session.
+    static let openingLimit = Duration.seconds(10)
 
     // Yields once for every session that ended while the connection was in use, for example because the daemon
     // exited. Finishes when the connection is released.
@@ -179,7 +182,9 @@ public actor DaemonConnection {
         opened = opening.map { make in
             let opening = make()
             return Task {
-                let (reply, _) = try await session.request(opening, replyType: DaemonReply.self, build: build)
+                let reply = try await Self.answered(within: Self.openingLimit) {
+                    try await session.request(opening, replyType: DaemonReply.self, build: build).reply
+                }
                 switch reply {
                 case .failure(let error): throw error
                 case .rejected(let reason): throw XPCTransportError.rejected(reason)
@@ -188,6 +193,17 @@ public actor DaemonConnection {
             }
         }
         return session
+    }
+
+    // Unreachable, as the messages that waited for the opening were never sent; dropping the session ends the request.
+    static func answered(
+        within limit: Duration, _ request: @escaping @Sendable () async throws -> DaemonReply
+    ) async throws -> DaemonReply {
+        do {
+            return try await withDeadline(limit, operation: request)
+        } catch is DeadlineExceeded {
+            throw ServiceError.serviceUnreachable("it did not answer within \(limit.spoken)")
+        }
     }
 
     private func sessionEnded(_ ended: Int) {
