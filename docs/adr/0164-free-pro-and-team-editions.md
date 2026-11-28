@@ -304,6 +304,11 @@ Some facts shape the seam:
     `accountUnavailable`.
   - Point 16 now reads: the device grant and its polling stay in the private package, and the MIT command line
     prints only the page and code that osmatesd's account returns.
+- Point 15 is amended on 2026-11-28: the instructions wait at most 5 seconds for the edition, read together with the
+  organization's keys ([ADR-0195](0195-organization-policy-through-managed-preferences.md) point 8). A source that has
+  not answered by then adds nothing for the rest of the session, as one that fails does. The answer to a client's first
+  request, `server/discover` or `initialize`, waits for the instructions, and an `osmatesd` that launchd could not spawn
+  held it for good.
 
 Tests: `EditionTests`, `EditionsTests`, `InstalledEditionBuildTests`, `ReleaseStageTests`,
 `PeerRoleTests.theAppThePersonAndAgentsReadTheEdition`, `DaemonRequestAuditTests`, `scripts/test/test-release.sh`,
@@ -316,4 +321,5 @@ Tests: `EditionTests`, `EditionsTests`, `InstalledEditionBuildTests`, `ReleaseSt
 `AccountSettingsUITests`, `MachineWindowModelTests.anEditionRefusalOffersThePlansAndTheAccountAsTheLibraryDoes`,
 `SBOMBuilderTests.theOfficialAppDeclaresItsLicenseAgreement`, `LicensePolicyTests.allowsGPLv3OnlyWhenContained`,
 `ComponentManifestTests.everyGPLComponentHasItsSourceBesideTheRelease`, `GuideTests`, `scripts/test/test-appcast.sh`,
-`scripts/test/test-release.sh`, `SoftwareUpdaterTests`, `AccountCommandTests`, `IntegrationTests.AccountCommands`.
+`scripts/test/test-release.sh`, `SoftwareUpdaterTests`, `AccountCommandTests`, `IntegrationTests.AccountCommands`,
+`MCPSilentDaemonTests.discoverAnswersWithinTheLimitWithoutTheEdition`.
