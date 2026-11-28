@@ -2,6 +2,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesContracts
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesXPC
@@ -33,6 +34,36 @@ import Testing
 
         #expect(plainTook < .milliseconds(900))
         #expect(ContinuousClock.now - retrying >= .seconds(1))
+    }
+
+    // The outer deadline fails a wait that never ends instead of holding the run.
+    @Test func anOpeningOsmatesdNeverAnswersFailsAsUnreachableWithinTheLimit() async throws {
+        let daemon = SilentDaemon()
+        defer { daemon.end() }
+        let started = ContinuousClock.now
+
+        do {
+            _ = try await withDeadline(.seconds(10)) {
+                try await DaemonConnection.answered(within: .milliseconds(200)) { try await daemon.reply() }
+            }
+            Issue.record("an opening nobody answered went through")
+        } catch {
+            let explanation = Explanation(error)
+            #expect(explanation.code == "serviceUnreachable", "\(error)")
+            #expect(explanation.description.contains("did not answer within"), "\(explanation)")
+        }
+
+        #expect(ContinuousClock.now - started < .seconds(5))
+        #expect(daemon.asked == 1)
+    }
+
+    @Test func anOpeningAnsweredInTimeGivesItsReply() async throws {
+        let reply = try await DaemonConnection.answered(within: .seconds(5)) { .done }
+
+        guard case .done = reply else {
+            Issue.record("\(reply)")
+            return
+        }
     }
 
     static func rule(repeatable: Bool, restartPause: Duration = .zero) -> RetryRule {
