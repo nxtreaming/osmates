@@ -601,8 +601,11 @@ import Testing
         #expect(script.contains("fstrim / > \"$console\" 2>&1"))
         #expect(script.contains("touch \"$marker\"") && script.contains("marker=/var/lib/osmates/desktop-installed"))
         let marker = script.range(of: "touch \"$marker\"")?.lowerBound
+        // osmatesd may turn the guest off once the line is out.
+        let sync = script.range(of: "\nsync\nsay installed\n")?.lowerBound
         let installed = script.range(of: "say installed")?.lowerBound
         #expect(marker != nil && installed != nil && marker! < installed!, "the marker before the line")
+        #expect(marker != nil && sync != nil && marker! < sync!, "the marker and dpkg's state on the disk first")
         // pmstatus stops short of 100 when its last percent is between 98 and 100.
         let finished = script.range(of: "retry install install_packages\nsay \"progress 100\"\n")?.lowerBound
         #expect(finished != nil && installed != nil && finished! < installed!, "100 after the install, before the end")
