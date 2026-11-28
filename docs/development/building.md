@@ -45,23 +45,29 @@ and sends nothing. Before 1.0.0 it runs everything, Debug builds and both channe
 build with the private package below follows the editions through its account on every version and channel, a beta
 before 1.0.0 included.
 
-The official app adds a private package, which only the official build's checkout has, at
-`Packages/OSMatesEdition/Pro`, a submodule of a private repository. It is a SwiftPM package with the product and
-module `OSMatesPro`, which depends on `../../OSMatesKit` and exports
+The official app adds a private package at `Packages/OSMatesEdition/Pro`, a submodule of the private repository
+`osmates/pro`. Its entry in `.gitmodules` sets `update = none`, so a clone, `--recurse-submodules` included, and
+`git submodule update` leave the folder empty, and `make build` never needs it. It is a SwiftPM package with the
+product and module `OSMatesPro`, which depends on `../../OSMatesKit` and exports
 `OSMatesPro.account(_ context: AccountContext) -> any OfficialAccount`: the account that decides the edition, which
 `osmatesd` hands its keychain service, this Mac's identity and `~/Library/Application Support/OSMates/Account`.
 Without it, `osmatesd` reports that the build has no account, and refuses sign-in, the Macs, refresh and import with
-`accountUnavailable`. With it:
+`accountUnavailable`.
 
-1. `git submodule update --init Packages/OSMatesEdition/Pro` checks it out.
+The official build, with access to `osmates/pro`:
+
+1. `git submodule update --init --checkout Packages/OSMatesEdition/Pro` checks out the commit that `HEAD` records.
+   After a pull that records another, `git submodule update --checkout Packages/OSMatesEdition/Pro` follows it.
 2. `make edition` builds in `.build/xcode-official`, apart from builds without it, and checks that `osmatesd` carries
-   `OSMatesPro`.
+   `OSMatesPro`. `make build` builds there too, without the check.
 3. If it says Xcode built from a manifest it had read without the package, run `swift package purge-cache` and run
    `make edition` again. Xcode keeps a package manifest it has read by its text, so it may not see the folder appear
    or go until the cache is cleared. In Xcode, the same build needs the cache cleared too.
 
-In a checkout with the private package, a Debug `osmatesd` follows the account too. Run the UI and integration tests
-that need Pro or more than two machines in a checkout without it, or set `TestEdition` to a Pro entitlement.
+In a checkout with the private package, a Debug `osmatesd` follows the account too. There, the integration tests set
+`TestEdition` to a Pro entitlement in `.cache/integration/pro-edition.json` for the run, and put back what it named
+before as the run ends. If a run is cut short, the next run in any checkout clears it. Run the UI tests that need Pro
+or more than two machines in a checkout without it, or set `TestEdition` to a Pro entitlement.
 
 Tests choose an edition in a Debug build: write an `Entitlement` as JSON to a file, then run
 
