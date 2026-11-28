@@ -1,0 +1,4 @@
+[submodule "Packages/OSMatesEdition/Pro"]
+	path = Packages/OSMatesEdition/Pro
+	url = https://github.com/osmates/pro.git
+	update = none
