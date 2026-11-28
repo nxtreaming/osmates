@@ -142,7 +142,7 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0133 | [A macOS machine is saved while Software Update offers it an update, and before OSMates installs one](0133-macos-snapshots-before-os-updates.md) | proposed |
 | 0134 | [A Linux machine runs x86_64 programs through Rosetta when the person turns it on](0134-optional-rosetta-for-linux-programs.md) | proposed |
 | 0136 | [Debian desktop creation with Xfce and resizing through X11 and Hyprland Lua](0136-debian-desktop-creation-with-xfce.md) | proposed |
-| 0141 | [The license file is withdrawn, and OSMates says nothing about payment until paid editions are decided](0141-license-files-and-payment-messages-removed.md) | proposed |
+| 0141 | [The license file is withdrawn, and OSMates says nothing about payment until paid editions are decided](0141-license-files-and-payment-messages-removed.md) | accepted |
 | 0142 | [Element reads come interactive, as a skeleton or as the changes since a read, within a byte budget a read](0142-bounded-accessibility-reads-and-incremental-updates.md) | proposed |
 | 0143 | [Agents drive machines with `osmates agent`, in the session MCP opens, and print what the tools return](0143-agent-commands-share-mcp-sessions.md) | proposed |
 | 0144 | [A macOS machine on Virtualization.framework plays and records with the sound it started with](0144-macos-audio-configuration-at-startup.md) | proposed |
@@ -165,7 +165,7 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0161 | [A shut-down machine becomes a template that never starts or changes, and new machines are its APFS clones](0161-templates-for-new-machines.md) | proposed |
 | 0162 | [Runs and clones that name no machine take a template for agents, which the first such job makes from Debian's cloud image](0162-template-for-agents.md) | proposed |
 | 0163 | [`osmates code` opens a coding agent in a lasting Linux machine that holds a folder as its workspace, and snapshots it at each open](0163-coding-agent-machines.md) | proposed |
-| 0164 | [OSMates comes as Free, Pro and Team, and osmatesd decides each Mac's edition through one port](0164-free-pro-and-team-editions.md) | proposed |
+| 0164 | [OSMates comes as Free, Pro and Team, and osmatesd decides each Mac's edition through one port](0164-free-pro-and-team-editions.md) | accepted |
 | 0165 | [A new Linux machine takes its locale, time zone and keyboard from cloud-init, and OSMates types only on US there](0165-linux-creation-sets-locale-time-zone-and-keyboard.md) | proposed |
 | 0166 | [A Linux machine with 3D acceleration runs Vulkan through Venus on KosmicKrisp, in a render server of its own](0166-vulkan-through-venus-on-kosmickrisp.md) | proposed |
 | 0167 | [A Linux machine starts with Secure Boot when its boot loader is signed with Apple's default keys](0167-secure-boot-for-signed-linux-loaders.md) | proposed |
@@ -213,3 +213,4 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0209 | [A bridged machine is on a vmnet interface its worker opens in bridged mode, without root; a root helper is the fallback](0209-bridged-networks-without-root.md) | proposed |
 | 0210 | [A Linux guest decodes video in software until a kernel it runs has virtio-media's driver; then the device is a VideoToolbox decoder on both engines](0210-video-decode-in-linux-guests.md) | proposed |
 | 0211 | [A week's soak runs one Windows clone on the engine for 7 days and judges its worker's memory by its budget and its growth](0211-week-long-soak-of-one-machine.md) | proposed |
+| 0212 | [The official app signs in to its account in osmatesd and trusts only the entitlement keys it carries](0212-account-sign-in-and-entitlements.md) | proposed |
