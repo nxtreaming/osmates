@@ -1093,6 +1093,21 @@ extension ReleaseSoakPlan {
         }
     }
 
+    // The activation file the official app's run imported, OSMATES_SOAK_OFFLINE_FILE (ADR-0212 point 19).
+    public struct Activation: Codable, Hashable, Sendable {
+        public var path: String
+        public var sha256: String
+
+        public init(path: String, sha256: String) {
+            self.path = path
+            self.sha256 = sha256
+        }
+
+        var shown: String {
+            "\(URL(filePath: path).lastPathComponent) \(sha256.prefix(12))"
+        }
+    }
+
     public struct Report: Codable, Hashable, Sendable {
         public enum Result: String, Codable, Hashable, Sendable {
             case passed, failed
@@ -1113,6 +1128,7 @@ extension ReleaseSoakPlan {
         public var machine: String
         public var base: String
         public var iso: WindowsBaseManifest.Media
+        public var activation: Activation?
         public var guestMemory: UInt64
         // The worker's memory budget, from the first boot's reading (ADR-0149).
         public var memoryBudget: UInt64?
@@ -1206,7 +1222,7 @@ extension ReleaseSoakPlan {
     }
 
     // What `scripts/release/release-soak.sh record` commits to docs/soak/<version>/<chip>.json, and release.sh reads: no
-    // account, Mac or path names.
+    // account, Mac or user names, and a path in the home folder starts at ~.
     public struct Record: Codable, Hashable, Sendable {
         public var version: String
         public var commit: String
@@ -1226,6 +1242,7 @@ extension ReleaseSoakPlan {
         public var hypervisorLimits: String?
         public var base: String
         public var iso: WindowsBaseManifest.Media
+        public var activation: Activation?
         public var windowsBefore: String?
         public var windowsAfter: String?
         public var started: Date
@@ -1264,6 +1281,13 @@ extension ReleaseSoakPlan {
             hypervisorLimits = report.hypervisorLimits
             base = report.base
             iso = report.iso
+            // The account page names the file after this Mac's machine ID.
+            activation = report.activation.map {
+                Activation(
+                    path: redacted($0.path).replacing(
+                        /osmates-offline-[0-9A-Fa-f]{12}/, with: "osmates-offline-<machine>"),
+                    sha256: $0.sha256)
+            }
             windowsBefore = report.windowsBefore
             windowsAfter = report.windowsAfter
             started = report.started
@@ -1369,9 +1393,12 @@ extension ReleaseSoakPlan {
         public var build: Build
         public var app: String
         public var iso: WindowsBaseManifest.Media
+        // Only for an app with the private package.
+        public var activation: Activation?
 
         public init(
-            commit: String, clean: Bool, selection: [Phase], build: Build, app: String, iso: WindowsBaseManifest.Media
+            commit: String, clean: Bool, selection: [Phase], build: Build, app: String, iso: WindowsBaseManifest.Media,
+            activation: Activation? = nil
         ) {
             self.commit = commit
             self.clean = clean
@@ -1379,7 +1406,34 @@ extension ReleaseSoakPlan {
             self.build = build
             self.app = app
             self.iso = iso
+            self.activation = activation
         }
+    }
+
+    // A resumed run has none: its activation file went in when it began.
+    public enum Opening: Hashable, Sendable {
+        // `osmates account import` with the app's own command line, then `osmates account show` says Pro from it.
+        case importsTheActivation(Activation)
+        case clonesTheBase
+        // Its settings, then its first start, the first probe and the first checkpoint.
+        case startsTheClone
+    }
+
+    public static func opening(_ asked: Request) -> [Opening] {
+        (asked.activation.map { [Opening.importsTheActivation($0)] } ?? []) + [.clonesTheBase, .startsTheClone]
+    }
+
+    // Only an activation file gives Pro with an end date on a Mac signed out of its account (ADR-0212).
+    public static func judgeActivation(_ account: AccountStatus, _ entitlement: Entitlement, at now: Date) -> String? {
+        switch account.availability {
+        case .notInThisBuild: return "the app has no account"
+        case .signedIn: return "this Mac is signed in to its account"
+        case .signedOut: break
+        }
+        guard entitlement.edition == .pro, entitlement.basis == .account, entitlement.lapse == nil,
+            account.activatedUntil(entitlement, at: now) != nil
+        else { return "osmatesd decides \(entitlement)" }
+        return nil
     }
 
     // The cut run's clone in the library.
@@ -1393,7 +1447,7 @@ extension ReleaseSoakPlan {
         case otherCommit(String)
         // The Mac restarted under the run, with the panic reports since its last checkpoint.
         case hostRestarted(panics: [String])
-        // Another selection, build, app or ISO.
+        // Another selection, build, app, ISO or activation file.
         case otherRequest(String)
         case cloneGone(String)
 
@@ -1460,6 +1514,10 @@ extension ReleaseSoakPlan {
         if report.iso != asked.iso {
             return "the run's ISO was \(report.iso.name) \(report.iso.sha256.prefix(12)), and this make soak gives "
                 + "\(asked.iso.name) \(asked.iso.sha256.prefix(12))"
+        }
+        if report.activation != asked.activation {
+            return "the run imported \(report.activation?.shown ?? "no activation file"), and this make soak gives "
+                + "\(asked.activation?.shown ?? "none")"
         }
         return nil
     }

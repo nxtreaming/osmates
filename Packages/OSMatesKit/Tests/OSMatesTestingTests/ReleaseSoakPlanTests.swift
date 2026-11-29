@@ -171,6 +171,89 @@ struct ReleaseSoakPlanTests {
         #expect(!Plan.resumed(dirty, asked: Self.asked()).report.clean)
     }
 
+    static let activation = Plan.Activation(
+        path: "/Users/someone/Downloads/osmates-offline-0123456789ab.jwt",
+        sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08")
+
+    @Test(.timeLimit(.minutes(1))) func importsTheActivationOnceBeforeTheFirstStart() {
+        let withFile = Self.asked { $0.activation = Self.activation }
+        #expect(Plan.opening(withFile) == [.importsTheActivation(Self.activation), .clonesTheBase, .startsTheClone])
+        #expect(Plan.opening(Self.asked()) == [.clonesTheBase, .startsTheClone])
+
+        // Another file, or none, is another request, so a new run imports its own.
+        func difference(_ cut: Plan.Checkpoint, _ asked: Plan.Request) -> String? {
+            guard case .abandon(.otherRequest(let difference)) = Self.resumption(of: cut, asked: asked) else {
+                return nil
+            }
+            return difference
+        }
+        let file = "osmates-offline-0123456789ab.jwt 9f86d081884c"
+        for position in [
+            Plan.Position(phase: 0, cycle: 0, done: true), Plan.Position(phase: 0, cycle: 18, done: false),
+            Plan.Position(phase: 2, cycle: 1, done: false),
+        ] {
+            var cut = Self.checkpoint(at: position)
+            cut.report.activation = Self.activation
+            guard case .continue = Self.resumption(of: cut, asked: withFile) else {
+                Issue.record("a cut run with its file at \(position) did not go on")
+                continue
+            }
+            #expect(difference(cut, Self.asked()) == "the run imported \(file), and this make soak gives none")
+        }
+        let renewed = Plan.Activation(path: "/Users/someone/Downloads/osmates-offline-ba9876543210.jwt", sha256: "cd34")
+        var cut = Self.checkpoint(at: Plan.Position(phase: 0, cycle: 18, done: false))
+        cut.report.activation = Self.activation
+        #expect(
+            difference(cut, Self.asked { $0.activation = renewed })
+                == "the run imported \(file), and this make soak gives osmates-offline-ba9876543210.jwt cd34")
+        let earlier = Self.checkpoint(at: Plan.Position(phase: 0, cycle: 18, done: false))
+        #expect(
+            difference(earlier, withFile) == "the run imported no activation file, and this make soak gives \(file)")
+    }
+
+    @Test(.timeLimit(.minutes(1))) func takesProOnlyFromAnActivationFile() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let pro = Entitlement(
+            edition: .pro, basis: .account, features: Set(EditionFeature.allCases.filter { $0.edition == .pro }),
+            validThrough: now.addingTimeInterval(300 * 86_400))
+        let signedOut = AccountStatus(availability: .signedOut, machineID: String(repeating: "ab", count: 32))
+        #expect(Plan.judgeActivation(signedOut, pro, at: now) == nil)
+
+        var signedIn = signedOut
+        signedIn.availability = .signedIn
+        #expect(Plan.judgeActivation(signedIn, pro, at: now) == "this Mac is signed in to its account")
+        #expect(Plan.judgeActivation(.notInThisBuild, pro, at: now) == "the app has no account")
+        let free = Entitlement(edition: .free, basis: .account, features: [])
+        #expect(Plan.judgeActivation(signedOut, free, at: now) == "osmatesd decides free (account)")
+        var lapsed = free
+        lapsed.lapse = .ended(on: now)
+        #expect(
+            Plan.judgeActivation(signedOut, lapsed, at: now)?.hasPrefix("osmatesd decides free (account): ") == true)
+        var unbounded = pro
+        unbounded.validThrough = nil
+        #expect(Plan.judgeActivation(signedOut, unbounded, at: now) != nil, "an activation file runs out")
+        let team = Entitlement(
+            edition: .team, basis: .account, features: Set(EditionFeature.allCases),
+            validThrough: now.addingTimeInterval(30 * 86_400))
+        #expect(Plan.judgeActivation(signedOut, team, at: now) != nil)
+        #expect(Plan.judgeActivation(signedOut, Entitlement(edition: .pro, basis: .beta, features: []), at: now) != nil)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func namesTheActivationFileInTheReportAndRecord() throws {
+        let report = Self.passed { $0.activation = Self.activation }
+        #expect(report.activation == Self.activation)
+        let record = Plan.Record(report: report)
+        #expect(record.activation?.path == "~/Downloads/osmates-offline-<machine>.jwt")
+        #expect(record.activation?.sha256 == Self.activation.sha256)
+        #expect(record.isRecordable(version: "0.2.0"))
+        let text = String(decoding: try record.encoded(), as: UTF8.self)
+        #expect(
+            !text.contains("/Users/") && !text.localizedCaseInsensitiveContains("someone")
+                && !text.contains("0123456789ab"), "\(text)")
+        #expect(try Plan.decoder.decode(Plan.Record.self, from: record.encoded()) == record)
+        #expect(Plan.Record(report: Self.passed()).activation == nil)
+    }
+
     @Test func judgesTheConsole() {
         let console = """
             BdsDxe: loading Boot0001 "Windows Boot Manager" from HD(1,GPT,...)

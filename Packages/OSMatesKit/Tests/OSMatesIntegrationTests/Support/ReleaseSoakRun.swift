@@ -2,6 +2,7 @@ import CoreGraphics
 import Darwin
 import Foundation
 import ImageIO
+import OSMatesClients
 import OSMatesDomain
 import OSMatesTesting
 import Testing
@@ -20,6 +21,7 @@ final class ReleaseSoakRun {
         var base: String
         var update: URL?
         var build: Plan.Build
+        var offlineFile: URL?
 
         static var current: Settings {
             Settings(
@@ -30,7 +32,11 @@ final class ReleaseSoakRun {
                 iso: IntegrationEnvironment.setting("OSMATES_WINDOWS_ISO").map { URL(filePath: $0) },
                 base: IntegrationEnvironment.setting("OSMATES_WINDOWS_BASE") ?? "auto",
                 update: IntegrationEnvironment.setting("OSMATES_WINDOWS_UPDATE").map { URL(filePath: $0) },
-                build: IntegrationEnvironment.setting("OSMATES_SOAK_BUILD") == "installed" ? .installed : .release)
+                build: IntegrationEnvironment.setting("OSMATES_SOAK_BUILD") == "installed" ? .installed : .release,
+                offlineFile: IntegrationEnvironment.setting("OSMATES_SOAK_OFFLINE_FILE").map {
+                    URL(filePath: ($0 as NSString).expandingTildeInPath, relativeTo: .currentDirectory())
+                        .absoluteURL.standardizedFileURL
+                })
         }
     }
 
@@ -88,9 +94,10 @@ final class ReleaseSoakRun {
         let tree = try Tree.read(soaking: environment.app)
         let hostSession = try #require(HostReads.string("kern.bootsessionuuid"), "kern.bootsessionuuid")
         let inputs = try await WindowsLibrary.inputs(iso: iso)
+        let offline = try activation(of: settings.offlineFile, environment)
         let asked = Plan.Request(
             commit: tree.commit, clean: tree.clean, selection: selection, build: settings.build,
-            app: environment.app.path, iso: inputs.iso)
+            app: environment.app.path, iso: inputs.iso, activation: offline)
         try FileManager.default.createDirectory(at: settings.folder, withIntermediateDirectories: true)
         var abandoned: [Plan.Abandoned] = []
         if let latest = latestCheckpoint(in: settings.folder) {
@@ -104,6 +111,9 @@ final class ReleaseSoakRun {
             case .continue(let phase, let cycle, let redo, let update):
                 try preflight(
                     environment, settings, selection: checkpoint.report.selection, own: checkpoint.report.machine)
+                if let activation = asked.activation {
+                    try checksTheActivation(activation, environment)
+                }
                 return try await resume(
                     Plan.resumed(checkpoint, asked: asked), in: folder, environment: environment, settings: settings,
                     iso: iso, inputs: inputs, start: (phase, cycle, redo, update))
@@ -115,8 +125,54 @@ final class ReleaseSoakRun {
         }
         try preflight(environment, settings, selection: selection, own: nil)
         return try await begin(
-            environment: environment, settings: settings, iso: iso, inputs: inputs, selection: selection, tree: tree,
+            environment: environment, settings: settings, iso: iso, inputs: inputs, asked: asked, tree: tree,
             hostSession: hostSession, abandoned: abandoned)
+    }
+
+    static func activation(of file: URL?, _ environment: IntegrationEnvironment) throws -> Plan.Activation? {
+        switch try account(environment).account.availability {
+        case .notInThisBuild:
+            if file != nil {
+                print("Release soak: \(environment.app.path) has no account, so it imports no activation file.")
+            }
+            return nil
+        case .signedIn:
+            throw UnmetNeed(
+                description: "the release soak needs this Mac signed out of its account, as a signed-in osmatesd "
+                    + "rotates its refresh token in the login keychain: run osmates account sign-out first")
+        case .signedOut:
+            break
+        }
+        guard let file else { return nil }
+        guard FileManager.default.isReadableFile(atPath: file.path) else {
+            throw UnmetNeed(description: "the release soak needs the activation file \(file.path), which it can't read")
+        }
+        return Plan.Activation(path: file.path, sha256: try WindowsLibrary.sha256(of: file))
+    }
+
+    static func account(_ environment: IntegrationEnvironment) throws -> AccountOverview {
+        try PublishedJSON.decoder().decode(
+            AccountOverview.self, from: Data(environment.run(environment.cli, "account", "show", "--json").utf8))
+    }
+
+    // The app's own command line, before anything starts the clone; the file goes into osmatesd's account folder.
+    static func importsTheActivation(_ activation: Plan.Activation, _ environment: IntegrationEnvironment) throws {
+        let imported = try IntegrationEnvironment.finished(
+            environment.cli, ["account", "import", activation.path, "--json"])
+        guard imported.worked else {
+            throw UnmetNeed(
+                description: "osmates account import \(activation.path) ended with \(imported.status): "
+                    + String(imported.errors.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300)))
+        }
+        try checksTheActivation(activation, environment)
+        print("Release soak: imported the activation file \(activation.path), SHA-256 \(activation.sha256).")
+    }
+
+    static func checksTheActivation(_ activation: Plan.Activation, _ environment: IntegrationEnvironment) throws {
+        let shown = try account(environment)
+        if let problem = Plan.judgeActivation(shown.account, shown.entitlement, at: .now) {
+            throw UnmetNeed(description: "osmates account show says no Pro from \(activation.path): \(problem)")
+        }
     }
 
     static func clone(_ name: String, in environment: IntegrationEnvironment) throws -> Plan.Clone {
@@ -221,36 +277,49 @@ final class ReleaseSoakRun {
 
     static func begin(
         environment: IntegrationEnvironment, settings: Settings, iso: URL, inputs: WindowsBaseManifest.Inputs,
-        selection: [Plan.Phase], tree: Tree, hostSession: String, abandoned: [Plan.Abandoned]
+        asked: Plan.Request, tree: Tree, hostSession: String, abandoned: [Plan.Abandoned]
     ) async throws -> ReleaseSoakRun {
         let id = UUID().uuidString.prefix(6).lowercased()
         let folder = settings.folder.appending(path: id)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let windows = WindowsRun(environment: environment, mode: .base, iso: iso, inputs: inputs, name: "it-soak-\(id)")
         windows.windowless = true
-        try windows.cloneTheBase(settings.base)
-        var report = Plan.Report(
-            run: id, version: tree.version, commit: tree.commit, clean: tree.clean, build: settings.build,
-            app: environment.app.path, folder: folder.path, host: HostReads.host(), machine: windows.name,
-            base: windows.base?.name ?? settings.base, iso: inputs.iso, selection: selection, started: .now)
-        report.abandoned = abandoned
-        let run = ReleaseSoakRun(
-            environment: environment, settings: settings, folder: folder, windows: windows,
-            checkpoint: Plan.Checkpoint(report: report, hostSession: hostSession), saved: nil,
-            start: (0, 1, false, nil))
-        let phases = selection.map { "\($0.id) \($0.count)" }.joined(separator: ", ")
-        print(
-            "Release soak \(id): \(windows.name), a clone of \(report.base), \(phases); OSMates \(tree.version) at "
-                + "\(tree.commit.prefix(8))\(tree.clean ? "" : " with changes"), \(settings.build.rawValue) build; "
-                + "folder \(folder.path).")
-        do {
-            try await run.prepareTheClone()
-        } catch {
-            // No checkpoint names the clone yet, so no later run would take it.
-            environment.remove(windows.name)
-            throw error
+        var started: ReleaseSoakRun?
+        for step in Plan.opening(asked) {
+            switch step {
+            case .importsTheActivation(let activation):
+                try importsTheActivation(activation, environment)
+            case .clonesTheBase:
+                try windows.cloneTheBase(settings.base)
+            case .startsTheClone:
+                var report = Plan.Report(
+                    run: id, version: tree.version, commit: tree.commit, clean: tree.clean, build: settings.build,
+                    app: environment.app.path, folder: folder.path, host: HostReads.host(), machine: windows.name,
+                    base: windows.base?.name ?? settings.base, iso: inputs.iso, selection: asked.selection,
+                    started: .now)
+                report.abandoned = abandoned
+                report.activation = asked.activation
+                let run = ReleaseSoakRun(
+                    environment: environment, settings: settings, folder: folder, windows: windows,
+                    checkpoint: Plan.Checkpoint(report: report, hostSession: hostSession), saved: nil,
+                    start: (0, 1, false, nil))
+                let phases = asked.selection.map { "\($0.id) \($0.count)" }.joined(separator: ", ")
+                print(
+                    "Release soak \(id): \(windows.name), a clone of \(report.base), \(phases); OSMates \(tree.version) "
+                        + "at \(tree.commit.prefix(8))\(tree.clean ? "" : " with changes"), "
+                        + "\(settings.build.rawValue) build\(asked.activation.map { ", Pro from \($0.path)" } ?? ""); "
+                        + "folder \(folder.path).")
+                do {
+                    try await run.prepareTheClone()
+                } catch {
+                    // No checkpoint names the clone yet, so no later run would take it.
+                    environment.remove(windows.name)
+                    throw error
+                }
+                started = run
+            }
         }
-        return run
+        return try #require(started, "a new run's opening starts its clone")
     }
 
     static func resume(
