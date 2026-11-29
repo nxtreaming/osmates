@@ -349,14 +349,118 @@ struct ReleaseSoakPlanTests {
         let other = [Self.group("Service Control Manager", 7031, level: 2, properties: ["Print Spooler", "1"])]
         #expect(Plan.judgeEvents(other, during: .restarts).findings.map(\.check) == [.events])
         let known = [
-            Plan.KnownError(provider: "Service Control Manager", id: 7031, service: "Print Spooler", reason: "a page")
+            Plan.KnownError(
+                provider: "Service Control Manager", id: 7031, subjects: [.named("Print Spooler")], reason: "a page")
         ]
         let passed = Plan.judgeEvents(other, during: .restarts, known: known)
         #expect(passed.findings.isEmpty && passed.known.count == 1, "\(passed)")
         let elsewhere = [
-            Plan.KnownError(provider: "Service Control Manager", id: 7031, service: "Spooler", reason: "x")
+            Plan.KnownError(provider: "Service Control Manager", id: 7031, subjects: [.named("Spooler")], reason: "x")
         ]
         #expect(Plan.judgeEvents(other, during: .restarts, known: elsewhere).findings.count == 1)
+    }
+
+    // What the base's clone logs at every start with the engine idle: C:'s clear key reads 0x2000000, then 0.
+    @Test func knowsBitLockersStartReport() {
+        let start = ["33554432", "0"].map {
+            Self.group(
+                "Microsoft-Windows-BitLocker-Driver", 24641, level: 2,
+                message: "An unexpected error was encountered attempting to retrieve the BitLocker volume master key "
+                    + "during restart.", properties: [$0, "C:", "0"])
+        }
+        for kind in [Plan.Kind.restarts, .coldBoots] {
+            let judged = Plan.judgeEvents(start, during: kind)
+            #expect(judged.findings.isEmpty && judged.known.count == 2, "\(judged)")
+        }
+        // A TPM protector's report, PCRs 7 and 11, and any other code are not the clone's.
+        for code in ["33556608", "3221225473"] {
+            let other = Self.group("Microsoft-Windows-BitLocker-Driver", 24641, level: 2, properties: [code, "C:"])
+            #expect(Plan.judgeEvents([other], during: .restarts).findings.map(\.check) == [.events], "\(code)")
+        }
+        let elsewhere = Self.group("Microsoft-Windows-BitLocker-Driver", 24620, level: 2, properties: ["0", "C:"])
+        #expect(Plan.judgeEvents([elsewhere], during: .restarts).findings.count == 1)
+    }
+
+    // TPM-WMI 1041 carries the names of the pre-attestation checks that failed, as the probe reads its JSON.
+    @Test func knowsTheMissingEndorsementKeyCertificateAlone() {
+        let failed = Self.group(
+            "Microsoft-Windows-TPM-WMI", 1040, level: 2,
+            message: "Pre-attestation health checks confirm a critical component has failed",
+            properties: ["C:\\WINDOWS\\Logs\\MeasuredBoot\\0000000005-0000000000.json"])
+        func details(_ checks: String) -> Probe.EventGroup {
+            Self.group("Microsoft-Windows-TPM-WMI", 1041, level: 4, properties: [checks])
+        }
+        let known = Plan.judgeEvents([failed, details("EkCertIsAvailable")], during: .restarts)
+        #expect(known.findings.isEmpty && known.known.count == 1, "\(known)")
+        #expect(known.known.first?.contains("endorsement key certificate") == true)
+        #expect(
+            Plan.judgeEvents([details("EkCertIsAvailable"), failed, details("EkCertIsAvailable")], during: .coldBoots)
+                .findings.isEmpty)
+
+        let mismatch = Plan.judgeEvents([failed, details("EkCertIsAvailable,PcrsMatchTcgLog")], during: .restarts)
+        #expect(mismatch.findings.map(\.check) == [.events])
+        #expect(
+            mismatch.findings.first?.detail.hasSuffix("; TPM-WMI 1041 says EkCertIsAvailable,PcrsMatchTcgLog") == true,
+            "\(mismatch.findings)")
+        let oneBootOff = Plan.judgeEvents(
+            [failed, details("EkCertIsAvailable"), details("TcgLogFound,EkCertIsAvailable")], during: .restarts)
+        #expect(oneBootOff.findings.count == 1)
+        let unsaid = Plan.judgeEvents([failed], during: .restarts)
+        #expect(unsaid.findings.first?.detail.hasSuffix("; no TPM-WMI 1041") == true, "\(unsaid.findings)")
+        #expect(Plan.judgeEvents([details("EkCertIsAvailable,PcrsMatchTcgLog")], during: .restarts).findings.isEmpty)
+        #expect(Plan.witnessKeys == ["system|tpm-wmi|1041"])
+    }
+
+    @Test func knowsWindowsServersThatDidNotRegister() {
+        func timeout(_ server: String) -> Probe.EventGroup {
+            Self.group(
+                "Microsoft-Windows-DistributedCOM", 10010, level: 2,
+                message: "The server \(server) did not register with DCOM within the required timeout.",
+                properties: [server])
+        }
+        let windows = [
+            "{1A1F4206-0688-4E7F-BE03-D82EC69DF9A5}", "{a463fcb9-6b1c-4e0d-a80b-a2ca7999e25d}",
+            "Microsoft.YourPhone_0.26062.148.0_arm64__8wekyb3d8bbwe!App.AppXq4pp6n5npdnsvfemhypj6kgvembsaa3q.mca",
+            "Microsoft.AAD.BrokerPlugin_1000.19580.1000.2_neutral_neutral_cw5n1h2txyewy!Windows.Security.Authentication",
+            "MicrosoftWindows.Client.CBS_1000.26100.411.0_arm64__cw5n1h2txyewy!WebExperienceHost.AppX9rnfkj9q8kfv11br",
+        ]
+        let known = Plan.judgeEvents(windows.map(timeout), during: .coldBoots)
+        #expect(known.findings.isEmpty && known.known.count == windows.count, "\(known)")
+
+        for other in [
+            "{00000000-0000-0000-0000-000000000001}",
+            "Contoso.Tool_1.0.0.0_arm64__abcdefghjkmnp!App.AppXabc.mca",
+            "Microsoft.YourPhone_0.26062.148.0_arm64__abcdefghjkmnp!App.AppXq4pp6n5npdnsvfemhypj6kgvembsaa3q.mca",
+            "Microsoft.YourPhone_8wekyb3d8bbwe",
+        ] {
+            #expect(Plan.judgeEvents([timeout(other)], during: .restarts).findings.count == 1, "\(other)")
+        }
+    }
+
+    @Test func readsAPackagedServersFamily() {
+        #expect(
+            Plan.packageFamily(ofServer: "Microsoft.LockApp_10.0.26100.9278_neutral__cw5n1h2txyewy!WindowsDefault.m")
+                == "Microsoft.LockApp_cw5n1h2txyewy")
+        #expect(
+            Plan.packageFamily(ofServer: "Microsoft.AAD.BrokerPlugin_1000.19580.1000.2_neutral_neutral_cw5n1h2txyewy!W")
+                == "Microsoft.AAD.BrokerPlugin_cw5n1h2txyewy")
+        for server in [
+            "{1A1F4206-0688-4E7F-BE03-D82EC69DF9A5}", "Microsoft.LockApp_10.0.26100.9278_neutral__cw5n1h2txyewy",
+            "Microsoft.LockApp_10.0.26100_neutral__cw5n1h2txyewy!App",
+            "Microsoft.LockApp_10.0.26100.9278__cw5n1h2txyewy!A",
+            "_10.0.26100.9278_neutral__cw5n1h2txyewy!App", "Microsoft.LockApp_10.0.26100.9278_neutral__cw5n1h2!App",
+        ] {
+            #expect(Plan.packageFamily(ofServer: server) == nil, "\(server)")
+        }
+    }
+
+    // Each entry matches more than a provider and an id, and says why it is Windows' own.
+    @Test func narrowsEveryKnownError() {
+        for known in Plan.knownErrors {
+            #expect(known.subjects?.isEmpty == false || known.witness != nil, "\(known)")
+            #expect(!known.reason.isEmpty)
+        }
+        #expect(Set(Plan.knownErrors.map { "\($0.provider.lowercased()) \($0.id)" }).count == Plan.knownErrors.count)
     }
 
     @Test func judgesOtherErrors() {

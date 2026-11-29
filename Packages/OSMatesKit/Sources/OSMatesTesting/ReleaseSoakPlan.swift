@@ -624,20 +624,88 @@ public enum ReleaseSoakPlan {
     // An Error or Critical event of the System log that is Windows' own, with the reason: a Microsoft page, or the
     // base's clone logging it with the engine idle. Each entry is reviewed as any change.
     public struct KnownError: Codable, Hashable, Sendable {
+        // What the event's first property may be.
+        public enum Subject: Codable, Hashable, Sendable {
+            // The whole property: a service's name, an error code, a COM server's CLSID.
+            case named(String)
+            // A packaged COM server, `<package full name>!<entry>`, of this family, `<name>_<publisher ID>`, at any
+            // version.
+            case package(String)
+        }
+
+        // Another event of the same read that says the cause: each of its groups has this first property.
+        public struct Witness: Codable, Hashable, Sendable {
+            public var provider: String
+            public var id: Int
+            public var subject: String
+
+            public init(provider: String, id: Int, subject: String) {
+                self.provider = provider
+                self.id = id
+                self.subject = subject
+            }
+        }
+
         public var provider: String
         public var id: Int
-        public var service: String?
+        // nil: any first property.
+        public var subjects: [Subject]?
+        public var witness: Witness?
         public var reason: String
 
-        public init(provider: String, id: Int, service: String? = nil, reason: String) {
+        public init(provider: String, id: Int, subjects: [Subject]? = nil, witness: Witness? = nil, reason: String) {
             self.provider = provider
             self.id = id
-            self.service = service
+            self.subjects = subjects
+            self.witness = witness
             self.reason = reason
         }
     }
 
-    public static let knownErrors: [KnownError] = []
+    public static let knownErrors: [KnownError] = [
+        // The clone's C: holds device encryption's clear key, so ErrorCode reads 0x2000000, then 0. With a TPM
+        // protector it reads 0x2000880, which stays a finding.
+        KnownError(
+            provider: "BitLocker-Driver", id: 24641, subjects: [.named("33554432"), .named("0")],
+            reason: "BitLocker's start report on C: with device encryption's clear key, which the base's clone logs at "
+                + "every start with the engine idle, cold, restarted or first, and with a TPM protector whose unlock "
+                + "works (ADR-0118)"),
+        KnownError(
+            provider: "TPM-WMI", id: 1040, witness: .init(provider: "TPM-WMI", id: 1041, subject: "EkCertIsAvailable"),
+            reason: "Windows' pre-attestation check fails only on its required endorsement key certificate, which the "
+                + "TPM has none of (ADR-0051 point 9); the TCG log matches the PCRs"),
+        KnownError(
+            provider: "DistributedCOM", id: 10010, subjects: windowsServers,
+            reason: "a COM server of Windows that a sign-in started did not register in time; Microsoft's page for "
+                + "10010 puts the cause in the server"),
+    ]
+
+    // The servers of DistributedCOM 10010 the soak saw, by HKCR\CLSID and HKCR\PackagedCom on the base's clone: Sync
+    // Center, SmartScreen, the per-app runtime broker, the user OOBE broker, the thumbnail cache's server and a class
+    // of MicrosoftWindows.Client.CBS, then Windows' and Microsoft's packages.
+    public static let windowsServers: [KnownError.Subject] = [
+        .named("{1A1F4206-0688-4E7F-BE03-D82EC69DF9A5}"), .named("{A463FCB9-6B1C-4E0D-A80B-A2CA7999E25D}"),
+        .named("{2593F8B9-4EAF-457C-B68A-50F6B8EA6B54}"), .named("{5F7F3F7B-1177-4D4B-B1DB-BC6F671B8F25}"),
+        .named("{AB8902B4-09CA-4BB6-B78D-A8F59079A8D5}"), .named("{A7451292-7906-414C-BB7B-DFD32C749E5C}"),
+        .package("MicrosoftWindows.Client.CBS_cw5n1h2txyewy"), .package("MicrosoftWindows.Client.OOBE_cw5n1h2txyewy"),
+        .package("MicrosoftWindows.CrossDevice_cw5n1h2txyewy"), .package("Microsoft.LockApp_cw5n1h2txyewy"),
+        .package("Microsoft.AAD.BrokerPlugin_cw5n1h2txyewy"), .package("Microsoft.YourPhone_8wekyb3d8bbwe"),
+    ]
+
+    // The witnesses' events, which the probe reads at any level: "log|provider|id", lowercased.
+    public static var witnessKeys: [String] {
+        Set(knownErrors.compactMap(\.witness).map { "system|\(provider($0.provider))|\($0.id)" }).sorted()
+    }
+
+    // `<name>_<version>_<architecture>_<resource ID>_<publisher ID>!<entry>` as `<name>_<publisher ID>`.
+    public static func packageFamily(ofServer server: String) -> String? {
+        guard let bang = server.firstIndex(of: "!") else { return nil }
+        let parts = server[..<bang].split(separator: "_", omittingEmptySubsequences: false)
+        guard parts.count == 5, !parts[0].isEmpty, parts[4].count == 13,
+            parts[1].split(separator: ".").count == 4, parts[1].allSatisfy({ $0.isNumber || $0 == "." })
+        else { return nil }
+        return "\(parts[0])_\(parts[4])"
+    }
 
     static func provider(_ name: String) -> String {
         (name.hasPrefix("Microsoft-Windows-") ? String(name.dropFirst("Microsoft-Windows-".count)) : name).lowercased()
@@ -700,10 +768,11 @@ public enum ReleaseSoakPlan {
             } else if group.log == "System", (1...2).contains(group.level) {
                 if isUpdate(kind) {
                     judgement.recorded.append(line(group))
-                } else if let match = known.first(where: { matches($0, group) }) {
+                } else if let match = known.first(where: { matches($0, group, among: groups) }) {
                     judgement.known.append("\(line(group)); known: \(match.reason)")
                 } else {
-                    judgement.findings.append(Finding(.events, line(group)))
+                    judgement.findings.append(
+                        Finding(.events, line(group) + witnesses(of: group, among: groups, known: known)))
                 }
             } else if group.log == "Application" {
                 judgement.recorded.append(line(group))
@@ -712,9 +781,39 @@ public enum ReleaseSoakPlan {
         return judgement
     }
 
-    static func matches(_ known: KnownError, _ group: Probe.EventGroup) -> Bool {
-        provider(known.provider) == provider(group.provider) && known.id == group.id
-            && known.service.map { group.properties.first?.caseInsensitiveCompare($0) == .orderedSame } != false
+    static func matches(_ known: KnownError, _ group: Probe.EventGroup, among groups: [Probe.EventGroup]) -> Bool {
+        guard provider(known.provider) == provider(group.provider), known.id == group.id else { return false }
+        let first = group.properties.first ?? ""
+        if let subjects = known.subjects, !subjects.contains(where: { matches($0, first) }) {
+            return false
+        }
+        guard let witness = known.witness else { return true }
+        let said = groups.filter { provider($0.provider) == provider(witness.provider) && $0.id == witness.id }
+        return !said.isEmpty && said.allSatisfy { $0.properties.first == witness.subject }
+    }
+
+    static func matches(_ subject: KnownError.Subject, _ first: String) -> Bool {
+        switch subject {
+        case .named(let name):
+            first.caseInsensitiveCompare(name) == .orderedSame
+        case .package(let family):
+            packageFamily(ofServer: first)?.caseInsensitiveCompare(family) == .orderedSame
+        }
+    }
+
+    // What the witnesses of a known error of the event's provider and id said, as it did not match.
+    static func witnesses(of group: Probe.EventGroup, among groups: [Probe.EventGroup], known: [KnownError]) -> String {
+        let named = known.compactMap { known in
+            provider(known.provider) == provider(group.provider) && known.id == group.id ? known.witness : nil
+        }
+        let said = named.map { witness in
+            let words = groups.filter { provider($0.provider) == provider(witness.provider) && $0.id == witness.id }
+                .map { $0.properties.first ?? "" }
+            return words.isEmpty
+                ? "no \(witness.provider) \(witness.id)"
+                : "\(witness.provider) \(witness.id) says \(words.joined(separator: " and "))"
+        }
+        return said.isEmpty ? "" : "; " + said.joined(separator: "; ")
     }
 
     // MARK: - Updates

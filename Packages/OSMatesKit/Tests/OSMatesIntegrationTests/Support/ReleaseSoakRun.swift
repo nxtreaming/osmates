@@ -723,20 +723,22 @@ final class ReleaseSoakRun {
     static let gateway = "(Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Select-Object -First 1).NextHop"
 
     // The first list of ADR-0118 point 7 as the probe matches it: $hk, any such event, and $hn, one that must name a
-    // service or program.
+    // service or program; $wk, the known errors' witnesses.
     static var hardKeys: String {
         func quoted(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "''") + "'" }
         let any = Plan.probeKeys.filter { $0.naming.isEmpty }.map { quoted($0.key) }.joined(separator: ",")
         let naming = Plan.probeKeys.filter { !$0.naming.isEmpty }.map { key in
             "\(quoted(key.key))=@(\(key.naming.map(quoted).joined(separator: ",")))"
         }.joined(separator: "; ")
-        return "$hk=@(\(any)); $hn=@{\(naming)}; "
+        let witnesses = Plan.witnessKeys.map(quoted).joined(separator: ",")
+        return "$hk=@(\(any)); $hn=@{\(naming)}; $wk=@(\(witnesses)); "
     }
 
     // One PowerShell run after every boot; it prints what ReleaseSoakPlan.Probe decodes, in UTF-8, which a hidden
     // console's code page is not. $u is the per-probe server's URL, $ls and $la the last EventRecordIDs of System and
-    // Application, -1 on the first probe, which only takes them. No function name is one of PowerShell's aliases, which
-    // come first.
+    // Application, -1 on the first probe, which only takes them. TPM-WMI 1041's one property, the pre-attestation
+    // check's JSON, becomes the names of the checks that failed. No function name is one of PowerShell's aliases, which
+    // come first; the comma keeps a one-item list from unrolling into its item.
     static let probeScript =
         hardKeys + """
             [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $ProgressPreference='SilentlyContinue'; \
@@ -779,21 +781,26 @@ final class ReleaseSoakRun {
             $e=Get-WinEvent -LogName $l -MaxEvents 1 -ErrorAction SilentlyContinue; \
             $x=@{oldest=[int64]$o.RecordId; newest=[int64]$e.RecordId; from=[int64]$k}; \
             if ($k -ge 0 -and $x.newest -lt $k) { $x.from=[Math]::Max(0,$x.oldest-1) }; $x }; \
+            function Key($e){ "system|$(($e.ProviderName -replace '^Microsoft-Windows-','').ToLower())|$($e.Id)" }; \
+            function Values($l,$e){ if ($l -eq 'System' -and (Key $e) -eq 'system|tpm-wmi|1041') { $j=$null; \
+            try { $j=[string]$e.Properties[0].Value | ConvertFrom-Json } catch {}; if (-not $j) { return ,@('unread') }; \
+            return ,@((@($j.Required)+@($j.Expected) | ? { $_.Value -ne $_.DesiredValue } | % { [string]$_.Field }) \
+            -join ',') }; ,@($e.Properties | % { [string]$_.Value }) }; \
             $sr=LogRange 'System' $ls; $ar=LogRange 'Application' $la; $i=@(); \
             if ($sr.from -ge 0) { $i+=@(Get-WinEvent -LogName System -FilterXPath "*[System[EventRecordID>$($sr.from)]]" \
-            -ErrorAction SilentlyContinue | ? { $_.Level -in 1,2 -or (IsHard 'System' $_) } \
-            | % { [pscustomobject]@{log='System'; e=$_} }) }; \
+            -ErrorAction SilentlyContinue | ? { $_.Level -in 1,2 -or (IsHard 'System' $_) -or $wk -contains (Key $_) } \
+            | % { [pscustomobject]@{log='System'; e=$_; v=(Values 'System' $_)} }) }; \
             if ($ar.from -ge 0) { $i+=@(Get-WinEvent -LogName Application -FilterXPath \
             "*[System[EventRecordID>$($ar.from) and (EventID=1000 or EventID=1001 or EventID=1002)]]" \
             -ErrorAction SilentlyContinue | ? { $_.ProviderName -in 'Application Error','Application Hang',\
-            'Windows Error Reporting' } | % { [pscustomobject]@{log='Application'; e=$_} }) }; \
-            $gs=@($i | Group-Object { $_.log+'|'+$_.e.ProviderName+'|'+$_.e.Id+'|'+$_.e.Level+'|'+\
-            [string]$_.e.Properties[0].Value } | Sort-Object { $q=$_.Group[0]; \
-            if (IsHard $q.log $q.e) { 0 } else { [int]$q.e.Level } }); \
+            'Windows Error Reporting' } | % { [pscustomobject]@{log='Application'; e=$_; v=(Values 'Application' $_)} }) }; \
+            $gs=@($i | Group-Object { $_.log+'|'+$_.e.ProviderName+'|'+$_.e.Id+'|'+$_.e.Level+'|'+[string]$_.v[0] } | \
+            Sort-Object { $q=$_.Group[0]; if (IsHard $q.log $q.e) { 0 } elseif ($q.log -eq 'System' -and \
+            $wk -contains (Key $q.e)) { 1 } else { 1+[int]$q.e.Level } }); \
             $r.events=@{system=$sr; application=$ar; cut=($gs.Count -gt 50); groups=@($gs | Select-Object -First 50 | \
-            % { $q=$_.Group[0].e; @{log=$_.Group[0].log; provider=[string]$q.ProviderName; id=[int]$q.Id; \
+            % { $o=$_.Group[0]; $q=$o.e; @{log=$o.log; provider=[string]$q.ProviderName; id=[int]$q.Id; \
             level=[int]$q.Level; count=$_.Count; message=Shorten ([string]$q.Message) 300; \
-            properties=@($q.Properties | Select-Object -First 4 | % { Shorten ([string]$_.Value) 120 })} })}; \
+            properties=@($o.v | Select-Object -First 4 | % { Shorten $_ 120 })} })}; \
             $r.minidumps=@(Get-ChildItem C:\\Windows\\Minidump -Filter *.dmp -ErrorAction SilentlyContinue | % Name); \
             $d=Get-Item C:\\Windows\\MEMORY.DMP -ErrorAction SilentlyContinue; \
             $r.memoryDump=if ($d) { UnixMs $d.LastWriteTimeUtc } else { $null }; \
