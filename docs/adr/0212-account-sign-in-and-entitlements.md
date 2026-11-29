@@ -335,6 +335,35 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
 - **OpenID Connect Discovery:** the client takes no ID token, and the service serves only RFC 8414's metadata for it.
 - **A trial:** decided against on 2026-11-09.
 
+## Amendments
+
+- On 2026-11-29, point 5, the context's line on provisioning profiles and the consequence on the private-use scheme are
+  amended: the official app's release claims the account host's associated domains, so its sign-in comes back at the
+  claimed address.
+  - The release signs the app with `com.apple.developer.associated-domains` holding
+    `webcredentials:account.osmates.com` and `applinks:account.osmates.com` (`OSMates/OSMatesOfficial.entitlements`),
+    and embeds the Developer ID profile `OSMates Developer ID` of the App ID `com.osmates.OSMates`, which allows them.
+    The App ID needs the Enhanced Security capability too: Xcode refuses a profile without its entitlements for a target
+    that claims them ([ADR-0181](0181-enhanced-security-for-mac-programs.md)). The service's
+    `apple-app-site-association` names the app for both, `applinks` for `/oauth/callback/macos` alone.
+  - `Configs/Shared.xcconfig` leaves `OSMATES_APP_PROFILE` empty and sets `OSMATES_APP_ENTITLEMENTS` to
+    `OSMates/OSMates.entitlements`. `scripts/release/release.sh` sets both on the official app's archive alone and maps
+    the app to the profile in its export, as it does for the worker
+    ([ADR-0191](0191-usb-devices-of-the-mac-in-virtualization-machines.md)). macOS refuses to launch an app whose
+    restricted entitlement no profile allows, so Debug builds, builds from source and a beta without the private
+    package carry neither, and their sign-in comes back at `com.osmates:/oauth/callback`.
+  - Before building, `make release` stops for the official app unless exactly one installed profile has that name and
+    it is a Developer ID profile of team D7HJ5TFYCU for that App ID, not expired, allowing both domains and Enhanced
+    Security's entitlements, with the certificate of the keychain's Developer ID Application identity. The worker's
+    profile is checked for Enhanced Security's entitlements too. After the export it stops unless the official app
+    embeds that profile and each slice claims exactly the two domains. It also stops when a beta without the private
+    package carries the profile or the domains, and when a bundle other than the app and the worker carries a profile.
+    The release job installs the profile from the secret `APP_PROVISIONING_PROFILE`.
+  - osmatesd reads the domains from the signature of the app that holds it, unchecked, since either address is the
+    service's own.
+  - The context's line reads: osmatesd has no keychain access group or provisioning profile. The app's profile doesn't
+    change where the tokens live, so point 7 and the alternative on the data protection keychain stand.
+
 Tests: `AccountTests`, `AccountModelTests`, `AccountCallbackTests`, `SystemWebAuthenticationTests`,
 `SystemHostIdentityTests`, `KeychainSecretStoreTests.aReplacementKeepsOneSecretAndALockedKeychainSaysSo`,
 `KeychainSecretStoreTests.aQuietSearchShowsNoDialogAndReadsNoData`, `UnavailableAccountTests`,

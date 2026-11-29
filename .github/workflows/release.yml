@@ -197,6 +197,19 @@ jobs:
           mv "$RUNNER_TEMP/worker.provisionprofile" "$profiles/$uuid.provisionprofile"
           echo "WORKER_PROFILE_FILE=$profiles/$uuid.provisionprofile" >> "$GITHUB_ENV"
 
+      # A beta built without the private package needs no app profile, so the secret may be unset (ADR-0212).
+      - name: Install the official app's provisioning profile
+        env:
+          APP_PROVISIONING_PROFILE: ${{ secrets.APP_PROVISIONING_PROFILE }}
+        run: |
+          [ -n "$APP_PROVISIONING_PROFILE" ] || exit 0
+          profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          echo -n "$APP_PROVISIONING_PROFILE" | base64 --decode -o "$RUNNER_TEMP/app.provisionprofile"
+          uuid="$(security cms -D -i "$RUNNER_TEMP/app.provisionprofile" | plutil -extract UUID raw -o - -)"
+          mkdir -p "$profiles"
+          mv "$RUNNER_TEMP/app.provisionprofile" "$profiles/$uuid.provisionprofile"
+          echo "APP_PROFILE_FILE=$profiles/$uuid.provisionprofile" >> "$GITHUB_ENV"
+
       - name: Write the notary API key
         env:
           NOTARY_API_KEY_P8: ${{ secrets.NOTARY_API_KEY_P8 }}
@@ -266,11 +279,12 @@ jobs:
             .build/release/*/osmates.rb
           if-no-files-found: ignore
 
-      - name: Delete the keychain, the notary key and the worker's profile
+      - name: Delete the keychain, the notary key and the profiles
         if: always()
         run: |
           security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
-          rm -f "$RUNNER_TEMP/notary.p8" "${WORKER_PROFILE_FILE:-$RUNNER_TEMP/worker.provisionprofile}"
+          rm -f "$RUNNER_TEMP/notary.p8" "${WORKER_PROFILE_FILE:-$RUNNER_TEMP/worker.provisionprofile}" \
+            "${APP_PROFILE_FILE:-$RUNNER_TEMP/app.provisionprofile}"
 
   # A release on the default channel commits its cask to the Homebrew tap: the repository
   # variable HOMEBREW_TAP names it, and TAP_DEPLOY_KEY is a deploy key with write access to that repository alone, which

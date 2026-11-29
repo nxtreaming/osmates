@@ -117,12 +117,20 @@ committed_of() {
     architectures_of() { echo arm64; }
     check_hardened_process "$ROOT/$1"
 }
-for file in OSMates/OSMates.entitlements OSMatesDaemon/OSMatesDaemon.entitlements OSMatesCLI/OSMatesCLI.entitlements \
-    OSMatesRemoteHelper/OSMatesRemoteHelper.entitlements OSMatesWorker/OSMatesWorker.entitlements; do
+for file in OSMates/OSMates.entitlements OSMates/OSMatesOfficial.entitlements OSMatesDaemon/OSMatesDaemon.entitlements \
+    OSMatesCLI/OSMatesCLI.entitlements OSMatesRemoteHelper/OSMatesRemoteHelper.entitlements \
+    OSMatesWorker/OSMatesWorker.entitlements; do
     takes "" "" "" committed_of "$file"
-    [[ "$(grep -c "CODE_SIGN_ENTITLEMENTS = $file;" "$ROOT/OSMates.xcodeproj/project.pbxproj")" == 2 ]] ||
+done
+# The app's file is a setting's, OSMates/OSMates.entitlements but in the official app's archive (ADR-0212).
+for file in '"$(OSMATES_APP_ENTITLEMENTS)"' OSMatesDaemon/OSMatesDaemon.entitlements \
+    OSMatesCLI/OSMatesCLI.entitlements OSMatesRemoteHelper/OSMatesRemoteHelper.entitlements \
+    OSMatesWorker/OSMatesWorker.entitlements; do
+    [[ "$(grep -cF "CODE_SIGN_ENTITLEMENTS = $file;" "$ROOT/OSMates.xcodeproj/project.pbxproj")" == 2 ]] ||
         fail "the project does not sign its Debug and Release builds with $file"
 done
+grep -qx 'OSMATES_APP_ENTITLEMENTS = OSMates/OSMates.entitlements' "$ROOT/Configs/Shared.xcconfig" ||
+    fail "Shared.xcconfig does not give OSMATES_APP_ENTITLEMENTS OSMates/OSMates.entitlements"
 
 # check_enhanced_security reads each program's slices and their entitlements, here from $WORK/secure: <role>.archs and
 # <role>.json, which a program without entitlements lacks. The roles keep apart names that differ in case alone.
@@ -179,24 +187,75 @@ secured app
 rm "$WORK/secure/remote.archs"
 refuses "osmates-remoted is not a program lipo reads" "" "" "" security_of
 
-# Only the worker's configurations name a profile, by a setting that only a release's archive and export give it
-# (ADR-0191).
+# Only the app's and the worker's configurations name a profile, by settings only a release's archive sets.
 worker_profile="$(sed -n 's/^WORKER_PROFILE="\(.*\)"$/\1/p' "$SCRIPTS/../release/release.sh")"
 [[ "$worker_profile" == "OSMates Worker Developer ID" ]] || fail "release.sh names the worker's profile $worker_profile"
+app_profile="$(sed -n 's/^APP_PROFILE="\(.*\)"$/\1/p' "$SCRIPTS/../release/release.sh")"
+[[ "$app_profile" == "OSMates Developer ID" ]] || fail "release.sh names the app's profile $app_profile"
 [[ "$(awk '/buildSettings = \{/ { block = "" } { block = block $0 "\n" } /name = (Debug|Release);/ {
     if (block ~ /PROVISIONING_PROFILE_SPECIFIER/) {
-        print (block ~ /PRODUCT_BUNDLE_IDENTIFIER = com\.osmates\.OSMates\.Worker;/ &&
-            block ~ /PROVISIONING_PROFILE_SPECIFIER = "\$\(OSMATES_WORKER_PROFILE\)";/) ? "worker" : "other"
+        if (block ~ /PRODUCT_BUNDLE_IDENTIFIER = com\.osmates\.OSMates\.Worker;/ &&
+            block ~ /PROVISIONING_PROFILE_SPECIFIER = "\$\(OSMATES_WORKER_PROFILE\)";/) print "worker"
+        else if (block ~ /PRODUCT_BUNDLE_IDENTIFIER = com\.osmates\.OSMates;/ &&
+            block ~ /PROVISIONING_PROFILE_SPECIFIER = "\$\(OSMATES_APP_PROFILE\)";/) print "app"
+        else print "other"
     }
-}' "$ROOT/OSMates.xcodeproj/project.pbxproj" | tr '\n' ' ')" == "worker worker " ]] ||
-    fail "the project does not give the worker's two configurations alone \$(OSMATES_WORKER_PROFILE)"
+}' "$ROOT/OSMates.xcodeproj/project.pbxproj" | tr '\n' ' ')" == "app app worker worker " ]] ||
+    fail "the project does not give the app's two configurations alone \$(OSMATES_APP_PROFILE) and the worker's" \
+        "alone \$(OSMATES_WORKER_PROFILE)"
 grep -q '^OSMATES_WORKER_PROFILE =$' "$ROOT/Configs/Shared.xcconfig" ||
     fail "Shared.xcconfig does not leave OSMATES_WORKER_PROFILE empty"
+grep -q '^OSMATES_APP_PROFILE =$' "$ROOT/Configs/Shared.xcconfig" ||
+    fail "Shared.xcconfig does not leave OSMATES_APP_PROFILE empty"
 grep -q 'OSMATES_WORKER_PROFILE="$WORKER_PROFILE"' "$SCRIPTS/../release/release.sh" ||
     fail "release.sh does not archive with the worker's profile"
 [[ "$(plutil -extract provisioningProfiles json -o - "$ROOT/Configs/ExportOptions.plist" | jq -c .)" == \
     "{\"com.osmates.OSMates.Worker\":\"$worker_profile\"}" ]] ||
     fail "ExportOptions.plist does not map the worker alone to $worker_profile"
+
+# The official file must hold the domains release.sh checks in the signature.
+official_entitlements="$(sed -n 's/^APP_ENTITLEMENTS=//p' "$SCRIPTS/../release/release.sh")"
+app_domains="$(sed -n "s/^APP_DOMAINS='\(.*\)'$/\1/p" "$SCRIPTS/../release/release.sh")"
+[[ "$app_domains" == '["webcredentials:account.osmates.com","applinks:account.osmates.com"]' ]] ||
+    fail "release.sh names the app's associated domains $app_domains"
+[[ "$(plutil -convert json -o - "$ROOT/$official_entitlements" | jq -cS .)" == \
+    "$(plutil -convert json -o - "$ROOT/OSMates/OSMates.entitlements" |
+        jq -cS --argjson domains "$app_domains" '. + {"com.apple.developer.associated-domains": $domains}')" ]] ||
+    fail "$official_entitlements is not OSMates/OSMates.entitlements with the domains $app_domains"
+
+# A release before 1.0.0 without the private package: the channel "" makes it the official app, beta a beta from source.
+before_one() {
+    VERSION=0.4.0
+    PRIVATE_EDITION="$WORK/no-private-package"
+}
+
+# xcodebuild writes its arguments to <out>/xcodebuild.
+archived() {
+    before_one
+    OUT="$WORK/archive/${CHANNEL:-official}"
+    DERIVED="$WORK/derived" APPLICATION=application INSTALLER=installer RELEASE_DATE=2026-11-29T00:00:00Z
+    mkdir -p "$OUT"
+    xcodebuild() { printf '%s\n' "$@" >>"$OUT/xcodebuild"; }
+    ditto() { :; }
+    archive
+}
+mapped() {
+    plutil -extract provisioningProfiles json -o - "$WORK/archive/$1/ExportOptions.plist" | jq -cS .
+}
+takes "" "" "" archived
+for argument in "OSMATES_APP_PROFILE=$app_profile" "OSMATES_APP_ENTITLEMENTS=$official_entitlements" \
+    "OSMATES_WORKER_PROFILE=$worker_profile" "$WORK/archive/official/ExportOptions.plist"; do
+    grep -qxF "$argument" "$WORK/archive/official/xcodebuild" || fail "the official app's xcodebuild lacks $argument"
+done
+[[ "$(mapped official)" == \
+    "{\"com.osmates.OSMates\":\"$app_profile\",\"com.osmates.OSMates.Worker\":\"$worker_profile\"}" ]] ||
+    fail "the official app's export maps $(mapped official)"
+takes "" "" beta archived
+if grep -q '^OSMATES_APP_' "$WORK/archive/beta/xcodebuild"; then
+    fail "a beta from source archives with $(grep '^OSMATES_APP_' "$WORK/archive/beta/xcodebuild" | head -1)"
+fi
+[[ "$(mapped beta)" == "{\"com.osmates.OSMates.Worker\":\"$worker_profile\"}" ]] ||
+    fail "a beta from source's export maps $(mapped beta)"
 
 # Profiles as the developer portal signs them, here with a throwaway key; security cms reads them as it reads the
 # portal's.
@@ -205,6 +264,8 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout "$WORK/signer.key" -out "$WORK
 openssl x509 -in "$WORK/signer.pem" -outform DER -out "$WORK/signer.cer"
 SIGNER_SHA1="$(shasum -a 1 "$WORK/signer.cer" | cut -d ' ' -f 1 | tr '[:lower:]' '[:upper:]')"
 mkdir -p "$WORK/profiles"
+# Enhanced Security's entitlements as the developer portal writes them in a profile of an App ID with the capability.
+portal_secure="$(step "" "" "" security_value | jq -c 'map_values(if type == "string" then "*" else . end)')"
 # profile <name> <uuid> [one plutil edit]
 profile() {
     local name="$1" uuid="$2" plist="$WORK/profile.plist"
@@ -238,6 +299,8 @@ profile() {
 </dict>
 </plist>
 EOF
+    plutil -replace Entitlements -json "$(plutil -extract Entitlements json -o - "$plist" |
+        jq -c --argjson secure "$portal_secure" '. + $secure')" "$plist"
     if [[ $# -gt 0 ]]; then
         plutil "$@" "$plist"
     fi
@@ -247,6 +310,7 @@ EOF
 
 # The preflight against $WORK/profiles, with the keychain's Developer ID Application identity that signed the fixtures.
 profile_preflight() {
+    before_one
     PROFILES="$WORK/profiles"
     APPLICATION="Developer ID Application: OSMates Tests (D7HJ5TFYCU)"
     identity_hashes() {
@@ -255,35 +319,37 @@ profile_preflight() {
         fi
     }
     local missing
-    missing="$(missing_worker_profile)"
+    missing="$(missing_profiles)"
     [[ -z "$missing" ]] || die "$missing"
 }
 WORKER_UUID=11111111-1111-4111-8111-111111111111
 WORKER_ID=com.osmates.OSMates.Worker
-refuses "no profile in $WORK/profiles is named OSMates Worker Developer ID" "" "" "" profile_preflight
+# The worker's cases run as a beta from source, which needs no app profile.
+refuses "no profile in $WORK/profiles is named OSMates Worker Developer ID" "" "" beta profile_preflight
 refuses "Profiles page, make a Developer ID profile named OSMates Worker Developer ID for the App ID $WORKER_ID" \
-    "" "" "" profile_preflight
+    "" "" beta profile_preflight
 profile "Mac Team Provisioning Profile: com.osmates.OSMates.Worker" 22222222-2222-4222-8222-222222222222 \
     -remove ProvisionsAllDevices
 echo "not a profile" >"$WORK/profiles/33333333-3333-4333-8333-333333333333.provisionprofile"
-refuses "no profile in $WORK/profiles is named" "" "" "" profile_preflight
+refuses "no profile in $WORK/profiles is named" "" "" beta profile_preflight
 profile "$worker_profile" "$WORKER_UUID"
-takes "" "" "" profile_preflight
+takes "" "" beta profile_preflight
 profile "$worker_profile" 44444444-4444-4444-8444-444444444444
-refuses "2 profiles in $WORK/profiles are named OSMates Worker Developer ID; keep only the current one" "" "" "" \
+refuses "2 profiles in $WORK/profiles are named OSMates Worker Developer ID; keep only the current one" "" "" beta \
     profile_preflight
 rm "$WORK/profiles/44444444-4444-4444-8444-444444444444.provisionprofile"
 expect_profile() {
     local reason="$1"
     shift
     profile "$worker_profile" "$WORKER_UUID" "$@"
-    refuses "$WORKER_UUID.provisionprofile $reason" "" "" "" profile_preflight
+    refuses "$WORKER_UUID.provisionprofile $reason" "" "" beta profile_preflight
 }
 expect_profile "is not a Developer ID profile" -remove ProvisionsAllDevices
-# entitlements <App ID> [the USB entitlement's value]
+# entitlements <App ID> [the USB entitlement's value], with Enhanced Security's
 entitlements() {
-    jq -cn --arg id "$1" --argjson usb "${2:-null}" '{"com.apple.application-identifier": $id}
-        + if $usb == null then {} else {"com.apple.developer.accessory-access.usb": $usb} end'
+    jq -cn --arg id "$1" --argjson usb "${2:-null}" --argjson secure "$portal_secure" \
+        '{"com.apple.application-identifier": $id}
+        + if $usb == null then {} else {"com.apple.developer.accessory-access.usb": $usb} end + $secure'
 }
 expect_profile "is not team D7HJ5TFYCU's" -replace TeamIdentifier -json '["ABCDE12345"]'
 expect_profile "is not for the App ID $WORKER_ID" -replace Entitlements -json \
@@ -294,39 +360,115 @@ expect_profile "lacks com.apple.developer.accessory-access.usb" -replace Entitle
     "$(entitlements "D7HJ5TFYCU.$WORKER_ID")"
 expect_profile "lacks com.apple.developer.accessory-access.usb" -replace Entitlements -json \
     "$(entitlements "D7HJ5TFYCU.$WORKER_ID" false)"
+expect_profile "lacks com.apple.developer.accessory-access.usb" -replace Entitlements -json \
+    "$(entitlements "D7HJ5TFYCU.$WORKER_ID" '"*"')"
+expect_profile "lacks com.apple.security.hardened-process com.apple.security.hardened-process.checked-allocations" \
+    -replace Entitlements -json "$(jq -cn --arg id "D7HJ5TFYCU.$WORKER_ID" \
+        '{"com.apple.application-identifier": $id, "com.apple.developer.accessory-access.usb": true}')"
+expect_profile "lacks com.apple.security.hardened-process.enhanced-security-version-string" \
+    -replace Entitlements -json "$(entitlements "D7HJ5TFYCU.$WORKER_ID" true |
+        jq -c '.["com.apple.security.hardened-process.enhanced-security-version-string"] = "1"')"
 expect_profile "lacks the certificate of Developer ID Application: OSMates Tests (D7HJ5TFYCU)" \
     -replace DeveloperCertificates -xml "<array><data>$(printf 'another certificate' | base64)</data></array>"
 profile "$worker_profile" "$WORKER_UUID" -replace DeveloperCertificates -xml \
     "<array><data>$(printf 'another certificate' | base64)</data><data>$(base64 -i "$WORK/signer.cer")</data></array>"
-takes "" "" "" profile_preflight
+takes "" "" beta profile_preflight
 profile "$worker_profile" "$WORKER_UUID"
 
-# check_worker_profile reads the exported worker's embedded profile against the installed one, and each slice's
-# entitlements from $WORK/worker.json.
-exported_worker() {
-    PROFILES="$WORK/profiles"
-    entitlements_of() { cat "$WORK/worker.json"; }
-    architectures_of() { echo arm64; }
-    check_worker_profile "$WORK/Signed.app"
+# The official app needs its own profile too, for the App ID com.osmates.OSMates with its associated domains.
+APP_UUID=55555555-5555-4555-8555-555555555555
+APP_ID=com.osmates.OSMates
+# app_profile_for <App ID> [the associated domains the profile allows, JSON] [Enhanced Security's entitlements]
+app_profile_for() {
+    profile "$app_profile" "$APP_UUID" -replace Entitlements -json "$(jq -cn --arg id "D7HJ5TFYCU.$1" \
+        --argjson domains "${2:-null}" --argjson secure "${3:-$portal_secure}" \
+        '{"com.apple.application-identifier": $id}
+        + if $domains == null then {} else {"com.apple.developer.associated-domains": $domains} end + $secure')"
 }
-signed_worker="$WORK/Signed.app/Contents/Helpers/OSMatesWorker.app/Contents"
-mkdir -p "$signed_worker/MacOS"
+refuses "the official app's provisioning profile (no profile in $WORK/profiles is named OSMates Developer ID)" \
+    "" "" "" profile_preflight
+refuses "make a Developer ID profile named OSMates Developer ID for the App ID $APP_ID, with its Associated Domains" \
+    "" "" "" profile_preflight
+app_profile_for "$APP_ID" '"*"'
+takes "" "" "" profile_preflight
+app_profile_for "$APP_ID" "$app_domains"
+takes "" "" "" profile_preflight
+app_profile_for "$APP_ID" '["applinks:account.osmates.com"]'
+refuses "$APP_UUID.provisionprofile lacks com.apple.developer.associated-domains" "" "" "" profile_preflight
+app_profile_for "$APP_ID"
+refuses "$APP_UUID.provisionprofile lacks com.apple.developer.associated-domains" "" "" "" profile_preflight
+app_profile_for "$WORKER_ID" '"*"'
+refuses "$APP_UUID.provisionprofile is not for the App ID $APP_ID" "" "" "" profile_preflight
+# The App ID without Enhanced Security, which Xcode refuses for the app's entitlements.
+app_profile_for "$APP_ID" '"*"' '{}'
+refuses "$APP_UUID.provisionprofile lacks com.apple.security.hardened-process" "" "" "" profile_preflight
+refuses "for the App ID $APP_ID, with its Associated Domains and Enhanced Security capabilities" "" "" "" \
+    profile_preflight
+app_profile_for "$APP_ID" '"*"'
+takes "" "" "" profile_preflight
+
+# check_profiles reads each slice's entitlements from $WORK/app.json and $WORK/worker.json.
+exported() {
+    before_one
+    PROFILES="$WORK/profiles"
+    entitlements_of() {
+        case "$1" in
+        */MacOS/OSMates) cat "$WORK/app.json" ;;
+        *) cat "$WORK/worker.json" ;;
+        esac
+    }
+    architectures_of() { echo arm64; }
+    check_profiles "$WORK/Signed.app"
+}
+signed_app="$WORK/Signed.app/Contents"
+signed_worker="$signed_app/Helpers/OSMatesWorker.app/Contents"
+mkdir -p "$signed_app/MacOS" "$signed_worker/MacOS"
+echo '{"com.apple.security.hardened-process": true}' >"$WORK/app.json"
 echo '{"com.apple.developer.accessory-access.usb": true, "com.apple.security.hypervisor": true}' >"$WORK/worker.json"
-refuses "the worker has no embedded.provisionprofile" "" "" "" exported_worker
+refuses "the worker has no embedded.provisionprofile" "" "" beta exported
 cp "$WORK/profiles/$WORKER_UUID.provisionprofile" "$signed_worker/embedded.provisionprofile"
-takes "" "" "" exported_worker
+takes "" "" beta exported
 echo '{"com.apple.security.hypervisor": true}' >"$WORK/worker.json"
-refuses "the worker's arm64 slice does not claim com.apple.developer.accessory-access.usb" "" "" "" exported_worker
+refuses "the worker's arm64 slice does not claim com.apple.developer.accessory-access.usb" "" "" beta exported
 echo '{"com.apple.developer.accessory-access.usb": true}' >"$WORK/worker.json"
 cp "$WORK/profiles/22222222-2222-4222-8222-222222222222.provisionprofile" "$signed_worker/embedded.provisionprofile"
-refuses "the worker's embedded.provisionprofile is not the installed OSMates Worker Developer ID" "" "" "" \
-    exported_worker
+refuses "the worker's embedded.provisionprofile is not the installed OSMates Worker Developer ID" "" "" beta exported
 cp "$WORK/profiles/$WORKER_UUID.provisionprofile" "$signed_worker/embedded.provisionprofile"
-cp "$WORK/profiles/$WORKER_UUID.provisionprofile" "$WORK/Signed.app/Contents/embedded.provisionprofile"
-refuses "Signed.app/Contents/embedded.provisionprofile is a provisioning profile outside the worker's" "" "" "" \
-    exported_worker
-rm "$WORK/Signed.app/Contents/embedded.provisionprofile"
-takes "" "" "" exported_worker
+mkdir -p "$signed_app/Helpers/Other.app/Contents"
+cp "$WORK/profiles/$WORKER_UUID.provisionprofile" "$signed_app/Helpers/Other.app/Contents/embedded.provisionprofile"
+refuses "Other.app/Contents/embedded.provisionprofile is a provisioning profile outside the worker's and the app's" \
+    "" "" beta exported
+rm -r "$signed_app/Helpers/Other.app"
+takes "" "" beta exported
+
+# A beta from source carries neither the app's profile nor its associated domains; the official app carries both.
+cp "$WORK/profiles/$APP_UUID.provisionprofile" "$signed_app/embedded.provisionprofile"
+refuses "the app has an embedded.provisionprofile, which only the official app carries" "" "" beta exported
+rm "$signed_app/embedded.provisionprofile"
+echo "{\"com.apple.developer.associated-domains\": $app_domains}" >"$WORK/app.json"
+refuses "the app's arm64 slice claims com.apple.developer.associated-domains, which only the official app does" \
+    "" "" beta exported
+refuses "the official app has no embedded.provisionprofile" "" "" "" exported
+cp "$WORK/profiles/$APP_UUID.provisionprofile" "$signed_app/embedded.provisionprofile"
+takes "" "" "" exported
+cp "$WORK/profiles/$WORKER_UUID.provisionprofile" "$signed_app/embedded.provisionprofile"
+refuses "the official app's embedded.provisionprofile is not the installed OSMates Developer ID" "" "" "" exported
+cp "$WORK/profiles/$APP_UUID.provisionprofile" "$signed_app/embedded.provisionprofile"
+jq -n --argjson domains "$app_domains" '{"com.apple.developer.associated-domains": ($domains | reverse)}' \
+    >"$WORK/app.json"
+takes "" "" "" exported
+echo '{"com.apple.developer.associated-domains": ["webcredentials:account.osmates.com"]}' >"$WORK/app.json"
+refuses "the official app's arm64 slice claims com.apple.developer.associated-domains [\"webcredentials:" "" "" "" \
+    exported
+echo "{\"com.apple.developer.associated-domains\": $(jq -c '. + ["applinks:osmates.com"]' <<<"$app_domains")}" \
+    >"$WORK/app.json"
+refuses "the official app's arm64 slice claims com.apple.developer.associated-domains" "" "" "" exported
+echo '{"com.apple.security.hardened-process": true}' >"$WORK/app.json"
+refuses "the official app's arm64 slice claims com.apple.developer.associated-domains null" "" "" "" exported
+rm "$WORK/app.json"
+refuses "the official app's arm64 slice has no entitlements" "" "" "" exported
+echo "{\"com.apple.developer.associated-domains\": $app_domains}" >"$WORK/app.json"
+takes "" "" "" exported
 
 # The release's date is the release commit's in UTC, which the build carries; no other build has one (ADR-0164).
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :OSMatesReleaseDate' "$ROOT/OSMates/Info.plist")" == '$(OSMATES_RELEASE_DATE)' ]] ||
@@ -548,5 +690,5 @@ stops "R2_FOLDER is beta: a folder name ending in /" R2_FOLDER=beta
 if [[ $failures -gt 0 ]]; then
     exit 1
 fi
-echo "release.sh's feed and downloads, its edition and date, the worker's profile, the notes' links and publish.sh:" \
-    "all cases passed."
+echo "release.sh's feed and downloads, its edition and date, the worker's and the official app's profiles, the notes'" \
+    "links and publish.sh: all cases passed."

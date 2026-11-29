@@ -106,3 +106,10 @@ date: 2026-11-11
   and signs it, for one program.
 - **The macOS agent too.** Its value is the guest's, and a fault would stop the agent that every macOS creation and
   check depends on before any guest run had seen it.
+
+## Amendments
+
+- On 2026-11-29, [ADR-0212](0212-account-sign-in-and-entitlements.md) amends point 1 and the context. The official
+  app's release signs the app with `OSMates/OSMatesOfficial.entitlements`, which has the same Enhanced Security
+  entitlements plus the associated domains. A target that embeds a provisioning profile needs Enhanced Security on its
+  App ID, because Xcode refuses a profile without those entitlements.

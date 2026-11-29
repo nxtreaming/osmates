@@ -23,6 +23,9 @@ OSMATES_REPORTS_URL =
 // The worker's provisioning profile, empty, Xcode's default, for every build but a release's archive, which names its
 // Developer ID profile (ADR-0191).
 OSMATES_WORKER_PROFILE =
+// Only the official archive sets these: macOS won't launch an app with associated domains no profile allows (ADR-0212).
+OSMATES_APP_PROFILE =
+OSMATES_APP_ENTITLEMENTS = OSMates/OSMates.entitlements
 // The app's and the worker's About panels show it.
 OSMATES_COPYRIGHT = Copyright © 2026 Ngo Quoc Dat. Released under the MIT License.
 

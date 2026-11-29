@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- How scripts/release/release.sh exports the archive: signed with Developer ID, outside the App Store (ADR-0083), the
-     worker with the profile that authorizes its USB entitlement (ADR-0191). -->
+     worker with the profile that authorizes its USB entitlement (ADR-0191). release.sh adds the official app's profile
+     (ADR-0212). -->
 <plist version="1.0">
 <dict>
     <key>method</key>
