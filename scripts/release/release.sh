@@ -23,6 +23,12 @@ SPARKLE_PUBLIC_ED_KEY=7aqOmDERrZqATEAhDdw0Y4jaxlfOCNY+agqU/E28h1E=
 WORKER_PROFILE="OSMates Worker Developer ID"
 WORKER_ID=com.osmates.OSMates.Worker
 USB_ENTITLEMENT=com.apple.developer.accessory-access.usb
+# macOS launches an app that claims associated domains only with a profile that allows them (ADR-0212).
+APP_PROFILE="OSMates Developer ID"
+APP_ID=com.osmates.OSMates
+APP_ENTITLEMENTS=OSMates/OSMatesOfficial.entitlements
+DOMAINS_ENTITLEMENT=com.apple.developer.associated-domains
+APP_DOMAINS='["webcredentials:account.osmates.com","applinks:account.osmates.com"]'
 PROFILES="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 DOWNLOADS="${OSMATES_DOWNLOADS:-}"
 FEED_URL="${OSMATES_FEED_URL:-}"
@@ -94,12 +100,21 @@ profile_entitlement() {
     plutil -extract Entitlements json -o - - <<<"$1" 2>/dev/null | jq -c --arg key "$2" '.[$key]'
 }
 
-find_worker_profiles() {
+# The portal writes "*" for an entitlement that takes any string or list.
+unauthorized() {
+    plutil -extract Entitlements json -o - - <<<"$1" 2>/dev/null | jq -r --argjson want "$2" '. as $profile
+        | $want | to_entries[] | .key as $key | .value as $value | $profile[$key] as $have
+        | select(($have == $value or ($have == "*" and ($value | type | . == "string" or . == "array"))
+            or (($value | type) == "array" and ($have | type) == "array" and ($value - $have | length) == 0)) | not)
+        | $key'
+}
+
+find_profiles() {
     local file
-    WORKER_PROFILES=()
+    FOUND_PROFILES=()
     for file in "$PROFILES"/*.provisionprofile; do
-        if [[ -f "$file" && "$(profile_value "$(profile_of "$file")" Name)" == "$WORKER_PROFILE" ]]; then
-            WORKER_PROFILES+=("$file")
+        if [[ -f "$file" && "$(profile_value "$(profile_of "$file")" Name)" == "$1" ]]; then
+            FOUND_PROFILES+=("$file")
         fi
     done
 }
@@ -118,36 +133,49 @@ profile_has_identity() {
     return 1
 }
 
-# What keeps the installed worker profile from signing the release, with what to do, or nothing.
-missing_worker_profile() {
-    local file profile expires problem=""
-    find_worker_profiles
-    if [[ ${#WORKER_PROFILES[@]} -eq 0 ]]; then
-        problem="no profile in $PROFILES is named $WORKER_PROFILE"
-    elif [[ ${#WORKER_PROFILES[@]} -gt 1 ]]; then
-        problem="${#WORKER_PROFILES[@]} profiles in $PROFILES are named $WORKER_PROFILE; keep only the current one"
+# Xcode refuses a profile without Enhanced Security's entitlements for a target that claims them.
+missing_profile() {
+    local whose="$1" name="$2" id="$3" entitlement="$4" value="$5" capability="$6" file profile expires lacking
+    local problem=""
+    find_profiles "$name"
+    if [[ ${#FOUND_PROFILES[@]} -eq 0 ]]; then
+        problem="no profile in $PROFILES is named $name"
+    elif [[ ${#FOUND_PROFILES[@]} -gt 1 ]]; then
+        problem="${#FOUND_PROFILES[@]} profiles in $PROFILES are named $name; keep only the current one"
     else
-        file="${WORKER_PROFILES[0]}"
+        file="${FOUND_PROFILES[0]}"
         profile="$(profile_of "$file")"
         expires="$(profile_value "$profile" ExpirationDate)" || true
         if [[ "$(profile_value "$profile" ProvisionsAllDevices)" != true ]]; then
             problem="$file is not a Developer ID profile"
         elif [[ "$(profile_value "$profile" TeamIdentifier.0)" != "$TEAM" ]]; then
             problem="$file is not team $TEAM's"
-        elif [[ "$(profile_entitlement "$profile" com.apple.application-identifier)" != "\"$TEAM.$WORKER_ID\"" ]]; then
-            problem="$file is not for the App ID $WORKER_ID"
+        elif [[ "$(profile_entitlement "$profile" com.apple.application-identifier)" != "\"$TEAM.$id\"" ]]; then
+            problem="$file is not for the App ID $id"
         elif [[ ! "$expires" > "$(date -u +%Y-%m-%dT%H:%M:%SZ)" ]]; then
             problem="$file expired on ${expires:-no date}"
-        elif [[ "$(profile_entitlement "$profile" "$USB_ENTITLEMENT")" != true ]]; then
-            problem="$file lacks $USB_ENTITLEMENT"
+        elif ! lacking="$(unauthorized "$profile" "$(jq -cn --arg key "$entitlement" --argjson value "$value" \
+            --argjson secure "$ENHANCED_SECURITY" '{($key): $value} + $secure')")"; then
+            problem="$file has entitlements jq cannot read"
+        elif [[ -n "$lacking" ]]; then
+            problem="$file lacks $(tr '\n' ' ' <<<"$lacking" | sed 's/ $//')"
         elif [[ -n "$APPLICATION" ]] && ! profile_has_identity "$profile"; then
             problem="$file lacks the certificate of $APPLICATION"
         fi
     fi
     if [[ -n "$problem" ]]; then
-        echo "the worker's provisioning profile ($problem): on the developer portal's Profiles page, make a" \
-            "Developer ID profile named $WORKER_PROFILE for the App ID $WORKER_ID, with its USB accessory capability" \
-            "and the Developer ID Application certificate whose private key is in the keychain, and put it in $PROFILES"
+        echo "$whose provisioning profile ($problem): on the developer portal's Profiles page, make a" \
+            "Developer ID profile named $name for the App ID $id, with its $capability and Enhanced Security" \
+            "capabilities and the Developer ID Application certificate whose private key is in the keychain, and" \
+            "put it in $PROFILES"
+    fi
+}
+
+missing_profiles() {
+    missing_profile "the worker's" "$WORKER_PROFILE" "$WORKER_ID" "$USB_ENTITLEMENT" true "USB accessory"
+    if official_app; then
+        missing_profile "the official app's" "$APP_PROFILE" "$APP_ID" "$DOMAINS_ENTITLEMENT" "$APP_DOMAINS" \
+            "Associated Domains"
     fi
 }
 
@@ -203,8 +231,9 @@ preflight() {
     [[ -n "$APPLICATION" ]] || missing+=("the Developer ID Application identity of team $TEAM in a keychain")
     [[ -n "$INSTALLER" ]] || missing+=("the Developer ID Installer identity of team $TEAM in a keychain")
     local profile
-    profile="$(missing_worker_profile)"
-    [[ -z "$profile" ]] || missing+=("$profile")
+    while IFS= read -r profile; do
+        missing+=("$profile")
+    done < <(missing_profiles)
     if [[ -z "$SPARKLE_KEY" ]] &&
         ! security find-generic-password -s https://sparkle-project.org -a "$SPARKLE_ACCOUNT" >/dev/null 2>&1; then
         missing+=("Sparkle's private key: SPARKLE_PRIVATE_KEY, or generate_keys --account $SPARKLE_ACCOUNT in the login keychain")
@@ -302,15 +331,27 @@ soak_passed() {
         "commit its record (ADR-0118)${reasons[*]:+; $(IFS=';'; echo "${reasons[*]}")}"
 }
 
+export_options() {
+    cp "$ROOT/Configs/ExportOptions.plist" "$1"
+    if official_app; then
+        /usr/libexec/PlistBuddy -c "Add :provisioningProfiles:$APP_ID string '$APP_PROFILE'" "$1"
+    fi
+}
+
 archive() {
+    local signing=()
+    if official_app; then
+        signing=(OSMATES_APP_PROFILE="$APP_PROFILE" OSMATES_APP_ENTITLEMENTS="$APP_ENTITLEMENTS")
+    fi
     xcodebuild archive -project "$ROOT/OSMates.xcodeproj" -scheme OSMates -configuration Release \
         -destination "generic/platform=macOS" -derivedDataPath "$DERIVED" -archivePath "$OUT/OSMates.xcarchive" \
         CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$APPLICATION" DEVELOPMENT_TEAM="$TEAM" \
         OSMATES_INSTALLER_IDENTITY="$INSTALLER" SPARKLE_PUBLIC_ED_KEY="$SPARKLE_PUBLIC_ED_KEY" \
         OSMATES_RELEASE_CHANNEL="$CHANNEL" OSMATES_RELEASE_DATE="$RELEASE_DATE" OSMATES_REPORTS_URL="$REPORTS_URL" \
-        OSMATES_FEED_URL="$FEED_URL" OSMATES_WORKER_PROFILE="$WORKER_PROFILE" -quiet
+        OSMATES_FEED_URL="$FEED_URL" OSMATES_WORKER_PROFILE="$WORKER_PROFILE" ${signing[@]+"${signing[@]}"} -quiet
+    export_options "$OUT/ExportOptions.plist"
     xcodebuild -exportArchive -archivePath "$OUT/OSMates.xcarchive" \
-        -exportOptionsPlist "$ROOT/Configs/ExportOptions.plist" -exportPath "$OUT/export" -quiet
+        -exportOptionsPlist "$OUT/ExportOptions.plist" -exportPath "$OUT/export" -quiet
     ditto -c -k --keepParent "$OUT/OSMates.xcarchive/dSYMs" "$OUT/OSMates-$VERSION-dSYMs.zip"
 }
 
@@ -436,25 +477,73 @@ check_enhanced_security() {
     done
 }
 
+embeds_installed() {
+    local whose="$1" embedded="$2" name="$3" uuid
+    find_profiles "$name"
+    [[ ${#FOUND_PROFILES[@]} -eq 1 ]] || die "$PROFILES has no single profile named $name"
+    uuid="$(profile_value "$(profile_of "${FOUND_PROFILES[0]}")" UUID)" || true
+    [[ -n "$uuid" && "$(profile_value "$(profile_of "$embedded")" UUID)" == "$uuid" ]] ||
+        die "$whose embedded.provisionprofile is not the installed $name, ${FOUND_PROFILES[0]}"
+}
+
+# Fails when the slice has no entitlements, and prints null when it lacks this one.
+claimed() {
+    local program="$1" arch="$2" key="$3" entitlements
+    entitlements="$(entitlements_of "$program" "$arch")" && [[ -n "$entitlements" ]] &&
+        jq -c --arg key "$key" '.[$key]' <<<"$entitlements"
+}
+
 check_worker_profile() {
-    local app="$1" worker="$1/Contents/Helpers/OSMatesWorker.app" embedded uuid architectures arch others
+    local worker="$1/Contents/Helpers/OSMatesWorker.app" embedded architectures arch claims
     local program="$worker/Contents/MacOS/OSMatesWorker"
     embedded="$worker/Contents/embedded.provisionprofile"
     [[ -f "$embedded" ]] ||
         die "the worker has no embedded.provisionprofile, so macOS would not launch it with $USB_ENTITLEMENT"
-    find_worker_profiles
-    [[ ${#WORKER_PROFILES[@]} -eq 1 ]] || die "$PROFILES has no single profile named $WORKER_PROFILE"
-    uuid="$(profile_value "$(profile_of "${WORKER_PROFILES[0]}")" UUID)" || true
-    [[ -n "$uuid" && "$(profile_value "$(profile_of "$embedded")" UUID)" == "$uuid" ]] ||
-        die "the worker's embedded.provisionprofile is not the installed $WORKER_PROFILE, ${WORKER_PROFILES[0]}"
+    embeds_installed "the worker's" "$embedded" "$WORKER_PROFILE"
     architectures="$(architectures_of "$program")" && [[ -n "$architectures" ]] ||
         die "$program is not a program lipo reads"
     for arch in $architectures; do
-        [[ "$(entitlements_of "$program" "$arch" | jq -c --arg key "$USB_ENTITLEMENT" '.[$key]')" == true ]] ||
-            die "the worker's $arch slice does not claim $USB_ENTITLEMENT"
+        claims="$(claimed "$program" "$arch" "$USB_ENTITLEMENT")" || die "the worker's $arch slice has no entitlements"
+        [[ "$claims" == true ]] || die "the worker's $arch slice does not claim $USB_ENTITLEMENT"
     done
-    others="$(find "$app" -name embedded.provisionprofile ! -path "$embedded")"
-    [[ -z "$others" ]] || die "$(head -1 <<<"$others") is a provisioning profile outside the worker's"
+}
+
+# Only the official app's archive gets the profile and the domains (ADR-0212).
+check_app_profile() {
+    local program="$1/Contents/MacOS/OSMates" embedded="$1/Contents/embedded.provisionprofile" architectures arch
+    local claims want
+    architectures="$(architectures_of "$program")" && [[ -n "$architectures" ]] ||
+        die "$program is not a program lipo reads"
+    if ! official_app; then
+        [[ ! -e "$embedded" ]] || die "the app has an embedded.provisionprofile, which only the official app carries"
+        for arch in $architectures; do
+            claims="$(claimed "$program" "$arch" "$DOMAINS_ENTITLEMENT")" ||
+                die "the app's $arch slice has no entitlements"
+            [[ "$claims" == null ]] ||
+                die "the app's $arch slice claims $DOMAINS_ENTITLEMENT, which only the official app does"
+        done
+        return 0
+    fi
+    [[ -f "$embedded" ]] ||
+        die "the official app has no embedded.provisionprofile, so macOS would not launch it with $DOMAINS_ENTITLEMENT"
+    embeds_installed "the official app's" "$embedded" "$APP_PROFILE"
+    want="$(jq -c sort <<<"$APP_DOMAINS")"
+    for arch in $architectures; do
+        claims="$(claimed "$program" "$arch" "$DOMAINS_ENTITLEMENT")" ||
+            die "the official app's $arch slice has no entitlements"
+        [[ "$(jq -c 'if type == "array" then sort else . end' <<<"$claims")" == "$want" ]] ||
+            die "the official app's $arch slice claims $DOMAINS_ENTITLEMENT $claims, not $APP_DOMAINS"
+    done
+}
+
+check_profiles() {
+    local app="$1" others
+    check_worker_profile "$app"
+    check_app_profile "$app"
+    others="$(find "$app" -name embedded.provisionprofile \
+        ! -path "$app/Contents/Helpers/OSMatesWorker.app/Contents/embedded.provisionprofile" \
+        ! -path "$app/Contents/embedded.provisionprofile")"
+    [[ -z "$others" ]] || die "$(head -1 <<<"$others") is a provisioning profile outside the worker's and the app's"
 }
 
 # Only the app sends reports; the app carrying the module shows that the name survives the build (ADR-0126 point 2).
@@ -558,7 +647,7 @@ verify_app() {
     check_minimum_macos "$app"
     check_app_intents "$app"
     check_enhanced_security "$app"
-    check_worker_profile "$app"
+    check_profiles "$app"
     check_reports_reach "$app"
     check_remote_reach "$app"
     check_debug_switches "$app"
