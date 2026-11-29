@@ -124,6 +124,12 @@ Windows logs TPM-WMI events 1040 and 1041 at every start. The virtual TPM has no
 
 No workaround yet.
 
+## Windows logs BitLocker errors 24641 and 24629
+
+Windows encrypts drive C: by itself during setup. It then logs BitLocker-Driver event 24641 twice at every start, though C: unlocks normally. With BitLocker turned on with the TPM, Windows also logs event 24629 at every start. The machine's firmware doesn't clear its memory when Windows restarts.
+
+No workaround yet.
+
 ## Windows loses typed letters at the sign-in screen
 
 After about 35 seconds without input, the Windows sign-in screen goes back to its lock screen. The letters typed next only dismiss the lock screen and don't reach the password box. This includes `osmates vm type`.
