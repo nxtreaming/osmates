@@ -708,7 +708,7 @@ after every boot, and the worker's memory against its budget
 ([ADR-0149](../adr/0149-worker-memory-budget-and-notifications.md)).
 Allow 4 to 6 hours on an M4 Pro and 60 GB free beside the base, ISO and downloaded 4.5 GB update.
 The soak uses the integration lock and runs one guest. It prevents idle sleep; keep a laptop open and plugged in. A run cut short, by its time limit or a killed process, goes on at the next `make soak`
-of the same request (commit, phases, build kind, app and ISO) in the same boot of the Mac, with its clone and the
+of the same request (commit, phases, build kind, app, ISO and activation file) in the same boot of the Mac, with its clone and the
 clone's base still there, and redoes the cut cycle; otherwise it starts again and names any panic report.
 `OSMATES_SOAK_ONLY=restarts-1:3,cold-boots-1:2`, or the script's `--only`, runs some phases, which never makes a record.
 The report, the record, diagnostics and any minidumps or Setup logs are in `.build/soak/<run>`. `scripts/release/release-soak.sh
@@ -717,6 +717,7 @@ record <run folder>` copies a passed, full record of a tree with no uncommitted 
 whose code is the release's; notes, known issues and records may change after the soak. On another Apple silicon Mac,
 `scripts/release/release-soak.sh --app <OSMates.app>` soaks a published release from the repository at its tag, which needs
 about 110 GB free with the base's install; its record says `installed` and documents that chip only.
+The official app's soak imports `OSMATES_SOAK_OFFLINE_FILE` first; see [The official build](testing.md#the-official-build).
 
 ## Week soak
 

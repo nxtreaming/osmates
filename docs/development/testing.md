@@ -224,6 +224,56 @@ Linux at each start, and deletes it at its end. Its x86_64 program is bytes the 
 downloaded, and `runsTheFixtureOnFedoraWithSELinux` installs podman, an arm64 package, in a guest that lacks it
 ([ADR-0134](../adr/0134-optional-rosetta-for-linux-programs.md)).
 
+## The official build
+
+`make edition` builds the official app with the [private package](building.md#editions). These integration filters
+use Pro features or the account, so they must pass on that build too:
+
+| Filter | What it uses |
+|---|---|
+| `IntegrationTests/Editions` | Free's two machines at once, from a Free `TestEdition`; needs `OSMATES_TWO_GUESTS=1` |
+| `IntegrationTests/AccountCommands` | `osmates account` and its subcommands, from a `TestAccount` |
+| `IntegrationTests/HostSleep` | Keep the Mac awake |
+| `IntegrationTests/StartAtLogin` | Start at Login |
+| `IntegrationTests/Watchdog` | Watchdog restarts |
+| `IntegrationTests/Recording` | Recording export |
+| `IntegrationTests/Credentials` | Credentials |
+| `IntegrationTests/Templates` | Making templates |
+| `IntegrationTests/XcodeTemplate` with `OSMATES_XCODE_TEMPLATE=make` | Making templates, the Xcode template |
+| `IntegrationTests/AgentCore`, `IntegrationTests/GuestMCPServer` | Agent sandboxes |
+| `IntegrationTests/Update` | Updates finished without the app; needs `make update-variant` first |
+| `IntegrationTests/Windows/checksWindows` with `OSMATES_WINDOWS_STEPS=host-sleep` | Keep the Mac awake on Windows |
+| `IntegrationTests/Windows/checksWindows` with `OSMATES_WINDOWS_STEPS=recording` | Recording export on Windows |
+| `IntegrationTests/ReleaseSoak` | Keep the Mac awake, through `make soak` |
+| `IntegrationTests/WeekSoak` | Keep the Mac awake, through `make soak-week`; a Release `osmatesd` needs an imported activation file and the Mac signed out |
+
+```sh
+make edition
+make update-variant
+make integration INTEGRATION_FILTER='IntegrationTests/(AccountCommands|HostSleep|StartAtLogin|Watchdog|Recording|Credentials|Templates|AgentCore|GuestMCPServer|Update)/'
+OSMATES_TWO_GUESTS=1 make integration INTEGRATION_FILTER='IntegrationTests/Editions/'
+```
+
+The `XcodeTemplate`, Windows and soak rows run on their own, with the setting or `make` goal their row names.
+
+The Debug suites get Pro from the `TestEdition` the run sets. A Release `osmatesd` doesn't read it, so the release soak
+of the official app needs an activation file made at account.osmates.com for the ID `osmates account machine-id` prints:
+
+```sh
+OSMATES_SOAK_OFFLINE_FILE=~/Downloads/osmates-offline-<12 hex>.jwt OSMATES_WINDOWS_ISO=<the ISO> make soak
+```
+
+With `OSMATES_SOAK_OFFLINE_FILE` set, `make soak` builds the app as `make edition` does. Before the clone's first
+start, the run calls `osmates account import <file>` with the app's own command line, then checks that
+`osmates account show --json` says Pro on a Mac signed out of its account. The file's path and SHA-256 go into
+`report.json` and `record.json`. In `record.json` the path starts at `~`, and the machine ID in the file's name reads
+`<machine>`. A resumed run doesn't import again, and a run with another file, or none, starts over.
+
+The release soak of an app with an account refuses a Mac signed in to it, with or without the file, since a signed-in
+`osmatesd` rotates its refresh token in the login keychain. An import writes nothing to the keychain: the file goes
+into `~/Library/Application Support/OSMates/Account` and keeps this Mac on Pro after the soak, until it runs out. A
+build without the private package ignores the variable.
+
 ## SDKs and integrations
 
 Each package in `sdk/` and `integrations/` has its own tests. They run against a fake of `osmates`, with no machine
