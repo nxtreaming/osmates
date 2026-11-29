@@ -90,9 +90,17 @@ together; `scripts/test/test-release.sh` compares them. It also stops unless `os
 `osmates-remoted` have an arm64e slice, and unless the app's App Intents metadata names the five intents and
 `MachineEntity` with four App Shortcuts on four intent types
 ([ADR-0180](../adr/0180-app-intents-for-library-machines.md)). The worker must embed the installed
-`OSMates Worker Developer ID` profile and claim `com.apple.developer.accessory-access.usb` in each slice, and no other
-bundle may carry a profile. The archive names the profile through the worker's `OSMATES_WORKER_PROFILE`, which other
-builds leave empty to sign automatically, and `Configs/ExportOptions.plist` maps the worker to it.
+`OSMates Worker Developer ID` profile and claim `com.apple.developer.accessory-access.usb` in each slice. The archive
+names the profile through the worker's `OSMATES_WORKER_PROFILE`, which other builds leave empty to sign automatically,
+and `Configs/ExportOptions.plist` maps the worker to it.
+
+The official app must embed the installed `OSMates Developer ID` profile and claim exactly
+`webcredentials:account.osmates.com` and `applinks:account.osmates.com` in `com.apple.developer.associated-domains` in
+each slice, so its sign-in in the browser comes back at `https://account.osmates.com/oauth/callback/macos`
+([ADR-0212](../adr/0212-account-sign-in-and-entitlements.md)). Its archive alone sets `OSMATES_APP_PROFILE` to the
+profile and `OSMATES_APP_ENTITLEMENTS` to `OSMates/OSMatesOfficial.entitlements`, and its export maps
+`com.osmates.OSMates` to the profile. A beta built without the private package must carry neither. No other bundle
+may carry a profile.
 
 ### First release
 
@@ -116,10 +124,15 @@ On a Mac, configure:
 - the worker's Developer ID provisioning profile `OSMates Worker Developer ID` in
   `~/Library/Developer/Xcode/UserData/Provisioning Profiles`, which authorizes its USB entitlement
   ([ADR-0191](../adr/0191-usb-devices-of-the-mac-in-virtualization-machines.md)). Make it on the developer portal's
-  Profiles page as a Developer ID profile for the App ID `com.osmates.OSMates.Worker`, with its USB accessory
-  capability and the Developer ID Application certificate whose private key is in the keychain, and make it again
-  when that certificate changes. Keep it out of the repository. `make release` stops when it is missing, expired or
-  for another team, App ID or certificate, when it lacks the entitlement, or when two installed profiles have the name;
+  Profiles page as a Developer ID profile for the App ID `com.osmates.OSMates.Worker`, with its USB accessory and
+  Enhanced Security capabilities and the Developer ID Application certificate whose private key is in the keychain, and
+  make it again when that certificate changes. Keep it out of the repository. `make release` stops when it is missing,
+  expired or for another team, App ID or certificate, when it lacks the entitlement or Enhanced Security's, which Xcode
+  asks of a profile for a target that claims them, or when two installed profiles have the name;
+- for the official app, its Developer ID provisioning profile `OSMates Developer ID` in the same folder, which
+  authorizes its associated domains ([ADR-0212](../adr/0212-account-sign-in-and-entitlements.md)). Make it the same
+  way for the App ID `com.osmates.OSMates`, with its Associated Domains and Enhanced Security capabilities.
+  `make release` checks it as it checks the worker's, with the domains in place of the USB entitlement;
 - Sparkle's EdDSA key in the login keychain under the account `osmates`, whose public key `scripts/release/release.sh` holds
   and passes to the release's archive alone. Other Debug and Release builds do not check for updates. Sparkle's tools are
   in `.build/xcode/SourcePackages/artifacts/sparkle/Sparkle/bin` after a build: `generate_keys --account osmates -p`
@@ -137,7 +150,8 @@ never to the build. `make publish` uploads what the bucket does not have, and st
 has with other bytes, since the appcast describes the local one: once a disk image is up, its version is spent, and a
 release made again needs a new `MARKETING_VERSION`. The release job takes the same credentials from repository secrets:
 `DEVELOPER_ID_P12` (one `.p12` with both identities, base64) and `DEVELOPER_ID_P12_PASSWORD`,
-`WORKER_PROVISIONING_PROFILE` (the worker's `.provisionprofile`, base64), `NOTARY_API_KEY_P8` (the
+`WORKER_PROVISIONING_PROFILE` (the worker's `.provisionprofile`, base64), `APP_PROVISIONING_PROFILE` (the official
+app's `.provisionprofile`, base64, which a beta without the private package doesn't need), `NOTARY_API_KEY_P8` (the
 `.p8`, base64), `NOTARY_API_KEY_ID` and `NOTARY_API_ISSUER_ID`, `SPARKLE_PRIVATE_KEY` (what
 `generate_keys --account osmates -x <file>` writes), and the four `R2_` values, which the job that reads the tag gets
 too. `make announce` posts to `#osmates-releases` on Discord through the secret `DISCORD_RELEASES_WEBHOOK`, the

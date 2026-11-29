@@ -159,6 +159,10 @@ What OSMates has already:
   [ADR-0208](0208-isochronous-usb-devices-on-the-engine.md) on 2026-11-14: the engine takes a device with isochronous
   endpoints; the warning says that a machine that does not run on the engine may refuse it and that on the engine its
   video or sound can skip while the Mac is busy.
+- On 2026-11-29, [ADR-0212](0212-account-sign-in-and-entitlements.md) changes the release checks. The worker's profile
+  must also allow Enhanced Security's entitlements, which Xcode asks of a profile for a target that claims them. The
+  official app embeds its own profile, `OSMates Developer ID`, and no bundle other than the worker and the app may
+  carry one.
 
 Tests: `USBDescriptorsTests`, `HostUSBDeviceTests`, `RunnerUSBTests`, `VirtualMachineSupervisorUSBTests`,
 `VirtualMachineToolboxUSBTests`, `MachineUSBModelTests`, `DomainFuzzTests` (`usb-descriptors`),

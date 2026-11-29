@@ -87,6 +87,26 @@ reaches the account service or the keychain, even with the private package: Sign
 file, and sign-in and import are refused. The edition is then `TestEdition`'s, or the build's own without an account.
 `make release` stops if `osmatesd` reads `TestEdition` or `TestAccount`.
 
+## Provisioning profiles
+
+`make build` and `make edition` sign automatically. Only the worker gets a profile there, which Xcode makes for its USB
+entitlement ([ADR-0191](../adr/0191-usb-devices-of-the-mac-in-virtualization-machines.md)).
+
+The app gets a profile only in the official app's release
+([ADR-0212](../adr/0212-account-sign-in-and-entitlements.md)):
+
+- `Configs/Shared.xcconfig` leaves `OSMATES_APP_PROFILE` empty and sets `OSMATES_APP_ENTITLEMENTS` to
+  `OSMates/OSMates.entitlements`.
+- `make release` sets them to the Developer ID profile `OSMates Developer ID` and
+  `OSMates/OSMatesOfficial.entitlements`, which adds `webcredentials:account.osmates.com` and
+  `applinks:account.osmates.com` as associated domains.
+- macOS refuses to launch an app that claims associated domains without a profile that allows them, so leave both
+  settings as they are in any other build.
+- Without the domains, sign-in in the browser comes back at `com.osmates:/oauth/callback`. The official release comes
+  back at `https://account.osmates.com/oauth/callback/macos`.
+
+[Signing credentials](releasing.md#signing-credentials) says how to make the profiles.
+
 ## Renderer for accelerated Linux guests
 
 `make virgl` runs `scripts/build/build-virgl.sh`, which builds into `Packages/OSMatesKit/Frameworks`:
