@@ -396,12 +396,16 @@ uitest-locked: build ## Run uitest while the integration lock is held.
 
 ## The release soak of Windows on the engine, one night, on a clone of the base make windows-base names: this tree's
 ## Release build, or SOAK_APP; OSMATES_SOAK_ONLY picks phases, and a run cut short goes on at the next make soak of the
-## same commit in the same boot of the Mac. Its report and record are in .build/soak/<run> (ADR-0118).
+## same commit in the same boot of the Mac. Its report and record are in .build/soak/<run> (ADR-0118). The official app
+## imports OSMATES_SOAK_OFFLINE_FILE, an activation file made for this Mac, before the clone's first start, and is built
+## as make edition builds it (ADR-0212).
 soak-locked: ## Run soak while the integration lock is held.
-	$(if $(SOAK_APP),,$(MAKE) --no-print-directory build CONFIGURATION=Release)
+	$(if $(SOAK_APP),,$(MAKE) --no-print-directory \
+		$(if $(and $(PRIVATE_EDITION),$(OSMATES_SOAK_OFFLINE_FILE)),edition,build) CONFIGURATION=Release)
 	mkdir -p .build/soak $(ATTACHMENTS)
 	OSMATES_SOAK=1 OSMATES_SOAK_FOLDER="$(abspath .build/soak)" OSMATES_SOAK_BUILD=$(if $(SOAK_APP),installed,release) \
-		OSMATES_SOAK_ONLY="$(OSMATES_SOAK_ONLY)" OSMATES_APP="$(abspath $(SOAK_RUN_APP))" \
+		OSMATES_SOAK_ONLY="$(OSMATES_SOAK_ONLY)" OSMATES_SOAK_OFFLINE_FILE="$(OSMATES_SOAK_OFFLINE_FILE)" \
+		OSMATES_APP="$(abspath $(SOAK_RUN_APP))" \
 		OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" OSMATES_WINDOWS_ISO="$(OSMATES_WINDOWS_ISO)" \
 		OSMATES_WINDOWS_BASE=auto OSMATES_WINDOWS_UPDATE="$(abspath $(WINDOWS_UPDATE))" \
 		swift test --package-path $(PACKAGE) --filter 'IntegrationTests/ReleaseSoak' \
