@@ -740,7 +740,10 @@
     "Activate Without Internet…" : {
 
     },
-    "Activate this Mac with a file made for it on account.osmates.com" : {
+    "Activate this Mac with a file made for it on your TablePro Account" : {
+
+    },
+    "Activate this Mac with a file made for it on your TablePro Account at %@" : {
 
     },
     "Activated without internet until %@." : {
@@ -1880,7 +1883,10 @@
     "Copy the Workspace" : {
 
     },
-    "Copy the machine ID to paste it on account.osmates.com" : {
+    "Copy the machine ID to paste it on your TablePro Account" : {
+
+    },
+    "Copy the machine ID to paste it on your TablePro Account at %@" : {
 
     },
     "Copy to the clipboard" : {
@@ -4261,7 +4267,10 @@
     "On This Mac" : {
 
     },
-    "On a computer or phone with internet, sign in at account.osmates.com and choose Account > Macs > Add a Mac without internet. Enter this Mac’s machine ID there, then import the file it makes." : {
+    "On a computer or phone with internet, sign in to your TablePro Account at %@, then choose Devices > Create offline file. Enter this Mac’s machine ID there, then import the file it makes." : {
+
+    },
+    "On a computer or phone with internet, sign in to your TablePro Account, then choose Devices > Create offline file. Enter this Mac’s machine ID there, then import the file it makes." : {
 
     },
     "On new machines it may only create, clone and run throwaway machines." : {

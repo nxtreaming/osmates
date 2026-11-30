@@ -121,6 +121,12 @@ import Testing
             + [AccountWords.alsoRemove(FakeAccountService.signedIn, heldUntil: day), AccountWords.held(until: day)]
             + [AccountWords.signedOut(activatedUntil: day), AccountWords.signedOut(activatedUntil: nil)]
             + [true, false].map(AccountWords.confirmedThrough)
+            + [FakeAccountService.signedOut, AccountStatus(availability: .signedOut)].flatMap {
+                [
+                    AccountWords.activationSteps($0), AccountWords.activateHelp($0),
+                    AccountWords.copyMachineIDHelp($0),
+                ]
+            }
     }
 
     // Why the Mac runs what it runs, with no price, trial or countdown; Free's limit as a number.
@@ -232,6 +238,33 @@ import Testing
         #expect(
             AccountWords.confirmedThrough(activated: false)
                 == "OSMates confirms the account again before then while the Mac is online.")
+    }
+
+    // The account's host comes from the status the private package reports, never from these words.
+    @Test func activatingWithoutInternetNamesTheAccountsHostWhenTheStatusHasIt() {
+        let signedOut = FakeAccountService.signedOut
+        #expect(
+            AccountWords.activationSteps(signedOut)
+                == "On a computer or phone with internet, sign in to your TablePro Account at account.example.com, "
+                + "then choose Devices > Create offline file. Enter this Mac’s machine ID there, then import the file "
+                + "it makes.")
+        #expect(
+            AccountWords.activateHelp(signedOut)
+                == "Activate this Mac with a file made for it on your TablePro Account at account.example.com")
+        #expect(
+            AccountWords.copyMachineIDHelp(signedOut)
+                == "Copy the machine ID to paste it on your TablePro Account at account.example.com")
+        var hostless = signedOut
+        hostless.manageURL = nil
+        #expect(
+            AccountWords.activationSteps(hostless)
+                == "On a computer or phone with internet, sign in to your TablePro Account, then choose Devices > "
+                + "Create offline file. Enter this Mac’s machine ID there, then import the file it makes.")
+        #expect(AccountWords.activationSteps(nil) == AccountWords.activationSteps(hostless))
+        #expect(
+            AccountWords.activateHelp(hostless) == "Activate this Mac with a file made for it on your TablePro Account")
+        #expect(
+            AccountWords.copyMachineIDHelp(hostless) == "Copy the machine ID to paste it on your TablePro Account")
     }
 
     // Whole lines of 16 digits, nothing added but the breaks, so the ID wraps nowhere else.

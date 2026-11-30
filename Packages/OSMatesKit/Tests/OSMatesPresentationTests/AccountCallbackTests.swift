@@ -9,7 +9,7 @@ import Testing
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct AccountCallbackTests {
     static let callback = URL(
-        string: "com.osmates:/oauth/callback?code=c0de&state=s7ate&iss=https%3A%2F%2Faccount.osmates.com")
+        string: "com.osmates:/oauth/callback?code=c0de&state=s7ate&iss=https%3A%2F%2Faccount.tablepro.app")
 
     func until(_ condition: @MainActor () -> Bool) async throws {
         for _ in 0..<500 where !condition() {

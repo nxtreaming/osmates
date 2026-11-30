@@ -143,7 +143,7 @@ import Testing
     static let flow = AccountFlowID()
     static let authorizationCode = "c0d3-7f3a9e"
     static let callback = URL(
-        string: "com.osmates:/oauth/callback?code=\(authorizationCode)&state=s1&iss=https://account.osmates.com")!
+        string: "com.osmates:/oauth/callback?code=\(authorizationCode)&state=s1&iss=https://account.tablepro.app")!
     static let mac = AccountMacID("dev_01jbvh7pn9e3sv4bzq4rqk4kzh")!
     static let activationFile = Data("eyJhbGciOiJFZDI1NTE5In0.e30.c2ln".utf8)
 
@@ -313,8 +313,8 @@ import Testing
         #expect(DaemonRequest.beginDeviceCode.deviceCodeSignIn(answered: codeSignedIn) == nil)
         #expect(Self.samples.filter(\.actsOnTheAccount).map(\.caseName) == ["signOutAccount", "removeAccountMac"])
         let code = AccountDeviceCode(
-            flow: Self.flow, userCode: "BCDF-GHJK", verificationURI: URL(string: "https://account.osmates.com/device")!,
-            expiresAt: .now)
+            flow: Self.flow, userCode: "BCDF-GHJK",
+            verificationURI: URL(string: "https://account.tablepro.app/device")!, expiresAt: .now)
         #expect(DaemonReply.accountDeviceCode(code).auditOutcome(keepingText: true).1.isEmpty)
     }
 

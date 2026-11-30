@@ -72,8 +72,7 @@ import Testing
         #expect(other.problem == "The activation file was made for another Mac.")
         #expect(
             other.suggestion
-                == "Make one for this Mac's machine ID on account.osmates.com, in Account > Macs > Add a Mac without "
-                + "internet.")
+                == "Make one for this Mac's machine ID on your TablePro Account, in Devices > Create offline file.")
         #expect(other.actions == [.accountSettings])
         #expect(
             ServiceError.accountFileRefused(.expired(on: Date(timeIntervalSince1970: 1_796_083_200))).explanation

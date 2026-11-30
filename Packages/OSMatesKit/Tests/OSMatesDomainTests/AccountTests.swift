@@ -61,10 +61,23 @@ import Testing
         let status = AccountStatus(
             availability: .signedIn, email: "ada@example.com", teams: ["Acme"], thisMac: mac, macsInUse: 1,
             macLimit: 3, machineID: String(repeating: "ab", count: 32), lastConfirmed: Self.day,
-            manageURL: URL(string: "https://account.osmates.com"), problem: .unreachable(since: Self.day))
+            manageURL: URL(string: "https://account.tablepro.app"), problem: .unreachable(since: Self.day))
         #expect(try Self.roundTrip(status) == status)
         #expect(try Self.json(status).contains(#""problem":{"unreachable":{"since":"2027-01-15T08:00:00Z"}}"#))
         #expect(try Self.json(mac).contains(#""isThisMac":true"#))
+    }
+
+    // Words name the account's page by its host, with a port only when the page has one.
+    @Test func theManageHostIsThePagesHost() {
+        let status = { (page: String?) in
+            AccountStatus(availability: .signedIn, manageURL: page.flatMap { URL(string: $0) }).manageHost
+        }
+        #expect(status("https://account.tablepro.app") == "account.tablepro.app")
+        #expect(status("https://account.tablepro.app/") == "account.tablepro.app")
+        #expect(status("http://account.localhost:8080") == "account.localhost:8080")
+        #expect(status(nil) == nil)
+        #expect(status("file:///tmp/page") == nil)
+        #expect(AccountStatus.notInThisBuild.manageHost == nil)
     }
 
     // A case without values is its name; one with values an object of one key that holds them by label.
@@ -97,15 +110,15 @@ import Testing
     @Test func aSignInsStepsCrossWhole() throws {
         let flow = AccountFlowID()
         #expect(try Self.json(flow) == "\"\(flow.uuid.uuidString)\"")
-        let authorize = try #require(URL(string: "https://account.osmates.com/oauth/authorize"))
+        let authorize = try #require(URL(string: "https://account.tablepro.app/oauth/authorize"))
         for callback in [
-            BrowserCallback.https(host: "account.osmates.com", path: "/oauth/callback/macos"),
+            BrowserCallback.https(host: "account.tablepro.app", path: "/oauth/callback/osmates-macos"),
             .customScheme("com.osmates"),
         ] {
             let browser = AccountBrowserSignIn(flow: flow, authorizationURL: authorize, callback: callback)
             #expect(try Self.roundTrip(browser) == browser)
         }
-        let page = try #require(URL(string: "https://account.osmates.com/device"))
+        let page = try #require(URL(string: "https://account.tablepro.app/device"))
         let code = AccountDeviceCode(flow: flow, userCode: "BCDF-GHJK", verificationURI: page, expiresAt: Self.day)
         #expect(try Self.roundTrip(code) == code)
     }

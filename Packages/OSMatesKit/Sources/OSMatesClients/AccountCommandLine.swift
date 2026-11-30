@@ -15,7 +15,7 @@ public struct AccountOverview: Codable, Hashable, Sendable {
     }
 }
 
-// What account.osmates.com makes an activation file for.
+// What the TablePro Account makes an activation file for.
 public struct AccountMachineID: Codable, Hashable, Sendable {
     public var machineID: String
 

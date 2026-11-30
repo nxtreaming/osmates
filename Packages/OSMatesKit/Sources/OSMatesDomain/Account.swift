@@ -47,6 +47,12 @@ public struct AccountStatus: Codable, Hashable, Sendable {
 
     public static let notInThisBuild = AccountStatus(availability: .notInThisBuild)
 
+    // The account's page as a person types it, such as account.tablepro.app, from the private package's endpoints.
+    public var manageHost: String? {
+        guard let manageURL, let host = manageURL.host(), !host.isEmpty else { return nil }
+        return manageURL.port.map { "\(host):\($0)" } ?? host
+    }
+
     // Removing another Mac frees a place that this Mac then takes.
     public func holdsNoPlace(_ entitlement: Entitlement?) -> Bool {
         if case .macLimit? = entitlement?.lapse { return true }

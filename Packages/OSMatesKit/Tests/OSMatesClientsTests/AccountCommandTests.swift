@@ -614,7 +614,7 @@ import Testing
                 "Pro on releases through: 2027-12-01",
                 "Account confirmed through: 2027-12-01",
                 "To list the account's Macs: osmates account macs",
-                "To manage the account: https://account.example.com/",
+                "To manage your TablePro Account: https://account.example.com/",
                 "To sign out: osmates account sign-out",
             ])
         status.teams = ["Acme"]
@@ -662,13 +662,28 @@ import Testing
                     "Pro features: none",
                     "Team features: none",
                     "To sign in: osmates account sign-in",
-                    "To use an activation file made for this machine ID on account.osmates.com: "
-                        + "osmates account import <file>",
+                    "To use an activation file made for this machine ID on your TablePro Account at "
+                        + "account.example.com: osmates account import <file>",
                 ])
         #expect(
             AccountText.lines(
                 AccountOverview(account: FakeAccountService.signedOut, entitlement: Self.pro), now: Self.now)[1]
                 == "Not signed in. Activated without internet until 2027-12-01.")
+    }
+
+    // The account's host is the one the private package's endpoints give, never one these words carry.
+    @Test func theActivationLineNamesTheAccountsHostWhenTheStatusHasIt() throws {
+        var status = FakeAccountService.signedOut
+        status.manageURL = try #require(URL(string: "https://account.example.com:8443/"))
+        #expect(
+            AccountText.lines(AccountOverview(account: status, entitlement: .free(.account)), now: Self.now).last
+                == "To use an activation file made for this machine ID on your TablePro Account at "
+                + "account.example.com:8443: osmates account import <file>")
+        status.manageURL = nil
+        #expect(
+            AccountText.lines(AccountOverview(account: status, entitlement: .free(.account)), now: Self.now).last
+                == "To use an activation file made for this machine ID on your TablePro Account: "
+                + "osmates account import <file>")
     }
 
     // A problem the standing already says isn't said twice.
