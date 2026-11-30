@@ -13169,7 +13169,7 @@
         "arguments": [],
         "commandName": "account",
         "defaultSubcommand": "show",
-        "discussion": "osmatesd decides the edition at each check. The app from osmates.com with account sign-in follows its account on every version, betas included. A copy without account sign-in, such as a build from source, has no account: it runs everything before 1.0 and OSMates Free from 1.0.\n\nOnly osmatesd signs in and holds the account's tokens. At the Mac's screen, `sign-in` opens the sign-in in OSMates. Over SSH, or with --device, it prints a page and a code to enter in any browser. A Mac without internet imports an activation file made for its machine ID on account.osmates.com.\n\nOSMates Free runs two machines at once.\nPro adds: More than two machines at once, Start at Login, Keep the Mac awake, Updates finished without the app, Watchdog restarts, Recording export, Credentials, Agent sandboxes, Making templates, Pushing templates, Test matrix, CI runners, Trajectories.\nTeam adds to Pro: Organization policy, Audit export, Organization images.\n\nNothing that runs stops when a license ends: its settings stay, and what needs Pro or Team is refused from then on.",
+        "discussion": "osmatesd decides the edition at each check. The app from osmates.com with account sign-in follows its account on every version, betas included. A copy without account sign-in, such as a build from source, has no account: it runs everything before 1.0 and OSMates Free from 1.0.\n\nOnly osmatesd signs in and holds the account's tokens. At the Mac's screen, `sign-in` opens the sign-in in OSMates. Over SSH, or with --device, it prints a page and a code to enter in any browser. A Mac without internet imports an activation file made for its machine ID on the TablePro Account.\n\nOSMates Free runs two machines at once.\nPro adds: More than two machines at once, Start at Login, Keep the Mac awake, Updates finished without the app, Watchdog restarts, Recording export, Credentials, Agent sandboxes, Making templates, Pushing templates, Test matrix, CI runners, Trajectories.\nTeam adds to Pro: Organization policy, Audit export, Organization images.\n\nNothing that runs stops when a license ends: its settings stay, and what needs Pro or Team is refused from then on.",
         "shouldDisplay": true,
         "subcommands": [
           {
@@ -13203,7 +13203,7 @@
             ]
           },
           {
-            "abstract": "Sign this Mac in to its OSMates account.",
+            "abstract": "Sign this Mac in to its TablePro Account.",
             "arguments": [
               {
                 "abstract": "Sign in with a code entered in any browser, also at the Mac's screen.",
@@ -13427,7 +13427,7 @@
               }
             ],
             "commandName": "machine-id",
-            "discussion": "The machine ID is derived from the Mac's hardware UUID, which never leaves the Mac. On account.osmates.com, Account > Macs > Add a Mac without internet makes an activation file for it, and `osmates account import` takes the file.",
+            "discussion": "The machine ID is derived from the Mac's hardware UUID, which never leaves the Mac. On the TablePro Account, Devices > Create offline file makes an activation file for it, and `osmates account import` takes the file.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -13474,7 +13474,7 @@
               }
             ],
             "commandName": "import",
-            "discussion": "On account.osmates.com, Account > Macs > Add a Mac without internet makes the file for this Mac's machine ID, which `osmates account machine-id` prints. The file holds the account's plan until it runs out, signed in or not, and needs no keychain.",
+            "discussion": "On the TablePro Account, Devices > Create offline file makes the file for this Mac's machine ID, which `osmates account machine-id` prints. The file holds the account's plan until it runs out, signed in or not, and needs no keychain.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",

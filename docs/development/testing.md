@@ -257,7 +257,8 @@ OSMATES_TWO_GUESTS=1 make integration INTEGRATION_FILTER='IntegrationTests/Editi
 The `XcodeTemplate`, Windows and soak rows run on their own, with the setting or `make` goal their row names.
 
 The Debug suites get Pro from the `TestEdition` the run sets. A Release `osmatesd` doesn't read it, so the release soak
-of the official app needs an activation file made at account.osmates.com for the ID `osmates account machine-id` prints:
+of the official app needs an activation file for the ID `osmates account machine-id` prints. Make it on the TablePro
+Account at account.tablepro.app. A file made before the move to it still verifies:
 
 ```sh
 OSMATES_SOAK_OFFLINE_FILE=~/Downloads/osmates-offline-<12 hex>.jwt OSMATES_WINDOWS_ISO=<the ISO> make soak

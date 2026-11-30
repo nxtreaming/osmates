@@ -25,7 +25,7 @@ Prices, payment and refunds are in the terms of sale at osmates.com. You can get
 
 ## Your account
 
-- Pro and Team belong to an account at account.osmates.com. Free needs no account.
+- Pro and Team belong to a TablePro Account, at account.tablepro.app. Free needs no account.
 - You use your plan on a Mac by signing in to your account in the official app, or by importing an activation file
   made for that Mac.
 - Each Mac that gets your plan, by signing in or with an activation file, holds one of the 3 places of a person or a
@@ -46,7 +46,7 @@ Prices, payment and refunds are in the terms of sale at osmates.com. You can get
 
 ## Activation without internet
 
-- A Mac without internet can use an activation file, made at account.osmates.com for that Mac's machine ID.
+- A Mac without internet can use an activation file, made on your TablePro Account for that Mac's machine ID.
 - The file works only on the Mac it was made for.
 - A Pro file lasts up to a year. A Team file lasts up to 30 days, and you can make a new one while you hold the seat.
 - The Mac holds one of your places until you remove it from your account. You can't remove it before the file ends.
@@ -78,11 +78,13 @@ When a Mac signs in to an account, and while it stays signed in, the official ap
 - when you sign in: the Mac's name and the app and macOS versions, beside what you type on the account's page;
 - after you sign in, and when one of them changes: an identifier derived from the Mac's hardware UUID, the Mac's name,
   and the app and macOS versions;
-- once a day: the Mac's sign-in tokens, the identifier the account gave the Mac, and the app and macOS versions.
+- once a day: the Mac's sign-in tokens with a proof signed by a key the Mac made at sign-in, the identifier the
+  account gave the Mac, and the app and macOS versions.
 
 Each request carries the IP address any internet connection carries. The app sends nothing about your machines, what
 runs in them or how you use it. A Mac that isn't signed in sends nothing to an account, and an activation file needs no
-network. The hardware UUID itself never leaves the Mac.
+network. The hardware UUID itself never leaves the Mac. A proof carries the public half of the key that signed it,
+never the private half.
 
 ## No warranty
 

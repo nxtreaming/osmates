@@ -769,16 +769,16 @@ timing of the CPU's caches. OSMates does not try to close that channel.
 ### The account service to `osmatesd`
 
 - What crosses: only in the official app, whose `osmatesd` carries the private package, and only while the person
-  signs in or is signed in ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md)). Over HTTPS from
-  `account.osmates.com` and `api.osmates.com`: RFC 8414 metadata, token, revocation and device authorization answers,
-  the `/v2` answers, and entitlements as compact JWS.
+  signs in or is signed in ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md)). Over HTTPS from the TablePro
+  Account's `account.tablepro.app` and OSMates' API at `api.osmates.com`: RFC 8414 metadata, token, revocation and
+  device authorization answers, the `/v2` answers, DPoP nonces and challenges, and entitlements as compact JWS.
   From the person's browser, through the app's `ASWebAuthenticationSession`: the address the sign-in's page answers at,
-  `https://account.osmates.com/oauth/callback/macos` or `com.osmates:/oauth/callback`. From the person: activation
-  files, which the app or `osmates account import` reads up to 16 KiB and hands over.
+  `https://account.tablepro.app/oauth/callback/osmates-macos` or `com.osmates:/oauth/callback`. From the person:
+  activation files, which the app or `osmates account import` reads up to 16 KiB and hands over.
 - Entry points: in the private package, `AccountEndpoints.swift` (the metadata), `BrowserSignIn.swift` (the callback),
-  `DeviceSignIn.swift`, `Tokens.swift`, `AccountAPI.swift` with the generated `/v2` client, `Entitlements.swift`,
-  `KeySet.swift`, `Offline.swift`, `EntitlementCache.swift` and `TrustedClock.swift`. In this repository,
-  `OSMatesPlatform/SystemWebAuthentication.swift`, `OSMatesPresentation/AccountModel.swift`,
+  `DeviceSignIn.swift`, `Tokens.swift`, `DPoP.swift`, `AccountAPI.swift` with the generated `/v2` client,
+  `Entitlements.swift`, `KeySet.swift`, `Offline.swift`, `EntitlementCache.swift` and `TrustedClock.swift`. In this
+  repository, `OSMatesPlatform/SystemWebAuthentication.swift`, `OSMatesPresentation/AccountModel.swift`,
   `OSMatesApplication/AccountFile+Contents.swift` and `OSMatesPlatform/KeychainSecretStore.swift`.
 - Process: `osmatesd`; the app only runs the browser's page and passes its answer on.
 - A crash costs `osmatesd`'s requests in flight; machines go on and their workers rejoin. The cache keeps the last
@@ -788,7 +788,9 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   - The network: one ephemeral session for both hosts, no cookies, cache or redirect, 30 seconds a request, and
     answers read up to 64 KiB. The metadata, token and device answers and the entitlements are refused when a JSON
     object repeats a member name. No token goes in a URL, a log line, an error or the audit trail. The metadata must
-    name the issuer exactly and offer `code`, S256 and `iss`.
+    name the issuer exactly and offer `code`, S256, `iss` and `ES256` DPoP proofs. Every authorization, device
+    authorization and token request names OSMates' API as its `resource`, so an access token is good for that API
+    alone.
   - The callback: PKCE with S256, and a `state` and verifier of 32 random bytes, kept in memory 10 minutes. The
     answer must be at the flow's redirect exactly, with no user, port or fragment, each name once, the flow's `state`
     and the issuer's `iss` (RFC 9207), and one `code` or `error`. A flow takes one answer. `ASWebAuthenticationSession`
@@ -801,8 +803,13 @@ timing of the CPU's caches. OSMates does not try to close that channel.
     trusted. A file must say `offline`.
   - The token store: the refresh token is a generic password in the login keychain, service
     `com.osmates.OSMates.account`, whose access follows `osmatesd`'s signature. It is found by its attributes, then
-    read, replaced or deleted by reference, and searches show no dialog. The access token stays in memory. The
-    service rotates the refresh token at each use and revokes its family on a reuse.
+    read, replaced or deleted by reference, and searches show no dialog. The item names its issuer, and an item of
+    another issuer signs the Mac out without sending it. The access token stays in memory. The service rotates the
+    refresh token at each use and revokes its family on a reuse.
+  - Proof of possession: tokens are bound with DPoP (RFC 9449) to a P-256 key each sign-in makes. On a Mac with a
+    Secure Enclave the key is the Secure Enclave's, and the item keeps only its wrapped form, which no other Mac can
+    use. Every token request and every `/v2` call with the access token carries a proof of 256 random bits, the
+    method, the address, the trusted time and, at the API, the token's hash. `GET /v2/pricing` takes neither.
   - The clock: entitlements are judged at the later of the Mac's clock and a mark that only the service's times
     raise, and that goes on with `ContinuousClock` while `osmatesd` runs.
   - The cache's files are replaced whole at 0600 in a 0700 folder and verified again at each load.
@@ -810,7 +817,8 @@ timing of the CPU's caches. OSMates does not try to close that channel.
   - A patched build skips every check, as the agreement says.
   - A process that reads the refresh token out of the keychain gets the account's `/v2` reads, a Mac's removal and
     this Mac's entitlement, which fails `mid` on any other Mac. It gets no deletion, address change or billing.
-    Tokens aren't bound to the Mac until DPoP comes.
+    It can use them on this Mac alone, through its Secure Enclave. A Mac without one, such as a virtual machine,
+    keeps a software key in the item, which a copy of the item carries.
   - The clock: setting it back gains the time `osmatesd` was not running. Deleting the cache's `state.json` as well
     gains more, never past a token's own `iat` and `exp`, and a patched build does more still.
   - A local TLS proxy with a root the person installed can answer for the hosts, but can't sign an entitlement.
@@ -1109,8 +1117,9 @@ output, events, the trail or a log; a line of output that holds it is left out
 | osmates.com's beta answers: the token and name, `/beta/api/me` | `OSMatesPlatform/URLSessionBetaService.swift` | osmates.com | `OSMates.app` | the link, Settings > Updates | none: `JSONDecoder` of a 2-field struct after a 4 KiB cap, no redirect, then `BetaToken`'s and `BetaMembership`'s checks of the token's characters and the name's |
 | An account sign-in's callback address: exactly the flow's redirect, no user, port or fragment, each name once, its `state` and `iss`, and one `code` or `error` ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md)) | the private package's `BrowserSignIn.swift`, from `OSMatesPlatform/SystemWebAuthentication.swift` | the account's page, through the person's browser | `osmatesd` | that sign-in | none: the private package's `browser-callback` target fuzzes it, with its corpus in that package |
 | The account's entitlements: a compact JWS of at most 16 KiB, its header, claims and Ed25519 signature, against the keys the build carries ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md)) | the private package's `Entitlements.swift`, `KeySet.swift`, `EntitlementCache.swift` | `api.osmates.com`, and the cache `osmatesd` wrote | `osmatesd` | that check; the cache's last word holds | none: the private package's `entitlement-jws` target fuzzes it, with the service's vectors as its seeds |
-| An activation file: at most 16 KiB, white space around one token, then the entitlement's checks and `offline` ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md)) | the private package's `Offline.swift`, after `OSMatesApplication/AccountFile+Contents.swift` reads it | the person, a file made at account.osmates.com | `osmatesd` | that import | none: the private package's `activation-file` target fuzzes it, with its corpus in that package |
-| The account service's metadata, token, revocation and device authorization answers ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md)) | the private package's `AccountEndpoints.swift`, `Tokens.swift`, `DeviceSignIn.swift` | `account.osmates.com` | `osmatesd` | that request | none: `JSONDecoder` of small structs after a 64 KiB cap and a check for one JSON object without duplicate names, no redirect |
+| An activation file: at most 16 KiB, white space around one token, then the entitlement's checks and `offline` ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md)) | the private package's `Offline.swift`, after `OSMatesApplication/AccountFile+Contents.swift` reads it | the person, a file made on the TablePro Account | `osmatesd` | that import | none: the private package's `activation-file` target fuzzes it, with its corpus in that package |
+| The account service's metadata, token, revocation and device authorization answers ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md)) | the private package's `AccountEndpoints.swift`, `Tokens.swift`, `DeviceSignIn.swift` | `account.tablepro.app` | `osmatesd` | that request | none: `JSONDecoder` of small structs after a 64 KiB cap and a check for one JSON object without duplicate names, no redirect |
+| The account hosts' `DPoP-Nonce` and `WWW-Authenticate` headers: a nonce of RFC 9449's characters, at most 1 KiB, and the `error` of each `DPoP` challenge, token68 credentials stepped over ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md)) | the private package's `DPoP.swift` (`DPoPNonces.isNonce`, `DPoPChallenge`) | `account.tablepro.app`, `api.osmates.com` | `osmatesd` | that request | none: the private package's `dpop-challenge` target fuzzes it, with its corpus in that package |
 | The account service's `/v2` answers: the device, its entitlement, the account and its Macs ([ADR-0212](adr/0212-account-sign-in-and-entitlements.md)) | the client swift-openapi-generator made in the private package, on swift-openapi-runtime and swift-openapi-urlsession | `api.osmates.com` | `osmatesd` | that refresh | none: generated `Codable` decoding after a 64 KiB cap, no redirect; the entitlement inside goes to its own row |
 | Marks, escapes and bounds on the guest's text in MCP results: payload blocks and their pages, inline marks, listings, `HostText`, the JSON form | `OSMatesDomain/GuestMarkup.swift`, `GuestText.swift`, `HostText.swift`, `OSMatesMCP/GuestData.swift` | the guest | `osmates mcp` | the agent's session | `guest-data` |
 | TPM CRB registers and command buffer | `OSMatesHypervisor/TPMCommandResponseBuffer.swift`, `TPMInterrupt.swift` | the guest | worker, vCPU and the TPM's queue | the machine | `tpm-crb` |
@@ -1254,7 +1263,8 @@ These input surfaces have no fuzz target. The list includes features not yet imp
   `hdiutil`. Their faults are Apple's to fix; this document says where each runs.
 - The official app's account checks hold against a forged or copied entitlement, a proxy and a clock set back while
   `osmatesd` runs, not against a patched build or a person who also deletes the cache's clock mark. Its tokens are
-  bearer tokens until DPoP comes ([The account service to `osmatesd`](#the-account-service-to-osmatesd)).
+  bound with DPoP to a key that leaves the Mac only where it has no Secure Enclave
+  ([The account service to `osmatesd`](#the-account-service-to-osmatesd)).
 - A device that reads a guest structure twice can see two values. Devices copy once and check the copy (ADR-0103
   point 11); the fuzz targets run on one thread and cannot find a value the guest changes between two reads.
 - Fuzzing finds traps, hangs, oversized allocations and the properties a target states, not logic flaws such as a

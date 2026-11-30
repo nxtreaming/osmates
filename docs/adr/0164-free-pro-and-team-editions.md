@@ -355,6 +355,13 @@ Some facts shape the seam:
     - For a release past the last year, it says that the release came out after the year of updates ended, so it
       runs as Free. A sentence of its own says that a renewal gives Pro to releases dated from the day it is paid,
       with what it costs when the account gives `renewalPrice`.
+- On 2026-11-30 the amendment of 2026-11-28 by [ADR-0212](0212-account-sign-in-and-entitlements.md) is amended:
+  OSMates signs in to the TablePro Account, which ADR-0212's amendment of 2026-11-30 records.
+  - The context's last line reads: the account service exists at `account.tablepro.app`, the TablePro Account, and
+    `api.osmates.com`, OSMates' API. This repository carries the account's ports, the browser step and the machine ID,
+    and the private package carries the network and token code.
+  - The claimed address is `https://account.tablepro.app/oauth/callback/osmates-macos`, when the app's signature names
+    `webcredentials:account.tablepro.app` in its associated domains.
 
 Tests: `EditionTests`, `EditionsTests`, `InstalledEditionBuildTests`, `ReleaseStageTests`,
 `PeerRoleTests.theAppThePersonAndAgentsReadTheEdition`, `DaemonRequestAuditTests`, `scripts/test/test-release.sh`,

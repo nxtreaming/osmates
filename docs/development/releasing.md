@@ -95,8 +95,9 @@ names the profile through the worker's `OSMATES_WORKER_PROFILE`, which other bui
 and `Configs/ExportOptions.plist` maps the worker to it.
 
 The official app must embed the installed `OSMates Developer ID` profile and claim exactly
-`webcredentials:account.osmates.com` and `applinks:account.osmates.com` in `com.apple.developer.associated-domains` in
-each slice, so its sign-in in the browser comes back at `https://account.osmates.com/oauth/callback/macos`
+`webcredentials:account.tablepro.app` and `applinks:account.tablepro.app` in `com.apple.developer.associated-domains`
+in each slice, so its sign-in in the browser comes back at
+`https://account.tablepro.app/oauth/callback/osmates-macos`
 ([ADR-0212](../adr/0212-account-sign-in-and-entitlements.md)). Its archive alone sets `OSMATES_APP_PROFILE` to the
 profile and `OSMATES_APP_ENTITLEMENTS` to `OSMates/OSMatesOfficial.entitlements`, and its export maps
 `com.osmates.OSMates` to the profile. A beta built without the private package must carry neither. No other bundle

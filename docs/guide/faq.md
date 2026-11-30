@@ -40,7 +40,7 @@ Up to 3 for each person with Pro, and up to 3 for each Team seat. To use another
 
 ## Can I use Pro on a Mac without internet?
 
-Yes. Make an activation file for the Mac's machine ID at account.osmates.com, then import it on the Mac. A Pro file lasts up to a year, and a Team file up to 30 days. See [Activate a Mac without internet](account.md#activate-a-mac-without-internet).
+Yes. Make an activation file for the Mac's machine ID on your TablePro Account at account.tablepro.app, then import it on the Mac. A Pro file lasts up to a year, and a Team file up to 30 days. See [Activate a Mac without internet](account.md#activate-a-mac-without-internet).
 
 ## What happens after Pro's year of updates?
 
