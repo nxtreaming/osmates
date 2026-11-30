@@ -4,8 +4,8 @@
 <dict>
 	<key>com.apple.developer.associated-domains</key>
 	<array>
-		<string>webcredentials:account.osmates.com</string>
-		<string>applinks:account.osmates.com</string>
+		<string>webcredentials:account.tablepro.app</string>
+		<string>applinks:account.tablepro.app</string>
 	</array>
 	<key>com.apple.security.hardened-process</key>
 	<true/>
