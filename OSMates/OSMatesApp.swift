@@ -376,7 +376,7 @@ struct OSMatesApp: App {
             host: SystemHostFacts(), library: { try await service.library() }, audit: service,
             hangs: MetricKitHangs(),
             app: ReportApp(
-                version: version, channel: ReportChannel(infoPlistValue: info["OSMatesReleaseChannel"] as? String)),
+                version: Bundle.main.releaseVersion, channel: ReportChannel(infoPlistValue: info["OSMatesReleaseChannel"] as? String)),
             firstRound: firstRound, log: { logger.notice("\($0, privacy: .public)") })
     }
 
