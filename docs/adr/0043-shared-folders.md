@@ -368,3 +368,7 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
   machine's disk and run it from there. The `shares` step expects the refusal, and checks that the same program copied
   to the machine's disk is elevated after the prompt. Whether the cause is WinFsp's volume or `virtiofs.exe` is not
   known; the step prints `fsutil fsinfo volumeinfo` of the drive and whether the elevated copy could write the share.
+- Point 1 is amended on 2026-12-01: `ThirdParty/winfsp` keeps WinFsp's `License.txt` and no installer.
+  `scripts/build/build-guest-agent.sh` downloads `winfsp-2.1.25156.msi` from the `source` URL of the folder's
+  `component.json` into `.build/winfsp`, stops when its SHA-256 differs from the one there, and copies it into the
+  app's `WindowsDrivers` as before.

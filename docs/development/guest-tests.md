@@ -98,6 +98,16 @@ with ssh: allow Local Network once for the app macOS names, the terminal that ru
 that includes OSMates'. `IntegrationTests.PortForwards` and the Windows suite's `forwards` step listen on the Mac's
 loopback at ports 18000 to 18010 and 15300 to 15302, and fail when another program holds them.
 
+### Egress and DNS
+
+`IntegrationTests.Egress.keepsItsThroughput` compares a filtered Debian 13 machine's throughput with a direct one's and
+counts the filter's CPU. It runs only with `OSMATES_EGRESS_CALIBRATE_TO`, a new file where a passing run writes its
+bounds, or `OSMATES_EGRESS_CALIBRATION`, such a file from a passing run of the same build configuration to check
+against ([ADR-0086](../adr/0086-worker-enforces-network-egress-policy.md)). `IntegrationTests.GuestDNS` checks a name
+only the Mac's VPN resolves when `OSMATES_SPLIT_DNS_NAME` names it and `OSMATES_SPLIT_DNS_ADDRESS` gives its IPv4
+address, which its allowlist step needs in 10.99.0.0/24; without them those steps are left out
+([ADR-0015](../adr/0015-linux-machines-from-cloud-images.md)).
+
 ### Host loopback and forwards
 
 `IntegrationTests.HostLoopback` and the Windows suite's `host-loopback` step bind UDP and TCP on the Mac's loopback, the
@@ -217,7 +227,10 @@ nocloud machine's console
 qcow2 fixtures with Homebrew's `qemu-img` and `qemu-io`. The fixtures are committed, so tests need neither tool.
 `scripts/test/make-import-fixtures.sh` makes the import's committed VMDK and qcow2 fixtures with `qemu-img` 11 and refuses
 another major version; with a folder and a size in MiB it makes the host cross-check's set outside the repository,
-which `ImportCrossCheckTests` reads when `OSMATES_IMPORT_CROSSCHECK` names that folder.
+which `ImportCrossCheckTests` reads when `OSMATES_IMPORT_CROSSCHECK` names that folder. `OSMATES_EXPORT_CROSSCHECK=1`
+adds `ExportCrossCheckTests`, which export a 4,100 MiB disk as qcow2 and RAW and check both with Homebrew's
+`qemu-img`, writing and hashing gigabytes
+([ADR-0147](../adr/0147-importing-machines-and-exporting-disks.md)).
 
 ### Linux desktops
 
@@ -255,6 +268,9 @@ initramfs. `OSMATES_ENGINE_DESKTOP_USER` names its desktop's user, `osmates` whe
 alignment for texel buffers vkd3d-proton needs, `vkcube` and glmark2 on Hyprland's display, virgl on ANGLE in
 `eglinfo`, a 2880 x 1800 screenshot, kmscube on another console and the refusal to suspend. Without the disk it is
 skipped ([ADR-0166](../adr/0166-vulkan-through-venus-on-kosmickrisp.md), ADR-0193).
+`IntegrationTests.HypervisorEngine.wakesFromSuspendToIdleByKey` keeps Ubuntu's console on through suspend with the PM
+core's messages; `OSMATES_ENGINE_SLEEP_DEBUG=1` also puts each device's suspend and resume call and the kernel's debug
+lines there, which slows each cycle ([ADR-0178](../adr/0178-linux-wakes-through-root-port-pme.md)).
 
 ### Windows imports
 
@@ -264,7 +280,8 @@ clone before its import and the import at its end: a prepared VMDK folder with a
 and with `OSMATES_IMPORT_QEMU=1` a `config.plist` bundle booted first by Homebrew's `qemu-system-aarch64`.
 That boot has no TPM because version 11.1.2 refuses one under HVF. It needs Homebrew's `qemu-img` 11 and about 73 GB free, as the clone with BitLocker on holds
 13 GB of its own
-([ADR-0117](../adr/0117-imported-windows-machines-keep-system-uuid.md)).
+([ADR-0117](../adr/0117-imported-windows-machines-keep-system-uuid.md)). `OSMATES_IMPORT_SCREENS=<folder>` saves a
+screenshot there before each key of the agent's install from the disc, which types blind before any agent answers.
 
 ### Guest memory measurements
 
@@ -319,6 +336,10 @@ have no internet for a few minutes. Run it with no other machine running; it wri
 needs no password: it times 20 starts on each engine and 3 restores each of a 1 GiB and a 4 GiB memory snapshot from
 the worker's log, and fails where a step took more than a quarter of its limit. A start that is refused or does not run
 fails it with the machine's state and detail, and the others are still timed.
+
+`OSMATES_NETWORK_SEEDED_SYSTEM=1` is for a Mac whose `osmatesd` has macOS 27.0 (26A428) in `LastNetworkedSystem` while
+it runs another: `failsWithTheHostsReasonWhenVmnetRefuses` then also checks that the refusal names that change of macOS
+([ADR-0104](../adr/0104-shared-errors-and-recovery-actions.md)).
 
 `INTEGRATION_FILTER=IntegrationTests/InputPath make integration` prints the median and p95 of each phase of
 `input_actions`, for 200 presses on a held lease of a Debian machine and for the first press of 20 new sessions on the
@@ -514,6 +535,10 @@ Control and Data Access, or those tests are off and the window is checked by han
 ([ADR-0077](../adr/0077-agent-permissions-approvals-and-leases.md)). Its pause test
 moves the real pointer and clicks a machine's window through the window server, on whatever is in front there: run it
 only at an otherwise idle Mac. `make contract` allows each client by its program the same way.
+
+`IntegrationTests.AgentCommandLine.windowsElementsClipboardAndSignIn` runs only with `OSMATES_AGENT_CLI_WINDOWS`
+naming a running clone of the Windows base, which keeps the base unchanged
+([ADR-0143](../adr/0143-agent-commands-share-mcp-sessions.md)).
 
 ### Audit, backups and cleanup
 
@@ -770,6 +795,10 @@ switches, runs `osmates` by name in a new Terminal window, moves the app to `~/A
 turns both switches off; `OSMATES_HOMEBREW_PKG`, Homebrew's signed installer package, adds `installsWithHomebrew`, which
 installs Homebrew on another clone, then the release through a local tap with its cask, and zaps it
 ([ADR-0127](../adr/0127-command-line-installation-and-homebrew-cask.md)).
+`OSMATES_RELEASE_FORCES_HANG=1` is only for a guest macOS whose MetricKit reports a stopped app's hang: with
+`OSMATES_RELEASE_DMG`, `installsOnACleanMac` then turns the crash switch on, stops the app for 6 seconds and waits for
+its hang in the Reports outbox, with osmates.com resolving to loopback in the guest
+([ADR-0126](../adr/0126-optional-crash-reports-and-usage-statistics.md)).
 
 ## Update tests
 

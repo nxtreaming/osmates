@@ -224,4 +224,4 @@ API refuse `GITHUB_TOKEN` a move of a ref across a change to `.github/workflows`
 - Point 6 is amended on 2026-12-01: no workflow makes releases or moves `site`. Once a release is published, its tag
   is pushed and `site` moved to it by hand with `git push origin v<version>^{commit}:refs/heads/site`, with `--force`
   when `site` has a docs fix cherry-picked since the last release. Nothing checks the tag's commit or skips a
-  published version.
+  published version, and `appcast.sh` has no `published`.

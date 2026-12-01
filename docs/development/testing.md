@@ -42,6 +42,18 @@ skipped without a Metal device) and these script checks:
 - `scripts/test/test-check-interface.sh`
 - `scripts/test/test-benchmark.sh`
 - `scripts/test/test-sdk-python.sh`, the Python SDK's unittest suite against its fake transport
+- `scripts/test/test-sdk-typescript.sh`, the TypeScript SDK's `npm test`, after `npm ci` when `package-lock.json` is
+  newer than `node_modules`; skipped without Node 22.18 or later
+- `scripts/test/test-vagrant.sh`, the Vagrant plugin's `rake test` against its fake `osmates`; skipped without `ruby`
+  and `rake`
+- `scripts/test/test-hermes.sh`, the Hermes integration's unittest suite on the first Python 3.11 or later on your
+  PATH; skipped without one
+
+`ScanoutHDRLookTests` shows an HDR test pattern in EDR for you to look at, with `make virgl`'s libraries, and runs only
+with `OSMATES_HDR_LOOK` set to the seconds to show it ([ADR-0206](../adr/0206-retina-and-hdr-displays-for-windows.md)).
+`OSMATES_WRITE_REPORT_FIXTURES=1` rewrites `Packages/OSMatesKit/Tests/OSMatesDomainTests/Fixtures/Reports`, the reports
+osmates.com's tests read byte for byte, from the encoders; without it each test checks its encoder against its file
+([ADR-0126](../adr/0126-optional-crash-reports-and-usage-statistics.md)).
 
 In Xcode, `OSMates` is the only scheme. Product > Test, and the test tools of Xcode's MCP server, run the package's
 unit tests through the scheme's test plan, `UnitTests.xctestplan`. Run `make libtpms` before the first test on a
@@ -288,9 +300,10 @@ package's folder.
 | `integrations/vagrant` | `rake test`, or `ruby -Ilib -Itest test/<name>_test.rb` for one file | Ruby 2.6, without Vagrant |
 | `integrations/hermes` | `python3 -m unittest discover -s tests` | Python 3.11; the provider and environment tests need `HERMES_AGENT_REPO` naming a Hermes Agent v0.23.1 checkout, and skip otherwise |
 
-`make test` runs only the Python SDK's suite. Its Anthropic, OpenAI and Harbor tests run when those SDKs are installed
-at the versions `pyproject.toml` pins, and skip otherwise. The TypeScript suite type-checks against the vendor SDKs
-that `package-lock.json` pins.
+`make test` runs all four through the scripts in [Unit tests](#unit-tests). The TypeScript, Vagrant and Hermes scripts
+say they skipped when their tool is missing, and the TypeScript one runs `npm test` without `typecheck` or `lint`.
+The Python SDK's Anthropic, OpenAI and Harbor tests run when those SDKs are installed at the versions `pyproject.toml`
+pins, and skip otherwise. The TypeScript suite type-checks against the vendor SDKs that `package-lock.json` pins.
 
 The examples in `sdk/python/examples` and `sdk/typescript/examples` run a task on a real clone. Run them by hand after a
 change to a driver, as each README says.
@@ -385,7 +398,10 @@ then run `make fuzz FUZZ_TARGETS=<target>`.
 
 On every pull request, CI runs `make lint`, `make api-baseline`, `make test` with `GuideTests` and
 `APIBaselineTests`, an unsigned `make build`, `make docs-reference` and a check that `docs/reference` is committed,
-`make build-tests`, `scripts/check/check-schemas.py` with the pinned `jsonschema`, and lychee on local Markdown links
-and anchors. It runs `make cask-check` when the cask's files change.
+and `make build-tests`. It runs `make cask-check` when the cask's files change.
+
+`make lint` also checks the published schemas with `scripts/check/check-schemas.sh`, which installs the `jsonschema`
+that `scripts/check/jsonschema-requirements.txt` pins into `.build/schemas`, and local Markdown links and anchors with
+`scripts/check/check-links.sh`, which runs lychee offline and skips without it. CI also runs both in jobs of their own.
 
 See also: [Development docs](index.md), [Guest tests](guest-tests.md), [Guest agent development](guest-agent.md).

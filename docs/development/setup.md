@@ -10,7 +10,8 @@ for the engine's TPM ([ADR-0022](../adr/0022-hypervisor-tpm.md)). The first buil
 125 MB, into `.build/` to link the agent for Windows; `make lint` fetches it too, since the agent's build script
 compiles its version resource with llvm-mingw's `windres` and takes the product version from `MARKETING_VERSION` in
 `Configs/Shared.xcconfig`
-([ADR-0089](../adr/0089-windows-agent-versioning-and-signing.md)). Formatting uses
+([ADR-0089](../adr/0089-windows-agent-versioning-and-signing.md)). It also downloads WinFsp's 2 MB installer into
+`.build/winfsp` and checks its SHA-256 against `ThirdParty/winfsp/component.json`. Formatting uses
 `xcrun swift-format` from the Xcode toolchain and `cargo fmt`. Package dependencies are resolved by Xcode and
 SwiftPM, and the agent's by Cargo from `osmates-agent/Cargo.lock`; rustup installs the Rust toolchain that
 `osmates-agent/rust-toolchain.toml` pins on first use.
@@ -25,7 +26,9 @@ brew install meson ninja cmake pkgconf python@3.14 llvm spirv-llvm-translator sp
 
 The [SDKs and integrations](testing.md#sdks-and-integrations) need their own tools: Python 3.9 or later for
 `sdk/python`, Python 3.11 or later for `integrations/hermes`, Node 22.18 or later for `sdk/typescript`, and Ruby 2.6
-or later for `integrations/vagrant`. `make test` runs the Python SDK's tests with the `python3` on your PATH.
+or later for `integrations/vagrant`. `make test` runs the Python SDK's tests with the `python3` on your PATH, and skips
+the others when their tool is missing. `make lint` checks the schemas with Python 3.11 to 3.14 and skips the link
+check without lychee (`brew install lychee`).
 
 ## Signing
 
