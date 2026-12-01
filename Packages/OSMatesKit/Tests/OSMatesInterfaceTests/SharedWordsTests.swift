@@ -133,7 +133,7 @@ struct SharedWordsTests {
             leftOut: [ClipboardLeftOut(.files, "Too large to copy.")],
             date: date)
         let time = Formats.time(date, locale: locale, timeZone: zone)
-        #expect(ClipboardWords.channel(.ready(user: "dat"), locale: locale) == "Ready for dat")
+        #expect(ClipboardWords.channel(.ready(user: "me"), locale: locale) == "Ready for me")
         #expect(
             ClipboardWords.lastCopy(carry, locale: locale, timeZone: zone) == "Text and image, to the Mac, \(time)")
         #expect(carry.leftOut.map(ClipboardWords.leftOut) == ["Left out: files. Too large to copy."])
