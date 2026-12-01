@@ -51,10 +51,11 @@ source dependencies explicit ([ADR-0004](adr/0004-layered-architecture.md)).
 
 | Layer or job | Modules |
 |---|---|
-| Values and validation | `OSMatesDomain` |
+| Values and validation | `OSMatesDomain`, `CMuslCrypt` |
 | Ports and use cases | `OSMatesApplication` |
 | Process messages and transport | `OSMatesContracts`, `OSMatesXPC` |
-| Engines | `OSMatesVirtualization`, `OSMatesHypervisor`, `OSMatesScanout` |
+| Engines | `OSMatesVirtualization`, `OSMatesHypervisor` |
+| Accelerated graphics | `OSMatesGPU`, `OSMatesScanout`, `OSMatesVirgl`, `OSMatesVirglBridge` |
 | Device support | `OSMatesTPM`, `OSMatesFUSE`, `OSMatesAccessories`, `OSMatesSecurityKey` |
 | Networking | `OSMatesVmnet`, `OSMatesEgress`, `OSMatesCredentialProxy` |
 | Bundles and images | `OSMatesStorage`, `OSMatesImages` |
@@ -67,9 +68,10 @@ source dependencies explicit ([ADR-0004](adr/0004-layered-architecture.md)).
 | Test support | `OSMatesTesting` |
 
 The [layers](#layers) section describes each module and its permitted package dependencies. The package also contains
-the `CLibTPMS` binary target and three small test executables. A second local package, `Packages/OSMatesEdition`,
-holds the official app's edition, which only `osmatesd` links ([OSMatesEdition](#osmatesedition)). The main app, daemon,
-worker, command line and remote helper are Xcode targets, each with its own composition root.
+the `CLibTPMS` and `CVirgl` binary targets and three small test executables. A second local package,
+`Packages/OSMatesEdition`, holds the official app's edition, which only `osmatesd` links
+([OSMatesEdition](#osmatesedition)). The main app, daemon, worker, command line and remote helper are Xcode targets,
+each with its own composition root.
 
 ## Request flow
 
@@ -252,7 +254,7 @@ Dependencies point toward the core. Domain values describe machines and requests
 through ports. Adapters supply files, frameworks and transports. Composition roots pass these implementations through
 initializers and closures, without a dependency container. A port's types stay independent of its adapter's framework.
 
-The package manifest enforces which package targets can depend on one another. Domain has no package dependencies;
+The package manifest enforces which package targets can depend on one another. Domain depends only on `CMuslCrypt`;
 Application depends only on Domain. Most adapters depend on those two modules. Contracts is an additional dependency of
 XPC, API of MCP, and the support dependencies listed below are explicit exceptions. External networking products belong
 to Remote. The architectural rules also forbid Domain and Application from importing Virtualization, vmnet, XPC, AppKit,
@@ -270,10 +272,17 @@ The dependency lists below name local package targets. Platform frameworks are n
 
 Domain contains values, validation and common errors, including `VirtualMachineID`, `VirtualMachineSpec`,
 `MachineConfiguration` and `VirtualMachineState`. These types carry machine identity, configuration and state between
-processes without depending on an engine. The module has no local target dependencies. It uses Foundation, Compression
-and CryptoKit for pure data operations, bounded compression and digests. Keep framework objects and live services
-outside this layer ([ADR-0004](adr/0004-layered-architecture.md), [ADR-0014](adr/0014-machine-bundles.md),
+processes without depending on an engine. Its one local target dependency is `CMuslCrypt`. It uses Foundation,
+Compression and CryptoKit for pure data operations, bounded compression and digests. Keep framework objects and live
+services outside this layer ([ADR-0004](adr/0004-layered-architecture.md), [ADR-0014](adr/0014-machine-bundles.md),
 [ADR-0098](adr/0098-persistent-audit-trail-with-hash-chains.md)).
+
+### `CMuslCrypt`
+
+CMuslCrypt is musl 1.2.5's `src/crypt/crypt_sha512.c`, carried unchanged as a C target. Domain's `SHA512Crypt` calls it
+for the SHA-512-crypt hashes of an installer's accounts, which macOS has no API or tool to write. It has no target
+dependencies, and only Domain imports it. `ThirdParty/musl` records the file's SHA-256 and license
+([ADR-0156](adr/0156-omarchy-installs-from-its-signed-iso.md), [ADR-0087](adr/0087-open-source-notices-and-sbom.md)).
 
 ### `OSMatesApplication`
 
@@ -406,6 +415,20 @@ Mac's USB devices, keeping those adapters out of the engine's dependency graph. 
 untrusted parser inputs, not ordinary application values ([ADR-0018](adr/0018-hypervisor-engine.md),
 [ADR-0020](adr/0020-hypervisor-devices.md), [ADR-0064](adr/0064-hypervisor-memory-and-suspend.md)).
 
+### `OSMatesGPU`
+
+GPU holds the virtio GPU's protocol and the virgl device. `GPURequest` decodes a request from bytes copied out of guest
+memory, bounds first; the engine's 2D `VirtioGPU` reads requests through it too ([ADR-0030](adr/0030-virtio-gpu.md)).
+`VirglGPU` runs `VirglDevice`, the virtio GPU with the virgl capability sets and a scanout for each display, on a
+renderer thread of its own; the device checks `GPULimits` before the renderer allocates. The renderer sits behind the
+`GPURenderer` protocol, which Virgl's `VirglRenderer` and the tests' `FakeGPURenderer` implement, and the host-visible
+region behind `GPUSharedMemory`, which each engine implements for its device: Virtualization's `AcceleratedGPU` on the
+framework's custom virtio device and Hypervisor's `AcceleratedVirtioGPU` on its PCI transport. `EDID` describes each
+display's sizes, rates and HDR. It depends only on Domain and uses Metal. It never imports virglrenderer: the worker
+hands each engine the renderer through a closure ([ADR-0157](adr/0157-accelerated-linux-graphics.md),
+[ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md), [ADR-0188](adr/0188-several-displays-on-the-engine.md),
+[ADR-0193](adr/0193-accelerated-gpu-on-the-engine.md), [ADR-0206](adr/0206-retina-and-hdr-displays-for-windows.md)).
+
 ### `OSMatesScanout`
 
 Scanout shows an accelerated GPU's scanout on either engine: `ScanoutPresenter` has the renderer draw into a
@@ -414,6 +437,26 @@ Scanout shows an accelerated GPU's scanout on either engine: `ScanoutPresenter` 
 which `VirglGPU` and its scanouts are. Virtualization's window refreshes its view at the screen's rate; Hypervisor's
 window ticks the presenter from its own paced link and shows the ramfb as an image until the guest's driver takes over
 ([ADR-0157](adr/0157-accelerated-linux-graphics.md), [ADR-0189](adr/0189-120-hz-on-the-engine.md)).
+
+### `OSMatesVirgl`
+
+Virgl implements `GPURenderer` with `VirglRenderer`: virglrenderer's vrend on ANGLE's OpenGL ES on Metal, with limits
+on the objects, sub-contexts and shader text vrend holds for all contexts and for each. One renderer runs in a process,
+as virglrenderer keeps its state there. `RenderServer` finds `virgl_render_server` and KosmicKrisp's manifest in the
+bundle and says why Venus cannot run on a Mac, and `RenderServerProcess` runs the server and its contexts' processes in
+a process group of their own. It depends on GPU and VirglBridge. Only the worker links it, and it loads ANGLE's
+libraries only for a machine with 3D acceleration ([ADR-0157](adr/0157-accelerated-linux-graphics.md),
+[ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md), [ADR-0193](adr/0193-accelerated-gpu-on-the-engine.md)).
+
+### `OSMatesVirglBridge`
+
+VirglBridge is the C between virglrenderer and Virgl. It opens EGL on ANGLE's Metal back end, with robust access and
+robust resource initialization where ANGLE offers them, so a guest's shaders read nothing past its buffers and its
+textures show nothing the Mac's memory held. It answers virglrenderer's context, fence, log and render-server
+callbacks, draws a scanout and its cursor into a Metal texture for the window, signalled on a shared event, and reads
+it into pixels for streams. It depends only on the `CVirgl` binary target, which supplies virglrenderer and libepoxy,
+and only Virgl imports it ([ADR-0157](adr/0157-accelerated-linux-graphics.md),
+[ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)).
 
 ### `OSMatesPlatform`
 
@@ -668,10 +711,11 @@ sides the same SPDX representation ([ADR-0087](adr/0087-open-source-notices-and-
 ### `OSMatesTesting`
 
 Testing provides port fakes and shared test utilities such as `Screenshots`, `HostileGuest` and `GuestMarkupScan`. It
-depends on API, Application and Domain. Unit tests can exercise application decisions without launching a VM, while
-integration tests compose real adapters. Shared hostile-input helpers check that guest strings stay bounded and marked
-through the same results a client receives ([ADR-0004](adr/0004-layered-architecture.md),
-[ADR-0038](adr/0038-xcode-test-plan.md), [ADR-0102](adr/0102-guest-content-is-marked-and-bounded.md)).
+depends on API, Application, Domain, GPU and Scanout, for the GPU's fakes. Unit tests can exercise application
+decisions without launching a VM, while integration tests compose real adapters. Shared hostile-input helpers check that
+guest strings stay bounded and marked through the same results a client receives
+([ADR-0004](adr/0004-layered-architecture.md), [ADR-0038](adr/0038-xcode-test-plan.md),
+[ADR-0102](adr/0102-guest-content-is-marked-and-bounded.md)).
 
 ### Test executables
 
