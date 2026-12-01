@@ -40,7 +40,6 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private let diskImages: any DiskImageCopier
     private var cpus: [VirtualCPU] = []
     private var firmwareMappings: [(pointer: UnsafeMutableRawPointer, size: Int)] = []
-    private var uart: PL011?
     private(set) var bus = MMIOBus(devices: [])
     // What a reset starts over: the devices with state, and the device tree the firmware reads.
     private var resettable: [any Resettable] = []
@@ -284,7 +283,6 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         variablesFlash = variables
         let consoleLog = consoleLog
         let uart = PL011(base: MemoryMap.uart) { byte in withUnsafeBytes(of: byte) { consoleLog?.append($0) } }
-        self.uart = uart
         let realTimeClock = PL031(base: MemoryMap.rtc, file: boot.realTimeClock)
         self.realTimeClock = realTimeClock
         let caches = Self.processorCaches()
@@ -541,10 +539,6 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
 
     public func detachUSB(registryID: UInt64) async throws {
         usbPassthrough?.detach(registryID)
-    }
-
-    public func attachedUSB() async -> Set<UInt64> {
-        usbPassthrough?.attached ?? []
     }
 
     public func limitUSB(_ limit: USBNetworkLimit?) async -> [UInt64: USBRefusal] {

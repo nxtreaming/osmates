@@ -128,7 +128,7 @@ import Testing
         #expect(AuditExport.isExport(name) && AuditExport.isExport("osmates-audit-2026-09-22T18-00-00Z-2.jsonl"))
         #expect(!AuditExport.isExport("000000000001-2026-09-22T18-00-00Z.jsonl"))
         #expect(!AuditExport.isExport("osmates-audit-.jsonl") && !AuditExport.isExport("notes.txt"))
-        #expect(AuditExport.isPartial(AuditExport.partialName(of: name)) && !AuditExport.isExport(".\(name).partial"))
+        #expect(!AuditExport.isExport(AuditExport.partialName(of: name)))
         let second = "osmates-audit-2026-09-22T18-00-00Z-2.jsonl"
         let tenth = "osmates-audit-2026-09-22T18-00-00Z-10.jsonl"
         let later = "osmates-audit-2026-09-22T18-00-01Z.jsonl"

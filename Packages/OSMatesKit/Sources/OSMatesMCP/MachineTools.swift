@@ -47,16 +47,10 @@ extension VirtualMachineToolbox {
 
     // One line a template: its system, disk and the machines made from it, those of an earlier state of it apart.
     public static func describe(_ template: TemplateMachine, cloneWith clone: String) -> String {
-        let system =
-            switch template.operatingSystem {
-            case .linux: "Linux"
-            case .macOS: "macOS"
-            case .windows: "Windows"
-            case .freeBSD: "FreeBSD"
-            }
         let current = template.machines.filter(\.current).map(\.name)
         let earlier = template.machines.filter { !$0.current }.map(\.name)
-        return "Template \(template.name) (\(template.id)): \(system), \(template.diskSize >> 30) GiB disk, since "
+        return "Template \(template.name) (\(template.id)): \(template.operatingSystem.spoken), "
+            + "\(template.diskSize >> 30) GiB disk, since "
             + "\(template.since.formatted(.iso8601)); \(clone) makes a machine from it."
             + (current.isEmpty ? "" : " Made from it: \(current.joined(separator: ", ")).")
             + (earlier.isEmpty ? "" : " Made from it before it last changed: \(earlier.joined(separator: ", ")).")

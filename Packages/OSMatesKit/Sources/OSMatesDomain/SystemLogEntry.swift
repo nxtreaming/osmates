@@ -14,20 +14,18 @@ public struct SystemLogEntry: Hashable, Sendable {
     public var date: Date
     public var process: String
     public var processID: Int32
-    public var userID: UInt32
     public var subsystem: String?
     public var category: String?
     public var level: String?
     public var message: String
 
     public init(
-        date: Date, process: String, processID: Int32, userID: UInt32, subsystem: String?, category: String?,
-        level: String?, message: String
+        date: Date, process: String, processID: Int32, subsystem: String?, category: String?, level: String?,
+        message: String
     ) {
         self.date = date
         self.process = process
         self.processID = processID
-        self.userID = userID
         self.subsystem = subsystem
         self.category = category
         self.level = level

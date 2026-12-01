@@ -35,10 +35,6 @@ public enum AuditExport {
         return names.sorted { key($0) < key($1) }
     }
 
-    public static func isPartial(_ name: String) -> Bool {
-        name.hasPrefix("." + prefix) && name.hasSuffix(suffix + partialSuffix)
-    }
-
     public static func partialName(of name: String) -> String {
         "." + name + partialSuffix
     }
@@ -51,9 +47,7 @@ public enum AuditExport {
 
     // A header or an end as a line: sorted keys, slashes unescaped, line separators escaped, as the trail writes.
     public static func line(_ value: some Encodable) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        var line = GuestText.escapedJSON(try encoder.encode(value))
+        var line = GuestText.escapedJSON(try JSONEncoder.sorted().encode(value))
         line.append(0x0A)
         return line
     }

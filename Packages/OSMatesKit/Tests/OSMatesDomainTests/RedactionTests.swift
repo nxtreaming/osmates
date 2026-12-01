@@ -18,12 +18,10 @@ import Testing
         guestUsers: [String] = ["osmates", "guest", "xy"], folders: [String] = ["/Users/duc/src/client-project"],
         snapshots: [RedactionTerms.Snapshot] = [
             .init(name: "before-upgrade", id: "5E0C9A1B-0000-4000-8000-000000000001")
-        ],
-        namesKnown: Bool = true
+        ]
     ) -> RedactionTerms {
         RedactionTerms(
-            host: host, machines: machines, guestUsers: guestUsers, folders: folders, snapshots: snapshots,
-            namesKnown: namesKnown)
+            host: host, machines: machines, guestUsers: guestUsers, folders: folders, snapshots: snapshots)
     }
 
     static func hiding(_ text: String, terms: RedactionTerms = terms()) -> String {
@@ -167,10 +165,8 @@ import Testing
         #expect(redaction.counts[.home] == 1 && redaction.counts[.path] == 1 && redaction.counts[.ipAddress] == 1)
     }
 
-    @Test func saysWhenNamesAreNotKnown() {
-        let terms = Self.terms(machines: [], guestUsers: [], folders: [], snapshots: [], namesKnown: false)
-        let redaction = Redaction(terms: terms, hidesPersonalDetails: true)
-        #expect(!redaction.namesKnown)
+    @Test func hidesNoNameWhenNamesAreNotKnown() {
+        let terms = Self.terms(machines: [], guestUsers: [], folders: [], snapshots: [])
         #expect(Self.hiding("windev ran", terms: terms) == "windev ran")
     }
 }

@@ -17,7 +17,7 @@ import Testing
     // Configured, with every request answered before the call returns.
     static func configured(_ connection: FakeUSBHostConnection) throws -> USBPassthroughDevice {
         let device = USBPassthroughDevice(
-            registryID: 7, name: "Test Device", connection: connection,
+            name: "Test Device", connection: connection,
             descriptors: try USBPassthroughDescriptors(reading: connection), perform: { $0() }, pause: { _ in },
             notice: { _ in })
         device.connect {}

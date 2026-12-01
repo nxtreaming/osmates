@@ -31,11 +31,8 @@ let package = Package(
         .library(name: "OSMatesFUSE", targets: ["OSMatesFUSE"]),
         // AccessoryAccess, the USB devices the person gives OSMates, which only the worker follows (ADR-0191).
         .library(name: "OSMatesAccessories", targets: ["OSMatesAccessories"]),
-        .library(name: "OSMatesTPM", targets: ["OSMatesTPM"]),
         // A machine's FIDO2 security key, CTAPHID and CTAP 2.1, which only the worker links (ADR-0199).
         .library(name: "OSMatesSecurityKey", targets: ["OSMatesSecurityKey"]),
-        // The virtio GPU's protocol, and the virgl device over a renderer.
-        .library(name: "OSMatesGPU", targets: ["OSMatesGPU"]),
         // virglrenderer on ANGLE's OpenGL ES on Metal, the renderer of accelerated Linux guests.
         .library(name: "OSMatesVirgl", targets: ["OSMatesVirgl"]),
         .library(name: "OSMatesVision", targets: ["OSMatesVision"]),
@@ -71,6 +68,8 @@ let package = Package(
         // has range-checked.
         .target(name: "CMuslCrypt", cSettings: [.disableWarning("shorten-64-to-32")]),
         .target(name: "OSMatesApplication", dependencies: ["OSMatesDomain"]),
+        // The one runner of the Mac's programs, for the adapters that start them.
+        .target(name: "OSMatesProcess"),
         .target(name: "OSMatesContracts", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesXPC", dependencies: ["OSMatesApplication", "OSMatesContracts", "OSMatesDomain"]),
         .target(name: "OSMatesVmnet", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
@@ -87,20 +86,20 @@ let package = Package(
         .target(
             name: "OSMatesVirtualization",
             dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesGPU", "OSMatesScanout"]),
-        .target(name: "OSMatesPlatform", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
+        .target(name: "OSMatesPlatform", dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesProcess"]),
         .target(name: "OSMatesMCP", dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain"]),
         .target(
             name: "OSMatesClients",
-            dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesContracts", "OSMatesDomain"]),
+            dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesContracts", "OSMatesDomain", "OSMatesProcess"]),
         // ACP's JSON-RPC over MCP's own JSON values and messages (ADR-0200).
         .target(name: "OSMatesACP", dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesMCP"]),
-        .target(name: "OSMatesStorage", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
+        .target(name: "OSMatesStorage", dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesProcess"]),
         // swift-asn1 and swift-certificates read a boot loader's signatures; osmatesd, the one program that links
         // Images, carries them for its credential authority already (ADR-0160, ADR-0167).
         .target(
             name: "OSMatesImages",
             dependencies: [
-                "OSMatesApplication", "OSMatesDomain",
+                "OSMatesApplication", "OSMatesDomain", "OSMatesProcess",
                 .product(name: "X509", package: "swift-certificates"),
                 .product(name: "SwiftASN1", package: "swift-asn1"),
             ]),
@@ -112,6 +111,7 @@ let package = Package(
         .target(name: "OSMatesAccessories", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesTPM", dependencies: ["CLibTPMS"]),
         .target(name: "OSMatesSecurityKey", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
+        // The virtio GPU's protocol, and the virgl device over a renderer.
         .target(name: "OSMatesGPU", dependencies: ["OSMatesDomain"]),
         // An accelerated GPU's scanout on a Metal layer and its reads, which both engines show (ADR-0157).
         .target(name: "OSMatesScanout", dependencies: ["OSMatesGPU"]),
@@ -143,7 +143,7 @@ let package = Package(
         .target(
             name: "OSMatesRemote",
             dependencies: [
-                "OSMatesApplication", "OSMatesDomain",
+                "OSMatesApplication", "OSMatesDomain", "OSMatesProcess",
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "NIOHTTP1", package: "swift-nio"),
                 .product(name: "NIOWebSocket", package: "swift-nio"),
@@ -194,9 +194,10 @@ let package = Package(
             name: "OSMatesPlatformTests",
             dependencies: [
                 "OSMatesPlatform", "OSMatesApplication", "OSMatesClients", "OSMatesDomain", "OSMatesMCP",
-                "OSMatesSignatureProbe", "OSMatesTesting",
+                "OSMatesProcess", "OSMatesSignatureProbe", "OSMatesTesting",
             ],
             resources: [.copy("Fixtures")]),
+        .testTarget(name: "OSMatesProcessTests", dependencies: ["OSMatesProcess"]),
         .testTarget(
             name: "OSMatesImagesTests",
             dependencies: [

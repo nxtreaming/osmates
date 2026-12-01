@@ -2,7 +2,6 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 import Synchronization
-import os
 
 // A read is never cancelled: a cancelled wait would end the stream for good.
 final class StreamReader: @unchecked Sendable {
@@ -109,8 +108,6 @@ public struct DeviceHost: Sendable {
     // A machine's view: the worker's socket osmatesd hands over, read and written as view messages (ADR-0174).
     public var views: (any RemoteViewOpener)?
     public var viewChannel: (@Sendable (FileHandle) -> any ViewChannel)?
-
-    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "remote")
 
     public init(
         name: String, spki: Data, service: any RemoteDeviceHelperService, requests: any RemoteDeviceRequests,

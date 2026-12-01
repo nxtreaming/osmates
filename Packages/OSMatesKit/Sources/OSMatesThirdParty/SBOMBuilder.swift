@@ -189,7 +189,7 @@ public struct SBOMBuilder: Sendable {
 
     static func checksums(of url: URL) throws -> [SPDXDocument.Checksum] {
         let data = try Data(contentsOf: url, options: .mappedIfSafe)
-        return [.sha1(Insecure.SHA1.hash(data: data).hex), .sha256(SHA256.hash(data: data).hex)]
+        return [.sha1(Insecure.SHA1.hash(data: data).hexText), .sha256(SHA256.hash(data: data).hexText)]
     }
 }
 
@@ -240,17 +240,10 @@ private struct Writer {
 
     // A macOS package's SHA-256 changes with every pkgbuild, so only an executable is named as a file (ADR-0040).
     mutating func addAgent(_ entry: GuestAgentManifest.Entry) {
-        let system =
-            switch entry.system {
-            case .linux: "Linux"
-            case .macOS: "macOS"
-            case .windows: "Windows"
-            case .freeBSD: "FreeBSD"
-            }
         let identifier = OSMatesElement.agent(entry.system)
         packages.append(
             .init(
-                spdxID: identifier, name: "OSMates guest agent for \(system)", versionInfo: entry.version,
+                spdxID: identifier, name: "OSMates guest agent for \(entry.system.spoken)", versionInfo: entry.version,
                 packageFileName: entry.sha256 == entry.agentSHA256.hex ? entry.file : nil, supplier: app.supplier,
                 checksums: [.sha256(entry.agentSHA256.hex)],
                 licenseDeclared: app.license, copyrightText: app.copyright,
@@ -422,11 +415,5 @@ private struct Writer {
         guard let version, !base.contains("@") else { return base }
         let end = base.firstIndex { $0 == "?" || $0 == "#" } ?? base.endIndex
         return base[..<end] + "@\(version)" + base[end...]
-    }
-}
-
-extension Digest {
-    fileprivate var hex: String {
-        map { String(format: "%02x", $0) }.joined()
     }
 }

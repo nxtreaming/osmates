@@ -26,7 +26,7 @@ public struct EgressLogCopy: Sendable {
     }
 
     public var sha256: String {
-        digest.finalize().map { String(format: "%02x", $0) }.joined()
+        digest.finalize().hexText
     }
 
     public var room: UInt64 { limit - min(bytes, limit) }

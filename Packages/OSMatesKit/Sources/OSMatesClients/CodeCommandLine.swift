@@ -147,7 +147,7 @@ public enum CodeCommandLine {
         switch use.place {
         case .header(let field, nil): "--host \(use.host) --header \(field)"
         case .header(let field, let prefix?):
-            "--host \(use.host) --header \(field) --prefix \(SSHConfiguration.shellQuoted(prefix))"
+            "--host \(use.host) --header \(field) --prefix \(ShellWords.quoted(prefix))"
         case .basic: "--basic-host \(use.host)"
         case .query(let parameter): "--host \(use.host) --query \(parameter)"
         }

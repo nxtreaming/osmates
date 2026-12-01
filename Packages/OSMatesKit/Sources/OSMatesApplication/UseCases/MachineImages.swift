@@ -51,8 +51,7 @@ public struct MachineImages: Sendable {
         var uploaded = 0
         var uploadedBytes: UInt64 = 0
         var done: UInt64 = 0
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let encoder = JSONEncoder.sorted()
         for file in opened.files {
             for range in MachineImageFormat.ranges(ofSize: file.size, chunkSize: chunkSize) {
                 try Task.checkCancellation()

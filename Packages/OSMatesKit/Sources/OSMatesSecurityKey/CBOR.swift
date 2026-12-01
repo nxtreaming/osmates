@@ -100,7 +100,6 @@ public struct CBORMap: Hashable, Sendable, ExpressibleByDictionaryLiteral, Expre
         self[.text(key)]
     }
 
-    public var isEmpty: Bool { entries.isEmpty }
     public var count: Int { entries.count }
 }
 

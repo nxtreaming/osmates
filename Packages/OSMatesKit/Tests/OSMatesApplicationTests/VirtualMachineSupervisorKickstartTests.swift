@@ -35,7 +35,11 @@ extension VirtualMachineSupervisorTests {
         #expect(assignment.spec.disks.map(\.image) == [bundle.rootDisk])
         #expect(assignment.spec.discDrives?.map(\.disc) == [bundle.installationMedia, bundle.answerFile])
         #expect(assignment.spec.display == nil, "a headless server, as its cloud image")
-        #expect(await store.installerAnswers[id]?.installer == .fedoraServer)
+        guard case .anaconda(let answers) = await store.installerAnswers[id] else {
+            Issue.record("no Anaconda answers")
+            return
+        }
+        #expect(answers.product == .fedoraServer)
         try await until { try await installerStep(in: supervisor) == .installingLinux(installer: .fedoraServer) }
         store.setConsole(Self.desktopConsole("progress 80", "progress 90"), of: id)
         try await Task.sleep(for: .seconds(1.2))

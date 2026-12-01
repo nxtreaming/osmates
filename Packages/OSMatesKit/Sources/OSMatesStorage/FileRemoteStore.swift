@@ -72,8 +72,7 @@ public struct FileRemoteStore: RemoteStore {
     }
 
     private func write(_ value: some Encodable, to file: URL) throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let encoder = JSONEncoder.sortedPretty()
         encoder.dateEncodingStrategy = .iso8601
         do {
             try FileManager.default.createDirectory(

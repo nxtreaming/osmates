@@ -30,7 +30,7 @@ extension MachineLibraryTests {
             Issue.record("\(image)'s answers")
             return
         }
-        #expect(answers.product == product && disc.installer == product.installer && disc.volumeName == "OEMDRV")
+        #expect(answers.product == product && disc.volumeName == "OEMDRV")
         let seed = try #require(await store.seeds[machine.id])
         #expect(answers.seed == seed)
         #expect(install.consoleInput == nil, "Anaconda asks nothing on the console")
@@ -49,7 +49,7 @@ extension MachineLibraryTests {
             return
         }
         let seed = try #require(await store.seeds[machine.id])
-        #expect(answers.seed == seed && answers.disk == "/dev/vda" && disc.installer == .openSUSELeap)
+        #expect(answers.seed == seed && answers.disk == "/dev/vda")
         #expect(seed.hostname == "srv" && seed.user == "dat" && disc.volumeName == "OEMDRV")
         #expect(install.consoleInput == nil && install.display == nil)
         #expect(machine.source?.image == MachineTemplate.openSUSELeapISOID && machine.secureBoot == nil)

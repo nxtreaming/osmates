@@ -181,9 +181,6 @@ public final class VirglRenderer: GPURenderer {
 
     public var hasVenus: Bool { osm_virgl_has_venus() }
 
-    // Contexts of newer OpenGL ES than 3.0 are refused without a try; these are the 3.0 ones that failed.
-    public var refusedContexts: Int { Int(osm_virgl_refused_contexts()) }
-
     private func log(_ level: Int, _ message: String) {
         let line = message.trimmingCharacters(in: .whitespacesAndNewlines)
         if level >= Int(VIRGL_LOG_LEVEL_ERROR.rawValue) {

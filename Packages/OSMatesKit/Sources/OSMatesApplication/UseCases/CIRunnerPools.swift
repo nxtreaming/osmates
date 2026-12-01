@@ -244,7 +244,7 @@ public actor CIRunnerPools: CIRunnerService {
         }
         set(name, index, .cleaning, clone: clone, keepingRunner: true)
         // Removed whether the run was cancelled or not.
-        await Task { await self.removeRegistration(ofSlot: index, in: name, clone: clone) }.value
+        await Task { await self.removeRegistration(ofSlot: index, in: name) }.value
         await places.release(for: source.system)
         pools[name]?.runsEnded += 1
         set(name, index, .waiting)
@@ -278,7 +278,7 @@ public actor CIRunnerPools: CIRunnerService {
         return [CIRunnerPool.configurationVariable: runner.encodedConfiguration]
     }
 
-    private func removeRegistration(ofSlot index: Int, in name: String, clone: String) async {
+    private func removeRegistration(ofSlot index: Int, in name: String) async {
         guard let runner = pools[name]?.slots.first(where: { $0.index == index })?.runner,
             let registration = registrations.first(where: { $0.pool == name && $0.runner == runner })
         else { return }

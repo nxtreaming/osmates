@@ -73,10 +73,9 @@ import Testing
     }
 
     func creation(
-        _ id: VirtualMachineID, _ name: String, creator: String? = nil, system: GuestOperatingSystem = .windows,
-        startedAt: Date = start
+        _ id: VirtualMachineID, creator: String? = nil, system: GuestOperatingSystem = .windows, startedAt: Date = start
     ) -> NoticeCreation {
-        NoticeCreation(id: id, name: name, startedAt: startedAt, creator: creator, system: system, file: .iso)
+        NoticeCreation(id: id, startedAt: startedAt, creator: creator, system: system, file: .iso)
     }
 
     func listed(
@@ -92,7 +91,7 @@ import Testing
 
     @Test func aLongCreationOfThePersonIsReady() async throws {
         let (library, terminal) = (VirtualMachineID(), VirtualMachineID())
-        source.set([creation(library, "win11"), creation(terminal, "deb", system: .linux)])
+        source.set([creation(library), creation(terminal, system: .linux)])
         let (notices, running) = makeNotices()
         defer { running.cancel() }
 
@@ -113,7 +112,7 @@ import Testing
 
     @Test func aQuickCreationAnAgentsOrACloneIsNotReady() async throws {
         let (quick, agents, clone) = (VirtualMachineID(), VirtualMachineID(), VirtualMachineID())
-        source.set([creation(quick, "quick"), creation(agents, "agents", creator: "claude")])
+        source.set([creation(quick), creation(agents, creator: "claude")])
         let (notices, running) = makeNotices()
         defer { running.cancel() }
 
@@ -130,7 +129,7 @@ import Testing
     // A worker that rejoined a restarted osmatesd: no creationStarted, the record's start.
     @Test func aCreationTakenBackAfterARestartCountsFromItsStartedAt() async throws {
         let id = VirtualMachineID()
-        source.set([creation(id, "win11", startedAt: Self.start.addingTimeInterval(-1800))])
+        source.set([creation(id, startedAt: Self.start.addingTimeInterval(-1800))])
         let (notices, running) = makeNotices()
         defer { running.cancel() }
 
@@ -143,7 +142,7 @@ import Testing
 
     @Test func aStoppedCreationCarriesItsNondestructiveActions() async throws {
         let (failed, stopped) = (VirtualMachineID(), VirtualMachineID())
-        source.set([creation(failed, "win11"), creation(stopped, "mac", system: .macOS)])
+        source.set([creation(failed), creation(stopped, system: .macOS)])
         let (notices, running) = makeNotices()
         defer { running.cancel() }
 
@@ -173,7 +172,7 @@ import Testing
 
     @Test func aQuickFailureIsNotNotified() async throws {
         let id = VirtualMachineID()
-        source.set([creation(id, "win11")])
+        source.set([creation(id)])
         let (notices, running) = makeNotices()
         defer { running.cancel() }
 
@@ -187,7 +186,7 @@ import Testing
     // The next osmatesd goes on with it (ADR-0093 point 7).
     @Test func aCreationTheUpdateStoppedIsNotToldAsStopped() async throws {
         let id = VirtualMachineID()
-        source.set([creation(id, "win11")])
+        source.set([creation(id)])
         let (notices, running) = makeNotices()
         defer { running.cancel() }
 
@@ -204,7 +203,7 @@ import Testing
     // Each start of osmatesd finds a cut creation interrupted again; only one this osmatesd ran is told.
     @Test func anInterruptionFoundAtTheStartIsNotToldAgain() async throws {
         let id = VirtualMachineID()
-        source.set([creation(id, "win11", startedAt: Self.start.addingTimeInterval(-3600))])
+        source.set([creation(id, startedAt: Self.start.addingTimeInterval(-3600))])
         let (notices, running) = makeNotices()
         defer { running.cancel() }
 
@@ -216,7 +215,7 @@ import Testing
 
     @Test func aStartOrDeleteWithdrawsReadyAndAResumeWithdrawsStopped() async throws {
         let (started, deleted, resumed) = (VirtualMachineID(), VirtualMachineID(), VirtualMachineID())
-        source.set([creation(started, "a"), creation(deleted, "b"), creation(resumed, "c")])
+        source.set([creation(started), creation(deleted), creation(resumed)])
         let (notices, running) = makeNotices()
         defer { running.cancel() }
 

@@ -640,7 +640,7 @@ public struct DiagnosticsCollector: Sendable {
 
     // MARK: - The archive
 
-    private func terms(_ request: DiagnosticsRequest, _ gathered: Gathered) -> RedactionTerms {
+    private func terms(_ gathered: Gathered) -> RedactionTerms {
         var machines: [RedactionTerms.Machine] = []
         var guestUsers: [String] = []
         var folders: [String] = []
@@ -672,7 +672,7 @@ public struct DiagnosticsCollector: Sendable {
         }
         return RedactionTerms(
             host: host.personalTerms(), machines: machines, guestUsers: guestUsers, folders: folders,
-            snapshots: snapshots, namesKnown: gathered.namesKnown)
+            snapshots: snapshots)
     }
 
     private struct Prepared {
@@ -683,7 +683,7 @@ public struct DiagnosticsCollector: Sendable {
     }
 
     private func compose(_ request: DiagnosticsRequest, _ gathered: Gathered) throws -> DiagnosticsOutcome {
-        var redaction = Redaction(terms: terms(request, gathered), hidesPersonalDetails: request.hidesPersonalDetails)
+        var redaction = Redaction(terms: terms(gathered), hidesPersonalDetails: request.hidesPersonalDetails)
         var replaced: [String: Int] = [:]
         var leftOut = gathered.leftOut
         var prepared: [Prepared] = []

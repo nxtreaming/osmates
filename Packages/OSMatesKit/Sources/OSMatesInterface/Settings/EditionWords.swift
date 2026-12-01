@@ -1,6 +1,5 @@
 import Foundation
 import OSMatesDomain
-import OSMatesPresentation
 
 // Settings > Account and the footers of the controls an edition leaves out, in the app's words (ADR-0164 point 18).
 enum EditionWords {

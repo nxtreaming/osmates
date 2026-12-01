@@ -181,18 +181,6 @@ public enum LeftBehind: Codable, Hashable, Sendable {
     }
 }
 
-extension GuestOperatingSystem {
-    // As a sentence names it.
-    public var spoken: String {
-        switch self {
-        case .linux: "Linux"
-        case .macOS: "macOS"
-        case .windows: "Windows"
-        case .freeBSD: "FreeBSD"
-        }
-    }
-}
-
 // Where the firmware finds Windows Boot Manager, which the imported machine's variables name (ADR-0117).
 public struct WindowsBoot: Codable, Hashable, Sendable {
     // The PE machine of \EFI\Microsoft\Boot\bootmgfw.efi.

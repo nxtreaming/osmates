@@ -64,14 +64,3 @@ import Testing
         #expect(suggestion(nil) == Self.waits)
     }
 }
-
-@Suite struct ShellWordsTests {
-    @Test func aCommandIsQuotedAsAShellReadsIt() {
-        #expect(
-            ShellWords.command(["/Users/alex/.local/bin/claude", "mcp", "add-json", "-s", "user", #"{"a":1}"#])
-                == #"/Users/alex/.local/bin/claude mcp add-json -s user '{"a":1}'"#)
-        #expect(
-            ShellWords.command(["/Applications/OS Mates.app/osmates", "", "it's", "observe,input"])
-                == #"'/Applications/OS Mates.app/osmates' '' 'it'\''s' observe,input"#)
-    }
-}

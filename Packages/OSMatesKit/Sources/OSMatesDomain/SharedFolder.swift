@@ -186,14 +186,6 @@ public struct SharePaths: Hashable, Sendable {
         self.guestRoot = guestRoot
     }
 
-    public static func mountPoint(for system: GuestOperatingSystem) -> String? {
-        switch system {
-        case .linux: linuxRoot
-        case .macOS: macOSRoot
-        case .windows, .freeBSD: nil
-        }
-    }
-
     // The share that holds a share's folder or a Mac path inside it, and the guest's name for it. Nil outside the
     // shares, and for a name Windows cannot hold, which the guest sees but cannot open. The caller checks that no
     // component of it is a symbolic link, which the guest cannot follow.

@@ -72,10 +72,4 @@ public enum LoopbackListenError: Error, Equatable, Sendable {
     case inUse(address: String)
     case denied(address: String)
     case failed(address: String, reason: String)
-
-    public var address: String {
-        switch self {
-        case .inUse(let address), .denied(let address), .failed(let address, _): address
-        }
-    }
 }

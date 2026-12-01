@@ -5,7 +5,6 @@ import SwiftUI
 
 // A destination applies what LibraryNavigation asked of it once it shows (ADR-0155).
 struct LibraryDestination: View {
-    @Environment(LibraryNavigation.self) private var navigation
     let detail: LibraryDetail
 
     var body: some View {

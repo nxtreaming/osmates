@@ -1,5 +1,4 @@
 import Foundation
-import OSMatesDomain
 
 // The rows loaded, a page each as the loader handed them: the tail's oldest first, then the range's newest first. A new
 // page joins whole, so neither it nor a listing that reads these copies the rows before it (ADR-0107 point 7).

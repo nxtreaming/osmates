@@ -146,8 +146,6 @@ public enum CredentialSubstitution {
         public var misplaced: [Misplacement]
         // Longest first: what the response may carry, and what it turns back into.
         public var responsePatterns: [ResponsePattern]
-        // Every placeholder of the machine, which the body carries as it came and the proxy reports.
-        public var placeholders: [String]
     }
 
     public struct Refusal: Error, Hashable, Sendable {
@@ -287,7 +285,7 @@ public enum CredentialSubstitution {
         return Forward(
             head: request, used: used,
             misplaced: entries.flatMap { misplacements(of: $0, in: request) },
-            responsePatterns: ordered(patterns), placeholders: entries.map(\.placeholder))
+            responsePatterns: ordered(patterns))
     }
 
     // An absolute target of the connection's https origin becomes its path and query (RFC 9112 3.2.2).

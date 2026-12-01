@@ -242,7 +242,7 @@ public actor VirtualMachineRunner {
     private let readWorkerLog: @Sendable () async throws -> String
     let log: @Sendable (String) -> Void
     // The window's side of osmatesd's showWindow, which returns once the window has the person's attention.
-    private let showWindowForThePerson: @Sendable () async -> Void
+    let showWindowForThePerson: @Sendable () async -> Void
     // The agents of the app's build, read when the worker starts, or why there are none.
     private let guestAgents: Result<[GuestAgentPackage], ServiceError>
     // The Mac's pasteboard and files, which only a worker with a window has (ADR-0045).
@@ -320,12 +320,13 @@ public actor VirtualMachineRunner {
     var usbControllers: [GuestUSBController]?
     let shareEvents: ShareEventReplay.Host?
 
-    var isPerformingInput = false
-    private var inputWaiters: [CheckedContinuation<Void, Never>] = []
+    // One caller's actions at a time, in the order the callers came: a click of one must not land between another's
+    // shift down and shift up.
+    let inputTurns = TurnQueue()
     // Where input last put the pointer; the engine forgets it when Windows' mode changes (ADR-0044).
     var pointer: DisplayPoint?
     // A mode Windows changed to, which the pointer has yet to go back into.
-    private var pointerReturnsInto: DisplaySpec?
+    var pointerReturnsInto: DisplaySpec?
     // What callers' actions left down and who holds each: a caller's end lets go of what only it holds, a pause and
     // the end of osmatesd's session what any caller but the window holds (ADR-0054, ADR-0074).
     var heldByCallers = CallersHeldInput()
@@ -333,26 +334,24 @@ public actor VirtualMachineRunner {
     var shortcutKeys: [InputCaller: [Key: Key]] = [:]
     // The person's input on the machine's window that waits for the input turn, oldest first (ADR-0043), and the
     // relative mouse's buttons last sent (ADR-0113).
-    private(set) var windowInputs: [WindowInput] = []
-    private var isSendingWindowInput = false
-    private var mouseButtons: Set<MouseButton> = []
-    private var isApplyingChange = false
-    private var changeWaiters: [CheckedContinuation<Void, Never>] = []
-    private var isChangingLifecycle = false
-    private var lifecycleWaiters: [CheckedContinuation<Void, Never>] = []
+    var windowInputs: [WindowInput] = []
+    var isSendingWindowInput = false
+    var mouseButtons: Set<MouseButton> = []
+    private let changeTurns = TurnQueue()
+    let lifecycleTurns = TurnQueue()
     // A person's pause past its checks, which a shutdown waits for and lifts.
-    private var isPausing = false
+    var isPausing = false
     // A snapshot holds the machine: the guest's agent cannot answer, and a shutdown waits for it (ADR-0053).
-    private var isTakingSnapshot = false
-    private var snapshotNotice: Task<Void, Never>?
-    private var isSnapshotShown = false
+    var isTakingSnapshot = false
+    var snapshotNotice: Task<Void, Never>?
+    var isSnapshotShown = false
     private(set) var machine: (any RunningMachine)?
     var resizing: DisplayResizing?
     // The display the machine last took as shown, from the one it starts with.
     private var recordedDisplay: DisplaySpec?
-    private var agent = AgentState.unavailable(problem: nil)
+    var agent = AgentState.unavailable(problem: nil)
     private var connectStep: Task<Void, Never>?
-    private var finishedConnectSteps = 0
+    var finishedConnectSteps = 0
     private(set) var agentWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     private var failedUpdates: [UpdatePair: FailedUpdate] = [:]
     // The agent the events last said connected. An update clears it, so the agent after it is announced even when
@@ -452,12 +451,12 @@ public actor VirtualMachineRunner {
     private var heartbeatConnection = 0
     private var heartbeatSentAt: SuspendingClock.Instant?
     // Connections to the agent handed out, the last one's time, and the last restart of the guest the engine saw.
-    private var connections = 0
-    private var connectedAt: Date?
-    private var restartedAt: Date?
+    var connections = 0
+    var connectedAt: Date?
+    var restartedAt: Date?
     // Programs started through this worker, by their id, until they are released, nobody asked about them for
     // `startedProcessKept` or the machine stops (ADR-0071).
-    private var startedProcesses: [String: StartedProcess] = [:]
+    var startedProcesses: [String: StartedProcess] = [:]
     private(set) var assignment: MachineAssignment?
     // The sound streams the engine built for this run, its source included, which a suspend saves and osmatesd hears
     // with each report, so that a restore builds that set again (ADR-0144 point 8).
@@ -1402,7 +1401,6 @@ public actor VirtualMachineRunner {
             report.isShutDownRequested = isShutDownRequested
             report.shutdownWait = shownWait
             report.isShutDownUnanswered = state == .running && unansweredNotice != nil
-            report.startFailure = startFailure
         }
         // osmatesd hears of the stop with the videos' files whole, and without a read of the machine that ended.
         if state.isFinal {
@@ -1833,7 +1831,7 @@ public actor VirtualMachineRunner {
 
     // MARK: - Guest agent (ADR-0040)
 
-    private enum AgentState {
+    enum AgentState {
         case unavailable(problem: HostText?)
         case updating(from: GuestAgentIdentity, to: GuestAgentPackage, since: SuspendingClock.Instant)
         // The agent of the app's build answers the driver pass only, until it ends (ADR-0114).
@@ -1844,7 +1842,7 @@ public actor VirtualMachineRunner {
 
     // A program started through this worker: what it runs, the connection its start went on and when, its PID once
     // the agent answered, why the agent no longer holds it, and when a follower last asked about it.
-    private struct StartedProcess {
+    struct StartedProcess {
         var request: GuestProcessRequest
         var connection: Int
         var at: Date
@@ -1854,7 +1852,7 @@ public actor VirtualMachineRunner {
     }
 
     // An agent that serves no requests: another build the update could not replace, or one that breaks the rules.
-    private struct Refusal {
+    struct Refusal {
         var identity: GuestAgentIdentity?
         var problem: HostText
         var failedUpdate: String?
@@ -2207,7 +2205,7 @@ public actor VirtualMachineRunner {
     }
 
     // Returns when the agent's state changes, after `wait` of the suspending clock, or when the task is cancelled.
-    private func waitForAgentChange(within wait: Duration) async {
+    func waitForAgentChange(within wait: Duration) async {
         let waiter = UUID()
         let timer = Task { [weak self] in
             try? await Task.sleep(for: wait, clock: .suspending)
@@ -2378,7 +2376,7 @@ public actor VirtualMachineRunner {
     }
 
     // What the current connection last heard of the agent.
-    private func hearAgent() {
+    func hearAgent() {
         switch agent {
         case .ready(let agent, _), .installingDrivers(let agent, _, _):
             if let heard = agent.lastHeard {
@@ -2525,361 +2523,11 @@ extension VirtualMachineRunner: MachineControl {
         return try await screenshot(maxPixelSize: maxPixelSize)
     }
 
-    // One caller's actions at a time, in the order the callers came: a click of one must not land between another's
-    // shift down and shift up.
-    private func takeInputTurn() async {
-        guard isPerformingInput else {
-            isPerformingInput = true
-            return
-        }
-        await withCheckedContinuation { inputWaiters.append($0) }
-    }
-
-    private func passInputTurn() {
-        if inputWaiters.isEmpty {
-            isPerformingInput = false
-        } else {
-            inputWaiters.removeFirst().resume()
-        }
-    }
-
-    func withInputTurn<Result: Sendable>(_ body: () async throws -> Result) async rethrows -> Result {
-        await takeInputTurn()
-        defer { passInputTurn() }
-        return try await body()
-    }
-
-    // A pause that began while the caller waited for its turn refuses it too (ADR-0046).
-    func withInputTurnWhileRunning<Result: Sendable>(_ body: () async throws -> Result) async throws -> Result {
-        try refuseWhilePaused()
-        return try await withInputTurn {
-            try refuseWhilePaused()
-            return try await body()
-        }
-    }
-
-    // Pasting goes through the guest agent; everything else to the machine's keyboard and pointer. An agent's actions
-    // go one at a time, each after the window showed its pointer at the target, and the person's touch stops the one in
-    // flight and the rest (ADR-0077 point 9, ADR-0085).
-    // The guest's layout is asked before the turn, and text and shortcuts are mapped on it in the turn (ADR-0115,
-    // ADR-0125).
-    public func perform(
-        _ actions: [InputAction], by caller: InputCaller, origin: InputOrigin, frame: FrameID?
-    ) async throws {
-        let layout = await guestLayout(for: actions, by: caller)
-        guard origin == .agent else {
-            try await withInputTurnWhileRunning {
-                let actions = try mapped(actions, on: layout, by: caller)
-                try await perform(inTurn: actions, by: caller, origin: origin, frame: frame, layout: layout)
-            }
-            return
-        }
-        try refuseAgentInput()
-        try await runAgentInput { try await self.performAgent(actions, by: caller, layout: layout, frame: frame) }
-    }
-
-    // In the next input turn, so that the input the caller queued before its end has gone (ADR-0074).
-    public func callerEnded(_ caller: InputCaller) async {
-        await withInputTurn {
-            shortcutKeys[caller] = nil
-            await letGo(of: heldByCallers.end(caller))
-        }
-    }
-
-    public func showWindow() async {
-        await showWindowForThePerson()
-    }
-
-    // The display's size the points are checked against, nil for actions without points. A frame the display left
-    // is refused first, so that a smaller display says so rather than that a point is outside it (ADR-0108).
-    private func checkPoints(of actions: [InputAction], frame: FrameID?) async throws -> DisplayState? {
-        guard actions.contains(where: { !$0.points.isEmpty }) else { return nil }
-        let shown = try await withRunningMachine { try await $0.displayState() }
-        try await Self.refusingOutdated { try InputAction.check(actions, against: frame, shown: shown) }
-        do {
-            for action in actions {
-                try action.validate(width: shown.width, height: shown.height)
-            }
-        } catch {
-            throw ServiceError.invalidInput(String(describing: error))
-        }
-        return shown
-    }
-
-    // Presses and releases are noted as each goes, so a stop or a refused frame leaves no key held (ADR-0108).
-    private func performAgent(
-        _ actions: [InputAction], by caller: InputCaller, layout: GuestTyping?, frame: FrameID?
-    ) async throws {
-        let sent = actions
-        let actions = try mapped(actions, on: layout, by: caller)
-        let shown = try await checkPoints(of: actions, frame: frame)
-        var pressed = HeldInput()
-        for (index, action) in actions.enumerated() {
-            try Task.checkCancellation()
-            try refuseAgentInput()
-            let isRelease =
-                switch action {
-                case .keyUp, .buttonUp: true
-                default: false
-                }
-            if !isRelease {
-                heldByCallers.note(action, by: caller)
-            }
-            let cue = shown.flatMap {
-                AgentPointerCue(action: action, width: $0.width, height: $0.height, epoch: $0.frame.epoch)
-            }
-            await approach(cue)
-            try Task.checkCancellation()
-            await performed(cue)
-            let started = ContinuousClock.now
-            if case .paste(let text) = action {
-                try await pasteText(text)
-                try Task.checkCancellation()
-                try await pressPasteShortcut(on: layout)
-            } else {
-                do {
-                    try await send([action], frame: frame)
-                } catch let error as ServiceError {
-                    if case .frameOutdated = error {
-                        for release in pressed.releases(at: pointer ?? DisplayPoint(x: 0, y: 0)) {
-                            heldByCallers.note(release, by: caller)
-                        }
-                        await letGo(of: pressed)
-                    }
-                    throw error
-                }
-            }
-            // Each input of the session's video as the agent sent it, typed text as its text (ADR-0203).
-            if case .agent(let session) = caller, let video = videos[session]?.recording,
-                let input = TrajectoryInput(action: index < sent.count ? sent[index] : action)
-            {
-                await video.note(input, seq: AuditContext.seq, from: started, to: .now)
-            }
-            if isRelease {
-                heldByCallers.note(action, by: caller)
-            }
-            pressed.note(action)
-        }
-    }
-
-    private func perform(
-        inTurn actions: [InputAction], by caller: InputCaller, origin: InputOrigin, frame: FrameID?,
-        layout: GuestTyping?
-    ) async throws {
-        _ = try await checkPoints(of: actions, frame: frame)
-        // Before they go: of a list that fails part way, any may have.
-        for action in actions {
-            heldByCallers.note(action, by: caller)
-        }
-        var pending: [InputAction] = []
-        for action in actions {
-            guard case .paste(let text) = action else {
-                pending.append(action)
-                continue
-            }
-            if !pending.isEmpty {
-                try await send(pending, frame: frame)
-                pending = []
-            }
-            try await pasteText(text)
-            try await pressPasteShortcut(on: layout)
-        }
-        if !pending.isEmpty {
-            try await send(pending, frame: frame)
-        }
-    }
-
-    // In the caller's input turn. The machine compares the frame once more, with the size it scales the points by.
-    func send(_ actions: [InputAction], frame: FrameID? = nil) async throws {
-        await placePendingPointer()
-        try await withRunningMachine { machine in
-            try await Self.refusingOutdated { try await machine.perform(actions, shown: frame) }
-        }
-        if let point = actions.last(where: { !$0.points.isEmpty })?.points.last {
-            pointer = point
-        }
-    }
-
-    // osmatesd names the machine (ADR-0104).
-    private static func refusingOutdated<Result>(_ body: () async throws -> Result) async throws -> Result {
-        do {
-            return try await body()
-        } catch InputError.frameOutdated(let frame, let width, let height, let isResizing) {
-            throw ServiceError.frameOutdated(
-                machine: nil, frame: frame, width: width, height: height, isResizing: isResizing)
-        }
-    }
-
-    // In the input turn. The window's own keys are the person's, which capture's end lets go.
-    private func letGoOfCallersInput() async {
-        shortcutKeys = [:]
-        await letGo(of: heldByCallers.endAll())
-    }
-
-    // In the input turn. Each goes on its own, as a key the machine lacks went nowhere.
-    private func letGo(of held: HeldInput) async {
-        // A button goes down at a point, so the pointer is known once one is down.
-        for release in held.releases(at: pointer ?? DisplayPoint(x: 0, y: 0)) {
-            try? await send([await fitted(release)])
-        }
-    }
-
-    // Once the input in its turn, if any, is done, so that what it presses goes up too.
-    func letGoOfCallersInputAfterTheTurn() {
-        Task { await withInputTurn { await letGoOfCallersInput() } }
-    }
-
-    private func readWindowInputs(from machine: any RunningMachine) async {
-        for await input in machine.windowInputs {
-            windowInput(input)
-        }
-    }
-
-    // As any caller's input, so that the pointer it moves is where a resize puts it back (ADR-0044); each turn takes
-    // what came while it waited, which a drop can make seconds of: moves in a row as the last of them, and scrolls in a
-    // row as one. A point the display left behind as it changed size is dropped.
-    // A paused guest takes none of it, and no error says so; a release still goes, so that nothing stays pressed once
-    // the guest runs again, a button's where the pointer was before the pause, so that a drag ends there (ADR-0046).
-    // The held pointer's mouse reports in a row with the same buttons merge, and a pinch's steps in a row merge; while
-    // paused only a mouse report that lets buttons go and a pinch's end go, without motion, wheel or notches
-    // (ADR-0113).
-    private func windowInput(_ input: WindowInput) {
-        guard let input = pauseReason == nil ? input : whilePaused(input) else { return }
-        switch (windowInputs.last, input) {
-        case (.action(.move)?, .action(.move)):
-            windowInputs[windowInputs.count - 1] = input
-        case (
-            .action(.scroll(_, let waitingX, let waitingY, let waitingModifiers))?,
-            .action(.scroll(let point, let x, let y, let modifiers))
-        )
-        where waitingModifiers == modifiers:
-            windowInputs[windowInputs.count - 1] = .action(
-                .scroll(at: point, deltaX: waitingX + x, deltaY: waitingY + y, modifiers: modifiers))
-        case (.pointer(.mouse(let waiting))?, .pointer(.mouse(let report))) where waiting.buttons == report.buttons:
-            windowInputs[windowInputs.count - 1] = .pointer(
-                .mouse(
-                    MouseReport(
-                        deltaX: waiting.deltaX + report.deltaX, deltaY: waiting.deltaY + report.deltaY,
-                        buttons: report.buttons, wheelX: waiting.wheelX + report.wheelX,
-                        wheelY: waiting.wheelY + report.wheelY)))
-        case (.pointer(.zoom(_, let waiting, false))?, .pointer(.zoom(let point, let notches, let ends))):
-            windowInputs[windowInputs.count - 1] = .pointer(.zoom(at: point, notches: waiting + notches, ends: ends))
-        default:
-            windowInputs.append(input)
-        }
-        guard !isSendingWindowInput else { return }
-        isSendingWindowInput = true
-        Task { await sendWindowInputs() }
-    }
-
-    private func whilePaused(_ input: WindowInput) -> WindowInput? {
-        switch input {
-        case .action(.keyUp):
-            return input
-        case .action(.buttonUp(let button, let point)):
-            let seen = windowInputs.last(where: { !$0.points.isEmpty })?.points.last ?? pointer
-            return .action(.buttonUp(button, at: seen ?? point))
-        case .pointer(.mouse(let report)):
-            let before = windowInputs.compactMap(\.mouseButtons).last ?? mouseButtons
-            guard !report.moves, !report.turnsTheWheel, report.buttons.isSubset(of: before),
-                report.buttons != before
-            else { return nil }
-            return input
-        case .pointer(.zoom(let point, _, true)):
-            return .pointer(.zoom(at: point, notches: 0, ends: true))
-        default:
-            return nil
-        }
-    }
-
-    private func sendWindowInputs() async {
-        while !windowInputs.isEmpty {
-            await withInputTurn {
-                let inputs = windowInputs
-                windowInputs = []
-                for input in inputs {
-                    switch input {
-                    case .action(let action):
-                        let action = await fitted(action)
-                        heldByCallers.note(action, by: .window)
-                        try? await send([action])
-                    case .pointer(.mouse(let report)):
-                        mouseButtons = report.buttons
-                        try? await performWindowPointer(.mouse(report))
-                        if report.moves {
-                            pointer = nil
-                        }
-                    case .pointer(let windowPointer):
-                        try? await performWindowPointer(windowPointer)
-                    }
-                }
-            }
-        }
-        isSendingWindowInput = false
-    }
-
-    private func performWindowPointer(_ windowPointer: WindowPointer) async throws {
-        try await withRunningMachine { machine in try await machine.perform(windowPointer) }
-    }
-
-    // The view has let the button go, so the guest's goes up too, at the display's edge if the display shrank while
-    // it waited.
-    func fitted(_ action: InputAction) async -> InputAction {
-        guard case .buttonUp(let button, let point) = action,
-            let shown = try? await withRunningMachine({ try await $0.displayState() })
-        else { return action }
-        return .buttonUp(button, at: DisplayPoint(x: min(point.x, shown.width - 1), y: min(point.y, shown.height - 1)))
-    }
-
-    // Before any later input, without waiting for a paste that holds the input turn (ADR-0044). An input still running
-    // sets `pointer` only when it ends.
-    func placePointer(on display: DisplaySpec) async {
-        let isQueued = pointerReturnsInto != nil
-        pointerReturnsInto = display
-        guard isPerformingInput else {
-            isPerformingInput = true
-            defer { passInputTurn() }
-            await placePendingPointer()
-            return
-        }
-        guard !isQueued else { return }
-        Task { await withInputTurn { await placePendingPointer() } }
-    }
-
-    private var pointerPlace: DisplayPoint? {
-        guard let pointer, let display = pointerReturnsInto else { return nil }
-        return DisplayPoint(x: min(pointer.x, display.width - 1), y: min(pointer.y, display.height - 1))
-    }
-
-    // In the input turn.
-    private func placePendingPointer() async {
-        while let display = pointerReturnsInto {
-            if let point = pointerPlace,
-                (try? await withRunningMachine({ try await $0.perform([.move(to: point)]) })) != nil
-            {
-                pointer = point
-            }
-            if pointerReturnsInto == display {
-                pointerReturnsInto = nil
-            }
-        }
-    }
-
     // One change at a time, each from the spec the one before left: a share change starts from the list the guest
     // has.
     public func apply(_ change: MachineSettingChange) async throws {
-        if isApplyingChange {
-            await withCheckedContinuation { changeWaiters.append($0) }
-        } else {
-            isApplyingChange = true
-        }
-        defer {
-            if changeWaiters.isEmpty {
-                isApplyingChange = false
-            } else {
-                changeWaiters.removeFirst().resume()
-            }
-        }
+        await changeTurns.take()
+        defer { changeTurns.pass() }
         guard let current = assignment else { throw ServiceError.workerNotReady(id) }
         switch change {
         case .clipboard(let sharing): await clipboardSync()?.apply(sharing)
@@ -2953,463 +2601,6 @@ extension VirtualMachineRunner: MachineControl {
         return result
     }
 
-    // A guest the person paused writes nothing, so its snapshot without memory is crash-consistent (ADR-0048). The
-    // hold can last seconds, which a running machine says, and the guest's clock is set after it (ADR-0053).
-    public func snapshot(into directory: URL, includingMemory: Bool) async throws -> SnapshotTaken {
-        try await withLifecycleTurn {
-            // Asked first, so that a stop or a hold that comes while the guest answers meets the checks below.
-            let refusal = includingMemory ? await savedMemoryRefusal() : nil
-            // The guest's grace has started, and a hold would take from it.
-            guard !isShuttingDown else { throw ServiceError.workerNotReady(id) }
-            if let pauseReason, pauseReason != .person {
-                throw ServiceError.machinePaused(id, pauseReason.description, reason: pauseReason)
-            }
-            if includingMemory {
-                // An engine that cannot save this run's memory, such as a run on the basic display (ADR-0114).
-                if case .unsupported(let reason) = memorySaving {
-                    throw ServiceError.memoryNotSaved(machineName, reason: reason)
-                }
-                try checkRoomForMemory(in: directory)
-                if let refusal {
-                    throw ServiceError.memoryNotSaved(machineName, reason: "\(refusal)")
-                }
-            }
-            let wasRunning = pauseReason == nil
-            isTakingSnapshot = true
-            // A request in flight would time out in the hold and read as the guest's own failure.
-            let heldCheck = wasRunning && holdReadinessCheck()
-            if wasRunning {
-                quiet.hold(Self.takingSnapshot, at: guestNow)
-                showSnapshotLater()
-            }
-            // With memory too: its disks then boot on their own should the memory not load (ADR-0079).
-            let flushed = wasRunning ? await flushGuestDisks(within: timing.snapshotFlush) : false
-            let isWhole = includingMemory || flushed
-            let networkPath = includingMemory ? savedNetworkPath : nil
-            let disc = includingMemory ? assignment?.spec.discDrives?.first?.disc : nil
-            if wasRunning {
-                await resizing?.guestPaused()
-            }
-            let outcome = await Result {
-                try await withRunningMachine {
-                    try await $0.snapshot(into: directory, includingMemory: includingMemory)
-                }
-            }
-            isTakingSnapshot = false
-            quiet.hold(pauseReason?.description, at: guestNow)
-            await endSnapshotNotice()
-            if wasRunning {
-                // A clock step that began before the hold and ends after it leaves the clock to be set again.
-                clockFellBehind()
-                startClockStep()
-                if pauseReason == nil, !isShuttingDown {
-                    await resizing?.guestResumed()
-                    await takeUpHeldDisplay()
-                    if heldCheck {
-                        resumeReadinessCheck()
-                    }
-                }
-            }
-            try outcome.get()
-            return SnapshotTaken(isWhole: isWhole, networkPath: networkPath, disc: disc)
-        }
-    }
-
-    static let takingSnapshot = "Taking a snapshot."
-
-    // The space for important use, as Apple asks for data a person asked to store.
-    func checkRoomForMemory(in directory: URL) throws {
-        guard let memorySize = assignment?.spec.memorySize, let capacity else { return }
-        let volume: LibraryVolume
-        do {
-            volume = try capacity(directory)
-        } catch {
-            log("The room for the snapshot's memory cannot be read, so the save goes ahead: \(error)")
-            return
-        }
-        let needed = SavedStateFiles.spaceNeeded(forMemory: memorySize)
-        guard volume.available >= needed else {
-            throw ServiceError.insufficientSpace(
-                needed: needed, available: volume.available, volume: volume.name, purpose: .memory)
-        }
-    }
-
-    private func showSnapshotLater() {
-        let delay = timing.snapshotShownAfter
-        snapshotNotice = Task { [weak self] in
-            try? await Task.sleep(for: delay)
-            guard !Task.isCancelled else { return }
-            await self?.showSnapshot()
-        }
-    }
-
-    private func showSnapshot() async {
-        guard isTakingSnapshot, state == .running, pauseReason == nil, !isShuttingDown else { return }
-        isSnapshotShown = true
-        publish { $0.isTakingSnapshot = true }
-        await report(.running, detail: Self.takingSnapshot)
-    }
-
-    private func endSnapshotNotice() async {
-        snapshotNotice?.cancel()
-        snapshotNotice = nil
-        guard isSnapshotShown else { return }
-        isSnapshotShown = false
-        publish { $0.isTakingSnapshot = false }
-        if state == .running, pauseReason == nil {
-            await report(.running, detail: shutDownRequest == nil ? nil : Self.shutDownRequested)
-        }
-    }
-
-    // The machine reports the pause before this returns, so that no input lands after it. With no input running, what
-    // callers hold goes up first, while the guest takes it: Virtualization.framework lets go of the keyboard at a pause
-    // but not of the pointer (ADR-0054).
-    public func pause() async throws {
-        try await withLifecycleTurn {
-            guard let machine, await machine.isRunning, !isShuttingDown else { throw ServiceError.workerNotReady(id) }
-            guard pauseReason != .person else { return }
-            isPausing = true
-            defer { isPausing = false }
-            if !isPerformingInput {
-                isPerformingInput = true
-                await letGoOfCallersInput()
-                passInputTurn()
-            }
-            try await withRunningMachine { try await $0.pause() }
-            if pauseReason == nil {
-                await enterPause(.person)
-            }
-        }
-    }
-
-    // Ends the person's pause and a hold for the Mac's sleep, whichever stand (ADR-0109).
-    public func resume() async throws {
-        try await withLifecycleTurn {
-            guard !isShuttingDown else { throw ServiceError.workerNotReady(id) }
-            try await liftPersonsPause(endingSleepHold: true)
-        }
-    }
-
-    // Inside a lifecycle turn: the host's other holds stay. The sleep's hold goes first, so that the person's resume
-    // reports the machine running at once.
-    func liftPersonsPause(endingSleepHold: Bool) async throws {
-        guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(id) }
-        guard let reason = pauseReason else { throw ServiceError.notPaused(id) }
-        let lifts: Set<PauseReason> = endingSleepHold ? [.person, .hostAsleep] : [.person]
-        guard lifts.contains(reason) else { throw ServiceError.notPausedByPerson(id, reason.description) }
-        if endingSleepHold {
-            await releaseSleepHold(of: machine)
-        }
-        if reason == .person {
-            try await withRunningMachine { try await $0.resume() }
-        }
-        if let reason = pauseReason, lifts.contains(reason) {
-            await leavePause()
-        }
-    }
-
-    // Snapshots, pauses and resumes one at a time: a resume during a snapshot that saves a paused machine would find
-    // nothing to resume.
-    func withLifecycleTurn<Result: Sendable>(_ body: () async throws -> Result) async rethrows -> Result {
-        if isChangingLifecycle {
-            await withCheckedContinuation { lifecycleWaiters.append($0) }
-        } else {
-            isChangingLifecycle = true
-        }
-        defer {
-            if lifecycleWaiters.isEmpty {
-                isChangingLifecycle = false
-            } else {
-                lifecycleWaiters.removeFirst().resume()
-            }
-        }
-        return try await body()
-    }
-
-    // At once: a guest whose agent is not connected, or is being updated, gets crash-consistent disks, as one whose
-    // flush outlasts `limit`.
-    func flushGuestDisks(within limit: Duration) async -> Bool {
-        guard case .ready(let agent, _) = agent, agent.isConnected else { return false }
-        return (try? await Self.withTimeout(limit) { try await agent.flushDisks() }) != nil
-    }
-
-    public func guest(_ request: GuestRequest) async throws -> GuestReply {
-        try refuseWithoutGuestAgent()
-        if !request.continuesAProcess {
-            try refuseWhilePaused()
-        }
-        // After the input already queued, but outside the input turn: UI Automation sends no input, and a guest that
-        // stalls must not hold the person's mouse and keys.
-        if case .elementAction(let action) = request {
-            await withInputTurn {}
-            try refuseWhilePaused()
-            try await approachElement(action.ref)
-        }
-        if request.isRepeatable {
-            return try await followUp(request)
-        }
-        return try await withGuestAgent(throughUpdates: true) { agent in
-            do {
-                return try await oneShot(request, with: agent)
-            } catch ServiceError.guestAgentUnavailable(let reason) {
-                throw ServiceError.guestAgentUnavailable("\(reason) \(silence())")
-            }
-        }
-    }
-
-    private func oneShot(_ request: GuestRequest, with agent: any GuestAgent) async throws -> GuestReply {
-        switch request {
-        case .signalProcess(let process, let signal):
-            do {
-                try await agent.signalProcess(process, with: signal)
-            } catch ServiceError.noSuchGuestProcess {
-                throw ServiceError.guestProcessLost(lostReason(of: process))
-            }
-        case .readFile(let path, let offset, let length):
-            return .fileChunk(try await agent.read(path, offset: offset, length: length))
-        case .writeFile(let chunk):
-            try await agent.write(chunk)
-        case .fileStatus(let path):
-            return .fileStatus(try await agent.status(ofFile: path))
-        case .fileDigest(let path):
-            return .fileDigest(try await agent.digest(ofFile: path))
-        case .info:
-            return .info(try await agent.info())
-        case .sessionState:
-            return .session(try await agent.sessionState())
-        case .loginFocus(let wait):
-            return .loginFocus(try await agent.loginFocus(waiting: wait))
-        case .clipboardState, .readClipboard, .stageClipboard, .setClipboard:
-            return try await serveClipboard(request, with: agent)
-        case .accessibilityTree(let request):
-            return .accessibilityTree(try await readElements(request, with: agent))
-        case .elementAction(let action):
-            return .elementAction(try await act(action, with: agent))
-        case .startProcess, .writeInput, .readOutput, .waitForProcess, .releaseProcess:
-            throw ServiceError.invalidGuestRequest("\(request) can be sent again.")
-        }
-        return .done
-    }
-
-    // A request about a program goes only to an agent that answers: while the agent does not, it waits up to 10 s and
-    // then says what the guest does, for its follower to ask again; a reply deadline or a closed connection after the
-    // send says the same (ADR-0071).
-    private func followUp(_ request: GuestRequest) async throws -> GuestReply {
-        let now = timing.programClock()
-        startedProcesses = startedProcesses.filter { now - $0.value.askedAt < timing.startedProcessKept }
-        switch request {
-        case .startProcess(let process, let id, let again):
-            return .process(try await start(process, id: id, again: again))
-        case .writeInput(let process, let data, let offset, let closing, let wait):
-            return .taken(
-                try await aboutProcess(process) {
-                    try await $0.writeInput(data, at: offset, closing: closing, to: process, waiting: wait)
-                })
-        case .readOutput(let process, let stream, let offset, let length, let wait):
-            return .output(
-                try await aboutProcess(process) {
-                    try await $0.readOutput(stream, of: process, at: offset, length: length, waiting: wait)
-                })
-        case .waitForProcess(let process, let wait):
-            return .processState(try await aboutProcess(process) { try await $0.waitForProcess(process, upTo: wait) })
-        case .releaseProcess(let process):
-            // A program the agent no longer holds has nothing left to release.
-            do {
-                try await aboutProcess(process) { try await $0.releaseProcess(process) }
-            } catch ServiceError.guestProcessLost {}
-            startedProcesses[process] = nil
-            return .done
-        default:
-            throw ServiceError.invalidGuestRequest("\(request) is sent once.")
-        }
-    }
-
-    private func aboutProcess<Result: Sendable>(
-        _ process: String, _ body: (any GuestAgent) async throws -> Result
-    ) async throws -> Result {
-        startedProcesses[process]?.askedAt = timing.programClock()
-        do {
-            return try await withAnsweringAgent(isAboutAProgram: true, body)
-        } catch ServiceError.noSuchGuestProcess {
-            throw ServiceError.guestProcessLost(lostReason(of: process))
-        }
-    }
-
-    // A first start goes once. A start sent again goes as the first when the first never left this worker, and
-    // otherwise asks the agent for the program the first started (ADR-0071). Only one that goes as the first is
-    // refused by a hold of the host's: the other may have started a program (ADR-0073 point 2).
-    private func start(_ request: GuestProcessRequest, id: String, again: Bool) async throws -> GuestProcessStart {
-        if let started = startedProcesses[id] {
-            startedProcesses[id]?.askedAt = timing.programClock()
-            guard started.request == request else {
-                throw ServiceError.invalidGuestRequest("Program \(id) was started with another request.")
-            }
-            guard again else { throw ServiceError.invalidGuestRequest("Program id \(id) is in use.") }
-            if let lost = started.lost { throw ServiceError.guestProcessLost(lost) }
-            if let pid = started.pid { return GuestProcessStart(process: id, pid: pid) }
-        }
-        let isNew = startedProcesses[id] == nil
-        if isNew {
-            await waitForTrust()
-        }
-        return try await withAnsweringAgent(isAboutAProgram: false, refusingHostHolds: isNew) { agent in
-            let sentBefore = startedProcesses[id] != nil
-            if !sentBefore {
-                startedProcesses[id] = StartedProcess(
-                    request: request, connection: connections, at: .now, askedAt: timing.programClock())
-            }
-            let started: GuestProcessStart
-            do {
-                started = try await agent.startProcess(request, id: id, again: sentBefore)
-            } catch ServiceError.noSuchGuestProcess where sentBefore {
-                let reason =
-                    "The guest agent does not hold \(Self.program(of: request)): the start did not reach it, failed "
-                    + "with an answer that was lost, or the agent restarted since; nothing was started twice."
-                startedProcesses[id]?.lost = reason
-                throw ServiceError.guestProcessLost(reason)
-            } catch {
-                if !sentBefore, Self.isAnswer(error) {
-                    startedProcesses[id] = nil
-                }
-                throw error
-            }
-            startedProcesses[id]?.pid = started.pid
-            return started
-        }
-    }
-
-    // An error the agent answered with, after which nothing runs under the id.
-    private static func isAnswer(_ error: any Error) -> Bool {
-        switch error as? ServiceError {
-        case .guestAgentUnavailable?, nil: false
-        default: true
-        }
-    }
-
-    private static func program(of request: GuestProcessRequest) -> String {
-        GuestText.printable(request.arguments.first ?? "the program")
-    }
-
-    private static func notServed(_ problem: String) -> String {
-        "The guest agent serves no requests, so OSMates cannot follow the program: \(problem)"
-    }
-
-    private static func clock(_ date: Date) -> String {
-        date.formatted(date: .omitted, time: .standard)
-    }
-
-    // Why the agent no longer holds a program started through this worker.
-    private func lostReason(of process: String) -> String {
-        guard let started = startedProcesses[process] else {
-            return "The guest agent no longer holds program \(process)."
-        }
-        let program = Self.program(of: started.request) + (started.pid.map { " (PID \($0))" } ?? "")
-        if let restartedAt, restartedAt > started.at {
-            return "The guest restarted at \(Self.clock(restartedAt)), which ended \(program)."
-        }
-        if connections > started.connection, let connectedAt {
-            let isLinux = assignment?.spec.guestSystem == .linux
-            // Virtualization.framework does not say when the guest restarts itself.
-            guard assignment?.spec.boot.engine == .hypervisor else {
-                let fate =
-                    isLinux
-                    ? "either of which ends \(program)." : "so \(program) may have ended, and no agent follows it."
-                return
-                    "The guest agent connected again at \(Self.clock(connectedAt)): it or the guest restarted, \(fate)"
-            }
-            let fate =
-                isLinux
-                ? "and systemd ends its programs with it, \(program) included."
-                : "so \(program) may still run, but no agent follows it."
-            return "The guest agent connected again at \(Self.clock(connectedAt)): it restarted, \(fate)"
-        }
-        return "The guest agent no longer holds \(program)."
-    }
-
-    // An agent that serves no requests loses a program it was asked about.
-    private func withAnsweringAgent<Result: Sendable>(
-        isAboutAProgram: Bool, refusingHostHolds: Bool = false, _ body: (any GuestAgent) async throws -> Result
-    ) async throws -> Result {
-        let answering = try await answeringAgent(
-            within: timing.answerWait, stopped: ServiceError.guestProcessLost,
-            refused: { isAboutAProgram ? .guestProcessLost(Self.notServed($0)) : .guestAgentUnavailable($0) },
-            refusingHostHolds: refusingHostHolds)
-        guard let answering else { throw ServiceError.guestAgentSilent(silence()) }
-        do {
-            return try await body(answering.agent)
-        } catch ServiceError.guestAgentUnavailable {
-            throw ServiceError.guestAgentSilent(silence())
-        }
-    }
-
-    // The agent for the machine's tunnels once it answers, within `wait` of the guest's running time: a pause, a
-    // snapshot's hold and the Mac's sleep do not count (ADR-0084, ADR-0109).
-    func tunnelAgent(waiting wait: Duration = .seconds(10)) async throws -> any GuestAgent {
-        let started = guestNow
-        while true {
-            let left = wait - guestTime(since: started)
-            guard left > .zero else { throw ServiceError.guestAgentSilent(silence()) }
-            let answering = try await answeringAgent(
-                within: min(left, .seconds(1)), stopped: { _ in .workerNotReady(self.id) },
-                refused: ServiceError.guestFeatureUnavailable)
-            if let answering { return answering.agent }
-        }
-    }
-
-    // How often a wait for an agent that answers looks at what the connection heard.
-    static let answerPoll = Duration.milliseconds(250)
-    public static let longestAgentWait = Duration.seconds(30)
-
-    public func waitForAgent(upTo wait: Duration) async throws -> GuestAgentWait {
-        let answering = try await answeringAgent(
-            within: min(wait, Self.longestAgentWait), stopped: ServiceError.guestAgentUnavailable,
-            refused: ServiceError.guestAgentUnavailable, refusingHostHolds: true)
-        return GuestAgentWait(agent: answering?.identity, silence: silence())
-    }
-
-    // The agent once it answers, connecting as needed, or nil after `wait`. `stopped` and `refused` make the error for
-    // a machine that stopped and for an agent that serves no requests, from their reason. With `refusingHostHolds`, a
-    // hold of the host's ends the wait with its reason (ADR-0073 point 2). The wait counts the suspending clock, not the
-    // guest's time: its end tells a follower that the guest is held (ADR-0071), and the Mac's sleep does not count
-    // (ADR-0109).
-    private func answeringAgent(
-        within wait: Duration, stopped: (String) -> ServiceError,
-        refused: (String) -> ServiceError, refusingHostHolds: Bool = false
-    ) async throws -> (agent: any GuestAgent, identity: GuestAgentIdentity)? {
-        guard let machine else { throw ServiceError.workerNotReady(id) }
-        guard hasGuestAgent else { throw refused(GuestOperatingSystem.noGuestAgentReason) }
-        let deadline = SuspendingClock.now + wait
-        let steps = finishedConnectSteps
-        while true {
-            guard await machine.isRunning else {
-                throw stopped("\(assignment?.spec.name ?? id.description) has stopped.")
-            }
-            if refusingHostHolds, let pauseReason, pauseReason.refusesWaitsForTheGuest {
-                throw ServiceError.machinePaused(id, pauseReason.description, reason: pauseReason)
-            }
-            hearAgent()
-            switch agent {
-            case .ready(let agent, let identity) where agent.isConnected && !isGuestHeld && isAgentAnswering:
-                return (agent, identity)
-            case .refused(let refusal):
-                if refusal.connection?.isConnected == true || finishedConnectSteps > steps {
-                    throw refused(refusal.problem.description)
-                }
-                startConnectStep()
-            case .ready(let agent, _) where !agent.isConnected:
-                startConnectStep()
-            case .unavailable:
-                startConnectStep()
-            case .ready, .updating, .installingDrivers:
-                break
-            }
-            let left = deadline - .now
-            guard left > .zero else { return nil }
-            await waitForAgentChange(within: min(left, Self.answerPoll))
-            try Task.checkCancellation()
-        }
-    }
-
     // MARK: - Accessibility (ADR-0058)
 
     // A connection to the agent, and a restore of the machine's memory, which replays the guest's session helper.
@@ -3421,7 +2612,7 @@ extension VirtualMachineRunner: MachineControl {
 
     // While an agent drives, its pointer goes to the element the guest listed, as an action of the agent's that a stop
     // ends before the request; once the request is with the guest agent it completes there (ADR-0085).
-    private func approachElement(_ ref: String) async throws {
+    func approachElement(_ ref: String) async throws {
         guard control.map({ !$0.isPaused }) == true, pointerPresenter != nil || !views.isEmpty,
             let listed = elementBoxes, let box = listed.boxes[ref],
             let cue = AgentPointerCue(element: box, width: listed.width, height: listed.height, epoch: listed.epoch)
@@ -3442,7 +2633,7 @@ extension VirtualMachineRunner: MachineControl {
     // (ADR-0146). A machine without a display asks its agent all the same, whose answer says why there is no tree, or
     // gives one at the size of the guest's own screen. The pointer takes every element the guest listed, also by the
     // earlier ref of each element a read of changes paired, which an agent may still act on.
-    private func readElements(_ read: AccessibilityReadRequest, with agent: any GuestAgent) async throws
+    func readElements(_ read: AccessibilityReadRequest, with agent: any GuestAgent) async throws
         -> AccessibilityRead
     {
         let started = ContinuousClock.now
@@ -3483,7 +2674,7 @@ extension VirtualMachineRunner: MachineControl {
         throw ServiceError.displayChangedSize
     }
 
-    private func act(_ action: ElementAction, with agent: any GuestAgent) async throws -> ElementActionResult {
+    func act(_ action: ElementAction, with agent: any GuestAgent) async throws -> ElementActionResult {
         let started = ContinuousClock.now
         elementReads.touch(now: timing.programClock())
         let result = try await agent.act(action, epoch: accessibilityEpoch)
@@ -3580,15 +2771,5 @@ extension VirtualMachineRunner: MachineControl {
         } catch {
             throw ServiceError.controlFailed(String(describing: error))
         }
-    }
-}
-
-extension WindowInput {
-    fileprivate var points: [DisplayPoint] {
-        if case .action(let action) = self { action.points } else { [] }
-    }
-
-    fileprivate var mouseButtons: Set<MouseButton>? {
-        if case .pointer(.mouse(let report)) = self { report.buttons } else { nil }
     }
 }

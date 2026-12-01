@@ -33,11 +33,10 @@ do {
     exit(EXIT_FAILURE)
 }
 
-let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
 let daemon = XPCVirtualMachineService(connection: .remoteHelper(build: build.signature))
 let activity = NetworkClientActivity()
 let opener = XPCRemoteSessionOpener(build: build.signature, helper: daemon, cloud: daemon)
-let makeServer = MCPEndpoint.sessionServer(version: version, recognizer: VisionTextRecognizer())
+let makeServer = MCPEndpoint.sessionServer(version: Bundle.main.releaseVersion, recognizer: VisionTextRecognizer())
 let endpoint = MCPEndpoint(
     rules: .local, opener: opener, activity: { activity.clientActed() }, makeServer: makeServer)
 // osmatesd keeps each paired Mac's session's lines as they change, so a helper that goes at once still hands it on.

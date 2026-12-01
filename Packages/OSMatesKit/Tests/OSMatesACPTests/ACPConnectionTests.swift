@@ -57,7 +57,6 @@ import Testing
     @Test func initializeOffersNoFileSystemOrTerminalAndReadsTheAgentsCapabilities() async throws {
         var options = FakeACPAgent.Options()
         options.capabilities = #"{"loadSession": true, "sessionCapabilities": {"list": {}, "resume": {}}}"#
-        options.authMethods = #"[{"id": "login", "name": "Log in with the browser"}]"#
         let agent = FakeACPAgent(options: options)
         let connection = try await connect(agent)
         let process = try #require(agent.process)
@@ -70,9 +69,7 @@ import Testing
         #expect((initialize["clientInfo"] as? [String: Any])?["version"] as? String == "1.2.3")
         #expect(
             connection.info
-                == LocalAgentInfo(
-                    name: "Fake Agent", version: "1.0.0", canLoadSessions: true, canResumeSessions: true,
-                    canListSessions: true, signInMethods: ["Log in with the browser"]))
+                == LocalAgentInfo(canLoadSessions: true, canResumeSessions: true, canListSessions: true))
         #expect(agent.started == ["/Users/me/work"])
     }
 
@@ -298,8 +295,9 @@ import Testing
     @Test func linesThatAreNotJSONRPCAreSkipped() async throws {
         var options = FakeACPAgent.Options()
         options.noise = ["Starting agent…", "{\"not\": \"rpc\"}"]
+        options.capabilities = #"{"loadSession": true}"#
         let connection = try await connect(FakeACPAgent(options: options))
-        #expect(connection.info.name == "Fake Agent")
+        #expect(connection.info == LocalAgentInfo(canLoadSessions: true))
     }
 
     @Test func listedSessionsLoadWithTheirHistory() async throws {

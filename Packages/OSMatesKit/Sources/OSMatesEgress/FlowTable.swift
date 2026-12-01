@@ -73,8 +73,6 @@ struct FlowTable: Sendable {
         flows.reserveCapacity(Self.limit)
     }
 
-    var count: Int { flows.count }
-
     subscript(key: FlowKey) -> Flow? {
         get { flows[key] }
         set { put(newValue, for: key) }

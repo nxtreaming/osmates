@@ -21,7 +21,7 @@ import Testing
                 "RW 2048 SPARSE \"a.vmdk\"", "RW 1024 FLAT \"b-flat.vmdk\" 4", "RDONLY 512 VMFS \"c.vmdk\"",
                 "RW 512 ZERO",
             ])
-            #expect(read.capacity == 4096)
+            #expect(read.extents.map(\.sectors) == [2048, 1024, 512, 512])
             #expect(read.extents.map(\.type) == [.sparse, .flat, .vmfs, .zero])
             #expect(read.extents[1].offset == 4 && read.extents[1].file == "b-flat.vmdk")
             #expect(read.parentCID == VMDKDescriptor.noParent && read.cid == 0xFFFF_FFFE)

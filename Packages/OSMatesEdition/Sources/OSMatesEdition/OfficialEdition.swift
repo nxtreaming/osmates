@@ -1,5 +1,4 @@
 import OSMatesApplication
-import OSMatesDomain
 
 #if OSMATES_OFFICIAL_EDITION
     import OSMatesPro

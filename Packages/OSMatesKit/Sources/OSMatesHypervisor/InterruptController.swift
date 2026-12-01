@@ -71,9 +71,6 @@ struct InterruptController: Sendable {
     private static let wiredInterrupts: UInt32 = 64
     private static let messageInterruptCount: UInt32 = 64
 
-    // Where a device writes an SPI's number to raise it (GICv2m's GICM_SETSPI_NSR).
-    static let messageAddress = MemoryMap.gicMessageFrame + UInt64(HV_GIC_REG_GICM_SET_SPI_NSR.rawValue)
-
     // Whether the guest enabled the SPI in the distributor's GICD_ISENABLER<n>.
     static func isEnabled(_ interrupt: UInt32) -> Bool {
         let register = hv_gic_distributor_reg_t(

@@ -16,7 +16,7 @@ struct OSMatesCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "osmates",
         abstract: "Run and manage OSMates virtual machines.",
-        version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+        version: Bundle.main.releaseVersion,
         subcommands: [
             StatusCommand.self, VirtualMachineCommand.self, SnapshotCommand.self, TemplateCommand.self, JobCommand.self,
             RunCommand.self, CodeCommand.self,

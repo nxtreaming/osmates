@@ -179,15 +179,40 @@ import Testing
         }
     }
 
+    static func pinIdentity(_ manifest: ComponentManifest) -> String? {
+        if case .packageResolved(let identity) = manifest.version { identity } else { nil }
+    }
+
+    static func resolved(_ path: String) throws -> PackageResolved {
+        try PackageResolved.decoded(from: Data(contentsOf: repository.appending(path: path)))
+    }
+
+    // A checkout without the private package resolves none of the pins only that package brings.
     @Test func everyPackageResolvedPinIsAComponent() throws {
-        let resolved = try PackageResolved.decoded(
-            from: Data(contentsOf: Self.repository.appending(path: PackageResolved.path)))
-        let named = try Self.manifests().compactMap { manifest -> String? in
-            if case .packageResolved(let identity) = manifest.version { identity } else { nil }
+        let pinned = try Set(Self.resolved(PackageResolved.path).pins.map(\.identity))
+        let manifests = try Self.manifests()
+        let named = Set(manifests.compactMap(Self.pinIdentity))
+        let privatePackage = FileManager.default.fileExists(
+            atPath: Self.repository.appending(path: "Packages/OSMatesEdition/Pro/Package.swift").path)
+        let officialOnly = Set(manifests.filter(\.officialAppOnly).compactMap(Self.pinIdentity))
+        let needed = privatePackage ? named : named.subtracting(officialOnly)
+
+        #expect(!pinned.isEmpty)
+        #expect(pinned.subtracting(named) == [])
+        #expect(needed.subtracting(pinned) == [])
+    }
+
+    // `swift test` resolves the package from its own Package.resolved.
+    @Test func thePackageAndTheProjectPinWhatTheyShareAlike() throws {
+        let project = try Self.resolved(PackageResolved.path)
+        let shared = try Self.resolved("Packages/OSMatesKit/Package.resolved").pins.filter {
+            project.pin($0.identity) != nil
         }
 
-        #expect(!resolved.pins.isEmpty)
-        #expect(Set(resolved.pins.map(\.identity)) == Set(named))
+        #expect(!shared.isEmpty)
+        for pin in shared {
+            #expect(project.pin(pin.identity) == pin, "\(pin.identity)")
+        }
     }
 
     // Only the manifests pin what the script builds.

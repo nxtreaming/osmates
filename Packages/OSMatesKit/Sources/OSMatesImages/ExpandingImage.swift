@@ -127,8 +127,6 @@ final class ExpandingImage {
         }
         return ranges
     }
-
-    var allocatedClusters: Int { table.count { $0 != 0 } }
 }
 
 // A .hdd folder's chain, top first: a cluster comes from the topmost image that has it, and a plain image, only the

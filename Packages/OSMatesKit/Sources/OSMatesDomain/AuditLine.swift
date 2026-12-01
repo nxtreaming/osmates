@@ -18,8 +18,7 @@ public enum AuditLine {
 
     // With the record as the line holds it, its detail cut when the body was past `maximum`.
     public static func encoded(_ record: AuditRecord) throws -> (line: Data, hash: String, written: AuditRecord) {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let encoder = JSONEncoder.sorted()
         // Escaped before it is hashed, so a guest's string holds no line separator (ADR-0130).
         var written = record
         var body = GuestText.escapedJSON(try encoder.encode(record))
@@ -106,6 +105,6 @@ public enum AuditLineProblem: Error, Hashable, Sendable {
 
 public enum AuditDigest {
     public static func sha256Hex(_ data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        SHA256.hash(data: data).hexText
     }
 }

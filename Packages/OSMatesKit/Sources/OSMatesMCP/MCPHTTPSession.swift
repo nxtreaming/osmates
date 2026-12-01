@@ -172,8 +172,6 @@ actor RemoteMCPSession {
         lastRequest = .now
     }
 
-    var id: RemoteSessionID { link.session.id }
-
     nonisolated func hasExpired(at now: Date) -> Bool {
         link.session.expiresAt.map { now >= $0 } ?? false
     }

@@ -1,7 +1,6 @@
 import Foundation
+import OSMatesProcess
 import Testing
-
-@testable import OSMatesPlatform
 
 // The runner of the Mac's programs: what a program says and how it ends, its input, its limit and a cancel.
 @Suite(.timeLimit(.minutes(1))) struct ChildProcessTests {
@@ -11,15 +10,30 @@ import Testing
         FileManager.default.temporaryDirectory.appending(path: "osmates-child-\(UUID().uuidString).pid")
     }
 
+    static func written(in marker: URL) -> Int32? {
+        (try? String(contentsOf: marker, encoding: .utf8)).flatMap {
+            Int32($0.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+    }
+
     // Up to 30 seconds, so that a loaded host passes too.
     static func pid(in marker: URL) async throws -> Int32 {
         let deadline = ContinuousClock.now + .seconds(30)
-        var pid = ToolWatchdog.pid(in: marker)
+        var pid = written(in: marker)
         while pid == nil, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
-            pid = ToolWatchdog.pid(in: marker)
+            pid = written(in: marker)
         }
         return try #require(pid)
+    }
+
+    // Resolved, as `pwd -P` prints it: the temporary folder is under a symbolic link.
+    static func folder() throws -> URL {
+        guard let resolved = realpath(FileManager.default.temporaryDirectory.path, nil) else {
+            throw POSIXError(.ENOENT)
+        }
+        defer { free(resolved) }
+        return URL(filePath: String(cString: resolved)).appending(path: "osmates-child-\(UUID().uuidString)")
     }
 
     @Test func givesTheOutputTheErrorsAndTheStatus() async throws {
@@ -45,8 +59,24 @@ import Testing
         #expect(ran.status == 0 && ran.errors.count == 1 << 20 && ran.output.count == 2 << 20)
     }
 
+    @Test func putsTheErrorsInTheOutputInTheOrderWritten() async throws {
+        let ran = try await ChildProcess.run(
+            Self.shell, ["-c", "printf 'one '; printf 'two ' >&2; printf 'three'"], errorsInOutput: true,
+            within: .seconds(30))
+        #expect(ran.status == 0 && ran.errors.isEmpty)
+        #expect(String(decoding: ran.output, as: UTF8.self) == "one two three")
+    }
+
+    @Test func keepsTheFirstBytesOfEachStream() async throws {
+        let ran = try await ChildProcess.run(
+            Self.shell, ["-c", "printf 'abcdef'; printf 'ghijkl' >&2"], keeping: 4, within: .seconds(30))
+        #expect(ran.status == 0)
+        #expect(String(decoding: ran.output, as: UTF8.self) == "abcd")
+        #expect(String(decoding: ran.errors, as: UTF8.self) == "ghij")
+    }
+
     @Test func runsWithTheGivenEnvironmentInTheGivenFolder() async throws {
-        let folder = try HostFilesTests.temporaryRoot()
+        let folder = try Self.folder()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let ran = try await ChildProcess.run(
@@ -63,22 +93,23 @@ import Testing
             Self.shell, ["-c", "echo $$ > '\(marker.path)'; exec sleep 30"], within: .milliseconds(500))
         #expect(ran.timedOut && ran.status == SIGTERM)
         #expect(ContinuousClock.now - begun < .seconds(20), "SIGTERM ended it, not its sleep")
-        if let pid = ToolWatchdog.pid(in: marker) {
+        if let pid = Self.written(in: marker) {
             #expect(kill(pid, 0) != 0, "the program ended")
         }
     }
 
-    // The program ignores SIGTERM and outlives the suite's limit: only the kill ends the run.
+    // The program ignores SIGTERM, and its sleep ends within the suite's limit should the kill not come.
     @Test func killsAProgramThatIgnoresSIGTERM() async throws {
-        let watchdog = ToolWatchdog(bound: .seconds(40))
-        defer { watchdog.end() }
+        let marker = Self.marker()
+        defer { try? FileManager.default.removeItem(at: marker) }
         let begun = ContinuousClock.now
         let ran = try await ChildProcess.run(
-            Self.shell, ["-c", "trap '' TERM; echo $$ > '\(watchdog.marker.path)'; exec sleep 3600"],
-            within: .milliseconds(500))
-        #expect(ran.timedOut && ran.status == SIGKILL)
+            Self.shell, ["-c", "trap '' TERM; echo $$ > '\(marker.path)'; exec sleep 40"], within: .milliseconds(500))
+        #expect(ran.timedOut && ran.status == SIGKILL, "the kill ended it, not its sleep")
         #expect(ContinuousClock.now - begun >= ChildProcess.killAfter)
-        #expect(await !watchdog.overran(), "the run ended the program, not the watchdog")
+        if let pid = Self.written(in: marker) {
+            #expect(kill(pid, 0) != 0, "the program ended")
+        }
     }
 
     @Test func aCancelEndsTheProgram() async throws {

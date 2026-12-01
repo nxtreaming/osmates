@@ -9,12 +9,12 @@ import Testing
 
     @Test func writesOneLinePerEntry() {
         let entry = SystemLogEntry(
-            date: Date(timeIntervalSince1970: 1_793_170_992.2), process: "osmatesd", processID: 512, userID: 501,
+            date: Date(timeIntervalSince1970: 1_793_170_992.2), process: "osmatesd", processID: 512,
             subsystem: "com.osmates.OSMates", category: "storage", level: "notice",
             message: "first\nsecond \u{1B}[31mred\r")
         #expect(entry.line == "2026-10-28T07:03:12.200Z osmatesd[512] storage notice: first\n  second \\u{1b}[31mred")
         let bare = SystemLogEntry(
-            date: Self.now, process: "kernel", processID: 0, userID: 0, subsystem: nil, category: nil, level: nil,
+            date: Self.now, process: "kernel", processID: 0, subsystem: nil, category: nil, level: nil,
             message: "osmates")
         #expect(bare.line == "2026-10-28T07:03:12.000Z kernel[0] - -: osmates")
         #expect(bare.stream == .kernel && entry.stream == .osmates)

@@ -368,9 +368,7 @@ public struct RecordingIndexLine: Codable, Hashable, Sendable {
     // The line as the index keeps it, with its `\n`.
     public var line: Data {
         get throws {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-            return try encoder.encode(self) + Data([0x0A])
+            return try JSONEncoder.sorted().encode(self) + Data([0x0A])
         }
     }
 

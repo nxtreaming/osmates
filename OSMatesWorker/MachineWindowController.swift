@@ -1387,7 +1387,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         alert.informativeText = failure.recoverySuggestion ?? ""
         alert.addButton(withTitle: String(localized: "OK"))
         for action in failure.actions {
-            let button = alert.addButton(withTitle: RecoveryText.title(of: action))
+            let button = alert.addButton(withTitle: action.title())
             button.keyEquivalent = ""
             button.hasDestructiveAction = action.isDestructive
         }

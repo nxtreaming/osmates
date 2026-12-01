@@ -305,9 +305,7 @@ public struct WorkspaceSync: Sendable {
         """
 
     private func writeManifest(_ entries: [WorkspaceEntry], to path: String) async throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        try await write(try encoder.encode(entries), to: path)
+        try await write(try JSONEncoder.sorted().encode(entries), to: path)
     }
 
     private func write(_ data: Data, to path: String) async throws {
@@ -425,9 +423,7 @@ public struct WorkspaceSync: Sendable {
         let report = WorkspaceReport.of(
             changes, manifest: manifest, leftOut: leftOut, scanned: listed.scanned, hooksPath: record.hooksPath)
         let reportPath = Self.reportPath(for: path)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        try await write(try encoder.encode(report), to: reportPath)
+        try await write(try JSONEncoder.sortedPretty().encode(report), to: reportPath)
         let summary = WorkspaceDiffSummary(
             patchPath: path, changes: report.changes, returnPaths: report.returnPaths.count)
         try await library.updateWorkspace(record.id, of: machine) { current in
@@ -508,8 +504,7 @@ public struct WorkspaceSync: Sendable {
 
     // A line of settings, then the manifest, one JSON object a line.
     static func input(manifest: [WorkspaceEntry], excludes: String, ignores: Bool) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let encoder = JSONEncoder.sorted()
         var data = try encoder.encode(AgentSettings(excludes: excludes, ignores: ignores))
         data.append(UInt8(ascii: "\n"))
         for entry in manifest {

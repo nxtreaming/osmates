@@ -58,8 +58,7 @@ public struct SPDXDocument: Codable, Hashable, Sendable {
 
     // Sorted keys and dates in UTC without fractions, so the same document always gives the same bytes.
     public func encoded() throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let encoder = JSONEncoder.sortedPretty()
         encoder.dateEncodingStrategy = .iso8601
         return try encoder.encode(self)
     }

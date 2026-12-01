@@ -189,11 +189,6 @@ public final class VirglGPU: @unchecked Sendable {
         return thread.sync { [self] in device?.counters ?? GPUCounters() }
     }
 
-    public var scanout: GPUScanout? {
-        guard isRunning.withLock({ $0 }) else { return nil }
-        return thread.sync { [self] in device?.scanout }
-    }
-
     // MARK: - Display
 
     // Changes each time the display shows something new.

@@ -254,10 +254,6 @@ public enum AuditValue: Hashable, Sendable {
     public var bool: Bool? {
         if case .bool(let flag) = self { flag } else { nil }
     }
-
-    public subscript(_ key: String) -> AuditValue? {
-        if case .object(let members) = self { members[key] } else { nil }
-    }
 }
 
 extension AuditValue: Codable {

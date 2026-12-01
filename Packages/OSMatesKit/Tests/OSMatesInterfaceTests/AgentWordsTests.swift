@@ -16,12 +16,12 @@ import Testing
     static let names = [dev: "dev", clone: "dev-2"]
     static let end = Date(timeIntervalSince1970: 2_000_000_000)
 
-    static func row(
-        _ lasting: [AgentScope: PermissionsModel.Lasting], asksAgain: Bool = false, limit: AgentProfile? = nil
-    ) -> PermissionsModel.TargetRow {
+    static func row(_ lasting: [AgentScope: PermissionsModel.Lasting], asksAgain: Bool = false)
+        -> PermissionsModel.TargetRow
+    {
         PermissionsModel.TargetRow(
             client: "k", target: .machine(dev), scopes: Set(lasting.keys), folders: [], until: nil,
-            duration: .always, asksAgain: asksAgain, lasting: lasting, limit: limit)
+            duration: .always, asksAgain: asksAgain, lasting: lasting)
     }
 
     @Test func aRowSaysWhatItGivesAndUntilWhen() {
@@ -39,12 +39,6 @@ import Testing
         #expect(AgentWords.lasting(Self.row([.observe: .always], asksAgain: true)) == "Asks again first")
         #expect(AgentWords.scopes([.lifecycle], on: .newMachines) == "Create, clone and run throwaway machines")
         #expect(AgentWords.scopes([], on: .machine(Self.dev)) == "Nothing allowed")
-    }
-
-    // A machine's Settings shows a row in one line, with the Access Limit below Full (ADR-0143).
-    @Test func aRowInOneLineCarriesTheLimit() {
-        let row = Self.row([.observe: .always], limit: .operator)
-        #expect(AgentWords.row(row) == "See the screen. Always. Limited by Operator.")
     }
 
     @Test func aCreatorRowSaysWhereItsAccessComesFrom() {

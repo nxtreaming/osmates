@@ -22,14 +22,6 @@ public struct KickstartAnswers: Hashable, Sendable {
         case fedoraWorkstation
         case centOSStream
 
-        public var installer: LinuxInstaller {
-            switch self {
-            case .fedoraServer: .fedoraServer
-            case .fedoraWorkstation: .fedoraWorkstation
-            case .centOSStream: .centOSStream
-            }
-        }
-
         // The comps environment, from the distribution's own groups.
         var environment: String {
             self == .fedoraWorkstation ? "workstation-product-environment" : "server-product-environment"
@@ -168,7 +160,7 @@ public struct KickstartAnswers: Hashable, Sendable {
     // pykickstart splits lines as shlex does, and Python's splitlines ends one at many control characters.
     static func word(_ text: String) -> String {
         let scalars = text.unicodeScalars.map { isControl($0) ? " " : $0 }
-        return CloudInitSeed.shellWord(String(String.UnicodeScalarView(scalars)))
+        return ShellWords.quoted(String(String.UnicodeScalarView(scalars)))
     }
 
     static func isControl(_ scalar: Unicode.Scalar) -> Bool {
@@ -191,7 +183,7 @@ public struct KickstartAnswers: Hashable, Sendable {
         staged=/var/lib/osmates/install
         agent=\#(CloudInitSeed.agentFileName)
         installer=\#(CloudInitSeed.installScriptName)
-        user=\#(CloudInitSeed.shellWord(seed.user))
+        user=\#(ShellWords.quoted(seed.user))
         sudoers=\#(Self.sudoersPath)
 
         say() {

@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesProcess
 import Virtualization
 
 // A lookup of the newest image runs in its own process: one whose installation service ended fails them (ADR-0068).
@@ -13,37 +14,29 @@ public struct RestoreImages: RestoreImageCatalog {
         self.executable = executable
     }
 
+    // Apple's catalog answers in seconds; past this the lookup is ended.
+    static let lookupLimit = Duration.seconds(2 * 60)
+
     public func latest() async throws -> RestoreImage {
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = [Self.argument]
-        process.standardInput = FileHandle.nullDevice
-        let output = Pipe()
-        let errors = Pipe()
-        process.standardOutput = output
-        process.standardError = errors
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                process.terminationHandler = { _ in continuation.resume() }
-                do {
-                    try process.run()
-                } catch {
-                    continuation.resume(throwing: ImageError.restoreImageLookupFailed(error.localizedDescription))
-                }
-            }
-        } onCancel: {
-            if process.isRunning { process.terminate() }
+        let ran: ChildProcess.Ran
+        do {
+            ran = try await ChildProcess.run(executable, [Self.argument], within: Self.lookupLimit)
+        } catch let error as CancellationError {
+            throw error
+        } catch {
+            throw ImageError.restoreImageLookupFailed(error.localizedDescription)
         }
-        try Task.checkCancellation()
-        // The lookup prints one line each way, which the pipes hold until it is read here.
-        let printed = output.fileHandleForReading.readDataToEndOfFile()
-        let said = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        guard process.terminationReason == .exit, process.terminationStatus == EXIT_SUCCESS else {
+        if ran.timedOut {
+            throw ImageError.restoreImageLookupFailed("The lookup did not finish within 2 minutes.")
+        }
+        // A signal's number, which `status` then is, is never 0.
+        guard ran.status == EXIT_SUCCESS else {
+            let said = String(decoding: ran.errors, as: UTF8.self)
             throw ImageError.restoreImageLookupFailed(
-                said.isEmpty ? "The lookup ended with status \(process.terminationStatus)." : said)
+                said.isEmpty ? "The lookup ended with status \(ran.status)." : said)
         }
         do {
-            return try JSONDecoder().decode(RestoreImage.self, from: printed)
+            return try JSONDecoder().decode(RestoreImage.self, from: ran.output)
         } catch {
             throw ImageError.restoreImageLookupFailed("The lookup printed no restore image: \(error)")
         }

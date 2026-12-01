@@ -538,8 +538,7 @@ public struct PermissionBook: Codable, Hashable, Sendable {
     }
 
     public func encoded() throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let encoder = JSONEncoder.sortedPretty()
         encoder.dateEncodingStrategy = .iso8601
         return try encoder.encode(stored)
     }

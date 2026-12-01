@@ -5,7 +5,6 @@ import Hypervisor
 struct ACPITables {
     let cpuCount: Int
     let redistributorRegion: InterruptController.RedistributorRegion
-    let messageFrameSize: UInt64
     let messageInterrupts: Range<UInt32>
     let tpm: TPMInterfaceKind?
     // From the machine's identity, so that the DSDT depends on the machine alone.
@@ -25,14 +24,13 @@ struct ACPITables {
     ) {
         self.init(
             cpuCount: cpuCount, caches: caches, redistributorRegion: interruptController.layout.redistributorRegion,
-            messageFrameSize: interruptController.messageFrameSize,
             messageInterrupts: interruptController.messageInterrupts, tpm: tpm, batterySerial: batterySerial,
             hasGenerationCounter: hasGenerationCounter, highPCIMemory: highPCIMemory, el2: el2)
     }
 
     init(
         cpuCount: Int, caches: [ProcessorCache], redistributorRegion: InterruptController.RedistributorRegion,
-        messageFrameSize: UInt64, messageInterrupts: Range<UInt32>, tpm: TPMInterfaceKind?, batterySerial: String,
+        messageInterrupts: Range<UInt32>, tpm: TPMInterfaceKind?, batterySerial: String,
         hasGenerationCounter: Bool = false, highPCIMemory: Range<UInt64>? = nil, el2: GuestEL2? = nil
     ) {
         self.el2 = el2
@@ -40,7 +38,6 @@ struct ACPITables {
         self.cpuCount = cpuCount
         self.caches = caches
         self.redistributorRegion = redistributorRegion
-        self.messageFrameSize = messageFrameSize
         self.messageInterrupts = messageInterrupts
         self.tpm = tpm
         self.batterySerial = batterySerial

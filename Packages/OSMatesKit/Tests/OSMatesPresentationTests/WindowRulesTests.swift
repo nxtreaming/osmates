@@ -232,17 +232,6 @@ import Testing
         MachineCommands(MachineReport(state: state, pauseReason: reason), traits: traits ?? windows)
     }
 
-    // Start's Option alternate is a Windows machine's on the engine, a library one's to start (ADR-0114).
-    @Test func startsWindowsOnItsBasicDisplay() {
-        #expect(windows.hasBasicDisplayStart && windows.canStartWithBasicDisplay)
-        #expect(!mac.hasBasicDisplayStart && !specFile.canStartWithBasicDisplay)
-        var clone = windows
-        clone.origin = .library(isEphemeral: true)
-        #expect(clone.hasBasicDisplayStart && !clone.canStartWithBasicDisplay)
-        clone.origin = nil
-        #expect(!clone.canStartWithBasicDisplay)
-    }
-
     // A shut-down machine's window takes a snapshot of its disks: its sheet reads the engine's snapshotMemory.
     @Test func startWhenStopped() {
         let stopped = commands(.stopped)

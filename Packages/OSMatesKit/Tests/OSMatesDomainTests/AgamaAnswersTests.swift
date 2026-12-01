@@ -19,7 +19,7 @@ import Testing
         #expect(answers.files["osmates-install"] == CloudInitSeed.installScript(user: "dat"))
         #expect(answers.files["osmates-setup"] == answers.setUpScript)
         let disc = InstallerAnswers.agama(answers)
-        #expect(disc.installer == .openSUSELeap && disc.hostname == "srv" && disc.files == answers.files)
+        #expect(disc.files == answers.files)
         #expect(disc.volumeName == "OEMDRV", "the label Agama looks for autoinst.json on without inst.auto")
     }
 

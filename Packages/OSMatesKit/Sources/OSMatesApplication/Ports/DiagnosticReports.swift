@@ -30,13 +30,11 @@ public struct DiagnosticReportFile: Hashable, Sendable {
     public var folder: Folder
     public var name: String
     public var modified: Date
-    public var size: Int
 
-    public init(folder: Folder, name: String, modified: Date, size: Int) {
+    public init(folder: Folder, name: String, modified: Date) {
         self.folder = folder
         self.name = name
         self.modified = modified
-        self.size = size
     }
 }
 

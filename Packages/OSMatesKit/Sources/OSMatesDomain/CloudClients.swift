@@ -320,7 +320,7 @@ public struct CloudClientRecord: Codable, Hashable, Sendable {
     }
 
     public static func makeID() -> String {
-        prefix + SymmetricKey(size: .bits128).withUnsafeBytes { $0.map { String(format: "%02x", $0) }.joined() }
+        prefix + SymmetricKey(size: .bits128).withUnsafeBytes { $0.hexText }
     }
 
     public static func isID(_ text: String) -> Bool {

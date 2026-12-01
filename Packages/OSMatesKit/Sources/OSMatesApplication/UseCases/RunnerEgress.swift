@@ -10,8 +10,7 @@ struct RunnerEgress {
     var revision = 0
     var activity = EgressActivity()
     var records: Task<Void, Never>?
-    var isChanging = false
-    var waiters: [CheckedContinuation<Void, Never>] = []
+    let turns = TurnQueue()
 }
 
 extension VirtualMachineRunner {
@@ -134,19 +133,7 @@ extension VirtualMachineRunner {
 
     // One change or settling at a time, from the revision's check through the attachment (ADR-0086 decision 13).
     func withEgressTurn<Result: Sendable>(_ body: () async throws -> Result) async rethrows -> Result {
-        if egressState.isChanging {
-            await withCheckedContinuation { egressState.waiters.append($0) }
-        } else {
-            egressState.isChanging = true
-        }
-        defer {
-            if egressState.waiters.isEmpty {
-                egressState.isChanging = false
-            } else {
-                egressState.waiters.removeFirst().resume()
-            }
-        }
-        return try await body()
+        try await egressState.turns.run(body)
     }
 
     // A policy for the running machine, as its path takes it (ADR-0086 decision 4): in the filter on a filtered run; on a direct

@@ -32,7 +32,6 @@ public final class DiskGrowthModel {
         case failed(reason: String)
     }
 
-    public let machine: VirtualMachineID
     public private(set) var info: MachineInfo?
     public var proposedSize: UInt64 = 0
     // A refusal before the job, the service's error, or the job's failure.
@@ -49,8 +48,7 @@ public final class DiskGrowthModel {
     // From a request until osmatesd started its job or refused it, while the request waits for the changes before it.
     private var isStarting = false
 
-    public init(machine: VirtualMachineID, jobs: any JobService, poll: Duration = .seconds(1)) {
-        self.machine = machine
+    public init(jobs: any JobService, poll: Duration = .seconds(1)) {
         self.jobs = jobs
         self.poll = poll
     }
@@ -92,11 +90,6 @@ public final class DiskGrowthModel {
         }
         guard growth.retries else { return .failed(reason: growth.problem ?? "") }
         return growth.problem.map { .waiting(reason: $0) } ?? .atNextStart
-    }
-
-    // macOS grows its system container only through the guest agent (ADR-0088).
-    public var growsThroughAgent: Bool {
-        info?.configuration?.operatingSystem == .macOS
     }
 
     // Also while a request waits to start: a second one is refused.

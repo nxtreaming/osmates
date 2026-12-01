@@ -61,8 +61,7 @@ extension VirtualMachineToolbox {
         }
         guard let (name, kind) = Self.parse(uri) else { throw MCPResourceNotFound(uri: uri) }
         // Marked and bounded as vm_info and vm_events are (ADR-0102).
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let encoder = JSONEncoder.sortedPretty()
         do {
             switch kind {
             case "info":

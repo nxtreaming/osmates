@@ -164,7 +164,6 @@ public actor ViewStream {
     }
 
     public var inFlight: Int { ledger.inFlight }
-    public var target: Double { rate.target }
 
     // MARK: - Encoding
 

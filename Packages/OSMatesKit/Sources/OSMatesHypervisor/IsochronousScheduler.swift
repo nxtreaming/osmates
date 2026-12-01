@@ -1,13 +1,10 @@
 import Dispatch
 import Foundation
 import Synchronization
-import os
 
 // Moves isochronous TDs at their times, at user-initiated QoS as the vCPUs (ADR-0070, ADR-0099): it takes the
 // controller's lock and reads guest memory, which a realtime thread must not.
 final class IsochronousScheduler: Sendable {
-    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
-
     // One wake: the next target by the guest's counter, or nil to park until `wake`.
     private let service: @Sendable () -> Duration?
     private let guestClock: @Sendable () -> Duration

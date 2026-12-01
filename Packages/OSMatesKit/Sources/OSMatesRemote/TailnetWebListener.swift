@@ -6,7 +6,6 @@ import NIOWebSocket
 import Network
 import OSMatesApplication
 import OSMatesDomain
-import os
 
 // HTTPS on port 7332 for the browser at this Mac's tailnet name, with TLS ending here under Tailscale's certificate,
 // and a signed-in page's view as a WebSocket (ADR-0174). Before TLS a connection must have come to one of this Mac's
@@ -17,8 +16,6 @@ public final class TailnetWebListener: RemoteListener, Sendable {
         // Tests' plain TCP.
         case plain
     }
-
-    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "remote")
 
     // 100.64.0.0/10 and fd7a:115c:a1e0::/48, the ranges Tailscale gives its nodes.
     static let tailnetRanges = ["100.64.0.0/10", "fd7a:115c:a1e0::/48"].compactMap { IPRange($0) }

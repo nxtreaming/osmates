@@ -1,6 +1,5 @@
-import Darwin
 import Foundation
-import Synchronization
+import OSMatesProcess
 
 public struct ClientRegistrar: Sendable {
     public typealias Runner =
@@ -58,7 +57,7 @@ public struct ClientRegistrar: Sendable {
                 registrations.append(Registration(file: file.url, command: entry.flatMap(file.shape.command(in:))))
             }
         }
-        return ClientStatus(client: client, isInstalled: isInstalled, registrations: registrations)
+        return ClientStatus(isInstalled: isInstalled, registrations: registrations)
     }
 
     public func plan(installing command: ServerCommand, in client: MCPClient) throws -> ClientPlan {
@@ -99,123 +98,22 @@ public struct ClientRegistrar: Sendable {
         return environment
     }
 
-    // Ends the program, and says so, once it passes `limit` or the task is cancelled. Its output is read as it comes
-    // and no longer once it ended, as a program it started may keep the pipe open.
+    // What the program printed, standard error among it in the order it came, up to 64 KiB.
+    static let outputKept = 64 << 10
+
+    // Ends the program, and says so, once it passes `limit` or the task is cancelled.
     public static func runProcess(
         _ executable: URL, _ arguments: [String], environment: [String: String], limit: Duration = commandLimit
     ) async throws {
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = arguments
-        process.environment = environment
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-        let (ended, end) = AsyncStream<Void>.makeStream()
-        process.terminationHandler = { _ in end.finish() }
-        let output = OutputReader(pipe.fileHandleForReading)
-        do {
-            try process.run()
-        } catch {
-            await output.close()
-            throw error
-        }
-        let timedOut = Mutex(false)
-        let timer = Task {
-            try await Task.sleep(for: limit)
-            timedOut.withLock { $0 = true }
-            stop(process)
-        }
-        await withTaskCancellationHandler {
-            for await _ in ended {}
-        } onCancel: {
-            stop(process)
-        }
-        timer.cancel()
-        let data = await output.close()
+        let ran = try await ChildProcess.run(
+            executable, arguments, environment: environment, errorsInOutput: true, keeping: outputKept, within: limit)
         let command = ([executable.lastPathComponent] + arguments.prefix(2)).joined(separator: " ")
-        try Task.checkCancellation()
-        if timedOut.withLock({ $0 }) {
+        if ran.timedOut {
             throw ClientError.timedOut(command, limit: limit)
         }
-        guard process.terminationStatus == 0 else {
+        guard ran.status == 0 else {
             throw ClientError.commandFailed(
-                command, String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-    }
-
-    // SIGTERM, then SIGKILL for a program that does not end within 5 seconds.
-    private static func stop(_ process: Process) {
-        guard process.isRunning else { return }
-        process.terminate()
-        let identifier = process.processIdentifier
-        Task.detached {
-            try? await Task.sleep(for: .seconds(5))
-            if process.isRunning {
-                kill(identifier, SIGKILL)
-            }
-        }
-    }
-
-    // A program's output, up to `maximum` bytes, read on one queue without blocking as it comes; `close` takes what
-    // is in the pipe and stops reading. The descriptor is read only on the queue and only before the source is
-    // cancelled, as its cancel handler closes it.
-    private final class OutputReader: Sendable {
-        static let maximum = 64 << 10
-
-        private let descriptor: Int32
-        private let source: any DispatchSourceRead
-        private let queue = DispatchQueue(label: "com.osmates.clients.output")
-        private let data = Mutex(Data())
-        private let closed: AsyncStream<Void>
-
-        init(_ handle: FileHandle) {
-            descriptor = handle.fileDescriptor
-            _ = fcntl(descriptor, F_SETFL, fcntl(descriptor, F_GETFL) | O_NONBLOCK)
-            source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: queue)
-            let (closed, finish) = AsyncStream<Void>.makeStream()
-            self.closed = closed
-            // The source lets go of its handlers once it is cancelled.
-            source.setEventHandler { [self] in
-                if !source.isCancelled, !drain() {
-                    source.cancel()
-                }
-            }
-            source.setCancelHandler {
-                try? handle.close()
-                finish.finish()
-            }
-            source.resume()
-        }
-
-        @discardableResult
-        func close() async -> Data {
-            queue.async { [self] in
-                if !source.isCancelled {
-                    drain()
-                    source.cancel()
-                }
-            }
-            for await _ in closed {}
-            return data.withLock { $0 }
-        }
-
-        // False at the end of the pipe.
-        @discardableResult
-        private func drain() -> Bool {
-            var buffer = [UInt8](repeating: 0, count: 16 << 10)
-            while true {
-                let count = buffer.withUnsafeMutableBytes { read(descriptor, $0.baseAddress, $0.count) }
-                if count > 0 {
-                    data.withLock { data in
-                        data.append(contentsOf: buffer.prefix(min(count, max(Self.maximum - data.count, 0))))
-                    }
-                } else if count < 0, errno == EINTR {
-                    continue
-                } else {
-                    return count < 0 && errno == EAGAIN
-                }
-            }
+                command, String(decoding: ran.output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
         }
     }
 
@@ -231,12 +129,12 @@ public struct ClientRegistrar: Sendable {
                 command == nil
                 ? client.caches.map { $0.deletingLastPathComponent().appending(path: name) }
                     .filter { FileManager.default.fileExists(atPath: $0.path) } : []
-            return ClientPlan(client: client, changes: changes, removedDirectories: caches)
+            return ClientPlan(changes: changes, removedDirectories: caches)
         }
         guard let file = client.files.first,
             let change = try change(
                 to: command.map(file.shape.entry(for:)), in: file, at: file.path(named: name), mac: mac)
-        else { return ClientPlan(client: client) }
+        else { return ClientPlan() }
         // Running sessions rewrite ~/.claude.json, so Claude Code's own command edits it.
         guard let claude = executable(named: "claude") else { throw ClientError.commandNotFound("claude") }
         var commands: [[String]] = []
@@ -250,7 +148,7 @@ public struct ClientRegistrar: Sendable {
         }
         let shown = ConfigurationChange(
             file: file.url, before: change.before, after: change.after, backup: nil, original: nil, updated: nil)
-        return ClientPlan(client: client, changes: [shown], commands: commands.map { (claude, $0) })
+        return ClientPlan(changes: [shown], commands: commands.map { (claude, $0) })
     }
 
     private func change(to entry: ConfigValue?, in file: ConfigurationFile, at path: [String], mac: String?) throws

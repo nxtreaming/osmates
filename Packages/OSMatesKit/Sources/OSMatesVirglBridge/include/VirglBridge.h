@@ -22,8 +22,6 @@ void osm_virgl_stop(void);
 const char *osm_virgl_failure(void);
 // The host's EGL and OpenGL ES, as the first context reports them, for the log.
 const char *osm_virgl_host(void);
-// EGL contexts the renderer asked for that the display refused, beyond the versions above 3.0 it tries first.
-uint32_t osm_virgl_refused_contexts(void);
 // The box as fields, as virglrenderer.h declares it without them.
 int osm_virgl_transfer(uint32_t resource, uint32_t context, uint32_t level, uint32_t stride, uint32_t layer_stride,
                        uint32_t x, uint32_t y, uint32_t z, uint32_t width, uint32_t height, uint32_t depth,

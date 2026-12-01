@@ -1,7 +1,6 @@
 import AVFoundation
 import AppKit
 import OSMatesDomain
-import OSMatesInterface
 import OSMatesPlatform
 import OSMatesPresentation
 import SwiftUI

@@ -209,12 +209,6 @@ public enum SocketPairs {
     }
 }
 
-extension [CChar] {
-    var cString: String {
-        String(decoding: prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-    }
-}
-
 extension POSIXError {
     static var current: POSIXError {
         POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)

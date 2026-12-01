@@ -66,19 +66,16 @@ public struct RedactionTerms: Hashable, Sendable {
     // The Mac folders of shares and workspaces.
     public var folders: [String]
     public var snapshots: [Snapshot]
-    // False without osmatesd: machine and guest names are then not known.
-    public var namesKnown: Bool
 
     public init(
         host: HostTerms, machines: [Machine] = [], guestUsers: [String] = [], folders: [String] = [],
-        snapshots: [Snapshot] = [], namesKnown: Bool
+        snapshots: [Snapshot] = []
     ) {
         self.host = host
         self.machines = machines
         self.guestUsers = guestUsers
         self.folders = folders
         self.snapshots = snapshots
-        self.namesKnown = namesKnown
     }
 }
 
@@ -100,7 +97,6 @@ public enum RedactionKind: String, Codable, CaseIterable, Hashable, Sendable {
 // paths under it, names of every kind longest first, IPv4, IPv6, MAC addresses.
 public struct Redaction {
     public private(set) var counts: [RedactionKind: Int] = [:]
-    public let namesKnown: Bool
     private let hides: Bool
     private let home: String
     private let folders: [String]
@@ -113,7 +109,6 @@ public struct Redaction {
 
     public init(terms: RedactionTerms, hidesPersonalDetails: Bool) {
         hides = hidesPersonalDetails
-        namesKnown = terms.namesKnown
         home = terms.host.home.hasSuffix("/") ? String(terms.host.home.dropLast()) : terms.host.home
         let home = home
         folders = terms.folders.map { $0.hasSuffix("/") && $0.count > 1 ? String($0.dropLast()) : $0 }

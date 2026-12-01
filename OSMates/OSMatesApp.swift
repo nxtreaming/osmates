@@ -68,7 +68,6 @@ struct OSMatesApp: App {
     private let remoteConnector: any RemoteMacConnector
     private let diagnostics: DiagnosticsFactory
     private let notifications: AppNotifications
-    private let notices: NoticeModel
 
     // One connection serves every port; its interruptions reload the library (ADR-0047). An update finishes on a
     // connection of its own, which waits for a LaunchAgent registered again (ADR-0093 point 9).
@@ -134,7 +133,6 @@ struct OSMatesApp: App {
                 announce: notifications.approvals.announce, withdraw: notifications.approvals.withdraw))
         _approvals = State(initialValue: approvals)
         let notices = Self.notices(service: service, notifications: notifications, library: library)
-        self.notices = notices
         // From the start, not from a window, which a hidden launch may never show (ADR-0110 point 13).
         if !Self.runsCommand {
             Task { await notices.run() }
@@ -302,7 +300,7 @@ struct OSMatesApp: App {
         else { return nil }
         return BetaAccount(
             site: site,
-            service: URLSessionBetaService(site: site, version: info["CFBundleShortVersionString"] as? String ?? ""),
+            service: URLSessionBetaService(site: site, version: Bundle.main.releaseVersion),
             web: SystemWebAuthentication(), secrets: KeychainSecretStore(service: "com.osmates.OSMates.beta"))
     }
 
@@ -358,12 +356,11 @@ struct OSMatesApp: App {
     // into TestReports' folder instead (ADR-0126 point 2).
     private static func reporter(switches: DefaultsReportSwitches, service: XPCVirtualMachineService) -> Reporter? {
         let info = Bundle.main.infoDictionary ?? [:]
-        let version = info["CFBundleShortVersionString"] as? String ?? ""
         var transport: (any ReportTransport)?
         var outbox = FileReportOutbox.standard
         var firstRound = ReportLimits.firstRound
         if let url = (info["OSMatesReportsURL"] as? String).flatMap(URL.init(string:)), url.scheme == "https" {
-            transport = URLSessionReportTransport(url: url, version: version)
+            transport = URLSessionReportTransport(url: url, version: Bundle.main.releaseVersion)
         }
         #if DEBUG
             if let test = TestReports.current {
@@ -389,10 +386,8 @@ struct OSMatesApp: App {
             home: FileManager.default.homeDirectoryForCurrentUser, includedFile: SSHConfigEditor.defaultIncludedFile)
         let command = Bundle.main.bundleURL.appending(path: "Contents/Helpers/osmates")
         return SSHSetup(
-            includeLines: editor.addedLines,
-            createdLines: editor.createdLines,
             backup: (editor.backup.path as NSString).abbreviatingWithTildeInPath,
-            command: SSHConfiguration.shellQuoted(command.path),
+            command: ShellWords.quoted(command.path),
             includeStatus: {
                 switch editor.status() {
                 case .installed: .installed

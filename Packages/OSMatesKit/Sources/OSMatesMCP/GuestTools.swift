@@ -117,7 +117,7 @@ extension VirtualMachineToolbox {
             return remaining
         }
         let digest = try await service.fileDigest(path, in: machine.id)
-        let written = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let written = SHA256.hash(data: data).hexText
         let verification =
             digest.sha256 == written
             ? Verification(.verified, "The guest agent reads back \(digest.size) bytes with the same SHA-256.")

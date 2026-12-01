@@ -76,7 +76,7 @@ public final class FakeDiagnosticReports: DiagnosticReports {
     public init() {}
 
     public func add(_ name: String, in folder: DiagnosticReportFile.Folder, modified: Date, text: String) {
-        let file = DiagnosticReportFile(folder: folder, name: name, modified: modified, size: text.utf8.count)
+        let file = DiagnosticReportFile(folder: folder, name: name, modified: modified)
         state.withLock { $0.files[file] = text }
     }
 

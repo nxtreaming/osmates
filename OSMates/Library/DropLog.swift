@@ -1,5 +1,6 @@
 #if DEBUG
     import Foundation
+    import OSMatesDomain
 
     // Tells a drag macOS never delivered from a drop the app took (ADR-0122).
     enum DropLog {
@@ -13,9 +14,8 @@
 
         static func took(_ urls: [URL], at target: String) {
             guard let path = UserDefaults.standard.string(forKey: key) else { return }
-            let encoder = JSONEncoder()
+            let encoder = JSONEncoder.sorted()
             encoder.dateEncodingStrategy = .iso8601
-            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             let line = Line(target: target, files: urls.map { $0.path(percentEncoded: false) }, date: .now)
             guard var data = try? encoder.encode(line) else { return }
             data.append(UInt8(ascii: "\n"))

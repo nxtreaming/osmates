@@ -171,8 +171,7 @@ public enum MCPRecovery {
     }
 
     private static func arguments(_ arguments: [String: JSONValue]) -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let encoder = JSONEncoder.sorted()
         return (try? encoder.encode(JSONValue.object(arguments))).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
     }
 }

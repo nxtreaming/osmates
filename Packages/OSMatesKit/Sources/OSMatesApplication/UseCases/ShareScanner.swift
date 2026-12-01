@@ -15,12 +15,12 @@ public struct ShareScanner: Sendable {
 
     // Throws when the share's own folder cannot be listed. `hooksFolders` are hooks folders an earlier scan found.
     public func scan(_ root: String, hooksFolders: [String] = []) throws -> ShareScan {
-        var walk = Walk(root: root, limits: limits, hooksFolders: hooksFolders)
+        var walk = Walk(root: root, hooksFolders: hooksFolders)
         var scan = try walkShare(root, &walk)
         // A hooks folder found outside its repository's folder may sort before it. Twice at most, as a guest that
         // keeps setting new ones could keep the walks going.
         for _ in 0..<2 where walk.foundOutside {
-            walk = Walk(root: root, limits: limits, hooksFolders: walk.hooksFolders)
+            walk = Walk(root: root, hooksFolders: walk.hooksFolders)
             scan = try walkShare(root, &walk)
         }
         return scan
@@ -53,7 +53,6 @@ public struct ShareScanner: Sendable {
 
     private struct Walk {
         let root: String
-        let limits: ShareScanLimits
         var scan = ShareScan()
         var entries = 0
         var hashed: UInt64 = 0
@@ -63,9 +62,8 @@ public struct ShareScanner: Sendable {
         var last = ""
         var stopped = false
 
-        init(root: String, limits: ShareScanLimits, hooksFolders: [String]) {
+        init(root: String, hooksFolders: [String]) {
             self.root = root
-            self.limits = limits
             self.hooksFolders = hooksFolders
         }
 

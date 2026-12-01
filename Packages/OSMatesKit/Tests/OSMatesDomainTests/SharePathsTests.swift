@@ -46,9 +46,6 @@ import Testing
         for root in ["/mnt", "/mnt/osmates/", "/tmp", "Z:", "/Volumes/My Shared Files"] {
             #expect(!SharePaths.isRoot(root), "\(root)")
         }
-        #expect(SharePaths.mountPoint(for: .linux) == "/mnt/osmates")
-        #expect(SharePaths.mountPoint(for: .macOS) == "/Volumes/osmates")
-        #expect(SharePaths.mountPoint(for: .windows) == nil)
     }
 }
 

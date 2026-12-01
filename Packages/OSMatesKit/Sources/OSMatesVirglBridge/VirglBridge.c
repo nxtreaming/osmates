@@ -49,7 +49,6 @@ static bool started;
 static bool venus;
 static char failure[512];
 static char host[2048];
-static uint32_t refused_contexts;
 // The renderer's context of no share, whose group holds every resource's texture; a reset makes another.
 static EGLContext share_root = EGL_NO_CONTEXT;
 static void *metal_device;
@@ -139,7 +138,6 @@ static virgl_renderer_gl_context create_context(void *cookie, int scanout, struc
     EGLContext share = param->shared ? eglGetCurrentContext() : EGL_NO_CONTEXT;
     EGLContext context = make_context(share);
     if (context == EGL_NO_CONTEXT) {
-        refused_contexts++;
         say(VIRGL_LOG_LEVEL_ERROR, "eglCreateContext %d.%d failed: 0x%x", param->major_ver, param->minor_ver,
             eglGetError());
         return NULL;
@@ -231,7 +229,6 @@ int osm_virgl_start(void *cookie, osm_virgl_fence_fn fence, osm_virgl_context_fe
     venus = false;
     failure[0] = 0;
     host[0] = 0;
-    refused_contexts = 0;
 
     const char *client = eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS);
     if (!has_extension(client, "EGL_ANGLE_platform_angle_metal"))
@@ -360,11 +357,6 @@ const char *osm_virgl_failure(void)
 const char *osm_virgl_host(void)
 {
     return host;
-}
-
-uint32_t osm_virgl_refused_contexts(void)
-{
-    return refused_contexts;
 }
 
 int osm_virgl_transfer(uint32_t resource, uint32_t context, uint32_t level, uint32_t stride, uint32_t layer_stride,

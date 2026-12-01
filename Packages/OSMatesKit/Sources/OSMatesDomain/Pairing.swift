@@ -252,24 +252,3 @@ public enum PairingTyped: Codable, Hashable, Sendable {
     case wrong(triesLeft: Int)
     case ended(PairingEnd)
 }
-
-extension Data {
-    // Lowercase hexadecimal, two digits a byte.
-    public var hexText: String {
-        map { String(format: "%02x", $0) }.joined()
-    }
-
-    public init?(hex text: String, count: Int) {
-        guard text.isASCIIHex(count: count * 2, allowingUppercase: false) else { return nil }
-        var bytes = [UInt8]()
-        bytes.reserveCapacity(count)
-        var index = text.utf8.startIndex
-        while index < text.utf8.endIndex {
-            let next = text.utf8.index(index, offsetBy: 2)
-            guard let digits = String(text.utf8[index..<next]), let byte = UInt8(digits, radix: 16) else { return nil }
-            bytes.append(byte)
-            index = next
-        }
-        self.init(bytes)
-    }
-}

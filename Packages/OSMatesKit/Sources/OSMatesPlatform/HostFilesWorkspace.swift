@@ -97,7 +97,7 @@ extension HostFiles {
             tree.entries.append(
                 WorkspaceEntry(
                     path: path, kind: .link, size: UInt64(bytes.count),
-                    sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined(), target: text))
+                    sha256: SHA256.hash(data: bytes).hexText, target: text))
         case S_IFDIR where walking:
             let (inner, copy) = try openFolderPair(name, from: source, to: target, as: name, path: path)
             defer {
@@ -184,7 +184,7 @@ extension HostFiles {
             hash.update(data: buffer[..<count])
             size += UInt64(count)
         }
-        return (size, hash.finalize().map { String(format: "%02x", $0) }.joined())
+        return (size, hash.finalize().hexText)
     }
 
     // Through descriptors both ways, as cloneTree; a folder is cloned whole, or copied item by item on another volume.

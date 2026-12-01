@@ -385,7 +385,6 @@ struct FATVolume {
     }
 
     private let reader: DiskReader
-    private let start: UInt64
     private let bytesPerSector: UInt64
     private let sectorsPerCluster: UInt64
     private let kind: Kind
@@ -471,7 +470,6 @@ struct FATVolume {
             throw damaged("its FAT is too small for its clusters")
         }
         self.reader = reader
-        start = volume.start
         self.bytesPerSector = bytesPerSector
         self.sectorsPerCluster = sectorsPerCluster
         self.kind = kind

@@ -130,9 +130,6 @@ public enum CommandLineRecovery {
 
     // A name a shell takes as one word, quoted when it needs to be.
     static func word(_ name: String) -> String {
-        let plain = name.unicodeScalars.allSatisfy {
-            $0.isASCII && (CharacterSet.alphanumerics.contains($0) || "-_.".unicodeScalars.contains($0))
-        }
-        return plain && !name.isEmpty ? name : "'" + name.replacing("'", with: "'\\''") + "'"
+        ShellWords.word(name, plain: "-_.")
     }
 }

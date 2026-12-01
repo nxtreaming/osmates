@@ -1,5 +1,4 @@
 import Foundation
-import OSMatesDomain
 
 // Makes sure the person can see a question for them (ADR-0077 point 7).
 public protocol ApprovalPresenter: Sendable {

@@ -102,9 +102,7 @@ public struct TimedInput: Codable, Hashable, Sendable {
 
     public var line: Data {
         get throws {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-            return try encoder.encode(self) + Data([0x0A])
+            return try JSONEncoder.sorted().encode(self) + Data([0x0A])
         }
     }
 }
@@ -336,9 +334,7 @@ public struct TrajectoryEntry: Codable, Hashable, Sendable {
 
     public var json: Data {
         get throws {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes, .prettyPrinted]
-            return try encoder.encode(self) + Data([0x0A])
+            return try JSONEncoder.sortedPretty().encode(self) + Data([0x0A])
         }
     }
 
@@ -380,9 +376,7 @@ public struct TrajectoryEvent: Codable, Hashable, Sendable {
 
     public var line: Data {
         get throws {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-            return try encoder.encode(self) + Data([0x0A])
+            return try JSONEncoder.sorted().encode(self) + Data([0x0A])
         }
     }
 }
@@ -527,9 +521,7 @@ public struct TrajectoryManifest: Codable, Hashable, Sendable {
 
     public var json: Data {
         get throws {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes, .prettyPrinted]
-            return try encoder.encode(self) + Data([0x0A])
+            return try JSONEncoder.sortedPretty().encode(self) + Data([0x0A])
         }
     }
 }
@@ -563,8 +555,6 @@ public struct TrajectoryRunRequest: Hashable, Sendable {
     // The agent's program on the Mac and its arguments, run in `workingDirectory`, as the person's shell would.
     public var agent: [String]
     public var workingDirectory: String
-    // A script on the Mac, run in each clone after the agent, whose exit gives the outcome.
-    public var check: String?
     public var parallel: Int?
     // An absolute path on the Mac, a new or empty folder.
     public var folder: String
@@ -572,14 +562,13 @@ public struct TrajectoryRunRequest: Hashable, Sendable {
 
     public init(
         source: String, task: TrajectoryTask, count: Int, agent: [String], workingDirectory: String,
-        check: String? = nil, parallel: Int? = nil, folder: String, timeout: Duration = defaultTimeout
+        parallel: Int? = nil, folder: String, timeout: Duration = defaultTimeout
     ) {
         self.source = source
         self.task = task
         self.count = count
         self.agent = agent
         self.workingDirectory = workingDirectory
-        self.check = check
         self.parallel = parallel
         self.folder = folder
         self.timeout = timeout

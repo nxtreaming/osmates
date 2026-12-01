@@ -51,7 +51,6 @@ public struct ViewInputQueue: Sendable {
 
     public var isEmpty: Bool { waiting.isEmpty && inFlight == nil }
     public var waitingCount: Int { waiting.count }
-    public var hasItemInFlight: Bool { inFlight != nil }
 
     // Everything up to here is done: one less than the oldest item waiting or in flight, or the last received.
     public var doneThrough: UInt64 {
@@ -89,12 +88,6 @@ public struct ViewInputQueue: Sendable {
 
     // The item in flight was delivered or dropped.
     public mutating func finished() {
-        inFlight = nil
-    }
-
-    // The view ended: nothing waits and nothing more goes.
-    public mutating func drop() {
-        waiting.removeAll()
         inFlight = nil
     }
 }
@@ -138,7 +131,6 @@ public struct ViewerInput: Sendable {
     public init() {}
 
     public var isReady: Bool { mark != nil }
-    public var outstanding: Int { sent.count }
     public var waiting: Int { unsent.count }
 
     // A mark from the worker; an older one than the last is the worker's fault and closes the view.

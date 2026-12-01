@@ -63,7 +63,7 @@ public struct SystemCodeIdentity: CodeIdentityReader {
             teamIdentifier: info[kSecCodeInfoTeamIdentifier as String] as? String, isPlatform: platform != 0,
             isApple: satisfies(code, "anchor apple"), isAdHoc: certificates.isEmpty,
             designatedRequirement: designatedRequirement(of: code),
-            codeDirectoryHash: (info[kSecCodeInfoUnique as String] as? Data).map(hexadecimal),
+            codeDirectoryHash: (info[kSecCodeInfoUnique as String] as? Data)?.hexText,
             organization: leaf.flatMap(organization), signer: leaf.flatMap(summary),
             bundleName: bundleName(of: executable))
     }
@@ -113,10 +113,6 @@ public struct SystemCodeIdentity: CodeIdentityReader {
             bundle.pathExtension == "app", let info = Bundle(url: bundle)?.infoDictionary
         else { return nil }
         return (info["CFBundleDisplayName"] as? String) ?? (info["CFBundleName"] as? String)
-    }
-
-    private static func hexadecimal(_ data: Data) -> String {
-        data.map { String(format: "%02x", $0) }.joined()
     }
 
     private static func message(_ status: OSStatus) -> String {

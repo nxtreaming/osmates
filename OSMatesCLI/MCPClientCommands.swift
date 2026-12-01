@@ -2,7 +2,6 @@ import ArgumentParser
 import Foundation
 import OSMatesClients
 import OSMatesDomain
-import OSMatesMCP
 
 extension MCPCommand {
     struct Install: AsyncParsableCommand {

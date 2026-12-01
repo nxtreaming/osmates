@@ -15,12 +15,9 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
     static let version1: UInt64 = 1 << 32
 
     // Device status bits (2.1).
-    static let acknowledge: UInt8 = 1
-    static let driver: UInt8 = 2
     static let driverOK: UInt8 = 4
     static let featuresOK: UInt8 = 8
     static let needsReset: UInt8 = 64
-    static let failed: UInt8 = 128
 
     private enum Region {
         static let common: UInt64 = 0x0000

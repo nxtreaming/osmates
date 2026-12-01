@@ -56,7 +56,7 @@ public enum TemplateSeal {
 
         systemctl is-enabled osmates-agent.service > /dev/null 2>&1 || fail agent $?
         [ -x \(CloudInitSeed.agentPath) ] || fail agent 1
-        id -u \(CloudInitSeed.shellWord(user)) > /dev/null 2>&1 || fail account $?
+        id -u \(ShellWords.quoted(user)) > /dev/null 2>&1 || fail account $?
         # systemd commits the ID it made at the first boot early in that boot; one still mounted over the file was not.
         if mountpoint -q /etc/machine-id; then
             umount /etc/machine-id || fail machine-id $?

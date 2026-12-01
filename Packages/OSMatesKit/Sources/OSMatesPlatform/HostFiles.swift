@@ -335,7 +335,7 @@ final class SHA256Stream: Sendable {
     }
 
     var hex: String {
-        state.withLock { $0.finalize().map { String(format: "%02x", $0) }.joined() }
+        state.withLock { $0.finalize().hexText }
     }
 }
 

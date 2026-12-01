@@ -193,7 +193,7 @@ public struct FileMachineStore: MachineStore {
         let staged = bundle.url.appending(path: ".new-\(bundle.seed.lastPathComponent)")
         do {
             try? FileManager.default.removeItem(at: staged)
-            try SeedImage.write(seed, guestAgent: guestAgent, to: staged)
+            try await SeedImage.write(seed, guestAgent: guestAgent, to: staged)
             _ = try FileManager.default.replaceItemAt(bundle.seed, withItemAt: staged)
         } catch {
             try? FileManager.default.removeItem(at: staged)
@@ -303,7 +303,7 @@ public struct FileMachineStore: MachineStore {
                 try identifier.write(to: staging.machineIdentifier, options: .withoutOverwriting)
             }
             if let seed {
-                try SeedImage.write(seed, guestAgent: guestAgent, to: staging.seed)
+                try await SeedImage.write(seed, guestAgent: guestAgent, to: staging.seed)
             }
             try configuration.encoded().write(to: staging.configuration, options: .atomic)
             try FileManager.default.moveItem(at: staging.url, to: bundle.url)
@@ -421,7 +421,7 @@ public struct FileMachineStore: MachineStore {
                 try FileManager.default.setAttributes(
                     [.posixPermissions: 0o644], ofItemAtPath: staging.variableStore.path)
             }
-            try SeedImage.write(seed, guestAgent: guestAgent, to: staging.seed)
+            try await SeedImage.write(seed, guestAgent: guestAgent, to: staging.seed)
             try configuration.encoded().write(to: staging.configuration, options: .atomic)
         } catch {
             abandon(staging, written: written)
@@ -437,7 +437,7 @@ public struct FileMachineStore: MachineStore {
         do {
             discard(written, of: staging)
             try DiskImageFile.create(staging.rootDisk, size: configuration.diskSize)
-            try writeAgentDisc(to: staging.agentDisc)
+            try await writeAgentDisc(to: staging.agentDisc)
             try configuration.encoded().write(to: staging.configuration, options: .atomic)
         } catch {
             abandon(staging, written: written)
@@ -550,11 +550,11 @@ public struct FileMachineStore: MachineStore {
             try clock.encoded.write(to: staging.realTimeClock, options: .atomic)
             let (agent, drivers) = (windowsGuestAgent, windowsDrivers)
             // The answer disc boots Setup as the media would without its key (ADR-0051).
-            try DiscImage.write(
+            try await DiscImage.write(
                 to: staging.answerFile, volumeName: WindowsAnswerFile.volumeName,
                 bootImage: WindowsInstallation.setupBootImage
             ) { folder in
-                try MountedImage.copy(WindowsInstallation.setupFiles, from: staging.installationMedia, to: folder)
+                try await MountedImage.copy(WindowsInstallation.setupFiles, from: staging.installationMedia, to: folder)
                 guard FileManager.default.fileExists(atPath: folder.appending(path: bootImage).path) else {
                     throw WindowsMediaProblem.missingSetupFile(bootImage)
                 }
@@ -602,7 +602,7 @@ public struct FileMachineStore: MachineStore {
                 try FileManager.default.moveItem(at: incoming, to: staging.installationMedia)
             }
             let agent = guestAgent
-            try DiscImage.write(to: staging.answerFile, volumeName: answers.volumeName) { folder in
+            try await DiscImage.write(to: staging.answerFile, volumeName: answers.volumeName) { folder in
                 for (name, text) in answers.files {
                     try Data(text.utf8).write(to: folder.appending(path: name))
                 }
@@ -611,7 +611,7 @@ public struct FileMachineStore: MachineStore {
                         at: agent, to: folder.appending(path: InstallerAnswers.agentFileName))
                 }
             }
-            try SeedImage.write(seed, guestAgent: guestAgent, to: staging.seed)
+            try await SeedImage.write(seed, guestAgent: guestAgent, to: staging.seed)
         } catch {
             abandon(staging, written: written)
             if let error = error as? StorageError { throw error }
@@ -648,7 +648,7 @@ public struct FileMachineStore: MachineStore {
                 try windows.clock.encoded.write(to: staging.realTimeClock, options: .atomic)
             }
             if configuration.operatingSystem != .macOS {
-                try writeAgentDisc(to: staging.agentDisc)
+                try await writeAgentDisc(to: staging.agentDisc)
             }
         } catch {
             abandon(staging, written: written)
@@ -668,9 +668,9 @@ public struct FileMachineStore: MachineStore {
     static let dataDiskNumbers = 2...(1 + DataDisk.most)
 
     // This build's agents and the scripts, volume OSMATES.
-    func writeAgentDisc(to iso: URL) throws {
+    func writeAgentDisc(to iso: URL) async throws {
         let (agent, linuxAgent) = (windowsGuestAgent, guestAgent)
-        try DiscImage.write(to: iso, volumeName: AgentDisc.volumeName) { folder in
+        try await DiscImage.write(to: iso, volumeName: AgentDisc.volumeName) { folder in
             if let agent {
                 try FileManager.default.copyItem(at: agent, to: folder.appending(path: AgentDisc.agentFileName))
             }
@@ -689,7 +689,7 @@ public struct FileMachineStore: MachineStore {
         let iso = FileManager.default.temporaryDirectory.appending(path: "osmates-preparation-\(UUID().uuidString).iso")
         defer { try? FileManager.default.removeItem(at: iso) }
         do {
-            try writeAgentDisc(to: iso)
+            try await writeAgentDisc(to: iso)
             let contents = try Data(contentsOf: iso)
             try file.truncate(atOffset: 0)
             try file.write(contentsOf: contents)
@@ -924,23 +924,23 @@ public struct FileMachineStore: MachineStore {
     // MARK: - SSH (ADR-0056)
 
     // One key is made at a time: ssh-keygen asks before it overwrites a key another request just made.
-    private static let keyMaking = Mutex(())
+    private static let keyMaking = TurnQueue()
 
     public func sshKey(for id: VirtualMachineID, name: String) async throws -> SSHPublicKey {
         let bundle = bundle(for: id)
         guard exists(bundle.url) else { throw StorageError.noBundle(id) }
         let identity = bundle.sshIdentity
         let publicKey = identity.appendingPathExtension("pub")
-        let line = try Self.keyMaking.withLock { _ -> Data in
+        let line = try await Self.keyMaking.run { () async throws -> Data in
             do {
                 if !exists(identity) {
                     try Self.makePrivateFolder(bundle.sshFolder, withParents: false)
                     try? FileManager.default.removeItem(at: publicKey)
-                    _ = try Tool.run(
+                    _ = try await Tool.run(
                         "/usr/bin/ssh-keygen",
                         ["-q", "-t", "ed25519", "-N", "", "-C", "osmates \(name)", "-f", identity.path])
                 } else if !exists(publicKey) {
-                    let derived = try Tool.run("/usr/bin/ssh-keygen", ["-y", "-f", identity.path])
+                    let derived = try await Tool.run("/usr/bin/ssh-keygen", ["-y", "-f", identity.path])
                     try derived.write(to: publicKey, options: .atomic)
                 }
                 return try Data(contentsOf: publicKey)

@@ -25,8 +25,6 @@ struct PairingTests {
         #expect(shownByHost.count == 6 && shownByHost.isASCIIDigits())
         // The SPKI is RFC 5480's, which swift-certificates and Security give for a P-256 key.
         #expect(host == Self.hostKey.publicKey.derRepresentation)
-        #expect(
-            DeviceFingerprint(spki: host) == DeviceFingerprint(p256Point: Self.hostKey.publicKey.x963Representation))
     }
 
     // A party in between has keys of its own on each side, so each Mac computes from other keys.

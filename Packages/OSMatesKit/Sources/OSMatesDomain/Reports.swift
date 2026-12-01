@@ -121,9 +121,7 @@ public struct ReportEnvelope: Codable, Hashable, Sendable {
 
     // Sorted keys, as the contract fixtures hold them.
     public func encoded() throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        let data = try encoder.encode(self)
+        let data = try JSONEncoder.sorted().encode(self)
         guard data.count <= ReportLimits.maximumBytes else { throw ReportProblem.tooLarge(data.count) }
         return data
     }

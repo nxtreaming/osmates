@@ -1,4 +1,3 @@
-import CryptoKit
 import Darwin
 import Foundation
 import OSMatesApplication
@@ -123,11 +122,7 @@ public final class FileRecordingStore: RecordingStore, Sendable {
     public func sha256(of file: String, of id: RecordingID, machine: VirtualMachineID) throws -> String {
         let handle = try Self.plainFile(
             folder(of: id, machine: machine).appending(path: file).path(percentEncoded: false))
-        var digest = SHA256()
-        while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
-            digest.update(data: chunk)
-        }
-        return digest.finalize().map { String(format: "%02x", $0) }.joined()
+        return try handle.sha256().hex
     }
 
     public func size(of file: String, of id: RecordingID, machine: VirtualMachineID) throws -> UInt64 {

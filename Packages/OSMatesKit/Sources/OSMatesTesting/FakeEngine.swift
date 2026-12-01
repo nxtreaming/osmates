@@ -1550,10 +1550,6 @@ extension FakeMachine {
         }
     }
 
-    public func attachedUSB() async -> Set<UInt64> {
-        state.withLock { $0.usbAttached }
-    }
-
     public func limitUSB(_ limit: USBNetworkLimit?) async -> [UInt64: USBRefusal] {
         state.withLock { state in
             state.usbLimit = limit

@@ -1,4 +1,12 @@
+import Foundation
 import OSMatesDomain
+
+extension Error {
+    // The framework's own reason where it gives one, not the general sentence around it.
+    var frameworkReason: String {
+        (self as NSError).localizedFailureReason ?? localizedDescription
+    }
+}
 
 public enum VirtualizationError: Error, Sendable, Equatable {
     case invalidMACAddress(MACAddress)

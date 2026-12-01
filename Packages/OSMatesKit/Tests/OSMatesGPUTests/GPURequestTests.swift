@@ -223,7 +223,7 @@ import Testing
 
     @Test func repliesHaveTheirStructuresSizes() {
         let header = GPURequest.Header(type: 0x0100)
-        let info = GPUReply.displayInfo(for: header, width: 2880, height: 1800)
+        let info = GPUReply.displayInfo(for: header, scanouts: [GPUScanoutMode(x: 0, y: 0, width: 2880, height: 1800)])
         #expect(info.count == 24 + 24 * 16)
         #expect([UInt8](info[24..<48]) == R.words(0, 0, 2880, 1800, 1, 0))
         #expect(info[48...].allSatisfy { $0 == 0 })

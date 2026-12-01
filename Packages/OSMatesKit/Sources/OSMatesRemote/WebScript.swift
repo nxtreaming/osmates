@@ -1613,9 +1613,7 @@ enum WebScript {
                 let explanation = Explanation(ServiceError.remoteViewUnavailable(machine: placeholder, reason: reason))
                 return (String(reason.code), [explanation.problem.description, explanation.suggestion ?? ""])
             })
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        guard let json = try? encoder.encode(words) else { preconditionFailure("strings always encode") }
+        guard let json = try? JSONEncoder.sorted().encode(words) else { preconditionFailure("strings always encode") }
         return String(decoding: json, as: UTF8.self)
     }()
 }

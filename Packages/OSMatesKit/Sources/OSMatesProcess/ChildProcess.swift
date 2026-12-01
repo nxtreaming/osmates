@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 import Synchronization
 
-// The one runner of a program of this Mac that OSMatesPlatform waits for, holding no thread while it runs: Swift
+// The one runner of a program of this Mac that host code waits for, holding no thread while it runs: Swift
 // concurrency has a thread a core, and one blocked in a pipe's read, a group's wait or waitUntilExit holds back the
 // tasks behind it. Output and errors go to files, which never fill as a pipe would, and input comes from one. A run past
 // its limit gets SIGTERM, and SIGKILL `killAfter` later; a cancel of the calling task ends it the same way.
@@ -16,15 +16,17 @@ public enum ChildProcess {
         public var timedOut: Bool
     }
 
-    // `environment` nil is this process's, and `input` nil is /dev/null. A task cancelled before the start starts
-    // nothing, and a cancelled run throws CancellationError once the program has ended.
+    // `environment` nil is this process's, and `input` nil is /dev/null. `errorsInOutput` puts standard error into
+    // `output` in the order the program wrote, and past `keeping` bytes the rest of a stream is dropped. A task
+    // cancelled before the start starts nothing, and a cancelled run throws CancellationError once the program has
+    // ended.
     public static func run(
         _ program: URL, _ arguments: [String] = [], environment: [String: String]? = nil, in folder: URL? = nil,
-        input: Data? = nil, within limit: Duration
+        input: Data? = nil, errorsInOutput: Bool = false, keeping kept: Int = .max, within limit: Duration
     ) async throws -> Ran {
         try Task.checkCancellation()
         let output = try UnnamedFile()
-        let errors = try UnnamedFile()
+        let errors: UnnamedFile? = try errorsInOutput ? nil : UnnamedFile()
         let process = Process()
         process.executableURL = program
         process.arguments = arguments
@@ -42,7 +44,7 @@ public enum ChildProcess {
             process.standardInput = FileHandle.nullDevice
         }
         process.standardOutput = output.writing
-        process.standardError = errors.writing
+        process.standardError = errors?.writing ?? output.writing
         let child = Child()
         let status = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Int32, any Error>) in
@@ -67,7 +69,8 @@ public enum ChildProcess {
         }
         try Task.checkCancellation()
         return Ran(
-            status: status, output: try output.contents(), errors: try errors.contents(), timedOut: child.timedOut)
+            status: status, output: try output.contents(keeping: kept),
+            errors: try errors?.contents(keeping: kept) ?? Data(), timedOut: child.timedOut)
     }
 
     public struct Ended: Sendable {
@@ -147,8 +150,8 @@ public enum ChildProcess {
             reading = FileHandle(fileDescriptor: reader, closeOnDealloc: true)
         }
 
-        func contents() throws -> Data {
-            try reading.readToEnd() ?? Data()
+        func contents(keeping kept: Int) throws -> Data {
+            try (kept == .max ? reading.readToEnd() : reading.read(upToCount: kept)) ?? Data()
         }
     }
 

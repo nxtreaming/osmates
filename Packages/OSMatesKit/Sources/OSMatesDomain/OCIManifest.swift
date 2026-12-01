@@ -14,7 +14,7 @@ public struct OCIDigest: Codable, Hashable, Sendable, Comparable, CustomStringCo
     }
 
     public static func of(_ data: Data) -> OCIDigest {
-        OCIDigest(hex: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())
+        OCIDigest(hex: SHA256.hash(data: data).hexText)
     }
 
     private init(hex: String) {
@@ -99,9 +99,7 @@ public struct OCIManifest: Codable, Hashable, Sendable {
     // The bytes pushed, whose SHA-256 is the manifest's digest: keys sorted, so a push of the same template gives the
     // same digest.
     public func encoded() throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return try encoder.encode(self)
+        return try JSONEncoder.sorted().encode(self)
     }
 
     public static func decode(_ data: Data) throws -> OCIManifest {
@@ -122,9 +120,7 @@ public struct OCIIndex: Codable, Hashable, Sendable {
     }
 
     public func encoded() throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return try encoder.encode(self)
+        return try JSONEncoder.sorted().encode(self)
     }
 
     public static func decode(_ data: Data) throws -> OCIIndex {

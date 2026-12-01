@@ -35,11 +35,9 @@ public final class LocalAgentModel {
 
     // The machine whose window opened the panel, which each prompt of a session names first.
     public struct Machine: Hashable, Sendable {
-        public var id: VirtualMachineID
         public var name: String
 
-        public init(id: VirtualMachineID, name: String) {
-            self.id = id
+        public init(name: String) {
             self.name = name
         }
 

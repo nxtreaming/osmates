@@ -2,7 +2,6 @@ import Foundation
 
 // A configuration file edited in place: only the entry at `path` changes, every other byte stays as it was.
 protocol ConfigurationDocument {
-    init(_ text: String)
     var text: String { get }
     func entryText(at path: [String]) throws -> String?
     func entry(at path: [String]) throws -> ConfigValue?

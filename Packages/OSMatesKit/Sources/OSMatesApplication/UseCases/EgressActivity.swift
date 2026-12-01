@@ -97,9 +97,4 @@ public struct EgressActivity: Sendable {
         folded.reason = block.reason
         overflow = folded
     }
-
-    public mutating func reset() {
-        recent = []
-        lastRefusal = nil
-    }
 }

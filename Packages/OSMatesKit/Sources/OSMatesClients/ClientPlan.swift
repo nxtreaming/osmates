@@ -1,7 +1,6 @@
 import Foundation
 
 public struct ClientPlan: Sendable {
-    public let client: MCPClient
     public let changes: [ConfigurationChange]
     public let removedDirectories: [URL]
     // What runs after the files are written, as Claude Code's `claude mcp` commands.
@@ -12,10 +11,9 @@ public struct ClientPlan: Sendable {
     }
 
     init(
-        client: MCPClient, changes: [ConfigurationChange] = [], removedDirectories: [URL] = [],
+        changes: [ConfigurationChange] = [], removedDirectories: [URL] = [],
         commands: [(executable: URL, arguments: [String])] = []
     ) {
-        self.client = client
         self.changes = changes
         self.removedDirectories = removedDirectories
         self.commands = commands
@@ -100,7 +98,6 @@ public struct ConfigurationChange: Sendable {
 }
 
 public struct ClientStatus: Sendable {
-    public let client: MCPClient
     public let isInstalled: Bool
     public let registrations: [Registration]
 }

@@ -83,7 +83,7 @@ public struct MCPClient: Hashable, Sendable, Identifiable {
 
     // What registers it from Terminal, with this osmates.
     public func installCommand(osmates path: String, profile: AgentProfile) -> String {
-        ([SSHConfiguration.shellQuoted(path), "mcp", "install", id]
+        ([ShellWords.quoted(path), "mcp", "install", id]
             + (profile == .full ? [] : ["--profile", profile.rawValue])).joined(separator: " ")
     }
 

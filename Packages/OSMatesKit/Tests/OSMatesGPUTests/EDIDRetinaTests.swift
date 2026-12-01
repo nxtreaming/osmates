@@ -188,7 +188,8 @@ import Testing
     // The luminance codes are CTA-861-G's: 50 x 2^(code / 32) cd/m².
     @Test func theStandardRangeIsAboutAThousandNits() {
         let range = EDID.HighDynamicRange.standard
-        #expect(abs(range.maximumNits - 993.49) < 0.01 && range.maximumFrameAverageNits == 800)
+        #expect(abs(range.maximumNits - 993.49) < 0.01)
+        #expect(EDID.HighDynamicRange.nits(range.maximumFrameAverageLuminance) == 800)
         #expect(abs(range.minimumNits - 0.000153) < 1e-6)
     }
 }
