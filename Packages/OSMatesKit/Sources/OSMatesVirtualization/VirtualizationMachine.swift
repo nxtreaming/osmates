@@ -1352,7 +1352,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         case (AAErrorDomain, AAError.Code.accessoryNotAccessible.rawValue): return .inUse
         case (AAErrorDomain, AAError.Code.invalidAccessoryState.rawValue): return .notReady
         case (VZErrorDomain, VZError.Code.deviceAlreadyAttached.rawValue): return .alreadyAttached
-        default: return .refused(reason(error))
+        default: return .refused(error.frameworkReason)
         }
     }
 

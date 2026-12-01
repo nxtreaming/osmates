@@ -18,7 +18,7 @@ use crate::{
 
 pub const MAX_IN_FLIGHT: usize = 64;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 const METHODS: &[&str] = &[
     "process/start",
     "process/input",

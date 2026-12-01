@@ -93,6 +93,7 @@ import Testing
 
     static func manifestSource(_ component: String) throws -> (url: URL, sha256: String) {
         let source = try #require(try manifest(component)["source"] as? [String: String])
-        return (try #require(URL(string: try #require(source["url"]))), try #require(source["sha256"]))
+        let link = try #require(source["url"])
+        return (try #require(URL(string: link)), try #require(source["sha256"]))
     }
 }

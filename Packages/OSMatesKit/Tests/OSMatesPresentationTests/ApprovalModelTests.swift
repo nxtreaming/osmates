@@ -72,9 +72,9 @@ import Testing
 
         #expect(model.current?.id == first.id && model.questions.count == 2)
         #expect(announced == [first.id, second.id])
-        #expect(model.open(second.id.url))
+        #expect(model.show(second.id))
         #expect(model.current?.id == second.id)
-        #expect(!model.open(URL(string: "osmates://approval/apr-000000000000?allow=1")!))
+        #expect(!model.show(try #require(ApprovalID("apr-000000000000"))))
 
         try await model.answer(second.id, with: .deny)
         #expect(model.current?.id == first.id)
