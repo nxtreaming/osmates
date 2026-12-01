@@ -5,7 +5,7 @@ use std::ops::RangeInclusive;
 use serde::{Deserialize, Serialize};
 
 use crate::helper_wire::Reply;
-use crate::protocol::RpcError;
+use crate::protocol::{NoParams, RpcError};
 
 pub const MAX_WAIT_MS: u32 = 10_000;
 
@@ -45,10 +45,6 @@ pub enum Focus {
 pub struct Answer {
     pub focus: Focus,
 }
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct NoParams {}
 
 // The mode alone: the login screen and the prompts keep their own scale, and the user's helper writes the user's.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]

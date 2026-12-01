@@ -127,10 +127,10 @@ pub fn set_mode(screen: &mut impl Screen, mode: Mode) -> Result<(u32, u32), RpcE
         if screen.now() >= deadline {
             return Err(match failure {
                 Some((context, error)) => RpcError::system(context, &error),
-                None => RpcError::new(
-                    RpcError::SYSTEM_ERROR,
-                    format!("Windows does not show {} x {}", mode.width, mode.height),
-                ),
+                None => RpcError::failed(format!(
+                    "Windows does not show {} x {}",
+                    mode.width, mode.height
+                )),
             });
         }
         match screen.try_set(mode) {
@@ -328,8 +328,8 @@ mod tests {
                 "the user's desktop does not take programs yet",
             ),
             RpcError::not_signed_in(None),
-            RpcError::new(RpcError::SYSTEM_ERROR, "cannot set the display's mode"),
-            RpcError::new(RpcError::SYSTEM_ERROR, SECURE_DESKTOP),
+            RpcError::failed("cannot set the display's mode"),
+            RpcError::failed(SECURE_DESKTOP),
         ] {
             let mut desktops = FakeDesktops {
                 user: VecDeque::from([Err(answer.clone())]),
@@ -371,10 +371,7 @@ mod tests {
     fn a_winlogon_helper_that_fails_leaves_the_change_waiting() {
         for at in [AtConsole::User, AtConsole::LoginScreen] {
             for failure in [
-                RpcError::new(
-                    RpcError::SYSTEM_ERROR,
-                    "the agent could not read from the session helper in time",
-                ),
+                RpcError::failed("the agent could not read from the session helper in time"),
                 RpcError::new(
                     RpcError::BUSY,
                     "another display change on the Winlogon desktop is running",

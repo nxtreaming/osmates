@@ -94,8 +94,8 @@ public final class GuestAgentChannel: GuestAgentUpdater {
 
     // MARK: - Hello
 
-    // Whether the agent serves `version`, and who it is either way. An agent from before ADR-0040 does not say.
-    func hello(version: Int) async throws -> (identity: GuestAgentIdentity?, servesVersion: Bool) {
+    // Whether the agent serves `version`, and who it is either way.
+    func hello(version: Int) async throws -> (identity: GuestAgentIdentity, servesVersion: Bool) {
         let reply = try await request("hello", HelloParams(version: version))
         guard reply.data.isEmpty else { throw violation("The agent sent bytes with its hello.") }
         let hello: HelloReply
@@ -108,7 +108,7 @@ public final class GuestAgentChannel: GuestAgentUpdater {
             guard result.version == version else {
                 throw violation("The agent answered with protocol version \(result.version).")
             }
-            return (try result.identity.map(validated), true)
+            return (try validated(result.identity), true)
         }
         guard let error = hello.error else { throw violation("The agent sent a hello with no result.") }
         guard error.code == RPCError.unsupportedVersion else {
@@ -116,7 +116,8 @@ public final class GuestAgentChannel: GuestAgentUpdater {
             close(because: .guestAgentUnavailable(message))
             throw ServiceError.guestAgentUnavailable(message)
         }
-        return (try error.data?.identity.map(validated), false)
+        guard let identity = error.data?.identity else { throw violation("The agent did not say who it is.") }
+        return (try validated(identity), false)
     }
 
     private func validated(_ message: IdentityMessage) throws -> GuestAgentIdentity {
@@ -546,7 +547,7 @@ private struct HelloParams: Encodable {
 private struct HelloReply: Decodable {
     struct Result: Decodable {
         let version: Int
-        let identity: IdentityMessage?
+        let identity: IdentityMessage
     }
 
     struct Error: Decodable {

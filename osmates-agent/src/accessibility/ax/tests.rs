@@ -1,10 +1,11 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
+use osmates_agent::tree::walk::{self, ActResult, Effect, Element, State, Tree, Truncation};
+
 use super::source::{AxSource, Node, System};
 use super::*;
 use crate::accessibility::refs::Refs;
-use crate::accessibility::walk::{self, ActResult, Effect, Element, State, Tree, Truncation};
 use crate::accessibility::{ActParams, Scope, TreeParams};
 use crate::protocol::RpcError;
 

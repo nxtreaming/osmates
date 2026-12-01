@@ -115,7 +115,7 @@ pub fn read() -> Result<Reading, RpcError> {
 
 #[cfg(target_os = "linux")]
 fn unreachable(step: &str, error: impl std::fmt::Display) -> RpcError {
-    RpcError::new(RpcError::SYSTEM_ERROR, format!("cannot {step}: {error}"))
+    RpcError::failed(format!("cannot {step}: {error}"))
 }
 
 #[cfg(target_os = "linux")]

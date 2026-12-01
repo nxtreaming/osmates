@@ -5,13 +5,9 @@
 
 use std::collections::BTreeMap;
 #[cfg(target_os = "linux")]
-use std::io::Read;
-#[cfg(target_os = "linux")]
 use std::path::Path;
 #[cfg(target_os = "linux")]
 use std::process::{Command, Stdio};
-#[cfg(target_os = "linux")]
-use std::thread;
 #[cfg(target_os = "linux")]
 use std::time::{Duration, Instant};
 
@@ -214,6 +210,7 @@ pub fn require_wayland(environment: &BTreeMap<String, String>) -> Result<(), Rpc
 #[cfg(target_os = "linux")]
 mod platform {
     use super::*;
+    use crate::process::deadline::{Kill, read_at_most, wait_until};
 
     // Read as the user, within its share of the deadline.
     const MANAGER_WAIT: Duration = Duration::from_secs(2);
@@ -305,10 +302,10 @@ mod platform {
         let account = Account::named(&screen.user)
             .map_err(|error| RpcError::system("cannot read the account database", &error))?
             .ok_or_else(|| {
-                RpcError::new(
-                    RpcError::SYSTEM_ERROR,
-                    format!("the account \"{}\" at the screen has no entry", screen.user),
-                )
+                RpcError::failed(format!(
+                    "the account \"{}\" at the screen has no entry",
+                    screen.user
+                ))
             })?;
         let process = if screen.session_type == SessionType::Wayland {
             discovery::session_environment(Path::new("/proc"), screen, account.uid, deadline)
@@ -381,39 +378,26 @@ mod platform {
         let mut child = command
             .spawn()
             .map_err(|error| RpcError::system(&format!("cannot run {program}"), &error))?;
-        let mut stdout = child.stdout.take().expect("stdout is piped");
-        let reader = thread::spawn(move || {
-            let mut output = Vec::new();
-            let _ = (&mut stdout).take(MAXIMUM_OUTPUT).read_to_end(&mut output);
-            output
-        });
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
-                Ok(None) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(RpcError::new(
-                        RpcError::SYSTEM_ERROR,
-                        format!("{program} did not answer in time"),
-                    ));
-                }
-                Err(error) => {
-                    let _ = child.kill();
-                    return Err(RpcError::system(
-                        &format!("cannot wait for {program}"),
-                        &error,
-                    ));
-                }
+        let stdout = child.stdout.take().expect("stdout is piped");
+        let reader = read_at_most(stdout, MAXIMUM_OUTPUT);
+        let status = match wait_until(&mut child, deadline, Duration::from_millis(10), Kill::Child)
+        {
+            Ok(Some(status)) => status,
+            Ok(None) => {
+                return Err(RpcError::failed(format!(
+                    "{program} did not answer in time"
+                )));
+            }
+            Err(error) => {
+                return Err(RpcError::system(
+                    &format!("cannot wait for {program}"),
+                    &error,
+                ));
             }
         };
         let output = reader.join().unwrap_or_default();
         if !status.success() {
-            return Err(RpcError::new(
-                RpcError::SYSTEM_ERROR,
-                format!("{program} failed: {status}"),
-            ));
+            return Err(RpcError::failed(format!("{program} failed: {status}")));
         }
         Ok(String::from_utf8_lossy(&output).into_owned())
     }

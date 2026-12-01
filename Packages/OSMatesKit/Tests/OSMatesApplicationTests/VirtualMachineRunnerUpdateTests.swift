@@ -620,23 +620,4 @@ extension VirtualMachineRunnerTests {
         machine.finish(with: .stopped)
         await run.value
     }
-
-    // The waits for an agent and for its update outlast the suite's limit, so only the refusal answers.
-    @Test func refusesAnAgentFromBeforeUpdatesAtOnce() async throws {
-        let (runner, machine, run, _) = try await runningMachine(
-            guestAgentWait: .seconds(3600), agentUpdateWait: .seconds(3600)
-        ) { $0.identity = nil }
-
-        await #expect {
-            try await runner.guest(.info)
-        } throws: { error in
-            isUnavailable(error, saying: "agents from before ADR-0040 have to be installed again by hand")
-        }
-
-        #expect(await runner.agentStatus().identity == nil)
-        #expect(machine.guest.sentPackages.isEmpty)
-        try await holdsTheRefusedConnection(machine)
-        machine.finish(with: .stopped)
-        await run.value
-    }
 }

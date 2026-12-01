@@ -1,9 +1,10 @@
 use std::time::Instant;
 
+use osmates_agent::tree::walk::focus_first;
+
 use super::*;
 use crate::accessibility::refs::Refs;
-use crate::accessibility::walk::focus_first;
-use crate::accessibility::walk::tests::{
+use crate::accessibility::walk_tests::{
     FakeSource, act_on, button, named, notepad, pane, params, read, rect,
 };
 

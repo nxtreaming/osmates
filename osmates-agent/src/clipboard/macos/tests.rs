@@ -236,7 +236,7 @@ fn a_set_that_fails_leaves_no_description_of_it() {
     let (mut service, board, _) = service("broken");
     board.lock().unwrap().copy(guest(Some("before")));
     let before = service.describe().unwrap()["sequence"].as_u64().unwrap();
-    board.lock().unwrap().broken = Some(RpcError::new(RpcError::SYSTEM_ERROR, "no pboard"));
+    board.lock().unwrap().broken = Some(RpcError::failed("no pboard"));
     let error = service
         .set(&set(json!({ "origin": "host" })), &[])
         .unwrap_err();

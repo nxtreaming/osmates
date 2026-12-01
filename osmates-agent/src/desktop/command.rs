@@ -7,6 +7,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::process::deadline::{Kill, stop};
 use crate::protocol::RpcError;
 use crate::users::Account;
 
@@ -56,12 +57,7 @@ fn run_inner(
     diagnostics: bool,
 ) -> Result<Output, RpcError> {
     let program = argv[0];
-    let timeout = || {
-        RpcError::new(
-            RpcError::SYSTEM_ERROR,
-            format!("{program} did not answer in time"),
-        )
-    };
+    let timeout = || RpcError::failed(format!("{program} did not answer in time"));
     if Instant::now() >= deadline {
         return Err(timeout());
     }
@@ -144,10 +140,7 @@ fn run_inner(
                 let data = result.map_err(|error| RpcError::system(program, &error))?;
                 if matches!(output, Pipe::Output) {
                     if data.len() > limit {
-                        // SAFETY: this child owns the process group created above.
-                        unsafe {
-                            libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL);
-                        }
+                        stop(&mut child, Kill::Group);
                         let status = child
                             .wait()
                             .map_err(|error| RpcError::system(program, &error))?;
@@ -161,10 +154,9 @@ fn run_inner(
                     bytes = data;
                 } else if matches!(output, Pipe::Diagnostic) {
                     if data.len() > MAX_DIAGNOSTIC {
-                        return Err(RpcError::new(
-                            RpcError::SYSTEM_ERROR,
-                            format!("{program} returned too much diagnostic output"),
-                        ));
+                        return Err(RpcError::failed(format!(
+                            "{program} returned too much diagnostic output"
+                        )));
                     }
                     diagnostic = data;
                 }
@@ -194,10 +186,8 @@ fn run_inner(
         }
     })();
     if result.is_err() {
-        // SAFETY: this child owns the group, including any processes still holding its pipes.
-        unsafe {
-            libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL);
-        }
+        // The group, with any processes still holding its pipes.
+        stop(&mut child, Kill::Group);
         let _ = child.wait();
     }
     result
@@ -211,21 +201,17 @@ pub fn text(
 ) -> Result<String, RpcError> {
     let output = run(account, environment, argv, None, 1 << 20, deadline)?;
     if output.oversized {
-        return Err(RpcError::new(
-            RpcError::SYSTEM_ERROR,
-            format!("{} returned too much output", argv[0]),
-        ));
+        return Err(RpcError::failed(format!(
+            "{} returned too much output",
+            argv[0]
+        )));
     }
     if !output.status.success() {
-        return Err(RpcError::new(
-            RpcError::SYSTEM_ERROR,
-            format!("{} failed: {}", argv[0], output.status),
-        ));
+        return Err(RpcError::failed(format!(
+            "{} failed: {}",
+            argv[0], output.status
+        )));
     }
-    String::from_utf8(output.bytes).map_err(|_| {
-        RpcError::new(
-            RpcError::SYSTEM_ERROR,
-            format!("{} returned invalid UTF-8", argv[0]),
-        )
-    })
+    String::from_utf8(output.bytes)
+        .map_err(|_| RpcError::failed(format!("{} returned invalid UTF-8", argv[0])))
 }

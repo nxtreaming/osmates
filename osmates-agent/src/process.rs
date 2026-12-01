@@ -1,3 +1,5 @@
+#[cfg(any(unix, test))]
+pub mod deadline;
 mod record;
 mod spawn;
 #[cfg(unix)]

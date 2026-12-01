@@ -11,6 +11,8 @@ pub mod macos;
 pub mod queue;
 #[cfg(any(windows, test))]
 pub mod uia;
+#[cfg(test)]
+pub mod walk_tests;
 #[cfg(windows)]
 pub mod windows;
 
@@ -20,11 +22,10 @@ pub use osmates_agent::tree::{ActParams, TreeParams};
 #[cfg(any(windows, target_os = "macos", test))]
 pub use osmates_agent::tree::{Action, Scope};
 
+// The macOS integration base pins helper/macos.rs, which imports these from here.
+#[cfg(target_os = "macos")]
 pub mod walk {
-    pub use osmates_agent::tree::walk::*;
-
-    #[cfg(test)]
-    pub mod tests;
+    pub use osmates_agent::tree::walk::{Job, KEEP};
 }
 
 use serde_json::Value;

@@ -437,7 +437,7 @@ mod guest {
     pub fn grow(expected: u64) -> Result<Growth, RpcError> {
         let mut guest = Guest::new()
             .map_err(|error| RpcError::system("cannot find the agent's folder", &error))?;
-        drive(&mut guest, expected).map_err(|reason| RpcError::new(RpcError::SYSTEM_ERROR, reason))
+        drive(&mut guest, expected).map_err(RpcError::failed)
     }
 
     struct Guest {

@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use super::{Growth, Outcome, Ran, Sizes};
 #[cfg(target_os = "linux")]
 use super::{find, run};
+use crate::process::deadline::{Kill, wait_until};
 use crate::protocol::RpcError;
 
 #[cfg(target_os = "linux")]
@@ -150,19 +151,15 @@ pub fn waits_for(program: &std::path::Path, arguments: &[&str], limit: Duration)
     else {
         return true;
     };
-    let deadline = Instant::now() + limit;
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) | Err(_) => return true,
-            Ok(None) => {}
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    !matches!(
+        wait_until(
+            &mut child,
+            Instant::now() + limit,
+            Duration::from_millis(100),
+            Kill::Child
+        ),
+        Ok(None)
+    )
 }
 
 #[cfg(target_os = "linux")]

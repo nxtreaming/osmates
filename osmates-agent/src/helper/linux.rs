@@ -11,12 +11,12 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use osmates_agent::helper_wire::{Answer, Calls, Inbox, call_frames};
+use osmates_agent::tree::walk::Job;
 use serde_json::Value;
 
-use super::wire::{Answer, Calls, Inbox, call_frames};
-use super::{failed, write_frame};
+use super::write_frame;
 use crate::accessibility::queue::Queue;
-use crate::accessibility::walk::Job;
 use crate::accessibility::{ActParams, TreeParams};
 use crate::desktop::{Screen, SessionType};
 use crate::protocol::RpcError;
@@ -157,7 +157,7 @@ impl Helper {
         self.ended.store(true, Ordering::SeqCst);
         let owed: Vec<_> = self.waiting().drain().collect();
         for (_, sender) in owed {
-            let _ = sender.send(Err(failed(format!(
+            let _ = sender.send(Err(RpcError::failed(format!(
                 "the session helper of {} ended",
                 self.user
             ))));
@@ -190,7 +190,10 @@ impl Helper {
         self.waiting().insert(id, sender);
         if self.ended.load(Ordering::SeqCst) {
             self.waiting().remove(&id);
-            return Err(failed(format!("the session helper of {} ended", self.user)));
+            return Err(RpcError::failed(format!(
+                "the session helper of {} ended",
+                self.user
+            )));
         }
         let sent = {
             let mut writer = self
@@ -203,7 +206,7 @@ impl Helper {
         };
         if let Err(error) = sent {
             self.waiting().remove(&id);
-            return Err(failed(format!(
+            return Err(RpcError::failed(format!(
                 "cannot write to the session helper of {}: {error}",
                 self.user
             )));
@@ -212,13 +215,14 @@ impl Helper {
         self.waiting().remove(&id);
         match outcome {
             Ok(outcome) => outcome,
-            Err(mpsc::RecvTimeoutError::Timeout) => Err(failed(format!(
+            Err(mpsc::RecvTimeoutError::Timeout) => Err(RpcError::failed(format!(
                 "the session helper of {} did not answer in time",
                 self.user
             ))),
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                Err(failed(format!("the session helper of {} ended", self.user)))
-            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(RpcError::failed(format!(
+                "the session helper of {} ended",
+                self.user
+            ))),
         }
     }
 }
@@ -302,9 +306,9 @@ mod platform {
     use std::sync::OnceLock;
 
     use osmates_agent::tree::atspi::source::Reads;
+    use osmates_agent::tree::walk::KEEP;
 
     use super::*;
-    use crate::accessibility::walk::KEEP;
 
     const START_WAIT: Duration = Duration::from_secs(5);
 
@@ -548,7 +552,7 @@ impl Served {
                 }
             }
             if queue.stuck(now) {
-                let stuck = failed("an app in the guest is not answering AT-SPI".to_string());
+                let stuck = RpcError::failed("an app in the guest is not answering AT-SPI");
                 for number in queue.abandon() {
                     let id = self
                         .owed

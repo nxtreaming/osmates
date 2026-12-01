@@ -11,6 +11,7 @@ use std::ptr;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use osmates_agent::clipboard_formats::{self, DibError, DibLayout};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use windows_sys::Win32::Foundation::{GlobalFree, HANDLE, HWND};
@@ -37,7 +38,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, HWND_MESSAGE, RegisterClassW, WNDCLASSW,
 };
 
-use super::formats::{self, DibError, DibLayout};
 use super::{MAX_FILE_BYTES, MAX_FILES, MAX_TEXT, Origin, Part, Range, ReadParams, SetParams};
 use crate::identity::hex;
 use crate::protocol::RpcError;
@@ -146,7 +146,7 @@ impl Raw {
 // Text up to its first null.
 fn raw_text(units: impl Iterator<Item = u16> + Clone) -> RawText {
     let units = units.take_while(|&unit| unit != 0);
-    let size = formats::utf8_size(units.clone());
+    let size = clipboard_formats::utf8_size(units.clone());
     if size > MAX_TEXT {
         return RawText::TooLarge(size);
     }
@@ -154,7 +154,7 @@ fn raw_text(units: impl Iterator<Item = u16> + Clone) -> RawText {
 }
 
 fn raw_dib(bytes: Cow<'_, [u8]>) -> Option<RawDib> {
-    match formats::dib_layout(&bytes) {
+    match clipboard_formats::dib_layout(&bytes) {
         Ok(_) => Some(RawDib::Bytes(bytes.into_owned())),
         Err(DibError::TooLarge { width, height }) => Some(RawDib::TooLarge { width, height }),
         Err(DibError::Malformed(_)) => None,
@@ -334,7 +334,7 @@ impl Service {
             if let Some(png) = params.png {
                 memories.push((self.formats.png, memory(Global::new(bytes(png)?))?));
             }
-            let bytes = formats::dibv5_from_bgra(image.width, image.height, pixels);
+            let bytes = clipboard_formats::dibv5_from_bgra(image.width, image.height, pixels);
             memories.push((u32::from(CF_DIBV5), memory(Global::new(&bytes))?));
             dib = Some(bytes);
         }
@@ -359,7 +359,7 @@ impl Service {
                 .collect();
             memories.push((
                 u32::from(CF_HDROP),
-                memory(Global::new(&formats::dropfiles(&paths)))?,
+                memory(Global::new(&clipboard_formats::dropfiles(&paths)))?,
             ));
             memories.push((
                 self.formats.drop_effect,
@@ -557,9 +557,9 @@ fn convert(raw: Raw) -> Snapshot {
             pixels: None,
         }),
         RawDib::Bytes(bytes) => {
-            let layout = formats::dib_layout(&bytes).ok()?;
+            let layout = clipboard_formats::dib_layout(&bytes).ok()?;
             let pixels = if layout.alpha {
-                formats::bgra_from_dib(&bytes, &layout)
+                clipboard_formats::bgra_from_dib(&bytes, &layout)
             } else {
                 drawn(&bytes, &layout)?
             };
@@ -643,7 +643,7 @@ fn drawn(dib: &[u8], layout: &DibLayout) -> Option<Vec<u8>> {
     // SAFETY: the DC was created above.
     unsafe { DeleteDC(dc) };
     let mut pixels = pixels.flatten()?;
-    formats::make_opaque(&mut pixels);
+    clipboard_formats::make_opaque(&mut pixels);
     Some(pixels)
 }
 
@@ -666,7 +666,7 @@ fn walk(paths: &[OsString]) -> Files {
         };
         let attributes = data.dwFileAttributes;
         let link = attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
-            && formats::is_name_surrogate(data.dwReserved0);
+            && clipboard_formats::is_name_surrogate(data.dwReserved0);
         let folder = attributes & FILE_ATTRIBUTE_DIRECTORY != 0;
         let size = (u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow);
         let written = (u64::from(data.ftLastWriteTime.dwHighDateTime) << 32)
@@ -704,7 +704,7 @@ fn walk(paths: &[OsString]) -> Files {
 // FindFirstFileW takes a path past MAX_PATH only in its extended form.
 fn extended(path: &Path) -> Vec<u16> {
     let units: Vec<u16> = path.as_os_str().encode_wide().collect();
-    let mut name = formats::extended_path(&units);
+    let mut name = clipboard_formats::extended_path(&units);
     name.push(0);
     name
 }
@@ -845,7 +845,7 @@ pub(crate) unsafe fn hdrop_paths(drop: HDROP) -> Vec<OsString> {
 pub(crate) fn measure(path: &OsString) -> (bool, u64, u64) {
     let folder = find(Path::new(path)).is_some_and(|data| {
         let link = data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
-            && formats::is_name_surrogate(data.dwReserved0);
+            && clipboard_formats::is_name_surrogate(data.dwReserved0);
         data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0 && !link
     });
     let files = walk(std::slice::from_ref(path));

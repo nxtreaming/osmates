@@ -587,7 +587,7 @@ pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
         seeds.push((target, label.to_string(), bytes));
     };
 
-    let hello = br#"{"jsonrpc":"2.0","id":1,"method":"hello","params":{"versions":[2]}}"#;
+    let hello = br#"{"jsonrpc":"2.0","id":1,"method":"hello","params":{"version":2}}"#;
     let write =
         br#"{"jsonrpc":"2.0","id":2,"method":"file/write","params":{"path":"/tmp/a","offset":0}}"#;
     seed("agent_frame", "hello", framed(hello, b""));

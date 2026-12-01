@@ -2,14 +2,15 @@ use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::atomic::AtomicUsize;
 
+use osmates_agent::helper_wire::header;
+use osmates_agent::tree::walk::Accessibility;
+
 use super::desktop::start_through;
 use super::*;
-use crate::accessibility::walk::Accessibility;
-use crate::accessibility::walk::tests::{FakeSource, button, rect};
+use crate::accessibility::walk_tests::{FakeSource, button, rect};
 use crate::clipboard::macos::tests::{Board, FakePasteboard, guest};
 use crate::helper::macos::drags::Event;
 use crate::helper::macos::drags::tests::{FakeSurface, QUICK};
-use crate::helper::wire::header;
 use crate::local_folder::prepare;
 
 const EPOCH: &str = "0123456789abcdef";
@@ -142,7 +143,7 @@ impl Host for Arc<Fake> {
             .lock()
             .unwrap()
             .clone()
-            .ok_or_else(|| failed("no capture program".into()))
+            .ok_or_else(|| RpcError::failed("no capture program"))
     }
 
     fn ask_to_record(&self) {
@@ -451,10 +452,7 @@ fn an_untrusted_helper_asks_once_and_answers_32011() {
 fn ax_that_does_not_load_answers_what_is_missing() {
     let registry = Arc::new(Registry::default());
     let host = fake(false);
-    let missing = RpcError::new(
-        RpcError::SYSTEM_ERROR,
-        "ApplicationServices has no AXIsProcessTrusted",
-    );
+    let missing = RpcError::failed("ApplicationServices has no AXIsProcessTrusted");
     *host.broken.lock().unwrap() = Some(missing.clone());
     served(&registry, 501, Arc::clone(&host));
     assert_eq!(
@@ -1023,10 +1021,7 @@ fn a_read_answers_a_chunk_with_its_bytes() {
 #[test]
 fn a_pasteboard_that_does_not_load_answers_why_and_ax_goes_on() {
     let host = fake(true);
-    *host.no_appkit.lock().unwrap() = Some(RpcError::new(
-        RpcError::SYSTEM_ERROR,
-        "AppKit has no NSPasteboard",
-    ));
+    *host.no_appkit.lock().unwrap() = Some(RpcError::failed("AppKit has no NSPasteboard"));
     let registry = Arc::new(Registry::default());
     served(&registry, 501, Arc::clone(&host));
     let error = call(&registry, 501, "watch", json!({ "waitMs": 0 })).unwrap_err();

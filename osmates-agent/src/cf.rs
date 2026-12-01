@@ -4,7 +4,7 @@
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
-use crate::accessibility::walk::{VALUE_CHARS, decode_units};
+use osmates_agent::tree::walk::{VALUE_CHARS, decode_units};
 
 pub type Raw = *const c_void;
 

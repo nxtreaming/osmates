@@ -120,12 +120,10 @@ impl Suspension {
 fn suspended(after: &Status, reboots: u32) -> Result<(), RpcError> {
     match after.suspend_count {
         Some(count) if count == reboots => Ok(()),
-        Some(count) => Err(RpcError::new(
-            RpcError::SYSTEM_ERROR,
-            format!("DisableKeyProtectors left a suspend count of {count}, not {reboots}"),
-        )),
-        None => Err(RpcError::new(
-            RpcError::SYSTEM_ERROR,
+        Some(count) => Err(RpcError::failed(format!(
+            "DisableKeyProtectors left a suspend count of {count}, not {reboots}"
+        ))),
+        None => Err(RpcError::failed(
             "DisableKeyProtectors returned 0 and left no suspend count",
         )),
     }

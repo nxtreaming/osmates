@@ -3,10 +3,10 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use osmates_agent::helper_wire::Reply;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::wire::Reply;
 use crate::display;
 use crate::dragdrop;
 use crate::protocol::RpcError;
@@ -168,7 +168,7 @@ fn idles(
         && !busy
         && since_call >= IDLE
         && (!holds_refs
-            || since_accessibility.is_none_or(|since| since >= crate::accessibility::walk::KEEP))
+            || since_accessibility.is_none_or(|since| since >= osmates_agent::tree::walk::KEEP))
 }
 
 #[cfg(windows)]
@@ -189,7 +189,11 @@ mod pipe {
     use std::thread;
     use std::time::{Duration, Instant};
 
+    use osmates_agent::helper_wire::{
+        Answer, Calls, Inbox, ReplyError, call_frames, frame, header,
+    };
     use osmates_agent::logon_wire;
+    use osmates_agent::tree::walk::{Accessibility, Job};
     use serde::Serialize;
     use serde_json::{Value, json};
 
@@ -243,7 +247,6 @@ mod pipe {
         idles, start_reply,
     };
     use crate::accessibility::queue::Queue;
-    use crate::accessibility::walk::{Accessibility, Job};
     use crate::accessibility::{ActParams, TreeParams};
     use crate::app_windows::windows::Watcher;
     use crate::app_windows::{Answer as WindowsAnswer, WatchParams as WindowsParams, Woke};
@@ -251,7 +254,6 @@ mod pipe {
     use crate::clipboard::{ReadParams, SetParams, WatchParams};
     use crate::display;
     use crate::dragdrop;
-    use crate::helper::wire::{Answer, Calls, Inbox, ReplyError, call_frames, frame, header};
     use crate::logon;
     use crate::process::windows::create;
     use crate::protocol::{MAX_MESSAGE, RpcError};
@@ -427,10 +429,9 @@ mod pipe {
     // What ended an exchange with the helper, which is then ended too.
     fn stopped(process: &OwnedHandle, stop: Stop, verb: &str) -> RpcError {
         let error = match stop {
-            Stop::TimedOut => RpcError::new(
-                RpcError::SYSTEM_ERROR,
-                format!("the agent could not {verb} the session helper in time"),
-            ),
+            Stop::TimedOut => RpcError::failed(format!(
+                "the agent could not {verb} the session helper in time"
+            )),
             // Windows cannot start a program on a desktop it is still making, as a user's right after a sign-in.
             Stop::Exited if exit_code(process) == Some(STATUS_DLL_INIT_FAILED as u32) => {
                 RpcError::new(
@@ -438,16 +439,11 @@ mod pipe {
                     "the user's desktop does not take programs yet",
                 )
             }
-            Stop::Exited => RpcError::new(
-                RpcError::SYSTEM_ERROR,
-                format!(
-                    "the session helper {} before the agent could {verb} it",
-                    exit_reason(process)
-                ),
-            ),
-            Stop::Closed => {
-                RpcError::new(RpcError::SYSTEM_ERROR, "the session helper closed the pipe")
-            }
+            Stop::Exited => RpcError::failed(format!(
+                "the session helper {} before the agent could {verb} it",
+                exit_reason(process)
+            )),
+            Stop::Closed => RpcError::failed("the session helper closed the pipe"),
             Stop::Failed(error) => {
                 RpcError::system(&format!("cannot {verb} the session helper"), &error)
             }
@@ -535,10 +531,7 @@ mod pipe {
         // SAFETY: the helper handle is open.
         if client != unsafe { GetProcessId(process.as_raw_handle()) } {
             terminate(&process);
-            return Err(RpcError::new(
-                RpcError::SYSTEM_ERROR,
-                "another process opened the helper pipe",
-            ));
+            return Err(RpcError::failed("another process opened the helper pipe"));
         }
         Ok((pipe, process))
     }
@@ -600,7 +593,7 @@ mod pipe {
         }
 
         fn login_keyboard(mut self) -> Result<crate::keyboard::Layout, RpcError> {
-            self.send(&logon_wire::Request::Keyboard(logon_wire::NoParams {}))?;
+            self.send(&logon_wire::Request::Keyboard(crate::protocol::NoParams {}))?;
             self.deadline = Instant::now() + LOGON_ANSWER;
             let json = self.receive()?;
             serde_json::from_value(logon_wire::keyboard_reply(&json)?).map_err(|_| {
@@ -677,8 +670,7 @@ mod pipe {
                 } != 0;
             if !checked || in_job == 0 {
                 terminate(&self.process);
-                return Err(RpcError::new(
-                    RpcError::SYSTEM_ERROR,
+                return Err(RpcError::failed(
                     "the session helper's program did not check out",
                 ));
             }
@@ -847,7 +839,7 @@ mod pipe {
             {
                 let mut replies = self.replies();
                 if let Some(reason) = &replies.ended {
-                    return Err(RpcError::new(RpcError::SYSTEM_ERROR, reason.clone()));
+                    return Err(RpcError::failed(reason.clone()));
                 }
                 replies.waiting.insert(id, sender);
             }
@@ -874,10 +866,9 @@ mod pipe {
             match answer.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
                 Ok(outcome) => outcome,
                 Err(RecvTimeoutError::Timeout) => Err(self.stop(Stop::TimedOut, "hear from")),
-                Err(RecvTimeoutError::Disconnected) => Err(RpcError::new(
-                    RpcError::SYSTEM_ERROR,
-                    "the session helper ended",
-                )),
+                Err(RecvTimeoutError::Disconnected) => {
+                    Err(RpcError::failed("the session helper ended"))
+                }
             }
         }
 
@@ -928,7 +919,7 @@ mod pipe {
                 std::mem::take(&mut replies.waiting)
             };
             for sender in waiting.values() {
-                let _ = sender.send(Err(RpcError::new(RpcError::SYSTEM_ERROR, reason)));
+                let _ = sender.send(Err(RpcError::failed(reason)));
             }
         }
 
@@ -1470,7 +1461,7 @@ mod pipe {
                         .as_ref()
                         .and_then(|uia| uia.queue.next_deadline()),
                 )
-                .chain(last_accessibility.map(|last| last + crate::accessibility::walk::KEEP))
+                .chain(last_accessibility.map(|last| last + osmates_agent::tree::walk::KEEP))
                 .chain(parked_windows.iter().map(|parked| parked.until))
                 .chain((!parked_windows.is_empty()).then_some(next_read))
                 .min()
@@ -1539,9 +1530,9 @@ mod pipe {
                         }
                         "keyboard" => {
                             let outcome =
-                                serde_json::from_value::<crate::keyboard::NoParams>(call.params)
+                                serde_json::from_value::<crate::protocol::NoParams>(call.params)
                                     .map_err(RpcError::from)
-                                    .and_then(|crate::keyboard::NoParams {}| {
+                                    .and_then(|crate::protocol::NoParams {}| {
                                         crate::keyboard::windows::current()
                                     })
                                     .and_then(|layout| {
@@ -1628,10 +1619,8 @@ mod pipe {
                     answer(id, outcome.map(|result| (result, Vec::new())))?;
                 }
                 if uia.queue.stuck(Instant::now()) {
-                    let stuck = RpcError::new(
-                        RpcError::SYSTEM_ERROR,
-                        "a program in the guest is not answering UI Automation",
-                    );
+                    let stuck =
+                        RpcError::failed("a program in the guest is not answering UI Automation");
                     for id in uia.queue.abandon() {
                         let _ = answer(id, Err(stuck.clone()));
                     }
@@ -1770,10 +1759,9 @@ mod pipe {
                     move |job: Job, arrived: Instant| {
                         let outcome = match &mut started {
                             Ok(accessibility) => accessibility.serve(job, arrived),
-                            Err(error) => Err(RpcError::new(
-                                RpcError::SYSTEM_ERROR,
-                                format!("cannot start UI Automation: {error}"),
-                            )),
+                            Err(error) => Err(RpcError::failed(format!(
+                                "cannot start UI Automation: {error}"
+                            ))),
                         };
                         if let Ok(accessibility) = &started {
                             held.store(accessibility.refs.holds(), Ordering::Relaxed);
@@ -2157,7 +2145,7 @@ mod tests {
             serde_json::from_value::<Request>(serde_json::to_value(focus).unwrap()).is_err(),
             "a user's helper does not read the login screen"
         );
-        let keyboard = logon_wire::Request::Keyboard(logon_wire::NoParams {});
+        let keyboard = logon_wire::Request::Keyboard(crate::protocol::NoParams {});
         assert!(
             serde_json::from_value::<Request>(serde_json::to_value(keyboard).unwrap()).is_err(),
             "a user's helper answers keyboard/layout as a call of its own"

@@ -28,7 +28,6 @@ pub const MOST_NOTCHES: i32 = 1000;
 pub const UNITS_PER_NOTCH: i32 = 120;
 // The lights the keyboard has: Num Lock, Caps Lock, Scroll Lock, Compose and Kana.
 pub const LIGHTS: RangeInclusive<u16> = 0..=4;
-pub const LED_MAX: u16 = 0x0f;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Event {

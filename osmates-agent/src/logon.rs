@@ -110,14 +110,10 @@ const EVERY: Duration = Duration::from_millis(100);
 // In the login screen's helper, whose request checked the wait.
 #[cfg(windows)]
 pub fn watch(params: Params) -> Result<Focus, RpcError> {
-    use crate::accessibility::walk::Fault;
+    use osmates_agent::tree::walk::Fault;
     let until = Instant::now() + Duration::from_millis(u64::from(params.wait_ms));
-    let mut uia = crate::accessibility::windows::Uia::new().map_err(|error| {
-        RpcError::new(
-            RpcError::SYSTEM_ERROR,
-            format!("cannot start UI Automation: {error}"),
-        )
-    })?;
+    let mut uia = crate::accessibility::windows::Uia::new()
+        .map_err(|error| RpcError::failed(format!("cannot start UI Automation: {error}")))?;
     let session = own_session()?;
     let mut logon_ui = logon_ui_in(session)?;
     loop {
@@ -132,10 +128,9 @@ pub fn watch(params: Params) -> Result<Focus, RpcError> {
             // LogonUI does not answer while it starts.
             Err(Fault::TimedOut | Fault::Gone) => None,
             Err(fault) => {
-                return Err(RpcError::new(
-                    RpcError::SYSTEM_ERROR,
-                    format!("UI Automation cannot read the focused element: {fault:?}"),
-                ));
+                return Err(RpcError::failed(format!(
+                    "UI Automation cannot read the focused element: {fault:?}"
+                )));
             }
         };
         // LogonUI starts again between a sign-out and the next login screen.

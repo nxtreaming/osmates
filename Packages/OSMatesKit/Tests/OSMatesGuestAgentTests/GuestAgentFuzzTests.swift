@@ -396,12 +396,14 @@ enum AgentRepliesFuzz {
             [
                 // The Debug worker's app window spike, and the cut it makes of each frame (ADR-0202).
                 Call(name: "windows/watch") { agent in
-                    guard let client = agent as? GuestAgentClient else { return }
-                    let list = try await client.watchWindows(of: .image("Notepad.exe"), after: nil, waiting: .zero)
-                    for frame in list.windows.map(\.frame) + list.above.map(\.frame) {
-                        _ = list.placement(of: frame, displayWidth: 2880, displayHeight: 1800)
-                    }
-                    _ = list.main
+                    #if DEBUG
+                        guard let client = agent as? GuestAgentClient else { return }
+                        let list = try await client.watchWindows(of: .image("Notepad.exe"), after: nil, waiting: .zero)
+                        for frame in list.windows.map(\.frame) + list.above.map(\.frame) {
+                            _ = list.placement(of: frame, displayWidth: 2880, displayHeight: 1800)
+                        }
+                        _ = list.main
+                    #endif
                 }
             ]
         }

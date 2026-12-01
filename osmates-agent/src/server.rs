@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::process::PROCESSES;
-use crate::protocol::{self, Request, RpcError};
+use crate::protocol::{self, NoParams, Request, RpcError};
 use crate::tunnel::TUNNELS;
 use crate::update::{HangUp, Updates};
 use crate::{
@@ -18,6 +18,7 @@ use crate::{
 
 pub const MAX_IN_FLIGHT: usize = 64;
 
+#[cfg(test)]
 const METHODS: &[&str] = &[
     "process/start",
     "process/input",
@@ -81,10 +82,6 @@ const METHODS: &[&str] = &[
 struct HelloParams {
     version: u32,
 }
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct NoParams {}
 
 // A hello of any version opens the update methods, which every build of the agent takes (ADR-0040); the others need
 // a version the agent serves.
@@ -391,13 +388,12 @@ fn hello(updates: &Updates, params: Value) -> Result<Value, RpcError> {
         return Err(RpcError {
             code: RpcError::UNSUPPORTED_VERSION,
             message: format!("protocol version {} is not supported", params.version),
-            data: Some(json!({ "versions": protocol::VERSIONS, "identity": identity })),
+            data: Some(json!({ "identity": identity })),
         });
     }
     Ok(json!({
         "version": params.version,
         "identity": identity,
-        "methods": METHODS,
     }))
 }
 
@@ -600,7 +596,7 @@ mod tests {
     }
 
     #[test]
-    fn hello_comes_first_and_names_the_methods() {
+    fn hello_comes_first_and_opens_every_method() {
         let mut host = Host::connect();
         let response = host.call("guest/info", json!({}));
         assert_eq!(response["error"]["code"], RpcError::HELLO_REQUIRED);
@@ -609,7 +605,6 @@ mod tests {
 
         let response = host.call("hello", json!({ "version": 2 }));
         assert_eq!(response["result"]["version"], 2);
-        assert_eq!(response["result"]["methods"], json!(METHODS));
         for method in [
             "tunnel/open",
             "tunnel/send",
@@ -850,7 +845,6 @@ mod tests {
 
         let response = host.call("hello", json!({ "version": 99 }));
         assert_eq!(response["error"]["code"], RpcError::UNSUPPORTED_VERSION);
-        assert_eq!(response["error"]["data"]["versions"], json!([2]));
         assert_eq!(response["error"]["data"]["identity"]["version"], "0.2.0");
 
         let response = host.call("process/start", json!({ "argv": ["true"] }));
@@ -970,7 +964,7 @@ mod tests {
         assert_eq!(channels["setUpPort"], protocol::SETUP_PORT);
     }
 
-    // A message may gain fields, such as hello's methods, which the other side ignores.
+    // A message may gain fields, which the other side ignores.
     fn assert_contains(actual: &Value, expected: &Value) {
         match (actual, expected) {
             (Value::Object(actual), Value::Object(expected)) => {

@@ -4,10 +4,11 @@
 
 use std::collections::HashSet;
 
-use super::walk::{
+use osmates_agent::tree::walk::{
     Bounds, Check, Content, Expansion, Fault, Found, Marks, Pattern, Props, Rect, Refusal, Role,
     Root, State, Toggled, boxed, in_range, printable,
 };
+
 use super::{Action, Scope};
 
 // UI Automation's control type identifiers.
@@ -102,7 +103,7 @@ pub fn role(control_type: i32, dialog: bool) -> Role {
 pub fn native(control_type: i32, localized: &str) -> String {
     match CONTROL_TYPES.iter().find(|(id, _, _)| *id == control_type) {
         Some((control::CUSTOM, _, _)) | None if !localized.is_empty() => {
-            printable(localized, super::walk::NATIVE_CHARS).0
+            printable(localized, osmates_agent::tree::walk::NATIVE_CHARS).0
         }
         Some((_, _, name)) => (*name).to_string(),
         None => "Custom".to_string(),

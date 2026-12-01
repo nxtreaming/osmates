@@ -1,7 +1,5 @@
 // The user's clipboard (ADR-0045): the session helper serves it in Windows and macOS, the session's tools in Linux.
 
-#[cfg(windows)]
-pub use osmates_agent::clipboard_formats as formats;
 pub use osmates_agent::clipboard_limits::{
     MAX_PIXELS, MAX_PNG, MAX_SIDE, MAX_STAGE, MAX_TEXT, fits,
 };
@@ -140,13 +138,11 @@ const SYSTEM: System = System::MacOS;
 const SYSTEM: System = System::Windows;
 
 // Linux transfers plain text.
-pub fn refusal(system: System, _method: &str, set: Option<&SetParams>) -> Option<RpcError> {
+pub fn refusal(system: System, set: &SetParams) -> Option<RpcError> {
     match system {
         System::Windows | System::MacOS => None,
         System::Linux => {
-            if set
-                .is_some_and(|set| set.image.is_some() || set.png.is_some() || set.files.is_some())
-            {
+            if set.image.is_some() || set.png.is_some() || set.files.is_some() {
                 Some(RpcError::unavailable(
                     "the agent shares only plain text on the Linux clipboard",
                 ))
@@ -157,8 +153,8 @@ pub fn refusal(system: System, _method: &str, set: Option<&SetParams>) -> Option
     }
 }
 
-fn refuse(method: &str, set: Option<&SetParams>) -> Result<(), RpcError> {
-    refusal(SYSTEM, method, set).map_or(Ok(()), Err)
+fn refuse(set: &SetParams) -> Result<(), RpcError> {
+    refusal(SYSTEM, set).map_or(Ok(()), Err)
 }
 
 pub fn watch(params: WatchParams) -> Result<Value, RpcError> {
@@ -167,7 +163,6 @@ pub fn watch(params: WatchParams) -> Result<Value, RpcError> {
             "a wait lasts at most {MAX_WAIT_MS} ms"
         )));
     }
-    refuse("clipboard/watch", None)?;
     #[cfg(windows)]
     {
         let helper = resident()?;
@@ -209,7 +204,6 @@ pub fn read(params: ReadParams) -> Result<(Value, Vec<u8>), RpcError> {
             "a read asks for 1 to {MAX_CHUNK} bytes"
         )));
     }
-    refuse("clipboard/read", None)?;
     #[cfg(windows)]
     {
         let helper = resident()?;
@@ -227,12 +221,11 @@ pub fn read(params: ReadParams) -> Result<(Value, Vec<u8>), RpcError> {
 }
 
 pub fn write(connection: u64, params: WriteParams, data: &[u8]) -> Result<(), RpcError> {
-    refuse("clipboard/write", None)?;
     STAGES.write(connection, &params, data)
 }
 
 pub fn set(connection: u64, params: SetParams) -> Result<Value, RpcError> {
-    refuse("clipboard/set", Some(&params))?;
+    refuse(&params)?;
     let stage = params
         .stage
         .map(|number| STAGES.take(connection, number))
@@ -735,17 +728,7 @@ mod tests {
     #[test]
     fn linux_shares_text_only() {
         let text = set(serde_json::json!({ "origin": "host" }));
-        for method in [
-            "clipboard/watch",
-            "clipboard/read",
-            "clipboard/write",
-            "clipboard/set",
-        ] {
-            assert!(
-                refusal(System::Linux, method, Some(&text)).is_none(),
-                "{method}"
-            );
-        }
+        assert!(refusal(System::Linux, &text).is_none());
     }
 
     #[test]
@@ -754,11 +737,8 @@ mod tests {
             serde_json::json!({ "png": { "offset": 0, "length": 8 }, "origin": "host" }),
             serde_json::json!({ "files": ["/tmp/file"], "origin": "host" }),
         ] {
-            let params = set(json);
             assert_eq!(
-                refusal(System::Linux, "clipboard/set", Some(&params))
-                    .unwrap()
-                    .code,
+                refusal(System::Linux, &set(json)).unwrap().code,
                 RpcError::UNAVAILABLE
             );
         }
@@ -771,15 +751,7 @@ mod tests {
             serde_json::json!({ "image": { "offset": 0, "length": 4, "width": 1, "height": 1 }, "origin": "mac" }),
             serde_json::json!({ "files": ["/Users/dat/a"], "origin": "mac" }),
         ] {
-            let params = set(json);
-            for method in [
-                "clipboard/watch",
-                "clipboard/read",
-                "clipboard/write",
-                "clipboard/set",
-            ] {
-                assert!(refusal(System::MacOS, method, Some(&params)).is_none());
-            }
+            assert!(refusal(System::MacOS, &set(json)).is_none());
         }
         let files = |paths: &[&str]| set(serde_json::json!({ "files": paths, "origin": "mac" }));
         check_set_on(
