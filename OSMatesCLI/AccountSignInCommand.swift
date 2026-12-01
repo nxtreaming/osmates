@@ -6,7 +6,7 @@ import OSMatesPlatform
 struct AccountSignInCommand: AsyncParsableCommand, JSONCommand {
     static let configuration = CommandConfiguration(
         commandName: "sign-in",
-        abstract: "Sign this Mac in to its OSMates account.",
+        abstract: "Sign this Mac in to its TablePro Account.",
         discussion: """
             At the Mac's screen, OSMates opens its sign-in page, and the command waits up to 10 minutes for the \
             sign-in to finish there. Over SSH, or with --device, it prints the account's page and a code: open the \

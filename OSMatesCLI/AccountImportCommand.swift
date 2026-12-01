@@ -7,9 +7,9 @@ struct AccountImportCommand: AsyncParsableCommand, JSONCommand {
         commandName: "import",
         abstract: "Activate this Mac without internet with an activation file.",
         discussion: """
-            On account.osmates.com, Account > Macs > Add a Mac without internet makes the file for this Mac's \
-            machine ID, which `osmates account machine-id` prints. The file holds the account's plan until it runs \
-            out, signed in or not, and needs no keychain.
+            On the TablePro Account, Devices > Create offline file makes the file for this Mac's machine ID, which \
+            `osmates account machine-id` prints. The file holds the account's plan until it runs out, signed in or \
+            not, and needs no keychain.
             """)
 
     @Argument(help: "The activation file.", completion: .file(extensions: ["jwt"]))

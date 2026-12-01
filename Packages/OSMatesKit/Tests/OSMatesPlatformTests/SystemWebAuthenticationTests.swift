@@ -8,11 +8,16 @@ import Testing
 @Suite struct SystemWebAuthenticationTests {
     @Test func aClaimedHTTPSCallbackTakesOnlyItsHostAndPath() throws {
         let callback = SystemWebAuthentication.sessionCallback(
-            .https(host: "account.osmates.com", path: "/oauth/callback/macos"))
+            .https(host: "account.tablepro.app", path: "/oauth/callback/osmates-macos"))
         #expect(
-            callback.matchesURL(try #require(URL(string: "https://account.osmates.com/oauth/callback/macos?code=c"))))
-        #expect(!callback.matchesURL(try #require(URL(string: "https://account.osmates.com/oauth/callback?code=c"))))
-        #expect(!callback.matchesURL(try #require(URL(string: "https://example.com/oauth/callback/macos?code=c"))))
+            callback.matchesURL(
+                try #require(URL(string: "https://account.tablepro.app/oauth/callback/osmates-macos?code=c"))))
+        #expect(!callback.matchesURL(try #require(URL(string: "https://account.tablepro.app/oauth/callback?code=c"))))
+        #expect(
+            !callback.matchesURL(
+                try #require(URL(string: "https://account.tablepro.app/oauth/callback/tablepro-macos?code=c"))))
+        #expect(
+            !callback.matchesURL(try #require(URL(string: "https://example.com/oauth/callback/osmates-macos?code=c"))))
         #expect(!callback.matchesURL(try #require(URL(string: "com.osmates:/oauth/callback?code=c"))))
     }
 
@@ -20,6 +25,7 @@ import Testing
         let callback = SystemWebAuthentication.sessionCallback(.customScheme("com.osmates"))
         #expect(callback.matchesURL(try #require(URL(string: "com.osmates:/oauth/callback?code=c"))))
         #expect(!callback.matchesURL(try #require(URL(string: "osmates://beta/linked?code=c"))))
-        #expect(!callback.matchesURL(try #require(URL(string: "https://account.osmates.com/oauth/callback/macos"))))
+        let claimed = try #require(URL(string: "https://account.tablepro.app/oauth/callback/osmates-macos"))
+        #expect(!callback.matchesURL(claimed))
     }
 }

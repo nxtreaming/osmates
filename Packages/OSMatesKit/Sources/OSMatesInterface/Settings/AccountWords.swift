@@ -70,6 +70,39 @@ enum AccountWords {
         String(localized: "Activated without internet until \(EditionWords.day(date)).", bundle: .module)
     }
 
+    // The host comes from the private package's endpoints, through the status.
+    static func activationSteps(_ status: AccountStatus?) -> String {
+        if let host = status?.manageHost {
+            String(
+                localized:
+                    "On a computer or phone with internet, sign in to your TablePro Account at \(host), then choose Devices > Create offline file. Enter this Mac’s machine ID there, then import the file it makes.",
+                bundle: .module)
+        } else {
+            String(
+                localized:
+                    "On a computer or phone with internet, sign in to your TablePro Account, then choose Devices > Create offline file. Enter this Mac’s machine ID there, then import the file it makes.",
+                bundle: .module)
+        }
+    }
+
+    static func activateHelp(_ status: AccountStatus) -> String {
+        if let host = status.manageHost {
+            String(
+                localized: "Activate this Mac with a file made for it on your TablePro Account at \(host)",
+                bundle: .module)
+        } else {
+            String(localized: "Activate this Mac with a file made for it on your TablePro Account", bundle: .module)
+        }
+    }
+
+    static func copyMachineIDHelp(_ status: AccountStatus?) -> String {
+        if let host = status?.manageHost {
+            String(localized: "Copy the machine ID to paste it on your TablePro Account at \(host)", bundle: .module)
+        } else {
+            String(localized: "Copy the machine ID to paste it on your TablePro Account", bundle: .module)
+        }
+    }
+
     // Under Not signed in.
     static func signedOut(activatedUntil: Date?) -> String {
         activatedUntil.map(held(until:))

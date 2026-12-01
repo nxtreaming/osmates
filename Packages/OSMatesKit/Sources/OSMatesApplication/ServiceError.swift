@@ -1551,8 +1551,7 @@ extension ServiceError: CustomStringConvertible {
     }
 
     private static func fileRefused(_ problem: AccountFileProblem) -> Explanation {
-        let make =
-            "Make one for this Mac's machine ID on account.osmates.com, in Account > Macs > Add a Mac without internet."
+        let make = "Make one for this Mac's machine ID on your TablePro Account, in Devices > Create offline file."
         return switch problem {
         case .otherMac:
             Explanation(
@@ -1565,12 +1564,11 @@ extension ServiceError: CustomStringConvertible {
         case .damaged:
             Explanation(
                 problem: "The activation file is damaged: its signature or its form doesn't check out.",
-                suggestion: "Download it again from account.osmates.com.", kind: .wrongInput)
+                suggestion: "Download it again from your TablePro Account.", kind: .wrongInput)
         case .notOSMates:
             Explanation(
                 problem: "The file isn't an OSMates activation file.",
-                suggestion: "Import the file that account.osmates.com makes in Account > Macs > Add a Mac without "
-                    + "internet.",
+                suggestion: "Import the file your TablePro Account makes in Devices > Create offline file.",
                 kind: .wrongInput)
         }
     }

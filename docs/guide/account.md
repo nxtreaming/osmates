@@ -5,13 +5,13 @@ Sign in to use your Pro or Team plan on this Mac. Free needs no account, and a M
 ## Before you start
 
 - You need the app from osmates.com with account sign-in. A build from source has none. See [Account sign-in](editions.md#account-sign-in).
-- Your plan is on an account at account.osmates.com.
+- Your plan is on your TablePro Account at account.tablepro.app. The same account signs in to TablePro.
 
 ## Sign in
 
 1. Choose **OSMates > Settings…** and click **Account**.
 2. Click **Sign In…**.
-3. Sign in on the page that opens, with your email, a passkey or GitHub.
+3. Sign in on the page that opens, with your email, a passkey, GitHub, Google or Apple.
 
 The pane shows your address, your plan and this Mac.
 
@@ -52,8 +52,8 @@ A Mac that can't reach the internet uses an activation file made for it.
 
 1. In **Settings > Account**, click **Activate Without Internet…**.
 2. Click **Copy** next to the machine ID.
-3. On a device with internet, sign in at account.osmates.com.
-4. Choose **Account > Macs > Add a Mac without internet** and paste the ID.
+3. On a device with internet, sign in at account.tablepro.app.
+4. Choose **Devices > Create offline file…** and paste the ID.
 5. Bring the file to the Mac.
 6. Click **Import Activation File…** and choose the file.
 
@@ -104,7 +104,9 @@ osmates account refresh
 |---|---|
 | When you sign in | What you type on the page, this Mac's name, and the app and macOS versions |
 | After you sign in, and when one of them changes | The machine ID, this Mac's name, and the app and macOS versions |
-| Once a day | Its sign-in tokens, the ID your account gave this Mac, and the app and macOS versions |
+| Once a day | Its sign-in tokens with a signed proof, the ID your account gave this Mac, and the app and macOS versions |
+
+This Mac signs the proof with a key it made when you signed in. The proof carries the key's public half. The private half never leaves the Mac.
 
 Each request carries your IP address, as any connection does. Nothing about your machines, what runs in them or how you use OSMates goes to your account.
 

@@ -216,7 +216,7 @@ grep -q 'OSMATES_WORKER_PROFILE="$WORKER_PROFILE"' "$SCRIPTS/../release/release.
 # The official file must hold the domains release.sh checks in the signature.
 official_entitlements="$(sed -n 's/^APP_ENTITLEMENTS=//p' "$SCRIPTS/../release/release.sh")"
 app_domains="$(sed -n "s/^APP_DOMAINS='\(.*\)'$/\1/p" "$SCRIPTS/../release/release.sh")"
-[[ "$app_domains" == '["webcredentials:account.osmates.com","applinks:account.osmates.com"]' ]] ||
+[[ "$app_domains" == '["webcredentials:account.tablepro.app","applinks:account.tablepro.app"]' ]] ||
     fail "release.sh names the app's associated domains $app_domains"
 [[ "$(plutil -convert json -o - "$ROOT/$official_entitlements" | jq -cS .)" == \
     "$(plutil -convert json -o - "$ROOT/OSMates/OSMates.entitlements" |
@@ -393,7 +393,7 @@ app_profile_for "$APP_ID" '"*"'
 takes "" "" "" profile_preflight
 app_profile_for "$APP_ID" "$app_domains"
 takes "" "" "" profile_preflight
-app_profile_for "$APP_ID" '["applinks:account.osmates.com"]'
+app_profile_for "$APP_ID" '["applinks:account.tablepro.app"]'
 refuses "$APP_UUID.provisionprofile lacks com.apple.developer.associated-domains" "" "" "" profile_preflight
 app_profile_for "$APP_ID"
 refuses "$APP_UUID.provisionprofile lacks com.apple.developer.associated-domains" "" "" "" profile_preflight
@@ -457,7 +457,7 @@ cp "$WORK/profiles/$APP_UUID.provisionprofile" "$signed_app/embedded.provisionpr
 jq -n --argjson domains "$app_domains" '{"com.apple.developer.associated-domains": ($domains | reverse)}' \
     >"$WORK/app.json"
 takes "" "" "" exported
-echo '{"com.apple.developer.associated-domains": ["webcredentials:account.osmates.com"]}' >"$WORK/app.json"
+echo '{"com.apple.developer.associated-domains": ["webcredentials:account.tablepro.app"]}' >"$WORK/app.json"
 refuses "the official app's arm64 slice claims com.apple.developer.associated-domains [\"webcredentials:" "" "" "" \
     exported
 echo "{\"com.apple.developer.associated-domains\": $(jq -c '. + ["applinks:osmates.com"]' <<<"$app_domains")}" \

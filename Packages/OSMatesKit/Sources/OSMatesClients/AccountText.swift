@@ -42,7 +42,7 @@ public enum AccountText {
 
             Only osmatesd signs in and holds the account's tokens. At the Mac's screen, `sign-in` opens the sign-in \
             in OSMates. Over SSH, or with --device, it prints a page and a code to enter in any browser. A Mac \
-            without internet imports an activation file made for its machine ID on account.osmates.com.
+            without internet imports an activation file made for its machine ID on the TablePro Account.
 
             OSMates Free runs \(StartWait.count(Entitlement.freeMachineLimit)) at once.
             Pro adds: \(adds(.pro)).
@@ -113,12 +113,12 @@ public enum AccountText {
         case .signedOut:
             return [
                 "To sign in: osmates account sign-in",
-                "To use an activation file made for this machine ID on account.osmates.com: "
-                    + "osmates account import <file>",
+                "To use an activation file made for this machine ID on \(page(status)): osmates account import <file>",
             ]
         case .signedIn:
             return ["To list the account's Macs: osmates account macs"]
-                + (status.manageURL.map { ["To manage the account: \(GuestText.escaped($0.absoluteString))"] } ?? [])
+                + (status.manageURL.map { ["To manage your TablePro Account: \(GuestText.escaped($0.absoluteString))"] }
+                    ?? [])
                 + ["To sign out: osmates account sign-out"]
         }
     }
@@ -130,8 +130,13 @@ public enum AccountText {
         case .beta:
             "This copy has no account sign-in, and needs none before 1.0."
         case .account:
-            "OSMates Pro and Team come with an OSMates account, which the app from osmates.com signs in to."
+            "OSMates Pro and Team come with a TablePro Account, which the app from osmates.com signs in to."
         }
+    }
+
+    // The host comes from the private package's endpoints, through the status.
+    static func page(_ status: AccountStatus) -> String {
+        status.manageHost.map { "your TablePro Account at \(GuestText.escaped($0))" } ?? "your TablePro Account"
     }
 
     // The status's problem, with how long the account's last word holds.

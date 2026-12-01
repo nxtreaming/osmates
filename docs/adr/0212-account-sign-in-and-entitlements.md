@@ -363,6 +363,48 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
     service's own.
   - The context's line reads: osmatesd has no keychain access group or provisioning profile. The app's profile doesn't
     change where the tokens live, so point 7 and the alternative on the data protection keychain stand.
+- On 2026-11-30, the context's first line and its line on how people sign in, points 5, 7, 12, 18 and 19, the
+  amendment of 2026-11-29 and the alternative on proof-of-possession tokens are amended: OSMates signs in to the
+  TablePro Account, decided on 2026-11-29. [ADR-0164](0164-free-pro-and-team-editions.md)'s amendment of 2026-11-28
+  is amended with them.
+  - One account per person serves both products: the TablePro Account at `account.tablepro.app`, for the long term. It
+    is the issuer, `https://account.tablepro.app`, and holds sign-in, consent, the Macs and billing. `api.osmates.com`
+    stays OSMates' API. The client is still `osmates-macos`, with the scopes `offline_access app`.
+  - The context's line on signing in reads: people sign in in the browser, with an email code or link, a passkey,
+    GitHub, Google or Apple. The TablePro Account offers each on every sign-in, whatever the product.
+  - Every authorization, token and device authorization request names `https://api.osmates.com` as its `resource`
+    (RFC 8707), so an access token's `aud` is OSMates' API. The metadata must also list `ES256` in
+    `dpop_signing_alg_values_supported`. The account host serves an OpenID document for other apps, and this client
+    reads only the RFC 8414 metadata.
+  - Point 5: the claimed redirect is `https://account.tablepro.app/oauth/callback/osmates-macos`. Each app on the
+    shared host claims `/oauth/callback/<client_id>` (RFC 8252 section 7.2). The release claims
+    `webcredentials:account.tablepro.app` and `applinks:account.tablepro.app`, and the account host's
+    `apple-app-site-association` names the app under `applinks` for that path alone. `com.osmates:/oauth/callback`
+    stays the redirect of every other build. The device page is on the same host.
+  - Point 7: tokens are bound to a key with DPoP (RFC 9449), not bearer tokens. Each sign-in makes a P-256 key, in the
+    Secure Enclave on a Mac that has one and in software on one that doesn't, such as a virtual machine. Every token
+    request and every `/v2` call with the access token carries a proof, and a token answer must say `DPoP`.
+    `GET /v2/pricing` takes neither the token nor a proof. The service refuses `osmates-macos` without a proof, and
+    `api.osmates.com` refuses its tokens without `cnf.jkt`. That takes the alternative on proof-of-possession tokens
+    now: the account host checks proofs for the first build that signs in to it. The service ends a sign-in a year
+    after it began.
+  - Point 7: the keychain item holds the issuer, the refresh token and the DPoP key: the Secure Enclave's wrapped key,
+    or the software key. An item of another issuer, one that doesn't read, or one whose key this Mac can't use signs
+    the Mac out here alone: nothing is sent or revoked, and the item and the online entitlement are deleted. Nothing is
+    released, so no stored token is carried over.
+  - Entitlements don't change: their `iss`, `aud`, `typ`, the keys the build carries and the service's vectors stay as
+    they are. An activation file made before keeps verifying, the release soak's file included.
+  - Point 12: the person makes the file on the TablePro Account, in Devices > Create offline file.
+  - Point 18: each token request and each `/v2` call with the access token also sends a DPoP proof, signed with this
+    sign-in's key and carrying its public half. The private half never leaves the Mac. The guide and the agreement
+    list it.
+  - The app, the command line and the errors call the account the TablePro Account. Words that have an `AccountStatus`
+    name the host of its `manageURL`, which the private package takes from its endpoints and reports signed in or
+    out, so the activation file's words name it too. Manage Account and the command line's manage line show only
+    signed in. Other words name no host.
+  - Point 19's first line reads: nothing is sold while the beta is private. The beta waits for the TablePro Account:
+    its first build carries the private package, signs in to the TablePro Account and is soaked again. No build that
+    names `account.osmates.com` ships.
 
 Tests: `AccountTests`, `AccountModelTests`, `AccountCallbackTests`, `SystemWebAuthenticationTests`,
 `SystemHostIdentityTests`, `KeychainSecretStoreTests.aReplacementKeepsOneSecretAndALockedKeychainSaysSo`,
@@ -375,6 +417,6 @@ Tests: `AccountTests`, `AccountModelTests`, `AccountCallbackTests`, `SystemWebAu
 `ComponentManifestTests.onlyTheAccountClientsPackagesAreOfficialAppOnly`,
 `SBOMBuilderTests.officialAppOnlyComponentsNeedTheAgreement`, `ThreatModelTests`, `GuideTests`,
 `scripts/test/test-release.sh`, and the private package's `AccountEndpointsTests`, `BrowserSignInTests`,
-`DeviceSignInTests`, `TokensTests`, `RefreshTests`, `EntitlementVectorTests`, `KeySetTests`, `TrustedClockTests`,
-`MappingTests`, `OfflineImportTests` and `ProFuzzTests` with its targets `browser-callback`, `entitlement-jws` and
-`activation-file`.
+`DeviceSignInTests`, `TokensTests`, `DPoPTests`, `RefreshTests`, `EntitlementVectorTests`, `KeySetTests`,
+`TrustedClockTests`, `MappingTests`, `OfflineImportTests` and `ProFuzzTests` with its targets `browser-callback`,
+`entitlement-jws`, `activation-file` and `dpop-challenge`.

@@ -45,14 +45,16 @@ public final class FakeAccountService: OfficialAccount {
     public static let otherMac = AccountMac(
         id: sampleID("dev_01jbvh7pn9e3sv4bzq4rqk4m00"), name: "Studio",
         lastSeen: Date(timeIntervalSince1970: 1_799_000_000), licensedSince: Date(timeIntervalSince1970: 1_791_000_000))
-    public static let signedOut = AccountStatus(availability: .signedOut, machineID: FakeHostIdentity.sampleID)
+    public static let signedOut = AccountStatus(
+        availability: .signedOut, machineID: FakeHostIdentity.sampleID, manageURL: page(""))
     public static let accountID = AccountID("acct_01jbvh7pn9e3sv4bzq4rqk4kzh")
     public static let signedIn = AccountStatus(
         availability: .signedIn, accountID: accountID, email: "ada@example.com", thisMac: thisMac, macsInUse: 2,
         macLimit: 3, machineID: FakeHostIdentity.sampleID, lastConfirmed: Date(timeIntervalSince1970: 1_800_000_000),
         manageURL: page(""))
     // The account host's claimed address, as the official app's sign-in answers at.
-    public static let callback = BrowserCallback.https(host: "account.example.com", path: "/oauth/callback/macos")
+    public static let callback = BrowserCallback.https(
+        host: "account.example.com", path: "/oauth/callback/osmates-macos")
 
     private let state: Mutex<State>
     private let changed: AsyncStream<Void>.Continuation

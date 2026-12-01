@@ -18,12 +18,9 @@ struct ActivateWithoutInternetSheet: View {
         VStack(spacing: 0) {
             Form {
                 Section {
-                    Text(
-                        "On a computer or phone with internet, sign in at account.osmates.com and choose Account > Macs > Add a Mac without internet. Enter this Mac’s machine ID there, then import the file it makes.",
-                        bundle: .module
-                    )
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("settings.account.activate.steps")
+                    Text(verbatim: AccountWords.activationSteps(account.status))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("settings.account.activate.steps")
                     if let machineID = account.status?.machineID {
                         LabeledContent {
                             Button {
@@ -31,7 +28,7 @@ struct ActivateWithoutInternetSheet: View {
                             } label: {
                                 Text("Copy", bundle: .module)
                             }
-                            .help(Text("Copy the machine ID to paste it on account.osmates.com", bundle: .module))
+                            .help(Text(verbatim: AccountWords.copyMachineIDHelp(account.status)))
                             .accessibilityIdentifier("settings.account.machineID.copy")
                         } label: {
                             Text("Machine ID", bundle: .module)

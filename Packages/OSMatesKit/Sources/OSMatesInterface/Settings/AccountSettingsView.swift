@@ -194,7 +194,7 @@ public struct AccountSettingsView: View {
                 Text("Activate Without Internet…", bundle: .module)
             }
             .disabled(status.machineID == nil || account.isBusy || account.isSigningIn)
-            .help(Text("Activate this Mac with a file made for it on account.osmates.com", bundle: .module))
+            .help(Text(verbatim: AccountWords.activateHelp(status)))
             .accessibilityIdentifier("settings.account.activate")
         }
     }

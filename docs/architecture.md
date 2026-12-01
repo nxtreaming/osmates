@@ -889,11 +889,13 @@ The app runs only the browser step. `AccountModel` asks `osmatesd` for `beginBro
 over SSH. The account's requests cross XPC as `DaemonRequest` cases that only the app and the person's command line may
 send; an agent's session reads `edition` alone, and no reply carries a token.
 
-The private package reaches `account.osmates.com` and `api.osmates.com` through one ephemeral `URLSession` and a `/v2`
-client generated ahead of time, on swift-openapi-runtime and swift-openapi-urlsession. It verifies each entitlement
-against the keys it compiles in, judges it at a clock only the service's times raise, keeps `entitlement.jwt`,
-`offline.jwt` and `state.json` in its folder, and refreshes once a day through `NSBackgroundActivityScheduler`. The
-public code reads only the `Entitlement` it maps and the `AccountStatus` it reports. The
+The private package signs in to the TablePro Account at `account.tablepro.app` and reaches OSMates' API at
+`api.osmates.com` through one ephemeral `URLSession` and a `/v2` client generated ahead of time, on
+swift-openapi-runtime and swift-openapi-urlsession. Its tokens are bound with DPoP to a key each sign-in makes, in the
+Secure Enclave where the Mac has one. It verifies each entitlement against the keys it compiles in, judges it at a
+clock only the service's times raise, keeps `entitlement.jwt`, `offline.jwt` and `state.json` in its folder, and
+refreshes once a day through `NSBackgroundActivityScheduler`. The public code reads only the `Entitlement` it maps and
+the `AccountStatus` it reports. The
 [threat model](threat-model.md#the-account-service-to-osmatesd) lists its inputs and their checks.
 
 ## Security boundaries

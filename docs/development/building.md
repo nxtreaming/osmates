@@ -98,12 +98,12 @@ The app gets a profile only in the official app's release
 - `Configs/Shared.xcconfig` leaves `OSMATES_APP_PROFILE` empty and sets `OSMATES_APP_ENTITLEMENTS` to
   `OSMates/OSMates.entitlements`.
 - `make release` sets them to the Developer ID profile `OSMates Developer ID` and
-  `OSMates/OSMatesOfficial.entitlements`, which adds `webcredentials:account.osmates.com` and
-  `applinks:account.osmates.com` as associated domains.
+  `OSMates/OSMatesOfficial.entitlements`, which adds `webcredentials:account.tablepro.app` and
+  `applinks:account.tablepro.app` as associated domains.
 - macOS refuses to launch an app that claims associated domains without a profile that allows them, so leave both
   settings as they are in any other build.
 - Without the domains, sign-in in the browser comes back at `com.osmates:/oauth/callback`. The official release comes
-  back at `https://account.osmates.com/oauth/callback/macos`.
+  back at `https://account.tablepro.app/oauth/callback/osmates-macos`.
 
 [Signing credentials](releasing.md#signing-credentials) says how to make the profiles.
 

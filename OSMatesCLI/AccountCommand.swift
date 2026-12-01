@@ -71,9 +71,9 @@ struct AccountCommand: AsyncParsableCommand {
             commandName: "machine-id",
             abstract: "Print the machine ID that an activation file is made for.",
             discussion: """
-                The machine ID is derived from the Mac's hardware UUID, which never leaves the Mac. On \
-                account.osmates.com, Account > Macs > Add a Mac without internet makes an activation file for it, \
-                and `osmates account import` takes the file.
+                The machine ID is derived from the Mac's hardware UUID, which never leaves the Mac. On the TablePro \
+                Account, Devices > Create offline file makes an activation file for it, and `osmates account import` \
+                takes the file.
                 """)
 
         @OptionGroup var output: OutputOptions<AccountMachineID>
