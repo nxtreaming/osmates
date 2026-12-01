@@ -6,11 +6,17 @@
   "source": {
     "url": "https://github.com/rust-lang/rust"
   },
+  "files": {
+    "addr2line-0.25.1/LICENSE-MIT": "e99d88d232bf57d70f0fb87f6b496d44b6653f99f8a63d250a54c61ea4bcde40",
+    "adler2-2.0.1/LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+    "miniz_oxide-0.8.9/LICENSE": "4108245a1f2df9d4e94df8abed5b4ba0759bb2f9b40a6b939f1be141077ae50b",
+    "object-0.37.3/LICENSE-MIT": "0b74dfa0bcee5c420c6b7f67b4b2658f9ab8388c97b8e733975f2cecbdd668a6"
+  },
   "purl": "pkg:github/rust-lang/rust",
   "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
-  "licenseComments": "COPYRIGHT-library covers the standard library of every target. The agents' three targets link none of the crates it lists for SGX or UEFI alone.",
+  "licenseComments": "COPYRIGHT-library covers the standard library of every target. The agents' three targets link none of the crates it lists for SGX or UEFI alone. It leaves out the crates of std's backtrace feature, addr2line, object, miniz_oxide and adler2, whose notices are carried beside it.",
   "copyright": "Copyright The Rust Project Developers",
-  "notices": [{"toolchain": "rust"}],
+  "notices": [{"toolchain": "rust"}, "addr2line-0.25.1/LICENSE-MIT", "adler2-2.0.1/LICENSE-MIT", "miniz_oxide-0.8.9/LICENSE", "object-0.37.3/LICENSE-MIT"],
   "usage": [{"linkedIntoAgent": ["linux", "windows", "macOS"]}],
   "checkedWith": {"rust": "1.98.1"}
 }

@@ -28,7 +28,7 @@
   "purl": "pkg:github/osmates/mesa",
   "license": "MIT AND BSD-3-Clause AND BSD-2-Clause AND BSL-1.0 AND (Apache-2.0 OR CC0-1.0)",
   "licenseComments": "libvulkan_kosmickrisp as built for macOS, from the SPDX lines and license headers of every file its objects compile: KosmicKrisp, NIR, the Vulkan runtime and Mesa's utilities under MIT, licenses/MIT; Berkeley SoftFloat's functions in src/util/softfloat.c under BSD-3-Clause, LICENSE-softfloat being that file's lines 1 to 44; xxHash in src/util/xxhash.h under BSD-2-Clause, LICENSE-xxhash being its lines 1 to 34; the C11 threads emulation in src/c11/impl/threads_posix.c under BSL-1.0, which asks for no notice in object code; and BLAKE3 1.8.2 in src/util/blake3, which upstream offers under CC0-1.0 or Apache-2.0, taken under licenses/Apache-2.0. The Khronos headers it compiles against put no code into it. The shader compilers of the first build stage, and the LLVM, SPIRV-LLVM-Translator and SPIRV-Tools they link, are build tools and are not carried.",
-  "copyright": "Copyright 2025 LunarG, Inc.; Copyright 2025 Google LLC; and the other holders its sources name; SoftFloat Copyright 2011-2018 The Regents of the University of California; xxHash Copyright (C) 2012-2023 Yann Collet; BLAKE3 by Jack O'Connor and Samuel Neves",
+  "copyright": "Copyright 2025 LunarG, Inc.; Copyright 2025 Google LLC; Copyright 2015-2026 The Khronos Group Inc.; and the other holders its sources name; SoftFloat Copyright 2011-2018 The Regents of the University of California; xxHash Copyright (C) 2012-2023 Yann Collet; BLAKE3 by Jack O'Connor and Samuel Neves",
   "notices": ["licenses/MIT", "LICENSE-softfloat", "LICENSE-xxhash", "licenses/Apache-2.0"],
   "usage": ["loadedByOSMates"],
   "binaryTargets": ["libvulkan_kosmickrisp"]

@@ -9,13 +9,14 @@
   },
   "files": {
     "LICENSE.txt": "43c0a37e6a0fa7ff3c843b3ec5a4fac84b712558ddac103fbd4c1649662a9ece",
-    "LICENSE-cJSON": "3384d75264549cd04a5c00538a15871785f3f6ba60a779781df747d591655892"
+    "LICENSE-cJSON": "3384d75264549cd04a5c00538a15871785f3f6ba60a779781df747d591655892",
+    "LICENSE-loader-json": "851de1b2b94c5e1dbbf799782236176e0860b38e394583afd195f995e9e49e7f"
   },
   "purl": "pkg:github/KhronosGroup/Vulkan-Loader",
   "license": "Apache-2.0 AND MIT",
-  "licenseComments": "libvulkan as built for macOS: the loader under Apache-2.0, as LICENSE.txt and REUSE.toml say, and its copy of cJSON, loader/cJSON.c, under MIT; LICENSE-cJSON is that file's header comment, unchanged. The Windows and Fuchsia files under other terms are not built. The Vulkan headers it compiles against put no code into it.",
+  "licenseComments": "libvulkan as built for macOS: the loader under Apache-2.0, as LICENSE.txt and REUSE.toml say, its copy of cJSON, loader/cJSON.c, under MIT, and loader/loader_json.c, under MIT; LICENSE-cJSON and LICENSE-loader-json are those files' header comments, unchanged. The Windows and Fuchsia files under other terms are not built. The Vulkan headers it compiles against put no code into it.",
   "copyright": "Copyright (c) 2014-2026 The Khronos Group Inc., Valve Corporation, LunarG, Inc., and the other holders its sources name; cJSON Copyright (c) 2009-2017 Dave Gamble and cJSON contributors",
-  "notices": ["LICENSE.txt", "LICENSE-cJSON"],
+  "notices": ["LICENSE.txt", "LICENSE-cJSON", "LICENSE-loader-json"],
   "usage": ["loadedByOSMates"],
   "binaryTargets": ["libvulkan"]
 }
