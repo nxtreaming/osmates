@@ -9,7 +9,8 @@ layer from the Mac.
 
 - Release: the tag of the Vulkan SDK 1.4.363.0, the API version of the pinned Mesa's headers.
 - License: `LICENSE.txt`, the release's own, unchanged: Apache-2.0. The loader builds in cJSON, under MIT;
-  `LICENSE-cJSON` is lines 1 to 21 of `loader/cJSON.c`, unchanged. The files under other terms are Windows' and
+  `LICENSE-cJSON` is lines 1 to 21 of `loader/cJSON.c`, unchanged. Its `loader/loader_json.c` is MIT too;
+  `LICENSE-loader-json` is lines 1 to 23 of that file, unchanged. The files under other terms are Windows' and
   Fuchsia's, which a macOS build leaves out.
 - Changes: none; the build takes upstream's code as it is. A change goes into a fork of it in the `osmates`
   organization ([Forks](../README.md#forks)).

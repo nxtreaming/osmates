@@ -103,19 +103,19 @@ import Testing
             Self.related(document, OSMatesElement.agent(.linux), .staticLink) == [
                 "SPDXRef-Component-rust-std", "SPDXRef-Component-musl", "SPDXRef-Component-llvm-libunwind-22.1.8",
                 "SPDXRef-Component-llvm-compiler-rt-22.1.8", "SPDXRef-Crate-memchr-2.8.3",
-                "SPDXRef-Crate-serde-1.0.229",
+                "SPDXRef-Crate-serde-1.0.229", "SPDXRef-Component-zmij",
             ])
         #expect(
             Self.related(document, OSMatesElement.agent(.windows), .staticLink) == [
                 "SPDXRef-Component-rust-std", "SPDXRef-Component-mingw-w64-runtime",
                 "SPDXRef-Component-llvm-libunwind-23.1.2", "SPDXRef-Component-llvm-compiler-rt-22.1.8",
                 "SPDXRef-Component-llvm-compiler-rt-23.1.2", "SPDXRef-Crate-serde-1.0.229",
-                "SPDXRef-Crate-windows-link-0.2.1",
+                "SPDXRef-Crate-windows-link-0.2.1", "SPDXRef-Component-zmij",
             ])
         #expect(
             Self.related(document, OSMatesElement.agent(.macOS), .staticLink) == [
                 "SPDXRef-Component-rust-std", "SPDXRef-Component-llvm-compiler-rt-22.1.8",
-                "SPDXRef-Crate-serde-1.0.229",
+                "SPDXRef-Crate-serde-1.0.229", "SPDXRef-Component-zmij",
             ])
         let libunwind = document.packages.filter { $0.name == "LLVM libunwind" }
         #expect(libunwind.map(\.versionInfo) == ["22.1.8", "23.1.2"])

@@ -1,0 +1,18 @@
+{
+  "name": "zmij (C++)",
+  "supplier": "Person: Victor Zverovich",
+  "version": "b32688a1849d1b8f092c1740c61a6b05ea4679ae",
+  "homepage": "https://github.com/vitaut/zmij",
+  "source": {
+    "url": "https://github.com/vitaut/zmij/tree/b32688a1849d1b8f092c1740c61a6b05ea4679ae"
+  },
+  "files": {
+    "LICENSE": "a69b36adb8d116376bcd580772fa45f08fffecc17833cb9822532f4e4f5ec372"
+  },
+  "purl": "pkg:github/vitaut/zmij",
+  "license": "MIT",
+  "licenseComments": "The zmij crate, which serde_json formats floating-point numbers with, is a line-by-line port of this C++ code; the crate's own notice names no copyright holder.",
+  "copyright": "Copyright (c) 2025 Victor Zverovich",
+  "notices": ["LICENSE"],
+  "usage": [{"linkedIntoAgent": ["linux", "windows", "macOS"]}]
+}

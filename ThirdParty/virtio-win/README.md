@@ -13,7 +13,12 @@ Drivers for the virtio devices of OSMates' engine in Windows 11 on Arm, from the
 - Source: <https://github.com/virtio-win/kvm-guest-drivers-windows>, `viogpu/viogpudo`, `NetKVM` and `viofs`
 - Taken from: `viogpudo/w11/ARM64/`, `NetKVM/w11/ARM64/` and `viofs/w11/ARM64/` in the release's image, whose URL and
   SHA-256 are in `component.json` with every file's
-- License: BSD 3-Clause, in `LICENSE` (the image's `virtio-win_license.txt`)
+- License: BSD 3-Clause, in `LICENSE` (the image's `virtio-win_license.txt`). Three source files the drivers build
+  in carry notices of their own, unchanged from the commit `sourceArchive` names: `LICENSE-netkvm-protocol.txt`,
+  lines 1 to 31 of `NetKVM/Common/ParaNdis_Protocol.cpp` (BSD-3-Clause, in `netkvm.sys`); `LICENSE-viofs-utils.txt`,
+  lines 1 to 26 of `viofs/svc/utils.h` (BSD-3-Clause, in `virtiofs.exe`); and `LICENSE-fuse.txt`, lines 1 to 34 of
+  `viofs/shared/fuse.h` (GPL-2.0 with the syscall note or BSD-2-Clause, taken under BSD-2-Clause, in `viofs.sys` and
+  `virtiofs.exe`). On an update, read the new commit's headers of these files and of any new one with its own notice.
 - Source beside each release: `virtiofs.exe` runs on WinFsp's DLL, which the official app hands on under plain GPLv3
   ([WinFsp](../winfsp/README.md)), so its exact source goes with it. `sourceArchive` in `component.json` names the
   commit of `kvm-guest-drivers-windows` that built this release's viofs, with GitHub's archive of it; a release of the

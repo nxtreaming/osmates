@@ -25,11 +25,15 @@
     "viofs/viofs.inf": "9b646634cf37a6b1cd38fc8d8267e9a82a1120878336e3da035440499f1de023",
     "viofs/viofs.cat": "92be34e83b6316927f6607a8b4b34318182e4d4bc4c4926a537bb17e4e6034ec",
     "viofs/viofs.sys": "41fdaad7f69f2fd62be0fd150ea67d0668a6159c22d13c4878805e486ff01377",
-    "viofs/virtiofs.exe": "48310721b46bd58a14c91ecb2b4100bebc9ee3ef1cdf4f2b9157a4a37a6443d7"
+    "viofs/virtiofs.exe": "48310721b46bd58a14c91ecb2b4100bebc9ee3ef1cdf4f2b9157a4a37a6443d7",
+    "LICENSE-netkvm-protocol.txt": "142518f9cd84974450a1f7d0d9abcb47f67865e23396a18054f2dddee5f5c149",
+    "LICENSE-viofs-utils.txt": "688093cb14a084d63f70348e6a6656b5d2be928b98a5ece8bd727585148fe7a9",
+    "LICENSE-fuse.txt": "64df652f3b906ec61f6b9468a25a3e723346fc98b035833d2d5b248ba023a6fc"
   },
   "purl": "pkg:generic/virtio-win",
-  "license": "BSD-3-Clause",
-  "copyright": "Copyright 2009-2022 Red Hat, Inc. and/or its affiliates, Copyright 2016 Google, Inc., Copyright 2016 Virtuozzo, Inc., Copyright 2007 IBM Corporation",
-  "notices": ["LICENSE"],
+  "license": "BSD-3-Clause AND BSD-2-Clause",
+  "licenseComments": "netkvm.sys builds in ParaNdis_Protocol.cpp and virtiofs.exe viofs/svc/utils.h, each BSD-3-Clause under its own notice; viofs.sys and virtiofs.exe build in viofs/shared/fuse.h, (GPL-2.0 WITH Linux-syscall-note) OR BSD-2-Clause, taken under BSD-2-Clause.",
+  "copyright": "Copyright 2009-2022 Red Hat, Inc. and/or its affiliates, Copyright 2016 Google, Inc., Copyright 2016 Virtuozzo, Inc., Copyright 2007 IBM Corporation, Copyright (c) 2020 Oracle Corporation, Copyright (C) 2022 Daynix Computing Ltd., Copyright (C) 2001-2007 Miklos Szeredi",
+  "notices": ["LICENSE", "LICENSE-netkvm-protocol.txt", "LICENSE-viofs-utils.txt", "LICENSE-fuse.txt"],
   "usage": ["inOSMates", "onAnswerDisc"]
 }

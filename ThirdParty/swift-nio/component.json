@@ -9,12 +9,14 @@
   "files": {
     "LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "NOTICE.txt": "d25ed2452b3476c342082d11e4e8bf5459174d2836124f842b499850bcebc50e",
-    "LICENSE-llhttp.txt": "ebca854e0134cd256d673627c20499f42577eb74bacf08b9f25b626a73c91277"
+    "LICENSE-llhttp.txt": "ebca854e0134cd256d673627c20499f42577eb74bacf08b9f25b626a73c91277",
+    "LICENSE-sha1.txt": "80364c99d404ec56984a6f3bff73a9053fe8f14288b1e2177d36092e4a9a9466",
+    "LICENSE-cpp_magic.txt": "a0ca4eb0a04c19c5024f3d9ee99b9ea01a4c470fe151823b23010ef3be25604b"
   },
   "purl": "pkg:swift/github.com/apple/swift-nio",
-  "license": "Apache-2.0 AND MIT",
-  "licenseComments": "NIOHTTP1 links llhttp, under MIT; the rest of what osmates-remoted links is Apache-2.0.",
-  "copyright": "Copyright 2017, 2018 The SwiftNIO Project; llhttp Copyright Fedor Indutny, 2018",
-  "notices": ["LICENSE.txt", "NOTICE.txt", "LICENSE-llhttp.txt"],
+  "license": "Apache-2.0 AND MIT AND BSD-3-Clause",
+  "licenseComments": "NIOHTTP1 links llhttp, under MIT; NIOCore's atomics are built with uSHET's cpp_magic.h, under MIT; NIOWebSocket links sha1.c, under BSD-3-Clause; the rest of what osmates-remoted links is Apache-2.0.",
+  "copyright": "Copyright 2017, 2018 The SwiftNIO Project; llhttp Copyright Fedor Indutny, 2018; cpp_magic.h Copyright (c) 2014 Thomas Nixon, Jonathan Heathcote; sha1.c Copyright (C) 1995, 1996, 1997, and 1998 WIDE Project",
+  "notices": ["LICENSE.txt", "NOTICE.txt", "LICENSE-llhttp.txt", "LICENSE-cpp_magic.txt", "LICENSE-sha1.txt"],
   "usage": ["linkedIntoOSMates"]
 }

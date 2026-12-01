@@ -18,7 +18,9 @@ the script signs each ad hoc into its own xcframework, `libEGL.xcframework` and 
 - License: `LICENSE`, ANGLE's own, unchanged, which also covers its copy of Chromium's base helpers. The libraries build
   in xxHash, under BSD-2-Clause in `LICENSE-xxhash`, the tree's `src/common/third_party/xxhash/LICENSE`, and Chromium's
   zlib, under Zlib in `LICENSE-zlib`, the `LICENSE` of the zlib commit `DEPS` pins. Its compression helpers are under
-  Chromium's license, `LICENSE-chromium`, from Chromium's tag `157.0.8103.39`. The Khronos API headers ANGLE compiles
+  Chromium's license, `LICENSE-chromium`, from Chromium's tag `157.0.8103.39`. libGLESv2 builds in Arm's astc-encoder,
+  which decodes ASTC textures the GPU cannot sample, under Apache-2.0 in `LICENSE-astc-encoder`, the `LICENSE.txt` of
+  the astc-encoder commit `DEPS` pins, unchanged. The Khronos API headers ANGLE compiles
   against carry no code into the libraries.
 - Changes: none; the build takes upstream's code as it is. A change goes into a fork of it in the `osmates`
   organization ([Forks](../README.md#forks)).
