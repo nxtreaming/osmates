@@ -105,7 +105,7 @@ struct Thunar {
 // Thunar's Detailed List: a GTK 3 tree view of two columns whose name column holds an icon and a text renderer.
 fn thunar(bus: &mut FakeBus) -> Thunar {
     let app = bus.app("thunar", 1200, "gtk", "3.24.49");
-    let window = bus.window(app, "lx05 - Thunar", (0, 27, 650, 514));
+    let window = bus.window(app, "work - Thunar", (0, 27, 650, 514));
     bus.objects[window].states = bus.objects[window].states.with(state::ACTIVE);
     let mut table = with(
         object(role::TABLE, ""),
@@ -440,7 +440,7 @@ fn a_table_cell_holding_a_link_keeps_the_link() {
     let document = bus.add(window, object(role::DOCUMENT_WEB, "Accounts"));
     let table = bus.add(document, object(role::TABLE, ""));
     let row = bus.add(table, object(role::TABLE_ROW, ""));
-    bus.add(row, object(role::TABLE_CELL, "dat"));
+    bus.add(row, object(role::TABLE_CELL, "me"));
     let holder = bus.add(row, object(role::TABLE_CELL, ""));
     let mut link = with(object(role::LINK, "Edit"), &[state::FOCUSABLE]);
     link.interfaces.push(interface::ACTION);
@@ -1220,7 +1220,7 @@ fn registry_apps_give_their_showing_windows_as_roots() {
         .filter(|element| element.depth == 0)
         .map(|element| element.name.as_str())
         .collect();
-    assert_eq!(roots, ["lx05 - Thunar", ""]);
+    assert_eq!(roots, ["work - Thunar", ""]);
     assert_eq!(tree.scope, Scope::Screen);
     let mut offscreen = params(Scope::Screen);
     offscreen.offscreen = true;
@@ -1253,7 +1253,7 @@ fn focused_takes_the_active_window_and_its_apps_popups_in_front() {
         .filter(|element| element.depth == 0)
         .map(|element| (element.name.as_str(), element.role))
         .collect();
-    assert_eq!(roots, [("", Role::Window), ("lx05 - Thunar", Role::Window)]);
+    assert_eq!(roots, [("", Role::Window), ("work - Thunar", Role::Window)]);
     assert!(tree.elements.iter().all(|element| element.name != "Save"));
     let _ = named(&tree, "New Window");
 }
@@ -1266,7 +1266,7 @@ fn a_childless_active_window_is_not_the_active_window() {
     let mut source = x11(bus);
     let tree = read(&mut source, &mut Refs::new(1), &params(Scope::Focused));
     assert_eq!(tree.scope, Scope::Focused);
-    assert_eq!(tree.elements[0].name, "lx05 - Thunar");
+    assert_eq!(tree.elements[0].name, "work - Thunar");
     assert_eq!(tree.elements[0].app.as_deref(), Some("thunar"));
     assert!(
         tree.elements
@@ -1370,7 +1370,7 @@ fn desktop_frames_come_last() {
         .filter(|element| element.depth == 0)
         .map(|element| element.name.as_str())
         .collect();
-    assert_eq!(roots, ["lx05 - Thunar", "Desktop"]);
+    assert_eq!(roots, ["work - Thunar", "Desktop"]);
 }
 
 #[test]
@@ -1383,7 +1383,7 @@ fn a_modal_window_blocks_its_apps_other_windows() {
     let mut source = x11(bus);
     let tree = read(&mut source, &mut Refs::new(1), &params(Scope::Screen));
     assert!(
-        named(&tree, "lx05 - Thunar")
+        named(&tree, "work - Thunar")
             .states
             .contains(&State::Blocked)
     );

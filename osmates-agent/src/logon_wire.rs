@@ -175,7 +175,7 @@ mod tests {
             json!({ "waitMs": 10001 }),
             json!({}),
             json!({ "waitMs": -1 }),
-            json!({ "waitMs": 3000, "user": "dat" }),
+            json!({ "waitMs": 3000, "user": "me" }),
         ] {
             assert_eq!(
                 params(refused.clone()).unwrap_err().code,

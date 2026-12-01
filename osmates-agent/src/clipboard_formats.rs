@@ -364,7 +364,7 @@ mod tests {
         let extended = |path: &str| {
             String::from_utf16(&extended_path(&path.encode_utf16().collect::<Vec<_>>())).unwrap()
         };
-        assert_eq!(extended(r"C:\Users\dat/a"), r"\\?\C:\Users\dat\a");
+        assert_eq!(extended(r"C:\Users\me/a"), r"\\?\C:\Users\me\a");
         assert_eq!(extended(r"\\server\share\a"), r"\\?\UNC\server\share\a");
         assert_eq!(extended(r"\\?\C:\a"), r"\\?\C:\a");
     }

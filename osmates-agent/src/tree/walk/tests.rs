@@ -117,7 +117,7 @@ fn a_derived_name_is_dropped_at_the_size_limit() {
         serde_json::json!({ "scope": "screen", "epoch": "00000000000000aa" }),
     )
     .unwrap();
-    let elements = vec![listed("", 0), listed("mg04 alpha.txt", 1)];
+    let elements = vec![listed("", 0), listed("memo alpha.txt", 1)];
     let size: usize = elements.iter().map(Walker::<Empty>::size_of).sum();
     let waiting = || {
         vec![Unnamed {
@@ -146,7 +146,7 @@ fn a_derived_name_is_dropped_at_the_size_limit() {
         focused: None,
     };
     walker.name_rows(1);
-    assert_eq!(walker.elements[0].name, "mg04 alpha.txt");
+    assert_eq!(walker.elements[0].name, "memo alpha.txt");
     let named = Walker::<Empty>::size_of(&walker.elements[0]);
     assert_eq!(
         walker.size,
@@ -186,7 +186,7 @@ fn a_derived_name_is_dropped_at_the_size_limit() {
         listed: Some(0),
     };
     walker.close(&row);
-    assert_eq!(walker.elements[0].name, "mg04 alpha.txt");
+    assert_eq!(walker.elements[0].name, "memo alpha.txt");
     assert_eq!(
         walker.size,
         before + named - Walker::<Empty>::size_of(&listed("", 0))

@@ -421,9 +421,9 @@ mod tests {
     fn a_file_url_string_names_its_path() {
         for (path, folder, read) in [
             (
-                "/Users/dat/Ghi chú 😀.txt",
+                "/Users/me/Ghi chú 😀.txt",
                 false,
-                "/Users/dat/Ghi chu\u{301} 😀.txt",
+                "/Users/me/Ghi chu\u{301} 😀.txt",
             ),
             ("/tmp/a b", true, "/tmp/a b"),
         ] {

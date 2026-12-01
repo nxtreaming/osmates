@@ -690,7 +690,7 @@ mod tests {
         check_set_on(
             System::Windows,
             &files(vec![
-                "C:\\Users\\dat\\a.txt".into(),
+                "C:\\Users\\me\\a.txt".into(),
                 "\\\\server\\share\\b".into(),
             ]),
             None,
@@ -749,7 +749,7 @@ mod tests {
         for json in [
             serde_json::json!({ "stage": 1, "text": { "offset": 0, "length": 1 }, "origin": "host" }),
             serde_json::json!({ "image": { "offset": 0, "length": 4, "width": 1, "height": 1 }, "origin": "mac" }),
-            serde_json::json!({ "files": ["/Users/dat/a"], "origin": "mac" }),
+            serde_json::json!({ "files": ["/Users/me/a"], "origin": "mac" }),
         ] {
             assert!(refusal(System::MacOS, &set(json)).is_none());
         }
@@ -769,7 +769,7 @@ mod tests {
                 "{path:?}"
             );
         }
-        assert!(check_set_on(System::Windows, &files(&["/Users/dat/a"]), None).is_err());
+        assert!(check_set_on(System::Windows, &files(&["/Users/me/a"]), None).is_err());
     }
 
     #[test]
