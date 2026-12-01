@@ -83,9 +83,8 @@ impl Watcher {
                 y,
                 width,
                 height,
-                dpi: monitor_dpi(x, y).ok_or_else(|| {
-                    RpcError::new(RpcError::SYSTEM_ERROR, "cannot read the display's DPI")
-                })?,
+                dpi: monitor_dpi(x, y)
+                    .ok_or_else(|| RpcError::failed("cannot read the display's DPI"))?,
             }),
             None => None,
         };

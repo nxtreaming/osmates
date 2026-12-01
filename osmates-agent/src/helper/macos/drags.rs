@@ -121,7 +121,7 @@ impl Drags {
             }
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                return Err(failed(
+                return Err(RpcError::failed(
                     "no window of the helper waits for the host's pointer",
                 ));
             }
@@ -151,7 +151,7 @@ impl Drags {
             }
             _ => {
                 self.surface.close(id);
-                Err(failed("the helper's window did not show"))
+                Err(RpcError::failed("the helper's window did not show"))
             }
         }
     }
@@ -192,7 +192,7 @@ impl Drags {
                 Some(Event::Ended(effect)) => return Ok(Dropped { effect }),
                 Some(Event::Failed(error)) => return Err(error),
                 Some(_) => {}
-                None => return Err(failed("the drag in the guest did not end")),
+                None => return Err(RpcError::failed("the drag in the guest did not end")),
             }
         }
     }
@@ -254,10 +254,6 @@ impl Drags {
 
 fn next(events: &mpsc::Receiver<Event>, wait: Duration) -> Option<Event> {
     events.recv_timeout(wait).ok()
-}
-
-fn failed(message: &str) -> RpcError {
-    RpcError::new(RpcError::SYSTEM_ERROR, message)
 }
 
 // What a drag's operation did, as NSDragOperation names it: copy 1, link 2, generic 4, move 16.

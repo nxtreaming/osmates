@@ -127,13 +127,12 @@ public protocol GuestAgent: Sendable {
 // A connection to the guest's agent, of whatever build. Only an agent of the app's build serves requests; any other is
 // replaced first (ADR-0040).
 public struct GuestAgentConnection: Sendable {
-    // Nil for an agent from before ADR-0040, which does not say who it is and cannot be updated.
-    public var identity: GuestAgentIdentity?
+    public var identity: GuestAgentIdentity
     // Set when the agent speaks the host's protocol.
     public var agent: (any GuestAgent)?
     public var updater: any GuestAgentUpdater
 
-    public init(identity: GuestAgentIdentity?, agent: (any GuestAgent)?, updater: any GuestAgentUpdater) {
+    public init(identity: GuestAgentIdentity, agent: (any GuestAgent)?, updater: any GuestAgentUpdater) {
         self.identity = identity
         self.agent = agent
         self.updater = updater

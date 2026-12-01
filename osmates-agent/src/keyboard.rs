@@ -25,12 +25,6 @@ pub struct Key {
     pub dead: bool,
 }
 
-// What the session helper's "keyboard" takes: nothing.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[cfg_attr(not(windows), expect(dead_code))]
-pub struct NoParams {}
-
 // Set 1 scan codes of the digit row, the three letter rows, Space and the ISO, ろ and ¥ keys.
 #[cfg_attr(not(any(windows, test)), expect(dead_code))]
 pub const SCAN_CODES: [u16; 51] = [
@@ -82,12 +76,8 @@ pub fn layout() -> Result<Layout, RpcError> {
                 &[],
                 std::time::Duration::ZERO,
             )?;
-            serde_json::from_value(answer).map_err(|error| {
-                RpcError::new(
-                    RpcError::SYSTEM_ERROR,
-                    format!("the session helper's layout: {error}"),
-                )
-            })
+            serde_json::from_value(answer)
+                .map_err(|error| RpcError::failed(format!("the session helper's layout: {error}")))
         }
         Err(error) if error.code == RpcError::NOT_SIGNED_IN => crate::logon::keyboard(),
         Err(error) => Err(error),

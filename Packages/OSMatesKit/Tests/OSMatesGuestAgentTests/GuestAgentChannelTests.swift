@@ -31,6 +31,7 @@ private func package(_ payload: Data) throws -> GuestAgentPackage {
 }
 
 @Suite(.timeLimit(.minutes(1))) struct GuestAgentChannelTests {
+    // A 0.1.0 agent also names its methods, which the host ignores.
     @Test func helloCarriesTheIdentity() async throws {
         var identity = ScriptedAgent.identity
         identity["failedUpdate"] = ["build": String(repeating: "b", count: 64), "reason": "line one\nline two"]
@@ -47,7 +48,7 @@ private func package(_ payload: Data) throws -> GuestAgentPackage {
                 == GuestAgentIdentity(
                     version: "0.2.0", build: try GuestAgentBuild(String(repeating: "3fa2c1d0", count: 8)),
                     system: .linux, architecture: "aarch64", failedUpdate: failed))
-        #expect(connection.identity?.description == "0.2.0 (3fa2c1d0)")
+        #expect(connection.identity.description == "0.2.0 (3fa2c1d0)")
         #expect(connection.agent != nil)
         #expect(connection.updater.isConnected)
     }
@@ -70,6 +71,7 @@ private func package(_ payload: Data) throws -> GuestAgentPackage {
         #expect(client.isConnected)
     }
 
+    // An older build's `versions` beside the identity is ignored.
     @Test func anAgentOfAnotherProtocolConnectsForUpdatesOnly() async throws {
         let writes = Log<Int>()
         let agent = try ScriptedAgent(
@@ -87,13 +89,12 @@ private func package(_ payload: Data) throws -> GuestAgentPackage {
         try await connection.updater.send(try package(Data("agent".utf8)))
 
         #expect(connection.agent == nil)
-        #expect(connection.identity?.build.short == "3fa2c1d0")
+        #expect(connection.identity.build.short == "3fa2c1d0")
         #expect(writes.all == [0])
     }
 
-    // The runner refuses such an agent and keeps its connection open.
     @Test(arguments: [false, true])
-    func anAgentWithoutAnIdentityPredatesUpdates(servesVersion: Bool) async throws {
+    func aHelloWithoutAnIdentityClosesTheConnection(servesVersion: Bool) async throws {
         let agent = try ScriptedAgent(
             hello: servesVersion
                 ? ScriptedAgent.greeting(
@@ -102,11 +103,11 @@ private func package(_ payload: Data) throws -> GuestAgentPackage {
                     error: -32002, message: "protocol version 2 is not supported", details: ["versions": [1]])
         ) { _, _, _, _ in .hangUp }
 
-        let connection = try await agent.connection()
-
-        #expect(connection.identity == nil)
-        #expect(connection.agent == nil)
-        #expect(connection.updater.isConnected)
+        await #expect {
+            try await agent.connection()
+        } throws: { error in
+            if case .guestAgentUnavailable = error as? ServiceError { true } else { false }
+        }
     }
 
     @Test(arguments: ["a build that is not one", "a long version", "an unknown system", "a long reason"])

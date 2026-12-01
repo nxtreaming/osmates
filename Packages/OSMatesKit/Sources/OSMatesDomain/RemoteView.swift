@@ -7,9 +7,8 @@ public enum RemoteViewReason: String, Codable, Hashable, Sendable, CaseIterable 
     // The worker's, while the guest's agent can't capture yet.
     case agentNotUp, agentTooOld
     // A source in the guest says these in `held`.
-    case displayAsleep, captureSuspended, screenRecordingNotAllowed, screenRecordingToConfirm, loginWindow, locked
-    case loginScreen, nobodySignedIn, sessionInactive, noPortal, portalTooOld, noPipeWire, consent, consentRefused
-    case installingHelper, helperInstallFailed, unsupportedFormat, displayTooLarge, captureFailed, waylandUnsupported
+    case displayAsleep, captureSuspended, screenRecordingNotAllowed, loginWindow, locked, loginScreen, nobodySignedIn
+    case unsupportedFormat, displayTooLarge, captureFailed, waylandUnsupported
 
     // One byte on the capture connection and on the view's wire; the guest's agent keeps the same table.
     public var code: UInt8 {
@@ -17,19 +16,10 @@ public enum RemoteViewReason: String, Codable, Hashable, Sendable, CaseIterable 
         case .displayAsleep: 1
         case .captureSuspended: 2
         case .screenRecordingNotAllowed: 3
-        case .screenRecordingToConfirm: 4
         case .loginWindow: 5
         case .locked: 6
         case .loginScreen: 7
         case .nobodySignedIn: 8
-        case .sessionInactive: 9
-        case .noPortal: 10
-        case .portalTooOld: 11
-        case .noPipeWire: 12
-        case .consent: 13
-        case .consentRefused: 14
-        case .installingHelper: 15
-        case .helperInstallFailed: 16
         case .unsupportedFormat: 17
         case .displayTooLarge: 18
         case .captureFailed: 19
@@ -54,12 +44,9 @@ public enum RemoteViewReason: String, Codable, Hashable, Sendable, CaseIterable 
     public var isTemporary: Bool {
         switch self {
         case .notRunning, .tooManyViews, .agentNotUp, .agentTooOld, .displayAsleep, .captureSuspended,
-            .screenRecordingNotAllowed,
-            .screenRecordingToConfirm, .loginWindow, .locked, .loginScreen, .nobodySignedIn, .sessionInactive, .consent,
-            .installingHelper, .captureFailed:
+            .screenRecordingNotAllowed, .loginWindow, .locked, .loginScreen, .nobodySignedIn, .captureFailed:
             true
-        case .noDisplay, .noPortal, .portalTooOld, .noPipeWire, .consentRefused, .helperInstallFailed,
-            .unsupportedFormat, .displayTooLarge, .waylandUnsupported:
+        case .noDisplay, .unsupportedFormat, .displayTooLarge, .waylandUnsupported:
             false
         }
     }

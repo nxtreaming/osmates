@@ -532,3 +532,14 @@ date: 2026-11-10
   person's Funnel as ADR-0194 decides, not after 1.0. The tailnet page serves its authorization endpoint at
   `/oauth/authorize` for a signed-in passkey, and Cloud Clients serve only while the page does, under its certificate.
   The browser itself still uses no Funnel and no `tailscale serve`.
+- 2026-12-01, what no source sends and nobody reads leaves the capture connection:
+  1. **Held reasons.** `held` keeps the codes a source sends: 1 to 3, 5 to 8 and 17 to 21. `screenRecordingToConfirm`
+     (4), `sessionInactive` (9) and the portal's `noPortal`, `portalTooOld`, `noPipeWire`, `consent`,
+     `consentRefused`, `installingHelper` and `helperInstallFailed` (10 to 16) go with their words; a guest that sends
+     one breaks the protocol. The portal's capture brings back the codes it needs when it is built.
+  2. **Formats.** The agent ignores `capture/open`'s `formats`, as each source picks its own format and the worker's
+     stream checks the FourCC it gets. The worker still sends them, since a 0.1.0 agent refuses `capture/open`
+     without them.
+  3. **Sources.** `format` keeps the sources that send: 1 (X11), 3 (macOS) and 4 (console). Source 2 (Wayland) goes,
+     and a guest that sends it breaks the protocol.
+  - Changes: decisions 4, 5 and 7; the `osmates-capture` amendment's `screenRecordingToConfirm`.

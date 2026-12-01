@@ -5,10 +5,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use osmates_agent::clipboard_formats;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
-use crate::clipboard::formats;
 use crate::helper::Resident;
 use crate::identity::hex;
 use crate::process::PROCESSES;
@@ -295,7 +295,7 @@ fn windows_reads_the_dibv5_the_helper_sets() {
     };
     assert_eq!(hex("PNG"), png);
     let dib = hex("DeviceIndependentBitmap");
-    let layout = formats::dib_layout(&dib).unwrap();
+    let layout = clipboard_formats::dib_layout(&dib).unwrap();
     let pixel = |x: usize, y: usize| {
         let row = if layout.top_down { y } else { 1 - y };
         let at = layout.offset + row * 8 + x * 4;
@@ -308,7 +308,7 @@ fn windows_reads_the_dibv5_the_helper_sets() {
 #[test]
 fn the_helper_reads_a_dibv5_from_another_program() {
     let _turn = turn();
-    let dib = formats::dibv5_from_bgra(2, 2, &PIXELS);
+    let dib = clipboard_formats::dibv5_from_bgra(2, 2, &PIXELS);
     let digits: String = dib.iter().map(|byte| format!("{byte:02x}")).collect();
     powershell(&format!(
         "$h = '{digits}'; $b = [byte[]]::new($h.Length / 2); \

@@ -11,8 +11,6 @@ pub const MAX_RUNS: usize = 512;
 pub const MAX_BAND: usize = 4 << 20;
 pub const MAX_PIXELS: u64 = 16_777_216;
 pub const SIDES: std::ops::RangeInclusive<u32> = 64..=8192;
-// The rect header and 4 MiB of pixels.
-pub const MAX_PAYLOAD: usize = 8 + MAX_BAND;
 
 const FORMAT: u8 = 0x01;
 const RECT: u8 = 0x02;
@@ -37,14 +35,6 @@ impl PixelFormat {
         }
     }
 
-    pub fn named(name: &str) -> Option<PixelFormat> {
-        match name {
-            "BGRA" => Some(PixelFormat::Bgra),
-            "420v" => Some(PixelFormat::Yuv420v),
-            _ => None,
-        }
-    }
-
     pub fn bytes(self, width: u32, height: u32) -> usize {
         let pixels = width as usize * height as usize;
         match self {
@@ -57,7 +47,6 @@ impl PixelFormat {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     X11 = 1,
-    Wayland = 2,
     MacOS = 3,
     Console = 4,
 }
@@ -68,19 +57,10 @@ pub enum Held {
     DisplayAsleep = 1,
     CaptureSuspended = 2,
     ScreenRecordingNotAllowed = 3,
-    ScreenRecordingToConfirm = 4,
     LoginWindow = 5,
     Locked = 6,
     LoginScreen = 7,
     NobodySignedIn = 8,
-    SessionInactive = 9,
-    NoPortal = 10,
-    PortalTooOld = 11,
-    NoPipeWire = 12,
-    Consent = 13,
-    ConsentRefused = 14,
-    InstallingHelper = 15,
-    HelperInstallFailed = 16,
     UnsupportedFormat = 17,
     DisplayTooLarge = 18,
     CaptureFailed = 19,
@@ -249,10 +229,6 @@ impl Grid {
 
     pub fn is_empty(&self) -> bool {
         !self.cells.contains(&true)
-    }
-
-    pub fn mark_all(&mut self) {
-        self.cells.fill(true);
     }
 
     pub fn clear(&mut self) {

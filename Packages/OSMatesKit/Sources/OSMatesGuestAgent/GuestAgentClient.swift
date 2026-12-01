@@ -21,7 +21,7 @@ public final class GuestAgentClient: GuestAgent {
         self.system = system
     }
 
-    // Any agent that answers hello connects; only one that identifies itself and serves this protocol gets a client.
+    // Any agent that answers hello connects; only one that serves this protocol gets a client.
     public static func connect(
         over connection: FileHandle, replyTimeout: Duration = .seconds(30),
         frozenTime: @escaping @Sendable () -> Duration = { .zero }, clock: any Clock<Duration> = SuspendingClock()
@@ -30,9 +30,7 @@ public final class GuestAgentClient: GuestAgent {
             over: connection, replyTimeout: replyTimeout, frozenTime: frozenTime, clock: clock)
         do {
             let (identity, servesVersion) = try await channel.hello(version: protocolVersion)
-            let agent = identity.flatMap { identity in
-                servesVersion ? GuestAgentClient(channel: channel, system: identity.system) : nil
-            }
+            let agent = servesVersion ? GuestAgentClient(channel: channel, system: identity.system) : nil
             return GuestAgentConnection(identity: identity, agent: agent, updater: channel)
         } catch {
             channel.close(because: .guestAgentUnavailable("The agent did not greet the host."))
@@ -849,33 +847,35 @@ public final class GuestAgentClient: GuestAgent {
         return String(repeating: "0", count: 16 - digits.count) + digits
     }
 
-    // MARK: - An app's windows (ADR-0202)
+    #if DEBUG
+        // MARK: - An app's windows (ADR-0202)
 
-    // The helper may hold the call 2 seconds past `wait`.
-    public func watchWindows(of app: AppWindowApp, after generation: UInt64?, waiting wait: Duration) async throws
-        -> AppWindowList
-    {
-        guard app.isValid, wait <= .seconds(10) else {
-            throw ServiceError.invalidGuestRequest(
-                "A watch of windows takes an image name without a folder, or a process, and waits 10 seconds at most."
-            )
-        }
-        let params: WindowsWatchParams =
-            switch app {
-            case .image(let name):
-                WindowsWatchParams(process: name, pid: nil, after: generation, waitMs: Self.milliseconds(wait))
-            case .process(let pid):
-                WindowsWatchParams(process: nil, pid: pid, after: generation, waitMs: Self.milliseconds(wait))
+        // The helper may hold the call 2 seconds past `wait`.
+        public func watchWindows(of app: AppWindowApp, after generation: UInt64?, waiting wait: Duration) async throws
+            -> AppWindowList
+        {
+            guard app.isValid, wait <= .seconds(10) else {
+                throw ServiceError.invalidGuestRequest(
+                    "A watch of windows takes an image name without a folder, or a process, "
+                        + "and waits 10 seconds at most.")
             }
-        let list: AppWindowList = try await channel.call(
-            "windows/watch", params, timeout: wait + GuestRequest.waitMargin * 2)
-        do {
-            try list.validate()
-        } catch {
-            throw channel.violation(error.description)
+            let params: WindowsWatchParams =
+                switch app {
+                case .image(let name):
+                    WindowsWatchParams(process: name, pid: nil, after: generation, waitMs: Self.milliseconds(wait))
+                case .process(let pid):
+                    WindowsWatchParams(process: nil, pid: pid, after: generation, waitMs: Self.milliseconds(wait))
+                }
+            let list: AppWindowList = try await channel.call(
+                "windows/watch", params, timeout: wait + GuestRequest.waitMargin * 2)
+            do {
+                try list.validate()
+            } catch {
+                throw channel.violation(error.description)
+            }
+            return list
         }
-        return list
-    }
+    #endif
 
     // MARK: - Tunnels (ADR-0084)
 
@@ -988,12 +988,14 @@ public final class GuestAgentClient: GuestAgent {
 
 // MARK: - Messages
 
-private struct WindowsWatchParams: Encodable {
-    let process: String?
-    let pid: UInt32?
-    let after: UInt64?
-    let waitMs: Int64
-}
+#if DEBUG
+    private struct WindowsWatchParams: Encodable {
+        let process: String?
+        let pid: UInt32?
+        let after: UInt64?
+        let waitMs: Int64
+    }
+#endif
 
 private struct TunnelOpenParams: Encodable {
     let id: String

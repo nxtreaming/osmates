@@ -1,6 +1,6 @@
 use std::io::{self, Read, Write};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 // Only root can bind vsock ports below 1024, so a connection here reaches a root process.
@@ -119,6 +119,10 @@ pub struct Request {
     pub params: Value,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct NoParams {}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct RpcError {
     pub code: i64,
@@ -226,6 +230,10 @@ impl RpcError {
             message: format!("{context}: {error}"),
             data: error.raw_os_error().map(|errno| json!({ "errno": errno })),
         }
+    }
+
+    pub fn failed(message: impl Into<String>) -> Self {
+        RpcError::new(Self::SYSTEM_ERROR, message)
     }
 
     fn to_json(&self) -> Value {

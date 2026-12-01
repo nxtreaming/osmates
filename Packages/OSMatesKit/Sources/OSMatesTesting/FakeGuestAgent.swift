@@ -71,13 +71,13 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
 
     public struct ClockSetting: Sendable {
         public var date: Date
-        public var build: GuestAgentBuild?
+        public var build: GuestAgentBuild
         // How many requests the agent had answered before, heartbeats left out.
         public var requestsBefore: Int
     }
 
     private struct State {
-        var identity: GuestAgentIdentity?
+        var identity: GuestAgentIdentity
         var speaksProtocol = true
         var reachable = true
         var updateOutcomes: [UpdateOutcome] = []
@@ -228,7 +228,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     public let hostCalls = FakeHostCalls()
 
     public init(
-        identity: GuestAgentIdentity? = FakeGuestAgent.identity(),
+        identity: GuestAgentIdentity = FakeGuestAgent.identity(),
         respond: @escaping Responder = { _ in GuestCommandResult(exitCode: 0) }
     ) {
         state = Mutex(State(identity: identity))
@@ -267,8 +267,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
 
     public static let packages: [GuestAgentPackage] = [.linux, .macOS, .windows].map { package(for: $0) }
 
-    // Nil for an agent from before ADR-0040.
-    public var identity: GuestAgentIdentity? {
+    public var identity: GuestAgentIdentity {
         get { state.withLock { $0.identity } }
         set { state.withLock { $0.identity = newValue } }
     }
@@ -361,11 +360,11 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
                 state.identity = Self.identity(package.agentBuild, system: package.system)
                 state.speaksProtocol = true
             case .keepsItsBuild(let reason):
-                state.identity?.failedUpdate = reason.map {
+                state.identity.failedUpdate = reason.map {
                     GuestAgentFailedUpdate(build: package.agentBuild, reason: $0)
                 }
             case .restarts:
-                state.identity?.failedUpdate = nil
+                state.identity.failedUpdate = nil
                 state.connected = false
                 throw ServiceError.guestAgentUnavailable("The guest closed the connection.")
             case .becomes(let other):
@@ -1856,7 +1855,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
                 throw ServiceError.guestAgentUnavailable(state.clockRefusal)
             }
             let requests = state.answered.filter { $0 != "session/state" && $0 != "clock/set" }.count
-            state.clockSettings.append(ClockSetting(date: date, build: state.identity?.build, requestsBefore: requests))
+            state.clockSettings.append(ClockSetting(date: date, build: state.identity.build, requestsBefore: requests))
         }
     }
 

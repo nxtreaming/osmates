@@ -234,6 +234,7 @@ mod windows {
     use std::ptr;
     use std::time::{Duration, Instant};
 
+    use osmates_agent::clipboard_formats::dropfiles;
     use windows_sys::Win32::Foundation::{
         DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, E_NOINTERFACE,
         ERROR_CLASS_ALREADY_EXISTS, GlobalFree, HWND, POINTL, S_OK,
@@ -271,7 +272,6 @@ mod windows {
     use windows_sys::core::{BOOL, GUID, HRESULT};
 
     use super::{Dragged, Dropped, Effect, Params, TakeParams, Taken};
-    use crate::clipboard::formats::dropfiles;
     use crate::clipboard::windows::{hdrop_paths, measure};
     use crate::protocol::RpcError;
     use crate::service::wide;
@@ -1228,6 +1228,7 @@ mod tests {
         use std::thread::{self, JoinHandle};
         use std::time::{Duration, Instant};
 
+        use osmates_agent::clipboard_formats::dropfiles;
         use windows_sys::Win32::Foundation::{
             DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, S_OK,
         };
@@ -1251,7 +1252,6 @@ mod tests {
         use windows_sys::core::{BOOL, GUID, HRESULT};
 
         use super::super::windows::DataObject;
-        use crate::clipboard::formats::dropfiles;
         use crate::service::wide;
 
         #[repr(C)]

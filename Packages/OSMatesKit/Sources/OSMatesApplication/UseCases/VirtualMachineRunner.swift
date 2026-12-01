@@ -1855,7 +1855,7 @@ public actor VirtualMachineRunner {
 
     // An agent that serves no requests: another build the update could not replace, or one that breaks the rules.
     private struct Refusal {
-        var identity: GuestAgentIdentity?
+        var identity: GuestAgentIdentity
         var problem: HostText
         var failedUpdate: String?
         // Kept open and idle while that agent runs, so that it is looked at again only once it has gone, not on every
@@ -1998,13 +1998,7 @@ public actor VirtualMachineRunner {
     private func adopt(_ connection: GuestAgentConnection, on machine: any RunningMachine) async -> Bool {
         restarts.agentAnswered()
         agentAnsweredInRun = true
-        guard let identity = connection.identity else {
-            let problem: HostText =
-                "The guest agent does not say which build it is; agents from before ADR-0040 have to be installed "
-                + "again by hand."
-            setAgent(.refused(Refusal(identity: nil, problem: problem, connection: connection.updater)))
-            return true
-        }
+        let identity = connection.identity
         let package: GuestAgentPackage
         switch packageToInstall(for: identity) {
         case .success(let found):
@@ -2150,7 +2144,8 @@ public actor VirtualMachineRunner {
                 }
                 return true
             }
-            guard let identity = next.identity, identity.build == from.build else {
+            let identity = next.identity
+            guard identity.build == from.build else {
                 return await adopt(next, on: machine)
             }
             if applied {

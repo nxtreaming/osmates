@@ -73,7 +73,7 @@ extension VirtualMachineRunnerTests {
     @Test(.timeLimit(.minutes(1))) func aHostileArchitectureIsAGuestPiece() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine(before: { agent in
             HostileGuest.prepare(agent)
-            agent.identity?.architecture = HostileGuest.canary
+            agent.identity.architecture = HostileGuest.canary
         })
         try await eventually { await runner.agentStatus().problem?.quotesGuest == true }
 

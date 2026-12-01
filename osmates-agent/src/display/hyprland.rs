@@ -24,7 +24,7 @@ struct Monitor {
 
 fn monitors(text: &str) -> Result<Vec<Monitor>, RpcError> {
     let monitors: Vec<Monitor> = serde_json::from_str(text)
-        .map_err(|_| RpcError::new(RpcError::SYSTEM_ERROR, "hyprctl returned invalid monitors"))?;
+        .map_err(|_| RpcError::failed("hyprctl returned invalid monitors"))?;
     Ok(monitors
         .into_iter()
         .filter(|monitor| !monitor.disabled)
@@ -42,8 +42,7 @@ fn shown(monitor: &Monitor) -> Result<Shown, RpcError> {
     let scale = whole_scale(monitor)
         .filter(|_| LINUX_SIDES.contains(&monitor.width) && LINUX_SIDES.contains(&monitor.height));
     let Some(scale) = scale else {
-        return Err(RpcError::new(
-            RpcError::SYSTEM_ERROR,
+        return Err(RpcError::failed(
             "Hyprland did not report a supported mode at scale 1 or 2",
         ));
     };
@@ -72,14 +71,13 @@ pub(super) fn set(
         .iter()
         .find(|monitor| monitor.focused)
         .or(initial.first())
-        .ok_or_else(|| RpcError::new(RpcError::SYSTEM_ERROR, "hyprctl shows no active monitor"))?;
+        .ok_or_else(|| RpcError::failed("hyprctl shows no active monitor"))?;
     if monitor.name.is_empty()
         || monitor.name.chars().any(|c| c == ',' || c.is_control())
         || !monitor.refresh_rate.is_finite()
         || monitor.refresh_rate <= 0.0
     {
-        return Err(RpcError::new(
-            RpcError::SYSTEM_ERROR,
+        return Err(RpcError::failed(
             "hyprctl returned an invalid monitor name or refresh rate",
         ));
     }
@@ -91,19 +89,14 @@ pub(super) fn set(
     );
     let answer = run(&["hyprctl", "eval", &rule])?;
     if answer.trim() != "ok" {
-        return Err(RpcError::new(
-            RpcError::SYSTEM_ERROR,
-            "hyprctl refused the monitor mode",
-        ));
+        return Err(RpcError::failed("hyprctl refused the monitor mode"));
     }
     loop {
         let current = monitors(&run(&["hyprctl", "-j", "monitors"])?)?;
         let current = current
             .iter()
             .find(|current| current.name == monitor.name)
-            .ok_or_else(|| {
-                RpcError::new(RpcError::SYSTEM_ERROR, "the Hyprland monitor disappeared")
-            })?;
+            .ok_or_else(|| RpcError::failed("the Hyprland monitor disappeared"))?;
         if (current.width, current.height) == (params.width, params.height)
             && whole_scale(current) == Some(params.scale)
             && (current.refresh_rate - monitor.refresh_rate).abs() < 0.1

@@ -4,8 +4,11 @@
 
 use std::time::Duration;
 
+use osmates_agent::tree::walk::{
+    Content, Expansion, Marks, Pattern, Rect, Refusal, Role, Toggled, in_range,
+};
+
 use super::Action;
-use super::walk::{Content, Expansion, Marks, Pattern, Rect, Refusal, Role, Toggled, in_range};
 
 pub mod source;
 

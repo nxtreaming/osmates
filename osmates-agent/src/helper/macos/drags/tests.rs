@@ -162,10 +162,7 @@ fn a_drop_refuses_what_the_user_cannot_see() {
 #[test]
 fn a_window_that_does_not_show_fails_the_call() {
     let (drags, surface) = drags();
-    *surface.refuses.lock().unwrap() = Some(RpcError::new(
-        RpcError::SYSTEM_ERROR,
-        "AppKit made no window",
-    ));
+    *surface.refuses.lock().unwrap() = Some(RpcError::failed("AppKit made no window"));
     let error = drags.take(TakeParams { x: 0, y: 10 }).unwrap_err();
     assert_eq!(error.message, "AppKit made no window");
     assert!(drags.ready().is_err(), "no window waits");

@@ -112,11 +112,11 @@ mod real {
     use std::io::{self, Read};
     use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
-    use std::thread;
     use std::time::{Duration, Instant};
 
     use super::Session;
     use crate::cf::{self, Cf, Raw};
+    use crate::process::deadline::{Kill, wait_until};
     use crate::protocol::RpcError;
     use crate::session;
 
@@ -203,23 +203,19 @@ mod real {
                 .process_group(0)
                 .spawn()
                 .map_err(|error| RpcError::system("cannot run security", &error))?;
-            let deadline = Instant::now() + APPROVAL_WAIT;
-            let status = loop {
-                match child.try_wait() {
-                    Ok(Some(status)) => break status,
-                    Ok(None) if Instant::now() < deadline => {
-                        thread::sleep(Duration::from_millis(100))
-                    }
-                    Ok(None) => {
-                        // SAFETY: no memory requirements; the group's leader is not reaped yet.
-                        unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL) };
-                        let _ = child.wait();
-                        return Err(RpcError::unavailable(
-                            "no administrator answered the prompt within 60 seconds",
-                        ));
-                    }
-                    Err(error) => return Err(RpcError::system("cannot wait for security", &error)),
+            let status = match wait_until(
+                &mut child,
+                Instant::now() + APPROVAL_WAIT,
+                Duration::from_millis(100),
+                Kill::Group,
+            ) {
+                Ok(Some(status)) => status,
+                Ok(None) => {
+                    return Err(RpcError::unavailable(
+                        "no administrator answered the prompt within 60 seconds",
+                    ));
                 }
+                Err(error) => return Err(RpcError::system("cannot wait for security", &error)),
             };
             if status.success() {
                 return Ok(());

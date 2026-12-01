@@ -3,11 +3,6 @@
 // mode there (ADR-0145, ADR-0190); in macOS, the LaunchAgent that AX allows (ADR-0081); in Linux, a process of the user
 // at the screen, whose session bus admits only that user (ADR-0146).
 
-pub use osmates_agent::helper_wire as wire;
-
-#[cfg(unix)]
-use crate::protocol::RpcError;
-
 #[cfg(any(target_os = "linux", all(test, unix)))]
 pub mod linux;
 
@@ -15,6 +10,9 @@ pub mod linux;
 pub mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::{Resident, listen, report_locale, report_trust, serve_session};
+// The macOS integration base pins helper/macos.rs, which imports this as super::wire.
+#[cfg(target_os = "macos")]
+pub use osmates_agent::helper_wire as wire;
 
 #[cfg(any(windows, test))]
 mod windows;
@@ -24,9 +22,10 @@ pub use windows::{
     serve_resident, set_login_display,
 };
 
-#[cfg(unix)]
-fn failed(message: String) -> RpcError {
-    RpcError::new(RpcError::SYSTEM_ERROR, message)
+// The macOS integration base pins helper/macos.rs, which calls this.
+#[cfg(target_os = "macos")]
+fn failed(message: String) -> crate::protocol::RpcError {
+    crate::protocol::RpcError::failed(message)
 }
 
 #[cfg(unix)]
@@ -36,18 +35,18 @@ fn write_frame(
     data: &[u8],
 ) -> std::io::Result<()> {
     use std::io::Write;
-    stream.write_all(&wire::frame(json, data))
+    stream.write_all(&osmates_agent::helper_wire::frame(json, data))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::wire::{Answer, Calls, Inbox, call_frames, header};
+    use osmates_agent::helper_wire::{Answer, Calls, Inbox, call_frames, header};
 
     // The helper answers a tree as one flat array, which the agent parses whatever its depth: serde_json stops at 128
     // nested levels, and the agent ends a helper whose answer it cannot parse.
     #[test]
     fn tree_and_act_cross_the_pipe_in_frames() {
-        use crate::accessibility::walk::tests::{FakeSource, button, params, read, rect};
+        use crate::accessibility::walk_tests::{FakeSource, button, params, read, rect};
         use crate::accessibility::{Scope, TreeParams};
 
         let params_json =

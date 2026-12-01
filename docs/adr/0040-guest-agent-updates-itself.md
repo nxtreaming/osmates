@@ -210,3 +210,7 @@ Control, when it is on, blocks unsigned code it cannot vouch for.
   it takes.
 - Amended by [ADR-0114](0114-windows-driver-updates-and-display-recovery.md): after an update and the clock, and before `agentConnected` and before it serves, the
   agent installs the app's Windows driver set when the start asks for it.
+- 2026-12-01, point 3: -32002's data carries `identity` only, without `versions`, and `hello`'s result no longer
+  names the agent's methods. The host never read either, so it still takes a 0.1.0 agent's `hello` and updates it.
+  A `hello` without `identity`, in its result or in -32002's data, is a protocol error that closes the connection,
+  as every agent sends one; the refusal that asked to install such an agent again by hand is gone.

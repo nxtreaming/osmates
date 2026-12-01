@@ -17,10 +17,9 @@ use std::io::{self, Write};
 use std::os::fd::{AsRawFd, RawFd};
 use std::time::Duration;
 
-use osmates_agent::capture_wire::{
-    FromWorker, Held, Pacer, PixelFormat, held_message, read_from_worker,
-};
+use osmates_agent::capture_wire::{FromWorker, Held, Pacer, held_message, read_from_worker};
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 
 use crate::protocol::RpcError;
 
@@ -29,14 +28,15 @@ use crate::protocol::RpcError;
 #[serde(deny_unknown_fields)]
 pub struct OpenParams {
     pub interval_ms: u64,
-    pub formats: Vec<String>,
+    // The host still sends it, as a 0.1.0 agent requires it; each source picks its own format.
+    #[serde(rename = "formats")]
+    _formats: IgnoredAny,
     pub max_pixels: u64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Open {
     pub interval: Duration,
-    pub formats: Vec<PixelFormat>,
     pub max_pixels: u64,
 }
 
@@ -45,17 +45,6 @@ impl Open {
         if !(16..=1000).contains(&params.interval_ms) {
             return Err(RpcError::invalid_params("interval_ms is outside 16...1000"));
         }
-        let formats = params
-            .formats
-            .iter()
-            .map(|name| PixelFormat::named(name))
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| {
-                RpcError::invalid_params("formats names a format other than BGRA and 420v")
-            })?;
-        if !formats.contains(&PixelFormat::Bgra) {
-            return Err(RpcError::invalid_params("formats has to take BGRA"));
-        }
         if !(4096..=osmates_agent::capture_wire::MAX_PIXELS).contains(&params.max_pixels) {
             return Err(RpcError::invalid_params(
                 "max_pixels is outside the canvas cap",
@@ -63,7 +52,6 @@ impl Open {
         }
         Ok(Open {
             interval: Duration::from_millis(params.interval_ms),
-            formats,
             max_pixels: params.max_pixels,
         })
     }
@@ -465,23 +453,27 @@ mod macos {
 mod tests {
     use super::*;
 
-    fn params(interval_ms: u64, formats: &[&str], max_pixels: u64) -> OpenParams {
+    fn params(interval_ms: u64, max_pixels: u64) -> OpenParams {
         OpenParams {
             interval_ms,
-            formats: formats.iter().map(|name| name.to_string()).collect(),
+            _formats: IgnoredAny,
             max_pixels,
         }
     }
 
     #[test]
-    fn an_open_takes_its_interval_formats_and_cap_within_bounds() {
-        let open = Open::checked(params(33, &["BGRA", "420v"], 5_184_000)).unwrap();
+    fn an_open_takes_its_interval_and_cap_within_bounds() {
+        let open = Open::checked(params(33, 5_184_000)).unwrap();
         assert_eq!(open.interval, Duration::from_millis(33));
-        assert_eq!(open.formats, [PixelFormat::Bgra, PixelFormat::Yuv420v]);
-        assert!(Open::checked(params(5, &["BGRA"], 5_184_000)).is_err());
-        assert!(Open::checked(params(33, &["RGBA"], 5_184_000)).is_err());
-        assert!(Open::checked(params(33, &["420v"], 5_184_000)).is_err());
-        assert!(Open::checked(params(33, &["BGRA"], 1 << 30)).is_err());
+        assert_eq!(open.max_pixels, 5_184_000);
+        assert!(Open::checked(params(5, 5_184_000)).is_err());
+        assert!(Open::checked(params(33, 1 << 30)).is_err());
+        assert!(
+            serde_json::from_str::<OpenParams>(
+                r#"{"interval_ms":33,"formats":["BGRA","420v"],"max_pixels":5184000}"#
+            )
+            .is_ok()
+        );
         assert!(
             serde_json::from_str::<OpenParams>(
                 r#"{"interval_ms":33,"formats":[],"max_pixels":1,"x":1}"#
@@ -592,7 +584,7 @@ mod tests {
         }
 
         fn open() -> Open {
-            Open::checked(params(33, &["BGRA", "420v"], 5_184_000)).unwrap()
+            Open::checked(params(33, 5_184_000)).unwrap()
         }
 
         fn link() -> (Link, UnixStream) {

@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use super::*;
+use osmates_agent::tree::walk::*;
+
 use crate::accessibility::refs::Refs;
 use crate::accessibility::uia::{
     self, Call, Desktop, Detail, Focus, Patterns, RangeProps, Raw, Window, control,

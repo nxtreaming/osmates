@@ -5,14 +5,15 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::Instant;
 
+use osmates_agent::tree::walk::{
+    Bounds, Check, Fault, Pattern, Props, Rect, Refusal, Root, Source,
+};
+
 use super::{
     CgWindow, Container, Detail, Frame, PROBE, Parent, Screen, Settable, Setting, Value, action,
     attribute, choose, clips, closes_on_focus, content, detail, error, intersect, is_password,
     locked, marks, name, native, needs_title_element, parent_of, pixels, raw, role, same_frame,
     settable_checks, shows_windows, takes, timeout, to_pixels,
-};
-use crate::accessibility::walk::{
-    Bounds, Check, Fault, Pattern, Props, Rect, Refusal, Root, Source,
 };
 use crate::accessibility::{Action, Scope};
 use crate::protocol::RpcError;
@@ -983,7 +984,7 @@ impl<S: System> Source for AxSource<S> {
             .map_err(fault)?;
         Ok(match first(values) {
             Value::Text(text) | Value::Url(text) => text,
-            Value::Number(number) => crate::accessibility::walk::number(number),
+            Value::Number(number) => osmates_agent::tree::walk::number(number),
             _ => String::new(),
         })
     }

@@ -187,10 +187,7 @@ mod guest {
         let ran = run(Path::new(DISKUTIL), arguments, &ENVIRONMENT)
             .map_err(|error| RpcError::system("cannot run diskutil", &error))?;
         if !ran.succeeded() {
-            return Err(RpcError::new(
-                RpcError::SYSTEM_ERROR,
-                ran.failure("diskutil"),
-            ));
+            return Err(RpcError::failed(ran.failure("diskutil")));
         }
         let mut plutil = Command::new("/usr/bin/plutil")
             .args(["-convert", "json", "-o", "-", "-"])
@@ -210,14 +207,10 @@ mod guest {
             .into();
         let _ = writer.join();
         if !output.succeeded() {
-            return Err(RpcError::new(
-                RpcError::SYSTEM_ERROR,
-                output.failure("plutil"),
-            ));
+            return Err(RpcError::failed(output.failure("plutil")));
         }
-        serde_json::from_slice(&output.stdout).map_err(|error| {
-            RpcError::new(RpcError::SYSTEM_ERROR, format!("plutil's JSON: {error}"))
-        })
+        serde_json::from_slice(&output.stdout)
+            .map_err(|error| RpcError::failed(format!("plutil's JSON: {error}")))
     }
 }
 

@@ -7,9 +7,6 @@ rust-version = "1.98"
 license = "MIT"
 publish = false
 
-[lib]
-path = "src/lib.rs"
-
 [features]
 # The protocol of another build, which `make integration` installs for the host to replace (ADR-0040).
 other-protocol = []
@@ -92,7 +89,8 @@ windows-sys = { version = "0.61.2", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
-[dev-dependencies]
+# Linux tests take zbus's re-export (ADR-0146).
+[target.'cfg(not(target_os = "linux"))'.dev-dependencies]
 zvariant = { version = "5.15.1", default-features = false }
 
 [lints.rust]

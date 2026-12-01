@@ -75,10 +75,9 @@ fn can_shut_down(uid: libc::uid_t, systemd: bool) -> Result<(), RpcError> {
     if uid == 0 {
         return Ok(());
     }
-    Err(RpcError::new(
-        RpcError::SYSTEM_ERROR,
-        format!("only root can shut the guest down, and the agent runs as user {uid}"),
-    ))
+    Err(RpcError::failed(format!(
+        "only root can shut the guest down, and the agent runs as user {uid}"
+    )))
 }
 
 // Once power/off's answer is out, so a failure reaches only the agent's log.
@@ -114,14 +113,11 @@ fn shut_down_with(name: &str, program: &std::path::Path, args: &[&str]) -> Resul
     }
     let said = String::from_utf8_lossy(&output.stderr);
     let last = said.lines().rev().find(|line| !line.trim().is_empty());
-    Err(RpcError::new(
-        RpcError::SYSTEM_ERROR,
-        format!(
-            "{name} failed ({}): {}",
-            output.status,
-            last.unwrap_or("it said nothing").trim()
-        ),
-    ))
+    Err(RpcError::failed(format!(
+        "{name} failed ({}): {}",
+        output.status,
+        last.unwrap_or("it said nothing").trim()
+    )))
 }
 
 // Stand-ins for shutdown(8) and systemctl: the real ones would shut the host down.

@@ -73,8 +73,8 @@
         },
         {
           "from": "agent",
-          "header": "0000019600000000",
-          "json": "{\"error\":{\"code\":-32002,\"data\":{\"identity\":{\"arch\":\"aarch64\",\"build\":\"ac5878045946f809b0fd28ae2857eefc381a8f8903909dae616ccc424a6b1688\",\"failedUpdate\":{\"build\":\"44575cf5b28512d75644bf54a517dcef304ff809fd511747621b4d64f19aac66\",\"reason\":\"the new agent did not answer within 60 seconds\"},\"os\":\"linux\",\"version\":\"0.2.0\"},\"versions\":[2]},\"message\":\"protocol version 1 is not supported\"},\"id\":1,\"jsonrpc\":\"2.0\"}",
+          "header": "0000018700000000",
+          "json": "{\"error\":{\"code\":-32002,\"data\":{\"identity\":{\"arch\":\"aarch64\",\"build\":\"ac5878045946f809b0fd28ae2857eefc381a8f8903909dae616ccc424a6b1688\",\"failedUpdate\":{\"build\":\"44575cf5b28512d75644bf54a517dcef304ff809fd511747621b4d64f19aac66\",\"reason\":\"the new agent did not answer within 60 seconds\"},\"os\":\"linux\",\"version\":\"0.2.0\"}},\"message\":\"protocol version 1 is not supported\"},\"id\":1,\"jsonrpc\":\"2.0\"}",
           "data": ""
         },
         {

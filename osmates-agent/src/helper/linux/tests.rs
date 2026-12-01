@@ -243,7 +243,7 @@ fn an_idle_helper_ends_after_ten_minutes() {
     assert_eq!(ended.recv_timeout(Duration::from_secs(5)), Ok(0));
 }
 
-const KEEP_FOR_TESTS: Duration = crate::accessibility::walk::KEEP;
+const KEEP_FOR_TESTS: Duration = osmates_agent::tree::walk::KEEP;
 
 #[test]
 fn frames_cross_the_socket_pair() {
