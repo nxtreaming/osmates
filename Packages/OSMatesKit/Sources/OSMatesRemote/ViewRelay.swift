@@ -98,8 +98,6 @@ final class BoundedWriter: Sendable {
         return !state.withLock { $0.failed }
     }
 
-    var pending: Int { state.withLock { $0.pending.count } }
-
     private func flush() {
         state.withLock { state in
             guard !state.waits, !state.failed, !state.pending.isEmpty else { return }

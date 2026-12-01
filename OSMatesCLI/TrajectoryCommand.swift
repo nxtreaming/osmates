@@ -97,7 +97,7 @@ struct TrajectoryCommand: AsyncParsableCommand {
             let script = try check.map { path in
                 let path = VirtualMachineCommand.Copy.absolute(path)
                 do {
-                    return (path, try Data(contentsOf: URL(filePath: path)))
+                    return try Data(contentsOf: URL(filePath: path))
                 } catch {
                     throw ValidationError("\(path) can't be read: \(error.localizedDescription)")
                 }
@@ -108,9 +108,9 @@ struct TrajectoryCommand: AsyncParsableCommand {
             }
             let request = TrajectoryRunRequest(
                 source: machine, task: TrajectoryTask(id: taskID, instruction: task), count: count, agent: program,
-                workingDirectory: FileManager.default.currentDirectoryPath, check: script?.0, parallel: parallel,
-                folder: folder, timeout: .seconds(timeout))
-            let plan = try await batch.plan(request, check: script?.1)
+                workingDirectory: FileManager.default.currentDirectoryPath, parallel: parallel, folder: folder,
+                timeout: .seconds(timeout))
+            let plan = try await batch.plan(request, check: script)
             try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
             printError(
                 "Running \(count) \(count == 1 ? "clone" : "clones") of \(plan.source.name), \(plan.concurrent) at "

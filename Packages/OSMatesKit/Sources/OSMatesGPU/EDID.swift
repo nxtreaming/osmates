@@ -36,7 +36,6 @@ public struct EDID: Equatable, Sendable {
             maximumLuminance: 138, maximumFrameAverageLuminance: 128, minimumLuminance: 1)
 
         public var maximumNits: Double { Self.nits(maximumLuminance) }
-        public var maximumFrameAverageNits: Double { Self.nits(maximumFrameAverageLuminance) }
         public var minimumNits: Double {
             maximumNits * (Double(minimumLuminance) / 255) * (Double(minimumLuminance) / 255) / 100
         }

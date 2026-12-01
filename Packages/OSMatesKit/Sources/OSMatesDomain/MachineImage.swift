@@ -113,8 +113,7 @@ public struct MachineImageConfig: Codable, Hashable, Sendable {
     }
 
     public func encoded() throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let encoder = JSONEncoder.sorted()
         encoder.dateEncodingStrategy = .iso8601
         return try encoder.encode(self)
     }

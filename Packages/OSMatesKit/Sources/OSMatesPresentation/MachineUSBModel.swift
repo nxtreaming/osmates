@@ -105,10 +105,6 @@ public final class MachineUSBModel {
         await load()
     }
 
-    public func dismissFailure() {
-        failure = nil
-    }
-
     // Each device by its own serial, so that one of two of the same model is the one named.
     private func change(_ entry: USBDeviceEntry, _ request: (USBDeviceSelector) async throws -> Void) async {
         let device = entry.device

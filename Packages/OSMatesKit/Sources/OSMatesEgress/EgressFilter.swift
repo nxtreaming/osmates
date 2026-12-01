@@ -155,7 +155,6 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         var hostRead = HostAddressRead(sequence: 0, interfaces: [])
         var hosts = CompiledHosts(HostAddresses([]))
         var generation = 0
-        var readable: (@Sendable () -> Void)?
         var toGuest: [[UInt8]] = []
         var diverts: [DivertKey: DivertEntry] = [:]
         var listenerPorts: [Bool: UInt16] = [:]

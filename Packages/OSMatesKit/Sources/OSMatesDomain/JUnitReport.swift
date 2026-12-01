@@ -18,7 +18,6 @@ public struct JUnitReport: Hashable, Sendable {
     public var tests: Int { suites.reduce(0) { $0 + $1.tests } }
     public var failures: Int { suites.reduce(0) { $0 + $1.failures } }
     public var errors: Int { suites.reduce(0) { $0 + $1.errors } }
-    public var skipped: Int { suites.reduce(0) { $0 + $1.skipped } }
 
     // UTF-8 XML 1.0, written with Foundation's XMLDocument, which escapes markup in text and attributes.
     public func xml() -> Data {

@@ -377,6 +377,6 @@ struct StreamingHasher {
             case .sha256: Array(sha256.finalize())
             case .sha512: Array(sha512.finalize())
             }
-        return FileDigest(algorithm: algorithm, hex: bytes.map { String(format: "%02x", $0) }.joined())
+        return FileDigest(algorithm: algorithm, hex: bytes.hexText)
     }
 }

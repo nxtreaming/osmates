@@ -126,9 +126,3 @@ struct ValueRow<Label: View>: View {
         }
     }
 }
-
-extension ValueRow where Label == Text {
-    init(_ title: String, _ value: String, identifier: String? = nil) {
-        self.init(value, identifier: identifier) { Text(verbatim: title) }
-    }
-}

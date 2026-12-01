@@ -103,18 +103,12 @@ public struct DeviceFingerprint: Hashable, Sendable, Codable, CustomStringConver
     public let hex: String
 
     public init(spki: Data) {
-        hex = SHA256.hash(data: spki).map { String(format: "%02x", $0) }.joined()
+        hex = SHA256.hash(data: spki).hexText
     }
 
     public init?(hex: String) {
         guard hex.isASCIIHex(count: 64, allowingUppercase: false) else { return nil }
         self.hex = hex
-    }
-
-    // A P-256 point as SecKeyCopyExternalRepresentation gives it: 04, X and Y.
-    public init?(p256Point point: Data) {
-        guard let spki = Self.p256SPKI(point) else { return nil }
-        self.init(spki: spki)
     }
 
     // RFC 5480's SubjectPublicKeyInfo for id-ecPublicKey on prime256v1, which only the point follows.

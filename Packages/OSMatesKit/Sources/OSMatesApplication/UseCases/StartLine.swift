@@ -44,10 +44,6 @@ struct StartLine: Sendable {
     var head: Entry? { entries.first }
     var isEmpty: Bool { entries.isEmpty }
 
-    func contains(_ id: VirtualMachineID) -> Bool {
-        entries.contains { $0.id == id }
-    }
-
     func entry(_ id: VirtualMachineID) -> Entry? {
         entries.first { $0.id == id }
     }

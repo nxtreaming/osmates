@@ -423,7 +423,8 @@ public enum SSHConfiguration {
     }
 
     public static func text(for entries: [SSHHostEntry], command: URL) -> String {
-        let proxy = "\(shellQuoted(command.path).replacing("%", with: "%%")) ssh-proxy"
+        // ssh runs ProxyCommand with the person's shell.
+        let proxy = "\(ShellWords.quoted(command.path).replacing("%", with: "%%")) ssh-proxy"
         let blocks = entries.sorted { $0.names.machine < $1.names.machine }.map { entry in
             let user = isPlainUser(entry.user) ? "\n  User \(entry.user)" : ""
             return """
@@ -469,11 +470,6 @@ public enum SSHConfiguration {
     static func quoted(_ path: String) -> String {
         let escaped = path.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"").replacing("%", with: "%%")
         return "\"\(escaped)\""
-    }
-
-    // ssh runs ProxyCommand with the person's shell.
-    public static func shellQuoted(_ text: String) -> String {
-        "'\(text.replacing("'", with: "'\\''"))'"
     }
 }
 

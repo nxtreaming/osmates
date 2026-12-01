@@ -16,7 +16,7 @@ public final class FakeLocalAgents: LocalAgents, LocalAgentFinder, Sendable {
 
     private let state: Mutex<State>
 
-    public init(found: [LocalAgentProgram] = [], info: LocalAgentInfo = LocalAgentInfo(name: "Fake Agent")) {
+    public init(found: [LocalAgentProgram] = [], info: LocalAgentInfo = LocalAgentInfo()) {
         state = Mutex(State(found: found, info: info))
     }
 

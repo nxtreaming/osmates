@@ -319,11 +319,6 @@ public struct Entitlement: Codable, Hashable, Sendable, CustomStringConvertible 
         features.contains(.moreMachines) ? nil : Self.freeMachineLimit
     }
 
-    // A new start, while `holding` machines hold a place; the machines that run never lose theirs.
-    public func admitsStart(whileHolding holding: Int) -> Bool {
-        machineLimit.map { holding < $0 } ?? true
-    }
-
     public func allows(_ feature: EditionFeature, _ use: FeatureUse) -> Bool {
         switch use {
         case .remove: true

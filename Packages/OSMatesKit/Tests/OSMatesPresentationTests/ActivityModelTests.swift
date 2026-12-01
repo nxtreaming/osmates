@@ -251,7 +251,7 @@ import Testing
         store.setData(Data(text.replacing("\"vm_info\"", with: "\"vm_list\"").utf8), of: file)
         let model = await model()
         let changed = try #require(row(model, tool: "vm_list"))
-        #expect(changed.outcome == .changed && !changed.intact && changed.isProblem)
+        #expect(changed.outcome == .changed && changed.isProblem)
         model.filter.problemsOnly = true
         await model.waitForRows()
         #expect(model.rows.contains { $0.id == changed.id })

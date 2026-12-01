@@ -1,4 +1,4 @@
-import OSMatesPresentation
+import OSMatesDomain
 import XCTest
 
 // Help > Acknowledgments and the About panel's credits, from the build's SPDX document (ADR-0087); Help > Known

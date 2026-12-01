@@ -1,5 +1,5 @@
 import AppKit
-import OSMatesPresentation
+import OSMatesDomain
 
 // The standard About panel of the app and of each machine's worker. CFBundleVersion equals the version, so the panel
 // leaves the build out, and a beta says so (ADR-0092).

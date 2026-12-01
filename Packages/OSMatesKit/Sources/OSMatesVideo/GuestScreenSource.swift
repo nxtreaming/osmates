@@ -84,8 +84,6 @@ public actor GuestScreenSource: ViewSource {
         return HubPicture(view: view, hub: hub, stream: stream) { [weak self] in await self?.viewEnded() }
     }
 
-    public var isCapturing: Bool { capture != nil }
-
     private func madeHub() -> ViewHub {
         if let hub { return hub }
         let made = ViewHub(canvas: canvas, interval: interval) { [weak self] in

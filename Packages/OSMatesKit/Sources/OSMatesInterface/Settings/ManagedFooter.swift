@@ -1,5 +1,4 @@
 import OSMatesDomain
-import OSMatesPresentation
 import SwiftUI
 
 // The footer of a control the organization's profile manages, as System Settings marks a managed setting; the key's

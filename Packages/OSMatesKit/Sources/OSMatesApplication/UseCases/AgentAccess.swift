@@ -358,7 +358,7 @@ public actor AgentAccess {
             if allows(copy, at: resolved, held) {
                 return nil
             }
-            copy.folder = folder(for: resolved, direction: copy.direction)
+            copy.folder = folder(for: resolved)
             subject = .copy(copy)
         }
         let key = OneTime(session: session.id, subject: subject)
@@ -378,7 +378,7 @@ public actor AgentAccess {
     }
 
     // The folder an allowance would name: the folder a copy writes into, or the one its source is in.
-    private func folder(for path: ResolvedHostPath, direction: CopyQuestion.Direction) -> String {
+    private func folder(for path: ResolvedHostPath) -> String {
         if !path.missing.isEmpty || (try? files.item(at: path.existing))?.kind == .folder {
             return path.existing
         }

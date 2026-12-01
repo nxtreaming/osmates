@@ -1,6 +1,5 @@
 import ArgumentParser
 import Foundation
-import OSMatesClients
 import OSMatesDomain
 import OSMatesXPC
 

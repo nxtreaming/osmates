@@ -51,7 +51,6 @@ struct MCPCommand: AsyncParsableCommand {
                 AgentSessionHello(processIdentifier: process, kind: .mcp(profile: profile, reportedName: reported.name))
             }
             let service = XPCVirtualMachineService(connection: connection)
-            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
             let toolbox = VirtualMachineToolbox(
                 service: service, jobs: service, access: service, recognizer: VisionTextRecognizer(), profile: profile,
                 openFile: { path in try HandedFiles.open(URL(filePath: (path as NSString).expandingTildeInPath)) },
@@ -61,7 +60,7 @@ struct MCPCommand: AsyncParsableCommand {
                 otherBuild: { daemon in await Handoff.outcome(meeting: daemon, resumed: resuming != nil) })
             try await StdioTransport.serve(resuming: resuming, handOver: Handoff.exec) { send in
                 MCPServer(
-                    toolbox: toolbox, name: "osmates", version: version,
+                    toolbox: toolbox, name: "osmates", version: Bundle.main.releaseVersion,
                     instructions: VirtualMachineToolbox.instructions, edition: service, policy: service,
                     clientName: { reported.name = $0 }, send: send)
             }

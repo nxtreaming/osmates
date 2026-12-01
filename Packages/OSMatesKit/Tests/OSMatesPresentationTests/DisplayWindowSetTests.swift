@@ -15,9 +15,8 @@ import Testing
     @Test func ignoresTheFirstDisplayAndOnesItLacks() {
         var set = DisplayWindowSet(count: 2)
         #expect(set.displayShown(0).isEmpty && set.displayShown(2).isEmpty && set.displayShown(-1).isEmpty)
-        #expect(set.personClosed(0).isEmpty && set.window(of: 0) == .shown)
-        #expect(set.window(of: 5) == nil)
-        #expect(DisplayWindowSet(count: 0).count == 1, "a machine has at least its window")
+        #expect(set.personClosed(0).isEmpty && set.windows == [.shown, .waiting])
+        #expect(DisplayWindowSet(count: 0).windows == [.shown], "a machine has at least its window")
     }
 
     // The person's close holds while the guest keeps drawing; the Dock icon brings it back.

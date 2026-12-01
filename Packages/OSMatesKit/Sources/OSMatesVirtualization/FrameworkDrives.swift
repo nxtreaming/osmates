@@ -84,7 +84,7 @@ struct FrameworkDrives {
                     device: try VirtualMachineConfigurationBuilder.discDevice(clone, uuid: uuid))
             } catch {
                 Self.remove(clone)
-                throw .unreadable((error as NSError).localizedFailureReason ?? error.localizedDescription)
+                throw .unreadable(error.frameworkReason)
             }
         }.get()
     }

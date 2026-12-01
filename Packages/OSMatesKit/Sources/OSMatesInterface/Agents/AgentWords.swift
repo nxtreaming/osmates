@@ -38,10 +38,6 @@ public enum AgentWords {
         }
     }
 
-    public static func signedBy(_ signer: String) -> String {
-        String(localized: "Signed by \(signer)", bundle: .module)
-    }
-
     // Why a duration is missing.
     public static func limit(_ kind: AgentClient.Kind) -> String? {
         switch kind {
@@ -238,12 +234,6 @@ public enum AgentWords {
 
     public static func limited(by profile: AgentProfile) -> String {
         String(localized: "Limited by \(profile.title)", bundle: .module)
-    }
-
-    // A grant row in one line, for a machine's Settings.
-    public static func row(_ row: PermissionsModel.TargetRow) -> String {
-        let parts = [scopes(row.scopes, on: row.target), lasting(row)] + (row.limit.map { [limited(by: $0)] } ?? [])
-        return parts.map { $0 + "." }.joined(separator: " ")
     }
 
     // What making a machine gives its creator: on a clone, what it may do with the origin.

@@ -186,7 +186,7 @@ enum OnboardingFixtures {
 
     static func ssh() -> SSHSetup {
         SSHSetup(
-            includeLines: "", createdLines: "", backup: "", command: "osmates", includeStatus: { .installed },
+            backup: "", command: "osmates", includeStatus: { .installed },
             install: {}, uninstall: {}, openTerminal: { _ in }, openVSCode: { _, _ in }, vsCodeAvailable: { false },
             macNetworks: { SSHSetup.Networks(subnets: [], addresses: []) })
     }

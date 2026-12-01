@@ -23,7 +23,7 @@ enum USBPassthroughFuzz {
         let connection = ScriptedConnection(configuration: configuration(&input))
         guard let descriptors = try? USBPassthroughDescriptors(reading: connection) else { return }
         let device = USBPassthroughDevice(
-            registryID: 1, name: "fuzz", connection: connection, descriptors: descriptors, perform: { $0() },
+            name: "fuzz", connection: connection, descriptors: descriptors, perform: { $0() },
             pause: { _ in }, notice: { _ in })
         device.connect {}
         USBDeviceFuzz.run(device, &input) { input in

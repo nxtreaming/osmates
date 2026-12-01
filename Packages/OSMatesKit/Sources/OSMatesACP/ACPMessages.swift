@@ -28,15 +28,10 @@ enum ACPMessages {
         guard version == protocolVersion else { throw .unsupportedProtocol(version) }
         let capabilities = result["agentCapabilities"]
         let sessions = capabilities?["sessionCapabilities"]
-        let agent = result["agentInfo"]
         return LocalAgentInfo(
-            name: agent?["title"]?.stringValue ?? agent?["name"]?.stringValue,
-            version: agent?["version"]?.stringValue,
             canLoadSessions: capabilities?["loadSession"]?.boolValue == true,
             canResumeSessions: sessions?["resume"]?.objectValue != nil,
-            canListSessions: sessions?["list"]?.objectValue != nil,
-            canCloseSessions: sessions?["close"]?.objectValue != nil,
-            signInMethods: result["authMethods"]?.arrayValue?.compactMap { $0["name"]?.stringValue } ?? [])
+            canListSessions: sessions?["list"]?.objectValue != nil)
     }
 
     static func session(

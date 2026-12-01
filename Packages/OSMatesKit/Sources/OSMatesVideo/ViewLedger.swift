@@ -18,7 +18,6 @@ public struct ViewLedger: Sendable {
 
     public struct Sent: Hashable, Sendable {
         public let sequence: UInt64
-        public let generation: UInt64
         public let bytes: Int
         public let isKeyFrame: Bool
         // Nothing of the view was sent and unacknowledged when it was.
@@ -76,7 +75,7 @@ public struct ViewLedger: Sendable {
             case .pending(_, let reservedAt) = entries[index]
         else { return nil }
         let sent = Sent(
-            sequence: nextSequence, generation: generation, bytes: bytes, isKeyFrame: isKeyFrame,
+            sequence: nextSequence, bytes: bytes, isKeyFrame: isKeyFrame,
             wasLone: sentCount == 0, isDrains: reservation.isDrains, reservedAt: reservedAt, outputAt: now)
         nextSequence += 1
         entries[index] = .sent(sent)

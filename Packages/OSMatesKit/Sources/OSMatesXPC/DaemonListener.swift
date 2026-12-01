@@ -188,10 +188,6 @@ public final class DaemonListener: Sendable {
             throw XPCTransportError.connectionFailed(String(describing: error))
         }
     }
-
-    public func cancel() {
-        restart.cancelListeners()
-    }
 }
 
 // osmatesd that answered restarting exits once that session ends, or 2 seconds after (ADR-0093 point 5).

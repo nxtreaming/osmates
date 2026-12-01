@@ -1,16 +1,17 @@
 import Foundation
 import OSMatesDomain
+import OSMatesProcess
 
 enum SeedImage {
     static let volumeName = "cidata"
 
-    static func write(_ seed: CloudInitSeed, guestAgent: URL?, to iso: URL) throws {
-        try write(.cloudInit(seed), guestAgent: guestAgent, to: iso)
+    static func write(_ seed: CloudInitSeed, guestAgent: URL?, to iso: URL) async throws {
+        try await write(.cloudInit(seed), guestAgent: guestAgent, to: iso)
     }
 
-    static func write(_ seed: MachineSeed, guestAgent: URL?, to iso: URL) throws {
+    static func write(_ seed: MachineSeed, guestAgent: URL?, to iso: URL) async throws {
         do {
-            try DiscImage.write(to: iso, volumeName: volumeName) { folder in
+            try await DiscImage.write(to: iso, volumeName: volumeName) { folder in
                 for (name, text) in seed.files {
                     try Data(text.utf8).write(to: folder.appending(path: name))
                 }
@@ -41,14 +42,14 @@ struct DiscImageError: Error {
 // of the folder, as its El Torito image for UEFI, without emulation, as Microsoft's oscdimg masters Windows media.
 enum DiscImage {
     static func write(
-        to iso: URL, volumeName: String, bootImage: String? = nil, files populate: (URL) throws -> Void
-    ) throws {
+        to iso: URL, volumeName: String, bootImage: String? = nil, files populate: (URL) async throws -> Void
+    ) async throws {
         let folder = FileManager.default.temporaryDirectory.appending(
             path: "osmates-disc-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: folder) }
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try populate(folder)
+            try await populate(folder)
         } catch let error as DiscImageError {
             throw error
         } catch let problem as WindowsMediaProblem {
@@ -71,7 +72,7 @@ enum DiscImage {
                 "-no-emul-boot", "-eltorito-platform", "0xEF", "-boot-load-size", String((size + 511) / 512),
             ]
         }
-        _ = try Tool.run("/usr/bin/hdiutil", arguments + ["-o", iso.path, folder.path])
+        _ = try await Tool.run("/usr/bin/hdiutil", arguments + ["-o", iso.path, folder.path])
     }
 }
 
@@ -79,12 +80,12 @@ enum DiscImage {
 // mounts no volume from, or that lacks an item, is the wrong file (ADR-0104).
 enum MountedImage {
     // Copies `items`, files or folders, from the image into `folder` under the same paths.
-    static func copy(_ items: [String], from image: URL, to folder: URL) throws {
+    static func copy(_ items: [String], from image: URL, to folder: URL) async throws {
         let mountPoint = FileManager.default.temporaryDirectory.appending(
             path: "osmates-media-\(UUID().uuidString)", directoryHint: .isDirectory)
         let output: Data
         do {
-            output = try Tool.run(
+            output = try await Tool.run(
                 "/usr/sbin/diskutil",
                 ["image", "attach", "--plist", "--readOnly", "--nobrowse", "--mountPoint", mountPoint.path, image.path])
         } catch let error as DiscImageError where error.refusesImage {
@@ -94,15 +95,18 @@ enum MountedImage {
             (try? PropertyListSerialization.propertyList(from: output, format: nil) as? [String: Any])?[
                 "system-entities"] as? [[String: Any]] ?? []
         let disk = entities.compactMap { $0["dev-entry"] as? String }.min { $0.count < $1.count } ?? mountPoint.path
-        defer { _ = try? Tool.run("/usr/sbin/diskutil", ["eject", disk]) }
-        guard let volume = entities.lazy.compactMap({ $0["mount-point"] as? String }).first else {
-            throw WindowsMediaProblem.notUDF
+        let copied = Result {
+            guard let volume = entities.lazy.compactMap({ $0["mount-point"] as? String }).first else {
+                throw WindowsMediaProblem.notUDF
+            }
+            for item in items {
+                try copyTree(
+                    URL(filePath: volume, directoryHint: .isDirectory).appending(path: item),
+                    to: folder.appending(path: item), named: item)
+            }
         }
-        for item in items {
-            try copyTree(
-                URL(filePath: volume, directoryHint: .isDirectory).appending(path: item),
-                to: folder.appending(path: item), named: item)
-        }
+        _ = try? await Tool.run("/usr/sbin/diskutil", ["eject", disk])
+        try copied.get()
     }
 
     // Folders are made anew, since the image's are read-only and the copy is deleted; only folders and regular
@@ -127,43 +131,30 @@ enum MountedImage {
 }
 
 enum Tool {
-    // Runs a tool of the system to its end and returns what it printed; one that fails throws what it said.
-    static func run(_ path: String, _ arguments: [String]) throws -> Data {
-        let process = Process()
-        process.executableURL = URL(filePath: path)
-        process.arguments = arguments
-        let output = Pipe()
-        let errors = Pipe()
-        process.standardOutput = output
-        process.standardError = errors
+    // hdiutil, diskutil and ssh-keygen end in seconds; past this a run is ended.
+    static let limit = Duration.seconds(10 * 60)
+
+    // Runs a tool of the system to its end and returns what it printed; one that fails throws what it said. It runs in
+    // a task of its own, so a cancel of the caller leaves it to finish: an attached image is ejected only once diskutil
+    // said where.
+    static func run(_ path: String, _ arguments: [String]) async throws -> Data {
+        let tool = URL(filePath: path)
+        let ran: ChildProcess.Ran
         do {
-            try process.run()
+            ran = try await Task { try await ChildProcess.run(tool, arguments, within: Self.limit) }.value
         } catch {
             throw DiscImageError(reason: error.localizedDescription)
         }
-        // Both pipes are read at once, so that neither fills while the tool waits to write the other. The reader is a
-        // thread of its own: a work item on a queue may wait for the threads this waits on.
-        let said = Said()
-        let read = DispatchSemaphore(value: 0)
-        Thread {
-            said.data = errors.fileHandleForReading.readDataToEndOfFile()
-            read.signal()
-        }.start()
-        let printed = output.fileHandleForReading.readDataToEndOfFile()
-        read.wait()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else {
-            let errors = String(decoding: said.data, as: UTF8.self)
-            // A tool that says nothing on standard error may say why on standard output.
-            let message = errors.isEmpty ? String(decoding: printed, as: UTF8.self) : errors
-            let tool = URL(filePath: path).lastPathComponent
-            throw DiscImageError(reason: "\(tool) exited with \(process.terminationStatus): \(message)", said: message)
+        guard !ran.timedOut else {
+            throw DiscImageError(reason: "\(tool.lastPathComponent) did not finish within 10 minutes")
         }
-        return printed
-    }
-
-    // Written by the reader before it signals.
-    private final class Said: @unchecked Sendable {
-        var data = Data()
+        guard ran.status == 0 else {
+            let errors = String(decoding: ran.errors, as: UTF8.self)
+            // A tool that says nothing on standard error may say why on standard output.
+            let message = errors.isEmpty ? String(decoding: ran.output, as: UTF8.self) : errors
+            throw DiscImageError(
+                reason: "\(tool.lastPathComponent) exited with \(ran.status): \(message)", said: message)
+        }
+        return ran.output
     }
 }

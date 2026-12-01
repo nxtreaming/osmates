@@ -5,7 +5,7 @@ import Testing
 @Suite struct AgentOperationTests {
     let dev = MachineFacts(
         id: VirtualMachineID(), name: "dev", account: "Ana", accountIsAdministrator: true, snapshotCount: 2)
-    let spec = MachineFacts(id: VirtualMachineID(), name: "lab", isInLibrary: false)
+    let spec = MachineFacts(id: VirtualMachineID(), name: "lab")
     let diffs = "/Users/me/Library/Application Support/OSMates/Workspaces"
 
     func process(_ user: String? = nil, desktop: Bool = false) -> GuestProcessRequest {

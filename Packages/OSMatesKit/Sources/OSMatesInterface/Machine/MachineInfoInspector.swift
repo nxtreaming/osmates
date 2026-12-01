@@ -6,7 +6,6 @@ import SwiftUI
 // The facts of a machine that rarely change, each value selectable, with Machine Settings… where they change
 // (ADR-0155 point 8). Nothing the person needs to stay in control is only here.
 public struct MachineInfoInspector: View {
-    @Environment(\.libraryHandlers) private var handlers
     private let facts: MachineOverviewFacts
 
     public init(_ facts: MachineOverviewFacts) {

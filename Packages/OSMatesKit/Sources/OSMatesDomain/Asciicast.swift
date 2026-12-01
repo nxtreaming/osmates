@@ -71,12 +71,11 @@ public struct AsciicastWriter: Sendable {
     }
 
     public var sha256: String {
-        digest.finalize().map { String(format: "%02x", $0) }.joined()
+        digest.finalize().hexText
     }
 
     public mutating func header() -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let encoder = JSONEncoder.sorted()
         let header = Header(
             height: Self.height, timestamp: Int64(start.timeIntervalSince1970.rounded(.down)), title: title,
             version: 2, width: Self.width)

@@ -315,7 +315,7 @@ import Testing
             settled.withLock { $0 = applied }
             return try await runner.applyEgress(.blocked, over: applied.revision)
         }
-        try await eventually { await runner.egressState.waiters.count == 1 }
+        try await eventually { await runner.egressState.turns.waiting == 1 }
         #expect(settled.withLock { $0 } == nil, "the settling waits for the attachment")
         machine.releaseAttaches()
         #expect(try await opening.value == .live)

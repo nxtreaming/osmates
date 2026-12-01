@@ -24,7 +24,7 @@ enum SecureBootStore {
                 }
                 try store.enableSecureBootUsingDefaultPlatformKey()
             } catch {
-                throw VirtualizationError.secureBootUnavailable(url.path, Self.reason(error))
+                throw VirtualizationError.secureBootUnavailable(url.path, error.frameworkReason)
             }
             return
         }
@@ -37,13 +37,8 @@ enum SecureBootStore {
             }
         } catch {
             logger.error(
-                "The variable store \(url.path, privacy: .public) did not turn Secure Boot off: \(Self.reason(error), privacy: .public)"
+                "The variable store \(url.path, privacy: .public) did not turn Secure Boot off: \(error.frameworkReason, privacy: .public)"
             )
         }
-    }
-
-    private static func reason(_ error: any Error) -> String {
-        let error = error as NSError
-        return (error.userInfo[NSLocalizedFailureReasonErrorKey] as? String) ?? error.localizedDescription
     }
 }

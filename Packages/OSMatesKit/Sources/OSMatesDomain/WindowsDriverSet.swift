@@ -31,7 +31,7 @@ public struct WindowsDriverSet: Hashable, Sendable {
             + installer.files.map { "\(installer.folder)/\($0.key) \($0.value)" }
         let lines = (files + service.lines).sorted()
         let digest = SHA256.hash(data: Data(lines.joined(separator: "\n").utf8))
-        return String(digest.map { String(format: "%02x", $0) }.joined().prefix(16))
+        return String(digest.hexText.prefix(16))
     }
 
     // Answers `undone` when a revert took this set away: only `vm start --install-drivers` brings it back.

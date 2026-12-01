@@ -1,6 +1,5 @@
 import Foundation
 import OSMatesDomain
-import OSMatesPresentation
 import Testing
 
 // About and the library's sidebar say beta before 1.0.0 and on Sparkle's beta channel (ADR-0092).
@@ -50,13 +49,24 @@ import Testing
         #expect(unmarked.releaseStage == .beta)
     }
 
-    private static func bundle(in folder: URL, named name: String, version: String, channel: String?) throws -> Bundle {
+    @Test func aBundleWithoutAVersionReadsAsZero() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-release-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let bare = try Self.bundle(in: folder, named: "Bare", version: nil, channel: nil)
+
+        #expect(bare.releaseVersion == "0.0.0")
+        #expect(bare.releaseStage == .beta)
+    }
+
+    private static func bundle(
+        in folder: URL, named name: String, version: String?, channel: String?
+    ) throws -> Bundle {
         let url = folder.appending(path: "\(name).app", directoryHint: .isDirectory)
         let contents = url.appending(path: "Contents", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
-        var info: [String: Any] = [
-            "CFBundleIdentifier": "com.osmates.tests.\(name)", "CFBundleShortVersionString": version,
-        ]
+        var info: [String: Any] = ["CFBundleIdentifier": "com.osmates.tests.\(name)"]
+        info["CFBundleShortVersionString"] = version
         info["OSMatesReleaseChannel"] = channel
         try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
             .write(to: contents.appending(path: "Info.plist"))

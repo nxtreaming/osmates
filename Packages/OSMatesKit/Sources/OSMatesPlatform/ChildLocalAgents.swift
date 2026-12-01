@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesProcess
 import Synchronization
 
 // The person's agent as a child of the app, its standard input and output one end of a socket pair that LineSocket

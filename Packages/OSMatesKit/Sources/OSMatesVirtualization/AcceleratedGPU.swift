@@ -88,8 +88,6 @@ public final class AcceleratedGPU: NSObject, VZCustomVirtioDeviceConfigurationDe
 
     public var gpu: VirglGPU { transport.gpu }
 
-    public var counters: GPUCounters { transport.gpu.counters }
-
     // Another GPU in the process waits for this, as virglrenderer keeps its state in the process; never on `queue`.
     public func stop() {
         transport.queue.sync {

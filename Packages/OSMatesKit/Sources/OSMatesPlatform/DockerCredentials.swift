@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesProcess
 
 // The person's registry logins as Docker keeps them, read where the person runs `osmates`: config.json in
 // $DOCKER_CONFIG or ~/.docker, its `credHelpers` for the registry, else its `credsStore`, else its `auths`. A helper is

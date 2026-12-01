@@ -11,7 +11,7 @@ import Testing
 @Suite(.timeLimit(.minutes(1))) struct LocalAgentModelTests {
     static let claude = LocalAgentProgram(name: "Claude Code", executable: "/opt/homebrew/bin/claude-agent-acp")
     static let codex = LocalAgentProgram(name: "Codex", executable: "/opt/homebrew/bin/codex-acp")
-    static let ubuntu = LocalAgentModel.Machine(id: VirtualMachineID(), name: "ubuntu")
+    static let ubuntu = LocalAgentModel.Machine(name: "ubuntu")
 
     let suite = "com.osmates.tests.local-agent.\(UUID().uuidString)"
 
@@ -268,7 +268,7 @@ import Testing
         let newer = LocalAgentSessionSummary(
             id: LocalAgentSessionID("b"), folder: "/Users/me", title: "New", updated: Date(timeIntervalSince1970: 2))
         let loading = FakeLocalAgents(
-            found: [Self.claude], info: LocalAgentInfo(name: "Fake", canLoadSessions: true, canListSessions: true))
+            found: [Self.claude], info: LocalAgentInfo(canLoadSessions: true, canListSessions: true))
         let (model, connection) = try await started(loading)
         connection.list([older, newer])
         await model.refreshSessions()
@@ -281,12 +281,12 @@ import Testing
         #expect(model.session == LocalAgentSessionID("a") && model.title == "Old")
 
         let resuming = FakeLocalAgents(
-            found: [Self.claude], info: LocalAgentInfo(name: "Fake", canResumeSessions: true, canListSessions: true))
+            found: [Self.claude], info: LocalAgentInfo(canResumeSessions: true, canListSessions: true))
         let (other, second) = try await started(resuming)
         await other.reopen(newer)
         #expect(second.resumed == [LocalAgentSessionID("b")] && second.loaded.isEmpty)
 
-        let neither = FakeLocalAgents(found: [Self.claude], info: LocalAgentInfo(name: "Fake", canListSessions: true))
+        let neither = FakeLocalAgents(found: [Self.claude], info: LocalAgentInfo(canListSessions: true))
         let (plain, _) = try await started(neither)
         #expect(!plain.canReopen)
     }

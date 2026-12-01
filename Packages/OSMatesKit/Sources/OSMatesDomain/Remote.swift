@@ -155,7 +155,7 @@ public struct RemoteTokenDigest: Hashable, Sendable, Codable {
     public let hex: String
 
     public init(of secret: String) {
-        hex = SHA256.hash(data: Data(secret.utf8)).map { String(format: "%02x", $0) }.joined()
+        hex = SHA256.hash(data: Data(secret.utf8)).hexText
     }
 
     public init?(hex: String) {

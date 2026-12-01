@@ -81,21 +81,12 @@ public struct CIRunnerPool: Codable, Hashable, Sendable {
 
     // GitHub's default labels of a self-hosted runner, then the pool's own, each once.
     public func runnerLabels(for system: GuestOperatingSystem) -> [String] {
-        let defaults = ["self-hosted", Self.systemLabel(system), "ARM64"]
+        let defaults = ["self-hosted", system.spoken, "ARM64"]
         var labels = defaults
         for label in self.labels where !labels.contains(where: { $0.caseInsensitiveCompare(label) == .orderedSame }) {
             labels.append(label)
         }
         return labels
-    }
-
-    public static func systemLabel(_ system: GuestOperatingSystem) -> String {
-        switch system {
-        case .linux: "Linux"
-        case .macOS: "macOS"
-        case .windows: "Windows"
-        case .freeBSD: "FreeBSD"
-        }
     }
 
     // Where the base keeps GitHub's runner, as GitHub's download steps put it.

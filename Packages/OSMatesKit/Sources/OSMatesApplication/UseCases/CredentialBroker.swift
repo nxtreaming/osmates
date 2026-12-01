@@ -17,9 +17,7 @@ public actor CredentialBroker {
 
     private struct Served {
         var configuration: MachineConfiguration
-        var gateway: IPAddress
         var listener: CredentialListener
-        var routes: CredentialRoutes
         var names: [CredentialID: String]
         var timer: Task<Void, Never>?
         // Grants whose end was reported, so that each is reported once.
@@ -96,9 +94,7 @@ public actor CredentialBroker {
             revocationList: authority.revocationList)
         served[id]?.timer?.cancel()
         let reported = served[id]?.reported.intersection(Set(entries.filter { !$0.isActive }.map(\.credential)))
-        served[id] = Served(
-            configuration: configuration, gateway: gateway, listener: listener, routes: routes, names: names,
-            reported: reported ?? [])
+        served[id] = Served(configuration: configuration, listener: listener, names: names, reported: reported ?? [])
         schedule(id)
         return routes
     }
@@ -106,14 +102,6 @@ public actor CredentialBroker {
     // The certificate a guest trusts, made on the first call.
     public func authority() async throws -> CredentialAuthority {
         try await proxy.authority()
-    }
-
-    public func routes(of machine: VirtualMachineID) -> CredentialRoutes? {
-        served[machine]?.routes
-    }
-
-    public func gateway(of machine: VirtualMachineID) -> IPAddress? {
-        gateways[machine]
     }
 
     // Only a host the machine's listener serves.

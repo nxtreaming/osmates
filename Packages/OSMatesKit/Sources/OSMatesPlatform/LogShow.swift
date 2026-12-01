@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesProcess
 
 // The one runner of `log show --style ndjson`, for the audit trail's heads and for diagnostics (ADR-0098 point 9,
 // ADR-0100 point 4). OSLogStore.local() would need an entitlement Apple does not publish.

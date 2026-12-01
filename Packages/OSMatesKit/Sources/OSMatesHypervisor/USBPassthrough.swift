@@ -18,7 +18,6 @@ final class USBPassthroughDevice: USBIsochronousDevice, @unchecked Sendable {
     static let readyPause = Duration.milliseconds(25)
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
 
-    let registryID: UInt64
     let speed: UInt32
     private let name: String
     private let connection: any USBHostConnection
@@ -72,12 +71,11 @@ final class USBPassthroughDevice: USBIsochronousDevice, @unchecked Sendable {
 
     // `perform` runs work that waits on the Mac's stack, in order; `pause` waits between the readiness polls.
     init(
-        registryID: UInt64, name: String, connection: any USBHostConnection, descriptors: USBPassthroughDescriptors,
+        name: String, connection: any USBHostConnection, descriptors: USBPassthroughDescriptors,
         perform: @escaping @Sendable (@escaping @Sendable () -> Void) -> Void,
         pause: @escaping @Sendable (Duration) -> Void = { Thread.sleep(forTimeInterval: $0 / .seconds(1)) },
         notice: (@Sendable (String) -> Void)? = nil
     ) {
-        self.registryID = registryID
         self.name = name
         self.connection = connection
         self.descriptors = descriptors

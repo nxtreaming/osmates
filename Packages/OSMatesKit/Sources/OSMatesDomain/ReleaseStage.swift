@@ -16,3 +16,15 @@ public enum ReleaseStage: Sendable, Equatable {
         return (major ?? 0) < 1
     }
 }
+
+extension Bundle {
+    // 0.0.0 for a bundle without a version, a version every reader takes.
+    public var releaseVersion: String {
+        object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+    }
+
+    // `make release CHANNEL=beta` writes the channel into the app's and the worker's Info.plist.
+    public var releaseStage: ReleaseStage {
+        ReleaseStage(version: releaseVersion, channel: object(forInfoDictionaryKey: "OSMatesReleaseChannel") as? String)
+    }
+}

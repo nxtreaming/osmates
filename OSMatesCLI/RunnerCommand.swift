@@ -204,9 +204,7 @@ extension RunnerCommand {
                 try await GitLab.stage(environment) {
                     let config = try await GitLab.executor().config(
                         source: from, shell: shell?.shell, environment: environment)
-                    let encoder = JSONEncoder()
-                    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-                    FileHandle.standardOutput.write(try encoder.encode(config) + Data("\n".utf8))
+                    FileHandle.standardOutput.write(try JSONEncoder.sorted().encode(config) + Data("\n".utf8))
                 }
             }
         }

@@ -1,6 +1,5 @@
 import Foundation
 import Network
-import OSMatesApplication
 import OSMatesDomain
 import Synchronization
 

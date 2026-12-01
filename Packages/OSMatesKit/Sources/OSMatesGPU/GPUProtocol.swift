@@ -140,11 +140,6 @@ public enum GPUReply {
         return reply
     }
 
-    // One enabled scanout of `width` by `height` at the origin.
-    public static func displayInfo(for request: GPURequest.Header, width: Int, height: Int) -> Data {
-        displayInfo(for: request, scanouts: [GPUScanoutMode(x: 0, y: 0, width: width, height: height)])
-    }
-
     // An enabled scanout for each mode, in order, and the other slots disabled (5.7.6.8).
     public static func displayInfo(for request: GPURequest.Header, scanouts: [GPUScanoutMode]) -> Data {
         var reply = header(GPUResponse.displayInfo, for: request)

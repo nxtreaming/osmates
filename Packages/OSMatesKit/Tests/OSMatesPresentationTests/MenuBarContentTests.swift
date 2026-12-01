@@ -321,7 +321,7 @@ extension MenuBarContentTests {
         let questions = MenuBarContent.questions(of: approvals, remoteMacs)
         #expect(questions.map(\.request.id) == [mine[0].id, mine[1].id, theirs.id])
         #expect(questions.map(\.mac) == [nil, nil, RemoteMacsModelTests.studio.id])
-        #expect(approvals.open(mine[1].id.url))
+        #expect(approvals.show(mine[1].id))
         #expect(MenuBarContent.questions(of: approvals, remoteMacs).first?.request.id == mine[1].id)
     }
 }

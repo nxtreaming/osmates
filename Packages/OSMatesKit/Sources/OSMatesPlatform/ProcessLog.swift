@@ -25,14 +25,14 @@ public enum ProcessLog {
         let predicate = NSPredicate(format: "subsystem == %@", subsystem)
         let position = date.map { store.position(date: $0) }
         let process = ProcessInfo.processInfo.processName
-        let (pid, user) = (getpid(), getuid())
+        let pid = getpid()
         let logged = try store.getEntries(at: position, matching: predicate).compactMap { $0 as? OSLogEntryLog }
             .filter { entry in date.map { entry.date >= $0 } ?? true }
             .map { entry in
                 Logged(
                     thread: entry.threadIdentifier,
                     entry: SystemLogEntry(
-                        date: entry.date, process: process, processID: pid, userID: user, subsystem: entry.subsystem,
+                        date: entry.date, process: process, processID: pid, subsystem: entry.subsystem,
                         category: entry.category, level: level(entry.level), message: entry.composedMessage
                     )
                 )

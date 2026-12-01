@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesProcess
 
 // Never /usr/bin/git, which asks the person to install the tools (ADR-0082 point 6). No call writes, locks, prompts or
 // runs a fsmonitor program the repository or a submodule configures.
@@ -157,12 +158,12 @@ public struct SystemGit: HostGit {
             var hash = Insecure.SHA1()
             hash.update(data: header)
             hash.update(data: content)
-            return hash.finalize().map { String(format: "%02x", $0) }.joined()
+            return hash.finalize().hexText
         case .sha256:
             var hash = SHA256()
             hash.update(data: header)
             hash.update(data: content)
-            return hash.finalize().map { String(format: "%02x", $0) }.joined()
+            return hash.finalize().hexText
         }
     }
 

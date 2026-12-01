@@ -171,9 +171,9 @@ public struct AgamaAnswers: Hashable, Sendable {
             staged=/var/lib/osmates/install
             agent=\#(CloudInitSeed.agentFileName)
             installer=\#(CloudInitSeed.installScriptName)
-            user=\#(CloudInitSeed.shellWord(seed.user))
-            uid=\#(CloudInitSeed.shellWord(uid))
-            keys=\#(CloudInitSeed.shellWord(keys))
+            user=\#(ShellWords.quoted(seed.user))
+            uid=\#(ShellWords.quoted(uid))
+            keys=\#(ShellWords.quoted(keys))
             sudoers=\#(Self.sudoersPath)
 
             say() {

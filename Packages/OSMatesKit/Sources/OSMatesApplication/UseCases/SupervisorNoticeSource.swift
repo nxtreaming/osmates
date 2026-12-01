@@ -48,7 +48,7 @@ public struct SupervisorNoticeSource: NoticeSource {
     public func creations() async -> [NoticeCreation] {
         ((try? await library.creations()) ?? []).map { creation in
             NoticeCreation(
-                id: creation.id, name: creation.name, startedAt: creation.startedAt, creator: creation.request.creator,
+                id: creation.id, startedAt: creation.startedAt, creator: creation.request.creator,
                 system: (try? library.template(named: creation.request.image))?.system ?? .linux,
                 file: library.installationFileKind(of: creation))
         }

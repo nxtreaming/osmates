@@ -621,9 +621,6 @@ import Testing
             arguments[1]
                 == "exec \"$SHELL\" -l -c 'export PATH=\"$HOME/.local/bin:$PATH\"; cd '\\''/home/me/web'\\'' && "
                 + "exec claude'")
-        #expect(
-            CodeTerminal.command(machine: "web-code", sshArguments: ["-t", "a b"])
-                == "osmates ssh web-code -- '-t' 'a b'")
     }
 
     @Test func aGrantedSessionsTerminalHoldsThePlaceholderAfterTheProfile() {

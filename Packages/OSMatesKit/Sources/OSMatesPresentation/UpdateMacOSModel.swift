@@ -64,13 +64,6 @@ public final class UpdateMacOSModel {
         }
     }
 
-    public var isWorking: Bool {
-        switch phase {
-        case .listing, .installing: true
-        default: false
-        }
-    }
-
     public func list() async {
         phase = .listing
         progress = nil

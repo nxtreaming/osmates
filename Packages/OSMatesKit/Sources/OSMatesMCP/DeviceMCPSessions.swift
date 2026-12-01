@@ -1,7 +1,6 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
-import os
 
 // One MCPServer per `osmates mcp --mac` process, as `MCPEndpoint.sessionServer` makes them (ADR-0151 point 6).
 public actor DeviceMCPSessions: DeviceSessionEndpoint {
@@ -30,8 +29,6 @@ public actor DeviceMCPSessions: DeviceSessionEndpoint {
 
     // osmatesd's copy of a session's lines, which `handOff` keeps for the next helper.
     public typealias Checkpoint = @Sendable (RemoteDetachedSession) async -> Void
-
-    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "remote")
 
     private let opener: any RemoteSessionOpener
     private let makeServer: MCPEndpoint.ServerMaker

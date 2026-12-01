@@ -305,7 +305,7 @@ import Testing
     @Test func savesNoStateWithADeviceOfTheMacsPlugged() throws {
         let fixture = XHCITests()
         let device = try USBPassthroughDevice(
-            registryID: 1, name: "Drive", connection: FakeUSBHostDevices.flashDrive(),
+            name: "Drive", connection: FakeUSBHostDevices.flashDrive(),
             descriptors: USBPassthroughDescriptors(reading: FakeUSBHostDevices.flashDrive()),
             perform: { $0() }, pause: { _ in }, notice: { _ in })
         _ = try fixture.controller.plug(device, superSpeed: true)

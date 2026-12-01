@@ -146,7 +146,7 @@ import Testing
 
     static func dsdt(window: Range<UInt64>?) throws -> Data {
         let files = ACPITables(
-            cpuCount: 1, caches: [], redistributorRegion: HypervisorLimitsTests.region, messageFrameSize: 0x10000,
+            cpuCount: 1, caches: [], redistributorRegion: HypervisorLimitsTests.region,
             messageInterrupts: 96..<160, tpm: nil, batterySerial: ACPITablesTests.serial, highPCIMemory: window
         ).files()
         return try #require(files.first { $0.name == ACPITables.tablesFile }).data

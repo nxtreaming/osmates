@@ -157,10 +157,6 @@ struct NameMap: Sendable {
         return entries.compactMap { $0.value > now ? $0.key : nil }.sorted()
     }
 
-    func addresses(of name: DomainName, at now: UInt64) -> [HostAddress] {
-        names.compactMap { address, entries in (entries[name] ?? 0) > now ? address : nil }
-    }
-
     func holds(_ name: DomainName, at address: HostAddress, now: UInt64) -> Bool {
         (names[address]?[name] ?? 0) > now
     }

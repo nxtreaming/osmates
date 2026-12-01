@@ -154,7 +154,6 @@ public enum AuditChain {
 
     private struct Line {
         var position: Position
-        var raw: Data
         var parsed: Result<AuditParsedLine, AuditLineProblem>
         var complete: Bool
     }
@@ -163,14 +162,13 @@ public enum AuditChain {
         let (lines, rest) = AuditLine.lines(of: file.data)
         var result = lines.enumerated().map { index, raw in
             Line(
-                position: Position(file: file.name, line: index + 1), raw: raw, parsed: AuditLine.parse(raw),
-                complete: true)
+                position: Position(file: file.name, line: index + 1), parsed: AuditLine.parse(raw), complete: true)
         }
         if let rest {
             result.append(
                 Line(
-                    position: Position(file: file.name, line: lines.count + 1), raw: rest,
-                    parsed: .failure(.incomplete), complete: false))
+                    position: Position(file: file.name, line: lines.count + 1), parsed: .failure(.incomplete),
+                    complete: false))
         }
         return result
     }

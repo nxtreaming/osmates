@@ -205,9 +205,7 @@ struct AgentTools: ParsableCommand {
             }
             return
         }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        let schema = String(decoding: try encoder.encode(found.inputSchema), as: UTF8.self)
+        let schema = String(decoding: try JSONEncoder.sortedPretty().encode(found.inputSchema), as: UTF8.self)
         let runs = AgentScreenCommands.command(of: found.name).map { "osmates agent \($0), or " } ?? ""
         printNow(
             "\(found.name): \(found.title)\n\n\(found.description)\n\nRun it with \(runs)osmates agent call "

@@ -1219,7 +1219,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
                 controller.attach(device: device) { error in answer(error.map { .failure($0) } ?? .success(())) }
             }
         } catch {
-            throw ServiceError.discUnavailable(disc: disc.opened.name, reason: .unreadable(Self.reason(error)))
+            throw ServiceError.discUnavailable(disc: disc.opened.name, reason: .unreadable(error.frameworkReason))
         }
         drives.put(FrameworkDrives.Disc(opened: disc.opened, clone: disc.clone), in: index)
         Self.logger.notice(
@@ -1236,7 +1236,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
             do {
                 try await controller.detach(device: device)
             } catch {
-                throw ServiceError.controlFailed("The disc did not leave \(name): \(Self.reason(error)).")
+                throw ServiceError.controlFailed("The disc did not leave \(name): \(error.frameworkReason).")
             }
         }
         drives.put(nil, in: index)
@@ -1268,7 +1268,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
                     try await controller.attach(device: device)
                     continue
                 } catch {
-                    reason = Self.reason(error)
+                    reason = error.frameworkReason
                 }
             }
             if let event = try drives.restoreFailed(index, reason: .unreadable(reason)) {
@@ -1285,10 +1285,6 @@ final class VirtualizationMachine: NSObject, RunningMachine {
             let device = controller.usbDevices.first(where: { $0.uuid == uuid })
         else { return }
         try? await controller.detach(device: device)
-    }
-
-    private static func reason(_ error: any Error) -> String {
-        (error as NSError).localizedFailureReason ?? error.localizedDescription
     }
 
     // MARK: - USB passthrough (ADR-0191)
@@ -1347,10 +1343,6 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         if passthrough[registryID] === device {
             passthrough[registryID] = nil
         }
-    }
-
-    func attachedUSB() async -> Set<UInt64> {
-        Set(passthrough.keys)
     }
 
     // AccessoryAccess's and the framework's documented codes; any other error keeps the framework's own words.

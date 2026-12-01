@@ -1,7 +1,6 @@
 import ArgumentParser
 import Foundation
 import OSMatesApplication
-import OSMatesClients
 import OSMatesDomain
 import OSMatesMCP
 

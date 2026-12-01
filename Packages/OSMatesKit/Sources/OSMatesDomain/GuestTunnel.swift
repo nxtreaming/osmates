@@ -93,7 +93,6 @@ public enum GuestTunnelFrames {
     // The largest payload to 127.0.0.1: IPv4's Total Length (RFC 791) less the IPv4 and UDP headers.
     public static let maximumDatagram = 65_507
     public static let header = 2
-    public static let maximumFrame = header + maximumDatagram
 
     public static func frame(_ datagram: Data) -> Data {
         precondition(datagram.count <= maximumDatagram)

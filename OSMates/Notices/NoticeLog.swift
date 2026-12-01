@@ -1,6 +1,7 @@
 #if DEBUG
     import AppKit
     import Foundation
+    import OSMatesDomain
     import UserNotifications
 
     // A line for each post, skip and withdrawal, in the file the TestNoticeLog default names: NotificationsUITests
@@ -46,9 +47,8 @@
                     }
                 },
                 active: NSApp.isActive, hidden: NSApp.isHidden, date: .now)
-            let encoder = JSONEncoder()
+            let encoder = JSONEncoder.sorted()
             encoder.dateEncodingStrategy = .iso8601
-            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             guard var data = try? encoder.encode(line) else { return }
             data.append(UInt8(ascii: "\n"))
             let url = URL(filePath: path)

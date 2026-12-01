@@ -18,7 +18,7 @@ import Testing
         #expect(answers.files["osmates-install"] == CloudInitSeed.installScript(user: "me"))
         #expect(answers.files["osmates-setup"] == answers.setUpScript)
         let disc = InstallerAnswers.anaconda(answers)
-        #expect(disc.installer == .fedoraServer && disc.hostname == "srv" && disc.files == answers.files)
+        #expect(disc.files == answers.files)
         #expect(disc.volumeName == "OEMDRV", "the label Anaconda's initramfs reads ks.cfg from")
         #expect(InstallerAnswers.subiquity(AutoinstallAnswers(seed: Self.seed)).volumeName == "cidata")
         // Anaconda's initramfs also takes an OEMDRV volume for a driver disc, which a top-level ISO or rhdd3 makes.
@@ -155,7 +155,7 @@ import Testing
                 == server.dropFirst().filter { !$0.hasPrefix("@^") })
         #expect(try packages(answers) == ["@^server-product-environment"])
         let disc = InstallerAnswers.anaconda(workstation)
-        #expect(disc.installer == .fedoraWorkstation && disc.volumeName == "OEMDRV")
+        #expect(disc.volumeName == "OEMDRV")
     }
 
     // CentOS Stream's boot ISO holds no packages either: BaseOS and AppStream come from CentOS's metalinks, and the
@@ -172,7 +172,6 @@ import Testing
         #expect(written.prefix(3).map(String.init) == sources)
         #expect(Array(written.dropFirst(3)) == Array(try lines(answers).dropFirst()))
         #expect(centOS.setUpScript == answers.setUpScript, "SELinux and sudo as on Fedora Server")
-        #expect(InstallerAnswers.anaconda(centOS).installer == .centOSStream)
     }
 
     // The account has no password: GDM signs it in by itself, GNOME neither locks nor sleeps, and toolkits turn on

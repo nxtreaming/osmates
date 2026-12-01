@@ -46,7 +46,6 @@ public struct ViewRate: Sendable {
     public private(set) var target = start
     public private(set) var isScaled = false
     public private(set) var isDraining = false
-    public private(set) var lastVerdict: Verdict?
 
     private var frames: [Frame] = []
     private var samples: [Sample] = []
@@ -135,7 +134,6 @@ public struct ViewRate: Sendable {
         startDrainIfNeeded(at: now, fullShare: fullShare)
         rotate(at: now)
         resize(at: now)
-        lastVerdict = verdict
         return verdict
     }
 

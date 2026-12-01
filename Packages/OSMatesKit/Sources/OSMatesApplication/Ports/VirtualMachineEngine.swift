@@ -186,8 +186,6 @@ public protocol RunningMachine: Sendable {
     func attachUSB(_ device: HostUSBDevice) async throws
     // Takes it out of the guest, as a device unplugged; nothing when the machine does not have it.
     func detachUSB(registryID: UInt64) async throws
-    // The devices the machine has now, by their registry IDs.
-    func attachedUSB() async -> Set<UInt64>
     // The policy's limit now, which an engine that reads every configuration of a device holds its attaches to, as it
     // held them to the spec's from the start (ADR-0086 decision 17). Returns the devices in that the limit refuses.
     func limitUSB(_ limit: USBNetworkLimit?) async -> [UInt64: USBRefusal]
@@ -225,10 +223,6 @@ extension RunningMachine {
     }
 
     public func detachUSB(registryID: UInt64) async throws {}
-
-    public func attachedUSB() async -> Set<UInt64> {
-        []
-    }
 
     // An engine that sees only the configuration macOS reports, which the runner judges, as Virtualization.framework.
     public func limitUSB(_ limit: USBNetworkLimit?) async -> [UInt64: USBRefusal] {
@@ -380,10 +374,6 @@ extension RunningMachine {
 
     public func displayState() async throws -> DisplayState {
         try await displayState(display: 0)
-    }
-
-    public func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
-        try await waitForDisplay(condition, timeout: timeout, display: 0)
     }
 
     public func recordVideo(into file: URL, limits: VideoLimits) async throws -> any VideoRecording {

@@ -102,8 +102,7 @@ public enum FakeUSBDevices {
         HostUSBDevice(
             registryID: registryID,
             descriptors: USBDescriptors(
-                vendorID: 0x046D, productID: 0x082D, deviceClass: .miscellaneous, deviceSubclass: 2,
-                deviceProtocol: 1,
+                vendorID: 0x046D, productID: 0x082D, deviceClass: .miscellaneous,
                 configuration: USBConfiguration(
                     interfaces: [
                         USBInterface(
@@ -114,7 +113,7 @@ public enum FakeUSBDevices {
                             number: 1, alternate: 1, interfaceClass: .video, subclass: 2,
                             endpoints: [USBEndpoint(address: 0x81, transfer: .isochronous, maximumPacketSize: 192)]),
                     ],
-                    functions: [USBFunction(firstInterface: 0, interfaceCount: 2, functionClass: .video)])),
+                    functions: [USBFunction(functionClass: .video)])),
             name: "HD Pro Webcam C920", manufacturer: "Logitech", serial: "A1B2C3D4")
     }
 

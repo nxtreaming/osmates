@@ -24,10 +24,7 @@ public struct SSHSetup: Sendable {
         }
     }
 
-    // The lines install puts at the top of ~/.ssh/config, those of the file it makes when there is none, and where
-    // it copies an existing file first.
-    public var includeLines: String
-    public var createdLines: String
+    // Where install copies an existing ~/.ssh/config first.
     public var backup: String
     // The CLI's full path, quoted for a shell, which the command shows while the include is missing.
     public var command: String
@@ -40,15 +37,13 @@ public struct SSHSetup: Sendable {
     public var macNetworks: @Sendable () -> Networks
 
     public init(
-        includeLines: String, createdLines: String, backup: String, command: String,
+        backup: String, command: String,
         includeStatus: @escaping @Sendable () -> IncludeStatus, install: @escaping @Sendable () throws -> Void,
         uninstall: @escaping @Sendable () throws -> Void,
         openTerminal: @escaping @MainActor @Sendable (_ machine: String) throws -> Void,
         openVSCode: @escaping @Sendable (_ host: String, _ home: String) async throws -> Void,
         vsCodeAvailable: @escaping @Sendable () -> Bool, macNetworks: @escaping @Sendable () -> Networks
     ) {
-        self.includeLines = includeLines
-        self.createdLines = createdLines
         self.backup = backup
         self.command = command
         self.includeStatus = includeStatus

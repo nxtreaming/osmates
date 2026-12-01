@@ -19,11 +19,6 @@ public final class NetworkCredentialProxy: CredentialProxy, @unchecked Sendable 
         var exchange = ProxyExchange.Timing()
 
         public init() {}
-
-        public init(idle: Duration) {
-            exchange.idle = idle
-            exchange.read = idle
-        }
     }
 
     public let exchanges: AsyncStream<CredentialExchange>

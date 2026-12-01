@@ -55,18 +55,16 @@ public struct NoticeMachine: Hashable, Sendable {
 // A recorded creation, with what its template says: the system a ready notice names and the file its Resume takes.
 public struct NoticeCreation: Hashable, Sendable {
     public var id: VirtualMachineID
-    public var name: String
     public var startedAt: Date
     public var creator: String?
     public var system: GuestOperatingSystem
     public var file: InstallationFileKind?
 
     public init(
-        id: VirtualMachineID, name: String, startedAt: Date, creator: String? = nil,
-        system: GuestOperatingSystem = .linux, file: InstallationFileKind? = nil
+        id: VirtualMachineID, startedAt: Date, creator: String? = nil, system: GuestOperatingSystem = .linux,
+        file: InstallationFileKind? = nil
     ) {
         self.id = id
-        self.name = name
         self.startedAt = startedAt
         self.creator = creator
         self.system = system

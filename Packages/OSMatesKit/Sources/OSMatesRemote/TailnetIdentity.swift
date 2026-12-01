@@ -10,7 +10,6 @@ import X509
 // The certificate and key Tailscale issues for this Mac's tailnet name, as a TLS identity kept in memory only: no
 // keychain holds it, so nothing is written to the person's keychains and no keychain dialog asks (ADR-0174).
 public struct TailnetIdentity: @unchecked Sendable {
-    public let name: TailnetName
     public let identity: SecIdentity
     // The leaf first, then the intermediates the handshake sends.
     public let chain: [SecCertificate]
@@ -81,7 +80,6 @@ public struct TailnetIdentity: @unchecked Sendable {
         guard status == errSecSuccess, let first = (items as? [[CFString: Any]])?.first,
             let found = first[kSecImportItemIdentity], CFGetTypeID(found as CFTypeRef) == SecIdentityGetTypeID()
         else { throw .importFailed(status == errSecSuccess ? errSecItemNotFound : status) }
-        self.name = name
         identity = unsafeDowncast(found as CFTypeRef, to: SecIdentity.self)
         chain = ders.compactMap { SecCertificateCreateWithData(nil, Data($0) as CFData) }
         notValidAfter = leaf.notValidAfter

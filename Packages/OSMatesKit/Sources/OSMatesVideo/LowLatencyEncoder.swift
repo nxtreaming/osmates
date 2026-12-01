@@ -48,7 +48,6 @@ public final class LowLatencyEncoder: @unchecked Sendable {
     // A reservation's result, success or not, so its entry goes either way.
     public struct Encoded: Sendable {
         public let reservation: UInt64
-        public let generation: UInt64
         public let result: Result<Output, Failure>
     }
 
@@ -67,7 +66,6 @@ public final class LowLatencyEncoder: @unchecked Sendable {
 
     public let width: Int
     public let height: Int
-    public let generation: UInt64
     public let interval: Duration
     private let session: VTCompressionSession
     private let transfer: VTPixelTransferSession
@@ -81,7 +79,6 @@ public final class LowLatencyEncoder: @unchecked Sendable {
     ) throws(Failure) {
         self.width = max(2, width & ~1)
         self.height = max(2, height & ~1)
-        self.generation = generation
         self.interval = interval
         context = Context(generation: generation, handler: handler)
         let specification: [CFString: Any] = [
@@ -164,7 +161,7 @@ public final class LowLatencyEncoder: @unchecked Sendable {
         ) { status, flags, sample in
             context.handler(
                 Encoded(
-                    reservation: reservation, generation: context.generation,
+                    reservation: reservation,
                     result: Self.output(status, flags, sample, reservation: reservation, context: context)))
         }
         guard status == noErr else { throw .refused(status) }

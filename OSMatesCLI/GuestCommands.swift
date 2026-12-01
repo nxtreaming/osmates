@@ -165,7 +165,7 @@ extension VirtualMachineCommand {
             abstract: "Copy a file or a folder into or out of a machine's guest.",
             discussion: """
                 Name the guest side as <machine>:<absolute path>, as scp does: osmates vm copy notes.txt \
-                dev:/home/dat/ or osmates vm copy dev:/var/log . In Windows the path starts with its drive: \
+                dev:/home/me/ or osmates vm copy dev:/var/log . In Windows the path starts with its drive: \
                 win:C:\\Users\\Public\\ . A destination that ends with a slash, or is a folder, receives the item under \
                 its own name. Folders move as tar streams. Files are checked by their SHA-256 at the other end. What \
                 is copied into a Linux or macOS guest belongs to root unless --owner names another account. What \

@@ -278,12 +278,10 @@ public final class TypeSchema {
 
 // Collections and optionals are known before anything decodes.
 protocol ProbedOptional {
-    static var wrappedType: any Decodable.Type { get }
     static var nothing: Any { get }
 }
 
 extension Optional: ProbedOptional where Wrapped: Decodable {
-    static var wrappedType: any Decodable.Type { Wrapped.self }
     static var nothing: Any { Wrapped?.none as Any }
 }
 
@@ -369,7 +367,7 @@ final class Probe: Decoder {
     func singleValueContainer() throws -> any SingleValueDecodingContainer {
         let record = recorded ?? Recorded()
         recorded = record
-        return SingleProbe(types: types, type: type, path: path, record: record)
+        return SingleProbe(types: types, path: path, record: record)
     }
 }
 
@@ -467,7 +465,6 @@ struct KeyedProbe<Key: CodingKey>: KeyedDecodingContainerProtocol {
 
 struct SingleProbe: SingleValueDecodingContainer {
     let types: TypeSchema
-    let type: Any.Type
     let path: [String]
     let record: Recorded
 

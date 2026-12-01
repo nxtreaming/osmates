@@ -11,7 +11,6 @@ struct DiskDescriptorXML: Equatable {
     }
 
     struct Image: Equatable {
-        var guid: UUID
         var type: ImageType
         var file: String
     }
@@ -65,7 +64,7 @@ struct DiskDescriptorXML: Equatable {
             case "Compressed": type = .expanding
             default: throw .malformed(.diskDescriptor)
             }
-            images[guid] = Image(guid: guid, type: type, file: file)
+            images[guid] = Image(type: type, file: file)
         }
         var parents: [UUID: UUID] = [:]
         for shot in reader.shots {

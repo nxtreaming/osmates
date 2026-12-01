@@ -19,7 +19,7 @@ public struct WindowsDriverFolder: WindowsDriverFiles {
         } catch {
             throw WindowsDriverFileError.missing(file, reason: error.localizedDescription)
         }
-        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let digest = SHA256.hash(data: data).hexText
         guard digest == file.sha256 else { throw WindowsDriverFileError.changed(file, sha256: digest) }
         return data
     }

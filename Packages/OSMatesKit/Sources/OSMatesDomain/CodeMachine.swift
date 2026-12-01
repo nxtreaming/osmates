@@ -353,25 +353,20 @@ public enum CodeTerminal {
     public static func sshArguments(
         agent: CodingAgent, guestPath: String, arguments: [String], environment: [String: String] = [:]
     ) -> [String] {
-        let harness = ([agent.command] + arguments.map(SSHConfiguration.shellQuoted)).joined(separator: " ")
+        let harness = ([agent.command] + arguments.map(ShellWords.quoted)).joined(separator: " ")
         var inner = "export PATH=\"$HOME/.local/bin:$PATH\"; "
         if !environment.isEmpty {
             let assignments = environment.sorted { $0.key < $1.key }.map { name, value in
-                "\(name)=\(SSHConfiguration.shellQuoted(value))"
+                "\(name)=\(ShellWords.quoted(value))"
             }
             inner += "export \(assignments.joined(separator: " ")); "
         }
-        inner += "cd \(SSHConfiguration.shellQuoted(guestPath)) && exec \(harness)"
-        return ["-t", "exec \"$SHELL\" -l -c \(SSHConfiguration.shellQuoted(inner))"]
+        inner += "cd \(ShellWords.quoted(guestPath)) && exec \(harness)"
+        return ["-t", "exec \"$SHELL\" -l -c \(ShellWords.quoted(inner))"]
     }
 
     // An ssh session is no program osmatesd starts, so it gets no grant's variables (ADR-0160 point 4).
     public static func environment(agent: CodingAgent, placeholder: String) -> [String: String] {
         [agent.apiKeyVariable: placeholder, Credential.trustFileVariable: GuestTrustFile.path(for: .linux)]
-    }
-
-    // `osmates ssh <machine> -- <arguments>`, for a person to paste.
-    public static func command(machine: String, sshArguments: [String]) -> String {
-        (["osmates", "ssh", machine, "--"] + sshArguments.map(SSHConfiguration.shellQuoted)).joined(separator: " ")
     }
 }

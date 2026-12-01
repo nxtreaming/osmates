@@ -1,7 +1,6 @@
 import Foundation
 import OSMatesApplication
 import Synchronization
-import os
 
 // What CTAPHID_CBOR carries to the authenticator: the command byte and its CBOR, and back the status byte and the
 // response's CBOR. `waiting` says whether the key waits for the person, which the keepalives tell the platform.
@@ -29,7 +28,6 @@ public final class CTAPHIDDevice: SecurityKeyLink, @unchecked Sendable {
     static let keepaliveInterval = Duration.milliseconds(100)
     // Channels a guest may hold; the oldest goes first.
     static let channelLimit = 64
-    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "security-key")
 
     enum Command: UInt8 {
         case ping = 0x01
