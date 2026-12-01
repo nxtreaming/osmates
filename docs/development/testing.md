@@ -383,9 +383,9 @@ then run `make fuzz FUZZ_TARGETS=<target>`.
 
 ## CI checks
 
-CI runs `make lint`, `make api-baseline`, `make test` with `GuideTests` and `APIBaselineTests`, an unsigned
-`make build`, `make docs-reference` and a check that `docs/reference` is committed, `make build-tests`,
-`scripts/check/check-schemas.py` with the pinned `jsonschema`, and lychee on local Markdown links and anchors on every pull request,
-`make cask-check` when the cask's files change, and a release on every `v*` tag.
+On every pull request, CI runs `make lint`, `make api-baseline`, `make test` with `GuideTests` and
+`APIBaselineTests`, an unsigned `make build`, `make docs-reference` and a check that `docs/reference` is committed,
+`make build-tests`, `scripts/check/check-schemas.py` with the pinned `jsonschema`, and lychee on local Markdown links
+and anchors. It runs `make cask-check` when the cask's files change.
 
 See also: [Development docs](index.md), [Guest tests](guest-tests.md), [Guest agent development](guest-agent.md).
