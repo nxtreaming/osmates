@@ -327,7 +327,11 @@ import Testing
                 .linkedIntoAgent([.linux], version: .toolchain(.rustLLVM)),
                 .linkedIntoAgent([.windows], version: .toolchain(.llvmMingwLLVM)),
             ])
-        #expect(try Self.manifest("rust-std").notices == [.toolchain(.rust)])
+        #expect(
+            try Self.manifest("rust-std").notices == [
+                .toolchain(.rust), .file("addr2line-0.25.1/LICENSE-MIT"), .file("adler2-2.0.1/LICENSE-MIT"),
+                .file("miniz_oxide-0.8.9/LICENSE"), .file("object-0.37.3/LICENSE-MIT"),
+            ])
         #expect(try Self.manifest("sparkle").version == .packageResolved("sparkle"))
         #expect(try Self.manifest("edk2").version == nil)
     }
