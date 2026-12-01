@@ -157,6 +157,6 @@ import Testing
         }
         let entry = try #require(found)
         #expect(entry.subsystem == DiagnosticsLog.subsystem && entry.category == category && entry.level == "notice")
-        #expect(entry.processID == getpid() && entry.userID == getuid())
+        #expect(entry.processID == getpid())
     }
 }

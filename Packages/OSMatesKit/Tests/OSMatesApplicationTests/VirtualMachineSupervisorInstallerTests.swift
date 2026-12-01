@@ -39,7 +39,11 @@ extension VirtualMachineSupervisorTests {
         #expect(assignment.spec.display == DisplaySpec(width: 1920, height: 1080))
         #expect(
             assignment.ownDiscs.contains(bundle.installationMedia) && assignment.ownDiscs.contains(bundle.answerFile))
-        #expect(await store.installerAnswers[id]?.hostname == "arch")
+        guard case .omarchy(let answers) = await store.installerAnswers[id] else {
+            Issue.record("no Omarchy answers")
+            return
+        }
+        #expect(answers.hostname == "arch")
         try await eventually { try await omarchyStep(in: supervisor) == .installingLinux(installer: .omarchy) }
         store.setConsole("omarchy-n1x-rescue login: ", of: id)
         try await Task.sleep(for: .seconds(1.2))
