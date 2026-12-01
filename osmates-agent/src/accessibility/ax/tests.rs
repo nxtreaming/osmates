@@ -472,7 +472,7 @@ fn raw_of(role: &str, subrole: &str) -> Raw {
 fn finder() -> (Fake, usize, usize) {
     let mut fake = Fake::new();
     let app = fake.app(100, "Finder");
-    let window = fake.window(app, "MG04", frame(100.0, 100.0, 800.0, 500.0));
+    let window = fake.window(app, "Work", frame(100.0, 100.0, 800.0, 500.0));
     let button = fake.control(window, "AXButton", "Share", frame(120.0, 120.0, 40.0, 20.0));
     fake.elements[button].actions = vec![action::PRESS.into()];
     fake.focus(Some(app), Some(button));
@@ -575,7 +575,7 @@ fn native_is_the_role_and_its_subrole() {
     let long = raw_of("AXGroup", &"S".repeat(100));
     let mut fake = Fake::new();
     let app = fake.app(100, "Finder");
-    let window = fake.window(app, "MG04", frame(0.0, 0.0, 400.0, 400.0));
+    let window = fake.window(app, "Work", frame(0.0, 0.0, 400.0, 400.0));
     let group = fake.control(window, "AXGroup", "long", frame(10.0, 10.0, 10.0, 10.0));
     fake.set_value(group, attribute::SUBROLE, Value::Text(long.subrole));
     fake.focus(Some(app), None);
@@ -1034,7 +1034,7 @@ fn a_window_the_list_does_not_show_is_left_out_unless_offscreen() {
     let names: Vec<_> = roots(&tree).into_iter().map(|(_, name)| name).collect();
     assert!(
         names.iter().position(|name| *name == "Minimized")
-            > names.iter().position(|name| *name == "MG04"),
+            > names.iter().position(|name| *name == "Work"),
         "after the windows on the screen: {names:?}"
     );
 }
@@ -1087,7 +1087,7 @@ fn an_open_menu_is_a_root_in_front_of_its_apps_windows() {
         let tree = ax.read(scope);
         assert_eq!(roots(&tree)[0].0, "AXMenu", "{scope:?}");
         assert_eq!(tree.elements[1].name, "Get Info");
-        assert_eq!(roots(&tree)[1], ("AXWindow:AXStandardWindow", "MG04"));
+        assert_eq!(roots(&tree)[1], ("AXWindow:AXStandardWindow", "Work"));
         assert_eq!(
             roots(&tree).last().unwrap().0,
             "AXMenuBar",
@@ -1153,19 +1153,19 @@ fn focused_takes_the_focused_window_the_apps_windows_in_front_and_its_menu_bar()
 
     // A window in front of the focused one is a popup, where setValue does not focus first.
     let in_front = named(&tree, "Find").reference.clone();
-    ax.act(&in_front, Action::SetValue, Some("mg04")).unwrap();
+    ax.act(&in_front, Action::SetValue, Some("memo")).unwrap();
     assert_eq!(
         ax.fake().set,
-        [(find, attribute::VALUE, Setting::Text("mg04".into()))]
+        [(find, attribute::VALUE, Setting::Text("memo".into()))]
     );
     ax.fake().set.clear();
     let focused = named(&tree, "Search").reference.clone();
-    ax.act(&focused, Action::SetValue, Some("mg04")).unwrap();
+    ax.act(&focused, Action::SetValue, Some("memo")).unwrap();
     assert_eq!(
         ax.fake().set,
         [
             (field, attribute::FOCUSED, Setting::Flag(true)),
-            (field, attribute::VALUE, Setting::Text("mg04".into()))
+            (field, attribute::VALUE, Setting::Text("memo".into()))
         ]
     );
 }
@@ -1233,7 +1233,7 @@ fn no_focused_app_takes_the_screen() {
     let mut ax = Ax::new(fake);
     let tree = ax.read(Scope::Focused);
     assert_eq!(tree.scope, Scope::Screen);
-    named(&tree, "MG04");
+    named(&tree, "Work");
 }
 
 #[test]
@@ -1349,7 +1349,7 @@ fn the_lock_screen_answers_locked() {
 
     // A smaller loginwindow window, as its own alerts, is no lock.
     ax.fake().windows[0].frame = frame(500.0, 300.0, 400.0, 200.0);
-    named(&ax.read(Scope::Focused), "MG04");
+    named(&ax.read(Scope::Focused), "Work");
     assert!(ax.act(&share, Action::Invoke, None).is_ok());
     assert!(!locked_screen(&[], (1440.0, 900.0)));
 }
@@ -1396,7 +1396,7 @@ fn a_window_with_a_sheet_is_blocked_and_walked() {
 fn scrolled() -> (Fake, usize) {
     let mut fake = Fake::new();
     let app = fake.app(100, "Finder");
-    let window = fake.window(app, "MG04", frame(0.0, 0.0, 800.0, 600.0));
+    let window = fake.window(app, "Work", frame(0.0, 0.0, 800.0, 600.0));
     let scroll = fake.control(window, "AXScrollArea", "", frame(0.0, 100.0, 800.0, 200.0));
     let table = fake.control(scroll, "AXTable", "files", frame(0.0, 0.0, 800.0, 2000.0));
     let mut rows = Vec::new();
@@ -1416,7 +1416,7 @@ fn scrolled() -> (Fake, usize) {
         fake.set_value(
             text,
             attribute::VALUE,
-            Value::Text(format!("mg04 {index:02}.txt")),
+            Value::Text(format!("memo {index:02}.txt")),
         );
         rows.push(row);
     }
@@ -1446,12 +1446,12 @@ fn rows_outside_their_scroll_area_are_left_out_unless_asked() {
         .map(|element| element.name.as_str())
         .collect();
     // Rows 5 to 14 lie in the scroll area's 100 to 300 points.
-    assert_eq!(names.first(), Some(&"mg04 05.txt"), "{names:?}");
-    assert_eq!(names.last(), Some(&"mg04 14.txt"));
+    assert_eq!(names.first(), Some(&"memo 05.txt"), "{names:?}");
+    assert_eq!(names.last(), Some(&"memo 14.txt"));
     let mut offscreen = params(Scope::Screen);
     offscreen.offscreen = true;
     let tree = ax.tree(&offscreen).unwrap();
-    let first = named(&tree, "mg04 00.txt");
+    let first = named(&tree, "memo 00.txt");
     assert!(first.states.contains(&State::Offscreen));
 }
 
@@ -1689,7 +1689,7 @@ fn boxes_use_the_native_modes_pixels_per_point() {
     let tree = ax.read(Scope::Screen);
     let display = tree.display.unwrap();
     assert_eq!((display.width, display.height), (2880, 1800));
-    let [x, y, width, height] = named(&tree, "MG04").bounds.unwrap();
+    let [x, y, width, height] = named(&tree, "Work").bounds.unwrap();
     assert_eq!((x, y), (171, 171));
     assert_eq!((width, height), (1372, 858));
 }
@@ -1720,7 +1720,7 @@ fn values_and_states_follow_the_ax_types() {
     fake.set_value(
         field,
         attribute::VALUE,
-        Value::Text("mg04 alpha.txt".into()),
+        Value::Text("memo alpha.txt".into()),
     );
     fake.elements[field]
         .settable
@@ -1791,7 +1791,7 @@ fn values_and_states_follow_the_ax_types() {
     let mut ax = Ax::new(fake);
     let tree = ax.read(Scope::Screen);
     let name_field = named(&tree, "Name");
-    assert_eq!(name_field.value.as_deref(), Some("mg04 alpha.txt"));
+    assert_eq!(name_field.value.as_deref(), Some("memo alpha.txt"));
     assert!(name_field.actions.contains(&Action::SetValue));
     assert!(name_field.states.contains(&State::Focusable));
     let read_only = named(&tree, "Label");
@@ -2285,7 +2285,7 @@ fn focus_raises_a_window_and_activates_its_app() {
     let (fake, app, window) = finder();
     let mut ax = Ax::new(fake);
     let tree = ax.read(Scope::Screen);
-    let listed = named(&tree, "MG04");
+    let listed = named(&tree, "Work");
     assert!(listed.actions.contains(&Action::Focus));
     let reference = listed.reference.clone();
     let result = ax.act(&reference, Action::Focus, None).unwrap();

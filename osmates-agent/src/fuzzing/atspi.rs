@@ -271,7 +271,7 @@ fn thunar(bus: &mut FakeBus, columns: i32) -> usize {
     let root = bus.apps[xfwm].root;
     bus.add(root, with(object(role::WINDOW, ""), &[state::ACTIVE]));
     let app = bus.app("thunar", 1200, "gtk", "3.24.49");
-    let window = active(bus, app, "lx05 - Thunar");
+    let window = active(bus, app, "work - Thunar");
     let mut table = with(
         object(role::TABLE, ""),
         &[state::FOCUSABLE, state::FOCUSED, state::MANAGES_DESCENDANTS],
@@ -308,12 +308,12 @@ fn thunar(bus: &mut FakeBus, columns: i32) -> usize {
     let side = bus.add(window, object(role::SCROLL_PANE, ""));
     let entry = bus.add(
         side,
-        with(object(role::TEXT, "/home/dat/lx05"), &[state::EDITABLE]),
+        with(object(role::TEXT, "/home/me/work"), &[state::EDITABLE]),
     );
     bus.objects[entry]
         .interfaces
         .extend([interface::EDITABLE_TEXT, interface::TEXT]);
-    bus.objects[entry].text = Some("/home/dat/lx05".into());
+    bus.objects[entry].text = Some("/home/me/work".into());
     bus.add(entry, actions(object(role::ICON, ""), &[""]));
     app
 }
@@ -463,8 +463,8 @@ pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
 
     let mut bus = FakeBus::new(start);
     let app = bus.app("firefox-esr", 1900, "Gecko", "153.6.0");
-    let window = active(&mut bus, app, "lx05 scroll");
-    let document = bus.add(window, object(role::DOCUMENT_WEB, "lx05 scroll"));
+    let window = active(&mut bus, app, "long page");
+    let document = bus.add(window, object(role::DOCUMENT_WEB, "long page"));
     for (name, extents) in [
         ("minimum", (i32::MIN, i32::MIN, i32::MAX, i32::MAX)),
         ("maximum", (i32::MAX, i32::MAX, 10, 10)),
@@ -474,7 +474,7 @@ pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
         odd.extents = extents;
         bus.add(document, odd);
     }
-    let mut far = actions(object(role::PUSH_BUTTON, "lx05 far button"), &["press"]);
+    let mut far = actions(object(role::PUSH_BUTTON, "far button"), &["press"]);
     far.states = States::default().with(state::ENABLED);
     far.extents = (8, 6185, 131, 25);
     bus.add(document, far);

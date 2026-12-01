@@ -409,17 +409,17 @@ mod tests {
 
     fn account() -> Account {
         Account {
-            name: "dat".into(),
+            name: "me".into(),
             uid: 501,
             gid: 1000,
-            home: "/home/dat".into(),
+            home: "/home/me".into(),
             shell: "/bin/bash".into(),
         }
     }
 
     fn x11() -> Screen {
         Screen {
-            user: "dat".into(),
+            user: "me".into(),
             session_type: SessionType::X11,
             display: Some(":0".into()),
             session: "2".into(),
@@ -427,7 +427,8 @@ mod tests {
         }
     }
 
-    const XFCE: &str = "Id=2\nName=dat\nClass=user\nType=x11\nState=active\nRemote=no\nDisplay=:0\nLockedHint=no\n";
+    const XFCE: &str =
+        "Id=2\nName=me\nClass=user\nType=x11\nState=active\nRemote=no\nDisplay=:0\nLockedHint=no\n";
 
     #[test]
     fn parses_a_session() {
@@ -438,7 +439,7 @@ mod tests {
         assert_eq!(
             at_screen_of(&wayland),
             AtScreen::User(Screen {
-                user: "dat".into(),
+                user: "me".into(),
                 session_type: SessionType::Wayland,
                 display: None,
                 session: "2".into(),
@@ -465,7 +466,7 @@ mod tests {
             XFCE.replace("Remote=no", "Remote=yes"),
             XFCE.replace("State=active", "State=closing"),
             XFCE.replace("Class=user", "Class=background"),
-            XFCE.replace("Name=dat", "Name="),
+            XFCE.replace("Name=me", "Name="),
             String::new(),
         ] {
             assert_eq!(at_screen_of(&other), AtScreen::Nobody, "{other}");
@@ -475,18 +476,18 @@ mod tests {
     #[test]
     fn another_user_is_32008_with_the_user() {
         let at_screen = AtScreen::User(x11());
-        assert_eq!(expect(&at_screen, Some("dat")).unwrap(), &x11());
+        assert_eq!(expect(&at_screen, Some("me")).unwrap(), &x11());
         assert_eq!(expect(&at_screen, None).unwrap(), &x11());
         let error = expect(&at_screen, Some("root")).unwrap_err();
         assert_eq!(error.code, RpcError::NOT_SIGNED_IN);
-        assert_eq!(error.data.unwrap()["user"], "dat");
+        assert_eq!(error.data.unwrap()["user"], "me");
         let nobody = expect(&AtScreen::Nobody, None).unwrap_err();
         assert_eq!((nobody.code, nobody.data), (RpcError::NOT_SIGNED_IN, None));
     }
 
     #[test]
     fn the_greeter_is_32008_with_the_login_screen_reason() {
-        let error = expect(&AtScreen::Greeter, Some("dat")).unwrap_err();
+        let error = expect(&AtScreen::Greeter, Some("me")).unwrap_err();
         assert_eq!(error.code, RpcError::NOT_SIGNED_IN);
         assert_eq!(error.message, LOGIN_SCREEN);
         assert_eq!(error.data, Some(serde_json::json!({ "loginScreen": true })));
@@ -498,7 +499,7 @@ mod tests {
         let request = BTreeMap::from([("LANG".to_string(), "fr_FR.UTF-8".to_string())]);
         let all = |_: &str| true;
         let environment = environment(&x11(), &account(), Some(manager), &all, &request);
-        assert_eq!(environment["HOME"], "/home/dat");
+        assert_eq!(environment["HOME"], "/home/me");
         assert_eq!(environment["SHELL"], "/bin/bash");
         assert_eq!(environment["XDG_RUNTIME_DIR"], "/run/user/501");
         assert_eq!(
@@ -523,16 +524,16 @@ mod tests {
     // An AT-SPI client finds the accessibility bus over the session bus, and on X11 also on the root window.
     #[test]
     fn a_desktop_program_reaches_the_session_bus_on_either_session_type() {
-        let files = |path: &str| path == "/run/user/501/bus" || path == "/home/dat/.Xauthority";
+        let files = |path: &str| path == "/run/user/501/bus" || path == "/home/me/.Xauthority";
         let bus = "unix:path=/run/user/501/bus";
         let on_x11 = environment(&x11(), &account(), None, &files, &BTreeMap::new());
         assert_eq!(on_x11["DBUS_SESSION_BUS_ADDRESS"], bus);
         assert_eq!(on_x11["XDG_RUNTIME_DIR"], "/run/user/501");
         assert_eq!(on_x11["DISPLAY"], ":0");
-        assert_eq!(on_x11["XAUTHORITY"], "/home/dat/.Xauthority");
+        assert_eq!(on_x11["XAUTHORITY"], "/home/me/.Xauthority");
 
         // Part of a Debian 13 Xfce session's user manager environment, as one was recorded.
-        let xfce = r#"{"type":"as","data":["HOME=/home/dat","LANG=C.UTF-8","XDG_RUNTIME_DIR=/run/user/501","QT_ACCESSIBILITY=1","DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/501/bus","DISPLAY=:0","XAUTHORITY=/home/dat/.Xauthority","XDG_CURRENT_DESKTOP=XFCE","XDG_SESSION_TYPE=x11"]}"#;
+        let xfce = r#"{"type":"as","data":["HOME=/home/me","LANG=C.UTF-8","XDG_RUNTIME_DIR=/run/user/501","QT_ACCESSIBILITY=1","DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/501/bus","DISPLAY=:0","XAUTHORITY=/home/me/.Xauthority","XDG_CURRENT_DESKTOP=XFCE","XDG_SESSION_TYPE=x11"]}"#;
         let managed = environment(&x11(), &account(), Some(xfce), &files, &BTreeMap::new());
         assert_eq!(managed["DBUS_SESSION_BUS_ADDRESS"], bus);
         assert_eq!(managed["DISPLAY"], ":0");
@@ -578,10 +579,10 @@ mod tests {
     #[test]
     fn x11_fallbacks_only_for_x11() {
         let home_only =
-            |path: &str| path == "/home/dat/.Xauthority" || path == "/run/user/501/wayland-0";
+            |path: &str| path == "/home/me/.Xauthority" || path == "/run/user/501/wayland-0";
         let on_x11 = environment(&x11(), &account(), None, &home_only, &BTreeMap::new());
         assert_eq!(on_x11["DISPLAY"], ":0");
-        assert_eq!(on_x11["XAUTHORITY"], "/home/dat/.Xauthority");
+        assert_eq!(on_x11["XAUTHORITY"], "/home/me/.Xauthority");
         assert!(!on_x11.contains_key("WAYLAND_DISPLAY"));
         let wayland = Screen {
             session_type: SessionType::Wayland,
@@ -594,7 +595,7 @@ mod tests {
     #[test]
     fn wayland_variables_are_never_guessed() {
         let wayland = Screen {
-            user: "dat".into(),
+            user: "me".into(),
             session_type: SessionType::Wayland,
             display: None,
             session: "2".into(),

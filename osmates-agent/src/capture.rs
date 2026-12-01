@@ -600,7 +600,7 @@ mod tests {
 
         #[test]
         fn a_capture_not_allowed_holds_the_view_and_starts_again_with_what_the_agent_read() {
-            let screen = Arc::new(FakeScreen::new(Some(("dat".into(), 501)), (2, 5)));
+            let screen = Arc::new(FakeScreen::new(Some(("me".into(), 501)), (2, 5)));
             let (mut link, mut host) = link();
             let started = Arc::clone(&screen);
             let worker = std::thread::spawn(move || {
@@ -657,7 +657,7 @@ mod tests {
             let worker = std::thread::spawn(move || {
                 let mut said = [0u8; 6];
                 host.read_exact(&mut said).unwrap();
-                *signing_in.console.lock().unwrap() = Some(("dat".into(), 501));
+                *signing_in.console.lock().unwrap() = Some(("me".into(), 501));
                 said
             });
             serve(&mut link, &open(), &*screen, Duration::from_millis(50)).unwrap();
@@ -667,7 +667,7 @@ mod tests {
 
         #[test]
         fn another_user_at_the_screen_shuts_the_connection() {
-            let screen = Arc::new(FakeScreen::new(Some(("dat".into(), 501)), (0, 0)));
+            let screen = Arc::new(FakeScreen::new(Some(("me".into(), 501)), (0, 0)));
             let (mut link, mut host) = link();
             let switching = Arc::clone(&screen);
             std::thread::spawn(move || {

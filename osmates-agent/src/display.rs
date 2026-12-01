@@ -789,7 +789,7 @@ Virtual-1 connected 1600x900+0+0 (normal left inverted right x axis y axis) 0mm 
 
     fn screen(session_type: SessionType) -> Screen {
         Screen {
-            user: "dat".into(),
+            user: "me".into(),
             session_type,
             display: Some(":0".into()),
             session: "2".into(),

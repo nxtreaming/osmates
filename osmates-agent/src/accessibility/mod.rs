@@ -130,7 +130,7 @@ mod tests {
 
     fn xfce(locked: bool) -> Screen {
         Screen {
-            user: "dat".into(),
+            user: "me".into(),
             session_type: SessionType::X11,
             display: Some(":0".into()),
             session: "2".into(),

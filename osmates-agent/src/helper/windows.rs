@@ -2073,15 +2073,15 @@ mod tests {
         );
         let file = |path: &str| serde_json::json!({ "path": path, "folder": false, "count": 1, "bytes": 7 });
         let taken = drag_reply(&value(
-            serde_json::json!({ "result": { "files": [file(r"C:\Users\dat\a.txt")] } }),
+            serde_json::json!({ "result": { "files": [file(r"C:\Users\me\a.txt")] } }),
         ))
         .unwrap();
-        assert_eq!(taken.files[0].path, r"C:\Users\dat\a.txt");
+        assert_eq!(taken.files[0].path, r"C:\Users\me\a.txt");
         assert_eq!(taken.files[0].bytes, 7);
         let many = vec![file(r"C:\a"); crate::dragdrop::MAX_PATHS + 1];
         for wrong in [
             serde_json::json!({ "result": { "files": [file("a.txt")] } }),
-            serde_json::json!({ "result": { "files": [file("/Users/dat/a.txt")] } }),
+            serde_json::json!({ "result": { "files": [file("/Users/me/a.txt")] } }),
             serde_json::json!({ "result": { "files": many } }),
             serde_json::json!({ "result": { "files": [{ "path": r"C:\a", "folder": false, "count": 1, "bytes": 1, "link": true }] } }),
             serde_json::json!({ "result": null }),

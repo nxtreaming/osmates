@@ -388,26 +388,26 @@ mod tests {
         assert_eq!(message["error"]["code"], RpcError::SYSTEM_ERROR);
         assert_eq!(message["error"]["data"]["errno"], 2);
 
-        let error = RpcError::not_signed_in(Some("dat"));
+        let error = RpcError::not_signed_in(Some("me"));
         let message: Value = serde_json::from_slice(&response(&json!(8), &Err(error))).unwrap();
         assert_eq!(message["error"]["code"], RpcError::NOT_SIGNED_IN);
-        assert_eq!(message["error"]["data"], json!({ "user": "dat" }));
+        assert_eq!(message["error"]["data"], json!({ "user": "me" }));
         let error = RpcError::not_signed_in(None);
         assert_eq!((error.code, error.data), (RpcError::NOT_SIGNED_IN, None));
-        let error = RpcError::screen_locked("dat");
+        let error = RpcError::screen_locked("me");
         let message: Value = serde_json::from_slice(&response(&json!(9), &Err(error))).unwrap();
         assert_eq!(message["error"]["code"], RpcError::NOT_SIGNED_IN);
-        assert_eq!(message["error"]["message"], "dat's screen is locked");
+        assert_eq!(message["error"]["message"], "me's screen is locked");
         assert_eq!(
             message["error"]["data"],
-            json!({ "user": "dat", "locked": true })
+            json!({ "user": "me", "locked": true })
         );
-        let error = RpcError::prompt_shows("dat");
+        let error = RpcError::prompt_shows("me");
         let message: Value = serde_json::from_slice(&response(&json!(10), &Err(error))).unwrap();
         assert_eq!(message["error"]["code"], RpcError::NOT_SIGNED_IN);
         assert_eq!(
             message["error"]["data"],
-            json!({ "user": "dat", "prompt": "elevation" })
+            json!({ "user": "me", "prompt": "elevation" })
         );
         let error = RpcError::stale("kqzxw41", "it is gone");
         let message: Value = serde_json::from_slice(&response(&json!(11), &Err(error))).unwrap();

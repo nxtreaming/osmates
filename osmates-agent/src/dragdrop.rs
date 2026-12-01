@@ -1038,7 +1038,7 @@ mod tests {
     #[test]
     fn takes_absolute_windows_paths_on_the_display() {
         let checked = params(json!({
-            "paths": [r"Z:\work\a.txt", r"C:\Users\dat\AppData\Local\Temp\OSMates Clipboard\x\b.png", r"\\host\s\c"],
+            "paths": [r"Z:\work\a.txt", r"C:\Users\me\AppData\Local\Temp\OSMates Clipboard\x\b.png", r"\\host\s\c"],
             "x": 640,
             "y": 400,
         }))
@@ -1051,7 +1051,7 @@ mod tests {
         for value in [
             json!({ "paths": [], "x": 1, "y": 1 }),
             json!({ "paths": ["relative\\a"], "x": 1, "y": 1 }),
-            json!({ "paths": ["/Users/dat/a"], "x": 1, "y": 1 }),
+            json!({ "paths": ["/Users/me/a"], "x": 1, "y": 1 }),
             json!({ "paths": ["C:\\a\u{0}b"], "x": 1, "y": 1 }),
             json!({ "paths": ["C:\\a"], "x": 20000, "y": 1 }),
             json!({ "paths": ["C:\\a"], "x": 1, "y": 1, "effect": "move" }),
@@ -1865,7 +1865,7 @@ mod tests {
         let checked = params_on(
             System::MacOS,
             json!({
-                "paths": ["/Users/dat/Desktop/Báo cáo.pdf", "/var/folders/x/T/OSMates Clipboard/1a/C:a", "/Volumes/osmates/work"],
+                "paths": ["/Users/me/Desktop/Báo cáo.pdf", "/var/folders/x/T/OSMates Clipboard/1a/C:a", "/Volumes/osmates/work"],
                 "x": 2879,
                 "y": 0,
             }),
