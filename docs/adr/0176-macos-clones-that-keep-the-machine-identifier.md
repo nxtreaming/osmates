@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-11
 ---
 
@@ -78,15 +78,3 @@ date: 2026-11-11
 - Comparing `VZMacMachineIdentifier` objects: Apple documents no equality for them, and the bytes are what the worker
   hands back to the framework.
 - A Clone… command in the library: the app makes machines from templates in its creator, which is where the choice is.
-
-Tests: `MacICloudTests.aCloneThatKeptTheIdentifierSaysOnlyOneRuns`, `MacICloudTests.aCloneWithANewIdentifierIsNoCopy`,
-`AuditDetailTests.recordsACloneThatKeepsTheIdentifier`, `MachineLibraryTests.aMacOSCloneKeepsTheIdentifierOnlyWhenAsked`,
-`MachineLibraryTests.aCloneOfASnapshotKeepsTheMachinesIdentifier`,
-`MachineLibraryTests.onlyAMacOSMachineThatStartedHasOneToKeep`, `MachineLibraryTests.theRefusalsSayWhatToDo`,
-`FileMachineStoreTests.aCloneThatKeepsTheIdentifierCopiesIt`, `FileMachineStoreTests.theIdentifierIsASmallRegularFile`,
-`VirtualMachineSupervisorIdentifierTests`, `VirtualMachineToolboxTests.aCloneThatKeepsTheIdentifierSaysOnlyOneRuns`,
-`VirtualMachineToolboxTests.aCloneOfAMachineWithoutOneIsRefused`, `VirtualMachineToolboxTests.vmInfoSaysAKeptIdentifier`,
-`MachineCreatorModelTests.aMacOSTemplatesMachineKeepsItsIdentifierWhenAsked`,
-`MachineCreatorModelTests.aLinuxTemplateOffersNoIdentifier`,
-`MachineCreatorModelTests.anOlderMacOSTemplateSaysNothingOfICloud`, `CreatorScreenshots.fromAMacOSTemplate`,
-`ExplanationTextTests.everyCaseIsSampled`, `ExplanationTextTests.kindsSayWhetherToTryAgainOrHandOverAnotherFile`.

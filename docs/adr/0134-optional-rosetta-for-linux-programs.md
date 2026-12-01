@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-31
 ---
 
@@ -178,5 +178,3 @@ date: 2026-10-31
   `container_ro_file_t`, and container-selinux gives it `map` and `execute` too; unconfined domains may map and execute
   any `file_type`, which `files_mountpoint` makes it. Another policy, or none, mounts as before, and so does a policy
   that refuses the label to the agent (`EACCES` or `EPERM`), so Rosetta stays for programs outside containers.
-
-Tests: `IntegrationTests.CloudImages`, `RosettaTests`, `MachineConfigurationTests`, `MachineSettingChangeTests.rosettaChangesWhileStopped`, `VirtualMachineSpecTests.rosettaNeedsLinuxOnVirtualization`, `SuspensionTests.recordsRosetta`, `SnapshotRecordTests.recordsRosetta`, `VirtualMachineEventTests.rosettaEvents`, `AuditDetailTests.recordsRosetta`, `CloudInitSeedTests.bootUnitRegistersRosettaBeforeSysinit`, `VirtualMachineSupervisorRosettaTests`, `VirtualMachineRunnerRosettaTests`, `MachineLibraryTests.clonesKeepRosetta`, `AgentGateTests.agentsCannotTurnOnRosetta`, `VirtualMachineConfigurationBuilderTests`, `GuestAgentClientTests`, `agent-replies`, `VirtualMachineToolboxRosettaTests`, `MachineSettingsModelTests`, `SurfaceParityTests`, `ExplanationTextTests`, `CommandLineRecoveryTests.savedMemoryWithRosettaOnAMacWithoutItPrintsTheStartFromDisk`, `GuestFieldsTests`, `HostileGuestTests.fillsEveryGuestField`, `MachineSettingsUITests.testHardwarePaneTurnsOnRosetta`, `MachineConfigurationTests.rosettaIsOffWhenAbsent`, `MachineConfigurationTests.onlyALinuxMachineTakesRosetta`, `VirtualMachineConfigurationBuilderTests.addsTheRosettaShareLast`, `VirtualMachineConfigurationBuilderTests.addsNoRosettaShareWithoutTheSetting`, `VirtualMachineConfigurationBuilderTests.aRosettaShareThatCannotBeMadeFailsTheStart`, `VirtualMachineConfigurationBuilderTests.makesTheRealRosettaShare`, `GuestAgentClientTests.registersRosetta`, `GuestAgentClientTests.aRefusalIsTheGuestsWordsCut`, `GuestAgentClientTests.closesTheConnectionOnAnAnswerWithoutByGuest`, `MachineSettingsModelTests.setsRosettaOnlyForLinux`, `MachineSettingsModelTests.aSuspensionWithRosettaOnAMacWithoutItStartsOnlyFromItsDisk`, `runsAnX86ProgramThroughRosetta`, `runsTheFixtureOnFedoraWithSELinux`, `mounts_the_share_with_a_label_containers_map_under_selinux`, `mounts_the_share_without_a_label_otherwise`, `main_takes_setup_and_session_on_macos_only`, `validate`.

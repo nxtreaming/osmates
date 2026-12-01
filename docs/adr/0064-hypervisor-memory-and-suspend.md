@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-19
 ---
 
@@ -68,8 +68,7 @@ The initial measurements checked what the design could only assume:
   counted the timers at each WFI the engine handled, but the engine handled none: with the GIC, Hypervisor.framework
   waits at WFI inside `hv_vcpu_run` ([ADR-0046](0046-hypervisor-disk-io.md)). So it has no count of the timers' use
   in between.
-- **Not checked.** The counter's base across a sleep of the host: the development Mac is in use and is not put to
-  sleep.
+- **Not checked.** The counter's base across a sleep of the host.
 
 Device-state saving lets the product take snapshots with memory. What it builds on:
 
@@ -127,30 +126,17 @@ The 10-second target, 50 times in a row, was not met by the initial suspension i
   from a private mapping of the memory file and saving what changed against it is a known technique for virtual
   machine snapshots.
 
-Five probes, on 2026-10-27 on the same Mac and macOS, determined the save and restore design. They ran from patches that were never
-merged, the Windows ones on throwaway clones of the Windows base (8 GiB, 4 vCPUs, signed in), one guest at a time:
+Probes on throwaway clones of the Windows base (8 GiB, 4 vCPUs) set the save and restore design:
 
-- **Turning the machine off.** Five reverts each way, interleaved, at a host load of 6 to 16: with the guest's
-  shutdown a revert took a median of 7.27 s (6.91 to 13.26 s), the agent answering 11.76 s after it began; turned off
-  without the last thumbnail, 1.39 s (1.28 to 2.54 s) and 5.41 s. The snapshot before the revert took 0.88 to 2.01 s
-  (the screenshot 0.21 to 0.24 s, the agent's flush 0.06 to 0.95 s, the copies' split 0.6 to 0.8 s), the power-off
-  0.26 s; the new worker then split the reverted disk in 0.9 to 1.5 s and read the memory in 1.3 to 2.2 s. Of 134
-  flushes before a snapshot in all the probes, the 30 on a calm host took 1.903 s at most, and on a busy host up to
-  10.2 s.
-- **A restore that maps the file.** Hypervisor.framework takes a private `mmap` of the memory file, fixed over
-  the machine's memory, as one region: the guest reads the file, its writes and the host's reach each other, the file
-  never changes, and `mincore` marks the written pages anonymous and copied. A mapped Windows of 8 GiB had a footprint
-  of 1.9 to 2.6 GiB 30 s after its restore, against 11.0 GiB after the read, since a page both the host and the guest
-  touched counts twice. But in 10 cycles of each, the agent answered 14.98 s after a mapped revert began, 11.00 s with
-  a read-ahead of the file, and 9.82 s after a read. A write with `F_NOCACHE` from a private file mapping copies every
-  page it writes, so a save of mapped memory needs a buffer between; with one, a full save of mapped memory was 2.2 to
-  7.4 s slower than one of the same memory read, in 4 of 5 interleaved pairs.
-- **Incremental saves.** 75 to 92% of Windows' mebibytes changed within 25 s of a revert, and 90% within 10 s. A
-  clone of the file with the changed mebibytes written again took a median 0.84 of a full save's time, never half; the
-  two files were equal in 3 compares of 3.
-- **Hole sizes.** On a real Windows memory file, holes of whole mebibytes left 8,096 extents against 35,521
-  with 16 KiB holes; a clone's first write split in 0.044 s against 0.403 s, and the file was freed in 0.07 s against
-  0.26 s. Saves took as long with either size, beyond the host's noise.
+- **Turning the machine off.** A revert that turned the machine off took a median 1.39 s, against 7.27 s with the
+  guest's shutdown. The agent's flush before a snapshot took up to 1.9 s on a calm host and up to 10.2 s on a busy one.
+- **A restore that maps the file.** A private `mmap` of the memory file kept a restored Windows' footprint at 1.9 to
+  2.6 GiB against 11.0 GiB after a read, but the agent answered later, 14.98 s after a mapped revert began against
+  9.82 s after a read, and a save of mapped memory needs a buffer between and was slower.
+- **Incremental saves.** 75 to 92% of Windows' mebibytes changed within 25 s of a revert. A clone of the file with the
+  changed mebibytes written again took a median 0.84 of a full save's time, never half.
+- **Hole sizes.** Holes of whole mebibytes left 8,096 extents against 35,521 with 16 KiB holes, and a clone's first
+  write split and the file was freed several times faster.
 
 The implementation does not map the memory file, read it ahead, save incrementally, or keep a mapped file out of the trash while
 its machine runs. Mapping and the read-ahead cost the agent's answer and the save's time that the 10 seconds need, for
@@ -158,8 +144,7 @@ the footprint alone. Incremental saves gained too little, a median 0.84 of a ful
 mapped restore they have no base to save against.
 
 The probes also put the 10 seconds near what the Mac gives: a calm host saved 8 GiB of Windows' memory in 2.3 to
-2.8 s, a load of 8 to 20 in 5 to 30 s, and spikes took up to 114 s; splitting the disk's copies took up to 13.2 s; and
-only 2 of 28 cycles started with a load of 8 or less and 8 GiB of free, inactive, speculative and purgeable memory.
+2.8 s, a busy one in 5 to 30 s with spikes up to 114 s, and splitting the disk's copies took up to 13.2 s.
 
 ## Decision
 
@@ -537,7 +522,7 @@ only 2 of 28 cycles started with a load of 8 or less and 8 GiB of free, inactive
 
 - Saving and restoring the processors and memory works across processes on this Mac, through either way of restoring
   the GIC. The product calls it for snapshots with memory and their revert, and for suspension.
-- Writing 8 GiB of memory takes about 4 s and reading it about 2 s on the development Mac, inside the 10-second target
+- Writing 8 GiB of memory takes about 4 s and reading it about 2 s, inside the 10-second target
   with the devices and a worker's start still to come. A guest whose memory has many scattered pages of zeros writes
   a smaller file and reads its data back at about a third of the dense rate, so reading it takes about as long as a
   dense guest's memory.
@@ -592,8 +577,7 @@ only 2 of 28 cycles started with a load of 8 or less and 8 GiB of free, inactive
 - The 10 seconds hold on a calm host and depend on the host otherwise: in the probes `snapshot revert` returned in 1.3
   to 2.5 s and the new worker then split the disk and read the memory in 2.2 to 3.7 s, and a snapshot with 8 GiB of
   Windows' memory took 2.3 to 2.8 s, while a busy Mac saved it in 5 to 30 s and splitting the disk's copies took up to
-  13.2 s. The loop's 9 counted cycles in 10 need a Mac with more memory to spare than the development Mac had while it
-  was in use.
+  13.2 s. The loop's 9 counted cycles in 10 need a Mac with memory to spare.
 - Until [ADR-0097](0097-guest-memory-counted-once.md), a restored worker counted each restored page twice,
   the host's read and the guest's own, 10.3 to 13.5 GiB for an 8 GiB Windows; memory from `hv_vm_allocate` counts it
   once.
@@ -684,7 +668,7 @@ only 2 of 28 cycles started with a load of 8 or less and 8 GiB of free, inactive
 - Amended by [ADR-0104](0104-shared-errors-and-recovery-actions.md): saved memory
   that does not load names the build it was saved on and this Mac's, and offers a start from the disk; the
   Mac's macOS is recorded as "27.0.1 (26A434)". Whether the guest's counters behave across a sleep of the
-  host: [ADR-0109](0109-machine-sleep-and-wake-behavior.md), under Measurements.
+  host stays open until [ADR-0109](0109-machine-sleep-and-wake-behavior.md) measures sleeps.
 - Amended by
   [ADR-0114](0114-windows-driver-updates-and-display-recovery.md): a
   run on the basic display saves no memory, so suspend and snapshots with memory are refused and a quit shuts
@@ -785,5 +769,3 @@ only 2 of 28 cycles started with a load of 8 or less and 8 GiB of free, inactive
 - Point 3 is amended on 2026-11-22 by [ADR-0205](0205-nested-virtualization-at-el2.md)'s amendment of that date: a
   vCPU with EL2 is put at EL2h before step 1: EL2's registers written below EL2 read back as saved, but the guest's
   calls into EL2 then fail. Step 3's general registers give it its saved CPSR.
-
-Tests: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`, `MachineHoldsTests`, `VirtualCPUTests`, `VirtualCPUThreadsTests`, `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, `DeviceStateTests.swift`, `VirtqueueTests`, `VirtioPCITests`, `VirtioNetTests`, `VirtioGPUTests`, `VirtioFileSystemTests`, `XHCITests`, `USBInputTests`, `USBSerialPortTests`, `USBMassStorageTests`, `OpticalDriveTests`, `TPMInterfaceTests`, `TPMCommandResponseBufferTests`, `SavedDevicesTests`, `NVMeTests`, `restoresQueuesAndOutstandingEventRequests`, `keepsTheCompletionQueuesPhaseAndHead`, `keepsTheCompletionsThatWaitForRoom`, `quiescesBeforeSaving`, `refusesAQueueOutsideMemory`, `roundTripsEveryDeviceKind`, `refusesAnotherMachine`, `MachineDisplayTests.announcesARestoredScanoutWithoutShowingIt`, `GenerationCounterTests`, `ACPITablesTests`, `describesTheGenerationCounter`, `linksTheGenerationBlob`, `leavesTheCounterOutWithoutAGeneration`, `TPMTests`, `restoresVolatileState`, `forgetsVolatileStateAtTheNextReset`, `FUSEServerTests`, `restoresTheGuestsNodesAndOpenFiles`, `answersNoEntryForAFileReplacedSinceTheSave`, `MachineGenerationTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests.revertsAWindowsMachineToItsMemoryWithANewGeneration`, `VirtualMachineRunnerTests`, `refusesAMemorySnapshotWithoutRoom`, `takesAMemorySnapshotWithRoom`, `takesAMemorySnapshotWhenItsRoomCannotBeRead`, `VirtualMachineRunnerDisplayTests.takesTheDisplayOfTheRestoredState`, `FileMachineStoreTests`, `reportsTheBundlesVolume`, `readsTheVolumeOfAFolderNotYetMade`, `OSMatesHypervisorTests`, `USBInputTests.typingStopsAtTheNextKeyChangeWhenCancelled`, `IntegrationTests.Windows`, `restoresEveryRegisterAndTheGIC`, `VirtualMachineRunnerSuspendTests`, `VirtualMachineSupervisorTests`, `VirtualMachineSupervisorSuspendTests.swift`, `stopsThroughTheWorkerNotByQuitting`, `anEphemeralStopTheWorkerDoesNotTakeIsForcedPastTheBound`, `refusesASuspendedMachine`, `VirtualMachineSupervisorLeaseTests`, `aSuspendedMachineHasNoAgentToTakeOrGiveBack`, `anUnreadableSuspensionNamesItsDiscard`, `AgentGateTests.anAgentsInputOnASuspendedMachineTakesNoLease`, `JobQueueTests.suspendsAsAJob`, `specCarriesTheSuspensionPlace`, `installSpecsHaveNoSuspensionPlace`, `readsAndDiscardsASuspension`, `readsASuspensionItCannotDecodeAsHeld`, `sameGenerationOnResume`, `FileMachineStoreSuspensionTests.swift`, `SuspensionTests`, `VirtualMachineSpecTests`, `MachineConfigurationTests`, `ephemeralMachinesHaveNoSuspensionPlace`, `HypervisorRestoreTests`, `MessageEnvelopeTests`, `encodesSuspendAndStopForTheWorker`, `encodesSuspendMachineAndAStopThatDiscards`, `VirtualMachineToolboxSuspendTests`, `MachineCommandsTests`, `enablesSuspendOnlyWhenTheMachineCanSave`, `aSuspendedMachineOffersOnlyTheEndOfItsAgentsSession`, `LibrarySuspendedEntryTests`, `LibraryModelTests.aResumeThatStaysSuspendedShowsNoWindowLater`, `MachineSettingsModelTests`, `hardwareIsNotEditableWhileSuspended`, `asksToResumeAndShutDownASuspendedMachine`, `SnapshotsModelTests.memoryIsOnForASuspendedMachine`, `WindowsSuitePlanTests.listsTheSuitesSteps`, `IntegrationTests.Suspend`, `suspendsAMachineFromASpecFile`, `suspendsAndResumesADebianMachine`, `IntegrationTests.HypervisorEngine.suspendsAndResumesLinuxWritingToItsDisk`, `IntegrationTests.MacOS`, `bootsLinuxWithSecureBootAndATPM`, `VirtualMachineConfigurationBuilderTests`, `aResumeWithoutAnIdentifierFileTakesTheSavedOne`, `aSaveKeepsTheIdentifierOnlyWithoutAnIdentifierFile`, `refusesASavedIdentifierItCannotRead`, `suspendsLinuxOnTheEngineInARow`, `suspendsAndResumesLinuxWritingToItsDisk`, `writesWholeMebibytesAndLeavesBlocksWithoutDataAsHoles`, `writesUntouchedPagesAsZerosWithoutTouchingThem`, `readsBackEveryByte`, `leavesHolesAsZeros`, `writesARunOfBlocksInFewCalls`, `finishesShortWrites`, `failsCleanlyWhenAWriteFails`, `revertTurnsTheRunningMachineOffWithoutAskingItsGuest`, `revertsWithNothingSavedFirstByTurningItOffAtOnce`, `revertsAMachineWhoseWorkerHasNotCheckedInByForceQuittingIt`, `deletesAnEphemeralMachineARevertLeavesStopped`, `stopsAMachineThatShutsDownBeforeSavingIt`, `aFailedSnapshotBeforeRevertingStopsTheRevert`, `revertsAStartingMachineOnceItRuns`, `revertsAPausedMachineWhenTheSnapshotBeforeIsRefused`, `revertTurnsOffAMachineThePersonPausedOnceItIsSaved`, `revertingToMemoryTurnsTheMachineOffAndResumesItFromTheSnapshot`, `aRevertOfAMachineThatShutsDownForcesOnlyPastTheOldBound`, `aRevertOfAMachineWhoseShutdownEndsIsNotForced`, `aRevertOfAMachineThatDoesNotTurnOffRevertsNothing`, `aCancelledRevertRevertsNothing`, `VirtualMachineSupervisorLeaseTests.undoTurnsOffAndStartsARunningMachine`, `takesTheSnapshotOnceTheAgentsFlushOutlastsItsBound`, `countsTheDisksFlushedWithinTheBound`, `WindowsSuitePlanTests.runsTheMemorySnapshotLoopOnlyWhenNamed`, `IntegrationTests.HypervisorEngine.suspendsLinuxOnTheEngineInARow`, `IntegrationTests.Snapshots.timesMemorySnapshotsInARow`, `IntegrationTests.Unattended`.

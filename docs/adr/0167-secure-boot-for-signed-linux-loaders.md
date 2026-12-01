@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-10
 ---
 
@@ -137,5 +137,3 @@ date: 2026-11-10
   stays absent, as an unsigned one does; `--secure-boot` and On still give `true`, and the creator says Automatic leaves
   it off for that key. A worker logs a Linux start with no write to its disks and no agent answer within the agent's
   wait, with the machine's Secure Boot setting; its screenshot and console show where it stopped.
-
-Tests: `LinuxSecureBootTests`, `MachineLibrarySecureBootTests`, `MachineCreatorModelTests.onIsRefusedForAHandedImageWithoutASignedLoader`, `RunnerSilentStartTests`, `IntegrationTests.CloudImages.aFedoraMachineStartsWithoutSecureBoot`.

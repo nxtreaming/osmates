@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-09
 ---
 
@@ -250,18 +250,3 @@ macOS machine, granting says that Allowed Destinations Only is needed.
   field.
 - Point 2 is amended by [ADR-0184](0184-ci-jobs-in-throwaway-clones.md) on 2026-11-12: osmatesd's CI runner pools
   read a credential's value too, and send it only to the GitHub API host one of its uses names, in that use's header.
-
-Tests: `CredentialTests`, `CredentialGrantTests`, `CredentialSubstitutionTests`, `CredentialLibraryTests`,
-`SupervisorCredentialTests`, `KeychainCredentialAttributesTests`, `CredentialMessagesTests`,
-`DaemonRequestAuditTests.recordsCredentialsWithoutTheirValues`, `CredentialBrokerTests`, `CredentialRoutesTests`,
-`SupervisorCredentialProxyTests`, `RunnerCredentialTests`, `HTTPMessageReaderTests`, `ValueScannerTests`,
-`WebSocketScannerTests`, `ProxyExchangeTests`, `KeychainAuthorityTests`, `NetworkCredentialProxyTests`,
-`CredentialDivertTests`, `ClientHelloBufferTests`, `RevocationResponderTests`, `CredentialRelayTests`,
-`CredentialProxyFuzzTests`, `EgressFuzzTests`, `CredentialEnvironmentTests`, `SupervisorCredentialGuestTests`,
-`RunnerTrustTests`, `GuestAgentClientTrustTests`, `CredentialsModelTests`, `AgentCredentialsUITests`, and the agent's `trust::tests` (`trust_set_refuses_unknown_fields`,
-`trust_set_refuses_what_is_not_a_certificate`, `linux_picks_the_anchor_directory_of_its_distribution`,
-`linux_writes_the_fixed_authority_file`, `linux_without_a_trust_tool_is_unavailable`,
-`macos_writes_the_file_and_prompts_only_when_asked`, `macos_remove_asks_only_when_trusted`), its Windows tests run in a
-guest as LocalSystem (`adds_the_authority_to_the_local_machine_root`, `replaces_only_the_authority_osmates_set`,
-`removing_leaves_other_roots`, `writes_the_pem_for_tools`, `refuses_a_folder_that_is_a_link`), and
-`IntegrationTests.Credentials`.

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-10
 ---
 
@@ -17,9 +17,9 @@ date: 2026-11-10
 - The engine draws each machine's framebuffer itself, so its frames exist with the Mac locked or its displays asleep,
   the login screen and Windows' secure desktop included.
 - Virtualization.framework draws a machine only into its `VZVirtualMachineView`, and macOS stops drawing a window it
-  doesn't show, which is when a remote view matters most: the person is at another Mac and this one is locked. The
-  owner chose on 2026-11-04 that Linux and macOS machines on Virtualization.framework capture their own screen with
-  their platform's public API and send it over the agent's vsock, so a view works however the Mac is.
+  doesn't show, which is when a remote view matters most: the person is at another Mac and this one is locked. So
+  Linux and macOS machines on Virtualization.framework capture their own screen with their platform's public API and
+  send it over the agent's vsock, and a view works however the Mac is.
 - A guest's public capture APIs: on macOS ScreenCaptureKit, under Screen & System Audio Recording, which a person
   allows in the guest and macOS asks again about periodically; on Linux the X server's DAMAGE, XFIXES and MIT-SHM
   extensions for Xfce, `/dev/fb0` for a text console, and the ScreenCast portal with PipeWire for GNOME and KDE on
@@ -528,9 +528,7 @@ date: 2026-11-10
   OAuth on the Mac, comes after 1.0 in its own decision, and nothing of it is built.
   - Changes: ADR-0150 points 1 and 7, ADR-0151 point 1 and ADR-0164 point 2, which say so.
 - The no-relay amendment's last sentence and the tailnet amendment's points 1 and 3 are amended by
-  [ADR-0194](0194-cloud-clients-through-tailscale-funnel.md) on 2026-11-12: MCP from cloud clients through the
-  person's Funnel comes before the beta. The tailnet page serves its authorization endpoint at `/oauth/authorize` for a
-  signed-in passkey, and Cloud Clients serve only while the page does, under its certificate. The browser itself still
-  uses no Funnel and no `tailscale serve`.
-
-Tests: `RemoteViewsTests`, `RemoteViewHostingTests`, `ViewRelayTests`, `ViewSourcesTests`, `ViewSocketTests`, `USBInputGateTests`, `RemoteDeviceAuditTests.aPairedMacsViewAndSignInAreRecordedByTheMac`, `RemoteDeviceAuditTests.aPasskeysViewIsRecordedByThePasskey`, `IntegrationTests.RemoteView`, `RemoteViewTests`, `CallersHeldInputTests`, `CaptureMessageTests`, `GuestScreenCaptureTests`, `ViewInputGateTests`, `ViewRateTests`, `ViewLedgerTests`, `LowLatencyEncoderTests`, `ViewStreamTests`, `ExplanationTextTests`, `view-message`, `capture-frames`, `capture_wire::tests`, `capture::tests`, `capture::console::tests`, `RemoteWebTests`, `WebAuthnTests`, `RemotePasskeysTests`, `TailnetWebTests`, `WebScriptTests`, `RemoteFuzzTests`, `webauthn`, `tailnet-http`, `ViewReceiverTests`, `RendererFramesTests`, `InputSynthesizerTests.aClosedGateSendsNoPressMoveOrScrollAndAReleaseStillGoes`, `InputSynthesizerTests.anItemPastItsDeadlineLeavesNothingDown`, `DeviceProtocolTests.aSignInUnderWayHoldsNoOtherRequestOfTheMac`, `RemoteMachineModelTests`, `RemoteMacsModelTests.aRemoteWindowsSignInAndControlWaitForTheirAnswerOnTheMacsEvents`, `DeviceProtocolTests.aPairedMacSeesMachinesAndQuestionsAndItsAnswersGoBackByTheMac`, `RemoteViewTests.aViewsOpeningAndASignInAreDeviceFramesWithinBounds`, `CaptureRectsTests`, `CaptureResizeTests`, `WireTests`, `FixtureTests`, `CaptureMessageTests.readsWhatTheMacOSCaptureSends`, `capture::tests::macos`, `helper::macos::tests::the_capture_descriptor_goes_only_to_the_console_users_helper`, `helper::macos::tests::the_request_for_screen_recording_is_made_once_per_helper_life_and_never_at_login`, `server::tests::a_capture_opens_only_on_a_vsock_connection`, `RemoteViewTests.aPairedMacsSessionAndPowerRequestsAreDeviceFramesWithinBounds`, `RemoteViewTests.everyDeviceMessageSeedIsAFrame`, `DeviceProtocolTests.aPairedMacsWindowEndsAndUndoesTheSessionAndChangesThePower`, `RemoteDeviceAuditTests.aDevicesSessionAndPowerAreRecordedByTheDevice`, `RemoteDeviceAuditTests.aDeviceOnlyShutsAMachineDown`, `PeerRoleTests.aDevicesSetIsItsWindowsAndWhoViewsIsTheApps`, `RemoteMacsModelTests.aRemoteWindowsUndoAsksAgainAboutANewerSnapshotAndPowerWaitsForItsAnswer`, `RemoteViewsTests.eachViewShowsTheAgentsPointerWhileTheAgentDrives`, `RemoteViewsTests.theWindowsReportNamesEachOpenViewsDevice`, `VirtualMachineSupervisorTests.whoViewsAMachineIsReadUntilItChanges`, `RemoteViewersModelTests`, `MenuBarContentTests.aViewedMachinesRowNamesItsViewers`, `MenuBarWordsTests.aViewedMachineNamesItsDevicesOnce`, `MachineWindowChromeViewsTests.theViewedAccessorySaysWhoViews`, `WebScriptTests.theAgentsPointerIsWhereViewGeometryPutsItWhileTheAgentDrives`, `WebScriptTests.theLeaseLineSaysWhoDrivesAndThatThePersonPausedIt`, `RemoteMachineModelTests.theAgentsPointerShowsOnTheFrameOfItsEpochWhileTheAgentDrives`, `RemoteMachineModelTests.endAndUndoAgentSessionFollowTheLeaseAndUndoAsksThePersonFirst`, `RemoteMachineModelTests.powerFollowsTheMachinesStateWaitsForItsAnswerAndStartViewsTheMachineAgain`, `RemoteMachineModelTests.sendKeysGoesAsTheViewsKeysAndOffersWhatTheEngineTakes`, `RemoteMachineWordsTests`, `WebControlTests`, `WebControlScriptTests`, `RemoteFuzzTests.tailnetSeedsReachWhatTheyAimAt`, `WebControlScriptTests.aHeldViewSaysWhyAsTheRemoteWindowSaysIt`.
+  [ADR-0194](0194-cloud-clients-through-tailscale-funnel.md) on 2026-11-12: MCP from cloud clients comes through the
+  person's Funnel as ADR-0194 decides, not after 1.0. The tailnet page serves its authorization endpoint at
+  `/oauth/authorize` for a signed-in passkey, and Cloud Clients serve only while the page does, under its certificate.
+  The browser itself still uses no Funnel and no `tailscale serve`.

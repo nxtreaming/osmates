@@ -94,5 +94,3 @@ would use; EDK2 boots the one that asks.
   `Set-LocalUser -Name <account> -PasswordNeverExpires $true`, since Setup's `LocalAccount` has no setting for
   the password's age and Windows' default maximum is 42 days; `first-desktop` reads `PasswordExpires` empty. The
   shutdown at the end runs only once every step passed ([ADR-0072](0072-guest-side-faults.md)).
-
-Tests: `IntegrationTests.Windows`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `FileMachineStoreTests`, `WindowsAnswerFileTests`.

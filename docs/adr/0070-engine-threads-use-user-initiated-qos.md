@@ -18,22 +18,21 @@ A request of `osmates` reaches the worker through `osmatesd` over XPC, and the w
 in a task at the QoS of XPC's handler, the default. The guest agent channel reads through Foundation's readability
 handler, which runs at the default QoS whatever the QoS of the thread that set it.
 
-Measured on the development Mac (M4 Pro, 8 performance and 4 efficiency cores, macOS 27.0.1) in an app with no Dock
-icon, launched through Launch Services without activation as `osmatesd` launches a worker: busy threads at utility,
-default, user-initiated and user-interactive QoS ran at priority 20, 31, 37 and 46, steady while they spun, and the
-main thread at 46. A program started from a shell ran a user-initiated thread at 31. A worker running an engine
-machine had its vCPU threads at 31.
+Measured on macOS 27.0.1 in an app with no Dock icon, launched through Launch Services without activation as
+`osmatesd` launches a worker: busy threads at utility, default, user-initiated and user-interactive QoS ran at
+priority 20, 31, 37 and 46, steady while they spun, and the main thread at 46. A program started from a shell ran a
+user-initiated thread at 31. A worker running an engine machine had its vCPU threads at 31.
 
 Apple's guidance for Apple silicon is QoS: the system uses it to decide which work runs, and where. No API puts a
 thread on a kind of core, and `thread_policy_set` and `setpriority` are what QoS replaced. The SDK keeps
 user-interactive for "critical interaction with the user such as handling events on the main event loop, view
 drawing, animation", and user-initiated for work the person is waiting for.
 
-At the default QoS the guest shared the Mac with every build and script on it. With other projects' builds holding
-the load average at 60 to 90, Windows read 4 KiB at random at 14,000 to 31,000 IOPS against 67,000 to 86,000 on a
-quiet host ([ADR-0046](0046-hypervisor-disk-io.md)). A worker whose window is hidden holds a user-initiated,
-latency-critical activity, without which App Nap had its threads at priority 4
-([ADR-0053](0053-disk-image-cloning-and-compaction.md)); with it they stayed at 31.
+At the default QoS the guest shared the Mac with every build and script on it. Beside other builds, Windows read 4 KiB
+at random at 14,000 to 31,000 IOPS against 67,000 to 86,000 on a quiet host
+([ADR-0046](0046-hypervisor-disk-io.md)). A worker whose window is hidden holds a user-initiated, latency-critical
+activity, without which App Nap had its threads at priority 4 ([ADR-0053](0053-disk-image-cloning-and-compaction.md));
+with it they stayed at 31.
 
 ## Decision
 
@@ -50,7 +49,7 @@ latency-critical activity, without which App Nap had its threads at priority 4
 2. **Requests.** A worker answers `osmatesd`'s requests for its machine in tasks at user-initiated QoS. With only the
    vCPU threads at user-initiated, a guest spinning on as many vCPUs as the Mac has processors made `vm exec` and
    `vm screenshot` take 2.7 to 3.5 times as long as on an idle guest; with the requests too, `vm exec` took 1.2 times
-   as long and `vm screenshot` about as long as with main's build. `osmates` and `osmatesd` keep their QoS, and the
+   as long and `vm screenshot` about as long as before. `osmates` and `osmatesd` keep their QoS, and the
    agent channel's reads stay at the default.
 3. **Every machine.** An engine machine runs at user-initiated QoS whether or not its window shows: most agents'
    machines have none, and the person waits for what they were handed. The consequences describe the cost to the
@@ -78,42 +77,6 @@ latency-critical activity, without which App Nap had its threads at priority 4
 - Machines on Virtualization.framework run in the framework's process, at its QoS, as before. Their workers answer
   requests at user-initiated QoS too.
 
-### Measurements
-
-On 2026-10-22 on the development Mac, Debug builds, clones of the Windows suite's base ran under main's build and
-this one in turn:
-
-- 4 vCPUs, load averages of 4 to 19, this build before decision 2. With the guest spinning on every vCPU, `ps -M`
-  showed the worker's 4 busy threads at priority 31 with main's build and 37 with this one, as
-  `runsItsVCPUsAtUserInitiatedQoS` did on Ubuntu, which fails with main's. fio's 4 KiB random reads at a depth of 32
-  beside 12 busy default-QoS threads on the Mac, from a shell or from the test process, kept 11,000 to 14,300 IOPS of
-  53,000 to 82,600 quiet with main's build, and 77,400 to 81,500 of 75,400 to 78,600 with this one; the `disk` step
-  failed its 70 percent with main's build (11,199 of 82,625) and passed with this one (77,443 of 78,587). PowerShell
-  hashing 32 MiB 400 times on each vCPU took 15 to 20 percent longer beside the busy threads with main's build and 4
-  to 10 with this one, in three paired runs of each; an earlier pair of each took 23 percent with main's build and 41
-  with this one, whose quiet run took 7.72 seconds against 5.4 to 5.6 in every other. A fixed job of 12 default-QoS
-  threads on the Mac, 6.6 to 7.3 seconds alone, took 6.4 to 9.5 beside the spinning guest with main's build and 12.5
-  to 13.0 with this one.
-- 4 and then 12 vCPUs, Windows spinning at idle priority so that the agent's work in the guest goes first, two runs
-  of each build and of a build with only the vCPU threads at user-initiated, load averages of 5 to 50 from the runs
-  themselves. With 12 vCPUs spinning, `ps -M` showed 12 busy threads at 31 with main's build and 37 with the others,
-  and the 12-thread job took 6.9 to 8.2 seconds with main's build, as alone, and 57 to 121 with the others, against
-  6.1 to 8.6 alone (13.7 once). The p50 of 20 round trips of `vm exec` (cmd's `echo`) and `vm screenshot`, in
-  milliseconds:
-
-  | Guest | main | vCPU threads only | this build |
-  | --- | --- | --- | --- |
-  | idle | 41 to 43, 178 to 275 | 43 to 65, 155 to 214 | 69 to 72, 193 |
-  | 4 vCPUs spinning, 12 busy Mac threads | 87 to 111, 210 to 380 | 78 to 85, 234 to 262 | 70 to 71, 182 to 193 |
-  | 12 vCPUs spinning | 53 to 62, 166 to 169 | 151 to 175, 541 to 643 | 87, 189 |
-  | 12 vCPUs spinning, 12 busy Mac threads | 117 to 120, 205 to 218 | 121 to 164, 483 to 708 | 84, 192 |
-
-  The idle screenshot of this build is the second run's: the first read 38 to 76, which no other run came near.
-
-  In the second run of this build, other builds on the Mac held the load average at 57 to 150 once the guest had 12
-  vCPUs: `vm exec` took 138 to 146 and `vm screenshot` 182 with them spinning, and the 12-thread job 167 to 172
-  seconds beside them against 18 to 20 alone.
-
 ## Alternatives
 - User-interactive: a busy guest would be level with every app's main thread and event handling.
 - The default QoS: the guest loses to builds, as engine measurements showed.
@@ -138,5 +101,3 @@ this one in turn:
 - Point 1 is amended by [ADR-0099](0099-engine-uses-usb-audio.md): the
   xHCI's isochronous thread runs at user-initiated QoS too
   (`IsochronousSchedulerTests.startsOnTheFirstWakeAtUserInitiatedQoS`).
-
-Tests: `BlockIOThreadsTests.runsDiskWorkAtUserInitiatedQoS`, `VirtioNetTests.receivesAtUserInitiatedQoS`, `USBSerialPortTests.pumpsAtUserInitiatedQoS`, `IntegrationTests.HypervisorEngine.runsItsVCPUsAtUserInitiatedQoS`, `IsochronousSchedulerTests.startsOnTheFirstWakeAtUserInitiatedQoS`.

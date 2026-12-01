@@ -62,5 +62,3 @@ whatever has the keyboard.
 - Point 3 is amended by [ADR-0177](0177-macos-guests-short-of-memory-after-an-update.md) on 2026-11-11: macOS's
   `session/state` also gives `usableMemory`, `hw.memsize_usable` in bytes, only as a whole 64-bit value above zero; the
   host closes the connection on zero or anything else.
-
-Tests: `VirtualMachineSupervisorTests`, `MachineLibraryTests`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`.

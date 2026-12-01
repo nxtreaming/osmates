@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-10
 ---
 
@@ -117,7 +117,7 @@ date: 2026-11-10
 - Point 2 is amended on 2026-11-13: the server exits once the renderer closes its sockets, so its exit at a stop
   was logged as one by itself at every `vm stop`. The worker now marks the server as stopping before the renderer
   closes them, takes no exit after that for the server's own, and reaps it in the stop. Only an exit while the server
-  is running is logged as "ended by itself". Tests: `RenderServerTests.aServerThatExitsAsItIsStoppedDidNotEndByItself`.
+  is running is logged as "ended by itself".
 - Point 3 is amended by [ADR-0193](0193-accelerated-gpu-on-the-engine.md) on 2026-11-14: KosmicKrisp comes from
   OSMates' fork of Mesa, upstream's `main` after 26.3.0 with transform feedback, behind the same loader
   ([ADR-0183](0183-third-party-changes-in-forks.md)).
@@ -149,15 +149,9 @@ date: 2026-11-10
     refused there and runs on the 2D GPU ([ADR-0193](0193-accelerated-gpu-on-the-engine.md), amendment of
     2026-11-15).
   - A Linux guest does not change: its Venus exports no dma-buf on this host.
-
-  Tests: `VirglRendererTests.importsVenusMemoryAnotherContextShares`,
-  `LinearTextureAlignmentTests.rowsOfDisplayFormatsAlignTo16Bytes`,
-  `IntegrationTests.LinuxOnTheEngine.runsVulkanThroughVenusOnADesktop`.
 - Point 5 is amended again on 2026-11-18: an export allocation takes the shared memory path whatever handle types its
   `VkExportMemoryAllocateInfo` names. Mesa's Venus replaces the handle types an application asks for with the
   renderer's, the dma-buf type only where the host has `VK_EXT_external_memory_dma_buf`, so on this host they are 0.
   The memory of a Direct3D 12 swapchain buffer was then a plain KosmicKrisp allocation, and the server refused its
   blob (`mem is not exportable`), which the guest got as `ERR_UNSPEC`. The render server comes from the fork at
-  `b6e26840`, a fifth commit on the branch `venus-shm-import`. Tests:
-  `VirglRendererTests.importsVenusMemoryAnotherContextShares` makes such a buffer's image, memory and blob, and another
-  context's image on that blob.
+  `b6e26840`, a fifth commit on the branch `venus-shm-import`.

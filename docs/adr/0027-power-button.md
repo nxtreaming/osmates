@@ -45,5 +45,3 @@ Windows takes about 7 seconds to shut down from its desktop, and more than 10 ri
 - Point 1 is amended by [ADR-0064](0064-hypervisor-memory-and-suspend.md): bit 11 of the event selector notifies the VM generation counter.
   ADR-0064 amends the context: `vm stop` asks the worker's session to stop the machine, and a worker
   asked to quit suspends it.
-
-Tests: `IntegrationTests.HypervisorEngine`, `IntegrationTests.Windows`, `ACPITablesTests`.

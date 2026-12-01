@@ -118,5 +118,3 @@ EDK2's ArmVirtQemu firmware and Windows already have drivers for QEMU's virt dev
   - Before, CSS and CRS did nothing. Linux's resume from suspend to idle writes ERSTBA and then CRS, so the ring
     started over at its first TRB while Linux's dequeue pointer stayed where it was. Each ERDP write found the ring not
     empty and interrupted again, without end.
-
-Tests: `IntegrationTests.HypervisorEngine`, `XHCITests`, `NVMeTests`, `FirmwareConfigurationTests`, `XHCITests.restoresItsEventRingAcrossD3hot`, `XHCITests.keepsTheLineDownAfterAnsweringAcrossD3hot`, `XHCITests.reportsASaveRestoreErrorWithoutASavedState`, `XHCITests.keepsTheSavedRingInAMemorySnapshot`.

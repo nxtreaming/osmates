@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-11
 ---
 
@@ -64,9 +64,3 @@ date: 2026-11-11
 - A notification: the window, the events and `vm info` reach the person and agents while it matters, and the bug comes
   with each boot.
 - Reinstalling over the machine: Apple documents `VZMacOSInstaller` for a new machine only (ADR-0133 point 8).
-
-Tests: `session::tests::session_state_reports_the_usable_memory`, `session::tests::describes_the_screen`,
-`GuestAgentClientMemoryTests`, `MacOSMemoryTests`, `VirtualMachineRunnerTests.aMacOSGuestShortOfMemorySaysItOnceAConnection`,
-`VirtualMachineRunnerTests.aMacOSGuestWithHalfOrMoreSaysNothing`, `VirtualMachineRunnerTests.aLinuxGuestIsNotHeard`,
-`VirtualMachineToolboxTests.vmInfoSaysAGuestShortOfMemoryAndTheWayBack`,
-`MachineWindowScreenshots.memoryAccessoryWhileTheGuestIsShortOfMemory`.

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-10
 ---
 
@@ -128,5 +128,3 @@ date: 2026-11-10
 - Following links: they lead out of the share, to any file of the Mac.
 - Comparing only at a stop: changes an agent leaves on a machine that keeps running would wait for its stop.
 - Telling which session wrote a file: the host cannot know.
-
-Tests: `ShareReturnPathsTests`, `ReturnPathTests`, `ShareWatchTests`, `HostShareFilesTests`, `FileShareWatchStoreTests`, `AuditTrailTests.writesARecordForEachReturnPathAShareChanged`, `NoticesTests.noticesTheReturnPathsAShareChanged`, `VirtualMachineSupervisorTests.watchesTheWritableSharesOfARun`, `MachineSettingsModelTests.warnsOfAWritableShareThatHoldsARepository`, `IntegrationTests.CloudImages.reportsTheReturnPathsAShareChanged`, `share-watch`.

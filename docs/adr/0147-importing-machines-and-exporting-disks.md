@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-03
 ---
 
@@ -241,5 +241,3 @@ built on it.
 - Points 2 and 3 are amended by [ADR-0204](0204-more-linux-isos-and-installs-by-hand.md) (2026-11-13): Linux the
   person installs by hand from an ISO takes its agent as an imported Linux machine does, with no seed, the OSMATES disc
   and its never-answered hint, and a clone of it is a plain Linux machine with a seed.
-
-Tests: `IntegrationTests.LinuxImport`, `IntegrationTests.MacOSImport`, `IntegrationTests.DiskExport`, `ExportCrossCheckTests`, `LibraryModelTests`, `ActionPlacementTests.onlyTheMachineMenuExportsADisk`, `LibraryModelTests.exportsTheDiskIntoTheFile`, `DiskExportChoiceTests`, `ExportDiskUITests`, `MachineActionsTests`, `VirtualMachineSupervisorTests`, `DiskExportTests`, `MachineImportTests`, `MachineImportSurveyTests`, `MachinePlistTests`, `VMXFileTests`, `MacOSBootCheckTests`, `EFIBootCheckTests`, `MacPlatformFilesTests`, `ImportChildTests`, `MachineLibraryImportTests`, `MachineTemplateTests`, `MachineRequestProblemTests`, `GuestToolsDiscTests`, `VirtualMachineSupervisorBringBackTests`, `CloudInitSeedTests`, `AgentDiscTests`, `MachineConfigurationTests`, `FileMachineStoreTests`, `QCOW2WriterTests`, `JobQueueTests`, `AgentGateTests`, `VirtualMachineToolboxImportTests`, `JobStatusOutputTests`, `MachineCreatorModelTests`, `SurfaceParityTests`, `MCPStaticSurfaceTests`, `HandedFilesTests`, `ImageUnpackerTests.theWriterTellsAVolumeThatFillsAsItFinishes`, `VirtualMachineSupervisorTests.exportsAStoppedMachinesDisk`, `VirtualMachineSupervisorTests.exportsADiskAnImportBrought`, `MachineLibraryImportTests.anASIFFileLargerThanItsDiskIsTheSameMachine`, `MachineLibraryImportTests.anASIFOtherDiskBeforeARawOneKeepsTheOrder`, `MachineConfigurationTests.nvmeOnlyOnTheGenericPlatform`, `MachineConfigurationTests.dataDisksAreNamedInOrderAndBounded`, `FileMachineStoreTests.tellsAHardLinkToALibraryFile`, `QCOW2WriterTests.twoExtentsInOneClusterMakeOneCluster`, `QCOW2WriterTests.countsTheClustersRangesTouch`, `DiskExportTests.aSkippedGapIsPunchedAsSoonAsItIsWritten`, `theWriterTellsAVolumeThatFillsAtAHoleOrAFlush`, `theWriterTellsOtherFailuresAtAHoleOrAFlush`, `aHandedFileFallsBackToFsync`, `fsync`.

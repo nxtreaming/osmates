@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-13
 ---
 
@@ -103,8 +103,3 @@ date: 2026-11-13
 - Each line wrapped as a string in an envelope: exact too, but a collector would get strings in place of records.
 - A manifest beside each export: two files a collector must keep together.
 - Signing each export: OSMates keeps no key that the person's account couldn't use too (ADR-0098 point 14).
-
-Tests: `AuditExportTests`, `AuditExportScheduleTests`, `AuditExporterTests`, `AuditExportSchedulerTests`,
-`FileAuditExportFilesTests`, `AuditExportSchemaTests`, `DaemonRequestAuditTests.recordsAChangeOfTheDailyExport`,
-`DaemonListenerAuditTests.refusesAuditRequestsFromAnAgentsSession`, `ManagedProfileTests`, `DomainFuzzTests`
-(`audit-export`), `GuideTests`.

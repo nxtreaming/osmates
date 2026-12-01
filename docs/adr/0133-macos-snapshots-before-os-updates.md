@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-10
 ---
 
@@ -25,7 +25,7 @@ date: 2026-11-10
   `--install <label> --restart --user <owner> --stdinpass` installs one with an owner's password read from standard
   input on Apple silicon. "If the user invoking this tool is logged in then macOS will attempt to quit all
   applications, logout, and restart. If the user is not logged in, macOS will trigger a forced reboot if necessary."
-- On this Mac (macOS 27.0.1, 26A434) on 2026-11-10, `softwareupdate --list` printed:
+- On macOS 27.0.1, `softwareupdate --list` printed:
 
   ```text
   * Label: Command Line Tools for Xcode 27.2-27.2
@@ -189,5 +189,3 @@ date: 2026-11-10
 - Running softwareupdate as root: macOS then forces the restart and apps quit without saving.
 - Installing a restore image over an existing machine, or Recovery's Reinstall macOS: point 8.
 - An MCP tool: two calls do it, and the tool list has a budget.
-
-Tests: `MacOSUpdateTests`, `MacOSUpdateTests.pruneLeavesTheWayBack`, `MacOSUpdateTests.theInstallRunsWithoutATimeout`, `MacOSUpdatesTests`, `MacOSUpdatesTests.pruneLeavesTheWayBack`, `NoticesTests.aMacOSUpdateWithoutASaveIsToldOncePerVersion`, `UpdateMacOSModelTests`, `ActionPlacementTests.theContextMenu`, `MachineActionsParityTests.refusalsSayWhy`, `AgentOperationTests.specFilesPasswordsSettingsAndSharesAreNeverAllowed`, `DomainFuzzTests` (`softwareupdate-listing`), `ThreatModelTests`, `SnapshotWordsTests.eachOriginHasAColumnWordAndASentence`, `VirtualMachineToolboxSnapshotTests`.

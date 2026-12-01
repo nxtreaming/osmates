@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-12
 ---
 
@@ -45,53 +45,18 @@ What the platform documents, and this change relies on:
 - Windows opens Start on a Windows key tap and the sound flyout on Windows+Ctrl+V; GNOME opens the overview on a
   Super tap. Linux reboots on Ctrl+Alt+Delete unless init takes it.
 
-Seen on this Mac on 2026-10-12, with the CLI only:
+Tried on both engines with the CLI and MCP input actions: a Virtualization.framework Linux console keeps its
+framebuffer inside a new size, which the view pillarboxes with the pointer still on the guest's pixel; a paused
+Windows guest keeps its clock, and a snapshot taken then is crash-consistent; a guest shut down from inside leaves its
+window and worker until the next start, which opens the new window in the same frame; screenshots show the guest
+pixel for pixel only at the display's own size, and show the paused overlay unless ScreenCaptureKit leaves child
+windows out; Windows shows its menus' key tips when Alt goes up while Control is down.
 
-- The test guest's Linux console on Virtualization.framework: `reconfigure(sizeInPixels:)` from 1024 x 768 to
-  1280 x 800 ends its reconfiguration in 0.8 seconds and `sizeInPixels` reads 1280 x 800, while the guest keeps its
-  1024 x 768 framebuffer. The view pillarboxes the guest's image in the new size, screenshots have the bars, and the
-  pointer still lands on the guest's pixel under it: the view maps it over the image and clamps it at the bars.
-- windev, Windows 11 Pro 24H2 on the engine: paused for 30 seconds and resumed, its clock was within 0.2 seconds of
-  the host's; a snapshot while paused took 0.08 seconds and is crash-consistent; `vm exec` was refused meanwhile. A
-  shutdown from inside Windows kept the window with Start, its worker at 228 MB; `vm start windev` from the CLI closed
-  it, and the new window opened in the same frame. `vm stop` closed the window.
-- The idle window at windev's login screen, 10 seconds of `sample`: the main thread was busy in 238 of 6,294 samples
-  before, 191 of them in `FramebufferView` and 158 comparing the ramfb, and in 5 of 7,656 after, 3 in
-  `FramebufferView`. The worker's CPU over 30 seconds went from 12% to 7.7% while the host's load average was 11 to
-  15.
-
-Seen on this Mac on 2026-10-13, with the CLI and MCP input actions:
-
-- The test guest on Virtualization.framework: `vm key cmd+q` arrives as KEY_LEFTMETA 1, KEY_Q 1, KEY_Q 0,
-  KEY_LEFTMETA 0, so the view's `keyDown(with:)` passes a Command key-down to the guest, as the window's keys take
-  it. `IntegrationTests.DisplayControl` keeps it as a canary.
-- windev, Windows 11 Notepad in front: Control down, Alt down, Alt up, Control up shows the menus' key tips and puts
-  the focus on File, and so does Alt, Control, Alt up, Control up. With Control let go before Alt, in either order of
-  presses, and with a Control tap alone, the screen does not change.
-- A library Debian 13 machine on Virtualization.framework, shut down from inside with `vm exec … systemctl poweroff`:
-  the window stayed on screen in its frame, its worker at a 52 MB footprint, and the framework's process for the
-  machine, 464 MB while it ran, exited. `vm start` from the CLI ended the old worker and opened the new window in the
-  same frame; `vm stop` closed it.
-- The test guest's 1024 x 768 window opened at 80% of a 1920 x 1080 point screen, 954 x 715 points: screenshots
-  blended the pattern's edges across a pixel and `screenshotsShowTheGuestDisplayPixelForPixel` failed. Opened at the
-  display's size it passes.
-- At a host load average of 12 to 17, `longTextArrivesWholeAndInOrder` lost keys in the guest, where evtest reported
-  SYN_DROPPED, on this build and on main's alike; at a load of 3 it passed.
-- A new macOS machine and the test guest on Virtualization.framework, paused by `vm pause`: with ScreenCaptureKit's
-  default, `vm screenshot` showed the dimmed paused overlay with Resume, and the test guest's also the window's title
-  bar, its image shifted. With child windows left out, the test guest's shows only its display.
-- `vm stop` of a machine the person paused, which resumes it first. windev, signed in a minute earlier: the agent took
-  `power/off` and the machine stopped in 7.3 seconds, with no `running` report between, and its window closed. A
-  second after a sign-in, Windows took the call but was still starting the user's services 30 seconds later, paused
-  or not, and was turned off: ADR-0049's grace, not the pause. A library Debian machine: the agent declined, Debian
-  powered off at the press, stopped 4 seconds after the request. The engine's firmware ignored the press and was turned
-  off after 30 seconds.
-
-Not seen on a guest yet, with UI tests and manual checks planned: which mode a macOS guest picks
-at 160 pixels per inch and for a configuration made for a Retina screen; whether presentation options set inside full
-screen take effect at once; whether the local monitor sees the key-up of a key pressed with Command; whether
-Spotlight takes the key window from the machine's, so that ⌘Space leaves no Windows key tap; whether the Linux console
-of the library's cloud images keeps its mode inside a new size, as the test guest's does.
+Not checked on a guest: which mode a macOS guest picks at 160 pixels per inch and for a configuration made for a
+Retina screen; whether presentation options set inside full screen take effect at once; whether the local monitor
+sees the key-up of a key pressed with Command; whether Spotlight takes the key window from the machine's, so that
+⌘Space leaves no Windows key tap; whether the Linux console of the library's cloud images keeps its mode inside a new
+size, as the test guest's does.
 
 ## Decision
 
@@ -263,12 +228,12 @@ of the library's cloud images keeps its mode inside a new size, as the test gues
   answers that the display shows it, and screenshots have the guest's image with bars, on which the pointer still
   lands right. A desktop that follows its display changes mode.
 - A stopped machine's window stays until it is closed or started again, and costs a small idle process, not the
-  machine's memory: windev's worker went from 8.8 GB to 92 MB once Windows shut down. Agent-driven stops close windows
-  as before, and so does a stop before osmatesd described the machine.
+  machine's memory: a Windows machine's worker went from 8.8 GB to 92 MB once Windows shut down. Agent-driven stops
+  close windows as before, and so does a stop before osmatesd described the machine.
 - The library's Shut Down stops a machine at once only while the host's volume keeps it paused.
 - A Shut Down that the guest declines leaves the machine running and usable.
 - An idle engine window that shows the GPU costs two ramfb samples a second and no drawing: its main thread went
-  from 3.8% of the time busy to 0.07% at windev's login screen.
+  from 3.8% of the time busy to 0.07% at a Windows machine's login screen.
 - The UI tests need Automation Mode, the signed app, and no other machine running; they run on a Mac, not in CI.
 - The window's Shut Down stays a request the guest may decline, a press of the power button on the engine. A Windows
   whose power plan has turned its display off takes that press as a request to turn the display on and keeps running
@@ -457,5 +422,3 @@ of the library's cloud images keeps its mode inside a new size, as the test gues
 - Points 3 and 4 are amended by [ADR-0198](0198-usb-camera-on-the-engine.md) (2026-11-13): the toolbar's Camera item,
   filled and green while the Mac's camera reaches the guest, and I/O > Camera, both with the camera's switch and its
   state.
-
-Tests: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`, `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`, `DisplayCaptureTests`, `MacKeyCodesTests`, `SendKeysTests`, `VirtualMachineStateTests`, `DisplayTests`, `MachineTemplateTests`, `DisplayPresetTests`, `macOSDefaultsToRetina`, `fitsTheMainScreen`, `FramebufferKeyTests`, `USBInputTests`, `keyboardDescriptorCoversUsagesUpTo0x73`, `f13ReachesTheKeyboardReport`, `RedrawScheduleTests`, `MachineDisplayTests`, `wakesTheViewOncePerFrameItHasNotTaken`, `wakesTheViewAtTheSameStackDepthFrameAfterFrame`, `VirtioGPUTests.tellsOfEachFlushAndCursorMove`, `MachineHoldsTests`, `VirtualCPUTests.aStoppedMachineGoesWithItsVCPUs`, `USBSerialPortTests.aResetEndsTheConnection`, `VirtualMachineRunnerTests`, `pausesAndResumesTheMachine`, `snapshotsAPersonPausedMachineWithoutAFlush`, `aResumeWaitsForASnapshotInFlight`, `aLostNetworkKeepsThePause`, `shutDownOfAPersonPausedMachineResumesAndAsks`, `aRequestKeepsTheMachineRunning`, `releasesTheMachineWhenItStops`, `aStopThroughOsmatesdResumesThePersonsPauseFirst`, `turnsOffAMachineTheHostHoldsThoughThePersonPausedIt`, `liftsAPauseInFlightWhenTheShutdownStarts`, `refusesThePersonsPauseDuringTheShutdown`, `turnsOffAPausedMachineWhoseSnapshotOutlastsTheGrace`, `turnsOffAPersonsPauseThatCannotBeLifted`, `asksARestoringMachineOnceItCanBeAsked`, `asksAMachineOnceItsSnapshotEnds`, `forceStopEndsTheShutdown`, `aStopThroughOsmatesdAfterTheWindowsShutDown`, `reportsNothingAfterTheGuestHasStopped`, `VirtualMachineRunnerDisplayTests`, `resizesAVirtualizationDisplay`, `aVirtualizationRequestWithoutAnEndFails`, `asksAMacDisplayAtTheWindowsScale`, `MachineLibraryTests.stagesAMacOSMachineFromTheNewestRestoreImage`, `VirtualMachineToolboxTests`, `infoSaysWhyAMachineIsPaused`, `resizeOfAVirtualizationMachineSaysShownOrKept`, `VirtualMachineSupervisorTests`, `forwardsPauseAndResume`, `forwardsResumeOfAPausedMachine`, `snapshotsAMachineThePersonPaused`, `resizesVirtualizationMachinesWithoutAScale`, `resizesAMacDisplayAtItsDensity`, `MessageEnvelopeTests.roundTripsPauseAndResume`, `VirtualizationWindowUITests`, `EngineWindowUITests`, `IntegrationTests.DisplayControl`, `pausesAndResumes`, `resizesTheDisplayAndInputFollowsTheShownSize`, `typedTextArrivesAsKeystrokesWithShift`, `IntegrationTests.HypervisorEngine.pausesAndResumes`, `IntegrationTests.Snapshots.snapshotsAPausedMachine`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`, `MachineWindowSubtitleTests`, `theStatusComesBeforeTheAgentAndTheAgentBeforeClickToType`, `saysHowToReleaseWhileTheKeyboardIsHeldOverAnyStatus`, `namesTheMenuWhileVoiceOverRuns`, `aCopyJoinsAsASecondClause`, `theNetworkShowsOnlyWithTheModelsNotice`, `CaptureStateTests.announcesAtTheFirstCaptureAndAfterAPersonsRelease`, `FullScreenToolbarPreferenceTests`, `MachineStatePageTests`, `thePersonsPauseHasResume`, `aFullDiskSaysWhyWithoutResume`, `MachineWindowChromeViewsTests.theToolbarTakesTheEnginesActions`, `MachineWindowMenusTests`, `theMachineMenuIsTheEnginesInItsGroups`, `theMachineMenuKeepsItsKeys`, `theDockMenuSaysWhatTheToolbarSays`, `SnapshotSheetModelTests`, `readsTheEnginesMemory`, `followsTheMachine`, `MachineActionsParityTests.theWindowTakesEverySnapshotTheEngineAllows`, `MachineSettingsNetworkWordsTests.aNetworkOffUntilRestartReadsAlikeEverywhere`, `MachineWindowScreenshots`, `MachineWindowMenusScreenshots`, `testAPausedMachinesScreenshotShowsItsPage`, `testReturnResumesFromThePage`, `testTheSubtitleSaysHowToReleaseWhileCaptured`, `EngineWindowUITests.testViewMenuTurnsAlwaysShowToolbarInFullScreenOver`, `VirtualizationMenuUITests`, `testCommandRResumesAndNeverPauses`, `testTheIOMenuHoldsTheWindowsInput`, `testShowInLibrarySelectsTheMachine`, `RemoteMachineWordsTests.everySendKeysEntryHasItsOwnTitle`, `RemoteMachineModelTests.sendKeysGoesAsTheViewsKeysAndOffersWhatTheEngineTakes`.

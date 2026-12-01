@@ -110,5 +110,3 @@ ADR-0011 gave machines a display, screenshots and input; this builds on it.
   `egressChanged`, and the log source `egress`, read by a machine's name or id.
 - Amended by [ADR-0160](0160-proxy-credentials.md) on 2026-11-09: the event `credential`, which only osmatesd records; a
   worker's is refused.
-
-Tests: `FrameChangeTests`, `MachineDisplayTests`, `USBInputTests`, `InputTests`, `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `IntegrationTests.DisplayControl`, `IntegrationTests.AgentCore`, `describesMachinesAndTheirEvents`, `IntegrationTests.Windows`, `findsAForgottenMachinesEventsByItsNameOrIdentifier`, `findsTheEventsOfACreationByItsName`, `VirtualMachineToolboxTests.describesAStoppedMachineAndItsEventsByName`, `MessageEnvelopeTests.roundTripsEventsOfAMachineByName`.

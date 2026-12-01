@@ -121,5 +121,3 @@ vCPUs with its state.
 - Amends point 3 of [ADR-0024](0024-windows-machines.md): the first logon sets the critical battery action on battery.
 - [ADR-0064](0064-hypervisor-memory-and-suspend.md) adds bit 11 to the event selector, for the VM generation counter, and saves what the guest
   saw of the battery.
-
-Tests: `ACPITablesTests`, `GenericEventDeviceTests`, `PowerSupplyTests`, `HostPowerSourceTests`, `agreesWithPmset`, `WindowsAnswerFileTests`, `IntegrationTests.HypervisorEngine`, `reportsTheMacsBattery`, `bootsLinuxWithSecureBootAndATPM`, `IntegrationTests.Windows`, `checksThePowerSupply`, `followsTheAdapter`.

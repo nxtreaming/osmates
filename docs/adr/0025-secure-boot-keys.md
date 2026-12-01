@@ -68,5 +68,3 @@ when the machine starts is what the platform's maker put there.
   Microsoft's firmware defaults.
 - Point 3 is amended by [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md) with those two certificates, in
   its table.
-
-Tests: `FirmwareVariableStoreTests`, `FileMachineStoreTests`, `IntegrationTests.Windows`.

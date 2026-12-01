@@ -162,7 +162,7 @@ structured content showed, not the text or the library.
 - VS 2.0 for DMRL, DMRSL and DMSL, which brings other mandatory changes for nothing the guests need.
 - Writing zeros through the I/O thread's buffer of 128 KiB, which would take 256 writes for Write Zeroes' 32 MiB.
 - Splitting a range into smaller punches. On a calm host a retrim held Windows' writes at most 216 ms. Under load a
-  punch's time follows the host's own I/O: on a bench at load 17 to 22, with 60 ranges of 1 MiB or 64 KiB per
+  punch's time follows the host's own I/O: on a bench with 60 ranges of 1 MiB or 64 KiB per
   command, a write to the image waited for the punch in progress, and a 4 KiB read alone took up to 3.5 s.
 
 ## Amendments
@@ -178,5 +178,3 @@ structured content showed, not the text or the library.
 - Point 6 is amended by
   [ADR-0124](0124-machine-listing-storage-accounting-and-backups.md):
   `vm list`, the bundle and each snapshot get sizes.
-
-Tests: `NVMeTests`, `identifiesDeallocationAndWriteZeroes`, `offersNoDeallocationOnAVolumeWithoutHoles`, `deallocatesWholeBlocksOfTheVolume`, `mergesRangesBeforeRounding`, `deallocatesTheTailOfTheNamespace`, `readsUpTo256RangesAcrossPages`, `refusesRangesOutsideTheNamespace`, `ignoresDatasetManagementWithoutDeallocate`, `refusesARangeListOutsideMemory`, `refusesOtherNamespaces`, `leavesRangesTheVolumeCannotPunch`, `reportsAFailedDeallocation`, `synchronizesDeallocationWithTheCacheOff`, `zeroesThroughAHoleWithDeallocate`, `zeroesByWritingWithoutDeallocate`, `zeroesByWritingWhenThePunchFails`, `zeroesPastTheTransferLimit`, `refusesWriteZeroesOutsideTheNamespaceOrOnAReadOnlyDisk`, `holdsWriteZeroesWhileTheVolumeIsFull`, `synchronizesWriteZeroesWithFUA`, `synchronizesAnAlignedWriteZeroesWithFUA`, `quiesceWaitsForADeallocation`, `ordersALaterWriteAfterAnAbandonedDeallocation`, `dropsADeallocationAfterAReset`, `joinsRangesInsideOthersAndSkipsEmptyOnes`, `dropsTheRestOfWriteZeroesAfterAReset`, `keepsDeallocationOfferedAcrossARestore`, `offersNoDeallocationAfterARestoreOfAControllerThatDidNot`, `BlockStorageTests`, `RunningWritesTests`, `BlockIOThreadsTests`, `punchesWholeBlocksOnAPFS`, `offersNoHolesForReadOnlyDisks`, `leavesRangesOnlyForErrorsOfTheVolume`, `FileMachineStoreTests.reportsWhatTheDiskTakes`, `VirtualMachineSupervisorTests.showsWhatALibraryDiskTakes`, `VirtualMachineToolboxDiskTests.describesWhatTheDiskTakes`, `WindowsSuitePlanTests`, `IntegrationTests.HypervisorEngine`, `returnsTrimmedBlocksToTheMac`, `pausesWhileTheHostDiskIsFull`, `IntegrationTests.CloudImages.createsBootsAndDeletesAMachine`.

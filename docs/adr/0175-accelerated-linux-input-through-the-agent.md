@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-11
 ---
 
@@ -101,10 +101,3 @@ date: 2026-11-11
   interfaces are refused ([ADR-0002](0002-public-apis-only.md)).
 - **3D acceleration off by default until the API allows virtio-input.** The desktops would lose the GPU to keep the
   boot menu's keys.
-
-Tests: `LinuxInputTests`, `GuestInputDevicesTests`, `AcceleratedInputViewTests`, `GuestInputConnectionTests`,
-`GuestInputLightsTests`, `GuestAgentFuzzTests.input-lights`, `VirtualMachineConfigurationBuilderTests`,
-`ScanoutPresenterTests`, `SendKeysTests.aLinuxMachineWith3DAccelerationListsTheEnginesKeys`,
-`MachineCommandsTests.sendKeysGroupsAndTheKeysAMacKeyboardLacks`,
-`RemoteMachineModelTests.sendKeysGoesAsTheViewsKeysAndOffersWhatTheEngineTakes`, `osmates-agent input_wire tests`,
-`agent_input`.

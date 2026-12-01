@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-12
 ---
 
@@ -185,8 +185,7 @@ date: 2026-11-12
   `transformFeedback` and `geometryStreams`, beside the rest it had, which would give Direct3D 11 feature level 11_1.
   `fillModeNonSolid` covers points and lines alike. Metal draws a triangle's edges as lines, which the fork's
   `polygon-mode` branch does, but has no fill mode for points, so the feature stays off until the driver emulates
-  points, and DXVK refuses the device until then. A Linux guest sees the new features through Venus. Tests:
-  `KosmicKrispFeatureTests.hasTransformFeedbackAndGeometryShaders`.
+  points, and DXVK refuses the device until then. A Linux guest sees the new features through Venus.
 - Windows on the accelerated GPU in a Debug build (2026-11-14), for the Windows 3D driver of OSMates' fork of
   kvm-guest-drivers-windows ([ADR-0183](0183-third-party-changes-in-forks.md)), which needs a host before it can run.
   Point 1's table stays as it is: no Windows machine has 3D in a Release build.
@@ -224,8 +223,7 @@ date: 2026-11-12
   `fillModeNonSolid` and meets every device requirement of DXVK for Direct3D 11 and 9. Lines are Metal's lines fill
   mode; points are drawn by a geometry shader, the application's or a passthrough one, as the vertices of each triangle
   left after culling and clipping, with the polygon's facing, flat values and depth bias, while transform feedback
-  still captures the triangles. Tests: `KosmicKrispFeatureTests.hasPolygonModes`,
-  `IntegrationTests.LinuxOnTheEngine.runsVulkanThroughVenusOnADesktop`.
+  still captures the triangles.
 - Point 2's renderer is amended a third time on 2026-11-14, for Direct3D 12 through vkd3d-proton: the fork takes texel
   buffer views at any texel offset and reports single texel alignment for storage and uniform texel buffers, the one
   device requirement of vkd3d-proton 3.1 that KosmicKrisp missed. Metal starts a texture buffer only at a multiple of
@@ -237,8 +235,7 @@ date: 2026-11-12
   residency, and 12_1 needs conservative rasterization, which Metal lacks; shader model 6.0, as 6.2 and later need
   32-bit float denormals both kept and flushed, which Metal has only from Apple11 GPUs, and 6.6 needs 64-bit buffer
   atomics and compute derivatives too. Resource binding is tier 3, the highest. A Linux guest sees the alignment
-  through Venus. Tests: `KosmicKrispFeatureTests.hasSingleTexelAlignmentForTexelBuffers`,
-  `IntegrationTests.LinuxOnTheEngine.runsVulkanThroughVenusOnADesktop`.
+  through Venus.
 - Point 2's renderer is amended a fourth time on 2026-11-15, for Direct3D's tiled resources: the fork binds sparse
   buffers and images on Metal 4's placement sparse resources at 64 KB tiles, with residency for buffers and single
   sample 2D images, aliasing and the standard 2D block shapes, and does min/max sampler reduction in the shader
@@ -262,8 +259,7 @@ date: 2026-11-12
   virglrenderer adds, when not allocated for export; memory imported from host pointers, as the guest's host-visible
   and exported memory is, binds as unbound. A 3D image's tail bound in pieces maps from a heap of the image's own,
   since Metal places such a tail across all of its tiles from one heap, so that tail neither lives in nor aliases
-  its bound memory. A Linux guest sees the features through Venus. Tests: `KosmicKrispFeatureTests.hasSparseResidencyForTiledResources`,
-  `KosmicKrispFeatureTests.hasMinMaxFiltering`.
+  its bound memory. A Linux guest sees the features through Venus.
 - Point 2's renderer is amended a fifth time on 2026-11-16, for tiled resources tier 2 and with it feature level
   12_0: where Metal takes placement sparse resources, the fork also reports `shaderResourceResidency` and
   `residencyNonResidentStrict`. The fourth amendment's two reasons in Metal stand, and the driver no longer relies on
@@ -279,7 +275,6 @@ date: 2026-11-12
   stand. Shaders compile the checks only when a device enables a sparse residency feature, as vkd3d-proton and DXVK
   do; then a read with residency of a sparse image costs a second read, a store to a sparse storage image about half
   as much again, and other accesses a uniform branch.
-  Tests: `KosmicKrispFeatureTests.hasSparseResidencyForTiledResources`.
 - Point 2 is amended on 2026-11-15 for Windows in a Debug build: a Windows clone's 3D needs a Mac whose Metal aligns
   the rows of a linear B8G8R8A8, R8G8B8A8, R10G10B10A2 and R16G16B16A16 float texture to 16 bytes. The Windows 3D
   driver lays out its surfaces in rows aligned to 16 bytes, and KosmicKrisp reads a linear image with Metal's
@@ -298,13 +293,6 @@ date: 2026-11-12
   - At a start, the engine asks again through the `LinearTextureSupport` port, which the worker gives it, before the
     renderer starts, and runs a Windows machine on the 2D GPU, with the reason in the worker's log, where the
     alignment differs or no port was given. A Linux guest asks Venus for each image's layout and is never asked.
-
-  Tests: `EngineGraphicsTests.refusesWindowsWhereLinearRowsDoNotAlignTo16Bytes`,
-  `LinearTextureAlignmentTests.rowsOfDisplayFormatsAlignTo16Bytes`,
-  `DeveloperAcceleratedGraphicsTests.limitsSayWhereTheGPUWouldSkewWindowsSurfaces`,
-  `DeveloperAcceleratedGraphicsTests.turningItOnNeedsTheGPUsRowAlignment`,
-  `VirtualMachineSupervisorWindows3DTests.aMacWhoseGPUWouldSkewTheSurfacesRefusesIt`,
-  `VirtualMachineToolboxPowerTests.saysWhyThisMacStartsAWindowsCloneOnThe2DGPU`.
 - Point 2's renderer is amended a sixth time on 2026-11-19, for Windows in a Debug build: the fork takes linear 2D
   images as color attachments and compiles `fcanonicalize`. The Windows 3D driver makes every shared texture of one
   level, layer and sample linear, as a host that shares Venus memory as host memory binds only linear images to it, and
@@ -316,9 +304,7 @@ date: 2026-11-12
   denormal mode at all, so `fcanonicalize` reached the Metal compiler as an unknown op and every vkd3d-proton graphics
   pipeline from DXBC failed. The driver now flushes there with a select, to +0 for either sign on an M4 Pro, and
   `shaderDenormFlushToZeroFloat32` stays false. With both, in a Debug app whose KosmicKrisp was these commits, Windows'
-  desktop runs on viogpu3d, LogonUI's shared textures render and Direct3D 12 graphics pipelines build. Tests:
-  `KosmicKrispFeatureTests.rendersAndBlendsIntoALinearImage`,
-  `KosmicKrispFeatureTests.flushesDenormalsWhereAShaderAsks`.
+  desktop runs on viogpu3d, LogonUI's shared textures render and Direct3D 12 graphics pipelines build.
 - Point 7 is amended on 2026-11-20: a page of BAR 2's placement where no blob is mapped gets a scratch page when the
   guest faults on it. Windows with a test build of the 3D driver stopped on the engine three times out of three, at a
   restart or a shutdown: the driver had reset the device, so the host had unmapped every blob, and a process still
@@ -335,16 +321,6 @@ date: 2026-11-12
     handling: decoded with ISV, the machine stopped without.
   - The first scratch page of a run logs a notice with the vCPU, the address, read or write, the PC and the syndrome.
     The GPU's stop logs how many faults got one. Nothing is logged for each fault, as a guest can repeat them.
-
-  Tests: `HostVisibleRegionTests.aFaultInAHoleMapsTheScratchPage`,
-  `HostVisibleRegionTests.aFaultOnAMappedPageOrOutsideTheRegionMapsNothing`,
-  `HostVisibleRegionTests.aBlobMappedOverScratchPagesReplacesThem`,
-  `HostVisibleRegionTests.anUnmapLeavesAHoleThatFaultsAgain`,
-  `HostVisibleRegionTests.aMovedBARTakesTheScratchPagesAndOneThatStopsDecodingDropsThem`,
-  `HostVisibleRegionTests.decodingOffAndResetsLeaveNoScratchPages`,
-  `HostVisibleRegionTests.aBlobThatDidNotFollowTheBARGetsTheScratchPage`,
-  `HostVisibleRegionTests.scratchPagesChangeNoRefusal`,
-  `VirtualCPUTests.routesDataAbortsInTheGPUsRegionToItsScratchPage`.
 - Point 7 is amended again on 2026-11-20: while BAR 2 does not decode, a fault in its last place gets the scratch page
   too. With the first amendment, Windows with a test build of the 3D driver still stopped 2 of 5 shutdowns or restarts
   with "does not handle", 1 to 14 ms after a write that got a scratch page, once on that same page: BAR 2 had left that
@@ -370,27 +346,3 @@ date: 2026-11-12
     the one it moved from, first logs the region's state on one line: the place, whether the BAR decodes there and
     since when, the page's state (a blob's, a scratch page or a hole), and why the fault got no page (stale accesses
     withdrawn and by what, or Hypervisor.framework's refusal).
-
-  Tests: `HostVisibleRegionTests.aFaultInTheLastPlaceWhileTheBARDoesNotDecodeMapsTheScratchPage`,
-  `HostVisibleRegionTests.aFaultOutsideTheLastPlaceMapsNothing`,
-  `HostVisibleRegionTests.placingTheBARAgainDropsTheStaleScratchPages`,
-  `HostVisibleRegionTests.decodingOutsideTheWindowTakesTheLastPlace`,
-  `HostVisibleRegionTests.resetsAndAnotherBARWithdrawTheLastPlace`,
-  `HostVisibleRegionTests.saysWhatTheRegionHoldsWhereAFaultGotNoPage`,
-  `HostVisibleRegionTests.theDevicesResetsWithdrawTheLastPlace`,
-  `HostVisibleRegionTests.anotherFunctionsBAROverTheLastPlaceTakesIt`,
-  `VirtualCPUTests.routesStaleAccessesToBAR2sLastPlaceWhileItDoesNotDecode`.
-
-Tests: `AcceleratedVirtioGPUTests`, `HostVisibleRegionTests`, `EngineGraphicsTests`, `HighPCIWindowTests`,
-`VirglDeviceScanoutTests`, `VirglGPUScanoutTests`, `VirglDeviceScanoutBlobTests`,
-`VirglRendererTests.drawsAScanoutOfABlobFromItsCopy`, `HypervisorFuzzTests` (`virtio-gpu-3d`), `EngineChoiceTests`,
-`MachineSettingChangeTests.accelerationChangesWhileStoppedOnLinuxWithADisplay`,
-`MachineSettingsModelTests.offersAccelerationOnTheEngine`, `DeveloperSecureBootTests`,
-`VirtualMachineSupervisorSecureBootTests.aDebugBuildTurnsItOffOnAWindowsClone`, `DebugOnlySwitchTests`,
-`IntegrationTests.LinuxOnTheEngine.drawsWithTheMacsGPU`,
-`IntegrationTests.LinuxOnTheEngine.runsVulkanThroughVenusOnADesktop`, `DeveloperAcceleratedGraphicsTests`,
-`VirtualMachineSupervisorWindows3DTests`, `VirtualMachineToolboxPowerTests.saysWhatAWindowsClonesGPUIsFor`,
-`VirtualMachineToolboxPowerTests.saysAMachineThatDoesNotTakeItWontStart`,
-`DebugOnlySwitchTests.aReleaseThatCarriesASwitchIsRefused`,
-`DisplayRetinaTests.theEnginesLargestDisplayHoldsEverySystems`, `AcceleratedScanoutTests.aWindows5KScanoutIsRead`,
-`MachineDisplayTests.ignoresGuestSizesOutsideTheEngineRule`.

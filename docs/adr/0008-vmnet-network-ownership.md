@@ -48,5 +48,3 @@ port-forwarding component and a reconnection loop. ADR-0005 is narrowed: the dae
 - Decisions 2 and 3 are amended by
   [ADR-0148](0148-named-host-only-and-shared-networks.md): library machines also join
   host-only networks, and decision 3 was rechecked on macOS 27.0.1 with the result ADR-0148 records.
-
-Tests: `IntegrationTests.NetworkHandoff`.

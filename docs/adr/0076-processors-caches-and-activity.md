@@ -49,6 +49,8 @@ What OSMates told about a running machine: nothing. Activity Monitor lists every
   from `proc_pid_rusage`, the same counter as `task_power_info_v2.task_energy`, is declared in the SDK and named in
   nanojoules; four busy threads read 11 W on performance cores and 0.5 W on efficiency cores. Nothing gives a
   thread's energy.
+- `top` reads a process's CPU about 3.5% below `getrusage` and `ps`, which give the kernel's CPU time: 12 to 16
+  points at 4 busy cores.
 - A Virtualization.framework machine runs in the framework's own process, which the worker cannot measure.
 
 ## Decision
@@ -141,23 +143,6 @@ Rejected:
 - Kernel debugging over the serial port needs a PL011 that takes input, which the engine does not have
   ([ADR-0018](0018-hypervisor-engine.md)).
 
-## Measurements
-
-`top` against the kernel's CPU time, on 2026-10-27 on the development Mac (M4 Pro, macOS 27.0.1): a process spinning
-on 4 threads at nice 20, no machine running, a load average of 7.5 to 10.
-
-| Reader | CPU, 100% a core |
-|---|---|
-| `top -l 2 -s 5 -pid`, 8 samples | 380.2 to 384.4% |
-| `getrusage` in the process, each 5 s | 395.0 to 399.8% |
-| `ps -o time=` over 20 s | 393.9% |
-
-`top` reads about 3.5% below `getrusage` and `ps`, which give the kernel's CPU time. At 4 busy cores that is 12 to 16
-points. A comparison checked `vm info`'s Mac CPU, from `getrusage` (point 6), with `top` within 10 points while a
-Windows guest spun on 4 vCPUs, and found `top` 3.7% and 3.6% lower in its two runs. A check of the Mac CPU compares
-with the worker's `ps -o time=` over the same 5 seconds, and logs `top`'s figure. Another comparison: `vm info` 399.6%, `ps`
-399.7%, `top` 385.7% with Windows spinning on 4 vCPUs.
-
 ## Amendments
 
 - Amends [ADR-0021](0021-hypervisor-acpi.md) point 1, whose MADT now puts 16 CPUs in each Aff1 value, and its consequence "No PPTT,
@@ -169,8 +154,6 @@ with the worker's `ps -o time=` over the same 5 seconds, and logs `top`'s figure
 - Adds `processors` after `smbios` and `activity` after `pause` to point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md), 53
   steps in all.
 - Records a grey area under [ADR-0002](0002-public-apis-only.md).
-- [ADR-0076](0076-processors-caches-and-activity.md): Measurements on 2026-10-27: `top` reads a process's CPU below the kernel's CPU time,
-  which point 6 reports.
 - Point 2 is amended by [ADR-0096](0096-machines-keep-their-processor-model.md): type 4's maker, name, ID and speeds are the machine's processor; its
   cache handles, type 7 and the PPTT keep following the Mac's vCPU configuration.
 - Point 8 is amended by [ADR-0155](0155-library-window-and-shared-engine.md) (2026-11-07): the library's Overview has a Usage section while the
@@ -180,5 +163,3 @@ with the worker's `ps -o time=` over the same 5 seconds, and logs `top`'s figure
   `MachineOverviewUITests.testShowsTheUsageOfARunningEngineMachine`, which finds Guest CPU and Mac CPU and no Power.
 - The Power row is back on 2026-11-10 by [ADR-0155](0155-library-window-and-shared-engine.md) point 17's amendment: Usage shows it, to a tenth of a
   watt, while `activity.watts` is there; the UI test expects it exactly then.
-
-Tests: `ACPITablesTests`, `describesTheProcessorTopology`, `chainsTheSharedLevelsWithinThePackage`, `describesTheDebugPort`, `placesSixteenCPUsInEachAffinityGroup`, `describesNoCachesWhenTheVCPUReportsNone`, `leavesOutAnAssociativityAbovePPTTsRange`, `pointsFromTheRootToEveryTableWithValidChecksums`, `SMBIOSTablesTests.describesTheCaches`, `ProcessorCacheTests`, `ActivityMeterTests`, `VirtualCPUTests.countsTheTimeTheGateHoldsItAsIdle`, `VirtualMachineRunnerTests`, `reportsTheMachinesActivity`, `reportsNoActivityWhilePaused`, `VirtualMachineSupervisorTests`, `showsTheActivityOfARunningMachine`, `showsNoActivityOfAStoppedOrPausedMachine`, `showsTheRestOfTheInfoWhenTheWorkerDoesNotTellItsActivity`, `VirtualMachineToolboxTests.describesActivity`, `MessageEnvelopeTests.roundTripsActivity`, `LibraryModelTests.followsTheSelectedMachinesActivityWhileActive`, `WindowsSuitePlanTests.listsTheSuitesSteps`, `LibraryUITests`, `testShowsTheActivityOfARunningEngineMachine`, `testStartsAMachineAndShowsItsThumbnail`, `IntegrationTests.HypervisorEngine`, `describesItsProcessorsAndCaches`, `reportsWhatTheGuestAndItsProcessDo`, `describesTheMachineWithSMBIOS`, `IntegrationTests.Windows`, `IntegrationTests.CloudImages`, `processors`, `activity`.

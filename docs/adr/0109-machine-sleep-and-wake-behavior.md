@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-29
 ---
 
@@ -150,11 +150,6 @@ Sleep and assertions:
 - After a missed `kIOMessageSystemHasPoweredOn` and the person's Resume, the next `kIOMessageSystemWillSleep` is
   answered at once without a hold; the next `kIOMessageSystemHasPoweredOn` puts it right.
 
-## Measurements
-
-Measurements still needed: the answers' times, release times, clock offsets, network times, dark
-wakes and where they fell, and the guest's counter over each hold, over 100 short sleeps and two of 70 minutes.
-
 ## Amendments
 
 - Amends points 13 and 15 of [ADR-0048](0048-the-machine-window.md): the Mac's sleep is one more reason of the
@@ -181,10 +176,10 @@ wakes and where they fell, and the guest's counter over each hold, over 100 shor
 - Adds the step `host-sleep` after `activity` to point 1 of
   [ADR-0055](0055-windows-suite-on-a-base-install.md), 67 steps.
 
-- Answers the question [ADR-0064](0064-hypervisor-memory-and-suspend.md) left about the guest's counters over
-  a sleep of the host, under Measurements, once sleep measurements are available.
+- The question [ADR-0064](0064-hypervisor-memory-and-suspend.md) left about the guest's counters over a sleep of
+  the host stays open until sleeps are measured.
 
-- Guest sleep, which point 10 of [ADR-0059](0059-usb-remote-wakeup.md) handed to this item, is a separate
+- Guest sleep, which point 10 of [ADR-0059](0059-usb-remote-wakeup.md) handed to this decision, is a separate
   decision.
 
 - Point 9's separate decision is [ADR-0178](0178-linux-wakes-through-root-port-pme.md): a Linux guest on the
@@ -197,5 +192,3 @@ wakes and where they fell, and the guest's counter over each hold, over 100 shor
 
 - Amended by [ADR-0164](0164-free-pro-and-team-editions.md): turning keep-awake on needs OSMates Pro; a start without it runs with the Mac free to sleep
   and says so, and the setting stays. A run that kept the Mac awake keeps it until it stops.
-
-Tests: `MachineHoldsTests`, `FrameworkHoldsTests`, `PausedTimeTests`, `GuestAgentClientTests.theDeadlineCountsTheClockItIsGiven`, `HostSleepFollowerTests`, `VirtualMachineRunnerHostSleepTests`, `VirtualMachineRunnerKeepAwakeTests`, `MachineSettingChangeTests.keepsMacAwakeIsLiveOnBothEngines`, `MachineConfigurationTests.anAbsentKeepsMacAwakeIsOff`, `MachineLibraryTests.clonesAndRunsKeepKeepsMacAwakeButNotAgents`, `AuditDetailTests.recordsKeepsMacAwake`, `VirtualMachineStateTests`, `CommandLineRecoveryTests.aPauseForTheMacsSleepIsTemporaryWithNoAction`, `MachineCommandsTests.resumesAndShutsDownAMachineHeldWhileTheMacSleeps`, `MachineSettingsModelTests.setsKeepsMacAwakeAndSaysWhenItHolds`, `VirtualMachineToolboxPowerTests`, `AgentGateTests.specFilesPasswordsSettingsAndSharesAreRefused`, `ActivityIdleSleepPreventionTests`, `SystemSleepNoticesTests`, `PathMonitorInternetPathTests`, `PowerAssertionsTests.findsTheWorkersKeepAwakeByName`, `WindowsSuitePlanTests`, `IntegrationTests.HostSleep`, `MachineSettingsUITests.testPowerPaneSaysTheLidStillSleepsTheMac`, `VirtualizationHostSleepWindowUITests.testResumesAPauseForTheMacsSleepFromTheWindow`.

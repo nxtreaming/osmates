@@ -49,20 +49,20 @@ Windows catches up on the servicing it missed. In one, a day after the install, 
 the sign-in, installed two updates and was downloading a third when `stops` asked the agent to shut down three minutes
 later. Its preshutdown held the shutdown for 18 seconds (SCM 7043), and the worker cut the machine at 30 seconds. The
 first of these stops on nine fresh clones took 5 to 30 seconds, two of them cut; from the ISO it took 10 and 11. On a
-clone of windev started a day after windev last ran, a stop took 4 seconds, 11 during a search for updates, and was cut
-at 30 while Windows Update downloaded with the Windows Modules Installer running. Waiting for the work to end does not
-bound the stop: on a fresh clone of windev, and on that one after its search, the Windows Update and Modules Installer
-services ran for all of the 8 and 10 minutes watched, and with the Modules Installer running a stop was cut once and
-took 9 seconds once. `WindowsUpdateManager`'s `IsWorking` stayed true, or turned true and false, while the Windows
-Update service was stopped.
+clone of a Windows machine started a day after the machine last ran, a stop took 4 seconds, 11 during a search for
+updates, and was cut at 30 while Windows Update downloaded with the Windows Modules Installer running. Waiting for the
+work to end does not bound the stop: on a fresh clone of it, and on that one after its search, the Windows Update and
+Modules Installer services ran for all of the 8 and 10 minutes watched, and with the Modules Installer running a stop
+was cut once and took 9 seconds once. `WindowsUpdateManager`'s `IsWorking` stayed true, or turned true and false, while
+the Windows Update service was stopped.
 
-Some steps started another Windows machine beside the run's: `desktop-run` and `disk-desktop-run` booted
-`osmates run`'s throwaway clone, `clone` and `disk-clone-boot` a clone, `restart-loop` each of its two clones, and
-`servicing-stop` staged its update on the machine and a clone at once. Each clone of a base has the base's 8 GiB and 4
-vCPUs. On 2026-10-22 four of the suite's Windows machines were up at once on the Mac with 24 GiB and 12 cores it runs
-on, swap reached 10.4 of 11.2 GB, and the person's own work on that Mac lagged. A check that needs two machines running
-at once is the running machine's writes while a copy of it boots, which the disk-copy checks measure in `disk-clone-boot` and
-`disk-desktop-run` ([ADR-0053](0053-disk-image-cloning-and-compaction.md)).
+Some steps started another Windows machine beside the run's: `desktop-run` and `disk-desktop-run` booted `osmates run`'s
+throwaway clone, `clone` and `disk-clone-boot` a clone, `restart-loop` each of its two clones, and `servicing-stop`
+staged its update on the machine and a clone at once. Each clone of a base has the base's 8 GiB and 4 vCPUs. Four of the
+suite's Windows machines up at once on a Mac with 24 GiB nearly filled its swap, and other work on that Mac lagged. A
+check that needs two machines running at once is the running machine's writes while a copy of it boots, which the
+disk-copy checks measure in `disk-clone-boot` and `disk-desktop-run`
+([ADR-0053](0053-disk-image-cloning-and-compaction.md)).
 
 ## Decision
 
@@ -181,9 +181,9 @@ at once is the running machine's writes while a copy of it boots, which the disk
    - It writes `integration-base.json` into the base's bundle, with the inputs, the size and modification date of
      `disk.img` and `nvram.bin`, and the devices. `vm clone` does not copy that file and `vm delete` removes it.
    - When a base already matches, it names it and installs nothing.
-   - A base has that name, the manifest, a Windows configuration, no origin and the suite's account. windev has none
-     of these, so it is never a base, and never a machine for the steps, which turn BitLocker on, bugcheck Windows
-     and move the bundle.
+   - A base has that name, the manifest, a Windows configuration, no origin and the suite's account. A machine made
+     otherwise has none of these, so it is never a base, and never a machine for the steps, which turn BitLocker on,
+     bugcheck Windows and move the bundle.
 4. **Stale.** The suite refuses a base before any machine starts, naming every reason, when:
    - the ISO's SHA-256 differs;
    - the firmware a new machine gets now differs, or its `firmware.fd` changed;
@@ -417,5 +417,3 @@ at once is the running machine's writes while a copy of it boots, which the disk
 - Point 10 is amended on 2026-11-21 by [ADR-0211](0211-week-long-soak-of-one-machine.md):
   `IntegrationTests.WeekSoak`, which `make soak-week` runs under the integration lock for its whole length, is another
   suite, on a base's clone of its own with 6 GiB, outside the step table.
-
-Tests: `WindowsSuitePlanTests`, `selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`, `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `comparesDevicesWithoutSerials`, `namesABaseAfterItsInputs`, `fingerprintsTheAnswerDisc`, `fingerprintsTheVariableStore`, `endsTheRunAtAThrow`, `restartsAnOldWorker`, `writesTheStepLines`, `listsTheDiskSteps`, `runsOneGuestAtATime`, `runsTheAppWindowSpikeOnlyWhenNamed`, `IntegrationBaseTests`, `keepsOneBase`, `IntegrationTests.Windows`, `makesABase`, `checksWindows`, `IntegrationTests`, `IntegrationTests.CloudImages.holdsADebianMachineOnAFragmentedDisk`, `IntegrationTests.AgentCore`, `IntegrationTests.CloudImages`, `IntegrationTests.DaemonRestart.aMachineOnASharedNetworkReconnectsAfterTheDaemonRestarts`, `IntegrationTests.MultiInstanceWorker`, `IntegrationTests.ReleaseSoak`, `IntegrationTests.WeekSoak`, `idle-keys`, `first-desktop`.

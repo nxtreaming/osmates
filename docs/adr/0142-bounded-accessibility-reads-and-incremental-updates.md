@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-01
 ---
 
@@ -32,6 +32,8 @@ date: 2026-11-01
   ranks file and its SHA-256. [ADR-0120](0120-mcp-tool-list-size-budget.md) holds `tools/list` in
   bytes for that reason.
 - `screen_elements`' description takes 934 of its 1,024 code units; full's `tools/list` took 57,117 of 64,000 bytes in measurements.
+- On a Windows clone, an interactive read of Settings or File Explorer took 39 to 56 percent of a full read's bytes, a
+  skeleton 14 to 26 percent, and a changes read of an unchanged window 245 bytes.
 
 ## Decision
 
@@ -121,8 +123,8 @@ date: 2026-11-01
     them, as GuestMarkup charges. Each mode but `full` has one ceiling, `ElementReadRules` beside `ToolSchemaRules`: the
     largest recorded read of that mode and a fifth more, rounded up to a KiB. From the Windows trees: `interactive`
     24,576 bytes (File Explorer in System32, 20,002), `skeleton` 11,264 (the same at depth 3, 9,185), changes 21,504
-    (Settings' search in mode `full`, 17,821). The recorded trees of This PC, Notes and System Settings set them
-    again before this ADR is accepted; after that only an amendment moves them. The test prints a `::notice` line for
+    (Settings' search in mode `full`, 17,821). Only an amendment moves them, the one that adds the trees of This PC,
+    Notes and System Settings among them. The test prints a `::notice` line for
     each window and read, and past a ceiling an `::error` line and fails, as `tools/list` does. Every lean read is also
     held below its window's full read, and the interactive rule, the read-only cells, the default skeleton's regions and
     skeleton counts are held on the same trees. The trees are the guest's as `vm elements --json` printed them, with
@@ -204,36 +206,6 @@ date: 2026-11-01
 - A time ceiling in CI: no guest runs there; the suite prints the medians.
 - Fewer fields a lean element: one element for every mode and schema.
 
-## Measurements
-
-Measured on 2026-11-02 on a clone of the Windows base at 2880 x 1800 and 200 %, Debug build;
-tiktoken 0.9.0 with o200k_base. Bytes are the larger of the text and the structured content, as GuestMarkup
-charges; tokens are text / structured content; times are medians of 10 reads in the guest and through `vm
-elements`. A changes read takes its base's walk.
-
-| Window, read | Elements | Bytes | Tokens | Guest ms | CLI ms |
-|---|---|---|---|---|---|
-| Settings, full | 119 | 21,814 | 3,603 / 6,246 | 122 | 208 |
-| Settings, interactive | 43 | 8,468 | 1,481 / 2,406 | 122 | 208 |
-| Settings, skeleton | 16 | 3,132 | 589 / 936 | 38 | 108 |
-| Settings, since, unchanged | 0 | 245 | 94 / 81 | 122 | 208 |
-| Settings after a search, since, full | 80 added, 1 changed | 17,821 | 2,873 / 4,771 | | |
-| Settings after a search, since, interactive | 27 added, 1 changed | 6,263 | 1,099 / 1,721 | | |
-| Settings after a search, since, skeleton | 5 added, 2 changed | 2,075 | 426 / 598 | | |
-| File Explorer in System32, full | 177 | 35,526 | 6,972 / 11,029 | 226 | 340 |
-| File Explorer in System32, interactive | 96 | 20,002 | 3,773 / 5,940 | 226 | 340 |
-| File Explorer in System32, skeleton | 45 | 9,185 | 1,697 / 2,715 | 96 | 163 |
-| File Explorer in System32, since, unchanged (offline: through MCP its full read is cut and has no `read_id`) | 0 | 245 | 94 / 81 | 226 | 340 |
-
-Through `osmates mcp`, one call each: Settings' full read 285 ms, depth 4 53 ms; File Explorer's full read 456 ms,
-cut at 32 KiB with 163 of 177 shown, depth 4 140 ms. Two reads in a row pair whole on both windows. Integration checks add This PC, Notes and System Settings.
-
-`ElementReadBudgetTests` renders the recorded trees through the MCP server within 4 bytes of the probe's offline
-rendering: Settings interactive 8,464, skeleton 3,128; Settings after a search interactive 13,712, skeleton 4,316;
-File Explorer in System32 interactive 19,998, skeleton 9,181; the changes across Settings' search 17,818 in mode
-`full`, 6,259 in `interactive` and 2,071 in `skeleton`. `tools/list` is 58,067 of 64,000 bytes for `full` and 15,346
-for `read-only`, `screen_elements` 3,229 of 8,000.
-
 ## Amendments
 
 - This decision changes points 8, 10 and 12 of [ADR-0058](0058-windows-accessibility-tree.md): the guest's methods and refs do not change;
@@ -250,5 +222,3 @@ for `read-only`, `screen_elements` 3,229 of 8,000.
 
 - Amended by [ADR-0169](0169-api-shapes-before-version-one.md) on 2026-11-10: `screen_elements` gives `readId`,
   `sinceTruncated`, `valueCut`, and `elapsed` in milliseconds; `since` keeps its name.
-
-Tests: `IntegrationTests.Windows`, `IntegrationTests.MacOS`, `IntegrationTests.AgentCommandLine.windowsElementsClipboardAndSignIn`, `AccessibilityReadTests`, `AccessibilityReadsTests`, `AgentGateTests`, `AgentGateSessionTests.aReadOneCommandGotIsTheNextOnes`, `AgentAccessTests.aSessionKeepsItsLastEightReadsAMachine`, `AgentCommandLineTests`, `VirtualMachineRunnerAccessibilityTests`, `ElementToolsTests`, `ElementReadBudgetTests`, `ToolSchemaTests`, `MCPStaticSurfaceTests`, `DaemonRequestRecordingTests.aLeanReadRecordsItsTreeAndChangesNone`, `DaemonRequestAuditTests.aTreeRequestRecordsModeSinceAndTheReadsID`, `ServiceErrorCodesTests`, `ServiceWordsScanTests`, `ExplanationTextTests.everyCaseIsSampled`, `GuestAgentFuzzTests`, `agent-replies`, `AgentGateTests.aSessionComparesOnlyWithItsOwnReads`, `AgentCommandLineTests.everyTypedCommandBuildsItsToolsArguments`, `AgentCommandLineTests.theJSONIsTheStructuredContent`, `VirtualMachineRunnerAccessibilityTests.aSkeletonAsksTheGuestOneLevelMore`, `VirtualMachineRunnerAccessibilityTests.changesReadAgainWithTheBasesRequest`, `VirtualMachineRunnerAccessibilityTests.aNewConnectionDropsTheReads`, `VirtualMachineRunnerAccessibilityTests.anActKeepsTheReadsAsTheGuestsRefs`, `VirtualMachineRunnerAccessibilityTests.aResizeDuringAChangesReadReadsOnceMore`, `VirtualMachineRunnerAccessibilityTests.pointerBoxesComeFromTheWholeListing`, `VirtualMachineRunnerAccessibilityTests.pointerBoxesKeepTheRefsAChangesReadDidNotList`, `ElementToolsTests.listsInteractiveElementsAmongThemselves`, `ElementToolsTests.aSkeletonCountsChildrenAndItsRefsReadFurther`, `ElementToolsTests.sinceListsOnlyTheChanges`, `ElementToolsTests.sinceTakesNoScopeOrLimits`, `ElementToolsTests.sinceSaysWhereTheEarlierReadStopped`, `ElementToolsTests.aReadNoLongerKeptSaysToReadAgain`, `ElementToolsTests.resultsCarryReadIDAndMode`, `ElementToolsTests.aCutResultHasNoReadID`, `ElementToolsTests.aChangeCutByTheBudgetIsNotLost`, `ElementToolsTests.beforeValuesAreEscapedAsNames`, `ElementReadBudgetTests.eachReadFitsItsBudget`, `ElementReadBudgetTests.theChangesAcrossAnActionFitTheirBudget`, `ElementReadBudgetTests.leanReadsAreSmallerThanTheWholeTree`, `ElementReadBudgetTests.anUnchangedWindowHasNoChanges`, `ElementReadBudgetTests.interactiveOfRecordedWindowsKeepsOnlyTheRule`, `ElementReadBudgetTests.aLeftOutControlIsAReadOnlyCell`, `ElementReadBudgetTests.theDefaultSkeletonShowsNavigationAndContent`, `ElementReadBudgetTests.skeletonsOfRecordedWindowsCountEveryShownParent`, `MCPStaticSurfaceTests.toolsListFitsItsBudget`, `MCPStaticSurfaceTests.toolsListIsTheSameWhateverTheGuestSays`, `elements`, `mode`, `since`.

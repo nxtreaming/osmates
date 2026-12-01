@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-11
 ---
 
@@ -120,20 +120,3 @@ date: 2026-11-11
   of whether the person agrees to copies in machines.
 - `osmates template create macos-xcode`: `vm create --image agent-linux` already makes OSMates' other template, with its
   progress, Resume and Delete.
-
-Tests: `XcodeTemplateTests`, `XcodeCopyScriptTests`, `SystemHostXcodeTests`,
-`VirtualMachineSupervisorTests.theXcodeBootSharesXcodeReadOnlyWithoutAWindowOrProvisioning`,
-`VirtualMachineSupervisorTests.runsEachStepInOrderThenJoinsTheLibraryAsATemplate`,
-`VirtualMachineSupervisorTests.aFailedStepFailsTheCreationWithItsNameAndTheGuestsWords`,
-`VirtualMachineSupervisorTests.resumeRunsOnlyTheXcodeBootAgain`,
-`VirtualMachineSupervisorTests.aStopOfTheXcodeBootByAnyoneElseFailsIt`,
-`VirtualMachineSupervisorTests.waitsForTheAccountToSignInByItself`,
-`VirtualMachineSupervisorTests.refusesAMissingXcodeBeforeAnythingIsRecorded`,
-`VirtualMachineSupervisorTests.refusesARequestThatDoesNotAgreeToXcodesLicense`,
-`VirtualMachineSupervisorTests.makingTemplatesNeedsTheEditionAndCloningOneDoesNot`,
-`AgentTemplateTests.theCatalogsAgentLinuxIsASmallDebianThatBecomesATemplate`,
-`MachineTemplateTests.listsTheCloudImagesADiskImageMacOSAndWindows`,
-`MachineRequestProblemTests.linuxTakesALocaleWhereCloudInitSetsItUp`, `EditionTests.proAddsTheDecidedFeaturesOnly`,
-`MachineActionsParityTests.makeTemplateWaitsForTheEdition`, `AccountModelTests`,
-`EditionCommandLineTests.accountPrintsTheEditionWhyAndHowABuildGetsAnAccount`,
-`RequirementsDocumentTests.listsEveryTemplatesDefaultsAndMinimums`, `IntegrationTests.XcodeTemplate`.

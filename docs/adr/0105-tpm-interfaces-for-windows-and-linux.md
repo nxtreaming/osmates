@@ -143,5 +143,3 @@ kernel and Ubuntu 26.04's 7.0 have `tpm_tis` and bound it.
   - Point 8: `tpm-crb` also writes TPM_CRB_INT_ENABLE and TPM_CRB_INT_STS, and checks the line against them after
     each command.
   - Linux's `tpm_crb` polls and uses none of it. PCR 1 changes once more on the machines that are not Windows.
-
-Tests: `TPMCommandResponseBufferTests`, `TPMInterruptTests`, `DeviceStateTests`, `DeviceStateTests.restoresTheCRBWithItsResponse`, `DeviceStateTests.refusesACRBCaptureWhileACommandRuns`, `DeviceStateTests.refusesACRBStateItCannotHave`, `DeviceStateTests.refusesAnotherInterfacesState`, `ACPITablesTests.describesTheTPMsInterface`, `MemoryMapTests.describesTheTPMWithItsInterfacesSize`, `MachineStateTests.takesTheTPMsVolatileStateFromEitherInterface`, `TPMTests.advertisesItsBufferAsTheLargestCommand`, `IntegrationTests.HypervisorEngine.bootsLinuxWithSecureBootAndATPM`, `findsTheTPMInUbuntu`, `suspendsAndResumesLinuxWritingToItsDisk`.

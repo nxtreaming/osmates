@@ -93,5 +93,3 @@ Checks with a Linux guest that reports its input events with evtest established:
 - Points 1 and 4 are amended by [ADR-0175](0175-accelerated-linux-input-through-the-agent.md): a Linux machine with 3D
   acceleration has no framework view, USB keyboard or pointing device, and actions go to the guest agent's keyboard
   and tablet as Linux input events.
-
-Tests: `IntegrationTests.DisplayControl`.

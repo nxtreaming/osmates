@@ -65,5 +65,3 @@ Daemon restart checks established three facts:
   ([ADR-0109](0109-machine-sleep-and-wake-behavior.md)).
 - Point 4 covers host-only networks too
   ([ADR-0148](0148-named-host-only-and-shared-networks.md)).
-
-Tests: `IntegrationTests.DaemonRestart`, `VirtualMachineRunnerTests`, `rejoinsBeforeTheMachineIsMade`, `reportsAStateThatChangedDuringTheRejoinAgain`, `aMachineMadeAfterARejoinIsMadeOnTheNewSharedNetwork`, `aMachineMadeDuringARejoinMovesToTheNewSharedNetwork`.

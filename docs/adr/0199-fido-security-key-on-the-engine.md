@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-13
 ---
 
@@ -151,10 +151,3 @@ CBOR and probe credentials, and it must never answer for the person.
 - [ADR-0103](0103-fuzzing-parsers-of-untrusted-data.md) point 7: `ctaphid`, `ctap-cbor`, `ctap-commands` and
   `usb-security-key` join the targets.
 - [ADR-0186](0186-templates-through-oci-registries.md) point 2: an image carries no security key setting.
-
-Tests: `CTAPHIDTests`, `CBORTests`, `SecurityKeyAuthenticatorTests`, `USBSecurityKeyTests`, `SecurityKeySettingTests`,
-`MachineLibraryTests.clonesHaveNoSecurityKey`, `MachineLibraryTests.turningTheKeyOffErasesIt`,
-`FileMachineStoreTests`, `VirtualMachineSupervisorTests.refusesASpecFileWithASecurityKey`,
-`AgentGateTests.anAgentCannotTurnTheSecurityKeyOnOrOff`,
-`MachineImageLayoutTests.theImageCarriesNoCameraOrSecurityKey`, `SecurityKeyFuzzTests`, `HypervisorFuzzTests`
-(`usb-security-key`).

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-10
 ---
 
@@ -177,9 +177,3 @@ date: 2026-11-10
   allowlist with them, and says so in its `Allowed ... in <machine>'s network access.` line. Open and blocked
   networks are left as they are. The subscription's line then names only the sign-in hosts still missing, `claude.ai`
   for Claude Code.
-
-Tests: `CodeMachineTests.anOpenAllowsWhatTheHarnessReachesAtItsStart`, `CodeMachineTests`, `CodeCommandLineTests`, `SupervisorCredentialTests`,
-`VirtualMachineSupervisorTests.aCodingSessionsSnapshotsAreKeptByThePolicysKeep`,
-`VirtualMachineSupervisorTests.aCodingSessionsSnapshotSavesMemoryOfARunningMachineAsThePolicySays`,
-`VirtualMachineSupervisorTests.aTemplateTakesNoCodingSessionsSnapshot`,
-`PeerRoleTests.onlyThePersonsCommandLineSnapshotsACodingSession`, `DaemonRequestAuditTests`, `GuideTests`.

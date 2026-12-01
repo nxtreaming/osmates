@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-13
 ---
 
@@ -148,9 +148,3 @@ it is. `NSScreen.maximumPotentialExtendedDynamicRangeColorComponentValue` above 
 - 10-bit PQ as the host's only HDR format: Windows composes in FP16 scRGB, which the layer takes as it is.
 - The screen's EDR headroom in the EDID's luminance: the EDID would change with the screen; macOS's tone mapping
   adapts the fixed range to any screen.
-
-Tests: `EDIDRetinaTests`, `DisplayRetinaTests`, `HighDynamicRangeTests`, `ScanoutPresentationTests`,
-`VirglDeviceScanoutFormatTests`, `VirglDeviceScanoutBlobTests.copiesA5KDisplayAndNoMore`,
-`VirglRendererTests.presentsAHalfFloatScanoutWithItsExtendedRange`,
-`VirtioGPURetinaTests`, `VirtualMachineToolboxHighDynamicRangeTests`, `MachineSettingsModelTests.offersHDROnlyWhereTheGuestDrawsIt`,
-`setsHDROnWindowsWithTheDriversCost`, `refusesHDRWhereNoEDIDSaysIt`; `ScanoutHDRLookTests` for a person to look at.

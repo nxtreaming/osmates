@@ -158,5 +158,5 @@ made to translate them makes mistakes.
 
 - Points 2 and 5 are amended by [ADR-0169](0169-api-shapes-before-version-one.md) on 2026-11-10: structured content's
   keys are camelCase (`coordinateSpace`, `exitCode`, `guestData`); arguments keep their snake_case names.
-
-Tests: `ToolSchemaTests`, `everyToolWithAnImageTakesItsSizeAndFormat`, `MCPServerTests`, `MCPApprovalTests`, `refusesArgumentsBeforeAskingThePerson`, `refusesGuestArgumentsBeforeAskingThePerson`, `VirtualMachineToolboxTests`, `refusesScreenArgumentsBeforeTheWork`, `refusesACoordinateSpaceBeforeTheGuestActs`, `VirtualMachineToolboxCreationTests`, `vmCreateRefusesTheRequestBeforeTheJob`, `VirtualMachineToolboxSnapshotTests`, `refusesASnapshotNameBeforeTheJob`, `OSMatesClientsTests`, `VisionTextRecognizerTests`, `IntegrationTests.AgentProtocol`, `IntegrationTests.ClientContract`.
+- Point 13 is amended on 2026-12-01: `make contract` runs the contract tests on a Mac whose clients are signed in. No
+  CI job runs them.

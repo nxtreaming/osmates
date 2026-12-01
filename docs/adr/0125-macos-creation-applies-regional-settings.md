@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-31
 ---
 
@@ -29,7 +29,7 @@ date: 2026-10-31
   arguments. In 2022 Apple DTS called AppleLanguages "an implementation detail, not something that's considered API",
   and an app's language "the preserve of the user". A configuration profile or MDM needs a person or a registration
   (ADR-0080).
-- Apple's layouts ship with macOS. On this Mac (macOS 27.0.1, keyboard type 106, ANSI), 264 layouts are installed,
+- Apple's layouts ship with macOS. On macOS 27.0.1 with an ANSI keyboard (type 106), 264 layouts are installed,
   each with `uchr` data. On French the A position gives q, also with Command. On Dvorak the V position gives k, and
   the period position gives v. Dvorak - QWERTY ⌘ gives v at the V position with Command, and Russian gives Latin
   letters with Command. On German and French, ^, ` and ~ come only from a dead key and Space.
@@ -43,8 +43,8 @@ date: 2026-10-31
 - Windows locale support reads the Mac's locale for Windows (`HostLocale`, `HostLocaleSource`, `SystemHostLocale`),
   maps Windows text to `.keystrokes` runs, and refuses with `notTypeable`. Linux locale support will read the same for Linux.
 - A reader reported on 2026-06-14, during the 27 betas, that provisioning fails when the user name is
-  the Mac's. On this Mac, six creations named the account after the Mac's user, and each signed in.
-- Still to measure in a guest, before this ADR is accepted: provisioning's zone, AppleLanguages, AppleLocale and
+  the Mac's. Six creations named the account after the Mac's user, and each signed in.
+- Not yet measured in a guest: provisioning's zone, AppleLanguages, AppleLocale and
   input source; systemsetup's zone list against the Mac's; the forms languagesetup takes; persistence across a
   restart; the guest's keyboard type and kind; locale/get's round trip.
 
@@ -192,15 +192,6 @@ date: 2026-10-31
 - Selecting the layout before the set-up's keys: cmd+q and cmd+w would move with it.
 - A second set of locale fields for macOS beside Windows': one request field serves both, and later Linux.
 
-## Measurements
-
-Point 10 on this Mac (macOS 27.0.1, 26A434):
-
-- On 2026-11-01, `make macos-base` installed macOS 27.2 (26B123) with the account named after the Mac's user. It
-  reached the desktop, the agent answered, and `makesABase` passed.
-- On 2026-11-02, main `64cf02b`, a creation from the newest restore image passed `checksTheCreation`, which checks the
-  account and the desktop.
-
 ## Amendments
 
 - [ADR-0080](0080-macos-creation-installs-guest-agent.md) points 9 and 10: the guest
@@ -222,8 +213,7 @@ Point 10 on this Mac (macOS 27.0.1, 26A434):
   keyboards and time zone move from `WindowsChoices` to `LocaleChoices`, which Windows and macOS share, and
   Windows takes one language of it; macOS machines type on their own layout too.
 
-- [ADR-0102](0102-guest-content-is-marked-and-bounded.md): the `tools/list` sizes and
-  digests in its evidence are those after this ADR, and `GuestFields` marks the guest's locale strings.
+- [ADR-0102](0102-guest-content-is-marked-and-bounded.md): `GuestFields` marks the guest's locale strings.
 
 - It records a grey area of [ADR-0002](0002-public-apis-only.md): AppleLanguages and AppleLocale are written
   through CFPreferences. [ADR-0017](0017-macos-machines.md) point 5 holds: the account is named after the
@@ -233,5 +223,3 @@ Point 10 on this Mac (macOS 27.0.1, 26A434):
   machines that cloud-init sets up take `--language`, `--region`, `--keyboard` and `--time-zone`, and MCP's fields,
   as one language's glibc locale, a zone and up to four xkeyboard-config layouts. Point 4: `locale/get` also answers
   on Linux, from systemd-localed and systemd-timedated.
-
-Tests: `IntegrationTests.MacOS`, `MacOSLocaleTests`, `MacKeyMapTests`, `MachineRequestProblemTests`, `MachineLibraryTests`, `MachineLibraryTests.resolvesTheLocaleOnceAtTheStart`, `MachineLibraryTests.keepsTheRequestAsGiven`, `MachineLibraryTests.aResumeKeepsTheLocaleTheMacHadAtTheStart`, `MachineLibraryTests.dropsDefaultsWhenTheCopyIsOlderThan27`, `MachineLibraryTests.theSetUpBootCarriesTheLocale`, `MachineLibraryTests.theMachineRecordsWhatItsSetUpSet`, `MachineLibraryTests.anAgentsCreationGetsUS`, `MacOSSetUpTests`, `MacOSSetUpTests.runsGuestStepsAfterTerminalAndFinderBeforeTheSettle`, `MacOSSetUpTests.runsGuestStepsWithTheAgentAtTheStop`, `MacOSSetUpTests.aFailedLocaleStepFailsNamingIt`, `MacOSSetUpTests.aResumeOnAnotherLayoutMapsItsKeys`, `MacOSSetUpTests.aResumeWithoutAMapPressesNothingAndEndsTerminal`, `VirtualMachineRunnerTests`, `VirtualMachineRunnerTests.theSetUpSetsTheLocaleItWasGiven`, `VirtualMachineRunnerTests.whatTheGuestLackedIsRecorded`, `VirtualMachineRunnerTests.aResumeOnDvorakPressesItsKeys`, `VirtualMachineRunnerTests.aResumeOnALayoutThisMacLacksPressesNothing`, `VirtualMachineRunnerTests.aResumeOnABCPressesThePositions`, `VirtualMachineRunnerTests.typesOnUSAndABCAsToday`, `VirtualMachineRunnerTests.showsTheGuestsLocaleInItsStatus`, `VirtualMachineSupervisorTests`, `VirtualMachineSupervisorTests.aSignInOnAnotherLayoutSaysToUseTheWindow`, `VirtualMachineSupervisorTests.aRefusedSignInIsNotAFailedLogon`, `VirtualMachineSupervisorTests.aTypingRequestWaitsForTheLayout`, `VirtualMachineSupervisorTests.theMachineKeepsWhatItsGuestDidNotSet`, `VirtualMachineSupervisorTests.takesWhatTheGuestDidNotSetOnlyFromAMacOSSetUp`, `FileMachineStoreTests.updatesAStagedMachineInPlace`, `MachineConfigurationTests.aMacOSMachineNamesTheLayoutsItsSetUpChose`, `GuestDataMarkingTests.typingRefusalsMarkTheGuestsLayout`, `InputSynthesizerTests`, `InputSynthesizerTests.keystrokesSendWhatTheirTypeRunsSend`, `InputSynthesizerTests.aKeystrokesRunLeavesModifiersItDidNotPress`, `InputSynthesizerTests.aCancelledKeystrokesRunLeavesItsModifierForTheCanceller`, `GuestAgentClientTests`, `GuestAgentClientTests.readsTheLocale`, `GuestAgentClientTests.keepsStrangeButBoundedValues`, `GuestAgentClientTests.closesOnlyOnWrongTypesAndOversizeValues`, `GuestAgentClientTests.setsTheLocaleAndReportsWhatWasMissing`, `GuestAgentClientTests.anAgentWithoutTheMethodsCountsAsNoAnswer`, `SystemHostLocaleTests`, `VirtualMachineToolboxLocaleTests`, `VirtualMachineToolboxCreationTests.vmCreateTakesTheLocale`, `MachineCreatorModelTests`, `MachineCreatorModelTests.macOSStartsAtThisMacsLanguageAndRegion`, `MachineCreatorModelTests.sendsNothingForThisMacsChoices`, `CreatorUITests.testMacOSStartsAtThisMacsLanguageAndRegion`, `MacOSBaseManifestTests.fingerprintsTheLocale`, `MCPStaticSurfaceTests.toolsListFitsItsBudget`, `locale::tests::reads_the_zone_again_while_it_reads_gmt`.

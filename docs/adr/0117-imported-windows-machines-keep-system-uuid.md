@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-31
 ---
 
@@ -292,9 +292,6 @@ OSMates' agent answers. The agent needs only Windows' own USB serial driver.
 
 - point 1 of [ADR-0036](0036-mcp-surface.md): `vm_import`.
 
-- [ADR-0102](0102-guest-content-is-marked-and-bounded.md): the `tools/list` sizes and
-  digests in its evidence are those after this ADR.
-
 - [ADR-0114](0114-windows-driver-updates-and-display-recovery.md): an
   imported machine has no driver record, so its first start takes the snapshot and the pass, and a pass that
   installs the display driver on it sets the display once.
@@ -324,11 +321,8 @@ OSMates' agent answers. The agent needs only Windows' own USB serial driver.
 
 - [ADR-0117](0117-imported-windows-machines-keep-system-uuid.md): Point 5 is amended
   (2026-11-04): swift-subprocess 1.0.2 was tried and dropped before `ImageChild` was ported. With the package
-  and `LogShow`'s port alone, OSMates, osmatesd, osmates and OSMatesWorker, stripped, grew from 90,217,944 to
-  91,658,488 bytes in an unsigned Release build of `9634f390`, each by 350,592 to 370,256 bytes (osmatesd by
-  370,256). That is more than the 31,791 bytes osmatesd's link map gives `ImageChild`, `ExitWaiter`,
-  `PipeDrain`, `RunningTool`, `ASIFImage` and `ImageUnpacker`'s `runHere` and `answer`, the most a port of
-  `ImageChild` and `ASIFImage` could win back, so build times were not taken. `ImageChild` keeps posix_spawn.
+  and `LogShow`'s port alone, each stripped Release binary grew by about 360 KB, more than the 32 KB a port of
+  `ImageChild` and `ASIFImage` could win back. `ImageChild` keeps posix_spawn.
   A later port keeps the manifest's own pipe with `F_SETNOSIGPIPE`: the package's input writing ends its
   caller with SIGPIPE when a child closes standard input early (swift-subprocess #367).
 
@@ -352,5 +346,3 @@ OSMates' agent answers. The agent needs only Windows' own USB serial driver.
   `--import-machine`) starts with `POSIX_SPAWN_SETSIGDEF` for every signal and `POSIX_SPAWN_SETSIGMASK` with an empty
   mask, as `TarProcess` does. Before, a child kept `osmatesd`'s ignored SIGTERM and the spawning thread's mask, so a
   cancel waited out the 5 seconds and ended the child with SIGKILL.
-
-Tests: `IntegrationTests.WindowsImport`, `ImagesFuzzTests`, `DomainFuzzTests`, `WindowsAgentDiscTests`, `AgentDiscTests`, `StagedFileTests`, `StagedFileTests.replacesTheChosenFileOnlyOnCommit`, `StagedFileTests.aDiscardedWriteLeavesTheChosenFile`, `StagedFileTests.aDiscardWithoutAFileLeavesNone`, `StagedFileTests.createsTheFileWhereNoneWas`, `MachineCreatorModelTests.anotherImportSourceClearsThePassword`, `LibraryCommandsUITests.testFileOpenAsksForAFile`, `VMDKDescriptorTests`, `VMDKReaderTests`, `ExpandingImageTests`, `VMXFileTests`, `MachinePlistTests`, `MachineImportSurveyTests`, `ImageChildTests`, `ImageChildTests.aChildOfAParentThatIgnoresAndBlocksSIGTERMEndsAtTheFirstSignal`, `ImportChildTests`, `WindowsBootTests`, `UEFIBootOptionTests`, `MachineImportTests`, `GuestToolsDiscTests`, `VirtualMachineSupervisorBringBackTests`, `VirtualMachineSupervisorBringBackTests.anImportGetsItsDiscAtColdStartsUntilARunWithItsAgent`, `VirtualMachineSupervisorBringBackTests.aResumeAfterTheAgentAnsweredKeepsTheDiscItWasSavedWith`, `VirtualMachineSupervisorBringBackTests.aMemorySnapshotFromBeforeTheAgentRevertsWithTheDisc`, `VirtualMachineSupervisorBringBackTests.anImportsAccountIsTheFirstWindowsUserItsAgentReports`, `VirtualMachineSupervisorBringBackTests.anImportWhoseAgentNeverAnsweredIsToldOfTheDisc`, `VirtualMachineSupervisorBringBackTests.aCloneOfAnImportIsAPlainWindowsMachineWhoseAccountFills`, `VirtualMachineSupervisorBringBackTests.anImportAgainIsNotToldOfTheDiscBeforeItRuns`, `VirtualMachineRunnerWindowsStopTests`, `VirtualMachineRunnerWindowsStopTests.anImportThatStopsAt0x7BBeforeItsAgentIsToldOfThePreparation`, `RunnerWindowsDriversTests`, `RunnerWindowsDriversTests.anImportsPassThatInstalledTheDisplayDriverSetsTheDisplayOnce`, `NoticeTests`, `ImportFixtureFilesTests`, `MachineLibraryImportTests`, `AgentGateTests`, `AgentGateTests.anImportAsksAboutItsFolder`, `AgentGateTests.anUnnamedImportAsksInAWholeSentence`, `AgentGateTests.aResumeSaysItResumesTheCreation`, `AgentGateTests.anISOThroughALinkAsksAboutItsFile`, `AgentGateTests.theSurveyAsksAsTheImportDoesAndTheDiscIsThePersons`, `MessageEnvelopeTests`, `MessageEnvelopeTests.carriesASourceOfDescriptors`, `HandedSourceTests`, `FileMachineStoreTests`, `FileMachineStoreTests.stagesAnImportWithWindowsBootManagerFirstAndItsDisc`, `FileMachineStoreTests.writesThePreparationDiscOverALongerFile`, `FileMachineStoreTests.tellsAFileOfTheLibraryByItsRealPath`, `SSHConfigurationTests`, `SSHConfigurationTests.leavesOutAUserThatIsNotOnePlainToken`, `WorkspaceSyncTests`, `WorkspaceSyncTests.windowsWithoutAnAccountPushesWithoutAnOwner`, `VirtualMachineToolboxImportTests`, `VirtualMachineToolboxImportTests.importsWithItsSystemUUID`, `VirtualMachineToolboxImportTests.vmInfoSaysWhereItCameFromAndWhatStayedBehind`, `MachineCreatorModelTests`, `MachineCreatorModelTests.aDroppedMachineOpensTheImportsForm`, `MachineCreatorModelTests.thePreparationNotesFollowTheSurvey`, `LibraryModelTests`, `LibraryModelTests.keepsAnImportsSourceByItsCreationAndResumesFromIt`, `LibraryModelTests.aDroppedMachineResumesAnImportAndAnISOIsRefused`, `LibraryModelTests.aGoneCreationForgetsItsSource`, `IntegrationTests.Library`, `IntegrationTests.Library.importTakesOneIdentityAndSavesThePreparationDisc`, `ImportCrossCheckTests`, `CreatorUITests.testImportsAMachineFolder`, `SystemLogTests`, `SystemLogAuditHeadsTests`, `ComponentManifestTests`, `SBOMBuilderTests`.

@@ -186,7 +186,7 @@ write anything there, including text that looks like OSMates' own words or the p
   `guest-data` target, in `MCPFuzzTests`, and `FuzzCorpus.suites`, which names each module's targets.
 
 - [ADR-0047](0047-library-window-and-machine-creator.md) changes `vm_create` to say macos downloads tens of
-  GB. These changes affect the tool-list size and digest measurements.
+  GB.
 
 - Points 4 and 5 are amended by
   [ADR-0104](0104-shared-errors-and-recovery-actions.md): `ServiceError.text` is its
@@ -194,36 +194,30 @@ write anything there, including text that looks like OSMates' own words or the p
   content carries `error`, whose `message` marks the guest's words inline.
 
 - [ADR-0108](0108-input-coordinates-reference-display-frames.md) adds `frame_id`, makes `since_frame` a
-  string, and changes sentences in the instructions and guide. These changes affect the tool-list size and
-  digest measurements.
+  string, and changes sentences in the instructions and guide.
 
 - [ADR-0113](0113-precise-scrolling-and-relative-pointer-capture.md)
   changes `scroll_x` and `scroll_y` to say a notch is 100 pixels and a guest that scrolls by parts of one gets
-  the part. These changes affect the tool-list size and digest measurements.
+  the part.
 
 - [ADR-0120](0120-mcp-tool-list-size-budget.md) moves sentences of `input_actions`,
-  `screen_elements` and `vm_info` into their parameters or shortens them. These changes affect the tool-list
-  size and digest measurements.
+  `screen_elements` and `vm_info` into their parameters or shortens them.
 
 - [ADR-0114](0114-windows-driver-updates-and-display-recovery.md)
-  adds the `vm_snapshots` sentence on the snapshot before new Windows drivers. These changes affect the
-  tool-list size and digest measurements.
+  adds the `vm_snapshots` sentence on the snapshot before new Windows drivers.
 
 - [ADR-0115](0115-windows-installation-media-and-regional-settings.md)
   adds `vm_create` fields for an edition, a product key, a language, a region, keyboards and a zone, and
-  describes `type_text` and `input_actions` typing on the guest's layout. These changes affect the tool-list
-  size and digest measurements.
+  describes `type_text` and `input_actions` typing on the guest's layout.
 
-- [ADR-0117](0117-imported-windows-machines-keep-system-uuid.md) adds `vm_import`. These changes
-  affect the tool-list size and digest measurements.
+- [ADR-0117](0117-imported-windows-machines-keep-system-uuid.md) adds `vm_import`.
 
 - [ADR-0125](0125-macos-creation-applies-regional-settings.md)
   changes `vm_create`'s sentence on a macOS set-up's language, region, time zone and keyboard, and its locale
-  fields for macOS. These changes affect the tool-list size and digest measurements.
+  fields for macOS.
 
 - [ADR-0129](0129-quarantining-files-transferred-from-guests.md) changes the `vm_pull`
-  sentence and `vm_run`'s `copy_out` description to say that what arrives is quarantined. These changes affect
-  the tool-list size and digest measurements.
+  sentence and `vm_run`'s `copy_out` description to say that what arrives is quarantined.
 
 - Point 3 is amended by
   [ADR-0130](0130-api-versioning-and-published-json-schemas.md): JSON escapes
@@ -234,61 +228,49 @@ write anything there, including text that looks like OSMates' own words or the p
   snapshot's name and account, and the snapshot a save before a guest's revert names, are guest fields.
 
 - [ADR-0142](0142-bounded-accessibility-reads-and-incremental-updates.md) adds `mode`
-  and `since` to `screen_elements`. These changes affect the tool-list size and digest measurements.
+  and `since` to `screen_elements`.
 
 - [ADR-0146](0146-linux-accessibility-through-user-session-helper.md)
-  changes `screen_elements`, `element_action` and the instructions to name AT-SPI on a Linux desktop. These
-  changes affect the tool-list size and digest measurements.
+  changes `screen_elements`, `element_action` and the instructions to name AT-SPI on a Linux desktop.
 
 - [ADR-0086](0086-worker-enforces-network-egress-policy.md)
   adds `vm_egress`, `vm_create`'s `egress`, `vm_clone`'s `egress_mode`, `vm_logs`'s `egress` source and the
   egress sentences of `vm_logs` and `vm_events`. A refusal's destination, in `egressBlocked` and in the egress
-  status's `lastRefusal`, is a guest field (2026-11-03). These changes affect the tool-list size and digest
-  measurements.
+  status's `lastRefusal`, is a guest field (2026-11-03).
 
 - [ADR-0144](0144-macos-audio-configuration-at-startup.md)
-  changes `vm_info`'s sound sentence for Windows and macOS with `thisRun`. These changes affect the tool-list
-  size and digest measurements.
+  changes `vm_info`'s sound sentence for Windows and macOS with `thisRun`.
 
 - [ADR-0147](0147-importing-machines-and-exporting-disks.md)
-  extends `vm_import` to three systems with `user` and `other_disks`. These changes affect the tool-list size
-  and digest measurements.
+  extends `vm_import` to three systems with `user` and `other_disks`.
 
 - [ADR-0143](0143-agent-commands-share-mcp-sessions.md), amended on 2026-11-09,
-  adds sentences on driving a desktop to the instructions and the guide. These change the `initialize` and
-  `server/discover` digest measurements; `tools/list` keeps its size and digest.
+  adds sentences on driving a desktop to the instructions and the guide.
 
 - [ADR-0079](0079-snapshots-and-machine-settings.md), amended on 2026-11-09, changes `vm_snapshot`'s
   description and the guide's snapshot sentence, and adds the `agent` origin to every output schema that holds a
-  snapshot. These changes affect the tool-list size and digest measurements.
+  snapshot.
 
 - [ADR-0161](0161-templates-for-new-machines.md) changes `vm_list`'s and `vm_clone`'s descriptions and adds
-  `templates` to `vm_list`'s output schema, and a sentence to the `osmates://guide` resource. These changes affect the
-  tool-list size and digest measurements; `initialize` and `server/discover` keep theirs.
+  `templates` to `vm_list`'s output schema, and a sentence to the `osmates://guide` resource.
 
 - [ADR-0162](0162-template-for-agents.md) leaves `source` out of `vm_run`'s and `vm_clone`'s required arguments,
-  changes both `source` descriptions and a sentence of the `osmates://guide` resource. These changes affect the
-  tool-list size and digest measurements; `initialize` and `server/discover` keep theirs.
+  changes both `source` descriptions and a sentence of the `osmates://guide` resource.
 
 - [ADR-0165](0165-linux-creation-sets-locale-time-zone-and-keyboard.md) changes `vm_create`'s `language`, `region`
-  and `keyboard` descriptions to name Linux. These changes affect the tool-list size and digest measurements.
+  and `keyboard` descriptions to name Linux.
 
 - [ADR-0144](0144-macos-audio-configuration-at-startup.md), amended on 2026-11-10, changes `vm_info`'s sound
   sentence: `thisRun` is for every machine on Virtualization.framework, running or suspended, not macOS alone, as
-  Linux desktops there have sound too. These changes affect the tool-list size and digest measurements.
+  Linux desktops there have sound too.
 
 - Amended by [ADR-0169](0169-api-shapes-before-version-one.md) on 2026-11-10: the JSON mark is `{"guestData": ...}`;
   `HostText` in `--json` is one string with the guest's words escaped, and MCP's results built with
-  `JSONValue(encoding:)` mark them inline as the agents' form does. These changes affect the tool-list size and digest
-  measurements.
+  `JSONValue(encoding:)` mark them inline as the agents' form does.
 
 - [ADR-0012](0012-mcp-server.md), amended on 2026-11-11, makes the 2026-07-28 `tools/list` say `cacheScope`
-  `private`. This changes its size and digest measurements; `initialize`, `server/discover`,
-  `resources/templates/list` and the 2025-06-18 `tools/list` keep theirs.
+  `private`.
 
 - [ADR-0191](0191-usb-devices-of-the-mac-in-virtualization-machines.md) adds the three USB tools, and
   [ADR-0120](0120-mcp-tool-list-size-budget.md) point 7 shortens nine descriptions and `wait_seconds`, moving their
-  how-to text to parameters and the `osmates://guide` resource (2026-11-13). These changes affect the tool-list size
-  and digest measurements; `initialize`, `server/discover` and `resources/templates/list` keep theirs.
-
-Tests: `MCPFuzzTests`, `HostTextTests`, `GuestMarkupTests`, `GuestFieldsTests`, `GuestTextTests`, `ServiceErrorTextTests`, `IPv6AddressTests`, `TrajectoryBuilderTests`, `TrajectoryBuilderTests.marksAFailuresWords`, `VirtualMachineRunnerTests`, `VirtualMachineRunnerTests.aHostileGuestsWordsStayApart`, `VirtualMachineRunnerTests.aHostileGuestsRefusalsStayApart`, `VirtualMachineRunnerTests.aHostileStopCodeStaysInItsEvent`, `VirtualMachineRunnerTests.aHostileArchitectureIsAGuestPiece`, `VirtualMachineRunnerDisplayTests`, `VirtualMachineRunnerDisplayTests.aHostileDisplayRefusalStaysInTheLog`, `JobQueueTests`, `JobQueueTests.aJobsFailureKeepsTheAgentsWordsApart`, `JobQueueTests.aSilentAgentsLastErrorIsAGuestPiece`, `JobQueueWorkspaceTests.aDiscardFailureKeepsTheAgentsWordsApart`, `JobQueueTests.aRefusedPowerOffEndsTheWorkerAndKeepsTheAgentsWordsOut`, `HostileGuestTests`, `GuestMarkupScanTests`, `GuestDataMarkingTests`, `MCPStaticSurfaceTests`, `MCPStaticSurfaceTests.toolsListIsTheSameWhateverTheGuestSays`, `MCPStaticSurfaceTests.guestTextNeverAddsALine`, `ToolSchemaTests`, `ToolSchemaTests.theInstructionsNameTheMarks`, `NetworkReadinessRenderingTests`, `NetworkReadinessRenderingTests.aRunPutsTheWorkspaceReportBeforeTheOutput`, `VirtualMachineToolboxWorkspaceTests`, `VirtualMachineToolboxWorkspaceTests.aResultCarriesTheReportAndWhatTheBudgetLeavesOfThePatch`, `VirtualMachineToolboxWorkspaceTests.aReportNamesFiftyOfEachList`, `GuestAgentClientTests`, `GuestAgentClientTests.cutsWhatGuestInfoNames`, `GuestAgentClientTests.cutsAnAgentsErrorMessage`, `GuestAgentClientTests.cutsAHellosErrorMessage`, `GuestAgentClientNetworkTests`, `IntegrationTests.GuestData`, `GuestMarkupScanTests.anEllipsisIsNotTheGuestsText`, `GuestDataMarkingTests.chargesMarksThatJoinTheGuestsCharacters`, `GuestMarkupScanTests.readsMarksThatJoinTheGuestsCharacters`, `GuestTextTests.cutsEscapesWholeBesideJoiningCharacters`, `GuestMarkupTests.inlineCannotBeClosed`, `GuestMarkupTests.aListingDefusesATagAcrossItsLines`.
+  how-to text to parameters and the `osmates://guide` resource (2026-11-13).

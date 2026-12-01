@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-13
 ---
 
@@ -152,13 +152,3 @@ date: 2026-11-13
   second and counts the clone deleted once it is gone there, within its stop's bound of 200 seconds; one still listed
   after that fails the delete with an error that says so. A guest check had reported two such clones as stayed
   although they went.
-
-Tests: `TrajectoryEntryTests`, `TrajectorySchemaTests`, `TrajectoryBatchTests`, `TrajectoryExportTests`,
-`TrajectoryCaptureTests`, `HostAgentProgramsTests`, `VirtualMachineRunnerTests.notesEachInputOfTheSessionOnItsVideo`,
-`VirtualMachineRunnerTests.notesNothingOnAVideoThatKeepsNoInputs`, `RecordingIndexTests.roundTripsEveryLineType`,
-`SessionRecorderTests.asksTheWorkerToTimeInputsOnATrajectorysVideo`,
-`SessionRecorderTests.keepsTheInputsTheWorkerTimedBesideTheirVideo`,
-`SessionRecorderTests.readsATreeOfTheScreenAfterAStepThatChangedIt`, `AgentAccessTests.aRunsCloneLendsTheSourcesAccess`,
-`EditionTests.proAddsTheDecidedFeaturesOnly`, `TestMatrixPlanTests.countsClonesOfOneMachineThatRunAtOnce`,
-`VirtualMachineSupervisorTests.aJobsDeleteOfACloneOsmatesdIsDeletingEndsOnceItIsGone`,
-`VirtualMachineSupervisorTests.aJobsDeleteSaysWhenACloneOsmatesdIsDeletingStays`.

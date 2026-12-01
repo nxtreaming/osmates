@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-12
 ---
 
@@ -129,11 +129,3 @@ layout, and `display/set` of the guest agent makes one GPU path the only active 
   accelerated GPU in place of `VirtioGPU`, with the same rules for its scanouts: each sized on its own and placed side
   by side, `GET_EDID`, `SET_SCANOUT` and the cursor of a scanout past the count refused, and a flush reaching each
   scanout whose rectangle it meets. It saves no state, so its run saves no memory.
-
-Tests: `VirtioGPUScanoutTests`, `FurtherDisplayTests`, `DisplayWindowSetTests`, `DisplayCountTests`,
-`MachineSettingsModelTests.offersDisplaysOnlyWhereTheGuestDrawsEveryOne`,
-`setsDisplaysOnWindowsWithTheDriversCost`, `setsDisplaysOnLinuxOnTheEngineWithoutTheDriversCost`,
-`refusesDisplaysOnLinuxOnVirtualization`, `VirtualMachineToolboxDisplayTests`,
-`VirtualMachineRunnerDisplayTests.readsEachDisplayByItsIndex`, `refusesADisplayTheMachineLacks`,
-`XPCWorkerCoordinatorTests.displayRequestsReachTheControlWithTheirDisplay`, `ScreenToolsTests.theScreenToolsReadTheDisplayTheyName`,
-`MachineStateTests.refusesAnotherMachine`.

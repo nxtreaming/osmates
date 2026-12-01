@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-30
 ---
 
@@ -222,5 +222,3 @@ date: 2026-10-30
 - Amended by [ADR-0164](0164-free-pro-and-team-editions.md): turning Start at Login on needs OSMates Pro, and without it the round starts nothing and
   records `notStartedAtLogin` with `editionRequired` for each machine set to start, with no notice; the settings
   stay.
-
-Tests: `IntegrationTests.StartAtLogin`, `IntegrationTests.ReleaseInstall`, `ServiceRegistrationTests.registersRemotesHelperWithOsmatesd`, `UpdateTransitionTests.anUpdateRegistersRemotesHelperAfterTheLoginJob`, `LibraryUITests.testDetailShowsStartAtLogin`, `NoticeTests`, `MachineSettingsScreenshots`, `StartAtLoginRuleTests`, `LoginSessionTests`, `LoginJobTests`, `LoginStartsTests`, `SystemLoginSessionsTests`, `MachineConfigurationTests.anAbsentStartsAtLoginIsOff`, `MachineSettingChangeTests.startsAtLoginIsRecordedOnly`, `MachineLibraryTests`, `MachineLibraryTests.clonesDoNotStartAtLogin`, `MachineLibraryTests.aTemporaryMachineCannotStartAtLogin`, `MachineLibraryTests.aMachineWithAnOwnerCannotStartAtLogin`, `AuditDetailTests.recordsStartsAtLogin`, `NoticeTests.aMachineThatDidNotStartAtLogin`, `NoticesTests.noticesAMachineThatDidNotStartAtLoginUntilItRuns`, `NoticeModelTests.postsRoomAndDiffsAlways`, `VirtualMachineEventTests`, `VirtualMachineEventTests.auditsLifecycleLeasesWorkspacesAndNetworkOnly`, `VirtualMachineEventTests.saysWhyAMachineDidNotStartAtLogin`, `PeerRoleTests.theLoginServiceTakesOnlyOsmatesdAndOneRequest`, `DaemonListenerAuditTests.recordsTheLoginAsOsmatesds`, `DaemonRequestAuditTests.coversEveryRequest`, `UpdateBootstrapTests`, `UpdateBootstrapTests.theLoginJobRunsAtLoadAndOsmatesdDoesNot`, `LaunchAgentRegistrationTests.onlyOsmatesdsRegistrationRecordsTheBuild`, `ServiceRegistrationTests.registersTheLoginJobWithOsmatesd`, `UpdateTransitionTests`, `UpdateTransitionTests.registersAMissingLoginJob`, `UpdateTransitionTests.anUpdateRegistersBothAgentsAgain`, `UpdateTransitionTests.waitsForApprovalAndLeavesTheMarkers`, `MachineSettingsModelTests.setsStartsAtLoginAndSaysWhenTheLoginItemIsMissing`, `VirtualMachineToolboxPowerTests.saysWhenAMachineStartsAtLogin`, `MachineSettingsUITests.testPowerPaneStartsAtLogin`.

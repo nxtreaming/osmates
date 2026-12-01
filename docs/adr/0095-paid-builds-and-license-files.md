@@ -184,5 +184,3 @@ other origins.
 - Point 9 is amended by [ADR-0130](0130-api-versioning-and-published-json-schemas.md): `license --json` leaves out a missing license and problem, as no output
   holds `null`.
 - Superseded by [ADR-0141](0141-license-files-and-payment-messages-removed.md), which keeps point 7's Settings window that keeps the tab it shows.
-
-Tests: `LicenseTests`, `LicensingTests`, `SignedLicenseVerifierTests`, `IssuerKeysTests`, `PreferencesLicenseStoreTests`, `LicenseFileReaderTests`, `LicenseModelTests`, `GuideTests`, `IntegrationTests.License`, `LicenseUITests`.

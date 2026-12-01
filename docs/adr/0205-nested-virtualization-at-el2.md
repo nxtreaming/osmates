@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-13
 ---
 
@@ -163,8 +163,3 @@ node's `interrupts` with the maintenance interrupt, PPI 9, and the MADT's GICC s
     registers written at EL0t or at EL1h the nested guest panicked the machine; written at EL2h it ran, and vCPU 1
     exited at EL2 562,974 times as KVM ran it. With the change, the nested guest runs after a revert and after a
     suspend and a start.
-
-Tests: `NestedVirtualizationSettingTests`, `NestedVirtualizationRefusalTests`, `MachineSettingsNestedVirtualizationTests`,
-`GuestEL2Tests`, `VirtualMachineConfigurationBuilderTests`, `EngineChoiceTests`, `GuestEL2Tests.showsTheTimerConditionInISTATUS`,
-`GuestEL2Tests.countsTheTimerFromTheGuestsOwnOffset`, `GuestEL2Tests.writesTheSystemRegistersAtEL2ThenTheSavedCPSR`,
-`GuestEL2Tests.aVCPUWithoutEL2WritesOnlyItsSystemRegisters`.

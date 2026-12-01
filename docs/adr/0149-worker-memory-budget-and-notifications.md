@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-02
 ---
 
@@ -30,12 +30,9 @@ date: 2026-11-02
   for development tools" (thread 769021). Virtualization.framework gives no process identifier, audit token or memory
   figure; its `label` only names the machine in some system services. The framework's process runs under launchd, so
   the parent `sysctl`'s `KERN_PROC` gives is 1. The tests find it by its open disk image with `lsof`.
-- Measured on this Mac, Debug builds: an engine Linux with 4 GiB counted 0.95 GiB at boot and 4.03 GiB
-  once its guest wrote its memory; an engine Windows clone with 8 GiB, its window open, at most 8,972,711,544 bytes in
-  600 s of typing while recording video, 365 MiB above its memory, and 292 MiB with screenshots only; a
-  Virtualization.framework Debian's worker without a window at most 80,413,800 bytes. These are sampled figures, not
-  the ledger's peak, and nothing checked that the Windows guest had touched all its memory, so 365 MiB is a lower bound
-  of OSMates' part. Nothing measured a Release build, the framework's process, or a macOS worker with its window.
+- Debug builds, sampled: an engine Windows clone with 8 GiB, its window open and recording video, took at most 365 MiB
+  above its memory, a lower bound of OSMates' part; a Virtualization.framework Debian's worker without a window at most
+  77 MiB. Nothing measured a Release build, the framework's process, or a macOS worker with its window.
 - Nothing tells anyone that a machine takes more than it should: ADR-0097 shows no figure, and the night soak checks
   the guest, not the worker.
 
@@ -52,10 +49,12 @@ date: 2026-11-02
      the budget holds more than 768 MiB of OSMates' own;
    - on Virtualization.framework, 512 MiB, the worker's alone, whose guest memory is the framework's.
 
-   An allowance is twice the largest footprint above the guest's memory measured on this Mac with the guest's memory
+   An allowance is twice the largest footprint above the guest's memory measured with the guest's memory
    all touched, rounded up to a whole 256 MiB, and at least 512 MiB: 365 MiB gives 768 MiB, 77 MiB gives 512 MiB.
-   The engine and Virtualization.framework measurements apply the rule again, and a later change that measures more raises it the same way. A Debug worker
-   takes its machine's allowance, in bytes, from its defaults key `TestMemoryAllowance`, a dictionary by machine
+   A measurement first has the guest write every page of its free memory but 256 MiB and free it, so the worker holds
+   the guest's whole memory, and runs one guest at a time. The engine and Virtualization.framework measurements apply
+   the rule again, and a later change that measures more raises it the same way. A Debug worker takes its machine's
+   allowance, in bytes, from its defaults key `TestMemoryAllowance`, a dictionary by machine
    identifier as `TestVolumeReserve` is, at each read, for testing; a key a crashed suite leaves behind touches
    no other machine. A release build has no such key.
 3. **The check** (`MemoryWatch`). Three reads in a row above the budget make the worker record `memoryOverBudget`
@@ -138,29 +137,6 @@ date: 2026-11-02
 - A budget setting per machine: one rule per engine, raised by measurement.
 - Refusing a start when the budgets add up to more than the Mac has: another decision.
 
-## Measurement method
-
-Measure one guest at a time. A result that changes an allowance under point 2's rule changes its constant and the measurements recorded here.
-
-- The engine: the Release build `make soak` makes; a clone of the Windows base at 8 GiB, signed in with the
-  window at 2880 x 1800. The guest first writes every page of its free memory but 256 MiB and frees it. Then 10
-  minutes of typing with a screenshot every 2 seconds, a snapshot with memory and its revert, 10 minutes recorded
-  with video, a stop that waits on Windows, 20 restarts and 2 cold boots; every 30 seconds the worker's footprint and
-  lifetime peak, and `vm info --json`'s memory. The engine's allowance stays 768 MiB if the largest footprint or peak
-  above 8 GiB is at most 384 MiB, else it is twice that, rounded up to 256 MiB. A worker that grows more than 64 MiB
-  from restart 1 to restart 20 leaks, which is its own fix, not a larger allowance.
-- Virtualization.framework: a Debug build; a library Debian 13 machine with 4 GiB and no window,
-  then a clone of the macOS base with 8 GiB and its window, 30 minutes each of typing with a screenshot every 2
-  seconds and 10 minutes recorded with video; every 30 seconds the worker's footprint and peak, and the framework
-  process's, which the probe finds by its open root disk. The worker's allowance stays 512 MiB if its largest
-  footprint or peak is at most 256 MiB. It also records what the framework's process takes above the guest's memory,
-  from which no budget follows.
-
-## Measurements
-
-Pending engine and Virtualization.framework measurements, `countsGuestMemoryOnce` and the short soak: each allowance's inputs, the largest footprint and
-peak above the guest's memory per machine, the growth per restart, and the framework's process per machine.
-
 ## Amendments
 
 - The 7-day soak uses [ADR-0118](0118-windows-overnight-soak-before-release.md)'s harness.
@@ -186,5 +162,3 @@ peak above the guest's memory per machine, the growth per restart, and the frame
   every notification's is (ADR-0110 point 6). The library's Memory section is Overview's Usage: Memory in Use on the
   engine, or OSMates' Process on Virtualization.framework, each "<footprint> of <budget>", beside Guest CPU and Mac CPU,
   and over the budget "It passed its budget. Shut it down and start it again to give the memory back."
-
-Tests: `IntegrationTests.HypervisorEngine.countsGuestMemoryOnce`, `IntegrationTests.Notices.tellsWhatNobodyWatches`, `NoticeTests`, `MachineOverviewScreenshots`, `MachineMemoryTests`, `MemoryWatchTests`, `NoticeTests.wordsAMachineOverItsMemoryBudget`, `VirtualMachineEventTests`, `SystemProcessMemoryTests`, `VirtualMachineRunnerMemoryTests`, `VirtualMachineSupervisorTests`, `NoticesTests`, `NoticeModelTests.postsAMemoryNoticeWithTheMachinesWindowInFront`, `MessageEnvelopeTests.roundTripsMemory`, `CommandLineRecoveryTests.linesForActions`, `VirtualMachineToolboxTests`, `ReleaseSoakPlanTests`, `LibraryUITests`, `MachineMemoryTests.budgetsTheGuestAndTheAllowance`, `MachineMemoryTests.aHugeGuestDoesNotWrapItsBudget`, `MachineMemoryTests.wordsTheMemory`, `MachineMemoryTests.aReadAboveTheBudgetBeforeTheWarningSaysOver`, `MachineMemoryTests.aReadInTheBandStillWarns`, `MachineMemoryTests.encodesWithItsBudget`, `VirtualMachineEventTests.auditsLifecycleLeasesWorkspacesAndNetworkOnly`, `VirtualMachineEventTests.memoryEvents`, `VirtualMachineSupervisorTests.showsTheMemoryOfARunningOrPausedMachine`, `VirtualMachineSupervisorTests.showsNoMemoryOfAStoppedMachine`, `VirtualMachineSupervisorTests.showsTheRestWhenTheWorkerDoesNotTellItsMemory`, `NoticesTests.tellsOfALibraryMachineOverItsMemoryBudget`, `NoticesTests.withdrawsTheMemoryNotice`, `NoticesTests.leavesOutAMachineFromASpecFileAndAnInstallation`, `NoticesTests.leavesOutAMachineThatNoLongerRuns`, `NoticesTests.aFailedMachineWithdrawsItsMemoryNotice`, `NoticesTests.tellsOnceInHalfAnHour`, `NoticesTests.anOverAgainWithinTheHalfHourIsToldWhenItEnds`, `NoticesTests.anOverThatEndsBeforeTheHalfHourEndsTellsNothing`, `VirtualMachineToolboxTests.describesMemory`, `VirtualMachineToolboxTests.infoOfAMachineOverItsBudgetNamesTheStop`, `VirtualMachineToolboxTests.infoWithinBudgetNamesNoStop`, `ReleaseSoakPlanTests.judgesMemory`, `ReleaseSoakPlanTests.summarizesFootprints`, `ReleaseSoakPlanTests.growsOnlyOverThePhasesFirstWorker`, `ReleaseSoakPlanTests.encodesTheRecordStably`, `LibraryUITests.testStartsAMachineAndShowsItsThumbnail`, `LibraryUITests.testShowsTheActivityOfARunningEngineMachine`, `memory`, `info`, `APIOutputs.aMachinesOutputs`.

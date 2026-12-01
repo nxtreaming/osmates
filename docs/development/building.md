@@ -27,7 +27,7 @@ follow [Troubleshooting](troubleshooting.md).
 | `make libtpms` | Build libtpms and OpenSSL's libcrypto for the TPM. Swift build targets make it first. |
 | `make virgl` | Build the [renderer of accelerated Linux guests](#renderer-for-accelerated-linux-guests), with Vulkan. |
 | `make format` | Format Swift with `swift-format` and Rust with `cargo fmt` and `rustfmt` for fuzz targets. |
-| `make lint` | Check shell syntax, ADR indexing, formatting, interface rules, catalog keys and the agent with clippy. |
+| `make lint` | Check shell syntax, ADR indexing, formatting, interface rules, catalog keys, schemas, local links and the agent with clippy. |
 | `make docs-reference` | Generate `docs/reference`: CLI and MCP reference, `api.json`, schemas and feature codes. |
 | `make api-baseline` | Fetch the last release's API reference into `.build/api-baseline`. |
 | `make cask-check` | Run Homebrew style, audit and livecheck on the cask. Requires Homebrew. |
@@ -53,6 +53,11 @@ product and module `OSMatesPro`, which depends on `../../OSMatesKit` and exports
 `osmatesd` hands its keychain service, this Mac's identity and `~/Library/Application Support/OSMates/Account`.
 Without it, `osmatesd` reports that the build has no account, and refuses sign-in, the Macs, refresh and import with
 `accountUnavailable`.
+
+A checkout without the private package resolves
+`OSMates.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved` again, to 10 pins in place of the
+committed 13, which include the private package's own dependencies. The committed file is the official build's, so
+leave that change out of your commits.
 
 The official build, with access to `osmates/pro`:
 

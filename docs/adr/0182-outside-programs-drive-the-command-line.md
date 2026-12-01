@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-11
 ---
 
@@ -86,6 +86,3 @@ date: 2026-11-11
 - **The person's commands for everything.** A model's actions would skip profiles, questions, the lease and the
   agent session in the trail.
 - **XPC or the library's files.** They are private, change with each build and skip the agent gate.
-
-Tests: `sdk/python/tests` (`test_transport.py`, `test_approval.py`, `test_anthropic.py`, `test_openai.py`),
-`sdk/typescript/test`, `integrations/vagrant/test`, `integrations/hermes/tests`.

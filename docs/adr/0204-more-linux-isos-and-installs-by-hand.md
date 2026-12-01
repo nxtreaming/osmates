@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-13
 ---
 
@@ -220,5 +220,3 @@ date: 2026-11-13
   `agama-autoinstall.service` to end. When its journal says it skipped the automatic installation, the unit prints
   `OSMATES-DESKTOP failed Agama did not take the profile: ...` with Agama's error from `agama-web-server`'s journal,
   and the creation fails at once with it, instead of at the 20 minutes. A profile Agama takes brings no line.
-
-Tests: `MachineTemplateTests.theFedoraWorkstationTemplateInstallsFromTheNetworkISO`, `MachineTemplateTests.theCentOSStreamTemplateInstallsFromItsNewestISO`, `MachineTemplateTests.theOpenSUSELeapTemplateInstallsFromItsOfflineISO`, `MachineTemplateTests.everyInstallerHasOneTemplateOfItsOwnISO`, `MachineTemplateTests.linuxFromAnISOIsInstalledByHand`, `DisplayPresetTests.linuxFromAnISOHasNoHeadlessPreset`, `KickstartAnswersTests`, `AgamaAnswersTests`, `AgamaAnswersTests.agamasRefusalFailsTheCreation`, `InstallerISOChecksumTests`, `MachineRequestValidationTests.linuxFromAnISOTakesItsDiscAlone`, `MachineLibraryTests.anAnacondaISOInstallsItsOwnProductFromTheSeed`, `MachineLibraryTests.anOpenSUSELeapMachineInstallsFromAnAgamaProfile`, `MachineLibraryTests.linuxFromAnISOStagesAnEmptyDiskWithItsDiscInTheDrive`, `MachineLibraryTests.linuxFromAnISORefusesADiscInTheLibraryOrNone`, `MachineLibraryTests.aCloneOfLinuxFromAnISOGetsASeed`, `FileMachineStoreTests.stagesLinuxInstalledByHandWithTheAgentDiscAndNoSeed`, `MachineLibraryTests.anISOsReadingNamesItsArm64Loader`, `MachineCreatorOpenedFileTests.opensAnArm64LinuxISOOnLinuxFromAnISO`, `MachineCreatorOpenedFileTests.keepsAnISOWithoutWindowsOrAnArm64LoaderOnTheFirstStep`, `MachineCreatorOpenedFileTests.linuxFromAnISOSendsThePathTheDiscCheckGave`, `MachineCreatorOpenedFileTests.aLinuxISOTheDiscCheckRefusesIsRefusedUnderTheRow`, `MachineCreatorOpenedFileTests.anOpenedLinuxISOTheDiscCheckRefusesOpensTheFormWithTheReason`, `OpenedFileProblemTests`, `IntegrationTests.LinuxInstaller`.
