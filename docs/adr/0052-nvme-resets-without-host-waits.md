@@ -8,7 +8,7 @@ date: 2026-10-13
 ## Context
 
 A running Windows machine on the engine stopped with 0xEF (CRITICAL_PROCESS_DIED) seconds after `vm clone` of it or
-`osmates run --desktop`, on busy hosts, three times. A trace of the controller on the development machine showed
+`osmates run --desktop`, on busy hosts, three times. A trace of the controller showed
 the chain below in the runs that reproduced it. For two of the three original failures it is inferred from their
 dumps, which share the signature; for the third the disk was failing 54 seconds after the clone, while the clone
 ran, and what stalled it is not known.
@@ -87,20 +87,10 @@ CSTS.RDY set; the vCPU that wrote stays in the device for as long as the host ta
 - During a host stall, Delete I/O Submission Queue waits for the host. StorNVMe's timeout reset does not use it;
   Windows' shutdown and its dump writer do, and Linux deletes its queues inside a reset, so a stall delays them
   until their own timeout clears CC.EN.
-- Every transfer costs one more copy in the worker. fio on the development machine, Debug builds of the code after
-  and before the change with the same injection wrapper and no hold, three runs each of ADR-0046's two jobs and of
-  64 KiB random writes at a depth of 16, in this order:
-  - After, host load rising from 11 to 42: 1 MiB in order at 4.23, 4.40 and 2.22 GB/s; 4 KiB at random at 33,900,
-    21,700 and 66,700 IOPS; writes at 0.62, 0.37 and 0.43 GB/s.
-  - Before, load 20 to 23: 4.39, 4.38 and 3.41 GB/s; 80,400, 81,400 and 81,700 IOPS; writes at 0.67, 0.32 and
-    0.44 GB/s.
-  - After, load 19 to 25: 4.42, 4.22 and 4.42 GB/s; 72,700, 75,000 and 75,100 IOPS, about 8 percent fewer than
-    before; writes at 0.52, 0.28 and 0.25 GB/s.
-
-  The best of three, which `IntegrationTests.Windows` asserts, met ADR-0046's 1.5 GB/s and 60,000 IOPS in each
-  series; single runs fell below 60,000 IOPS as the load rose, as ADR-0046 found on a busy host. A `sample` of the
-  worker during the random reads finds the I/O threads in `pread` 25 times as often as in the copies. The writes vary
-  by a factor of two between runs of one build, so these runs do not show whether the write share of 16 costs them.
+- Every transfer costs one more copy in the worker. In fio, 4 KiB random reads lost about 8 percent of their IOPS, and
+  the best of three runs, which `IntegrationTests.Windows` asserts, still met ADR-0046's 1.5 GB/s and 60,000 IOPS. A
+  `sample` of the worker during the random reads finds the I/O threads in `pread` 25 times as often as in the copies.
+  Writes vary by a factor of two between runs of one build, so whether the write share of 16 costs them is not known.
 - Each disk keeps 4 MiB of buffers.
 - A transfer a reset abandoned keeps its I/O thread until the host returns. Writes take at most 16 threads; when
   reads block in the kernel too, the other 16 can fill, and then commands wait in their queues until the host
@@ -133,5 +123,3 @@ CSTS.RDY set; the vCPU that wrote stays in the device for as long as the host ta
   clone's or snapshot's copy gets its own data inside the hold, whose guest counter stands still, and deletes
   leave through the library's trash.
 - [ADR-0075](0075-disks-give-freed-blocks-back.md) does its last consequence.
-
-Tests: `NVMeTests`, `clearsReadyWithinItsTimeoutWhileATransferIsStuck`, `startsAgainWhileATransferIsStuck`, `leavesGuestMemoryAloneAfterAReset`, `writesWhatTheCommandHeldWhenItStarted`, `ordersALaterWriteAfterOneAResetLeftRunning`, `readsBlocksOfAnAbandonedWriteOnceItEnds`, `letsOtherBlocksPassAnAbandonedWrite`, `dropsACommandThatWaitedThroughASecondReset`, `dropsAResumedWriteAfterAReset`, `resetsTheFunctionWhileATransferIsStuck`, `clearsReadyWhileAShutdownWaitsForTheHost`, `reportsShutdownCompleteOnlyAfterParkedWrites`, `closesWhileAShutdownWaitsForAWrite`, `closesOnceAShutdownsSyncEnds`, `quiescesOnlyOnceAnAbandonedWriteEnds`, `readsWhileWritesFillTheirShare`, `dropsAParkedCommandOnClose`, `retriesAHeldWriteFromGuestMemory`, `movesAWholeTransferThroughItsPRPs`, `RunningWritesTests`, `BlockIOThreadsTests`, `GuestRangesTests`, `BlockStorageTests`, `IntegrationTests.Windows`, `IntegrationTests.HypervisorEngine`, `pausesWhileTheHostDiskIsFull`, `bootsLinuxWithSecureBootAndATPM`, `checksTheSource`.

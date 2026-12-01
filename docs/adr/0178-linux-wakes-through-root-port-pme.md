@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-11
 ---
 
@@ -114,7 +114,3 @@ each other's level.
   look, and each ERDP write raised IP again. CPU 0 took 1,635,179 interrupts in 30 s and a resume took 12 s or never
   returned. The function's state across D3hot was right: MSI-X stayed on and unmasked, and Interrupt Disable stayed as
   Linux set it.
-
-Tests: `PCIExpressTests`, `XHCITests.wakesASuspendedGuestWithAPME`, `sendsNoPMEWhileTheControllerRuns`,
-`signalsAWakeThatCameWhilePMEWasOffOnceItIsOn`, `hasNoPMEOnBusZero`, `DeviceIdentifiersTests`,
-`MachineStateTests.roundTripsEveryDeviceKind`, `IntegrationTests.HypervisorEngine.wakesFromSuspendToIdleByKey`, `VirtioPowerManagementTests`.

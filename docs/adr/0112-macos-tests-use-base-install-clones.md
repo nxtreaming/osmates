@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-29
 ---
 
@@ -8,8 +8,8 @@ date: 2026-10-29
 ## Context
 
 `IntegrationTests.MacOS` created its machine from the restore image in every run, then ran every check on it.
-`vm create` from the cached image took 273 seconds on a quiet host and 798 and 1250 seconds under load. A missing
-image adds its download: 25.6 GB for 27.2 (26B123), about 7 minutes at the 65 MB/s measured for 27.0.1 (26A434). Four planned macOS installs each needed 75 GB free.
+`vm create` from the cached image took 5 to 20 minutes. A missing image adds its download: 25.6 GB for 27.2 (26B123).
+Four planned macOS installs each needed 75 GB free.
 
 A macOS machine that `vm create` left, and that nobody started since, holds what the creation did:
 - the account from Virtualization's provisioning;
@@ -29,9 +29,7 @@ the first connection through the package ([ADR-0040](0040-guest-agent-updates-it
 The file is a ZIP archive whose `Restore.plist` names its build and version.
 
 Linux tests each make the library machine they use. The first measured executions of the Linux suites made 69 library
-machines and 17 clones. The audit trail gives medians (p90 in brackets) of 0.2 s (1.7 s) for a creation, 6.7 s
-(11.3 s) for a first start to the agent, and 0.8 s (3.5 s) for a forced stop. That is about 11 of the run's 203
-minutes.
+machines and 17 clones; creating, first starting and stopping them took about 11 of the run's 203 minutes.
 
 ## Decision
 
@@ -141,5 +139,3 @@ minutes.
   [ADR-0125](0125-macos-creation-applies-regional-settings.md): the
   set-up's inputs gain the locale, which the base pins as en-US and en-GB, GB, Europe/London and Dvorak, and
   `MacOSLocale.swift`, `locale.rs`, `locale/macos.rs` and the macOS session helper join the install code.
-
-Tests: `MacOSBaseManifestTests`, `MacOSBaseManifestTests.namesABaseAfterItsInputs`, `MacOSBaseManifestTests.fingerprintsTheSetUp`, `MacOSBaseManifestTests.readsTheRestorePlist`, `MacOSBaseManifestTests.matchesAcrossSources`, `MacOSBaseManifestTests.namesWhatMakesABaseStale`, `MacOSBaseManifestTests.choosesWithoutTheLookup`, `MacOSBaseManifestTests.listsInstallCodeThatExists`, `IntegrationBaseTests`, `IntegrationBaseTests.choosesABase`, `IntegrationBaseTests.keepsOneBase`, `IntegrationBaseTests.keepsEachSystemsBasesApart`, `IntegrationBaseTests.keepsAMacOSMachineWithoutAManifest`, `WindowsSuitePlanTests`, `IntegrationTests.MacOS`, `IntegrationTests.MacOS.makesABase`, `IntegrationTests.MacOS.checksMacOS`, `IntegrationTests.Update.suspendsAMacOSMachineAcrossABuild`.

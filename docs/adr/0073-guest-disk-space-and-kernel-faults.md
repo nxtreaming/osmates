@@ -17,15 +17,15 @@ Virtualization.framework has no such path:
   remounts read-only, or the guest hangs.
 - APFS takes room for a write into a hole when it is made, but an overwrite of blocks a clone or snapshot shares fails
   only at the next `fsync` or `F_FULLFSYNC` (ADR-0046), and free space falls for it up to about 300 ms after the
-  write that caused it (Measured, below). Shared blocks are the usual case: a Linux machine's disk is a clone of its
+  write that caused it. Shared blocks are the usual case: a Linux machine's disk is a clone of its
   cloud image (ADR-0015), and copies keep sharing blocks after their split
   ([ADR-0053](0053-disk-image-cloning-and-compaction.md)). The framework syncs a disk image when the guest flushes
   it; ext4 flushes at least every 5 seconds.
 
-On 2026-10-20 and 21 another project's Docker volumes swung the development Mac's free space between 11 and 150 GB,
-from 71 to 13 GB in 20 minutes. Nothing checked for room before a start, a clone or a snapshot; only creations and
-compactions did ([ADR-0047](0047-library-window-and-machine-creator.md), ADR-0053), against the capacity for
-important use, which counts space macOS expects to purge without saying when it does.
+A Mac's free space can swing fast: other programs' files took one from 71 to 13 GB in 20 minutes. Nothing checked
+for room before a start, a clone or a snapshot; only creations and compactions did
+([ADR-0047](0047-library-window-and-machine-creator.md), ADR-0053), against the capacity for important use, which
+counts space macOS expects to purge without saying when it does.
 
 The engine's PL011 wrote each byte the guest stored to `serial.log` with its own blocking `write(2)`, on the vCPU
 thread that stored it. Under host disk contention a `sample` found vCPU 0 in `PL011.write` in 1842 of 2505 samples,
@@ -50,8 +50,9 @@ Three projects report that a Linux guest whose kernel uses 4 KiB pages loses mem
 its disk through the raw block device and the Mac then compresses or swaps the guest's memory, but only when the disk
 is attached in the framework's caching mode `automatic`, its default, or `uncached`; with `cached` none faulted. One of
 them counted 26 of 26 runs with `automatic` and 0 of 39 with `cached`. OSMates attached writable disks `cached`
-already, and read-only disks, the seed among them, with the default. Not seen here yet. Debian 13 ships
-`linux-image-arm64-16k`; Fedora does not ship one; a 16 KiB kernel loses Rosetta for Linux.
+already, and read-only disks, the seed among them, with the default. Debian 13 ships `linux-image-arm64-16k`; Fedora
+does not ship one; a 16 KiB kernel loses Rosetta for Linux. Point 9's control row reproduces the loss (5 of 8 runs
+with `automatic` disks); its product rows have not run yet.
 
 ## Decision
 
@@ -63,7 +64,7 @@ already, and read-only disks, the seed among them, with the default. Not seen he
    fast writer elsewhere holds it only while it writes. Of the 4 GiB, 2 cover the guest's shutdown and what it writes
    between two readings; 2 cover overwrites of blocks a snapshot, a clone or the cloud image shares, which `f_bavail`
    shows up to about 300 ms after the write. `IntegrationTests.VolumeRoom.chargesOverwritesOfSharedBlocks` measures
-   that lag (below) and fails past about 1 second, the most 2 GiB covers at 2 GB/s. Raw free space is read, not the
+   that lag and fails past about 1 second, the most 2 GiB covers at 2 GB/s. Raw free space is read, not the
    capacity for important use. The rule is `VolumeWatch` in the domain, with its constants in `HostRoom`.
 2. **The hold and its reason.** `VirtualizationMachine` keeps its holds in `FrameworkHolds`: the volume's, the
    person's ([ADR-0048](0048-the-machine-window.md)) and a snapshot's. It calls `pause()` while one holds a running
@@ -241,70 +242,6 @@ already, and read-only disks, the seed among them, with the default. Not seen he
   Mac there.
 - A reboot to move Debian to its 16 KiB kernel: on Virtualization.framework a guest's reboot ends the machine.
 
-## Measured
-
-`chargesOverwritesOfSharedBlocks`' steps by hand on 2026-10-24, on a 16 GB disk image volume of its own, with the
-development Mac under other workflows' load (a load average of 38 at the first run): a 4 GiB file written and flushed,
-cloned, and the clone overwritten through the cache, f_bavail read every 50 ms, twice each. The writes reached 0.1 to
-0.22 GB/s, not 2, on that host; f_bavail fell with them within a reading or two, not at writeback.
-
-| What | Result |
-|---|---|
-| Longest delay from a cached overwrite of a clone to its charge in `f_bavail`, 1 MiB in order | 72 and 93 ms |
-| The same, 64 KiB at random offsets | 47 and 60 ms |
-| 2 GB/s over the longest delay | 187 MB |
-
-`chargesOverwritesOfSharedBlocks` itself on 2026-10-25, at a load average of 7, paced at 2 GB/s: all 4 GiB of each
-clone written within its 10 seconds; after the final `F_FULLFSYNC` the volume had lost what was written and at most
-5 MB more.
-
-| What | Result |
-|---|---|
-| Longest delay, 1 MiB in order | 278 ms |
-| Longest delay, 64 KiB at random offsets | 52 ms |
-| 2 GB/s over the longest delay | 556 MB |
-| Reserve's part for overwrites of shared blocks | 2 GiB, as decided |
-
-On the final tree, 2026-10-25 and 26, the test passed twice more: 0.776 and 0.109 seconds at a load average of 25,
-1.55 GB at 2 GB/s, and 0.119 and 0.060 seconds at 41 to 94, 237 MB. Both stay under 2 GiB.
-
-The same day `pausesBeforeTheVolumeFills` and `pausesBeforeOverwritesOfASnapshotFill` passed: the test guest paused
-with more than 2 GiB left on its 16 GB volume, both for new blocks and for overwrites of blocks a clone shared, stayed
-paused for 40 seconds with no writer done and no I/O error on its console, and ran again within 15 seconds of a
-filler's removal; after each, its disk, remounted read-only before the machine was cut, passed `e2fsck` with every
-file's SHA-256 right. A `sample` of the engine's worker while Ubuntu booted had no file call on a vCPU thread, the
-console's writes on the log's thread; main's worker had `write` under `PL011.write` on a vCPU thread in 30 of 31.
-
-Under `HostDiskLoad`, with a NAT network, `bootsLinuxWhileTheHostDiskIsBusy` booted Debian 13 in 62 and 81 seconds
-and Ubuntu 26.04 in 152 and 170 seconds, after a first boot of each that also downloaded its image, with no soft
-lockup, hard LOCKUP or RCU stall. In place of `loglevel=8` on the command line, which the first boot takes from the
-image, the probe runs `dmesg -n 8` and copies `dmesg` to the UART. On the final tree on 2026-10-26 its boots took 28
-to 69 seconds for Debian and 179 to 205 for Ubuntu, with no stall line, and none of 36 samples of the Ubuntu workers
-had a file call on a vCPU thread. Ubuntu reaches `multi-user.target` only once snapd has seeded, which the load held
-until 126 to 145 seconds of uptime. A library Debian machine paused for room shut down 3 seconds after `vm stop`;
-with logind ignoring the power key it was cut 31 seconds after it, with "The guest did not shut down within 30
-seconds".
-
-A library Debian machine whose kernel was crashed with `echo c > /proc/sysrq-trigger` ended `failed` with the panic
-0.28 seconds after the command. `CloudImages` and `stopsAMachineWhoseKernelPanics` print the time and fail past 10
-seconds: from the command on Virtualization.framework, from the panic's line on the console on the engine. Neither has
-run with these bounds yet; earlier `CloudImages` runs counted from the command's return, and the engine's test allowed
-20 seconds after its probe's marker.
-
-## Memory-pressure results
-
-The control row ran on 2026-10-26 on macOS 26A434 and reproduces the report: 5 of 8 runs lost memory, 3 with a
-kernel NULL dereference and 2 with files whose SHA-256 was wrong, with no memory pressure warning. The product rows
-have not run: Debian 13 did one run before the Mac was in use, and Ubuntu 26.04 and Fedora 44 none. With fewer than
-8 counted runs per image the memory-loss question remains unresolved.
-
-| Row | Disks | Kernel | Page size | Counted | Short | Skipped | Pushed out (GiB, median) | Faulted | macOS |
-|---|---|---|---|---|---|---|---|---|---|
-| Debian 13 | cached | | 4 KiB | | | | | | |
-| Ubuntu 26.04 | cached | | 4 KiB | | | | | | |
-| Fedora 44 | cached | | 4 KiB | | | | | | |
-| Ubuntu 26.04, control | automatic | 7.0.0-38-generic | 4 KiB | 8 | 0 | 0 | 3.55 | 5 | 26A434 |
-
 ## Amendments
 
 - Amends [ADR-0046](0046-hypervisor-disk-io.md) point 10: Virtualization.framework machines pause before their
@@ -356,5 +293,3 @@ have not run: Debian 13 did one run before the Mac was in use, and Ubuntu 26.04 
   freeze after it, only when they differ from the file's or the menu is older than the file. A clone's new instance
   finds both in place, so it rebuilds no menu: about 0.35 seconds of a run's clone of the template for agents
   ([ADR-0162](0162-template-for-agents.md)).
-
-Tests: `HostRoomTests`, `VolumeWatchTests`, `GuestKernelFaultTests`, `CloudInitSeedTests`, `logsTheKernelConsoleFromTheSecondBoot`, `aConsoleHasItsSizeOnTheCommandLine`, `grubTakesOutTheImagesConsoles`, `aCloneKeepsTheMenuItsSourceMade`, `VirtualMachineStateTests`, `FrameworkHoldsTests`, `VolumeMonitorTests`, `ConsoleDrainTests`, `FileConsoleLogTests`, `FileMachineStoreTests`, `readsTheLibraryVolumesFreeSpaceAfresh`, `USBMassStorageReaderTests`, `USBMassStorageTests`, `DeviceStateTests`, `MachineStateTests`, `VirtualMachineRunnerTests`, `VirtualMachineRunnerRoomTests.swift`, `VirtualMachineRunnerKernelTests.swift`, `MachineLibraryRoomTests`, `VirtualMachineSupervisorTests`, `VirtualMachineSupervisorRoomTests.swift`, `endsAtOnceWhenTheHostHoldsTheMachineDuringTheWait`, `VirtualMachineSupervisorWorkspaceTests.workspaceDiffEndsAtOnceWhenTheHostHoldsTheMachineItStarted`, `JobQueueTests.aHoldOfTheHostsEndsTheSettleAtOnce`, `WindowRulesTests.shutsDownAMachinePausedForRoom`, `LibraryModelTests.asksTheGuestOfAMachinePausedForRoom`, `VirtualMachineToolboxTests`, `listsWhyAMachineIsPausedForRoom`, `saysWhyAStartWasRefused`, `only_root_can_shut_down`, `shuts_down_once_shutdown_takes_it`, `says_why_shutdown_did_not_take_it`, `power_off_takes_no_parameters`, `IntegrationTests.MacOS`, `IntegrationTests.VolumeRoom`, `chargesOverwritesOfSharedBlocks`, `pausesBeforeTheVolumeFills`, `pausesBeforeOverwritesOfASnapshotFill`, `IntegrationTests.CloudImages`, `IntegrationTests.HypervisorEngine`, `stopsAMachineWhoseKernelPanics`, `bootsLinuxWhileTheHostDiskIsBusy`, `pausesWhileTheHostDiskIsFull`, `VirtualizationRoomWindowUITests`, `IntegrationTests.GuestMemory`.

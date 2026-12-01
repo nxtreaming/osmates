@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-12
 ---
 
@@ -165,7 +165,3 @@ USB 2.0 port.
   with transaction lists, which replace the deprecated frame lists, and with a ring between the two clocks.
 - Point 4 is amended by [ADR-0208](0208-isochronous-usb-devices-on-the-engine.md) on 2026-11-14: every IN reply, the
   device's own answers and forwarded ones, is at most its wLength.
-
-Tests: `XHCIHotPlugTests`, `USBPassthroughDeviceTests`, `IOUSBHostStatusTests`, `XHCITests.describesItselfAndItsPorts`,
-`XHCITests.reportsItsPortsAndIST`, `HypervisorFuzzTests` (`usb-passthrough`, `xhci`), `DeviceIdentifiersTests`,
-`RunnerUSBTests.theEngineIsHeldToThePolicyOverEveryConfiguration`.

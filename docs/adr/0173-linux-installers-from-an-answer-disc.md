@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-10
 ---
 
@@ -260,5 +260,3 @@ date: 2026-11-10
   and its title; `KickstartAnswers` takes a product, and Fedora Workstation and CentOS Stream install from their
   network install ISOs with a 60-minute limit; openSUSE Leap installs through Agama. Point 2: Kali, Ubuntu Desktop,
   Pop!_OS and Arch Linux are not in the catalog either, and every one of them installs by hand.
-
-Tests: `AutoinstallAnswersTests`, `ConsoleAnswerTests`, `ConsoleSignInTests.aSpecTakesItWithAConsoleOnly`, `ConsoleDrainTests.answersTheInstallersQuestionOnce`, `MachineTemplateTests.theUbuntuServerTemplateInstallsFromItsISO`, `MachineLibraryTests.anUbuntuServerMachineInstallsFromTheCachedISOWithItsSeedsValues`, `MachineLibraryTests.anUbuntuServerMachineStartsAtTheMacsLocale`, `MachineLibraryTests.anUbuntuServerMachineRefusesUserData`, `VirtualMachineSupervisorTests.installsUbuntuServerAndEndsItsFirstBootThroughItsAgent`, `VirtualMachineSupervisorTests.anUbuntuInstallationFailsWithTheGuestsWords`, `VirtualMachineSupervisorTests.anUbuntuGuestThatStopsBeforeItsAgentEndedFails`, `VirtualMachineSupervisorTests.anUbuntuInstallationHasTheInstallersLimit`, `VirtualMachineSupervisorTests.anAdoptedUbuntuInstallationEndsTheFirstBootOfAnAgentThatAnswered`, `MachineCreatorModelTests.ubuntuServerFromItsISOTakesTheLocaleAndNoUserData`, `RequirementsDocumentTests.listsEveryTemplatesDefaultsAndMinimums`, `IntegrationTests.LinuxInstaller`, `KickstartAnswersTests`, `MachineTemplateTests.theFedoraServerTemplateInstallsFromItsISO`, `MachineLibraryTests.aFedoraServerMachineInstallsFromTheCachedISOWithItsSeedsValues`, `MachineLibraryTests.aFedoraServerMachineRefusesUserData`, `VirtualMachineSupervisorTests.installsFedoraServerAndEndsItsFirstBootThroughItsAgent`, `VirtualMachineSupervisorTests.aFedoraInstallationFailsWithTheGuestsWords`, `VirtualMachineSupervisorTests.aFedoraGuestThatStopsBeforeItsAgentEndedFails`, `VirtualMachineSupervisorTests.aFedoraInstallationHasTheInstallersLimit`, `MachineCreatorModelTests.fedoraServerFromItsISOTakesAnyLocaleAndNoUserData`, `FileMachineStoreTests.labelsAFedoraAnswerDiscOEMDRV`, `IntegrationTests.LinuxInstaller/fedoraServer`.

@@ -10,20 +10,20 @@ date: 2026-10-14
 A snapshot, a clone and a throwaway run copy a running machine's disk image with `clonefile` inside a hold
 (ADR-0013, ADR-0029, ADR-0033). The library copies stopped machines, snapshots and reverts the same way, and deletes
 images when a machine, a snapshot or a run's clone goes. After such a clone a running Windows machine's disk stopped
-for 5 to 26 seconds, and deleting a sibling clone on a host at load 28 to 230 stopped it for 9 to 29 seconds.
+for 5 to 26 seconds, and deleting a sibling clone on a busy host stopped it for 9 to 29 seconds.
 ADR-0052 makes the controller survive that for about 40 seconds. This ADR removes most of the cause.
 
 Apple's APFS reference gives a file's data a data stream with a reference count, and each physical extent one too;
 a clone shares them. `getattrlist(2)` documents the stream's clone-id ("useful for finding which files are pure
 clones of each other") and a file's count of full clones. Apple's implementation keeps the original's encryption
 state for a clone until the clone is modified, then makes a new one, which is "relatively expensive". Measured on
-this Mac (macOS 27.0, APFS with FileVault, 81 to 92% full):
+macOS 27.0, on APFS with FileVault, 81 to 92% full:
 
 - After a clone both files have one clone-id. The first of them written gets a new one; the other keeps its own,
   and pays nothing afterwards. A write to the other file meanwhile waits. A copy deleted while it still shares the
   stream costs nothing.
 - The split takes time that grows with the file's extents: 20 to 23 seconds for a copy of a Windows disk with
-  295,835 extents at load 7 to 14 (one pair of runs 9 seconds), 30 to 77 microseconds per extent, against 6 to 15 for
+  295,835 extents (one pair of runs 9 seconds), 30 to 77 microseconds per extent, against 6 to 15 for
   synthetic files.
 - That Windows image is 19 data runs in 295,835 extents. Its pieces are blocks that copy-on-write moved after clones
   and snapshots, and allocation on a volume whose free space comes in pieces of about 1 MiB; holes play no part.
@@ -58,7 +58,7 @@ this Mac (macOS 27.0, APFS with FileVault, 81 to 92% full):
   copy at all, the source's write and sync took up to 3.6 seconds while other programs used the Mac.
 - Those stalls of the host reach a guest. On a clone of a Windows disk in 968,026 extents, with nothing of OSMates
   running beside its write-through load, 4 of 9 windows of 40 seconds or more had a write of 1.1 to 1.5 seconds while
-  other builds ran. A copy's split leaves nothing for the next sync: the copy's `F_FULLFSYNC` right after splits of 3
+  other programs ran. A copy's split leaves nothing for the next sync: the copy's `F_FULLFSYNC` right after splits of 3
   to 98 seconds took 6 to 141 milliseconds. The source's long syncs after a split come with an unrelated file's at the
   same moment, as they do with no split at all.
 - A running guest's image syncs slower than a small file. With the Windows suite's load running on a busy Mac, the
@@ -133,7 +133,7 @@ cannot take a new top layer, and an ASIF host file fragmented like RAW.
    unlinked at once. The copy is in as many pieces as a new file written on that volume, so a fuller volume leaves more:
    when less than 20 GiB would stay free after the copy, the alert and `vm compact` say before it starts that how few
    pieces it ends in depends on the free space and that the disk may stay fragmented, and the person can go ahead.
-   A machine that is not stopped is refused with "Stop windev first: a disk is compacted only while its machine is
+   A machine that is not stopped is refused with "Stop <machine> first: a disk is compacted only while its machine is
    stopped." A machine being compacted cannot start, be cloned, snapshotted, reverted, deleted or compacted again until
    the job ends, and a machine being reverted cannot either until the revert ends, since a compaction that read the disk
    before the revert would swap it back over the reverted one. The listing and `vm info` carry the job and events mark
@@ -155,7 +155,7 @@ cannot take a new top layer, and an ASIF host file fragmented like RAW.
     read before the wait for a quiet load, so the step starts about a second after its mark. What a hold or a delete up
     to its return causes stays under a second on the guest's clock: a snapshot, a running clone's copy, and a clone's or
     a snapshot's deletion. A copy's guest booting beside the machine, and a throwaway run, which boots one, get the 10
-    seconds of the step on windev's clone, with 2 the target: that boot slows the whole Mac's syncs, shared blocks or
+    seconds of the step on a Windows clone, with 2 the target: that boot slows the whole Mac's syncs, shared blocks or
     not. A step that deletes has a second window, from there until the trash has removed what it left, which holds the
     guest to 10 seconds and logs its longest write: the trash runs for up to minutes, and under the load the image's own
     syncs take a second or more 9 to 16 times a minute with it or without it, so a second there measures the engine's
@@ -170,8 +170,8 @@ cannot take a new top layer, and an ASIF host file fragmented like RAW.
 ## Consequences
 
 - A running machine no longer pays for a clone of its disk. The hold lasts as long as the split, which grows with the
-  disk's pieces and the host's load: 1.4 to 4.6 seconds for a copy of a Windows disk in 334,613 pieces at host load
-  16 to 19, 0.6 to 3.4 once compacted, and 9 to 23 seconds in the measurements above. The engine's guest does not see
+  disk's pieces and the host's load: 1.4 to 4.6 seconds for a copy of a Windows disk in 334,613 pieces,
+  0.6 to 3.4 once compacted, and 9 to 23 seconds in the measurements above. The engine's guest does not see
   it; the window stands still with Taking Snapshot, and an agent's snapshot, clone or throwaway run waits that long.
   A snapshot of a machine the person paused waits for it too, so the checks that it skips the guest's flush
   (ADR-0048) leave the hold the worker logs out of their 10 seconds.
@@ -204,12 +204,12 @@ cannot take a new top layer, and an ASIF host file fragmented like RAW.
   are the remedy, and compaction needs room for the image's data while it runs, and takes minutes for tens of GB.
 - Compacting a machine that has snapshots or clones adds the space of the blocks they share, until they go.
 - On a nearly full volume compaction leaves more pieces. It is held to the bound at which `vm info` calls a disk
-  fragmented, not to a count per MiB. What counts is the room left when the copy ends: on the development Mac a new
-  file written in order took 0.3 to 0.9 extents a MiB while more than 40 GiB stayed free, and 3.8 to 7.7 in each of
-  its last GiBs as free space fell from 21 to 14 GiB. A compaction that left 15 GiB took 4.0 a MiB, which `vm info`
-  calls fragmented, and one that left 21 took 1.8. So the alert and `vm compact` warn when less than 20 GiB would stay
-  free after the copy, and the suite's `disk-compact` needs room for the disk's data and 20 GiB more, and names the
-  room it found when it does not have it.
+  fragmented, not to a count per MiB. What counts is the room left when the copy ends: a new file written in order took
+  0.3 to 0.9 extents a MiB while more than 40 GiB stayed free, and 3.8 to 7.7 in each of its last GiBs as free space
+  fell from 21 to 14 GiB. A compaction that left 15 GiB took 4.0 a MiB, which `vm info` calls fragmented, and one that
+  left 21 took 1.8. So the alert and `vm compact` warn when less than 20 GiB would stay free after the copy, and the
+  suite's `disk-compact` needs room for the disk's data and 20 GiB more, and names the room it found when it does not
+  have it.
 - A worker holds the Mac's timers and I/O at full precision while its machine runs, as a running machine needs.
 - A stop can wait out a snapshot's 2 minutes before the guest's 30 seconds start; a revert of a running machine
   waits that long for its worker before it says the machine did not stop.
@@ -270,5 +270,3 @@ cannot take a new top layer, and an ASIF host file fragmented like RAW.
   the clone, and copies it without the machine's turn.
 - Amended by [ADR-0159](0159-machine-libraries-on-any-volume.md) on 2026-11-09: each volume's library has its own trash, and what goes there goes to the trash of
   the library that holds it.
-
-Tests: `DiskImageFileTests`, `FileMachineStoreTests`, `LibraryTrashTests`, `MachineHoldsTests`, `PausedTimeTests`, `DiskImageCopierTests`, `NVMeTests`, `BlockStorageTests`, `NVMeTests.letsGoOfItsImageWhenClosed`, `VirtualMachineRunnerTests`, `VirtualMachineRunnerDisplayTests.asksForTheWindowsSizeOnceASnapshotEnds`, `VirtualMachineSupervisorTests`, `MachineLibraryTests`, `JobQueueTests`, `VirtualMachineToolboxDiskTests`, `DiskUsageTests`, `LibraryModelTests`, `IntegrationTests.HostStorage`, `IntegrationTests.HypervisorEngine.separatesASharedDiskBeforeTheGuestRuns`, `IntegrationTests.Windows.checksWindows`, `WindowsSuitePlanTests.listsTheDiskSteps`, `DiskStepBoundsTests`, `IntegrationTests.CloudImages`, `IntegrationTests.Snapshots.snapshotsAPausedMachine`, `IntegrationTests.Windows`.

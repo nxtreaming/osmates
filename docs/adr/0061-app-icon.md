@@ -3,7 +3,7 @@ status: accepted
 date: 2026-10-18
 ---
 
-# ADR-0061: One Icon Composer icon for the app and the worker; a machine's Dock icon is it with a name tag
+# ADR-0061: One Icon Composer icon for the app and the worker; a running machine's Dock tile is its screen with that icon
 
 ## Context
 

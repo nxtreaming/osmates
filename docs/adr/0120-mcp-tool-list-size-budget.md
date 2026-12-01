@@ -95,8 +95,6 @@ Gemini CLI's `includeTools`, Claude Code's permissions) name tools.
 
 - Amends point 5 of [ADR-0077](0077-agent-permissions-approvals-and-leases.md): each MCP tool declares one
   kind of operation, `vm_run` two (run and copy), and tools are not merged into one that takes an `action`.
-  The `tools/list` sizes and digests in the evidence of
-  [ADR-0102](0102-guest-content-is-marked-and-bounded.md) are those after this ADR.
 
 - Points 1 and 8 are amended by
   [ADR-0130](0130-api-versioning-and-published-json-schemas.md): the budget and the
@@ -119,5 +117,3 @@ Gemini CLI's `includeTools`, Claude Code's permissions) name tools.
   budget. Full reached 64,226 bytes; under point 7, nine descriptions and `wait_seconds` got shorter and their how-to
   text moved to a parameter or `osmates://guide`, which leaves full at 62,575, operator at 47,553 and read-only at
   16,263.
-
-Tests: `IntegrationTests.Recording.keepsRecordingsAwayFromAgents`, `ToolSchemaTests.outputSchemasStayOutOfToolsList`, `ToolSchemaTests`, `ToolSchemaTests.everyClientTakesTheTool`, `ToolSchemaTests.theInstructionsFitInClaudeCode`, `ToolSchemaTests.theInstructionsOpenWithWhatAndWhen`, `ToolSchemaTests.everyToolDeclaresItsOperations`, `ToolSchemaTests.theRulesCatchWhatClientsReject`, `ToolSchemaTests.theRulesHoldDescriptionsTo1024CodeUnits`, `MCPStaticSurfaceTests.toolsListFitsItsBudget`.

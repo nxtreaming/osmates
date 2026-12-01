@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-09
 ---
 
@@ -119,5 +119,3 @@ What OSMates had:
 - [ADR-0133](0133-macos-snapshots-before-os-updates.md) (2026-11-10): while Update macOS… installs an update, the
   watchdog's restart and stop are refused with `macOSUpdate` (`updating`), as an agent silent through the install's
   restart is no hang.
-
-Tests: `MachineWatchdogTests`, `MachineWatchdogTests.restartsThreeMinutesIntoTheSilence`, `MachineWatchdogTests.noRestartWhileTheMacSleeps`, `MachineWatchdogTests.theFourthTimeInAnHourStopsItAndLeavesItStopped`, `MachineWatchdogTests.isOffByDefault`, `WatchdogTests`, `NoticeTests`, `NoticesTests.aMachineWithAWatchdogGetsNoHangNotice`, `NoticesTests.noticesAMachineItsWatchdogLeftStoppedUntilItStarts`, `NoticeModelTests.postsRoomAndDiffsAlways`, `VirtualMachineSupervisorTests.pushesEveryEventToItsNoticeSink`, `VirtualMachineSupervisorTests.aWatchdogRestartStopsThenStartsWithTheRunsChoices`, `VirtualMachineSupervisorTests.aWatchdogRestartForcesAGuestThatDoesNotShutDown`, `VirtualMachineSupervisorTests.aWatchdogStopForcesPastTheBoundAndStartsNothing`, `VirtualMachineSupervisorTests.aWatchdogRestartLeavesAWindowsAtWorkToTheWorker`, `VirtualMachineSupervisorTests.aWatchdogRestartOfAWindowsAtWorkStartsOnceTheWorkerEndsIt`, `VirtualMachineSupervisorTests.aWatchdogStopLeavesAWindowsAtWorkToTheWorker`, `MachineWatchdogTests.aRestartRefusedBeforeItsStopIsNoneAndTheSilenceCountsAgain`, `MachineWatchdogTests.aRefusalOfANewSilenceIsToldAgain`, `MachineWatchdogTests.keepsTheHoursRestartsAcrossARelaunch`, `NoticesTests.aMachineWhoseWatchdogCannotActGetsTheHangNotice`, `NoticesTests.aRefusalWithoutAStillScreenWaitsForOne`, `NoticesTests.theAgentsAnswerEndsTheRefusal`, `FileWatchdogRestartStoreTests`, `MachineLibraryTests.clonesHaveNoWatchdog`, `MachineLibraryTests.aTemporaryMachineHasNoWatchdog`, `MachineConfigurationTests.anAbsentWatchdogIsOff`, `MachineSettingChangeTests.watchdogIsRecordedOnly`, `MachineSettingsModelTests.setsTheWatchdog`, `VirtualMachineEventTests.saysWhatTheWatchdogDid`, `VirtualMachineToolboxPowerTests.saysWhenAWatchdogRestartsTheMachine`, `IntegrationTests.Watchdog`.

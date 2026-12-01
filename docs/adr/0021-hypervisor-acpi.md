@@ -55,5 +55,3 @@ device tree from the OS (`PlatformHasAcpiDtDxe`); the firmware itself still read
   value.
 - Point 1 is amended by [ADR-0205](0205-nested-virtualization-at-el2.md) for a machine with nested virtualization: the
   FADT's CPUs start through PSCI over SMC, and each GICC structure of the MADT has the VGIC maintenance interrupt, 25.
-
-Tests: `IntegrationTests.HypervisorEngine`, `ACPITablesTests`.

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-10
 ---
 
@@ -116,8 +116,3 @@ date: 2026-11-10
 - snake_case keys everywhere, through `convertToSnakeCase`: it renames dictionary keys too, such as a machine's name,
   and leaves case names that are values in camelCase.
 - camelCase tool arguments: the computer-use vocabularies name them in snake_case.
-
-Tests: `PublishedShapesTests`, `APIBaselineTests.theReferenceShipsAsOnePointZero`, `TypeSchemaTests`,
-`DomainSchemasTests`, `HostTextTests`, `MachineDetailsTests`, `CommandLineJSONShapesTests`,
-`DisplayTests.resultsEncodeTheirReasonsByName`, `MachineInfoRecoveryTests`, `ToolResultCheckTests`,
-`MCPStaticSurfaceTests.toolsListFitsItsBudget`, `IntegrationTests.APIOutputs`, `IntegrationTests.APIErrors`.

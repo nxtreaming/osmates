@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-05
 ---
 
@@ -202,5 +202,8 @@ without a bot: `content` up to 2,000 characters, an embed's description up to 4,
   selling starts once the account service is ready, during the beta too. A beta build that carries the account client
   follows the editions and its account's licence, and a tester gets no plan of their own. Copies without the account
   client still can't be revoked.
-
-Tests: `UpdatesUITests`, `OnboardingUITests`, `SettingsWordsTests.theBetaConnectionSaysWhatToDo`, `AppSettingsScreenshots.updates`, `UpdatesUITests.testDisconnectAsksFirst`, `BetaTests`, `BetaAccountTests`, `URLSessionBetaServiceTests`, `KeychainSecretStoreTests`, `SoftwareUpdaterTests`, `BetaModelTests`, `PresentationFuzzTests`, `UpdateChannelsTests`, `ReleaseNotesTests`, `UpdatesUITests.testBetaUpdatesShowTheConnection`, `OnboardingUITests.testABetaConnectsFromTheWelcome`, `ReleaseInstallTests`, `BetaAccountTests.access_denied`, `BetaAccountTests.temporarily_unavailable`, `BetaAccountTests.invalid_grant`, `BetaAccountTests.slow_down`, `BetaAccountTests.invalid_request`, `testBetaUpdatesOfAForgottenMacOfferConnect`, `testBetaUpdatesSayWhyALinkFailed`, `anExpiredLeaseDoesNotHoldTheInput`, `givesUpOnAFirewallThatDoesNotAnswer`, `theViewsTimeDoesNotAddUp`, `waitsUpTo5SecondsForTheTrailBeforeRefusingAnAgent`, `keysThenAMoveKeepTheirOrderWhileTheKeyboardWakes`, `rules`, `published`, `write`, `aGuestHeldMidTextGetsItsKeysInOrder`, `scripts/test/test-release.sh`, `scripts/test/test-appcast.sh`, `scripts/test/test-announce.sh`, `scripts/test/test-cask.sh`, `connectsABeta()`.
+- The amendment above is amended by [ADR-0212](0212-account-sign-in-and-entitlements.md) point 19 on 2026-11-26:
+  nothing is sold while the beta is private.
+- Points 3 and 13 are amended on 2026-12-01: no workflow makes releases. `make release`, `make publish` and
+  `make announce` take the R2 values and `DISCORD_RELEASES_WEBHOOK` from the environment of the Mac that releases.
+  A post Discord refuses fails `make announce` and leaves the release published; `make announce` posts it again.

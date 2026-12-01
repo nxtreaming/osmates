@@ -7,7 +7,7 @@ date: 2026-10-19
 
 ## Context
 
-What the Windows suite's verification found on 2026-10-14:
+What the Windows suite found:
 
 - After `make windows-base`, the base's install worker still ran 3 hours and 20 minutes later, idle, with no file
   open. Setup shuts the machine down at the end, which is a stop from the guest, and the window stayed with Start:
@@ -162,5 +162,3 @@ What the code did:
 - Point 7 is amended by [ADR-0179](0179-macos-template-for-xcode-work.md) on 2026-11-11: a macos-xcode creation's
   Xcode boot, phase `xcode`, is osmatesd's. A restarted osmatesd ends its worker and runs the boot again from its
   start, and Resume does the same.
-
-Tests: `VirtualMachineSupervisorTests`, `VirtualMachineSupervisorInstallWorkerTests.swift`, `cancellingAnInstallKillsAWorkerThatOutlastsItsForceQuit`, `VirtualMachineRunnerTests`, `VirtualMachineRunnerInstallationTests.swift`, `JobQueueCreationTests`, `FileBundleLockTests`, `FileMachineStoreTests.commitRemovesTheStagedIPSWAndTheRecord`, `WorkspaceWorkerLauncherTests`, `StopPolicyTests`, `MachineWindowModelTests`, `CreationProgressTests`, `LibraryModelTests`, `MessageEnvelopeTests`, `powerOffStopsTheMachineWithoutAskingTheGuest`, `powerOffEndsAWait`, `aWorkerThatDoesNotAnswerIsForceQuit`, `aForceQuitWorkerThatOutlastsItsBoundIsKilled`, `deletingAnInstallingCreationPowersItOffAtOnce`, `IntegrationTests.Library`, `anInstallWorkerRejoinsARestartedDaemonAndEndsBeforeTheDeleteReturns`, `cancellingAnInstallEndsItsWorker`, `anInstallWorkerEndsWhenNoDaemonTakesItBack`, `aRestartedDaemonForceQuitsAnInstallWorkerThatDoesNotRejoin`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`.

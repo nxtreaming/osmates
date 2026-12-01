@@ -269,8 +269,8 @@ Some facts shape the seam:
 - Point 2 is amended by [ADR-0186](0186-templates-through-oci-registries.md) on 2026-11-12: pushing a template to an
   OCI registry lands as `templatePush`, "Pushing templates", an `add` at each push; pulling one stays in every edition.
 - Point 2 is amended by [ADR-0194](0194-cloud-clients-through-tailscale-funnel.md) on 2026-11-12: MCP from cloud
-  clients through the person's own Tailscale Funnel comes before the beta, and in every edition, as every remote path
-  is.
+  clients comes through the person's own Tailscale Funnel as ADR-0194 decides, not after 1.0, and in every edition, as
+  every remote path does.
 - Points 2 and 9 are amended by [ADR-0195](0195-organization-policy-through-managed-preferences.md) on 2026-11-13: an
   organization's managed preferences land as `managedPolicy`, "Organization policy", a Team feature that Settings >
   Account lists. It is a protection (`keepsWhatIsSet`), and no gate reads it: the organization's keys apply in every
@@ -292,6 +292,9 @@ Some facts shape the seam:
   the account beside the edition, `UnavailableAccount` in a build without it, and hands waiting starts on when the
   account's word changes. `XPCVirtualMachineService` implements `AccountService` over the account's requests, which
   only the app and the person send; an agent's session reads the edition alone.
+- The second amendment of 2026-11-11 is amended by [ADR-0212](0212-account-sign-in-and-entitlements.md) point 19 on
+  2026-11-26: nothing is sold while the beta is private. The context's line on the beta reads: only a build without
+  the private package runs everything before 1.0.0, and nothing is sold while the beta is private.
 - Point 14 is amended on 2026-11-27: `osmates account` reaches the account as Settings > Account does.
   - `account`, its default `show`, prints the account beside the edition; `--json` prints `AccountOverview`, the
     `AccountStatus` and the `Entitlement`.
@@ -362,18 +365,3 @@ Some facts shape the seam:
     and the private package carries the network and token code.
   - The claimed address is `https://account.tablepro.app/oauth/callback/osmates-macos`, when the app's signature names
     `webcredentials:account.tablepro.app` in its associated domains.
-
-Tests: `EditionTests`, `EditionsTests`, `InstalledEditionBuildTests`, `ReleaseStageTests`,
-`PeerRoleTests.theAppThePersonAndAgentsReadTheEdition`, `DaemonRequestAuditTests`, `scripts/test/test-release.sh`,
-`VirtualMachineSupervisorEditionTests`, `StartLineTests`, `MacOSSlotsTests.anyMachineHoldsAPlaceTheEditionCounts`,
-`EditionCommandLineTests`, `MCPEditionTests`, `SupervisorCredentialTests.credentialsNeedTheEditionAndComeOffWithoutIt`,
-`DaemonListenerAuditTests.refusesAnUnattendedDrainWithoutTheEdition`,
-`RecordingsModelTests.anExportWithoutTheEditionWritesNothing`, `NoticesTests.aLoginStartTheEditionLeftOutPostsNothing`,
-`IntegrationTests.Editions`, `AccountModelTests`, `UpdateCoverageTests`, `SettingsWordsTests`,
-`AppSettingsScreenshots.account`, `AppSettingsScreenshots.updatesPastTheYear`, `MachineSettingsScreenshots.powerInFree`,
-`AccountSettingsUITests`, `MachineWindowModelTests.anEditionRefusalOffersThePlansAndTheAccountAsTheLibraryDoes`,
-`SBOMBuilderTests.theOfficialAppDeclaresItsLicenseAgreement`, `LicensePolicyTests.allowsGPLv3OnlyWhenContained`,
-`ComponentManifestTests.everyGPLComponentHasItsSourceBesideTheRelease`, `GuideTests`, `scripts/test/test-appcast.sh`,
-`scripts/test/test-release.sh`, `SoftwareUpdaterTests`, `AccountCommandTests`, `IntegrationTests.AccountCommands`,
-`MCPSilentDaemonTests.discoverAnswersWithinTheLimitWithoutTheEdition`, `AccountCallbackTests`,
-`SystemWebAuthenticationTests`, `EditionLapseWordsTests`.

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-12
 ---
 
@@ -107,5 +107,3 @@ date: 2026-11-12
 - A folder of the matrix's own in each guest: a copy into a folder that does not exist fails, and `/tmp/` and
   `C:\Users\Public\` exist on every system.
 - Stopping the other machines at the first failure: a matrix exists to see every system's result.
-
-Tests: `JUnitReportTests`, `TestMatrixPlanTests`, `TestMatrixTests`, `TestMatrixQueueTests`, `EditionTests.proAddsTheDecidedFeaturesOnly`.

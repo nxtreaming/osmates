@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-12
 ---
 
@@ -103,7 +103,7 @@ What OSMates has already:
    its serial when two share it.
 10. **Surfaces.** `osmates vm usb list|attach|detach`, each with `--json` (`USBDeviceListing`, `USBDeviceChange`). MCP
     gets `vm_usb_devices` in every profile, and `vm_usb_attach` and `vm_usb_detach`, operation `usb`, only in the full
-    profile, with scope `usb` and the machine's lease (the owner's decision); a creator's implied scopes leave `usb` out,
+    profile, with scope `usb` and the machine's lease; a creator's implied scopes leave `usb` out,
     as they leave copies and the network. Machine Settings gains a USB pane with the devices, Attach and Detach, the
     remembered devices with Forget, and the pointer to the menu; the machine window gains I/O > USB Devices, the given
     devices checked while attached, which the run's report carries, and USB Settings…. When nothing is given, every
@@ -125,8 +125,8 @@ What OSMates has already:
 - Building the worker needs a provisioning profile with the capability. `make build` gets one from Xcode's automatic
   signing: on 2026-11-12 it made a Mac Team Provisioning Profile for `com.osmates.OSMates.Worker` with the entitlement,
   and the signed worker launched.
-- A release signs the worker with the Developer ID profile `OSMates Worker Developer ID`, which the owner made on the
-  developer portal for the App ID `com.osmates.OSMates.Worker` with the capability and the team's Developer ID
+- A release signs the worker with the Developer ID profile `OSMates Worker Developer ID`, made on the developer
+  portal for the App ID `com.osmates.OSMates.Worker` with the capability and the team's Developer ID
   Application certificate. It is installed in `~/Library/Developer/Xcode/UserData/Provisioning Profiles`, and the
   release job installs it from the secret `WORKER_PROVISIONING_PROFILE`; the repository does not carry it. The worker
   target's `PROVISIONING_PROFILE_SPECIFIER` is `$(OSMATES_WORKER_PROFILE)`, which `Configs/Shared.xcconfig` leaves
@@ -163,7 +163,5 @@ What OSMates has already:
   must also allow Enhanced Security's entitlements, which Xcode asks of a profile for a target that claims them. The
   official app embeds its own profile, `OSMates Developer ID`, and no bundle other than the worker and the app may
   carry one.
-
-Tests: `USBDescriptorsTests`, `HostUSBDeviceTests`, `RunnerUSBTests`, `VirtualMachineSupervisorUSBTests`,
-`VirtualMachineToolboxUSBTests`, `MachineUSBModelTests`, `DomainFuzzTests` (`usb-descriptors`),
-`scripts/test/test-release.sh`.
+- On 2026-12-01 no workflow makes releases, so no release job installs the worker's profile from
+  `WORKER_PROVISIONING_PROFILE`: the Mac that releases has it installed.

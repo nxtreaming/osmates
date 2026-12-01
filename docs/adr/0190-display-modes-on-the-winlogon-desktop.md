@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-12
 ---
 
@@ -91,7 +91,3 @@ service, whose session 0 has its own window station and which should not reach a
 user's scale from the Winlogon helper, whose `HKEY_CURRENT_USER` is LocalSystem's; starting the Winlogon helper first
 whenever `consent.exe` runs, which misses the welcome screen, where the user's helper's refusal is Windows' own word
 that another desktop has the input.
-
-Tests: `display::winlogon::tests`, `logon_wire::tests`, `each_helper_serves_its_own_requests`,
-`one_read_and_one_display_change_at_a_time`, `the_display_seed_reaches_the_helpers_request_and_the_agents_answer`,
-`replays_every_corpus`, `IntegrationTests.Windows` (`display`).

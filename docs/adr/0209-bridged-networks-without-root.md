@@ -9,7 +9,7 @@ date: 2026-11-19
 
 A bridged machine is a device of its own on the Mac's network: an address from that network's DHCP, reachable from
 other devices there, as a PC on the same switch. Library machines have NAT, shared and host-only networks
-([ADR-0148](0148-named-host-only-and-shared-networks.md) point 7 left bridged out). This spike decides whether
+([ADR-0148](0148-named-host-only-and-shared-networks.md) point 7 left bridged out). The question is whether
 OSMates can offer bridged without an entitlement Apple must grant, and how.
 
 What the platform documents, as of the macOS 27.0 SDK and Apple's pages on 2026-11-19:
@@ -45,41 +45,9 @@ What the platform documents, as of the macOS 27.0 SDK and Apple's pages on 2026-
 - An `XPCListener` made with a `requirement`, an `XPCPeerRequirement` (both macOS 26), takes only peers that match it,
   such as `isFromSameTeam(andMatchesSigningIdentifier:)`.
 - [ADR-0005](0005-process-model.md) point 5: nothing runs as root and there is no privileged helper.
-
-## Measurements
-
-On 2026-11-19, macOS 27.0.1 (26A434), a Mac mini with Ethernet (en0, no link) and Wi-Fi (en1, set to MTU 1492),
-load 9 to 57 from other builds, by `scripts/probes/bridged-helper` as the signed-in user: no `sudo`, no daemon
-registered, no network setting changed.
-
-| Row | Result |
-|---|---|
-| `vmnet_copy_shared_interface_list` | en0 and en1 |
-| bridged start, ad hoc, no entitlement | `VMNET_FAILURE` within 2 to 18 ms on en0 and en1 |
-| bridged start, ad hoc, `com.apple.security.virtualization` only | `VMNET_SUCCESS` within 31 to 2669 ms on both, over 642 ms only at load 57; en1: MTU 1492, packets up to 1506 bytes; en0: 1500 and 1514; 256 packets a read and a write |
-| the same with vmnet choosing the MAC | a locally administered MAC, another at each start |
-| the same with checksum offload and TSO | `VMNET_SUCCESS`, packets up to 65550 bytes |
-| bridged start on en5, which the list leaves out | `VMNET_SUCCESS` |
-| bridged start on bridge0 (Thunderbolt Bridge), which the list leaves out | no answer within 8 s |
-| stop | `VMNET_SUCCESS` within 27 to 829 ms |
-| frames on en1 through the probe's relay, its own MAC | the client's ARP probe from 0.0.0.0 (RFC 5227): the Mac answered it, the router left it unanswered, in 6 of 6 runs with either MAC; the network's DHCP server offered at the second DISCOVER and leased within 3.3 s; then the router answered ARP and 3/3 echoes, 3/3 in 1506-byte frames, and the Mac answered ARP and 3/3 echoes, every reply addressed to the client's MAC; 1514-byte frames and 10 frames from another MAC dropped by the relay |
-| the same with vmnet's MAC | the same, the lease within 6.2 s |
-| two clients at once on en1 | each its own lease, router and Mac reachable from both |
-| an AF_UNIX datagram socket whose peer closed first | `shutdown(2)` fails with `ENOTCONN`, and a `recv` blocked on it was still blocked after 2 s |
-
-Not measured, since each needs a guest, root, an Apple-issued identity or a change to the Mac's network:
-
-- a Virtualization.framework guest on the relay, its throughput against NAT, and a connection into it from the Mac or
-  from another device;
-- an engine guest;
-- which MAC the network sees for a client bridged on Wi-Fi: replies reached the client after vmnet and the bridge
-  handled them, and the router's silence on the ARP probe fits a bridge that puts the Mac's MAC on the client's frames;
-- Ethernet with a link, a change of Wi-Fi network, or a move between Wi-Fi and Ethernet while bridged;
-- a network with 802.1X or port security;
-- the root helper: its registration and approval, its run as root, its XPC peer requirement, the descriptor it hands
-  over, and the probe's `refusals` and `frames --helper` rows. Only `bridged-helper check` ran, offline. The rest needs
-  an Apple-issued identity, `sudo` and an approval, which the probe's README leaves to an administrator;
-- root without the entitlement.
+- Measured on macOS 27.0.1 with `scripts/probes/bridged-helper`, without root: vmnet started a bridged interface on
+  Ethernet and Wi-Fi for an ad hoc signed process with `com.apple.security.virtualization` alone and refused one
+  without it, and a client relayed through it took a DHCP lease and reached the router and the Mac. No guest ran on it.
 
 ## Decision
 
@@ -162,6 +130,3 @@ Not measured, since each needs a guest, root, an Apple-issued identity or a chan
   from the person's session and reads every frame a guest sends, for what vmnet gives the worker without them. It is
   kept as the fallback.
 - Host-only networks with port forwards: no presence on the Mac's network; the known issue if bridged is dropped.
-
-Tests: `scripts/probes/bridged-helper` (`bridged-helper check`, `bridged-probe try`, `bridged-probe frames`); the guest
-rows are in its README.

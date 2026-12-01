@@ -64,5 +64,3 @@ device's data ends; the sequence number wraps.
   ADR-0042 restates.
 - Its consequence on Virtualization.framework's NAT is amended by [ADR-0078](0078-network-start-and-readiness.md) once its probe selects a
   network of the worker's own for those machines.
-
-Tests: `IntegrationTests.HypervisorEngine`.

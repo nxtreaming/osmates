@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-29
 ---
 
@@ -252,5 +252,3 @@ What the platforms give:
 - Point 14 is amended by [ADR-0212](0212-account-sign-in-and-entitlements.md) on 2026-11-29: the official app's
   release embeds a provisioning profile, which doesn't allow the Time Sensitive entitlement. Point 14 stands on what
   Time Sensitive is for.
-
-Tests: `IntegrationTests.Notices`, `NotificationsUITests`, `NoticeTests.titlesInTitleCaseWithoutEndingPunctuation`, `NotificationPostingTests`, `NotificationPostingTests.postsOnceWhenTheCenterTakesIt`, `NotificationPostingTests.asksOnceMoreAfterARefusal`, `NotificationPostingTests.reportsBothRefusalsAndStops`, `NotificationPostingTests.aWithdrawalBeforeItIsReadyPostsNothing`, `NotificationPostingTests.aWithdrawalDuringTheWaitForTheSecondTryAsksNoMore`, `LibraryModelTests`, `LibraryModelTests.aNoticesActionTargetsItsMachineWhateverItsName`, `LibraryModelTests.aNoticesResumeTargetsItsCreationWhateverTookItsName`, `NotificationsUITests.testANoticesStartFindsItsMachineByID`, `NoticeTests`, `HostRoomTests.warnsUnderFourteenAndClearsAtSixteen`, `NoticesTests`, `NoticeModelTests`, `SupervisorNoticeSourceTests`, `VirtualMachineRunnerTests.recordsUnresponsiveAgainAfterAHold`, `VirtualMachineSupervisorTests.pushesEveryEventToItsNoticeSink`, `VirtualMachineSupervisorMacOSQueueTests.anUpdatesDrainInterruptsAWaitingCreation`, `PeerRoleTests.onlyTheAppFollowsNotices`, `DaemonRequestAuditTests.recordsNoNoticeRequest`, `FileMachineStoreTests.freeSpaceIsStatfs`, `LibraryModelTests.revealSelectsAMachineOrCreation`, `LibraryModelTests.anActionWaitsForTheLoad`, `LibraryModelTests.aMarkedCreationThatJoinsStoppedStartsOnce`, `MCPStaticSurfaceTests`, `AppLinkUITests.testAQuestionGoesToItsMachinesThread`, `NoticesTests.aMacOSUpdateWithoutASaveIsToldOncePerVersion`.

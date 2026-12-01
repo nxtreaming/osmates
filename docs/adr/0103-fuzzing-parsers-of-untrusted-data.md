@@ -153,11 +153,8 @@ Tools on this platform:
 ## Consequences
 
 - A trap in a parser fails one test with its input and its standard error, in CI too, not the whole run.
-- `make test` takes longer, all of it after the unit tests: on 2026-10-28, with other builds on the Mac, its Swift tests
-  took 199 seconds where main's took 140 on the same build, the second run 53 of them, `UnpackerFuzzTests` among them.
-  The 14 additional device and protocol targets add little: on 2026-10-29 the second run took 37 seconds, and 39 with the original device targets alone on
-  the same build, as their children run four at a time beside `UnpackerFuzzTests`, which take the longest. While a
-  guest loaded the Mac, `UnpackerFuzzTests` once passed their 3-minute limits there.
+- `make test` takes longer, all of it after the unit tests: about a minute more for its Swift tests, most of it
+  `UnpackerFuzzTests`, which can pass their 3-minute limits while a guest loads the Mac.
 - `make fuzz` downloads libfuzzer-sys' crate and builds libFuzzer on first use, builds the package again with
   AddressSanitizer and coverage, and installs the pinned nightly through rustup and cargo-fuzz into
   `.build`.
@@ -167,10 +164,8 @@ Tools on this platform:
   that carry no quarantine and the root agent on paths unprivileged guest users can write.
 - The agent's executable reaches its parsers through the library, and its behaviour changes only where the
   amendment of ADR-0082 point 8 says.
-- The image, signature, MCP, recording, diagnostics and guest agent targets add 3 to 7 seconds to `make test`'s second run: on 2026-11-02, on one build
-  at a load of 6 to 11, it took 34, 38 and 35 seconds with every Swift target, and 31, 30 and 31 with main's targets
-  and the unpacker's three, so `openpgp`, `mcp-messages` and `efi-boot-check` keep 400 mutations. Alone, past the 5
-  seconds a run takes to start, `mcp-messages` took 7 seconds, `qcow2` 6 and the others about 1.
+- The image, signature, MCP, recording, diagnostics and guest agent targets add a few seconds to `make test`'s second
+  run, so `openpgp`, `mcp-messages` and `efi-boot-check` keep 400 mutations.
 
 ## Alternatives
 
@@ -196,9 +191,6 @@ Tools on this platform:
   `scripts/build/fetch-libfuzzer.sh`; the corpus in `Packages/OSMatesKit/Fuzz`; `make test` runs the fuzz suites in
   a second `swift test` after the unit tests. Adds a library beside the guest agent's executable and
   `osmates-agent/fuzz`, a cargo-fuzz crate on a nightly of its own that builds nothing OSMates ships.
-
-- Amends the evidence of [ADR-0090](0090-linux-machines-from-arm-disk-images.md): `UnpackerFuzzTests`
-  become the `qcow2`, `tar` and `xz` targets, with the same mutation counts and committed seeds.
 
 - Amends point 8 of [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): the agent reads a folder's
   `.gitignore` and `.git/info/exclude` without a link at the last name, only as a plain file, through plain
@@ -378,5 +370,3 @@ Tools on this platform:
 - Point 7 is amended by [ADR-0208](0208-isochronous-usb-devices-on-the-engine.md): `usb-passthrough` sends
   isochronous TDs to every declared endpoint and any address, completes the Mac's isochronous transfers with results
   and failures at frames the input sets, and has a Bluetooth adapter's and a camera's configurations.
-
-Tests: `UnpackerFuzzTests`, `MCPFuzzTests`, `RemoteFuzzTests`, `DomainFuzzTests`, `ImagesFuzzTests`, `EgressFuzzTests`, `CredentialProxyFuzzTests`, `FuzzInputTests`, `FuzzMutatorTests`, `FuzzRunnerTests`, `FuzzCorpusTests`, `ThreatModelTests`, `HypervisorFuzzTests`, `HypervisorFuzzTests.virtqueue`, `HypervisorFuzzTests.xhci`, `XHCITests`, `USBMassStorageTests`, `XHCITests.aBufferAddressThatWrapsEndsTheTDWithATRBError`, `XHCITests.anOutBufferAddressThatWrapsEndsTheTDWithATRBError`, `XHCITests.anOutputContextOutsideMemoryIsRefused`, `XHCITests.anEventRingSegmentOutsideMemoryIsRefused`, `XHCITests.aLoopOfChainedTRBsStopsAtTheLimit`, `XHCITests.linkTRBsCountAgainstTheDoorbell`, `XHCITests.aControlDataStageGivesTheDeviceAtMostItsLength`, `USBMassStorageTests.aStatusReadShorterThanItsWrapperStalls`, `IntegrationTests.HypervisorEngine`, `FUSEFuzzTests`, `FUSEServerTests.survivesMalformedRequests`, `TPMFuzzTests`, `ApplicationFuzzTests`, `GuestAgentFuzzTests`, `FirmwareConfigurationTests.aReadPastAnItemZeroFillsInGuestMemory`, `VirtioGPUTests.refusesAResourceTooLargeToHold`, `VirtioPCITests.restoresFeaturesADriverWroteOutsideFeaturesOK`, `VirtioNetTests.restoresOffloadsADriverKeptAfterRewritingItsFeatures`, `VirtioPCITests.refusesQueueFlagsTheDriverDidNotTake`, `PresentationFuzzTests`, `gitignore::tests::many_stars_end_quickly`, `fuzzing::tests::pruned_wildmatch_agrees_with_the_reference`, `ImageChecksumTests.refusesFullwidthDigits`, `RecordingTrajectoryTests.leavesOutFilesNoRecordingMakes`, `RecordingFileReaderTests.refusesANameNoRecordingMakes`, `RecordingIndexTests.isOwnTakesItsForms`, `DiagnosticsTextTests.keepsWholeCharactersAtTheCut`, `MCPRequestIDTests.refusesARequestWhoseIDIsStillRunning`, `MCPRequestIDTests.refusesARequestWhoseCancelledCallHasNotEnded`, `SessionRecorderTests.closesOnlyTheCastsAndVideosUnderTheirOwnNames`, `FileRecordingStoreTests.readsAndAppendsOnlyPlainFiles`, `GuestAgentClientClipboardTests.refusesAnImageThatIsNotAPNG`, `FileRecordingStoreTests.measuresAVideoTheWorkerWrote`, `IntegrationTests.AgentCore`, `ApprovalTests.idFormat`, `JobIDTests.roundTripsAndRefusesOtherText`, `RecordingIDTests.formatsAndParses`, `ClipboardTests.refusesAStateThatCouldNotBeTheAgents`, `GuestHostCallTests.refusesWireValuesOutOfShape`, `GuestKeyboardLayoutTests.dropsEntriesItCannotUse`, `GuestTextTests.cutsBetweenCharactersAndOutsideEscapes`, `GuestRequestTests.checksProcessIdsWaitsAndChunks`, `GuestTunnelFramesTests.idsAreSixteenHexDigits`, `WindowsScreenTests.findsNothingWithoutAStopCodeLine`, `WorkspaceStreamTests.refusesAFileWithoutADigestOrACutBody`, `GuestAgentClientTests.aDigestInFullwidthDigitsClosesTheConnection`, `DeviceIdentifiersTests.serialPortTakesATestsIDs`, `ASCIIHexTests`, `IPv4AddressTests.rejectsMalformedText`, `MACAddressTests.rejectsMalformedText`, `NetworkSpecTests.refusesASubnetWithoutDigitsAfterItsSlash`, `PortForwardTests.parsesKeys`, `MacAccessibilityPaneTests.noVersionNamesNoPane`, `AuditChainTests.readsSeqsOfNamesAndHeadsAsDigitsOnly`, `WindowsKeyboardsTests.refusesMalformedLists`, `YAMLDocumentTests.takesHexDigitsAloneInAnEscapeAndOneSignBeforeANumber`, `TOMLDocumentTests.readsAnEscapeOnlyFromHexDigits`, `VMXFileTests.takesNoSignInANumberAnEscapeOrADevice`, `VMDKDescriptorTests.takesNoSignInAnIDOrANumber`, `ExpandingImageTests.takesNoSignInANumber`, `TarReaderTests.readsOctalDigitsAloneInANumberField`, `DebianArchiveTests.readsAMemberSizeOfDigitsAlone`, `ImageDownloadTests.readsA416sCompleteLengthAsDigitsAlone`, `VirtualMachineToolboxTests.refusesAModeThatIsNotOctal`, `AgentCommandLineTests.theCommandLineRefusesWhatNoToolTakes`, `FileReportOutboxTests.takesNoSignInANamesTime`, `URLSessionReportTransportTests.mapsEveryStatus`, `GuestAgentClientTests.cutsWhatGuestInfoNames`, `anInBufferOutsideMemoryEndsTheTDWithATRBError`, `aWriteThatDoesNotFitChangesNothing`, `theDataRegisterStopsAtTheEndOfItsItem`, `transfersGoOnFromTheOffset`, `aModernClientSeesAndDrivesAMachine`, `refusesPortsOutOfRangeAndMalformedText`, `AgentProtocol`, `Diagnostics/escapesTheConsole`.

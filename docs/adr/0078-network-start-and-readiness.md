@@ -154,16 +154,9 @@ Mac answers. A `pf` NAT rule fixes it, which needs root.
   falsely; the reason names the servers tried. Readiness needs the agent: a machine without one has none.
 - A machine started without a network has none until its next start.
 - Each limit is at least four times the longest time `timesStartsAndRestores` measures over 20 starts per engine and
-  3 restores of 1 and 4 GiB on this Mac, or this ADR raises it.
+  3 restores of 1 and 4 GiB, or this ADR raises it.
 - `osmates run` and `vm_run` warn and go on; a command that needs the network fails on its own, under the warning.
 - The agent's protocol gains a method and a field; agents of another build are replaced first (ADR-0040).
-
-## The Mac's addresses before a filtered link (2026-11-05)
-
-[ADR-0153](0153-guest-isolation-from-host-loopback.md) point 7: a
-filtered run's link waits for a read of the Mac's addresses, tried three times 100 ms apart. A read that keeps failing
-is the setup step `readHostAddresses` with getifaddrs' errno, and the start fails as a vmnet failure at that bind
-does.
 
 ## Amendments
 
@@ -175,9 +168,6 @@ does.
   calls go through `VmnetInterfaceFunctions`, whose stand-ins answer a start late; a late success is stopped and its
   network released once the stop answers, a late failure stops nothing, and either ends the wait that held the
   process's other calls.
-
-  Tests: `HostNetworkProblemTests.namesTheCommandThatHoldsUntilARestartWhereStealthModeMayBeOff`,
-  `VmnetInterfaceStartTests`.
 
 - 2026-11-11: Points 2 and 12. NAT follows the Mac's VPN without root: a shared network's external interface is the
   tunnel the Mac's internet route enters, and a network is made again when that route changes. The other way, TCP
@@ -230,9 +220,6 @@ does.
     network's MTU, and that a macOS guest passes `IntegrationTests.MacOS` on the worker's network. If vmnet does not
     translate into `utun`, filtered runs take the divert way and open runs keep the known issue.
 
-  Tests: `NetworkUplinkTests`, `JoinedNetworkTests.aNewUplinkTakesANewNetworkMadeForIt`, `RunnerUplinkTests`,
-  `RunNetworkSpecsTests`, `VmnetNetworkProviderTests.aSharedNetworkIsMadeForTheTunnelAndLeasedByItsSpec`.
-
 - 2026-11-11: IPv6 on NAT. A network of the worker's own keeps vmnet's defaults: NAT66 on, router advertisements of
   the network's ULA prefix, M 0, O 1 and A 1 as [ADR-0153](0153-guest-isolation-from-host-loopback.md) measured, so
   open guests on Virtualization.framework and on the engine take SLAAC addresses in that prefix. Names resolve
@@ -241,8 +228,6 @@ does.
   network's prefix, the never set, the host boundary, the worker answering DNS at the gateway's IPv6 address, and
   DHCPv6 dropped. A network made for a new uplink has a prefix of its own, and the filter takes no source from the
   old one. IPv6 to the internet is checked only on a Mac with an IPv6 uplink.
-
-  Tests: `LinkGuardTests.ipv6LeavesOnlyFromTheNetworksPrefix`.
 
 - 2026-11-08: Point 8 gives the network check six seconds per concurrent probe and lookup. This includes the
   filtered DNS path's one-second upstream wait, at most 250 ms until its timer runs, and four-second resolver
@@ -284,5 +269,6 @@ does.
   the shared network; a run whose network is off on purpose keeps its device without an attachment and is
   `detached`; a restricted run reports `restricted` or `detached` instead of running `network/check`;
   `NetworkLink` alone manages the attachment.
-
-Tests: `VmnetCallsTests`, `VmnetInterfaceStartTests`, `VmnetErrorTests`, `VmnetNetworkProviderTests`, `NetworkSpecTests`, `takesAnExternalInterfaceOnASharedNetwork`, `HostNetworkProblemTests`, `GuestReadinessCheckTests`, `FrameworkDeadlineTests`, `StopPolicyTests`, `endsWithAMachineItCouldNotLetGo`, `VirtualMachineRunnerNetworkTests`, `VirtualMachineSupervisorTests`, `aCheckInWhoseNetworkCannotBeLeasedFailsTheMachine`, `waitsForAnAddressAfterTheVerdict`, `PCISlotsTests`, `aMachineWithoutANetworkKeepsTheOtherSlots`, `JobQueueTests`, `GuestAgentClientNetworkTests`, `SystemHostNetworkTests`, `NetworkReadinessRenderingTests`, `LibraryModelTests`, `MachineWindowModelTests`, `IntegrationTests.NetworkStart`, `timesStartsAndRestores`, `IntegrationTests.MacOS`, `a_closed_loopback_port_is_refused_at_once`, `network`.
+- Amended by [ADR-0153](0153-guest-isolation-from-host-loopback.md) point 7 on 2026-11-05: a filtered run's link waits
+  for a read of the Mac's addresses, tried three times 100 ms apart. A read that keeps failing is the setup step
+  `readHostAddresses` with getifaddrs' errno, and the start fails as a vmnet failure at that bind does.

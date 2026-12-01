@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-12
 ---
 
@@ -13,8 +13,8 @@ date: 2026-11-12
 
 - MCP clients that run in the cloud, such as claude.ai's and ChatGPT's connectors and cloud agents, connect to a
   public HTTPS URL and authorize with OAuth. Local's `127.0.0.1:7330` and the tailnet page's port 7332 are out of
-  their reach. The owner decided on 2026-11-11 that OSMates runs no relay, and on 2026-11-12 that these clients come
-  through the person's own Tailscale Funnel with OAuth on the Mac, before the beta.
+  their reach. OSMates runs no relay ([ADR-0164](0164-free-pro-and-team-editions.md)), so these clients come through
+  the person's own Tailscale Funnel, with OAuth on the Mac.
 - Tailscale Funnel exposes a port of the node's MagicDNS name on the internet: 443, 8443 or 10000 only, through
   Tailscale's relays, which don't decrypt. It needs MagicDNS, HTTPS certificates and the `funnel` node attribute in
   the tailnet's policy (tailscale.com/kb/1223/funnel). `tailscale funnel --tcp=<port> tcp://localhost:<port>` sets up a
@@ -153,5 +153,3 @@ date: 2026-11-12
 - A consent page on the Funnel name: anyone on the internet would reach the passkey prompt and the page's code.
 - The approval on the page alone: a stolen phone with its passkey would approve a client without the Mac.
 - Grants kept in the helper: `osmatesd` decides tokens, so a fault in the helper can't issue one.
-
-Tests: `CloudClientsTests`, `RemoteCloudClientsTests`, `CloudClientsWebTests`, `CloudConsentsModelTests`, `RemoteFuzzTests.cloudSeedsReachWhatTheyAimAt`, `DaemonRequestAuditTests.recordsCloudClientsWithoutTheirSecrets`, `PeerRoleTests.onlyTheAppAnswersACloudClient`, `PeerRoleTests.remoteTakesOnlyTheHelpersOwnRequests`, `RemoteHelperTests.aFunnelLeftKeepsTheHelperUntilItIsRemoved`, `UpdateBootstrapTests.everyMessageMatchesTheFixture`, `RemoteCommandOutputTests.cloudClientsOutputsMeetTheirSchemas`, `ThreatModelTests`, `oauth-forms`, `cloud-http`, `tailnet-http`, `app-links`.

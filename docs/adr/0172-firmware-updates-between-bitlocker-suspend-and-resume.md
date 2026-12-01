@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-10
 ---
 
@@ -127,13 +127,3 @@ date: 2026-11-10
   one variable of a machine that exists, `SecureBootEnable`, into the store of a shut-down Windows clone that the
   person turns Secure Boot off or on for, so that a test-signed driver loads. PK, KEK, db and dbx stay as Windows left
   them. A Release build never writes it.
-
-Tests: `FirmwareUpdateTests`, `GuestBitLockerTests`, `FirmwareVariableStoreTests.readsTheLayoutFromHeadersOnly`,
-`FirmwareVariableStoreTests.tellsLayoutsApartAndSaysHow`, `FileMachineStoreTests.replacesTheFirmwareAlone`,
-`FileMachineStoreTests.aSnapshotHoldsTheFirmwareAndARevertBringsItBack`,
-`FileMachineStoreTests.aCloneOfASnapshotTakesItsFirmware`, `VirtualMachineSupervisorFirmwareUpdateTests`,
-`GuestAgentClientTests.readsSuspendsAndResumesBitLocker`,
-`GuestAgentClientTests.closesTheConnectionOnBitLockerOutOfShape`, `AgentOperationTests`,
-`MachineSettingsModelTests.updatesWithoutTheAgentAndFollowsTheJob`, `VirtualMachineRunnerTests.readsBitLockersScreen`,
-`VirtualMachineRunnerTests.updateWorkKeepsTheWaitGoingToTheLongest`, `UpdateFirmwareCommandReferenceTests`, the fuzz
-target `variable-store-layout`, the agent's `bitlocker::tests`, `IntegrationTests.Windows` step `firmware-update`.

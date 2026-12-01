@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-31
 ---
 
@@ -166,12 +166,9 @@ date: 2026-10-31
   [ADR-0095](0095-paid-builds-and-license-files.md)'s point 8
   are amended by
   [ADR-0141](0141-license-files-and-payment-messages-removed.md):
-  no license file is installed, a `.osmateslicense` file is a file like any other, and `LicenseUITests` is
-  gone from the tests still to run.
+  no license file is installed, a `.osmateslicense` file is a file like any other.
 
 - Point 11 is amended by [ADR-0204](0204-more-linux-isos-and-installs-by-hand.md) (2026-11-13): an ISO without
   Windows is read again as Linux from an ISO, and one with an arm64 loader opens that form with the file; any other
   stays on the first step with the reason a Linux machine would not start from it. The refusal of an ISO without
   Windows names Linux from an ISO File.
-
-Tests: `OpenedFileUITests`, `LicenseUITests`, `OpenedFileProblemTests`, `WindowsMediaTests.holdsWindows`, `MachineCreatorOpenedFileTests`, `MachineCreatorModelTests.aDroppedFileIsReadAsAChosenOne`, `MachineSettingsModelTests`, `MachineSettingsModelTests.theNewestCreationFileWaitsAndIsTakenOnce`, `LibraryModelTests`, `LibraryModelTests.neededFileKind`, `LibraryModelTests.aDroppedFileResumesACreationOnlyWhenItIsOfItsKind`, `HandedFilesTests`, `ServiceWordsScanTests`, `CreatorUITests`, `InstallUITests.testDropsAnISOOnTheFileRow`, `AppLinkUITests`, `OnboardingUITests`.

@@ -60,5 +60,3 @@ a Windows virtual machine for Azure set the boot manager's `bootstatuspolicy` to
   it back.
 - Points 2 and 3 are amended by [ADR-0172](0172-firmware-updates-between-bitlocker-suspend-and-resume.md) (2026-11-10): a snapshot holds `firmware.fd` and its
   record, which a revert and a clone of it take back.
-
-Tests: `IntegrationTests.Windows`, `FileMachineStoreTests`.

@@ -261,17 +261,6 @@ The qcow2, tar and xz fuzz targets follow
   profiles are not public API, and an App Sandbox helper would pass its sandbox to `diskutil`. The unpacker reads its
   standard input and writes its staging folder only.
 
-## Measurements
-
-`IntegrationTests.CustomImages` with library machines on this Mac:
-
-- 2026-10-27, main `b309626`: `refusesImagesThatDoNotBoot` passed, six refusals with their reasons and no bundle left;
-  `createsFromAURLThroughMCP` passed in 88 s.
-- 2026-10-28, main `e11e29d`: `createsAMachineFromEachImage` passed for all six images. The agent answered again 1.05
-  to 1.67 s after its `kill -9`. A second machine from the same source took 0.14 to 1.52 s. Debian 13's first creation
-  took 291 s with its download.
-- 2026-11-01, main `64cf02b`: `runsAnImageWithoutCloudInit` passed in 666 s.
-
 ## Amendments
 
 - Amends points 1 to 5 and 7 of [ADR-0015](0015-linux-machines-from-cloud-images.md): besides the catalog, a machine comes from a disk image the
@@ -335,5 +324,3 @@ The qcow2, tar and xz fuzz targets follow
   template for agents made three, of 66 to 75 ms, 0.26 s from the first's start to the last's end, 3.6 s into its
   boot, holding systemd's other requests, the agent's among them ([ADR-0162](0162-template-for-agents.md)). Without
   `cmp` a unit counts as changed.
-
-Tests: `DiskImageFormatTests`, `EFIBootCheckTests`, `aBootThatFindsItsUnitsReloadsNothing`, `ImageChecksumTests`, `GuestUserDataTests`, `CloudInitSeedTests`, `QCOW2ReaderTests`, `TarReaderTests`, `ImageUnpackerTests`, `ASIFImageTests`, `ImageCacheTests`, `ImageDownloadTests`, `MachineRequestValidationTests`, `MachineCreationTests`, `MachineTemplateTests`, `MachineLibraryDiskImageTests`, `FileMachineStoreTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`, `AgentGateTests`, `VirtualMachineToolboxDiskImageTests`, `ToolSchemaTests`, `MachineCreatorModelTests`, `VendorImageTests`, `IntegrationTests.CustomImages`, `CustomImages.runsAnImageWithoutCloudInit`, `MachineCreatorModelTests.noChoiceSendsAURLOrUserData`, `MachineCreatorModelTests.aURLNeedsAChecksumAndTakesTheOfferedFile`, `MachineCreatorModelTests.createsFromAURLWithItsChecksumAndUserData`, `CreatorUITests.testADiskImageByURLNeedsAChecksum`, `CreatorUITests.testUserDataReachesTheMachine`.

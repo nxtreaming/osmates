@@ -121,5 +121,3 @@ keeps its source's addresses collides with it on the network.
   exit still waits for the delete, so the next run finds the clone's place free. On the template for agents the stop
   went from a median 2.72 s of each run to 0.11 s, over 20 runs of each build
   ([ADR-0162](0162-template-for-agents.md)).
-
-Tests: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`, `IntegrationTests.AgentCore`, `clonesRunningMachines`, `runsInAThrowawayClone`, `DisposableRunDiscardTests`, `JobQueueTests.aRefusedPowerOffEndsTheWorkerAndKeepsTheAgentsWordsOut`, `JobQueueWorkspaceTests.deletesTheCloneWhenItsStopTakesTheDiff`.

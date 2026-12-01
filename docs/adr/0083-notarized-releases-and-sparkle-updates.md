@@ -31,7 +31,7 @@ updates from the earlier archives in the folder it works in, keeps the three new
 item on the channel it was first published on. It asks on the second launch whether to check automatically, and has
 automatic download and install off.
 
-The release rules (2026-10-25) are: each beta is `0.N.0` counting up from 0.1.0, fixes `0.N.P`, 1.0.0 for the stable release, with
+The release rules are: each beta is `0.N.0` counting up from 0.1.0, fixes `0.N.P`, 1.0.0 for the stable release, with
 `MARKETING_VERSION` as the source and `CFBundleVersion` equal to it; downloads and the appcast on Cloudflare R2 at
 `https://downloads.osmates.com`, with Sparkle's deltas; the stricter feed checks and Sparkle's defaults; one
 notarization of the disk image, with a clean Mac's offline check to decide whether the app needs its own; a tag that
@@ -132,8 +132,8 @@ builds and publishes, with repository secrets while the repository is private.
     Updates…: Sparkle offers the feed's newest beta with its notes, installs it and relaunches the app, which
     Gatekeeper does not ask about; `osmatesd` keeps the earlier build until it restarts. It needs two published
     releases. The release's app also runs `IntegrationTests.CloudImages` and `IntegrationTests.GuestAgent` on the Mac.
-    Dragging a new copy over a running old one and copies elsewhere leaving `osmatesd` alone are checked with the
-    later item that updates while machines run.
+    Dragging a new copy over a running old one and copies elsewhere leaving `osmatesd` alone are checked with
+    updates while machines run ([ADR-0093](0093-daemon-updates-restore-running-machines.md)).
 
 ## Consequences
 
@@ -174,7 +174,7 @@ builds and publishes, with repository secrets while the repository is private.
 
 ## Amendments
 
-- [ADR-0083](0083-notarized-releases-and-sparkle-updates.md): Updating while machines run is decided in a later ADR, with suspension.
+- Updating while machines run is decided in [ADR-0093](0093-daemon-updates-restore-running-machines.md), with suspension.
 - Amends the build settings and CI of [ADR-0006](0006-project-structure-and-tooling.md): `CFBundleVersion` is the release version, the app's Info.plist
   file also holds Sparkle's keys, and a tag runs the release automation;
 - Amends the consequence of [ADR-0019](0019-macos-guest-agent.md) on releases, and point 11 of [ADR-0040](0040-guest-agent-updates-itself.md): a release signs the
@@ -231,5 +231,6 @@ builds and publishes, with repository secrets while the repository is private.
   stops unless the private package is the submodule HEAD records and osmatesd alone carries it. Point 19 there: each
   appcast item is dated the release commit's date, which `appcast.sh write` sets and checks, and Sparkle's delegate
   offers a Pro Mac only the releases its year of updates covers, a later one after Install Anyway….
-
-Tests: `LaunchAgentRegistrationTests`, `scripts/test/test-appcast.sh`, `UpdatesUITests`, `FinderListTests`, `IntegrationTests.ReleaseInstall.installsOnACleanMac`, `IntegrationTests.ReleaseInstall.updatesThroughSparkle`, `SBOMBuilderTests.linksAreStaticOrDynamic`, `IntegrationTests.Acknowledgments.everyFrameworkInTheBundleIsAComponent`, `ReleaseInstall`.
+- Point 8 is amended on 2026-12-01: no workflow makes releases. `make release`, `make publish` and `make announce` run
+  on a Mac with the identities in its login keychain, then the release's commit is tagged and `site` moved to it by
+  hand ([ADR-0092](0092-publishing-docs-with-each-release.md) point 6). No repository secret holds a credential.

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-13
 ---
 
@@ -10,7 +10,7 @@ date: 2026-11-13
 An organization that gives its people Macs with OSMates wants to set, from its MDM, what machines may share with the
 Mac and what reaches it from outside: shared folders, the clipboard, drag and drop, each part of Remote, and how far a
 machine's network reaches. Team is the edition sold to organizations
-([ADR-0164](0164-free-pro-and-team-editions.md)), and the owner moved this work before the beta.
+([ADR-0164](0164-free-pro-and-team-editions.md)).
 
 Some facts shape the decision:
 
@@ -143,9 +143,3 @@ Some facts shape the decision:
   check saw it taken and printed as Open, although each start narrows it.
 - Point 8 is amended on 2026-11-28: an MCP session reads the keys within the same 5 seconds as the edition
   ([ADR-0164](0164-free-pro-and-team-editions.md) point 15); keys not read by then add nothing to its instructions.
-
-Tests: `ManagedPolicyTests`, `ManagedProfileTests`, `ManagedPreferencesTests`, `SupervisorManagedPolicyTests`,
-`RemoteManagedPolicyTests`, `VirtualMachineRunnerTests.dragAndDropOffRefusesDropsAndDragsByItsKey`, `PolicyTextTests`,
-`MCPManagedPolicyTests`, `EditionTests.aLapseKeepsTheProtectionsSetAndStopsTheRestAtTheirNextUse`,
-`DaemonRequestAuditTests`, `MachineSettingsScreenshots.sharingAndNetworkManaged`, `AgentsRemoteScreenshots.remoteManaged`,
-`GuideTests`, `MCPSilentDaemonTests.discoverAnswersWithinTheLimitWithoutTheEdition`.

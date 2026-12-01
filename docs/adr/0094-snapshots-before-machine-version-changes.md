@@ -58,7 +58,7 @@ date: 2026-10-28
 2. **Another version.** A start is a machine's first on another version when its `lastBuild`'s version is not the
    version of the `osmatesd` that starts it. That is every update and every downgrade between releases, on both
    engines, whatever the release changed: the engine, the agents, the device configuration or the Linux seed. A
-   rebuild of one version, as on a development Mac, is not. Nothing the guest reports takes part. Firmware is not
+   rebuild of one version, as in development, is not. Nothing the guest reports takes part. Firmware is not
    compared: an engine machine's is its bundle's, and a Virtualization machine's comes with macOS. A later change that
    replaces a bundle's `firmware.fd` adds it to what a snapshot holds first, since the TPM measured it.
 3. **The snapshot.** `startMachine`, in the machine's turn, after its checks (busy, a worker of another build, the
@@ -184,5 +184,3 @@ date: 2026-10-28
   Origin column says Update and whose inspector says "Saved before OSMates 0.3.0 first started it".
 - Point 2 is amended by [ADR-0172](0172-firmware-updates-between-bitlocker-suspend-and-resume.md) (2026-11-10): every snapshot of a Windows machine holds its
   `firmware.fd`, a firmware update takes its own snapshot first, and that update's starts take none of this ADR's.
-
-Tests: `SnapshotOriginTests`, `SnapshotPolicyTests`, `MachineConfigurationTests`, `AppBuildTests`, `MachineLibraryTests`, `VirtualMachineSupervisorUpdateSnapshotTests`, `VirtualMachineSupervisorBringBackTests`, `AgentGateTests`, `VirtualMachineToolboxSnapshotTests`, `ReleaseNotesTests`, `scripts/test/test-appcast.sh`, `VirtualMachineSupervisorUpdateSnapshotTests.savesAStoppedMachineBeforeItsFirstStartOnAnotherVersion`, `aRevertThatEndsDuringTheSnapshotLeavesTheStartToBootItsDisk`, `IntegrationTests.Update`, `IntegrationTests.Snapshots`, `SnapshotWordsTests.eachOriginHasAColumnWordAndASentence`.

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-12
 ---
 
@@ -143,9 +143,3 @@ date: 2026-11-12
   [ADR-0199](0199-fido-security-key-on-the-engine.md) on 2026-11-13: `forImage()` also leaves out the camera, whose
   setting names this Mac's camera, and the security key's setting. `security-key.json` is not among the files, so a
   pulled template has both off.
-
-Tests: `RegistryReferenceTests`, `MachineImageLayoutTests`,
-`AgentOperationTests.specFilesPasswordsSettingsAndSharesAreNeverAllowed`,
-`OCIRegistryClientTests`, `MachineImagesTests`, `FileMachineImageFilesTests`, `DockerCredentialsTests`,
-`EditionTests.proAddsTheDecidedFeaturesOnly`, `JobStatusOutputTests`, `ExplanationTextTests`, `DomainFuzzTests`
-(`machine-image`), `ThreatModelTests`.

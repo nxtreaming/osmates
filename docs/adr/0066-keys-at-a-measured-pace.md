@@ -86,8 +86,8 @@ type for minutes, after its client gave up, where ADR-0031 keeps a call under 30
 
 ## Consequences
 
-- Typing is slower: 1000 printable characters count 25 s, where main's build took 4.6 to 5.2 s at host load 8 to 25 and they arrived broken in Notepad with its defaults; 20 characters take about half a second, where
-  they took 0.15 s.
+- Typing is slower: 1000 printable characters count 25 s, where they took about 5 s before and arrived broken in Notepad
+  with its defaults; 20 characters take about half a second, where they took 0.15 s.
 - A change after a late one can come sooner than a key interval after it, as the slots do not move back; the guest
   never gets three within one interval.
 - On the engine a guest slower than the pace, or held, stretches a request up to its keyboard budget, past ADR-0031's
@@ -148,5 +148,3 @@ type for minutes, after its client gave up, where ADR-0031 keeps a call under 30
   [ADR-0115](0115-windows-installation-media-and-regional-settings.md):
   the worker checks the 30 seconds on text mapped to the guest's layout, and `auto` pastes what that layout
   cannot type.
-
-Tests: `TypingTests`, `typingHoldsShiftAcrossARun`, `typingDurationCountsEveryKeyChange`, `aRequestTypesForAtMostThirtySeconds`, `theKeyboardBudgetIsFiveQuartersAndTwoSeconds`, `typingPartsStayWithinTheBound`, `autoTypesWhatFitsAndPastesTheRest`, `aTwentyCharacterTextTypesInUnderSevenTenthsOfASecond`, `aThousandCharactersFitOneRequest`, `USBInputTests`, `keyboardReportsReachTheGuestAKeyIntervalApart`, `aLateTakeMovesTheSlotsOn`, `theGuestsDelaysDoNotAddUp`, `aGuestThatTakesNothingGetsItsReportsAtThePace`, `aGuestHeldMidTextGetsItsKeysInOrder`, `aGuestThatStopsMidTextEndsTypingAtItsBudget`, `typesMoreThanTheQueueHoldsWithoutLosingAReport`, `aSlowGuestStopsTypingAtItsBudget`, `typingStopsAtTheNextKeyChangeWhenCancelled`, `aCancelledWaitEndsAtOnce`, `thePersonsKeysKeepThePace`, `XHCITests.keyboardReportsKeepThePaceOnTheGuestsCounter`, `InputSynthesizerTests`, `keepsTheKeyboardPace`, `theViewsTimeDoesNotAddUp`, `anAgentWaitsForThePersonsLastKey`, `aPersonAndAnAgentStartingInOneTurnStayAPaceApart`, `PersonInputTests.keysGoInOrderOnePerTurn`, `VirtualMachineSupervisorTests.refusesARequestThatTypesTooLong`, `VirtualMachineToolboxTests`, `autoPastesTextThatWouldTypeForMoreThanThirtySeconds`, `refusesKeysThatWouldTypeForMoreThanThirtySeconds`, `aCallTypesForAtMostThirtySeconds`, `heldKeysAndModifiersCountTowardTheBound`, `aMalformedActionPerformsNone`, `SeededTextTests`, `IntegrationTests.Windows`, `IntegrationTests.DisplayControl`, `longTextArrivesWholeAndInOrder`, `keysSendLongerTextInParts`, `IntegrationTests.HypervisorEngine.reportsISOAndJISKeysToUbuntu`, `IntegrationTests.MacOS`.

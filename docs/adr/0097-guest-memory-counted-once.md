@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-28
 ---
 
@@ -32,29 +32,11 @@ date: 2026-10-28
 - [ADR-0064](0064-hypervisor-memory-and-suspend.md) kept the restore a read: mapping `memory.bin` lowered the
   footprint but made the agent answer later and saves of mapped memory slower. Its saves leave out pages `mincore`
   finds neither in memory nor paged out, and read compressed ones, which `MINCORE_PAGED_OUT` marks (its point 21).
-- The probe (2026-10-28, this Mac, an M4 Pro on macOS 27.0.1, a C program on Hypervisor.framework):
-  - `hv_vm_allocate` gave 1 GiB and 16 GiB before `hv_vm_create`, and in a process without the hypervisor
-    entitlement, whose `hv_vm_create` the framework refused;
-  - untouched, the regions raised the footprint by 0.00 MiB, mapped into the VM too; touched, they count in
-    `footprint`'s `Untagged` category, not `(nofootprint)`;
-  - the host writing 256 MiB, then the guest writing the same pages: +256.1 MiB, then +0.2, against +256.1 and +256.1
-    for an `mmap`; the guest writing 256 MiB more, then the host reading them: +256.1, then +0.1, against +256.1 and
-    +256.1; 512 MiB that both sides touched counted 512.5 MiB, against 1,024.5 for the `mmap`;
-  - a save's `F_NOCACHE` `pwritev` of the region's 576 MiB: +0.0 MiB;
-  - a restore's `F_NOCACHE` read of 576 MiB, then the guest writing every restored page: +576.3 MiB, then +0.3, against
-    +576.3 and +576.3 for the `mmap`; `pwritev` from and `pread` into the region kept the data;
-  - `mincore` gave each of the 16 GiB's untouched pages neither `MINCORE_INCORE` nor `MINCORE_PAGED_OUT`, every touched
-    page `MINCORE_INCORE`, and the restore's holes stayed untouched;
-  - in a calm window (no input for 11 hours, load 4.4, 2 minutes without memory pressure), a second process pressed
-    the Mac's memory until 511.8 MiB of the 512 MiB the guest had written was paged out: every written page was
-    `MINCORE_INCORE` or `MINCORE_PAGED_OUT` in each of 8 samples, the untouched half stayed neither,
-    `footprint --swapped` counted 511.9 MiB swapped in `Untagged`, and a save and a restore of the region into another
-    compared equal over its 1 GiB;
-  - the region was not wired (`user_wired_count` 0, nothing in `footprint`'s wired column);
-  - a first touch cost 0.75 µs per 16 KiB on the host and 1.30 µs in the guest, against 0.99 and 1.64 µs for the
-    `mmap`;
-  - `hv_vm_deallocate` after `hv_vm_destroy` returned 0 and the footprint fell by the region's 576.3 MiB; on a region
-    the VM still mapped it returned 0 too, the guest still read its data, and the footprint fell at `hv_vm_unmap`.
+- A probe of `hv_vm_allocate` on macOS 27.0.1 confirmed it. The region can be made before `hv_vm_create`; untouched,
+  it counts nothing and `mincore` marks its pages neither in memory nor paged out; a page both the host and the guest
+  touch counts once (512 MiB counted 512.5 MiB, against 1,024.5 for an `mmap`); `F_NOCACHE` saves and restores keep
+  the data and count once; pages macOS pushes out read `MINCORE_PAGED_OUT` and save and restore whole; the region is
+  not wired; a first touch costs no more than on an `mmap`; and `hv_vm_deallocate` gives the memory back.
 
 ## Decision
 
@@ -70,7 +52,7 @@ date: 2026-10-28
    sides touch twice again, and the measured restore times keep the read. Saves work as before: `mincore` finds the pages the
    guest never touched, which are not read, and the compressed ones, which are; `F_NOCACHE` `pwritev` writes the rest.
    `IntegrationTests.HypervisorEngine.suspendsLinuxOnTheEngineInARow` stays the canary of point 21 of ADR-0064, now
-   on this memory; this ADR is accepted once it has run with pages pushed out.
+   on this memory, and passes with pages pushed out.
 3. **The state probe.** `OSMatesStateProbe`'s machine takes its memory from `GuestRAM`. Its save and its restore
    report how many pages from 9 MiB to 63 MiB, which it never writes, `mincore` finds touched after the save and
    after the restore's read, before the restore compares memory: 0. More means `mincore` cannot tell an untouched
@@ -91,11 +73,6 @@ date: 2026-10-28
 
    The machine then suspends and resumes. Once the guest has written every page again, the new worker's footprint is
    at most 4.2 GiB above the first worker's at boot, and at least what its restore read less 0.25 GiB.
-
-   On this Mac (2026-10-28), before this change, the worker counted 1.22 GiB at boot, 6.81 GiB after the read and
-   7.24 GiB once the guest had written its 3.37 GiB, and the resumed worker, whose restore read 3.80 GiB, 7.27 GiB:
-   6.02 and 6.05 GiB above boot, both over the bound. With it: 0.94, 3.63 and 4.03 GiB, and 3.85 GiB after a restore
-   that read 3.79 GiB: 3.09 and 2.91 GiB above boot.
 6. **Windows.** The measured read-restored workers, 10.3 to 13.5 GiB 30 seconds after a revert, are the number before. With
    this change the worker's footprint is read on the clone the Windows suite ran on (8 GiB, 4 vCPUs, signed in), 60
    seconds after the agent answered, right after `snapshot create --memory`, and 30 seconds after `snapshot revert`.
@@ -122,7 +99,6 @@ date: 2026-10-28
 
 ## Amendments
 
-- [ADR-0097](0097-guest-memory-counted-once.md): Accepted once `suspendsLinuxOnTheEngineInARow` has run on this memory with pages pushed out (decision 2).
 - Amends [ADR-0064](0064-hypervisor-memory-and-suspend.md):
 - [ADR-0097](0097-guest-memory-counted-once.md): points 6 and 8: a save reads and a restore writes guest memory that `hv_vm_allocate` gives, which
   no file mapping replaces, and the state probe's machine takes its memory the same way and reports the pages
@@ -130,5 +106,3 @@ date: 2026-10-28
 - [ADR-0097](0097-guest-memory-counted-once.md): its consequence that a restored worker counts each restored page twice.
 - Decision 7 is amended on 2026-11-03 by [ADR-0149](0149-worker-memory-budget-and-notifications.md): the worker's footprint shows against its budget in
   `vm info`, `vm_info`, the `info` resource and the library.
-
-Tests: `HypervisorRestoreTests`, `FramebufferDropTests`, `IntegrationTests.HypervisorEngine.countsGuestMemoryOnce`, `restoresEveryRegisterAndTheGIC`, `suspendsLinuxOnTheEngineInARow`, `snapshot-revert`, `memory-snapshot`, `memory-snapshot-loop`, `suspend`.

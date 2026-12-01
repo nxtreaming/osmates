@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-30
 ---
 
@@ -32,7 +32,7 @@ What Windows gives a test to work with:
   boot of Windows.
 - Setup's exit codes are 32-bit values above 0x7FFFFFFF, which an Int32 exit code shows negative.
 
-The test Mac is an M4 Pro Mac mini with 24 GiB, which runs one guest at a time and is in use by day.
+The soak runs on one Mac with 24 GiB, which runs one guest at a time and is in use by day.
 Hypervisor.framework's limits, the processor features and the caches Windows sees follow the chip
 ([ADR-0096](0096-machines-keep-their-processor-model.md)). No CI runner can start the
 engine's guests.
@@ -141,7 +141,7 @@ engine's guests.
   exists for the base.
 - If Windows Setup refuses the upgrade on OSMates, the soak says so in every record and no release claims a feature
   update.
-- Releases are soaked on the test Mac's chip. Other chips are claimed only through their records, which need the
+- Releases are soaked on one Mac's chip. Other chips are claimed only through their records, which need the
   repository to be public.
 - The pin of the cumulative update is refreshed before a soak when Microsoft has a newer one for the base's version.
 - The run needs 60 GB free for the night and leaves nothing behind but its folder.
@@ -164,19 +164,6 @@ engine's guests.
 - CI: no runner starts the engine's guests. The Debug build: not what ships.
 - A JUnit report: left to separate reporting support.
 - Gating on times: one Mac at varying load.
-
-## Update compatibility check
-
-Still to be measured before the overnight check, on a throwaway clone of the base: the scan's code and compat data, C:'s free space, the
-full upgrade's result, minutes, restarts and the room it took on C: and on the Mac. `ReleaseSoakPlan.diskSize` stays
-64 GiB unless the scan answers 0xC190020E.
-
-## Measurements
-
-Still to be measured during the overnight check: each phase's p50, p95 and max to the agent, the feature update's minutes, restarts and
-disk growth, the cumulative update's, the awake hours, the time slept, the peak load and the lowest free space, and
-`ReleaseSoakPlan.minimumFreeBytes` set from them. An update's growth is the change in the clone's disk's private size
-(`ATTR_CMNEXT_PRIVATESIZE`), so blocks it shares with the base count once they are overwritten.
 
 ## Amendments
 
@@ -219,9 +206,8 @@ disk growth, the cumulative update's, the awake hours, the time slept, the peak 
   on with. The report and the record name its path and its SHA-256; in the record the path starts at `~` and the
   machine ID in the file's name reads `<machine>`.
 
-- Point 7 is amended on 2026-11-29. The first night's run, on a clone of `winbase-0178177` at Windows 26300.9457 and
-  then 26300.9711, failed only on three errors of the System log at its restarts and cold boots. Each is Windows' own,
-  and `ReleaseSoakPlan.knownErrors` lists them.
+- Point 7 is amended on 2026-11-29. The first night's run failed only on three errors of the System log at its
+  restarts and cold boots. Each is Windows' own, and `ReleaseSoakPlan.knownErrors` lists them.
   - BitLocker-Driver 24641, twice at every start, with ErrorCode 0x2000000 and then 0. OOBE started device encryption
     of the base's C: with its clear key, so C: has no protector and protection is off. An idle clone of the base logs
     the pair at its first start, at each restart from Windows and at each cold boot, while the encryption runs and once
@@ -291,4 +277,3 @@ disk growth, the cumulative update's, the awake hours, the time slept, the peak 
   - `KnownError.Subject.package` becomes `publisher`, beside `guid`; `KnownError.atASessionsEnd` and
     `Expectation.endedASession` carry the condition.
 
-Tests: `IntegrationTests.ReleaseSoak`, `ReleaseSoakPlanTests`, `ReleaseSoakPlanTests.ordersThePhases`, `ReleaseSoakPlanTests.selectsPhases`, `ReleaseSoakPlanTests.signsInOnSchedule`, `ReleaseSoakPlanTests.plansDaemonRestarts`, `ReleaseSoakPlanTests.resumesWhereItStopped`, `ReleaseSoakPlanTests.abandonsARunAskedForAnotherSoak`, `ReleaseSoakPlanTests.keepsATreeDirtyOnceItWas`, `ReleaseSoakPlanTests.importsTheActivationOnceBeforeTheFirstStart`, `ReleaseSoakPlanTests.takesProOnlyFromAnActivationFile`, `ReleaseSoakPlanTests.namesTheActivationFileInTheReportAndRecord`, `ReleaseSoakPlanTests.judgesTheConsole`, `ReleaseSoakPlanTests.judgesTheWorker`, `ReleaseSoakPlanTests.judgesAHardEvent`, `ReleaseSoakPlanTests.judgesServiceStops`, `ReleaseSoakPlanTests.judgesOtherErrors`, `ReleaseSoakPlanTests.knowsBitLockersStartReport`, `ReleaseSoakPlanTests.knowsTheMissingEndorsementKeyCertificateAlone`, `ReleaseSoakPlanTests.knowsMicrosoftServersAtASessionsEnd`, `ReleaseSoakPlanTests.knowsWindowsUpdateCutByARestart`, `ReleaseSoakPlanTests.readsAPackagedServersFamily`, `ReleaseSoakPlanTests.narrowsEveryKnownError`, `ReleaseSoakPlanTests.judgesTheAgentsCrash`, `ReleaseSoakPlanTests.readsEventsByRecordID`, `ReleaseSoakPlanTests.putsTheFirstListFirst`, `ReleaseSoakPlanTests.judgesTheClock`, `ReleaseSoakPlanTests.passesAGoodBoot`, `ReleaseSoakPlanTests.judgesTheMarker`, `ReleaseSoakPlanTests.keepsTheMarkerThroughAMove`, `ReleaseSoakPlanTests.judgesTheDisplayNetworkAndDevices`, `ReleaseSoakPlanTests.picksTheImage`, `ReleaseSoakPlanTests.readsSetupCodes`, `ReleaseSoakPlanTests.readsTheUpgradesEnd`, `ReleaseSoakPlanTests.judgesTheAudit`, `ReleaseSoakPlanTests.measuresSleep`, `ReleaseSoakPlanTests.summarizesTimes`, `ReleaseSoakPlanTests.recordsOnlyAFullCleanPass`, `ReleaseSoakPlanTests.encodesTheRecordStably`, `ReleaseSoakPlanTests.slugsTheChip`, `ReleaseSoakPlanTests.decodesAProbe`, `WaitingTests`, `WaitingTests.countsTheGivenClock`, `WaitingTests.ignoresTimeTheClockDoesNotCount`, `WaitingTests.returnsAtTheFirstTrue`, `ReleaseNotesTests`, `ReleaseNotesTests.refusesAReleaseWithoutASoak`, `ReleaseNotesTests.refusesAnUncommittedSoak`, `ReleaseNotesTests.refusesAFailedOrPartialSoak`, `ReleaseNotesTests.refusesASoakOfOtherCode`, `ReleaseNotesTests.refusesASoakOfAnotherHistory`, `ReleaseNotesTests.acceptsTheSoakedCommitAndItsRecord`, `ReleaseNotesTests.acceptsNotesWrittenAfterTheSoak`, `ReleaseNotesTests.recordsAPassedSoak`, `ReleaseNotesTests.refusesToRecordASoak`, `IntegrationTests.ReleaseSoak.soaksWindows`, `JUnitReportTests.theSoaksReportMeetsTheSchema`, `JUnitReportTests.theSoaksReportHasASuitePerPhaseAndACasePerCycle`.

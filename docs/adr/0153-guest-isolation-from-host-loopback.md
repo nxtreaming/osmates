@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-05
 ---
 
@@ -188,5 +188,3 @@ What the probes measured, on macOS 27.0.1 (26A434), xnu-12377.121.6 being the ne
 - This decision changes [ADR-0078](0078-network-start-and-readiness.md): the setup step `readHostAddresses`;
 - This decision changes [ADR-0084](0084-port-forwards-through-the-guest-agent.md): the context's point on `::1` holds for direct runs;
 - This decision changes [ADR-0150](0150-local-mcp-over-authenticated-http.md) point 4: whether `[::1]:7330` joins depends on the direct-run measurements and a remote-access decision.
-
-Tests: `IntegrationTests.HostLoopback`, `HostBoundaryTests`, `MacReachTests`, `EgressRecordTests.aHostRefusalOffersAHostRule`, `EgressRecordTests.aLoopbackRefusalOffersNothing`, `EgressFilterTests`, `LinkGuardTests.holdsTheBroadcastsItIsGiven`, `FrameParserTests.readsQuotedAddresses`, `FrameParserTests.walksPastAFirstFragment`, `HTTPRelayTests.theGuardedConnectorRefusesTheMac`, `HTTPRelayTests.prohibitsTheLoopbackInterface`, `DNSForwarderTests.keepsTheMacsAddressUnderAHostRule`, `HostAddressMonitorTests`, `RunnerEgressTests.logsLoopbackRefusalsInEveryMode`, `SupervisorEgressTests.aStoppedMachineSaysWhichPathItTakes`, `EgressToolTests.saysWhatTheGuestReachesOfTheMac`, `MachineSettingsModelTests.theFooterFollowsTheRunNotThePolicy`, `egress-frames`, `dropsLoopbackInEveryMode`, `hostIsEveryMacAddressButLoopback`, `rangesNeverReachTheMac`, `followsAKeptAnswerByItsPorts`, `followsTheMacsAddresses`, `dropsErrorsThatQuoteLoopbackOrAnotherDestination`, `dropsFragmentedErrors`, `passesFragmentedDatagramsInOpen`, `holdsGroupDestinationsByTheirIPAddress`, `dropsIPv6MulticastDatagramsInEveryMode`, `theFirstFailingStageNamesTheRefusal`, `answersItsOwnEndpointsBeforeTheBoundary`, `anErrorFindsItsFlowByTheSendersClass`, `holdsTheBridgeAliasesBroadcasts`, `aPeerSharingAMacLinkLocalIsAPeer`, `aNameAtTheMacIsDecidedByHostRules`, `aPortsSnapshotNeverUndoesALaterRead`, `aLinkLocalFlowKeepsItsClassAcrossPolicyChanges`, `aPeersTupleIsNotReusedTowardTheMac`, `aDivertedReplyFindsTheGuestsFlow`.

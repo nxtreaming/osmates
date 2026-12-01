@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-30
 ---
 
@@ -241,9 +241,6 @@ read-only 14,547; `input_actions` was largest at 5,632 bytes, 150 more than befo
   hold starts once watching ends; point 5 step 5: in Mac Style a lone Control the person still holds waits
   instead of going down.
 
-- [ADR-0102](0102-guest-content-is-marked-and-bounded.md)'s evidence: the `tools/list`
-  sizes and digests after the help of `scroll_x` and `scroll_y`.
-
 - [ADR-0103](0103-fuzzing-parsers-of-untrusted-data.md): `usb-hid` and `xhci` cover feature
   reports and the mouse.
 
@@ -254,5 +251,3 @@ read-only 14,547; `input_actions` was largest at 5,632 bytes, 150 more than befo
   pointer and keyboard".
 - Point 10 is amended by [ADR-0192](0192-usb-devices-of-the-mac-on-the-engine.md) on 2026-11-12: OSMates' own devices
   keep ports 1 to 10 of 26; the Mac's devices take 11 to 26.
-
-Tests: `PointerUITests`, `EngineMenuUITests.testTheIOMenuOffersThePointer`, `MachineWindowSubtitleTests.saysHowToReleaseWhileTheKeyboardIsHeldOverAnyStatus`, `USBHIDDeviceTests`, `USBInputTests`, `XHCITests`, `XHCIIsochronousTests.swift`, `DeviceStateTests.swift`, `DeviceIdentifiersTests`, `VirtioGPUTests`, `ScrollAccumulatorTests`, `FramebufferPointerTests`, `TypingTests`, `VirtualMachineRunnerDisplayTests`, `VirtualMachineRunnerTests.aPauseDropsMotionAndKeepsReleases`, `KeyRouterTests`, `CaptureStateTests`, `MachineCommandsTests`, `MacButtonEventTests`, `MacKeyEventTests`, `WindowsSuitePlanTests`, `RecordedInputTests`, `HypervisorFuzzTests`, `HypervisorFuzzTests.xhci`, `MCPStaticSurfaceTests`, `IntegrationTests.HypervisorEngine.scrollsInPartsOfANotchOnUbuntu`, `toolsListFitsItsBudget`.

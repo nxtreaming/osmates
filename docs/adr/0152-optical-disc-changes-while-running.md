@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-04
 ---
 
@@ -277,5 +277,3 @@ Checks of where macOS asks about a disc's folder, on that clone with nothing res
 - Point 1 is amended by [ADR-0204](0204-more-linux-isos-and-installs-by-hand.md) (2026-11-13): Linux from an ISO's
   creation puts the person's ISO in drive 1 by its path. The app and the CLI resolve that path with the check they
   run before inserting a disc, and osmatesd checks it as `vm disc insert` checks a shut-down machine's.
-
-Tests: `IntegrationTests.HypervisorEngine.changesDiscsWhileUbuntuRuns`, `IntegrationTests.Discs`, `LibraryWordsTests.aDiscInTheDriveIsChanged`, `OverviewWordsTests.eachDiscReasonHasWords`, `MachineOverviewUITests.testInsertsADiscIntoAShutDownMachine`, `EngineDiscMenuUITests.testInsertsAndEjectsADisc`, `OpticalDriveTests`, `OpticalDiscTests`, `USBMassStorageTests`, `USBMassStorageReaderTests`, `MachineStateTests`, `DeviceStateTests`, `HypervisorFuzzTests`, `HypervisorMachineDiscTests`, `HostDiscImagesTests`, `VirtualMachineSpecTests`, `DiscDriveTests`, `MachineSettingChangeTests`, `MachineConfigurationTests`, `SnapshotPolicyTests.aMemorySnapshotKeepsItsDisc`, `ExplanationTests`, `ExplanationTextTests`, `DiagnosticsMachineTests.namesNoDiscPath`, `VirtualMachineSupervisorTests`, `VirtualMachineSupervisorDiscControllerTests`, `VirtualMachineRunnerTests`, `MachineLibraryTests`, `BundleSpaceTests.leavesTheDiscsFolderOut`, `FileMachineStoreTests.movesALeftoverDiscsFolderToTheTrash`, `VirtualMachineDiscDeviceTests`, `AgentGateTests.refusesDiscChanges`, `DaemonRequestAuditTests`, `MessageEnvelopeTests`, `VirtualMachineToolboxDiscTests`, `CommandLineRecoveryTests`, `MCPRecoveryTests`, `DiscCommandLineTests`, `DiscCommandReferenceTests`, `FrameworkDrivesTests`, `MachineCommandsDiscTests`, `MachineWindowModelTests`, `LibraryModelTests`, `disc`, `aCloneAndASnapshotCopyNoDiscs`.

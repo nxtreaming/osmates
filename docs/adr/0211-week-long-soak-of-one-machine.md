@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-21
 ---
 
@@ -18,8 +18,8 @@ date: 2026-11-21
   ([ADR-0097](0097-guest-memory-counted-once.md)) and which the engine does not give back while the guest runs. A
   Windows guest touches its memory over hours, so a worker's footprint rises on a guest that has not touched it all.
 - One `osmatesd` runs per user: one launchd job and the same Mach services for Debug and Release, which every
-  integration run registers from its own build ([ADR-0055](0055-windows-suite-on-a-base-install.md)). The test Mac is
-  an M4 Pro Mac mini with 24 GiB that runs one guest at a time and is in use by day.
+  integration run registers from its own build ([ADR-0055](0055-windows-suite-on-a-base-install.md)). An integration
+  run starts one guest at a time (ADR-0055 point 11).
 - Dispatch's memory pressure source tells changes only ([ADR-0170](0170-host-memory-heat-and-displays.md)); no public
   call reads the current level.
 
@@ -105,7 +105,7 @@ date: 2026-11-21
 
 ## Consequences
 
-- The test Mac is taken for a week, so the week runs when no other integration run needs it.
+- The Mac that runs it is taken for a week, so the week runs when no other integration run needs it.
 - A worker that leaks about 10 MiB a day or more fails; a slower leak passes, and the budget still catches it later.
 - A restart of the Mac costs the week's claim, not the run: the budget, the restarts and the round go on being judged.
 - Only the engine's Windows worker is soaked for a week. Virtualization.framework workers and Linux on the engine are
@@ -124,10 +124,3 @@ date: 2026-11-21
 - Abandoning a run after the Mac restarts, as the release soak does: the rest of the week still judges the budget,
   the restarts and the round.
 - The resident size: ADR-0149's reasons.
-
-## Measurements
-
-Pending the first week on the test Mac: the growth and each window's median, the largest footprint above the guest's
-memory, the stalls, the lowest free space and the clone's growth, from which `WeekSoakPlan.minimumFreeBytes` is set.
-
-Tests: `WeekSoakPlanTests`, `WeekSoakPlanTests.readsTheLength`, `WeekSoakPlanTests.schedulesAWeek`, `WeekSoakPlanTests.takesTheTickDueNow`, `WeekSoakPlanTests.judgesStalls`, `WeekSoakPlanTests.judgesRestartsOfTheWorkerAndOsmatesd`, `WeekSoakPlanTests.judgesTheBudgetOnceAWorker`, `WeekSoakPlanTests.judgesTheEvents`, `WeekSoakPlanTests.boundsTheGrowth`, `WeekSoakPlanTests.judgesTheGrowthOfTheLongestWorker`, `WeekSoakPlanTests.goesOnWithTheSameRequest`, `WeekSoakPlanTests.resumesAfterTheMacRestarted`, `WeekSoakPlanTests.concludesTheReport`, `WeekSoakPlanTests.writesTheSeriesAndTheReport`, `WeekSoakPlanTests.writesJUnit`, `WeekSoakTests`, `WeekSoakTests.runsAWeekOnOneWorker`, `WeekSoakTests.failsAWorkerThatGrows`, `WeekSoakTests.failsOnMemoryOverBudget`, `WeekSoakTests.countsWhatDidNotStayUp`, `WeekSoakTests.endsWhenTheAgentStaysSilent`, `WeekSoakTests.stopsCleanlyBelowTheFloor`, `WeekSoakTests.stopsUnderLastingMemoryPressure`, `WeekSoakTests.stopsForAPauseForTheVolumesRoom`, `WeekSoakTests.endsOnAnyOtherPause`, `WeekSoakTests.readsAgainAfterTheMacSlept`, `WeekSoakTests.goesOnAfterACut`, `WeekSoakTests.goesOnAfterTheMacRestarts`, `WeekSoakTests.aFinishedRunDoesNothingMore`, `WeekSoakTests.keepsTheStartsFindingsApart`, `ReleaseSoakPlanTests`, `IntegrationTests.WeekSoak.soaksAWeek`.

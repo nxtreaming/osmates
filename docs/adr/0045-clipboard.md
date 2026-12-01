@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-10
 ---
 
@@ -30,15 +30,15 @@ What the systems document, and this change relies on:
 - An app that renders late answers `WM_RENDERFORMAT` while `GetClipboardData` waits for it.
 - A reparse tag with the name-surrogate bit, such as a junction, a symbolic link or a mount point, names another
   entity. The tags of Cloud Files, which OneDrive uses, do not have it.
-- Windows 10 1803 and later carry `tar.exe`, which is bsdtar. It names entries in the ANSI code page: on windev
-  (Windows 11 24H2, bsdtar 3.8.8, code page 1252) it skips an entry named with an emoji or a Vietnamese letter as
+- Windows 10 1803 and later carry `tar.exe`, which is bsdtar. It names entries in the ANSI code page: on Windows 11
+  24H2 (bsdtar 3.8.8, code page 1252) it skips an entry named with an emoji or a Vietnamese letter as
   "empty or unreadable", and writes `Báo cáo.txt`, which the Mac gave decomposed, composed.
-- On windev, while the screen is locked, `OpenClipboard` in the user's session fails with `ERROR_ACCESS_DENIED`, the
+- On Windows 11, while the screen is locked, `OpenClipboard` in the user's session fails with `ERROR_ACCESS_DENIED`, the
   error it gives while another program has the clipboard open. `WTSQuerySessionInformationW` with `WTSSessionInfoEx`
   tells whether the console session is locked.
 - A program that sets the clipboard through OLE and then flushes it, as .NET's `SetDataObject` with copy does, opens
-  the clipboard again, and fails while another program has it open. On windev 8 of 10 such copies failed while the
-  helper read each change at once, and 1 of 10 without it.
+  the clipboard again, and fails while another program has it open. On a Windows 11 machine 8 of 10 such copies
+  failed while the helper read each change at once, and 1 of 10 without it.
 - macOS 15.4 added `accessBehavior` and the detect methods, and an alert before an app reads the general pasteboard
   programmatically, as a developer preview behind a per-app default (`EnablePasteboardPrivacyDeveloperPreview`). The
   SDK of macOS 27 documents `.default` as asking on programmatic access, and access that is user originated and
@@ -178,8 +178,8 @@ person copies passwords and tokens on the same Mac.
      retries to open it, records the sequence number before it closes it, and keeps the parts for the chunks. After
      its own set it records the number once it has closed the clipboard, which adds the formats Windows synthesizes,
      unless another program owns the clipboard by then, and describes what it set from the bytes it set, without
-     opening the clipboard again. On windev the paste shortcut reached the guest within a millisecond of a set, and
-     Notepad pastes nothing when it finds the clipboard open.
+     opening the clipboard again. On a Windows 11 machine the paste shortcut reached the guest within a millisecond
+     of a set, and Notepad pastes nothing when it finds the clipboard open.
    - A watch hears of a change once the clipboard has been still for 300 ms, so a program that flushes what it set
      does not find the clipboard open.
    - It ends when its pipe closes, as when the service stops or updates (ADR-0040), when its session ends, and after
@@ -376,5 +376,3 @@ Point 5's archive was tried on the `tar` crate 0.4.46 on 2026-11-03 and stays th
   dependency.
 - Point 8 is amended by [ADR-0202](0202-app-window-spike.md) (2026-11-13): the resident helper also serves
   `windows`, hooks WinEvents on its thread at the first one, and does not idle while a windows watch is parked.
-
-Tests: `clipboard_methods_refuse_unknown_fields`, `every_method_refuses_unknown_fields`, `a_stage_fills_ranges_in_any_order`, `a_stage_stops_at_its_limit`, `the_stage_goes_with_its_connection`, `set_refuses_a_stage_with_gaps`, `set_refuses_ranges_outside_the_stage`, `set_checks_images_and_files`, `takes_alpha_that_is_not_premultiplied_as_opaque`, `refuses_malformed_dibs`, `treats_only_name_surrogates_as_links`, `extends_paths_past_max_path`, `linux_shares_text_only`, `clipboard::linux::tests`, `macos_sets_text_only`, `a_locked_screen_names_its_user`, `errors_carry_their_data`, `a_call_crosses_the_pipe_in_frames`, `refuses_frames_that_do_not_fit`, `files_and_folders_round_trip_with_any_name`, `names_are_made_windows_names`, `refuses_entries_that_leave_the_folder_or_are_not_files`, `refuses_sparse_entries`, `refuses_a_damaged_or_short_archive`, `reads_numbers_and_pax_records_as_tar_writes_them`, `leaves_out_symbolic_links`, `reads_what_bsdtar_writes`, `bsdtar_reads_what_create_writes`, `bsdtar_and_the_archive_agree_on_names_outside_the_ansi_code_page`, `takes_names_after_minus_c`, `the_helper_reports_a_change_on_an_idle_pipe`, `a_read_goes_on_while_a_wait_is_parked`, `the_clipboard_helper_ends_with_its_pipe`, `a_copy_that_flushes_is_not_held_up`, `a_delayed_render_is_no_change`, `set_marks_the_origin`, `a_set_is_described_without_opening_the_clipboard`, `files_round_trip_with_unicode_names`, `host_content_stays_out_of_the_cloud`, `content_kept_out_of_the_history_is_concealed`, `a_set_of_files_prunes_older_staging_folders`, `the_walk_goes_past_max_path`, `a_read_stops_at_its_deadline`, `leaves_device_names_to_windows`, `the_user_packs_and_unpacks_any_name`, `ClipboardTests`, `ClipboardTests.linuxCarriesTextOnly`, `ClipboardTests.theMacTakesThePasteWhileTheGuestCanShare`, `MachineConfigurationTests`, `VirtualMachineSpecTests`, `MachineSettingChangeTests`, `GuestRequestTests`, `ClipboardSyncTests`, `ClipboardSyncTests.linuxTakesTheTextOfAPaste`, `ClipboardSyncTests.linuxEmptiesItsClipboardForFiles`, `ClipboardSyncTests.linuxCarriesTextToTheMacWhileKey`, `ClipboardSyncTests.linuxSendsTheMacNoImageOrFiles`, `ClipboardSyncTests.linuxMarksConcealedContent`, `ClipboardSyncTests.linuxFollowsEachDirection`, `ClipboardSyncTests.aLinuxAgentWithoutItsToolsLeavesThePasteToTheGuest`, `MachineSettingChangeTests.linuxSharesItsClipboard`, `VirtualMachineSupervisorTests.linuxSharesTheClipboard`, `ClipboardFilesTests`, `GuestClipboardTransferTests`, `GuestArchiveStreamTests`, `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `MachineLibraryTests`, `JobQueueTests`, `GuestAgentClientClipboardTests`, `VirtualMachineToolboxTests`, `ToolSchemaTests`, `SystemPasteboardTests`, `HostFilesTests`, `HostFilesFromGuestTests.archivesAFileWithHolesWhole`, `IntegrationTests.Windows`, `checksTheClipboard`, `osmates-agent tests`, `MachineWindowMenusTests`, `clipboardChoicesFollowTheMachine`, `clipboardSaysItsStatusAndLastCopy`, `clipboardWithoutAReportOffersNothing`, `SharedWordsTests`, `builds_a_bottom_up_dibv5_with_alpha`, `reads_a_dibv5_with_alpha`, `builds_dropfiles`, `measures_utf16_text_as_utf8`, `windows_reads_the_dibv5_the_helper_sets`, `the_helper_reads_a_dibv5_from_another_program`, `composes_names`, `macos_shares_text_images_and_files`, `clipboard::macos::tests`, `appkit_and_imageio_load`, `begins_an_activity_that_keeps_app_nap_off`, `sends_messages_to_bridged_objects`, `a_private_pasteboard_gives_back_what_the_helper_put`, `an_image_crosses_as_a_png_and_back_as_its_pixels`, `an_image_past_the_limits_is_measured_not_decoded`, `a_set_is_on_the_pasteboard_before_it_is_answered`, `a_set_on_a_locked_screen_is_refused_and_writes_nothing`, `a_watch_hears_of_another_programs_copy_once_it_is_still`, `a_read_answers_a_chunk_with_its_bytes`, `a_pasteboard_that_does_not_load_answers_why_and_ax_goes_on`, `hello_waits_for_the_pasteboard_to_load`, `macos_keeps_names_as_they_are`, `ClipboardFilesTests.putsFilesInAMacOSGuestUnderTheirNames`, `ClipboardFilesTests.packsAMacOSGuestsFiles`, `VirtualMachineSupervisorClipboardTests.macOSSharesTheClipboard`.

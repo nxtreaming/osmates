@@ -34,5 +34,3 @@ connected. Keys that come while the login screen still draws itself are lost the
   Control and 3 after.
 - Points 1, 2 and 4 are amended by [ADR-0145](0145-windows-login-waits-for-password-focus.md): they apply to macOS and for a Windows guest whose agent
   does not answer; a Windows guest whose agent answers waits for its password box's focus instead.
-
-Tests: `VirtualMachineSupervisorTests`, `signsInToMacOSAfterTheScreenStandsStill`, `aWindowsGuestWithoutAnAgentKeepsTheFrameWaits`, `VirtualMachineSupervisorAnswerTests.signsInWithFixedWaitsWhileUndrawn`, `IntegrationTests.Windows`.

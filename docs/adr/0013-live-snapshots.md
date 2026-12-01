@@ -85,5 +85,3 @@ pause → `saveMachineStateTo` → `F_FULLFSYNC` on the disk image → `clonefil
 - Points 4 and 7 are amended by [ADR-0079](0079-snapshots-and-machine-settings.md) point 2 (2026-10-28): a
   machine the revert turns off starts again with its run's window choice, and from its disk without the
   network device its run left out.
-
-Tests: `IntegrationTests.Snapshots`.

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-31
 ---
 
@@ -26,7 +26,7 @@ date: 2026-10-31
   records; a snapshot holds that state, and a revert takes it
   ([ADR-0088](0088-growing-machine-disks-and-guest-volumes.md)).
 - A machine's first start, a clone's included, restarts Windows once after the agent first answers
-  ([ADR-0055](0055-windows-suite-on-a-base-install.md) point 1); measured below, 12.5 to 13 seconds after it.
+  ([ADR-0055](0055-windows-suite-on-a-base-install.md) point 1), 12.5 to 13 seconds after it.
 - Microsoft's Basic Display driver is used when the IHV driver isn't present, isn't working or is disabled, and while
   a new IHV driver is being installed. On UEFI it inherits the boot framebuffer, here the ramfb, and changes no mode:
   EDK2's ramfb offers 1024x768 at most. It always comes with Basic Render, which is WARP.
@@ -57,28 +57,11 @@ date: 2026-10-31
   ([ADR-0096](0096-machines-keep-their-processor-model.md)); the VM Generation ID changes at a
   revert, a clone and on another volume ([ADR-0064](0064-hypervisor-memory-and-suspend.md)); a clone gets a new
   identifier and MAC address and copies the disk and the TPM state ([ADR-0033](0033-clones-and-runs.md)).
-- Measured on two Windows base clones, Windows 11 Pro 26H2 build 26300.9457, 4 CPUs, 8 GiB, 2880x1800 at
-  scale 2, with main f057865's osmatesd and CLI, the steps by hand through `vm exec` as LocalSystem:
-
-  | What | Result |
-  |---|---|
-  | `pnputil /disable-device` on the GPU | Windows on the ramfb 2.7 s after the command, 1.4 s after pnputil returned, the agent answering every poll; back on the GPU 4.4 s after `/enable-device`. Basic Display's desktop is 800x600 at 192 DPI in the ramfb's 1024x768 |
-  | `shutdown /r`, `shutdown /s`, `vm stop`, cold boot | No ramfb before the reset or power-off: `shutdown /r` drew on the GPU until 8.1 s, reset at 8.4 s, the agent silent from 3 s; `shutdown /s` at the login screen on the GPU until 2.4 s, off at 2.7 s; a first start's own restart 12.5 s after the agent's first answer, on the GPU until the reset; a cold boot shows the firmware's ramfb about 4 s before `viogpudo` draws |
-  | Stop screen (CrashOnCtrlScroll) | On the ramfb 1.7 to 2.8 s before the reset, first seen 0.7 s after the last GPU frame, MANUALLY_INITIATED_CRASH (0xE2) at 0%; the agent silent from the crash until after the reboot |
-  | Driver pass of the set on a machine that has it | `viogpudo`, `netkvm`, `viofs` 259 each, 0.6 to 0.9 s; WinFsp 0 (MsiInstaller 1035, reconfigured, 2.3 s); `virtiofs.exe` unchanged; `VirtioFsSvc` stopped in 0.1 s and started in 0.07 s, its share unreadable while stopped; 50 s in all through the CLI, 13 files copied in 7.2 s |
-  | DXGI adapters | Microsoft Basic Render Driver `1414:008C`, three times, one of them `DXGI_ADAPTER_FLAG_SOFTWARE`; `viogpudo` is no DXGI adapter. dxdiag lists Red Hat VirtIO GPU DOD controller (Display-Only Device) and Microsoft Basic Display Driver |
-  | Direct3D 9Ex, HAL | With `viogpudo`: created with hardware vertex processing on Basic Render Driver (`d3d10warp.dll`); with the GPU disabled: created the same way |
-  | Direct3D 11 | Created at feature level 12_1 on Basic Render Driver |
-  | Direct3D 12 | Created at feature level 12_1, 12_2 not offered; its swap chain presents |
-  | `dxdiag /x` | Red Hat VirtIO GPU DOD controller, QEMU VIRTIO GPU, Display-Only Device, `viogpudo.sys` 100.103.104.30200, WDDM 1.3, DDI 12, feature levels 12_1 to 9_1, 2880 x 1800 at 64 Hz, D3D enabled; Microsoft Basic Display Driver, `basicdisplay.sys` 10.0.26100.8521 |
-  | WPF and WebView2 | Render tier 2; WebView2 156.0.4314.50 with SDK 1.0.4314.35: WebGL 1.0 on `ANGLE (Microsoft, Microsoft Basic Render Driver (0x0000008C) Direct3D11 vs_5_0 ps_5_0, D3D11)`, no hang; WebGPU without an adapter; the browser target lists `1414:008C` three times, display type `ANGLE_D3D11_WARP` |
-  | Edge `edge://gpu` | Edge 156.0.4314.50: compositing, rasterization and canvas software only; WebGL software only, working on the same ANGLE renderer; WebGPU software only, `requestAdapter` null; GPU0 `1414:008C` |
-  | OpenGL, x64 program, before the pack | 1.1.0, GDI Generic, Microsoft Corporation, from `OPENGL32.dll`; no `wglCreateContextAttribsARB` |
-  | OpenGL, Arm64 program, before the pack | 1.1.0, GDI Generic, Microsoft Corporation, from `OPENGL32.dll`; no `wglCreateContextAttribsARB` |
-  | Compatibility Pack from the Store | winget 1.11.510: `list --id 9NQPSL29BFFF` none; `install --source msstore --silent` 0 in 38 s, Microsoft.D3DMappingLayers 1.2608.3.0 Arm64; `uninstall` 0 in 4 s |
-  | OpenGL, x64 program, with the pack | 4.6 Core Profile Mesa 26.3.0-devel on `D3D12 (Microsoft Basic Render Driver)`, GLSL 4.60, from `D3DMappingLayers\x64\OpenGLOn12.dll` |
-  | OpenGL, Arm64 program, with the pack | 4.6 Core Profile Mesa 26.3.0-devel on `D3D12 (Microsoft Basic Render Driver)`, GLSL 4.60, from `D3DMappingLayers\arm64\OpenGLOn12.dll` |
-  | `LicenseStatus` and `ClientMachineID` | One row, 5 (Notification), VOLUME_KMSCLIENT, key ending T83GX, CMID `6728a1d5-0b69-4b9e-96b1-e43a78d0f903`; a clone of the clone: 5 and the same CMID, another UUID, the same computer name. Across a revert and a move: still to be checked |
+- On two Windows base clones: disabling the GPU through pnputil puts Windows on the ramfb within 3 s, the agent
+  answering throughout; a restart or a power-off draws on the GPU until the reset, a stop screen on the ramfb; the
+  set's second pass changes nothing (pnputil 259); Direct3D runs on Microsoft Basic Render Driver, as `viogpudo` is
+  no DXGI adapter; OpenGL is GDI's 1.1 until the Compatibility Pack gives 4.6 through OpenGLOn12; a clone keeps its
+  license state and KMS client machine ID.
 
 - `vm exec` without `--json` exits with the program's code modulo 256, so pnputil's 259 shows as 3; the agent's result
   carries 259 and 3010 whole. msiexec of the installed WinFsp 2.1.25156 answers 0 after a reconfigure, not 1638.
@@ -324,12 +307,10 @@ date: 2026-10-31
 
 - Point 2 is amended on 2026-11-09 by [ADR-0115](0115-windows-installation-media-and-regional-settings.md)
   point 5: the first logon also sets the account's language list, so the answer disc and the Windows test base
-  changed once; the fixtures hold main f057865's answer files with that command.
+  changed once; the fixtures hold the answer files with that command.
 
 - Point 2 is amended on 2026-11-11 by [ADR-0115](0115-windows-installation-media-and-regional-settings.md)
   points 4 and 5: the first logon also sets the region's format after the language list, so the answer disc and the
   Windows test base changed again; the fixtures hold the answer files with that command.
 - Point 6 is amended on 2026-11-11 by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md) point 12: a failed
   tool's words leave out what Windows PowerShell wrote as CLIXML, as the service's waits are its scripts.
-
-Tests: `IntegrationTests.Windows`, `IntegrationTests.Update`, `IntegrationTests.Update.suspendsAWindowsCloneAcrossABuild`, `WindowsDriverSetTests`, `WindowsAnswerFileTests.rendersTheDriverSetAsBefore`, `MachineConfigurationTests`, `AuditDetailTests.recordsAStartsBasicDisplayAndDrivers`, `DaemonRequestAuditTests`, `SnapshotOriginTests`, `SnapshotOriginTests.prunesBeforeDriversSnapshotsBeyondKeepApartFromOtherKinds`, `VirtualMachineSpecTests`, `VirtualMachineEventTests`, `MachineLibraryTests`, `VirtualMachineSupervisorDriverTests`, `RunnerWindowsDriversTests`, `VirtualMachineRunnerDisplayTests`, `AgentGateTests`, `WindowsDriverFolderTests`, `MachineDisplayTests`, `HypervisorMachineBasicDisplayTests`, `MachineCommandsTests`, `LibraryModelTests`, `VirtualMachineToolboxWindowsDriverTests`, `WindowsSuitePlanTests`, `IntegrationTests.Windows.graphics`, `IntegrationTests.Windows.clone`, `RunnerWindowsDriversTests.aServiceThatDoesNotStartSaysWhyWithoutPowerShellsRecords`.

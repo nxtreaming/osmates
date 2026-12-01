@@ -63,5 +63,3 @@ own restart is still to be implemented.
   [ADR-0093](0093-daemon-updates-restore-running-machines.md): the app registers a
   third LaunchAgent, Remote's helper `osmates-remoted`, which exits 0 at each start until Remote serves
   something.
-
-Tests: `VirtualMachineSupervisorTests`, `keepsAMachineFromASpecFileForTheRetentionAfterItEnds`, `forgetsAMachineFromASpecFileOnceItsRetentionIsOver`, `forgetsAMachineThatRejoinedEnded`, `keepsAFailedLibraryMachineListedWithItsDetail`, `neverForgetsAMachineThatRuns`, `refusesALateReportForAForgottenMachine`, `namesTheMachineThatRunsThenTheOneThatEndedLast`, `describesALibraryMachineByItsOwnRecordOnly`, `IntegrationTests.HypervisorEngine.carriesItsOwnDeviceIDs`.

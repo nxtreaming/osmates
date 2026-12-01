@@ -217,5 +217,11 @@ API refuse `GITHUB_TOKEN` a move of a ref across a change to `.github/workflows`
 - Point 8 is amended again by [ADR-0164](0164-free-pro-and-team-editions.md) on 2026-11-11: a build with the official
   app's private package follows the editions on any version and channel, so only a build without it before 1.0.0 gives
   everyone the beta's entitlement. About and Sparkle's channels still read point 8's beta.
-
-Tests: `GuideTests`, `RequirementsDocumentTests`, `ReleaseNotesTests`, `ClientListingTests`, `scripts/test/test-appcast.sh`, `GuideTests.siteLinkProblemsAreTheSitesPages`, `ReleaseStageTests`, `ReleaseChannelTests`, `IntegrationTests.ReleaseInstall.updatesThroughSparkle`, `AcknowledgmentsUITests`, `LibraryUITests.testSidebarSaysBetaAndLinksKnownIssues`, `EngineWindowUITests.testAboutPanelSaysBeta`.
+- Point 1 is amended on 2026-11-10, when the guide was rewritten as short task pages:
+  `docs/guide/navigation.json` orders the pages in six groups, "Get started", "Use machines", "Snapshots, files and
+  network", "Windows, Linux and macOS", "Agents" and "Automation and help". The first sentence of `index.md` says that
+  OSMates runs Windows, Linux and macOS machines on the Mac, and no longer names the engines or QEMU.
+- Point 6 is amended on 2026-12-01: no workflow makes releases or moves `site`. Once a release is published, its tag
+  is pushed and `site` moved to it by hand with `git push origin v<version>^{commit}:refs/heads/site`, with `--force`
+  when `site` has a docs fix cherry-picked since the last release. Nothing checks the tag's commit or skips a
+  published version.

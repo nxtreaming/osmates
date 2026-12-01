@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-12
 ---
 
@@ -24,8 +24,8 @@ date: 2026-11-12
   commit.
 - GitHub serves `https://github.com/<owner>/<repository>/archive/<commit>.tar.gz` for any commit of a public
   repository, and its tar header names the commit.
-- As decided on 2026-11-11, every change to another project's code lives in a fork in the `osmates` GitHub
-  organization instead of patch files.
+- Every change to another project's code is to live in a fork in the `osmates` GitHub organization instead of in
+  patch files.
 
 ## Decision
 
@@ -120,7 +120,3 @@ date: 2026-11-12
   renderer amendment): two commits over the sixth, `a47fa0ab` and `2b0fd564`, on `kk-linear-color-attachment`. They
   apply to Mesa's `main` alone. `osmates` moved to them without a rebase, so `50fedb44` stays on the branch and needs
   no `pinned/` tag.
-
-Tests: `ComponentManifestTests.aForkIsBuiltFromTheArchiveOfItsCommit`,
-`ComponentManifestTests.noComponentCarriesPatches`, `ComponentManifestTests.refusesAForkWithoutItsCommitAndDigest`,
-`SBOMBuilderTests.aForkDescendsFromItsUpstreamCommit`.

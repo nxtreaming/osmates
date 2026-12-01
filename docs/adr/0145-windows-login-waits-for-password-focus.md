@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-01
 ---
 
@@ -9,11 +9,10 @@ date: 2026-11-01
 
 `signIn` waits for the screen's frames to stand still, presses Control, waits for a change and for stillness again,
 and types (ADR-0037). Right after a cold boot Windows shows 1.4 to 1.9 seconds of black without a new frame, so the
-first wait passes and the keys go to a screen that takes none. At host load 28 to 60, `vm sign-in` the moment `vm info`
-reported the login screen lost the password 6 times in 6, and Windows logged no failed logon for any of them: LogonUI
-never took the keys. Waiting for the screen to finish drawing passed 2 times in 5 at load 83 to 147; the other 3 ended
-at "The password is incorrect", so part of the password reached LogonUI and part did not. A frame count does not say
-when LogonUI takes keys.
+first wait passes and the keys go to a screen that takes none. A `vm sign-in` the moment `vm info` reported the login
+screen lost the password every time, and Windows logged no failed logon: LogonUI never took the keys. Waiting for the
+screen to finish drawing passed only sometimes; the other runs ended at "The password is incorrect", so part of the
+password reached LogonUI and part did not. A frame count does not say when LogonUI takes keys.
 
 No key takes LogonUI back to its curtain, and Escape leaves the text in the password box, so a sign-in cannot start
 over from a known state. After a refused password LogonUI shows "The password is incorrect" with OK focused and no
@@ -133,5 +132,3 @@ What Microsoft documents, and which this decision relies on:
   third request, `display`, a mode without a scale, which it sets only while Winlogon is its desktop and the input
   desktop; one display change runs at a time, apart from the reads' turn, and it answers within 5 seconds of its
   request.
-
-Tests: `VirtualMachineSupervisorTests`, `VirtualMachineSupervisorAnswerTests`, `VirtualMachineSupervisorTypingTests`, `JobQueueTests`, `GuestAgentClientLoginFocusTests`, `GuestAgentFuzzTests`, `GuestRequestTests`, `AgentOperationTests`, `AuditDetailTests`, `DaemonRequestAuditTests`, `DaemonRequestRecordingTests`, `ToolSchemaTests`, `IntegrationTests.Windows`, `stops`, `keyboard`, `classifies_the_login_screens_focus`, `login_focus_takes_waits_of_at_most_ten_seconds`, `login_focus_is_unavailable_outside_windows`, `one_read_and_one_display_change_at_a_time`, `each_helper_serves_its_own_requests`, `the_helper_takes_the_focus_and_the_keyboard_alone`, `the_login_screens_answer_is_checked`, `the_login_seed_reaches_the_helpers_request_and_the_agents_answer`, `replays_every_corpus`, `every_method_refuses_unknown_fields`, `reads_the_password_box_as_localsystem`, `agent`, `display`.

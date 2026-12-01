@@ -188,12 +188,6 @@ On the Mac:
 - If Apple fixes FB24895264 and FB24895271, and a probe shows that a vmnet rule stays on loopback for both families,
   rules can come back as a faster path to the guest's own address, behind the same model.
 
-## The guest's loopback (2026-11-05)
-
-The context's last point holds for direct runs only: a filtered run drops a guest's frames to `::1` in every mode
-([ADR-0153](0153-guest-isolation-from-host-loopback.md)). The peer
-check stays, for open Linux and macOS machines on Virtualization.framework's own path.
-
 ## Amendments
 
 - Amends point 3 of [ADR-0008](0008-vmnet-network-ownership.md) and its consequence. There is no vmnet port forwarding rule, `NetworkSpec` has
@@ -222,5 +216,6 @@ check stays, for open Linux and macOS machines on Virtualization.framework's own
   to the CLI or the app, for a paired Mac's events, a pairing or `osmates mcp --mac`, refused unless it is a socket.
 - Point 10 is amended by [ADR-0174](0174-remote-view-and-control.md) on 2026-11-11: a device's view goes the same way, the worker's end of a socket pair
   from the worker to `osmatesd` to `osmates-remoted`, each copy closed once handed on, refused unless it is a socket.
-
-Tests: `PortForwardTests`, `IPv6AddressTests`, `GuestTunnelFramesTests`, `GuestTextTests`, `MachineSettingChangeTests`, `addsReplacesAndRemovesForwards`, `forwardsChangeLiveAndSayWhatTheyDo`, `MachineConfigurationTests`, `writesForwardsOnlyWhenThereAreSome`, `VirtualMachineSpecTests`, `aSpecFileMayForwardPorts`, `AgentOperationTests`, `forwardsNeedNetworkAndAskForEachAddition`, `PortForwardingTests`, `LoopbackListenersTests`, `DescriptorStreamTests`, `GuestAgentClientTunnelTests`, `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `changesASpecFileMachineOnlyWhileItRuns`, `clonesAndThrowawayRunsGetNoForwards`, `answersAtOnceForAMachineWithoutANetworkDevice`, `answersAGuestWithoutAnIPv4AddressWithNone`, `AgentGateTests`, `anAdditionNeedsNetworkAndAsksEachTime`, `aReadOnlySessionCannotForward`, `MessageEnvelopeTests`, `carriesASocketInAReply`, `refusesADescriptorThatIsNoSocket`, `PeerRoleTests`, `VirtualMachineToolboxTests`, `MCPApprovalTests.vmForwardAsksThePersonForEachAddition`, `SSHDialerTests.aDeniedLocalNetworkEndsTheDialAtOnce`, `SSHProxyRouteTests`, `MachineSettingsModelTests.listsForwardsAndWhatTheWorkerServes`, `WindowsSuitePlanTests`, `IntegrationTests.PortForwards`, `IntegrationTests.MacOSForwards`, `rebindsOverTimeWait`, `aLaterWildcardServiceLosesLoopbackClients`, `refusesAPortAListenerHoldsOnEveryAddress`, `refusesAPortBoundButNotListening`, `mapsEACCESToDenied`, `udpCarries65507Bytes`, `LoopbackListenersTests.aStopReturnsOnceItsSocketsAreClosed`, `LoopbackListenersTests.aStopReturnsWhileReadsNeverRunDry`, `PortForwardingTests.aRemovalReturnsOnceItsSocketsAreClosed`, `stream`, `tunnel`, `ssh`, `forwards`.
+- Amended by [ADR-0153](0153-guest-isolation-from-host-loopback.md) on 2026-11-05: the context's last point holds for
+  direct runs only, as a filtered run drops a guest's frames to `::1` in every mode. The peer check stays, for open
+  Linux and macOS machines on Virtualization.framework's own path.

@@ -102,5 +102,3 @@ The standards are the USB Mass Storage Class Bulk-Only Transport 1.0 (BOT) and, 
   disc goes in and out while the machine runs, and ejects on the guest's command unless the guest prevents
   removal; the worker opens an image through one routine that follows no link, and Virtualization.framework
   reads a clone of it.
-
-Tests: `IntegrationTests.HypervisorEngine`, `OpticalDriveTests`, `USBMassStorageTests`, `XHCITests`.

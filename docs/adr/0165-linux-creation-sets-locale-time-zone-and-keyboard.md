@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-10
 ---
 
@@ -123,5 +123,3 @@ date: 2026-11-10
   part, whose lists join the person's `write_files`; a person's own `locale` key gets no such line. An image without
   `locales` is installed one by cloud-init, whose package set-up comments the line out again: such an image keeps
   `LANG` as the consequences say.
-
-Tests: `CloudInitSeedTests.listsTheLocaleForLocaleGen`, `LinuxLocaleTests`, `LinuxKeyboardsTests`, `CloudInitSeedTests.setsTheLocaleZoneAndKeyboard`, `CloudInitSeedTests.thePersonsUserDataWinsOverTheLocale`, `MachineRequestProblemTests.linuxTakesALocaleWhereCloudInitSetsItUp`, `MachineLibraryTests.aLinuxCreationRecordsTheLocaleAndItsSeedCarriesIt`, `MachineLibraryTests.aLinuxCreationStartsAtTheMacs`, `MachineLibraryTests.refusesALinuxLocaleGlibcLacks`, `MachineLibraryTests.anOmarchyMachineHasNoLocale`, `VirtualMachineRunnerTests.aLinuxGuestWithoutAnAnswerTypesOnUS`, `VirtualMachineRunnerTests.aLinuxGuestOnAnotherLayoutRefusesTextAndMovesThePasteKey`, `VirtualMachineRunnerTests.aLinuxGuestSetUpWithAnotherLayoutRefusesWithoutAnAnswer`, `VirtualMachineToolboxLocaleTests.describesALinuxGuestsLocale`, `MachineCreatorModelTests.linuxStartsAtThisMacsLocale`, `MachineCreatorModelTests.linuxSendsWhatIsChosenAndChecksItOnThisMac`, `MachineCreatorModelTests.fedoraOffersItsEnglishLocalesOnly`, `LinuxLocaleTests.staysWithinTheLocalesOfAnImageThatCannotGenerateOthers`, `MachineTemplateTests.onlyFedoraLimitsItsLocales`, `MachineLibraryTests.aFedoraMachineKeepsItsLocaleForAnotherLanguage`, `MachineConfigurationTests.aLinuxMachineNamesTheLayoutsItsCloudInitWasGiven`, `VirtualMachineRunnerTests.aDiskImageWhoseAgentNeverAnsweredTypesOnUS`, `IntegrationTests.LinuxLocale`, `locale::linux::tests`.

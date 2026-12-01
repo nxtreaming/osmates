@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-09
 ---
 
@@ -229,9 +229,7 @@ date: 2026-11-09
   up to the engine's largest display, 4088 x 4095, as the guest sets the size; a read the renderer fails is no
   screenshot. A Linux display on the engine takes the scale 1 or 2 in whole points, as on Virtualization.framework:
   the accelerated GPU's EDID gives the size at the scale, the 2D GPU's none, so a desktop there takes the scale
-  through the guest step. Tests: `ScanoutPresenterTests`, `ScanoutStreamTests` in
-  `OSMatesScanoutTests`, `AcceleratedScanoutTests`, `FramebufferScanoutTests`, `AcceleratedDisplayViewTests`,
-  `DisplayTests.linuxOnTheEngineTakesScaleTwoInWholePoints`.
+  through the guest step.
 - Points 2 and 3 are amended by [ADR-0193](0193-accelerated-gpu-on-the-engine.md) on 2026-11-12: the device has a
   scanout for each display it is made with, one on Virtualization.framework and the machine's displays on the engine.
   `GET_DISPLAY_INFO` places them side by side, `GET_EDID`, `SET_SCANOUT` and the cursor name theirs and refuse one

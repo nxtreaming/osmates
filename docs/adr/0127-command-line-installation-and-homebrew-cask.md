@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-31
 ---
 
@@ -104,7 +104,7 @@ date: 2026-10-31
    another build answers from another path, the command prints:
 
    ```
-   osmates: This osmates is OSMates 0.3.0 at /Users/dat/Downloads/OSMates.app, and OSMates 0.4.0 at /Applications/OSMates.app runs the service.
+   osmates: This osmates is OSMates 0.3.0 at /Users/alex/Downloads/OSMates.app, and OSMates 0.4.0 at /Applications/OSMates.app runs the service.
    Use the osmates of the copy that runs the service.
    To run this command with it: '/Applications/OSMates.app/Contents/Helpers/osmates' vm list
    To point osmates at it: ln -sfn '/Applications/OSMates.app/Contents/Helpers/osmates' ~/.local/bin/osmates
@@ -243,5 +243,6 @@ date: 2026-10-31
   which clipped its last line. The startup files' markers name it: "# OSMates: Settings > Command Line removes these two
   lines.", "# OSMates made this file; Settings > Command Line removes these two lines and it." and fish's "# OSMates
   made this file; Settings > Command Line removes it.".
-
-Tests: `IntegrationTests.ReleaseInstall`, `ShellPathEditorTests`, `AppSettingsScreenshots.commandLine`, `CommandLineUITests`, `CommandLineStateTests`, `CommandLineLinkerTests`, `CommandLineCopyTests`, `CommandLineModelTests`, `ReleaseCaskTests`, `MacSwitchTests`, `IntegrationTests.Update`, `CommandLineUITests.testSSHByNameIsHere`, `CommandLineUITests.testAFileThatCantBeChangedShowsItsLines`, `CommandLineLinkerTests.aReplacedLinkIsNeverMissing`, `ShellPathEditorTests.theLineAddsTheFolderOnceAtTheEnd`, `CommandLineCopyTests.anotherCopyExits1`, `CommandLineCopyTests.anotherCopyFromExecExits125`, `CommandLineCopyTests.samePathKeeps75`, `CommandLineModelTests.anEarlierRefreshNeverLandsAfterALaterOne`, `CommandLineModelTests.oneWriteAtATime`, `CommandLineModelTests.linkingWaitsForTheLatestCheck`, `MacSwitchTests.putsOsmatesOnThePath`, `installsWithHomebrew`, `anotherCopysCommandNamesBothCopies`, `osmates`, `scripts/test/test-cask.sh`.
+- Points 9, 10 and 11 are amended on 2026-12-01: no workflow makes releases, so there is no `tap` job,
+  `TAP_DEPLOY_KEY` or `HOMEBREW_TAP`. After `make publish`, `scripts/release/cask.sh check --online` checks a
+  default-channel release's `osmates.rb` against the published files, and it is committed to the tap by hand.

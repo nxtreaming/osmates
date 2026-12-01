@@ -73,9 +73,9 @@ The Human Interface Guidelines ask for:
    does not import another.
 3. **Scenes.**
    - A unique `Window` for the library. It is the primary scene, so closing it quits the app.
-   - `Settings` with panes, General first, which has the background service: what the old window showed. Later items
+   - `Settings` with panes, General first, which has the background service: what the old window showed. Later decisions
      add their panes beside it.
-   - Later items join these. Snapshots are a section of a machine. A machine's settings are the library's
+   - Later decisions add to these. Snapshots are a section of a machine. A machine's settings are the library's
      inspector, toggled by `InspectorCommands`. Agents are a sidebar section. Onboarding is a sheet
      on the library. A menu bar extra reads the same model, once the primary scene supports it.
 4. **Navigation.** A two-column `NavigationSplitView`.
@@ -477,5 +477,3 @@ The Human Interface Guidelines ask for:
   `creationSteps`, the steps in order with one that only moves its fraction kept once at its newest, at most 64, and
   its last step stays its progress until it ends. `vm create`, `vm_create` and the tests that read jobs show each
   step, also those that came and went between two reads a second apart, as the desktop's last steps do.
-
-Tests: `AccessibilityAuditTests`, `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`, `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`, `JobCreationStepsTests`, `CommandLineJobFollowerTests`, `VirtualMachineRunnerTests`, `LibraryModelTests`, `MachineCreatorModelTests`, `CreationProgressTests`, `FileMachineStoreTests`, `ImageDownloadTests`, `MessageEnvelopeTests`, `MachineDisplayTests`, `VirtualMachineToolboxCreationTests`, `PrivacyLogTests`, `IntegrationTests.Library`, `handsInstallationFilesWithoutAPrivacyRequest`, `resumesADownloadAfterTheDaemonRestarts`, `cancellingACreationKeepsTheDownloadedPart`, `keepsTheThumbnailOfAStoppedMachine`, `tellsClientsOfCreationsAndMachines`, `OSMatesUITests`, `LibraryUITests`, `CreatorUITests`, `InstallUITests`, `MachineTemplateTests.macOSEstimatesCoverTheMeasuredImagesAndInstalls`, `estimatesAMacOSDownloadAtTheTemplatesSizeWhenTheServerGivesNone`, `estimatesAMacOSDownloadAtTheTemplatesSizeWhenTheNewestImageIsUnknown`, `GuideTests.vmCreateHelpGivesNoMacOSDownloadSize`, `ToolSchemaTests.vmCreateGivesNoMacOSDownloadSize`, `BackupsUITests`, `QuitSettingsUITests`, `CommandLineUITests`, `MenuBarUITests`, `ReportsUITests`, `MachineSettingsUITests`, `MachineStatusWordsTests`, `SharedWordsTests`, `SharedViewsTests`, `SharedViewsScreenshots`, `ScreenshotsTests`, `OSMatesInterfaceTests/Screenshots`, `ListingTableTests`, `noChoiceSendsAURLOrUserData`, `aKeyIsOneRowHoweverOftenItIsAdded`, `aNameTakenElsewhereIsRefusedAtOnce`, `createWaitsForAnEstimateOfTheFormAsItIs`, `theFormStaysWhileCreateWaits`, `CreatorScreenshots`, `testListsEverySystemUnderItsSection`, `testShowsProblemsAsLabelsUnderTheirFields`, `testAKeyAddedTwiceIsOneRow`, `testAWaitingCreateKeepsTheFormUntilItFails`.

@@ -11,12 +11,11 @@ A guest learns what a device is from IDs that registries, specifications or othe
 borrowed its IDs pending their replacement ([ADR-0020](0020-hypervisor-devices.md)): QEMU's PCI device IDs, QEMU's subsystem
 `1af4:1100` on virtio functions and none (`0000:0000`) on the others, and pid.codes' test IDs on USB.
 
-As decided on 2026-10-11, OSMates registers or applies for nothing: no USB product IDs from pid.codes or
-Openmoko, no T10 vendor ID, no ACPI vendor ID. The IDs the code uses stay, each with its status written down. On
-2026-10-15 Red Hat assigned OSMates a PCI subsystem ID: Gerd Hoffmann's patch "[PATCH 2/2] pci id: assign pci
-subsystem id for osmates" on qemu-devel adds to QEMU's `docs/specs/pci-ids.rst`: "1af4:1101 PCI Subsystem ID for
-OSMates (github.com/osmates), will be used for virtio devices and pci class devices (xhci, nvme)". The patch may
-come again as v2; the ID stands.
+OSMates registers or applies for nothing: no USB product IDs from pid.codes or Openmoko, no T10 vendor ID, no ACPI
+vendor ID. The IDs the code uses stay, each with its status written down. On 2026-10-15 Red Hat assigned OSMates a PCI
+subsystem ID: Gerd Hoffmann's patch "[PATCH 2/2] pci id: assign pci subsystem id for osmates" on qemu-devel adds to
+QEMU's `docs/specs/pci-ids.rst`: "1af4:1101 PCI Subsystem ID for OSMates (github.com/osmates), will be used for virtio
+devices and pci class devices (xhci, nvme)". The patch may come again as v2; the ID stands.
 
 What reads the IDs:
 
@@ -253,5 +252,3 @@ What reads the IDs:
     beside the 2D GPU's, and each keeps its driver: turning 3D off brings the 2D GPU's instance back on viogpudo. A
     Linux machine's accelerated GPU changes from revision 1 to 2, which nothing above reads. The Windows agent finds
     either by `ven_1af4&dev_1050`.
-
-Tests: `DeviceIdentifiersTests`, `NVMeTests.becomesReadyAndIdentifiesItself`, `XHCITests`, `VirtioGPUTests`, `VirtioNetTests.answersAtTheDeviceNumbersItWasGiven`, `ACPITablesTests`, `TPMCommandResponseBufferTests.describesACRBInterfaceForTPM2`, `GuestAgentChannelTests.keepsTheBootstrap`, `MachineIdentityTests.namesEachDisksSubsystemTheSameAtEveryStart`, `USBSerialPortTests`, `WindowsDriverTests.bindsThroughTheINFsCompatibleID`, `WindowsSuitePlanTests`, `finds_the_serial_port_by_its_product_string`, `takes_no_other_port`, `keeps_the_channels`, `keeps_the_bootstrap`, `IntegrationTests.HypervisorEngine.carriesItsOwnDeviceIDs`, `IntegrationTests.Windows`, `carriesItsOwnDeviceIDs`, `AcceleratedVirtioGPUTests.hasARevisionOfItsOwnForEveryGuest`, `WindowsGPUDriverRankTests`.
