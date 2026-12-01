@@ -25,7 +25,7 @@ These limits can affect a plan. For problems in features that exist, see [Fix a 
 ## Network and editions
 
 - Bridged networks aren't available.
-- Pro and Team aren't on sale yet. Until they are, the beta has no [account sign-in](account.md). See [Choose an edition](editions.md).
+- Pro and Team aren't on sale yet. See [Choose an edition](editions.md).
 
 ## Apple's limits
 
