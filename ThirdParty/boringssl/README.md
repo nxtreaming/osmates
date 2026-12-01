@@ -1,8 +1,8 @@
 # BoringSSL
 
 The copy of BoringSSL swift-crypto vendors as `CCryptoBoringSSL`, which `_CryptoExtras` builds and so swift-certificates'
-`X509` takes into `osmates-remoted`; nothing else of OSMates links it
-([ADR-0151](../../docs/adr/0151-mac-pairing-and-remote-machine-control.md)).
+`X509` takes into `osmates-remoted` ([ADR-0151](../../docs/adr/0151-mac-pairing-and-remote-machine-control.md)) and
+`osmatesd` ([ADR-0160](../../docs/adr/0160-proxy-credentials.md)); nothing else of OSMates links it.
 Its version is the swift-crypto pin in the project's `Package.resolved`; `component.json` names the BoringSSL commit
 that swift-crypto's `Sources/CCryptoBoringSSL/hash.txt` gives.
 

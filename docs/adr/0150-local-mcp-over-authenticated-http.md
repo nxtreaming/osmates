@@ -41,7 +41,7 @@ date: 2026-11-04
 2. **The helper.** `osmates-remoted` is the registered LaunchAgent: RunAtLoad, KeepAlive only after a failure, one Mach
    service, `com.osmates.OSMates.Remote`, through which `osmatesd` has launchd start it, AssociatedBundleIdentifiers the
    app. It is a bare executable with its Info.plist embedded, signed with the hardened runtime and no App Sandbox, as
-   `osmates` is. The probe in `scripts/probes/rl18-local` found a sandboxed build listens on loopback and reaches
+   `osmates` is. The probe in `scripts/probes/helper-sandbox` found a sandboxed build listens on loopback and reaches
    `osmatesd`'s service through the mach-lookup exception, but can't read the app it runs from outside `/Applications`
    (-67028), so a development build, the integration tests' build and a copy elsewhere would have no build to speak to
    `osmatesd` with. It is the only program that links SwiftNIO, and the only one that parses requests from other

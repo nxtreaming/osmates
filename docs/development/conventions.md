@@ -122,7 +122,7 @@ The app and the worker use system parts the way Apple's own apps do. `make lint`
   shadows, gradients, fixed font sizes and widths, em dashes and middle dots in strings, and status words outside
   `OSMatesInterface`. It also rejects keys missing from a String Catalog. An interpolation whose type extraction
   cannot infer matches any format specifier. `scripts/test/test-check-interface.sh` checks these rules.
-- A measured exception needs one line per occurrence in `scripts/check/check-interface/allow/permanent.txt`.
+- A measured exception needs one line per occurrence in `scripts/check/check-interface/allowed.txt`.
   There are no exceptions today. An entry whose file or matching occurrence is gone also fails.
   The agent's pointer is the one custom drawing without a system replacement; it shapes its name's material with
   a mask image. Run `scripts/check/check-interface.sh --list` to list every matching occurrence.
