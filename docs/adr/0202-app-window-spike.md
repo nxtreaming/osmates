@@ -152,4 +152,3 @@ date: 2026-11-13
   `AppWindowSpikeSwitchTests` checks that these names appear only on Debug lines. The agent's `windows/watch`
   (point 2) stays in every build.
 
-Tests: `AppWindowListTests`, `AppWindowWatchTests`, `FramebufferCropTests`, `KeyColourTests`, `WindowPixelTests`, `FrameDifferenceTests`, `InputLatencyTests`, `MachineDisplayTests.twoObserversEachWakeOnce`, `MachineDisplayTests.sharesOneImagePerFrame`, `AppWindowSpikeSwitchTests`, `GuestAgentFuzzTests`, `WindowsSuitePlanTests.runsTheAppWindowSpikeOnlyWhenNamed`, `app_windows::tests`, `app_windows::list::tests`, `IntegrationTests.Windows`, `app-window`.
