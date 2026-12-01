@@ -423,6 +423,10 @@ struct ReleaseSoakPlanTests {
             "Microsoft.YourPhone_0.26062.148.0_arm64__8wekyb3d8bbwe!App.AppXq4pp6n5npdnsvfemhypj6kgvembsaa3q.mca",
             "Microsoft.AAD.BrokerPlugin_1000.19580.1000.2_neutral_neutral_cw5n1h2txyewy!Windows.Security.Authentication",
             "MicrosoftWindows.Client.CBS_1000.26100.411.0_arm64__cw5n1h2txyewy!WebExperienceHost.AppX9rnfkj9q8kfv11br",
+            "{544C4C52-DE0B-4D14-9510-21745381D5CA}", "{3eb3c877-1f16-487c-9050-104dbcd66683}",
+            "{338B40F9-9D68-4B53-A793-6B9AA0C5F63B}",
+            "Microsoft.OutlookForWindows_1.2026.1026.100_arm64__8wekyb3d8bbwe!"
+                + "Microsoft.OutlookforWindows.AppXsa3j3azx0zfwncx7gty6r66",
         ]
         let known = Plan.judgeEvents(windows.map(timeout), during: .coldBoots)
         #expect(known.findings.isEmpty && known.known.count == windows.count, "\(known)")
@@ -434,6 +438,29 @@ struct ReleaseSoakPlanTests {
             "Microsoft.YourPhone_8wekyb3d8bbwe",
         ] {
             #expect(Plan.judgeEvents([timeout(other)], during: .restarts).findings.count == 1, "\(other)")
+        }
+    }
+
+    @Test func knowsWindowsUpdateCutByARestart() {
+        let stopped = Self.group(
+            "Service Control Manager", 7043, level: 2,
+            message: "The Windows Update service did not shut down properly after receiving a preshutdown control.",
+            properties: ["Windows Update"])
+        let defender = "Security Intelligence Update for Microsoft Defender Antivirus - KB2267602"
+        let install = Self.group(
+            "Microsoft-Windows-WindowsUpdateClient", 20, level: 2,
+            message: "Installation Failure: Windows failed to install the following update with error 0x8024001E: "
+                + defender, properties: ["-2145124322", defender])
+        for kind in [Plan.Kind.restarts, .coldBoots] {
+            let judged = Plan.judgeEvents([stopped, install], during: kind)
+            #expect(judged.findings.isEmpty && judged.known.count == 2, "\(judged)")
+        }
+        // Another service past its preshutdown time-out, and an install that failed with 0x80070643, are findings.
+        for other in [
+            Self.group("Service Control Manager", 7043, level: 2, properties: ["Print Spooler"]),
+            Self.group("Microsoft-Windows-WindowsUpdateClient", 20, level: 2, properties: ["-2147023293", defender]),
+        ] {
+            #expect(Plan.judgeEvents([other], during: .restarts).findings.map(\.check) == [.events], "\(other)")
         }
     }
 

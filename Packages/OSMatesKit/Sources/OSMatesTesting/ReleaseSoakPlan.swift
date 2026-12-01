@@ -676,20 +676,35 @@ public enum ReleaseSoakPlan {
                 + "TPM has none of (ADR-0051 point 9); the TCG log matches the PCRs"),
         KnownError(
             provider: "DistributedCOM", id: 10010, subjects: windowsServers,
-            reason: "a COM server of Windows that a sign-in started did not register in time; Microsoft's page for "
-                + "10010 puts the cause in the server"),
+            reason: "a COM server of Windows or of an app it ships that a sign-in started did not register in time; "
+                + "Microsoft's page for 10010 puts the cause in the server"),
+        // 0x8024001E as the probe prints the Int32.
+        KnownError(
+            provider: "WindowsUpdateClient", id: 20, subjects: [.named("-2145124322")],
+            reason: "a restart or stop cut an install of Windows Update, Defender's security intelligence on a base's "
+                + "clone some days old, with WU_E_SERVICE_STOP, which Microsoft's WUA codes give as the service or "
+                + "system being shut down"),
+        KnownError(
+            provider: "Service Control Manager", id: 7043, subjects: [.named("Windows Update")],
+            reason: "a restart or stop came while Windows Update still worked, as it does after a start of a base's "
+                + "clone some days old, and the service did not stop within its preshutdown time-out, after which "
+                + "Windows goes on with the shutdown (Microsoft's SERVICE_PRESHUTDOWN_INFO)"),
     ]
 
-    // The servers of DistributedCOM 10010 the soak saw, by HKCR\CLSID and HKCR\PackagedCom on the base's clone: Sync
+    // The servers of DistributedCOM 10010 the soak saw: by HKCR\CLSID and HKCR\PackagedCom on the base's clone, Sync
     // Center, SmartScreen, the per-app runtime broker, the user OOBE broker, the thumbnail cache's server and a class
-    // of MicrosoftWindows.Client.CBS, then Windows' and Microsoft's packages.
+    // of MicrosoftWindows.Client.CBS; OneDrive's FileCoAuth.exe, which OneDrive registers per user, the WinINet cache's
+    // surrogate (WinInetCacheServer) and Delivery Optimization's user class; then Windows' and Microsoft's packages.
     public static let windowsServers: [KnownError.Subject] = [
         .named("{1A1F4206-0688-4E7F-BE03-D82EC69DF9A5}"), .named("{A463FCB9-6B1C-4E0D-A80B-A2CA7999E25D}"),
         .named("{2593F8B9-4EAF-457C-B68A-50F6B8EA6B54}"), .named("{5F7F3F7B-1177-4D4B-B1DB-BC6F671B8F25}"),
         .named("{AB8902B4-09CA-4BB6-B78D-A8F59079A8D5}"), .named("{A7451292-7906-414C-BB7B-DFD32C749E5C}"),
+        .named("{544C4C52-DE0B-4D14-9510-21745381D5CA}"), .named("{3EB3C877-1F16-487C-9050-104DBCD66683}"),
+        .named("{338B40F9-9D68-4B53-A793-6B9AA0C5F63B}"),
         .package("MicrosoftWindows.Client.CBS_cw5n1h2txyewy"), .package("MicrosoftWindows.Client.OOBE_cw5n1h2txyewy"),
         .package("MicrosoftWindows.CrossDevice_cw5n1h2txyewy"), .package("Microsoft.LockApp_cw5n1h2txyewy"),
         .package("Microsoft.AAD.BrokerPlugin_cw5n1h2txyewy"), .package("Microsoft.YourPhone_8wekyb3d8bbwe"),
+        .package("Microsoft.OutlookForWindows_8wekyb3d8bbwe"),
     ]
 
     // The witnesses' events, which the probe reads at any level: "log|provider|id", lowercased.
