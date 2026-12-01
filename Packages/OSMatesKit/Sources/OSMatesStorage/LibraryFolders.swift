@@ -27,7 +27,6 @@ final class LibraryFolders: Sendable {
     struct Library: Hashable, Sendable {
         var url: URL
         var volume: HostVolume?
-        var isStartup: Bool
     }
 
     private struct State {
@@ -69,7 +68,7 @@ final class LibraryFolders: Sendable {
     // stale bookmark, or one that found the folder elsewhere, is made again from where it is now.
     func libraries() -> [Library] {
         var registry = registry()
-        var libraries = [Library(url: startup, volume: startupVolume(), isStartup: true)]
+        var libraries = [Library(url: startup, volume: startupVolume())]
         var attached: [String: URL] = [:]
         var changed = false
         let now = Date()
@@ -92,7 +91,7 @@ final class LibraryFolders: Sendable {
                     state.returned.append((url, missing))
                 }
             }
-            libraries.append(Library(url: url, volume: volume, isStartup: false))
+            libraries.append(Library(url: url, volume: volume))
             if url.path != record.path {
                 // Places of its machines move with it, as when macOS mounts it as "Samsung T7 1".
                 state.withLock { state in

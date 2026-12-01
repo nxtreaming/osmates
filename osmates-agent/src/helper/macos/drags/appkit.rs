@@ -282,8 +282,7 @@ impl Application {
 // The windows on the main thread, once the application runs there.
 pub fn surface() -> Result<Arc<dyn Surface>, RpcError> {
     if MAIN.get().is_none() {
-        return Err(RpcError::new(
-            RpcError::SYSTEM_ERROR,
+        return Err(RpcError::failed(
             "the session helper runs without AppKit's run loop",
         ));
     }
@@ -323,13 +322,12 @@ impl Surface for AppKitSurface {
 }
 
 fn unavailable() -> RpcError {
-    RpcError::new(RpcError::SYSTEM_ERROR, "AppKit's main thread is gone")
+    RpcError::failed("AppKit's main thread is gone")
 }
 
 fn display() -> Result<Display, RpcError> {
-    let screen = crate::accessibility::macos::screen()?.ok_or_else(|| {
-        RpcError::new(RpcError::SYSTEM_ERROR, "CoreGraphics gave no main display")
-    })?;
+    let screen = crate::accessibility::macos::screen()?
+        .ok_or_else(|| RpcError::failed("CoreGraphics gave no main display"))?;
     let (_, pixels) = crate::accessibility::ax::pixels(&screen);
     Ok(Display {
         points: screen.points,
@@ -370,15 +368,11 @@ fn with_open<T>(view: Raw, change: impl FnOnce(&mut Open) -> T) -> Option<T> {
     })
 }
 
-fn failed(message: impl Into<String>) -> RpcError {
-    RpcError::new(RpcError::SYSTEM_ERROR, message)
-}
-
 fn classes() -> Result<Classes, RpcError> {
     CLASSES
         .get()
         .copied()
-        .ok_or_else(|| failed("the helper's classes are not made"))
+        .ok_or_else(|| RpcError::failed("the helper's classes are not made"))
 }
 
 fn rect(frame: Frame) -> Rect {
@@ -424,7 +418,7 @@ fn open(id: u64, kind: Kind, frame: Frame, events: &mpsc::Sender<Event>) -> Resu
                 0,
             )
         })
-        .ok_or_else(|| failed("AppKit made no window"))?;
+        .ok_or_else(|| RpcError::failed("AppKit made no window"))?;
         let bounds = Rect {
             x: 0.0,
             y: 0.0,
@@ -435,7 +429,7 @@ fn open(id: u64, kind: Kind, frame: Frame, events: &mpsc::Sender<Event>) -> Resu
             let init: unsafe extern "C" fn(Raw, Sel, Rect) -> Raw = objc::message();
             init(allocated, objc::selector(c"initWithFrame:"), bounds)
         })
-        .ok_or_else(|| failed("AppKit made no view"))?;
+        .ok_or_else(|| RpcError::failed("AppKit made no view"))?;
         let raw = window.raw();
         objc::set_flag(raw, c"setReleasedWhenClosed:", false);
         objc::set_flag(raw, c"setHidesOnDeactivate:", false);

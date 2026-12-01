@@ -56,7 +56,6 @@ enum IPProtocol {
     static let routing: UInt8 = 43
     static let fragment: UInt8 = 44
     static let destinationOptions: UInt8 = 60
-    static let noNext: UInt8 = 59
 }
 
 struct TCPFlags: OptionSet, Hashable, Sendable {
@@ -72,7 +71,6 @@ struct ARPHeader: Hashable, Sendable {
     var operation: UInt16
     var senderMAC: MAC
     var senderAddress: UInt32
-    var targetMAC: MAC
     var targetAddress: UInt32
 }
 
@@ -147,9 +145,7 @@ enum FrameContent: Hashable, Sendable {
 struct ParsedFrame: Hashable, Sendable {
     var destination: MAC
     var source: MAC
-    var etherType: UInt16
     var isTagged: Bool
-    var networkOffset: Int
     var content: FrameContent
 
     var ip: IPHeader? {
@@ -204,21 +200,17 @@ enum FrameParser {
         default:
             content = .other(etherType)
         }
-        return ParsedFrame(
-            destination: destination, source: source, etherType: etherType, isTagged: isTagged, networkOffset: offset,
-            content: content)
+        return ParsedFrame(destination: destination, source: source, isTagged: isTagged, content: content)
     }
 
     // RFC 826 for IPv4 over Ethernet only.
     static func arp(_ frame: UnsafeRawBufferPointer, at offset: Int) -> ARPHeader? {
         guard frame.u16(offset) == 1, frame.u16(offset + 2) == EtherType.ipv4, frame.u8(offset + 4) == 6,
             frame.u8(offset + 5) == 4, let operation = frame.u16(offset + 6), let senderMAC = frame.mac(offset + 8),
-            let senderAddress = frame.u32(offset + 14), let targetMAC = frame.mac(offset + 18),
-            let targetAddress = frame.u32(offset + 24)
+            let senderAddress = frame.u32(offset + 14), let targetAddress = frame.u32(offset + 24)
         else { return nil }
         return ARPHeader(
-            operation: operation, senderMAC: senderMAC, senderAddress: senderAddress, targetMAC: targetMAC,
-            targetAddress: targetAddress)
+            operation: operation, senderMAC: senderMAC, senderAddress: senderAddress, targetAddress: targetAddress)
     }
 
     static func ipv4(_ frame: UnsafeRawBufferPointer, at offset: Int) -> IPHeader? {

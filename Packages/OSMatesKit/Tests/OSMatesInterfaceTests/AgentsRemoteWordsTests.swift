@@ -37,7 +37,6 @@ import Testing
         #expect(AgentAppWords.detail(of: zed) == reason)
     }
 
-    // inv-c: an announcement for each apply, with the app's next step.
     @Test func anApplySaysWhatItDidAndWhatIsNext() {
         let app = AgentApp(
             id: "cursor", name: "Cursor", installed: .yes, files: [Self.file(".cursor/mcp.json", .notConnected)],

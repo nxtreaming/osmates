@@ -124,7 +124,7 @@ pub fn frameworks() -> Result<&'static Frameworks, RpcError> {
     FRAMEWORKS
         .get_or_init(load)
         .as_ref()
-        .map_err(|error| RpcError::new(RpcError::SYSTEM_ERROR, error.clone()))
+        .map_err(|error| RpcError::failed(error.clone()))
 }
 
 #[cfg(test)]

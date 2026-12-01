@@ -73,15 +73,7 @@ import Testing
 }
 
 @Suite struct MacOSSlotsTests {
-    @Test func aMacOSMachineHoldsAPlaceFromItsLaunchUntilItsWorkerLetsGo() {
-        for state in [VirtualMachineState.starting, .running, .paused, .stopping] {
-            #expect(MacOSSlots.holdsOne(isMacOS: true, state: state, endingWorkerRuns: false))
-        }
-        #expect(MacOSSlots.holdsOne(isMacOS: true, state: .failed, endingWorkerRuns: true))
-        for state in [VirtualMachineState.stopped, .failed, .suspended] {
-            #expect(!MacOSSlots.holdsOne(isMacOS: true, state: state, endingWorkerRuns: false))
-        }
-        #expect(!MacOSSlots.holdsOne(isMacOS: false, state: .running, endingWorkerRuns: true))
+    @Test func virtualizationCountsTwoMacOSPlaces() {
         #expect(MacOSSlots.count == 2)
     }
 

@@ -9,7 +9,7 @@ import Testing
         let audited: [VirtualMachineEvent.Kind] = [
             .state(.running, detail: nil), .created, .deleted, .creationStarted, .restarted(inARow: 2),
             .suspensionDiscarded, .controlStarted(holder: "claude"), .controlEnded(holder: "claude", reason: .released),
-            .personTookControl, .keptCloneUnseen, .workspacePushed(folder: "/Users/dat/p", guestPath: "/home/p"),
+            .personTookControl, .keptCloneUnseen, .workspacePushed(folder: "/Users/me/p", guestPath: "/home/p"),
             .workspaceKept(reason: "stopped"), .workspaceForgotten(reason: "deleted"), .networkChanged(.connected),
             .notStartedAtLogin(Explanation(problem: "p")), .egressBlocked(Self.refused),
             .egressChanged(EgressChange(mode: .blocked)),
@@ -18,7 +18,7 @@ import Testing
             #expect(kind.audited != nil, "\(kind)")
         }
         let left: [VirtualMachineEvent.Kind] = [
-            .agentConnected(agent: "1.0"), .loginScreen, .signedIn(user: "dat"), .locked, .snapshotsChanged,
+            .agentConnected(agent: "1.0"), .loginScreen, .signedIn(user: "me"), .locked, .snapshotsChanged,
             .settingsChanged, .diskCounted(extents: 3), .forwardRefused(forward: "8080", reason: "x"),
             .sharesMounted(root: "/mnt", remounted: false), .agentLost, .memoryOverBudget(Self.overMemory),
             .memoryWithinBudget(Self.backMemory), .watchdogRestarting(count: 1),

@@ -29,8 +29,6 @@ package struct JSONRPCMessage: Sendable {
         error = members["error"]
     }
 
-    package var isNotification: Bool { id == nil && method != nil }
-
     package var isResponse: Bool { id != nil && method == nil && (result != nil || error != nil) }
 
     package static func result(_ result: JSONValue, id: JSONValue) -> JSONValue {

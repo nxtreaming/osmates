@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-12
 ---
 
@@ -134,8 +134,3 @@ date: 2026-11-12
   clone once it stopped, so their own delete can be refused with `machineBeingDeleted`. They then read the library
   every half second and count the clone deleted once it is gone there, within the stop's bound of 200 seconds, as a
   trajectory run's delete does ([ADR-0203](0203-agent-trajectories-for-training.md)).
-
-Tests: `CIRunnerPoolTests`, `CIRunnerPoolsTests`, `SupervisorCIRunnerMachinesTests`, `GitLabExecutorTests`,
-`URLSessionGitHubRunnersTests`, `FileCIRunnerStoreTests`, `DaemonRequestAuditTests.recordsRunnerPoolsByTheirNames`,
-`VirtualMachineSupervisorTests.aJobsDeleteOfACloneOsmatesdIsDeletingEndsOnceItIsGone`,
-`VirtualMachineSupervisorTests.aJobsDeleteSaysWhenACloneOsmatesdIsDeletingStays`.

@@ -45,10 +45,6 @@ extension ServiceError {
                 problem: "OSMates Agent in \(machine) isn't allowed to record the screen.",
                 suggestion: "In the machine's window on its own Mac, allow OSMates Agent in System Settings > "
                     + "Privacy & Security > Screen & System Audio Recording. Clones of the machine keep it.")
-        case .screenRecordingToConfirm:
-            Explanation(
-                problem: "macOS in \(machine) asks again whether OSMates Agent may record the screen.",
-                suggestion: "Answer it in the machine's window on its own Mac.")
         case .loginWindow:
             Explanation(
                 problem: "\(machine) is at its login window. OSMates Agent sends the screen once someone signs in.",
@@ -64,39 +60,6 @@ extension ServiceError {
         case .nobodySignedIn:
             Explanation(
                 problem: "Nobody is signed in to \(machine) yet.", suggestion: "It signs in by itself in a moment.")
-        case .sessionInactive:
-            Explanation(
-                problem: "\(machine)'s desktop session isn't the active one, and nothing of it is sent.",
-                suggestion: "Switch back to it in the machine's window on its own Mac.")
-        case .noPortal:
-            Explanation(
-                problem: "\(machine)'s desktop has no screen sharing portal.",
-                suggestion: "Install xdg-desktop-portal with its desktop's back end, xdg-desktop-portal-gnome or "
-                    + "xdg-desktop-portal-kde, then open the view again.")
-        case .portalTooOld:
-            Explanation(
-                problem: "\(machine)'s screen sharing portal is too old to share the screen.",
-                suggestion: "Update xdg-desktop-portal in the guest, then open the view again.")
-        case .noPipeWire:
-            Explanation(
-                problem: "\(machine)'s desktop shares its screen through PipeWire, which doesn't run or is too old.",
-                suggestion: "Install pipewire in the guest, then open the view again.")
-        case .consent:
-            Explanation(
-                problem: "\(machine)'s desktop asks whether its screen may be shared.",
-                suggestion: "Answer it once in the machine's window on its own Mac and choose to remember it.")
-        case .consentRefused:
-            Explanation(
-                problem: "Sharing \(machine)'s screen was refused in the guest.",
-                suggestion: "Open the view again and allow it in the machine's window on its own Mac.")
-        case .installingHelper:
-            Explanation(
-                problem: "OSMates is copying its screen helper into \(machine).", suggestion: "It shows in a moment.")
-        case .helperInstallFailed:
-            Explanation(
-                problem: "OSMates couldn't put its screen helper into \(machine).",
-                suggestion: "Make /usr/local/lib/osmates and /usr/local/share/applications folders root can write in "
-                    + "the guest, then open the view again.")
         case .unsupportedFormat:
             Explanation(
                 problem: "\(machine)'s screen uses a pixel format OSMates can't send.",

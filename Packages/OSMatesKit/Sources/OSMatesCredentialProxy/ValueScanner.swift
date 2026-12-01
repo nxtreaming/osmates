@@ -7,7 +7,6 @@ import OSMatesDomain
 public struct ValueScanner: Sendable {
     public let patterns: [CredentialSubstitution.ResponsePattern]
     private let starts: [Bool]
-    private let longest: Int
     private var held: [UInt8] = []
     public private(set) var replacements = 0
     // Which patterns matched at least once, by their index.
@@ -20,10 +19,7 @@ public struct ValueScanner: Sendable {
         var starts = [Bool](repeating: false, count: 256)
         for pattern in kept { starts[Int(pattern.match[0])] = true }
         self.starts = starts
-        longest = kept.map(\.match.count).max() ?? 0
     }
-
-    public var isEmpty: Bool { patterns.isEmpty }
 
     // The bytes that can go on now.
     public mutating func feed(_ bytes: some Collection<UInt8>) -> [UInt8] {

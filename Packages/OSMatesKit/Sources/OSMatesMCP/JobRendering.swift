@@ -367,7 +367,7 @@ extension VirtualMachineToolbox {
                     } + ".")
         }
         lines.append(
-            "Apply it in the folder as it was pushed: git apply \(host: SSHConfiguration.shellQuoted(diff.patchPath))")
+            "Apply it in the folder as it was pushed: git apply \(host: ShellWords.quoted(diff.patchPath))")
         return lines.joined(separator: "\n")
     }
 

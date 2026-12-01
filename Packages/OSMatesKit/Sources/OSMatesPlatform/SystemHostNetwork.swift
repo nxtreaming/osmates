@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesProcess
 import SystemConfiguration
 
 // The Mac's name servers and search domains from the system configuration store (`State:/Network/Global/DNS`, as

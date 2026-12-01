@@ -241,5 +241,3 @@ date: 2026-10-29
 - The welcome's Terms of Service link opens osmates.com's `/terms`, which carries the official app's license
   agreement with the terms of sale, by [ADR-0164](0164-free-pro-and-team-editions.md) point 17 on 2026-11-10;
   nothing is accepted in the app.
-
-Tests: `WelcomeModelTests`, `WelcomeModelTests.showsTheServiceOnlyWhenItNeedsThePerson`, `WelcomeModelTests.anotherSystemWaitsForTheService`, `OnboardingWordsTests`, `OnboardingScreenshots.welcome`, `AgentAppsUITests.testTheWelcomeOpensAgents`, `SettingsUITests.testGeneralShowsTheServiceAndAsksBeforeUnregistering`, `OnboardingUITests`, `LaunchAgentRegistrationTests`, `BackgroundServiceProblemTests`, `ServiceRegistrationTests`, `WelcomePreferenceTests`, `LibraryModelTests`, `LibraryModelFirstMachineTests.swift`, `MachineCreatorModelTests.estimateNowAsksOnceWithoutTheDelay`, `RecoveryActionTests`, `RecoveryReferenceTests`, `MCPRecoveryTests`, `GuestImageTests`, `HostCapacityTests`, `MinimumSystemVersionTests`, `IntegrationTests.Library`, `IntegrationTests.ReleaseInstall`.

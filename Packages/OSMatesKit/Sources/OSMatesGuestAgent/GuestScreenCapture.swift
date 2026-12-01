@@ -23,6 +23,7 @@ public final class GuestScreenCapture: Sendable {
             self.maximumPixels = maximumPixels
         }
 
+        // A 0.1.0 agent refuses capture/open without `formats`, which this build's agent ignores.
         var openParameters: String {
             let formats = formats.map { #""\#($0.name)""# }.sorted().joined(separator: ",")
             let interval = Int(interval / .milliseconds(1))

@@ -77,7 +77,7 @@ public struct AppSignature: InstalledApp {
         let plist = (info[kSecCodeInfoPList as String] as? [String: Any]) ?? [:]
         return AppBuild(
             version: plist["CFBundleShortVersionString"] as? String ?? "unknown",
-            signature: unique.map { String(format: "%02x", $0) }.joined(),
+            signature: unique.hexText,
             engine: plist[engineRevisionKey] as? String)
     }
 

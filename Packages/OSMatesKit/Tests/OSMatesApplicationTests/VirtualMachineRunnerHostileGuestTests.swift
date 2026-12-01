@@ -73,7 +73,7 @@ extension VirtualMachineRunnerTests {
     @Test(.timeLimit(.minutes(1))) func aHostileArchitectureIsAGuestPiece() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine(before: { agent in
             HostileGuest.prepare(agent)
-            agent.identity?.architecture = HostileGuest.canary
+            agent.identity.architecture = HostileGuest.canary
         })
         try await eventually { await runner.agentStatus().problem?.quotesGuest == true }
 
@@ -164,10 +164,10 @@ extension VirtualMachineRunnerTests {
 
     // Sign-in evidence names the machine's account, never another the guest reports.
     @Test func signInEvidenceNamesTheMachinesAccount() {
-        #expect(VirtualMachineSupervisor.who("DAT", account: "dat") == "dat")
-        #expect(VirtualMachineSupervisor.who(nil, account: "dat") == "dat")
+        #expect(VirtualMachineSupervisor.who("ME", account: "me") == "me")
+        #expect(VirtualMachineSupervisor.who(nil, account: "me") == "me")
         #expect(
-            VirtualMachineSupervisor.who(HostileGuest.hostile, account: "dat")
+            VirtualMachineSupervisor.who(HostileGuest.hostile, account: "me")
                 == "another account (the machine's info names it)")
     }
 }

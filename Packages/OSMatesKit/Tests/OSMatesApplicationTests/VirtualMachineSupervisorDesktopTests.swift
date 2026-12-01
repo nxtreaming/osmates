@@ -62,14 +62,14 @@ extension VirtualMachineSupervisorTests {
         #expect(assignment.spec.display == DisplaySpec(width: 1280, height: 800))
         #expect(await store.records[id]?.phase == .install)
         #expect(await store.seeds[id]?.desktop == .xfce)
-        try await until { try await desktopStep(in: supervisor) == .installingDesktop(fraction: nil) }
+        try await eventually { try await desktopStep(in: supervisor) == .installingDesktop(fraction: nil) }
         store.setConsole(Self.desktopConsole("progress 10"), of: id)
-        try await until { try await desktopStep(in: supervisor) == .installingDesktop(fraction: 0.1) }
+        try await eventually { try await desktopStep(in: supervisor) == .installingDesktop(fraction: 0.1) }
         store.setConsole(Self.desktopConsole("progress 10", "progress 60"), of: id)
-        try await until { try await desktopStep(in: supervisor) == .installingDesktop(fraction: 0.6) }
+        try await eventually { try await desktopStep(in: supervisor) == .installingDesktop(fraction: 0.6) }
         store.setConsole(Self.desktopConsole("progress 10", "progress 60", "progress 100", "installed"), of: id)
         try await supervisor.report(.stopped, detail: nil, for: id)
-        try await until { try await desktopStep(in: supervisor) == .finishing }
+        try await eventually { try await desktopStep(in: supervisor) == .finishing }
         launcher.exit(9)
 
         let machine = try await creation.value
@@ -89,7 +89,7 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         let (creation, id, _) = try await installingDesktop(supervisor)
         store.setConsole(Self.desktopConsole("progress 10"), of: id)
-        try await until { try await desktopStep(in: supervisor) == .installingDesktop(fraction: 0.1) }
+        try await eventually { try await desktopStep(in: supervisor) == .installingDesktop(fraction: 0.1) }
 
         store.appendConsole(Self.desktopConsole("progress 100", "installed") + Self.shutdownLines(4000), of: id)
         try await supervisor.report(.stopped, detail: nil, for: id)
@@ -106,7 +106,7 @@ extension VirtualMachineSupervisorTests {
         exitsOnPowerOff()
         let (creation, id, _) = try await installingDesktop(supervisor)
         store.setConsole(Self.desktopConsole("progress 10"), of: id)
-        try await until { try await desktopStep(in: supervisor) == .installingDesktop(fraction: 0.1) }
+        try await eventually { try await desktopStep(in: supervisor) == .installingDesktop(fraction: 0.1) }
         let before = store.consoleReads.count
         let started = ContinuousClock.now
 
@@ -155,7 +155,7 @@ extension VirtualMachineSupervisorTests {
         let said = ContinuousClock.now
         store.setConsole(Self.desktopConsole("progress 100", "installed"), of: id)
 
-        try await until { try await desktopStep(in: supervisor) == .finishing && control.powerOffCount == 1 }
+        try await eventually { try await desktopStep(in: supervisor) == .finishing && control.powerOffCount == 1 }
         #expect(ContinuousClock.now - said >= .seconds(1), "the guest had its grace")
         #expect(control.stopCount == 0)
         launcher.exit(9)
@@ -174,7 +174,7 @@ extension VirtualMachineSupervisorTests {
         exitsOnPowerOff()
         let (creation, id, _) = try await installingDesktop(supervisor)
         store.setConsole(Self.desktopConsole("progress 100"), of: id)
-        try await until { try await desktopStep(in: supervisor) == .installingDesktop(fraction: 1) }
+        try await eventually { try await desktopStep(in: supervisor) == .installingDesktop(fraction: 1) }
 
         await #expect(throws: ServiceError.installationFailed("The desktop was not installed in time.")) {
             try await creation.value
@@ -196,7 +196,7 @@ extension VirtualMachineSupervisorTests {
         launcher.nextWorker = 10
 
         let resumed = Task { try await supervisor.resumeCreation(named: "desk") }
-        try await until { launcher.launched.count == 2 }
+        try await eventually(every: .milliseconds(5)) { launcher.launched.count == 2 }
         let assignment = try await supervisor.checkIn(id, worker: 10, control: control)
         try await supervisor.report(.running, detail: nil, for: id)
         #expect(!assignment.opensWindow)
@@ -281,35 +281,35 @@ extension VirtualMachineSupervisorTests {
 
         #expect(try await desktopStep(in: restarted) == .installingDesktop(fraction: nil))
         store.setConsole(Self.desktopConsole("progress 40"), of: id)
-        try await until { try await desktopStep(in: restarted) == .installingDesktop(fraction: 0.4) }
+        try await eventually { try await desktopStep(in: restarted) == .installingDesktop(fraction: 0.4) }
         switch end {
         case .installed:
             store.setConsole(Self.desktopConsole("progress 40", "progress 100", "installed"), of: id)
             try await restarted.report(.stopped, detail: nil, for: id)
             launcher.exit(9)
             // The library keeps the machine before osmatesd records its creation.
-            try await until { try await events(of: id, in: restarted).last == .created }
+            try await eventually { try await events(of: id, in: restarted).last == .created }
             #expect(await store.configurations[id] != nil)
         case .installedAndRunning:
             let powerOffs = control.powerOffCount
             store.setConsole(Self.desktopConsole("progress 40", "progress 100", "installed"), of: id)
-            try await until { try await events(of: id, in: restarted).last == .created }
+            try await eventually { try await events(of: id, in: restarted).last == .created }
             #expect(control.powerOffCount == powerOffs + 1)
             #expect(try await events(of: id, in: restarted).contains(Self.turnedOff(after: "1 second")))
             #expect(await store.configurations[id] != nil)
         case .failedLine:
             let started = ContinuousClock.now
             store.setConsole(Self.desktopConsole("progress 40", "failed sleep: exit 1"), of: id)
-            try await until { try await state(of: "desk", in: restarted) != nil && control.powerOffCount == 1 }
+            try await eventually { try await state(of: "desk", in: restarted) != nil && control.powerOffCount == 1 }
             #expect(ContinuousClock.now - started < .seconds(2))
-            try await until {
+            try await eventually {
                 try await state(of: "desk", in: restarted)
                     == .interrupted(.failed(Self.desktopFailure("sleep: exit 1").explanation))
             }
         case .stoppedEarly:
             try await restarted.report(.stopped, detail: nil, for: id)
             launcher.exit(9)
-            try await until {
+            try await eventually {
                 try await state(of: "desk", in: restarted)
                     == .interrupted(.failed(Self.desktopStoppedEarly.explanation))
             }

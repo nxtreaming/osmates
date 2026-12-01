@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-10
 ---
 
@@ -111,5 +111,3 @@ What OSMates did:
 - `memory_pressure -S` or a heat load in the suite: system-wide, on the developer's Mac.
 - Growing a fitted window back on a larger screen: macOS moves windows back on its own terms, and the window would
   change size twice for one cable.
-
-Tests: `HostConditionTests`, `NoticeTests.wordsTheMacLowOnMemory`, `HostConditionsTests`, `NoticesTests`, `NoticesHostMemoryTests.swift`, `AutomaticSnapshotsHostTests`, `HostConditionAdaptersTests`, `DisplayWindowSizingTests`, `ScreenChangesTests.swift`, `ScreenChangeFollowerTests`, `IntegrationTests.HostStress`, `IntegrationTests.HostSleep`, `IntegrationTests.VolumeRoom`.

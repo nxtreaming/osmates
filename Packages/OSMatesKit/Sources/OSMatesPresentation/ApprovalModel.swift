@@ -98,14 +98,7 @@ public final class ApprovalModel {
         }
     }
 
-    // osmates://approval/<id>, from a client's link or a click on the notification: that question comes forward.
-    // Anything else, and a question that is no longer open, changes nothing.
-    @discardableResult
-    public func open(_ url: URL) -> Bool {
-        guard let id = ApprovalID(url: url) else { return false }
-        return show(id)
-    }
-
+    // That question comes forward; one that is no longer open changes nothing.
     @discardableResult
     public func show(_ id: ApprovalID) -> Bool {
         guard questions.contains(where: { $0.id == id }) else { return false }

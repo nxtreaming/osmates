@@ -31,7 +31,6 @@ public struct ActivityRow: Identifiable, Hashable, Sendable {
     public var tool: AuditToolCall?
     public var op: String?
     public var outcome: Outcome?
-    public var intact: Bool
     // The trail's own lines: the call's, its result's and its job end's.
     public var lines: [String]
     // What the Action and From columns show, which search and sort read too.
@@ -93,7 +92,6 @@ public struct ActivityRow: Identifiable, Hashable, Sendable {
         self.line = line
         kind = .unreadable
         outcome = .unreadable
-        intact = false
         lines = [text]
         words = ""
         show(shown)
@@ -129,7 +127,6 @@ public struct ActivityRow: Identifiable, Hashable, Sendable {
         actor = record.by
         tool = record.tool
         op = record.op
-        intact = parsed.intact
         lines = [text]
         words = ""
         outcome =
@@ -164,7 +161,6 @@ public struct ActivityRow: Identifiable, Hashable, Sendable {
     mutating func join(_ text: String, _ parsed: AuditParsedLine) {
         lines.append(text)
         if !parsed.intact {
-            intact = false
             outcome = .changed
         } else if outcome != .changed, let result = parsed.record.outcome {
             let joined = Self.outcome(result)
@@ -334,8 +330,6 @@ actor ActivityLoader {
         var isTailFull: Bool
         // The newest record the tail read that made or deleted a machine.
         var machineChange: UInt64
-        // The newest record read.
-        var newest: UInt64
     }
 
     private typealias Waiting = (text: String, parsed: AuditParsedLine, file: String, line: Int)
@@ -362,7 +356,6 @@ actor ActivityLoader {
     private var generation = 0
     private var revision = 0
     private var machineChange: UInt64 = 0
-    private var newest: UInt64 = 0
 
     init(audit: any AuditService, paging: ActivityModel.Paging, words: ActivityRow.Words) {
         self.audit = audit
@@ -452,7 +445,7 @@ actor ActivityLoader {
             start: generation, revision: revision, older: Array(history[handedHistory...]),
             olderAfter: handedHistory, newer: Array(fresh[handedFresh...]), newerAfter: handedFresh, joined: joined,
             records: records, hasMore: hasMore, isCapped: !reachedStart && records >= paging.maximumRecords,
-            isTailFull: fresh.count >= paging.maximumRecords, machineChange: machineChange, newest: newest)
+            isTailFull: fresh.count >= paging.maximumRecords, machineChange: machineChange)
         handedHistory = history.count
         handedFresh = fresh.count
         joinedSince = []
@@ -476,7 +469,6 @@ actor ActivityLoader {
             return
         }
         let record = parsed.record
-        newest = max(newest, record.seq)
         if !backward, record.type == .event, ["created", "deleted"].contains(record.op) {
             machineChange = max(machineChange, record.seq)
         }

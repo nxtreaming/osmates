@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-29
 ---
 
@@ -293,17 +293,10 @@ What the trail and recordings cost:
   and visibility under an autosave name, and the header's menu hides any but Time; a row has a VoiceOver
   label, type-select, Edit > Copy and a context menu (Copy Records, Show This Session, Show This Machine's
   Records). The tail's changes come at most every 250 ms. Other Machine… lists the trail's machines newest
-  made first. Measured over 10,001 rows with an accessibility client reading 1,000 rows before each step, as
-  an XCUITest snapshot or VoiceOver does, by how late the main thread answers a ping (wall time, with other
-  builds running on the Mac): the SwiftUI `Table` as it was, over the model as it was, held it up to 516 ms
-  for a range, 505 ms for a sort and 964 ms in the tail at 5 calls a second, with a call on top after 1,642
-  ms; the same `Table` over the new model, made again for each listing of other rows, 105 to 221 ms;
-  `ListingTable`, run alone twice, 43 to 58 ms for each filter, search, machine and sort step, shown within
-  115 ms, 49 and 68 ms for a new range (its 150 rows of the last hour shown after 146 and 150 ms), 56 and 66
-  ms in the tail with each call on top within 306 ms, and under 1 ms while Verify Trail checks the whole
-  trail. The UI test run of 2026-11-05 froze for minutes in the SwiftUI table's animated row removal, which no
-  in-process measure reproduces: SwiftUI's `Table` has no reload without that diff, the remade table was the
-  workaround that froze, and an `NSTableView` never animates a reload.
+  made first. Over 10,001 rows with an accessibility client reading, the SwiftUI `Table` held the main thread up
+  to 964 ms, and `ListingTable` under 70 ms for each step. A UI test run froze for minutes in the SwiftUI table's
+  animated row removal, which no in-process measure reproduces: SwiftUI's `Table` has no reload without that diff,
+  the remade table was the workaround that froze, and an `NSTableView` never animates a reload.
 
 - Amended by
   [ADR-0155](0155-library-window-and-shared-engine.md)
@@ -394,13 +387,7 @@ What the trail and recordings cost:
     Machine… sheet's view, then Range All with a search that keeps nothing, which pages every clone into the picker,
     and a search a key at a time over that, each under the main thread's 250 ms. It also pages to the cap with a
     filter that keeps nothing, each row filtered once, and answers `auditMachines` over more than 100 files from the
-    trail's index without reading a file ([ADR-0098](0098-persistent-audit-trail-with-hash-chains.md) point 10). On
-    the development Mac with other builds running: the first page shown after 164 ms with the main thread late at
-    most 47 ms, again after 174 ms and 90 ms, each key of the search within 9 ms and 2 ms, Show Agent Activity 60 ms
-    and 49 ms, Other Machine…'s 1,503 machines 88 ms and 74 ms; Range All to the trail's start 963 ms with the main
-    thread late at most 149 ms, the picker then at 1,504 choices, each search key within 68 ms and 47 ms;
-    `auditMachines` over 6,123 records in 123 files in 15 ms; the 100,000 records to the cap in 7.1 s, 50,000 rows
-    each read once, the main thread never late.
+    trail's index without reading a file ([ADR-0098](0098-persistent-audit-trail-with-hash-chains.md) point 10).
 - Point 7's measure is amended on 2026-11-25. `ActivityTableTimingTests` bounds the main thread's own time while a ping
   waits for it, and no longer how late it answers, which also counts time it waits for a core other processes have.
   Own time is its CPU time and the time it waits on something else: a lock, a sleep, a poll, a page-in.
@@ -408,23 +395,10 @@ What the trail and recordings cost:
   QoS, as an app's main thread does; a command line process's runs at default QoS, which builds share. Each step and
   each tail call must still show within a second, counted less the time the main thread waited for a core meanwhile.
   `theProbeReadsEachWayTheMainThreadIsHeld` holds the main thread 300 ms by computing, by one sleep, by a lock another
-  thread holds and by a 1 ms polling sleep: each must read 250 ms or more, and an idle main thread less. Before, in
-  `make test` at load 7 to 19, the main thread answered 876 ms late in the tail and 695 ms in the open test; with
-  12 busy loops besides other builds, up to 1.7 s late with at most 175 ms of CPU time.
+  thread holds and by a 1 ms polling sleep: each must read 250 ms or more, and an idle main thread less.
 - The open test makes a plain text field the focus in a window of its own before its steps, and reports what that
   cost. AppKit loads its text input frameworks at the first text field that takes the focus in a process, and a
   profile of Other Machine…'s first opening put most of its extra main-thread time there, as its search field took
-  the focus. In the app, the first text field a person focuses in a session pays it, which can be this sheet's. Without
-  that field, the first opening held the main thread 60 to 82 ms at load 4, 80 to 280 ms under 12 busy loops (two of
-  five runs past 250 ms), and 196 to 518 ms with 7 GB swapped out; later openings over the same 1,503 machines held it
-  30 to 152 ms. The field itself took 66 to 236 ms of CPU and waited 39 to 889 ms, mostly in uninterruptible waits.
-- Over 15 runs with 12 busy loops besides other builds (load 31 to 95, 2.4 to 6.2 GB swapped out), every probe hold
-  read 264 to 305 ms and the idle main thread none, Other Machine…'s first opening held the main thread 79 to 251 ms,
-  and every change and tail call showed within a second less the main thread's waits for a core: at most 841 ms for
-  a change (1,726 ms on the wall clock) and 650 ms for a tail call, with the latest shown 4,254 ms after its write.
-  Three runs, at 2.8 to 4.5 GB swapped out, held it past 250 ms: Activity's first opening 282 and 444 ms (161 and
-  199 ms of it uninterruptible), Other Machine…'s 251 ms (152 ms of waits, 25 ms uninterruptible) and the tail 831 ms
-  (552 ms of CPU, 295 ms uninterruptible).
-
-Tests: `ActivityModelTests`, `ActivityModelTests.rowsThatReplaceTheShownOnesMakeTheTableAgain`, `ActivityModelTests.theTailChangesTheTableOncePerInterval`, `ActivityModelTests.aPageLoadedWhileTheTailWaitsStays`, `ActivityModelTests.filtersTenThousandRowsWithinASecond`, `AgentActivityUITests.testTenThousandRowsChangeWithoutHoldingTheApp`, `ActivityTableTimingTests.tenThousandRowsChangeWithoutHoldingTheMainThread`, `ListingTableTests`, `ListingTableTests.reloadsAChangedRowPreparedOffScreen`, `ActivityModelTests.eachChangeShowsAListingThatSaysHowItDiffers`, `ActivityModelTests.aJoinedResultReloadsOnlyItsRow`, `ActivityModelTests.onlyTheNewestListingShows`, `ActivityModelTests.sortsByEachColumnAndKeepsTheTrailsOrderForTies`, `ActivityModelTests.otherMachinesComeNewestFirst`, `ActivityModelTests.filtersTenThousandRowsOffTheMainActor`, `AgentActivityUITests`, `AgentAppsModelTests`, `AgentsRemoteWordsTests`, `AgentsRemoteWordsTests.aRowSaysItsStateEachFilesWhenTheyDifferOrWhyItCantBeRead`, `AgentsRemoteWordsTests.anApplySaysWhatItDidAndWhatIsNext`, `PermissionsModelTests`, `PermissionsModelTests.savingSendsOnlyWhatChanged`, `PermissionsModelTests.aSaveChecksItsOwnReadWhileALaterOneWaits`, `PermissionsModelTests.theEditorStartsFromEachScopesOwnTime`, `PermissionsModelTests.theEditorOffersOnlyAgentsThatCanKeepAGrant`, `PermissionsModelTests.aCreatorRowShowsWhereItsAccessComesFrom`, `PermissionsModelTests.theMachinePickerKeepsOneMachinesRowsAndQuestions`, `PermissionsModelTests.followingReadsAgainUntilItsTaskEnds`, `PermissionsModelTests.aLaterFailedReadKeepsTheRowsAndSaysSo`, `PermissionsModelTests.theAccessLimitShowsBelowFull`, `PermissionsModelTests.theInspectorChangesTheAccessLimit`, `PermissionsModelTests.aChosenProgramIsAllowedByItsPath`, `ActivityModelTests.verifyingChecksTheWholeTrail`, `ActivityModelTests.aCheckWhoseSheetClosedIsForgotten`, `RecordingModelTests.treesBecomeAnOutlineByDepth`, `RecordingModelTests.everyStepHasItsDetails`, `AgentPermissionsUITests.testTheInspectorChangesTheAccessLimit`, `AgentPermissionsUITests.testChooseProgramAllowsAProgramThatHasNotAsked`, `AgentActivityUITests.testVerifyTrailChecksTheWholeTrail`, `AgentRecordingsUITests.testATreeTheAgentReadIsAnOutline`, `MachineSettingsModelTests.recordingsThatCannotBeReadSaySo`, `ActivityModelTests.navigationKeepsTheRangeAndClearsTheRest`, `ActivityModelTests.allSessionsKeepsTheOtherFilters`, `ActivityModelTests.otherMachineListsADeletedCloneWhateverTheRangeAndPages`, `ActivityModelTests.readsTheTrailsMachinesOnlyWhenAsked`, `ActivityModelTests.aFailedReadOfOtherMachinesSaysWhyAndIsTriedAgain`, `ActivityModelTests.aReadWhoseSheetClosedIsForgotten`, `ActivityModelTests.eachPageIsFilteredAlone`, `ActivityModelTests.aPageJoinsTheSortedRowsInTheirOrder`, `ActivityModelTests.aSearchKeyLeavesTheMachinePickerAsItIs`, `ActivityRowsTests`, `ActivityTableTimingTests.opensOverFifteenHundredTrailMachinesWithoutHoldingTheMainThread`, `ActivityTableTimingTests.auditMachinesOverManyFilesAnswersFromTheIndex`, `ActivityTableTimingTests.pagingToTheCapWithAFilterThatKeepsNothingIsLinear`, `ActivityTableTimingTests.theProbeReadsEachWayTheMainThreadIsHeld`, `AgentActivityUITests.testKeepsADeletedMachine`, `ActivityWordsTests`, `RecordingsModelTests.takesWhatNavigationAsks`, `PermissionsScreenshots`, `ActivityRecordingsScreenshots`, `AgentsRemoteScreenshots`, `AgentPermissionsUITests`, `AgentActivityUITests.testAllSessionsClearsTheSessionAlone`, `AgentActivityUITests.testNavigationKeepsTheRange`, `AgentRecordingsUITests`, `AgentRecordingsUITests.testShowsStepsScreensAndOutput`, `AgentRecordingsUITests.testShowInRecordingOpensTheCallsStep`, `AgentAppsUITests.testAnUnreadableAppIsNeitherFoundNorMissing`, `SettingsUITests.testAgentsHoldsTheApps`, `MachineSettingsUITests.testShowPermissionsForThisMachine`, `AuditReaderTests`, `AuditReaderTests.pagesTheNewestRecordsFirstAcrossFiles`, `AuditReaderTests.seeksInsteadOfRereading`, `AuditReaderTests.endsWithTheTrailsEndEvenWhenEmpty`, `AuditReaderTests.waitsForTheNextRecord`, `AuditReaderTests.skipsFilesBelowTheSeqsLowerBound`, `AuditReaderTests.keepsALineThatIsNoRecordWithinSince`, `AuditReaderTests.honoursTheByteBoundNewestFirst`, `AuditReaderTests.entersTheFileBeforeOneThatBeganWithinTheSecond`, `FileAuditStoreTests`, `FileAuditStoreTests.readsARangeFromAnOffset`, `FileAuditStoreTests.listsNamesWithoutOpeningFiles`, `FileAuditStoreTests.refusesALinkInTheFolder`, `AuditFileStartTests`, `RecordingTrajectoryTests`, `RecordingTrajectoryTests.readsOnlyTheRecordingsSpan`, `RecordingTrajectoryTests.findsALeasesOpenRecordBelowItsFirstCall`, `RecordingTrajectoryTests.buildsALeasesRecordingWhoseOpenRecordIsGone`, `AgentAccessTests`, `AgentAccessTests.aReplacingGrantTakesThePlaceOfTheClientsGrantsOnItsTarget`, `AgentAccessTests.aFailedWriteChangesNothing`, `AgentAccessTests.creatorAccessOfACloneIsWhatItMayDoOnTheOrigin`, `AgentGateTests.aReplacedGrantStopsTheNextCall`, `DaemonRequestAuditTests.recordsAReplacingGrant`, `ClaudeSearchTests`, `ClaudeSearchTests.findsClaudeInTheFoldersItsInstallersUse`, `ClaudeSearchTests.runsClaudeWithItsFolderOnPATHAndTheHome`, `ClaudeSearchTests.endsACommandPastItsTime`, `ClaudeSearchTests.endsACommandWhenCancelled`, `ClaudeSearchTests.endsOnceTheCommandEndsWhateverItStarted`, `ClaudeSearchTests.endsPastItsTimeWhateverTheCommandStarted`, `ClientRegistrarTests`, `ClientRegistrarTests.readsClaudeCodeWhereCLAUDE_CONFIG_DIRSays`, `ClientRegistrarTests.linesShowOnlyWhatDiffers`, `ClientListingTests.showsArgumentsThatNameNoProfile`, `ServerCommandTests`, `ClientErrorTests.namesNoOSMatesCommand`, `AccessibilityTests`, `AccessibilityTests.aTreeReadBackKeepsTheShapeOfACapture`, `AccessibilityTests.escapesEveryStringOfATree`, `RecordingsModelTests`, `RecordingModelTests`, `MachineSettingsModelTests`, `MachineSettingsModelTests.listsTheAgentsThatMayUseTheMachine`, `MachineSettingsModelTests.agentsPaneHoldsTheRecordingSetting`, `RecordingFileReaderTests`, `PNGScreenTests`, `AsciicastTextTests`, `AppLinkTests`, `AppLinkTests.activityAndRecordingsRoundTrip`, `AppLinkTests.refusesAQueryOnThem`, `AgentAppsUITests`, `AgentActivityUITests.testStaysQuietWhileOpen`, `AgentActivityUITests.testShowsAnAgentsCallsLive`, `MachineSettingsUITests.testAgentsPane`, `AppLinkUITests`, `IntegrationTests.Audit.pagesTheNewestRecordsFirst`, `IntegrationTests.Recording.readsWhatTheAppReads`, `IntegrationTests.AgentSafety.aReplacingAllowTakesThePlaceOfTheGrants`, `CredentialsModelTests`,
-`CredentialWordsTests`, `CredentialsScreenshots`, `AgentCredentialsUITests`.
+  the focus. In the app, the first text field a person focuses in a session pays it, which can be this sheet's.
+- Under 12 busy loops besides other builds, every change and tail call showed within a second less the main
+  thread's waits for a core.

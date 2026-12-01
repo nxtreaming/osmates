@@ -26,7 +26,7 @@ import Testing
         let clock = clock
         trail = AuditTrail(
             store: auditStore, heads: FakeAuditHeads(),
-            identity: AuditTrail.Identity(build: "b", version: "1", processIdentifier: 1, account: "dat"),
+            identity: AuditTrail.Identity(build: "b", version: "1", processIdentifier: 1, account: "me"),
             now: { clock.now })
         recorder = SessionRecorder(store: store, source: source, audit: trail, now: { clock.now })
         source.add(Self.machine)
@@ -55,20 +55,14 @@ import Testing
         return seq
     }
 
-    func eventually(_ condition: () throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !(try condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(try condition())
-    }
-
     // A recorded session whose video timed one click and one typed line, with its files where the Mac keeps them.
     func recorded() async throws -> (RecordingID, [UInt64]) {
         await trail.open()
         let click = try await request("input_actions", "1", "perform")
         let id = try #require(store.ids.first)
-        try await eventually { store.lines(of: id).contains { $0.type == .video } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            store.lines(of: id).contains { $0.type == .video }
+        }
         store.seed(id, machine: Self.machine.id, files: [RecordingFiles.video(1): Self.video])
         let typed = try await request("type_text", "2", "perform")
         var press = TrajectoryInput(action: .type)

@@ -17,7 +17,7 @@ import Testing
             diskSize: diskSize,
             network: .nat(macAddress: mac),
             source: ImageSource(image: "debian-13", digest: "sha512:abc"),
-            account: GuestAccount(user: "dat"),
+            account: GuestAccount(user: "me"),
             createdAt: Date(timeIntervalSince1970: 1_791_400_000)
         )
     }
@@ -30,7 +30,7 @@ import Testing
         let bundle = MachineBundle(library: URL(filePath: "/Machines"), id: machine.id)
         #expect(machine.spec(in: bundle).discDrives == [DiscDrive()])
         #expect(!String(decoding: try machine.encoded(), as: UTF8.self).contains("\"disc\""))
-        let disc = URL(filePath: "/Users/dat/x.iso")
+        let disc = URL(filePath: "/Users/me/x.iso")
         machine.disc = disc
         #expect(machine.spec(in: bundle).discDrives == [DiscDrive(disc: disc)])
         let decoded = try MachineConfiguration.decode(try machine.encoded())
@@ -275,15 +275,15 @@ import Testing
 
     @Test func provisioningFollowsTheFrameworksRules() {
         #expect(throws: VirtualMachineSpecError.self) {
-            try GuestProvisioning(fullName: "Dat", user: "dat", password: "abc").validate()
+            try GuestProvisioning(fullName: "Jane", user: "me", password: "abc").validate()
         }
         #expect(throws: VirtualMachineSpecError.self) {
             try GuestProvisioning(fullName: "Root", user: "root", password: "secret").validate()
         }
-        #expect(throws: Never.self) { try GuestProvisioning(fullName: "Dat", user: "dat", password: "abcd").validate() }
+        #expect(throws: Never.self) { try GuestProvisioning(fullName: "Jane", user: "me", password: "abcd").validate() }
         // The set-up hands the password to sudo as one line (ADR-0080).
         #expect(throws: VirtualMachineSpecError.self) {
-            try GuestProvisioning(fullName: "Dat", user: "dat", password: "ab\ncd").validate()
+            try GuestProvisioning(fullName: "Jane", user: "me", password: "ab\ncd").validate()
         }
     }
 
@@ -490,7 +490,7 @@ extension MachineConfigurationTests {
         #expect(throws: ProcessorModelError.notOnThisEngine) { try machine.validate() }
         let made = MachineConfiguration(
             name: "dev", cpuCount: 2, memorySize: 2 << 30, diskSize: 16 << 30, network: nil,
-            account: GuestAccount(user: "dat"), processor: .standard)
+            account: GuestAccount(user: "me"), processor: .standard)
         #expect(throws: ProcessorModelError.notOnThisEngine) { try made.validate() }
     }
 

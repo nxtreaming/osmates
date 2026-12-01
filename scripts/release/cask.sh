@@ -73,6 +73,8 @@ check() {
     SERVER=""
     trap 'cleanup' EXIT
     brew tap-new --no-git "$TAP" >/dev/null
+    # Homebrew loads no cask from a tap it does not trust.
+    brew trust --tap "$TAP" >/dev/null
     local casks name="$TAP/osmates"
     casks="$(brew --repository "$TAP")/Casks"
     mkdir -p "$casks"
@@ -121,7 +123,10 @@ cleanup() {
         kill "$SERVER" 2>/dev/null || true
         wait "$SERVER" 2>/dev/null || true
     fi
-    [[ -z "${TAP:-}" ]] || brew untap --force "$TAP" >/dev/null 2>&1 || true
+    if [[ -n "${TAP:-}" ]]; then
+        brew untrust --tap "$TAP" >/dev/null 2>&1 || true
+        brew untap --force "$TAP" >/dev/null 2>&1 || true
+    fi
     [[ -z "${WORK:-}" ]] || rm -rf "$WORK"
 }
 

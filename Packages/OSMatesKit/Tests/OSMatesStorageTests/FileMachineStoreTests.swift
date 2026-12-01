@@ -25,7 +25,7 @@ extension FileMachineStore {
     let baseImage: URL
     let store: FileMachineStore
     let seed = CloudInitSeed(
-        instanceID: "instance-1", hostname: "dev", user: "dat", macAddress: MACAddress("02:05:a7:de:00:01")!)
+        instanceID: "instance-1", hostname: "dev", user: "me", macAddress: MACAddress("02:05:a7:de:00:01")!)
 
     init() throws {
         root = FileManager.default.temporaryDirectory.appending(
@@ -56,7 +56,7 @@ extension FileMachineStore {
     func configuration(name: String = "dev") -> MachineConfiguration {
         MachineConfiguration(
             name: name, cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30,
-            network: .nat(macAddress: seed.macAddress), account: GuestAccount(user: "dat"))
+            network: .nat(macAddress: seed.macAddress), account: GuestAccount(user: "me"))
     }
 
     // A console's end comes from the file's end, from its first whole UTF-8 sequence (ADR-0100 point 6).
@@ -305,7 +305,7 @@ extension FileMachineStore {
         var configuration = configuration()
         configuration.operatingSystem = .freeBSD
         let seed = NuageinitSeed(
-            instanceID: "i", hostname: "bsd", user: "dat", authorizedKeys: ["ssh-ed25519 AAAAC3Nza dat@mac"])
+            instanceID: "i", hostname: "bsd", user: "me", authorizedKeys: ["ssh-ed25519 AAAAC3Nza me@mac"])
 
         try await store.stage(configuration, rootDiskFrom: baseImage, seed: .nuageinit(seed), firmware: try firmware())
         try await store.commitStaged(configuration.id)
@@ -313,7 +313,7 @@ extension FileMachineStore {
         let iso = try Data(contentsOf: store.bundle(for: configuration.id).seed)
         #expect(iso.range(of: executable) == nil)
         #expect(iso.range(of: Data(CloudInitSeed.agentFileName.uppercased().utf8)) == nil)
-        #expect(iso.range(of: Data("ssh-ed25519 AAAAC3Nza dat@mac".utf8)) != nil)
+        #expect(iso.range(of: Data("ssh-ed25519 AAAAC3Nza me@mac".utf8)) != nil)
         #expect(iso.range(of: Data(CloudInitSeed.installScriptName.uppercased().utf8)) == nil)
     }
 
@@ -365,7 +365,7 @@ extension FileMachineStoreTests {
                     name: "arch", image: "omarchy", cpuCount: 2, memorySize: 4 << 30, diskSize: 8 << 30)))
         let answers = InstallerAnswers.omarchy(
             OmarchyAnswers(
-                hostname: "arch", user: "dat", diskSize: machine.diskSize, rootPasswordHash: "$6$s$root",
+                hostname: "arch", user: "me", diskSize: machine.diskSize, rootPasswordHash: "$6$s$root",
                 userPasswordHash: "$6$s$user"))
 
         let staging = try await store.stageLinuxInstall(machine, media: baseImage, answers: answers, seed: seed)
@@ -436,7 +436,7 @@ extension FileMachineStoreTests {
         var machine = configuration(name: "win")
         machine.operatingSystem = .windows
         let answers = WindowsAnswerFile(
-            computerName: "WIN", user: "dat", password: "secret", scale: 2, setup: Self.windowsSetup)
+            computerName: "WIN", user: "me", password: "secret", scale: 2, setup: Self.windowsSetup)
         let exists = { (file: URL) in FileManager.default.fileExists(atPath: file.path) }
         let agent = root.appending(path: "osmates-agent-windows-arm64.exe")
         let executable = Data("MZ a recognisable executable".utf8)
@@ -608,7 +608,7 @@ extension FileMachineStoreTests {
             try await store.stageWindows(
                 machine, firmware: firmware,
                 answerFile: WindowsAnswerFile(
-                    computerName: "WIN", user: "dat", password: "secret", scale: 2, setup: Self.windowsSetup),
+                    computerName: "WIN", user: "me", password: "secret", scale: 2, setup: Self.windowsSetup),
                 clock: RealTimeClockOffset(seconds: 0))
         }
         #expect(!FileManager.default.fileExists(atPath: staging.answerFile.path))
@@ -627,7 +627,7 @@ extension FileMachineStoreTests {
             try await store.stageWindows(
                 machine, firmware: firmware,
                 answerFile: WindowsAnswerFile(
-                    computerName: "WIN", user: "dat", password: "secret", scale: 2, setup: Self.windowsSetup),
+                    computerName: "WIN", user: "me", password: "secret", scale: 2, setup: Self.windowsSetup),
                 clock: RealTimeClockOffset(seconds: 0))
         }
         #expect(await leftovers().isEmpty)

@@ -1,5 +1,4 @@
 import Foundation
-import OSMatesDomain
 
 // A worker whose rejoin met an osmatesd of another build announces its machine and serves `end` (ADR-0093 point 14).
 public protocol ForeignWorkerLink: Sendable {

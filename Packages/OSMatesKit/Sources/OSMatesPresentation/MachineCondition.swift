@@ -122,8 +122,6 @@ public struct MachineCondition: Hashable, Sendable {
     public var isMoving: Bool
     // A start from this surface that waits for the machine to run.
     public var isStartInFlight: Bool
-    // What an interrupted creation needs again to resume (ADR-0122).
-    public var neededFile: InstallationFileKind?
     public var isInstallationPaused: Bool
     public var shutdownWait: ShutdownWait?
     public var isShutDownRequested: Bool
@@ -147,7 +145,7 @@ public struct MachineCondition: Hashable, Sendable {
         canSuspendNow: Bool = false, suspendKeepsWindow: Bool = false, isSnapshotPending: Bool = false,
         hasDiscDrive: Bool = true, hasDisc: Bool = false, takesDiscsWhileRunning: Bool? = nil,
         isChangingDisc: Bool = false, isCompacting: Bool = false, isExporting: Bool = false, isMoving: Bool = false,
-        isStartInFlight: Bool = false, neededFile: InstallationFileKind? = nil, isInstallationPaused: Bool = false,
+        isStartInFlight: Bool = false, isInstallationPaused: Bool = false,
         shutdownWait: ShutdownWait? = nil, isShutDownRequested: Bool = false, isShutDownUnanswered: Bool = false,
         isSuspending: Bool = false, isInstallingDrivers: Bool = false, showsBasicDisplay: Bool = false,
         otherBuild: String? = nil, network: GuestNetwork? = nil, usesMicrophone: Bool = false, volume: String? = nil
@@ -174,7 +172,6 @@ public struct MachineCondition: Hashable, Sendable {
         self.isExporting = isExporting
         self.isMoving = isMoving
         self.isStartInFlight = isStartInFlight
-        self.neededFile = neededFile
         self.isInstallationPaused = isInstallationPaused
         self.shutdownWait = shutdownWait
         self.isShutDownRequested = isShutDownRequested
@@ -228,7 +225,6 @@ extension MachineCondition {
             canUndoAgentSession: info?.sessionSnapshot != nil, canSuspendNow: entry.workerCanSuspend,
             hasDiscDrive: entry.configuration != nil, hasDisc: entry.disc != nil,
             isCompacting: entry.compaction != nil, isExporting: entry.export != nil, isMoving: entry.move != nil,
-            neededFile: entry.neededFileKind,
             isInstallationPaused: entry.installationPause != nil, shutdownWait: entry.shutdownWait,
             network: entry.network, usesMicrophone: entry.microphone?.reachesGuest == true, volume: entry.volume)
     }

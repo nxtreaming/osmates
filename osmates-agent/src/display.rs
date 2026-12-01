@@ -265,12 +265,8 @@ fn apply_mode(
 
 #[cfg(any(target_os = "linux", all(test, unix)))]
 fn shown_mode(mode: Option<(u32, u32)>) -> Result<Shown, RpcError> {
-    let (width, height) = mode.ok_or_else(|| {
-        RpcError::new(
-            RpcError::SYSTEM_ERROR,
-            "xrandr shows no connected output with a mode",
-        )
-    })?;
+    let (width, height) =
+        mode.ok_or_else(|| RpcError::failed("xrandr shows no connected output with a mode"))?;
     Ok(Shown {
         width,
         height,
@@ -436,12 +432,7 @@ mod windows {
         }
         let (width, height) = gpu_alone()
             .map_err(failed("cannot read the displays"))?
-            .ok_or_else(|| {
-                RpcError::new(
-                    RpcError::SYSTEM_ERROR,
-                    "Windows does not show the GPU's display alone",
-                )
-            })?;
+            .ok_or_else(|| RpcError::failed("Windows does not show the GPU's display alone"))?;
         Ok(Shown {
             width,
             height,
@@ -493,10 +484,7 @@ mod windows {
             if Instant::now() >= deadline {
                 return Err(match result {
                     Err(error) => RpcError::system("cannot set the display's mode", &error),
-                    Ok(()) => RpcError::new(
-                        RpcError::SYSTEM_ERROR,
-                        format!("Windows does not show {width} x {height}"),
-                    ),
+                    Ok(()) => RpcError::failed(format!("Windows does not show {width} x {height}")),
                 });
             }
             thread::sleep(Duration::from_millis(100));
@@ -801,7 +789,7 @@ Virtual-1 connected 1600x900+0+0 (normal left inverted right x axis y axis) 0mm 
 
     fn screen(session_type: SessionType) -> Screen {
         Screen {
-            user: "dat".into(),
+            user: "me".into(),
             session_type,
             display: Some(":0".into()),
             session: "2".into(),
@@ -1041,12 +1029,8 @@ Virtual-1 connected 1600x900+0+0 (normal left inverted right x axis y axis) 0mm 
         let last = xrandr.calls.last().unwrap().1;
         assert!(last < LINUX_DEADLINE, "{last:?}");
 
-        let mut failing = FakeXrandr::new(|_, _| {
-            Err(RpcError::new(
-                RpcError::SYSTEM_ERROR,
-                "xrandr did not answer in time",
-            ))
-        });
+        let mut failing =
+            FakeXrandr::new(|_, _| Err(RpcError::failed("xrandr did not answer in time")));
         let deadline = failing.deadline();
         assert_eq!(
             apply_mode(&mut failing, wanted(), deadline)

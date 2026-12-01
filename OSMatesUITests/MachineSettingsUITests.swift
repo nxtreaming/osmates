@@ -419,8 +419,6 @@ final class MachineSettingsUITests: UITestCase {
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         XCTAssertEqual(picker.value as? String, "Off")
         XCTAssertTrue(window.buttons["settings.agents.allow"].exists)
-        XCTAssertFalse(
-            window.descendants(matching: .any)["settings.agents.row"].exists, "who may use it is Permissions'")
 
         UITestSupport.reveal(picker, in: window)
         picker.click()

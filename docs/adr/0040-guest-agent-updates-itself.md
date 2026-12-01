@@ -152,7 +152,7 @@ Control, when it is on, blocks unsigned code it cannot vouch for.
 - The bootstrap is fixed for good. Everything else changes freely, protocol numbers included, since two builds never
   use more than the bootstrap with each other.
 - Agents built before this change do not identify themselves. The worker refuses them at once with that reason, as an
-  agent it could not update, and development machines get the new agent by hand once.
+  agent it could not update, and a machine with one gets the new agent by hand once.
 - A Windows agent that cannot serve after an update is put back, so the next app can try again, unless the machine
   stops while `install` waits for it. On macOS it stays until the package is installed by hand, as the first time;
   on Linux until the next boot installs the seed's.
@@ -163,7 +163,7 @@ Control, when it is on, blocks unsigned code it cannot vouch for.
   itself has been started once.
 - Until signing is available, Defender or Smart App Control may refuse a new agent. Its `install` then does not run, the old agent
   says why, and requests fail with that reason. With Smart App Control on, an unsigned agent does not run at all.
-  On the Windows 11 development machine, where Smart App Control is in evaluation mode, Defender found nothing after
+  On a Windows 11 machine where Smart App Control is in evaluation mode, Defender found nothing after
   any update. Windows may switch it on later, and it then refuses the next unsigned agent.
 - A program that runs the agent's executable, today the clipboard helper for at most 10 seconds, delays an update on
   Windows until it ends. A helper that lives in a user session has to end when the service
@@ -210,5 +210,7 @@ Control, when it is on, blocks unsigned code it cannot vouch for.
   it takes.
 - Amended by [ADR-0114](0114-windows-driver-updates-and-display-recovery.md): after an update and the clock, and before `agentConnected` and before it serves, the
   agent installs the app's Windows driver set when the start asks for it.
-
-Tests: `keeps_the_bootstrap`, `GuestAgentChannelTests`, `GuestAgentClientTests`, `VirtualMachineRunnerTests`, `GuestAgentPackagesTests`, `GuestAgentIdentityTests`, `VirtualMachineToolboxTests.describesTheAgent`, `IntegrationTests.AgentUpdate`, `IntegrationTests.MacOS`, `IntegrationTests.Windows`, `sendsAnUpdateARestartCutShortAgain`, `sendsAgainUntilTheWaitHasPassed`, `aFailureTheAgentNamesAfterARestartEndsTheUpdate`, `triesAPairARestartFailedAgain`, `a_shutdown_at_the_stop_outlasts_the_old_agent_without_a_record`, `a_shutdown_before_the_process_is_known_sleeps_for_good_without_a_record`, `a_shutdown_after_the_move_puts_the_old_agent_back_without_a_record`, `osmates-agent tests`, `update`, `install`, `server`, `AgentCore`, `AgentProtocol`, `CloudImages`, `DaemonRestart`, `DisplayControl`, `GuestAgent`, `HypervisorEngine`, `MultiInstanceWorker`, `NetworkHandoff`, `Snapshots`.
+- 2026-12-01, point 3: -32002's data carries `identity` only, without `versions`, and `hello`'s result no longer
+  names the agent's methods. The host never read either, so it still takes a 0.1.0 agent's `hello` and updates it.
+  A `hello` without `identity`, in its result or in -32002's data, is a protocol error that closes the connection,
+  as every agent sends one; the refusal that asked to install such an agent again by hand is gone.

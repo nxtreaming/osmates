@@ -64,7 +64,7 @@ python() {
     die "spdx-tools needs CPython 3.10 to 3.14 on the PATH, such as Homebrew's: brew install python@3.14"
 }
 
-# Wheels only, each checked by its SHA-256 in the lock, as the release job holds the signing keychain.
+# Wheels only, each checked by its SHA-256 in the lock, as a release runs beside the signing identities.
 validator() {
     local interpreter problems
     if ! cmp -s "$REQUIREMENTS" "$SPDX_TOOLS/requirements.txt"; then

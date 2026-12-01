@@ -11,7 +11,7 @@ extension MachineLibraryTests {
         let machine = MachineConfiguration(
             name: name, operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
             network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
-            display: DisplaySpec(width: 1600, height: 900), account: GuestAccount(user: "dat"))
+            display: DisplaySpec(width: 1600, height: 900), account: GuestAccount(user: "me"))
         try await store.update(machine)
         return machine
     }

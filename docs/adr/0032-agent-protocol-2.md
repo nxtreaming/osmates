@@ -128,5 +128,3 @@ copy into the guest ran at 4 MB/s, and often stopped.
 - [ADR-0202](0202-app-window-spike.md) adds `windows/watch` on 2026-11-13, which the Windows agent answers from its
   resident session helper with one app's top-level windows, long-polled on WinEvent hooks, and the Linux and macOS
   agents with -32007. Only a Debug worker's app window spike asks.
-
-Tests: `GuestAgentClientTests`, `XHCITests`, `USBSerialPortTests`, `HostFilesFromGuestTests.archivesAFileWithHolesWhole`, `IntegrationTests.AgentCore`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`, `osmates-agent tests`.

@@ -8,7 +8,7 @@ import Testing
 extension IntegrationTests.AgentCore {
     // A Debian source with git, for sandboxes. A clone or a run of a source still stopping is refused.
     func sandboxSource(in environment: IntegrationEnvironment) async throws -> String {
-        let name = try machine("dv02-src", in: environment)
+        let name = try machine("workspace-src", in: environment)
         do {
             _ = try environment.guestOutput(
                 name, "sh", "-c", "DEBIAN_FRONTEND=noninteractive apt-get -qq update && apt-get -qq install -y git")
@@ -25,7 +25,7 @@ extension IntegrationTests.AgentCore {
     }
 
     func sandbox(of source: String, in environment: IntegrationEnvironment) throws -> String {
-        let name = "dv02-sbx-\(UUID().uuidString.prefix(6).lowercased())"
+        let name = "workspace-sbx-\(UUID().uuidString.prefix(6).lowercased())"
         let cloned = try environment.run(environment.cli, "vm", "clone", source, name, "--preset", "agent-sandbox")
         #expect(cloned.contains("Agent sandbox"), "\(cloned)")
         try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-13
 ---
 
@@ -251,17 +251,3 @@ Every page and file below was read on 2026-11-13.
 - **Locking root's password:** with no sudo, root would have no way in.
 - **`osmates ssh` without the agent:** the address from the DHCP lease the egress filter sees, a host key the seed
   carries and the machine's key in the account would do it. That is a change of its own.
-
-Tests: `WindowsImageFileTests.readsWindowsServersList`, `WindowsImageFileTests.refusesWindowsServer`,
-`WindowsImageFileTests.tellsWindowsServerFromAClientByItsEditionID`,
-`WindowsImageFileTests.keepsServerCoreAloneOfSpacedTypes`, `WindowsImageFileTests.saysWhyMediaCannotInstall`,
-`WindowsImageFileTests.aChildGivesOnlyTheReadersReasons`, `WindowsMediaTests.windowsServerSaysWhatMicrosoftPublishes`,
-`WindowsMediaTests.holdsWindows`, `ExplanationTextTests.aRefusalBeforeTheCopyHasNoResume`,
-`MachineCreatorOpenedFileTests.showsAWrongWindowsISOOnTheWindowsForm`,
-`IntegrationTests.Library.refusesWindowsMediaItCannotInstall`, `NuageinitSeedTests`, `FreeBSDImageChecksumTests`,
-`MachineTemplateTests.theFreeBSDTemplateRunsItsCloudImageOnTheEngine`,
-`MachineTemplateTests.listsTheCloudImagesADiskImageMacOSAndWindows`, `MachineLibraryFreeBSDTests`,
-`ImageUnpackerTests.takesTheCatalogsRawInXZ`, `ClipboardTests.sharingDirections`,
-`UsageDayTests.countsFreeBSDMachinesUnderTheirOwnSystem`,
-`FileMachineStoreTests.putsNoGuestAgentOnANuageinitSeed`,
-`IntegrationTests.FreeBSDOnTheEngine`.

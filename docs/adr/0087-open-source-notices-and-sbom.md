@@ -36,7 +36,7 @@ What their licenses ask of a binary:
   and a link to WinFsp's repository in its UI and documentation, and is not linked or distributed with proprietary
   software. Under GPLv3 6(d), object code offered for download needs its source offered from the same place.
 
-The licensing decision (2026-10-11) is: official builds are MIT like the source, and companies pay per user
+The licensing decision is: official builds are MIT like the source, and companies pay per user
 for the official builds' service under service terms, so WinFsp stays in the disk image. The notices open from the
 Help menu, with one line in About; each release's SBOM is `OSMates-<version>.spdx.json` beside the disk image and each
 enclosure, linked in the release notes; `winfsp-2.1-source.tar.gz` sits beside the disk image of every release that
@@ -154,7 +154,7 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
   on 2026-11-05: the private beta gives testers in the OSMates Discord
   gated DMGs before the repository is public; anyone else still waits for it.
 - The window's words are in the app's String Catalog; notices are never translated. `AcknowledgmentsUITests` needs a
-  signed app and Automation Mode, so it runs with `make uitest` on the development Mac.
+  signed app and Automation Mode, so it runs with `make uitest` on a Mac.
 
 ## Alternatives
 
@@ -221,5 +221,5 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
 - Point 2 is amended by [ADR-0212](0212-account-sign-in-and-entitlements.md) on 2026-11-28: a manifest's
   `officialAppOnly` marks a component that only the official app's private package links. The document names it only
   in a build that carries the license agreement, so a build from source lists only what it links.
-
-Tests: `SPDXDocumentTests`, `AcknowledgmentsTests`, `LicenseExpressionTests`, `LicensePolicyTests`, `CargoMetadataTests`, `ComponentManifestTests`, `SBOMBuilderTests`, `AcknowledgmentsModelTests`, `WindowsDriverTests.matchesTheComponentManifest`, `SecureBootCertificateTests`, `FirmwarePackageTests.matchesTheComponentManifest`, `IntegrationTests.Acknowledgments`, `theBundleCarriesAValidDocument`, `everyFileInWindowsDriversBelongsToAComponent`, `theAgentsCratesMatchCargoTree`, `theAgentPackagesMatchGuestAgentsJSON`, `everyFrameworkInTheBundleIsAComponent`, `theCLIPrintsTheAppsVersion`, `AcknowledgmentsUITests`, `AcknowledgmentsModelTests.searchesWordByWord`, `MenuBarScreenshots.acknowledgments`, `testFindSearchesWordByWord`, `testTheDetailIsAFormAboveTheNotice`.
+- Point 10 is amended on 2026-12-01: no workflow makes releases, so nothing attests the SBOM. A release keeps its SBOM
+  and WinFsp's source beside the disk image; an attestation waits for a workflow that releases.

@@ -60,7 +60,7 @@ public struct FileDiagnosticReports: DiagnosticReports {
     private func files(in url: URL, folder: DiagnosticReportFile.Folder, prefix: String, since date: Date) throws
         -> [DiagnosticReportFile]
     {
-        let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey]
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]
         return try FileManager.default.contentsOfDirectory(
             at: url, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
         ).compactMap { file in
@@ -68,8 +68,7 @@ public struct FileDiagnosticReports: DiagnosticReports {
                 let values = try? file.resourceValues(forKeys: Set(keys)), values.isSymbolicLink != true,
                 values.isRegularFile == true, let modified = values.contentModificationDate, modified >= date
             else { return nil }
-            return DiagnosticReportFile(
-                folder: folder, name: prefix + file.lastPathComponent, modified: modified, size: values.fileSize ?? 0)
+            return DiagnosticReportFile(folder: folder, name: prefix + file.lastPathComponent, modified: modified)
         }
     }
 

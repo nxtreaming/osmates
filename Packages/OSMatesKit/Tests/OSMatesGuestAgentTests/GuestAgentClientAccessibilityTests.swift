@@ -239,15 +239,15 @@ import Testing
 
     @Test func aPromptNamesItselfAndHowToAnswerIt() async throws {
         let message = "a User Account Control prompt shows, which no program of the user's can read"
-        let client = try await Self.refusing(-32008, message, ["user": "dat", "prompt": "elevation"]).connect()
+        let client = try await Self.refusing(-32008, message, ["user": "me", "prompt": "elevation"]).connect()
 
-        await #expect(throws: ServiceError.guestPromptShows(machine: nil, user: "dat")) {
+        await #expect(throws: ServiceError.guestPromptShows(machine: nil, user: "me")) {
             try await client.accessibilityTree(AccessibilityTreeRequest(), epoch: 1, display: Self.shown)
         }
-        let text = ServiceError.guestPromptShows(machine: nil, user: "dat").description
+        let text = ServiceError.guestPromptShows(machine: nil, user: "me").description
         #expect(text.contains("User Account Control prompt") && text.contains("with keys"))
 
-        for details: [String: Any] in [["user": "dat", "prompt": "credentials"], ["prompt": "elevation"]] {
+        for details: [String: Any] in [["user": "me", "prompt": "credentials"], ["prompt": "elevation"]] {
             let other = try await Self.refusing(-32008, message, details).connect()
             await #expect(throws: ServiceError.self) {
                 try await other.accessibilityTree(AccessibilityTreeRequest(), epoch: 1, display: Self.shown)
@@ -288,7 +288,7 @@ import Testing
     @Test func otherPermissionDataClosesTheConnection() async throws {
         let message = "macOS has not allowed OSMates Agent to use accessibility features"
         for details: [String: Any]? in [
-            nil, ["permission": "screen"], ["permission": "accessibility", "user": "dat"], ["permission": 7], [:],
+            nil, ["permission": "screen"], ["permission": "accessibility", "user": "me"], ["permission": 7], [:],
             ["permission": "accessibility", "scope": "all"], ["permission": "accessibility", "user": NSNull()],
         ] {
             let client = try await Self.refusing(-32011, message, details).connect()
@@ -333,7 +333,7 @@ import Testing
     @Test func readsTheGuestsAccessibilityPermission() async throws {
         for (reported, allowed) in [("allowed", true), ("notAllowed", false)] as [(String?, Bool?)] + [(nil, nil)] {
             var session: [String: Any] = [
-                "graphical": true, "user": "dat", "loginScreen": false, "locked": NSNull(), "dialogs": [],
+                "graphical": true, "user": "me", "loginScreen": false, "locked": NSNull(), "dialogs": [],
             ]
             session["accessibility"] = reported
             let json = try JSONSerialization.data(withJSONObject: session)
@@ -343,7 +343,7 @@ import Testing
             let client = try await agent.connect()
             #expect(
                 try await client.sessionState()
-                    == GuestSessionState(isGraphical: true, user: "dat", isAccessibilityAllowed: allowed),
+                    == GuestSessionState(isGraphical: true, user: "me", isAccessibilityAllowed: allowed),
                 "\(String(describing: reported))")
         }
 
@@ -352,7 +352,7 @@ import Testing
                 ScriptedAgent.result(
                     id,
                     [
-                        "graphical": true, "user": "dat", "loginScreen": false, "locked": NSNull(), "dialogs": [],
+                        "graphical": true, "user": "me", "loginScreen": false, "locked": NSNull(), "dialogs": [],
                         "accessibility": "maybe",
                     ])
             ])
@@ -412,7 +412,7 @@ import Testing
                     "pattern": "Invoke", "answered": true, "effect": "unknown",
                     "element": element(["ref": text, "depth": 1]),
                 ])
-            default: try Self.refusing(-32008, "a prompt shows", ["user": "dat", "prompt": text])
+            default: try Self.refusing(-32008, "a prompt shows", ["user": "me", "prompt": text])
             }
         let client = try await agent.connect()
         let call = {

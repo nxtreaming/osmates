@@ -37,20 +37,20 @@ import Testing
         let control = try await world.run(machine)
         control.holdScreenshots()
         let job = try await snapshot()
-        try await world.eventually { control.screenshotsHeld > 0 }
+        try await eventually(timeout: .seconds(20)) { control.screenshotsHeld > 0 }
 
         let running = await world.jobs.runningJobs()
 
         #expect(running.map(\.id) == [job.id] && running.first?.machine == "dev")
         control.releaseScreenshots()
-        try await world.eventually { await world.jobs.runningJobs().isEmpty }
+        try await eventually(timeout: .seconds(20)) { await world.jobs.runningJobs().isEmpty }
     }
 
     @Test func reportsEndedJobsUnreadUntilTheirStatusIsRead() async throws {
         let machine = try await world.createMachine()
         _ = try await world.run(machine)
         let job = try await snapshot()
-        try await world.eventually { await world.jobs.runningJobs().isEmpty }
+        try await eventually(timeout: .seconds(20)) { await world.jobs.runningJobs().isEmpty }
 
         #expect(await world.jobs.hasUnreadEnded(within: .seconds(10)))
         #expect(!(await world.jobs.hasUnreadEnded(within: .zero)), "past its grace")

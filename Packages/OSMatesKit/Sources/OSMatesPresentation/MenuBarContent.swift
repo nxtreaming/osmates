@@ -72,10 +72,6 @@ public struct MenuBarContent: Hashable, Sendable {
             self.request = request
             self.mac = mac
         }
-
-        public var link: URL {
-            mac.map { RemoteApprovalLink(mac: $0, question: request.id).url } ?? request.id.url
-        }
     }
 
     // The question the item names and opens, the one the Agent Question window shows first, and how many wait in all.

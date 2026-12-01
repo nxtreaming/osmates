@@ -142,14 +142,14 @@ struct MachineDraftTests {
         let debian = try #require(MachineTemplate.named("debian-13"))
         var request = MachineRequest(template: debian, name: "builds")
         request.shares = [
-            SharedFolder(name: "Code", folder: URL(filePath: "/Users/dat/Code")),
-            SharedFolder(name: "Project", folder: URL(filePath: "/Users/dat/Code/project")),
+            SharedFolder(name: "Code", folder: URL(filePath: "/Users/me/Code")),
+            SharedFolder(name: "Project", folder: URL(filePath: "/Users/me/Code/project")),
         ]
         let problems = request.problems(template: debian, host: host)
         #expect(problems.map(\.field) == [.shares])
         #expect(problems.first?.description.contains("overlap") == true)
 
-        request.shares = [SharedFolder(name: "Code", folder: URL(filePath: "/Users/dat/Code"))]
+        request.shares = [SharedFolder(name: "Code", folder: URL(filePath: "/Users/me/Code"))]
         #expect(request.problems(template: debian, host: host).isEmpty)
     }
 }

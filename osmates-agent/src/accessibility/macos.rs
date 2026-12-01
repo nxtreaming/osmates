@@ -7,9 +7,10 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::time::Instant;
 
+use osmates_agent::tree::walk::Accessibility;
+
 use super::ax::source::{AxSource, System};
 use super::ax::{CgWindow, Frame, Mode, Screen, Setting, Value};
-use super::walk::Accessibility;
 use crate::cf::{self, Cf, Raw};
 use crate::protocol::RpcError;
 use ffi::Frameworks;
@@ -37,10 +38,8 @@ impl Native {
     pub fn new() -> Result<Native, RpcError> {
         let frameworks = ffi::frameworks()?;
         // SAFETY: the element is new and owned here.
-        let system_wide =
-            unsafe { Cf::owned((frameworks.create_system_wide)()) }.ok_or_else(|| {
-                RpcError::new(RpcError::SYSTEM_ERROR, "AX gave no system-wide element")
-            })?;
+        let system_wide = unsafe { Cf::owned((frameworks.create_system_wide)()) }
+            .ok_or_else(|| RpcError::failed("AX gave no system-wide element"))?;
         Ok(Native {
             frameworks,
             system_wide: Element(system_wide),

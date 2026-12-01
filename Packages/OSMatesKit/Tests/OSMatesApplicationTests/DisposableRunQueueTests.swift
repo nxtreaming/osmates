@@ -52,14 +52,6 @@ import Testing
         try await supervisor.library().machines.compactMap(\.configuration).first { $0.name.hasPrefix("base-run-") }
     }
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     func waits(_ job: JobStatus) async throws {
         try await eventually {
             let progress = try await jobs.job(job.id, waiting: .zero).progress

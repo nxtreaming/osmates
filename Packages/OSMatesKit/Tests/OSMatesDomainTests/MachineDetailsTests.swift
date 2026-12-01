@@ -33,13 +33,13 @@ import Testing
             network: .nat(macAddress: try #require(MACAddress("02:05:a7:de:00:01"))),
             display: DisplaySpec(width: 1280, height: 800),
             source: ImageSource(image: "debian-13", digest: "sha512:abc"),
-            account: GuestAccount(user: "dat"), createdAt: date, engine: .hypervisor, isEphemeral: true,
+            account: GuestAccount(user: "me"), createdAt: date, engine: .hypervisor, isEphemeral: true,
             owner: MachineOwner(processIdentifier: 42, startedAt: date), ownedByRun: true,
             origin: MachineOrigin(machine: VirtualMachineID(), name: "base"), clipboard: .both,
             shares: [], shortcuts: .pc, generation: MachineGeneration(value: UUID(), volume: nil),
             processor: .standard, requirements: .linux, creator: "agent", forwards: [], preset: .agentSandbox,
             workspace: WorkspaceRecord(
-                folder: "/Users/dat/app", guestPath: "/home/dat/app", isGitWorkTree: false, files: 1, bytes: 1),
+                folder: "/Users/me/app", guestPath: "/home/me/app", isGitWorkTree: false, files: 1, bytes: 1),
             partitionGrowth: .pending(64 << 30), firstAgentAnswer: date, agentAnsweredInLastRun: true,
             lastBuild: AppBuild(version: "0.9.1", signature: "a"), recording: .on, sound: .standard,
             camera: CameraSettings(on: true, device: "FaceTime HD Camera"), securityKey: true, keepsMacAwake: true,
@@ -48,7 +48,7 @@ import Testing
             windowsDriversUndone: "fedcba9876543210", rosetta: true, secureBoot: true, acceleratedGraphics: true,
             displayCount: 2, nestedVirtualization: true, highDynamicRange: true, guestNotice: GuestNotice(sequence: 1),
             imported: ImportRecord(.sample(), identity: .kept),
-            dataDisks: [], diskBus: .nvme, egress: .open, disc: URL(filePath: "/Users/dat/x.iso"),
+            dataDisks: [], diskBus: .nvme, egress: .open, disc: URL(filePath: "/Users/me/x.iso"),
             guestHostName: "dev-2", credentials: [], templateSince: date)
         machine.macOS = MacOSRecord(version: try #require(MacOSVersion("27.2")), reportedAt: date)
         machine.firmware = FirmwareRecord(version: "2025.02-8+deb13u1", sha256: String(repeating: "a", count: 64))

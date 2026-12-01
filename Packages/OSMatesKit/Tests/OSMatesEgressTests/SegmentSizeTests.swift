@@ -242,12 +242,12 @@ struct SegmentSizeTests {
         #expect(rig.link.frames == [syn])
     }
 
-    @Test func aSYNPastTheWaitGoesAsItCame() async {
+    @Test func aSYNPastTheWaitGoesAsItCame() async throws {
         let rig = Self.unreadRig()
         let syn = Self.syn()
         rig.send(syn)
         rig.clock.advance(seconds: Double(EgressFilter.routeWait) / 1e9)
-        await EgressFilterTests.waitFor { !rig.link.frames.isEmpty }
+        try await eventually(timeout: .seconds(2)) { !rig.link.frames.isEmpty }
         #expect(rig.link.frames == [syn])
         Self.answer(rig, .mtu(1492))
         #expect(rig.link.frames == [syn], "the late answer finds nothing waiting")

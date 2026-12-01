@@ -46,7 +46,7 @@ import Testing
     func configuration(name: String = "dev") -> MachineConfiguration {
         MachineConfiguration(
             name: name, cpuCount: 2, memorySize: 2 << 30, diskSize: 64 << 20,
-            network: .nat(macAddress: MACAddress("02:05:a7:de:00:01")!), account: GuestAccount(user: "dat"))
+            network: .nat(macAddress: MACAddress("02:05:a7:de:00:01")!), account: GuestAccount(user: "me"))
     }
 
     // A stopped machine's bundle: a sparse disk with data at its start, middle and end, its variables, and a snapshot.

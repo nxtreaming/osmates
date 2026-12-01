@@ -9,7 +9,7 @@
         static func windows(origin: MachineOrigin? = nil) -> MachineConfiguration {
             MachineConfiguration(
                 name: "gpu3d-dev", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
-                network: nil, account: GuestAccount(user: "dat"), origin: origin)
+                network: nil, account: GuestAccount(user: "me"), origin: origin)
         }
 
         static let base = MachineOrigin(machine: VirtualMachineID(), name: "winbase")

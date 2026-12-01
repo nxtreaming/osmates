@@ -166,7 +166,7 @@ public final class FakeConnection: Sendable {
         var reset = false
     }
 
-    private let state = Mutex((toForward: Direction(), toClient: Direction(), closed: false))
+    private let state = Mutex((toForward: Direction(), toClient: Direction()))
     private let changes = FakeSignal()
 
     // What one side reads: bytes, nil at the end, or an error after a reset.
@@ -220,13 +220,11 @@ public final class FakeConnection: Sendable {
             } else {
                 state.toForward.ended = true
             }
-            if byForward { state.closed = true }
         }
         changes.changed()
     }
 
     var isReset: Bool { state.withLock { $0.toClient.reset } }
-    var isClosedByForward: Bool { state.withLock { $0.closed } }
 }
 
 struct FakeHostStream: HostStream {
@@ -280,7 +278,6 @@ public struct FakeClient: Sendable {
     }
 
     public var wasReset: Bool { connection.isReset }
-    public var wasClosed: Bool { connection.isClosedByForward }
 }
 
 // A stream for the worker and the client's end of it, as a socket pair gives them.

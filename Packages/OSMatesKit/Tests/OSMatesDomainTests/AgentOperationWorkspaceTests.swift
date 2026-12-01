@@ -6,8 +6,8 @@ import Testing
 // A workspace's push and diff are host transfers, a run's workspace too (ADR-0077, ADR-0082 point 13);
 // AgentGateTests has the questions they raise and the folders that cover them.
 @Suite struct AgentOperationWorkspaceTests {
-    let dev = MachineFacts(id: VirtualMachineID(), name: "dev", account: "dat")
-    let diffs = "/Users/dat/Library/Application Support/OSMates/Workspaces"
+    let dev = MachineFacts(id: VirtualMachineID(), name: "dev", account: "me")
+    let diffs = "/Users/me/Library/Application Support/OSMates/Workspaces"
 
     func classify(_ job: JobRequest) throws -> [AgentOperation] {
         try AgentOperation.classify(job, by: "me", media: nil, diffs: diffs) { _ in dev }
@@ -22,11 +22,11 @@ import Testing
             .run(
                 RunRequest(
                     source: "dev", process: GuestProcessRequest(["make"]),
-                    workspace: WorkspaceRequest(folder: "/Users/dat/app"), diffOutput: "/Users/dat/out/app.patch")))
+                    workspace: WorkspaceRequest(folder: "/Users/me/app"), diffOutput: "/Users/me/out/app.patch")))
         #expect(run.map(\.kind) == [.run, .run, .copy, .copy])
         let (push, diff) = (question(run[2]), question(run[3]))
-        #expect(push?.direction == .toGuest && push?.hostPath == "/Users/dat/app" && push?.guestPath == "the workspace")
-        #expect(diff?.direction == .toMac && diff?.hostPath == "/Users/dat/out/app.patch")
+        #expect(push?.direction == .toGuest && push?.hostPath == "/Users/me/app" && push?.guestPath == "the workspace")
+        #expect(diff?.direction == .toMac && diff?.hostPath == "/Users/me/out/app.patch")
         #expect(
             run.dropFirst(2).allSatisfy { !$0.needsControl && $0.scopes == [.hostTransfer] }, "copies into the clone")
 
@@ -34,16 +34,16 @@ import Testing
             .run(
                 RunRequest(
                     source: "dev", process: GuestProcessRequest(["make"]),
-                    workspace: WorkspaceRequest(folder: "/Users/dat/app", guestPath: "/srv/app"))))
+                    workspace: WorkspaceRequest(folder: "/Users/me/app", guestPath: "/srv/app"))))
         #expect(question(defaulted[2])?.guestPath == "/srv/app")
         #expect(question(defaulted[3])?.hostPath == diffs)
     }
 
     @Test func pushAndDiffJobsAreCopies() throws {
         let push = try classify(
-            .workspacePush(machine: "dev", request: WorkspaceRequest(folder: "/Users/dat/app"), replace: false))
+            .workspacePush(machine: "dev", request: WorkspaceRequest(folder: "/Users/me/app"), replace: false))
         #expect(push.count == 1 && push[0].kind == .copy && push[0].needsControl, "into the machine, under its lease")
-        #expect(question(push.first)?.hostPath == "/Users/dat/app")
+        #expect(question(push.first)?.hostPath == "/Users/me/app")
         let diff = try classify(.workspaceDiff(machine: "dev", output: nil))
         #expect(diff.count == 1 && diff[0].kind == .copy && !diff[0].needsControl)
         #expect(question(diff.first)?.direction == .toMac && question(diff.first)?.hostPath == diffs)

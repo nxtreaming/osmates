@@ -46,13 +46,9 @@ pub struct Failure {
 
 impl Failure {
     pub fn new(build: &str, reason: &str) -> Failure {
-        let mut end = reason.len().min(MAX_REASON);
-        while !reason.is_char_boundary(end) {
-            end -= 1;
-        }
         Failure {
             build: build.to_string(),
-            reason: reason[..end].to_string(),
+            reason: reason[..reason.floor_char_boundary(MAX_REASON)].to_string(),
         }
     }
 

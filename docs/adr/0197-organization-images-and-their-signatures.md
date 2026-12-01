@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-13
 ---
 
@@ -127,8 +127,3 @@ date: 2026-11-13
   is kept only when that manifest names the image as its `subject`; one that is gone is left out. The manifest is read
   only for an entry whose type does not already match, at most 16 an index, each of at most 64 KiB and checked against
   its digest. end-12a's answers are read as before: the registry types them.
-
-Tests: `ImageSignatureTests`, `OrganizationImageTests`, `OrganizationImagesTests`, `OCIRegistryClientTests`,
-`ManagedProfileTests`, `ManagedPreferencesTests`, `EditionTests.proAddsTheDecidedFeaturesOnly`,
-`DaemonRequestAuditTests.recordsTheImageRepositoriesAndNeverALogin`, `TemplateTextTests`,
-`MachineCreatorModelTests` (the organization's images), `DomainFuzzTests` (`image-signature`), `GuideTests`.

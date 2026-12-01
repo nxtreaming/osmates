@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-14
 ---
 
@@ -147,9 +147,3 @@ endpoints.
   audio device does, and a packet its ring has none or no room for ends with Missed Service, a failed one with USB
   Transaction Error and an IN one past its TD's room with Isoch Buffer Overrun.
 - [ADR-0103](0103-fuzzing-parsers-of-untrusted-data.md) point 7: `usb-passthrough` drives isochronous streams.
-
-Tests: `IsochronousStreamTests`, `USBPassthroughIsochronousTests`,
-`XHCITests.reportsWhatTheDeviceMadeOfEachPacket`, `XHCITests.movesAPluggedDevicesIsochronousTDs`,
-`XHCIHotPlugTests.attachesDevicesWithIsochronousEndpoints`,
-`USBDescriptorsTests.readsTheBytesASuperSpeedEndpointMovesAnInterval`,
-`USBPassthroughDeviceTests.cutsEveryReplyToItsLength`, `HypervisorFuzzTests` (`usb-passthrough`).

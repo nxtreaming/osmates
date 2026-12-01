@@ -123,21 +123,13 @@ import Testing
             timing: timing ?? self.timing)
     }
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     @Test func thisNetworksListenerFollowsTheSettingAndOsmatesdsState() async throws {
         let service = FakeRemoteHelperService(settings: RemoteSettings(local: true, network: true))
         service.change { $0.machineNetworks = [IPRange("10.66.0.0/24")!] }
         let listening = Listening()
         let helper = helper(service, listening: listening)
         async let running = helper.run()
-        try await eventually { devices.reports == [.listening] }
+        try await eventually(timeout: .seconds(10)) { devices.reports == [.listening] }
         #expect(
             listening.started.withLock { $0?.machineNetworks } == [IPRange("10.66.0.0/24")!],
             "the machine networks are closed out before the first connection")
@@ -147,11 +139,13 @@ import Testing
             $0.pairingUntil = .now.addingTimeInterval(300)
             $0.machineNetworks = [IPRange("10.77.0.0/24")!]
         }
-        try await eventually { listening.states.withLock { $0.last?.paired } == [laptop] }
+        try await eventually(timeout: .seconds(10)) { listening.states.withLock { $0.last?.paired } == [laptop] }
         #expect(listening.states.withLock { $0.last?.machineNetworks } == [IPRange("10.77.0.0/24")!])
 
         service.change { $0.settings.network = false }
-        try await eventually { listening.closes.withLock { $0 } == 1 && devices.reports == [.listening, .off] }
+        try await eventually(timeout: .seconds(10)) {
+            listening.closes.withLock { $0 } == 1 && devices.reports == [.listening, .off]
+        }
         service.change { $0.settings.local = false }
         #expect(await running == .nothingOn)
     }
@@ -160,7 +154,9 @@ import Testing
         let service = FakeRemoteHelperService(settings: RemoteSettings(local: true, network: true))
         let helper = helper(service, listening: Listening(), failing: true)
         async let running = helper.run()
-        try await eventually { devices.reports.first.map { if case .failed = $0 { true } else { false } } ?? false }
+        try await eventually(timeout: .seconds(10)) {
+            devices.reports.first.map { if case .failed = $0 { true } else { false } } ?? false
+        }
         service.change { $0.settings = RemoteSettings() }
         #expect(await running == .nothingOn, "not cannotListen: Local listened")
     }
@@ -173,7 +169,7 @@ import Testing
         let dials = Dials()
         let helper = helper(service, listening: Listening(), dials: dials)
         async let running = helper.run()
-        try await eventually { dials.started.withLock { $0 } == [dial.id] }
+        try await eventually(timeout: .seconds(10)) { dials.started.withLock { $0 } == [dial.id] }
         service.change { $0.dials = [] }
         try await Task.sleep(for: .milliseconds(150))
         #expect(dials.started.withLock { $0 }.count == 1, "a dial runs once")
@@ -183,7 +179,7 @@ import Testing
         let silent = FakeRemoteHelperService(settings: RemoteSettings(network: true))
         let quiet = self.helper(silent, listening: Listening())
         async let waiting = quiet.run()
-        try await eventually { devices.reports.contains(.listening) }
+        try await eventually(timeout: .seconds(10)) { devices.reports.contains(.listening) }
         silent.goSilent()
         #expect(await waiting == .osmatesdSilent)
     }
@@ -195,7 +191,7 @@ import Testing
         let dials = Dials(answer: false)
         let helper = helper(service, listening: Listening(), dials: dials)
         async let running = helper.run()
-        try await eventually { dials.started.withLock { $0 } == [dial.id] }
+        try await eventually(timeout: .seconds(10)) { dials.started.withLock { $0 } == [dial.id] }
         try await Task.sleep(for: .milliseconds(100))
         #expect(dials.cancelled.withLock { $0 }.isEmpty, "osmatesd still waits")
 
@@ -217,24 +213,24 @@ import Testing
         let helper = helper(service, listening: Listening(), dials: dials, keychain: keychain, timing: patient)
         let started = ContinuousClock.now
         async let running = helper.run()
-        try await eventually { devices.reports == [.keyRefused(.needsPermission)] }
+        try await eventually(timeout: .seconds(10)) { devices.reports == [.keyRefused(.needsPermission)] }
         #expect(ContinuousClock.now - started < .seconds(5))
 
         let request = DeviceKeyRequest(number: 1, action: .allow)
         service.change { $0.keyRequest = request }
-        try await eventually { keychain.dialog.withLock { $0.count } == 1 }
+        try await eventually(timeout: .seconds(10)) { keychain.dialog.withLock { $0.count } == 1 }
         let dial = RemoteDial(address: "studio.local", pin: nil, mac: nil, route: .events)
         service.change { $0.dials = [dial] }
-        try await eventually { dials.started.withLock { $0 } == [dial.id] }
+        try await eventually(timeout: .seconds(10)) { dials.started.withLock { $0 } == [dial.id] }
         // osmatesd drops a dial once it has its socket; the helper may dial it again from a state it took before.
         service.change { $0.dials = [] }
         dials.end()
 
         keychain.answer()
-        try await eventually { devices.keysDone.map(\.0) == [request] }
+        try await eventually(timeout: .seconds(10)) { devices.keysDone.map(\.0) == [request] }
         #expect(devices.keysDone.first?.1 == .ready(DeviceFingerprint(spki: Data("this Mac".utf8))))
         service.change { $0.keyRequest = nil }
-        try await eventually { devices.reports == [.keyRefused(.needsPermission), .listening] }
+        try await eventually(timeout: .seconds(10)) { devices.reports == [.keyRefused(.needsPermission), .listening] }
         service.change { $0.settings = RemoteSettings() }
         #expect(await running == .nothingOn)
     }
@@ -247,9 +243,9 @@ import Testing
         let listening = Listening()
         let helper = helper(service, listening: listening, keychain: keychain)
         async let running = helper.run()
-        try await eventually { keychain.dialog.withLock { $0.count } == 1 }
+        try await eventually(timeout: .seconds(10)) { keychain.dialog.withLock { $0.count } == 1 }
         keychain.answer()
-        try await eventually { devices.keysDone.map(\.0) == [request] }
+        try await eventually(timeout: .seconds(10)) { devices.keysDone.map(\.0) == [request] }
         #expect(devices.keysDone.first?.1 == .ready(DeviceFingerprint(spki: Data("this Mac".utf8))))
         #expect(keychain.reads.withLock { $0 } == 0 && listening.started.withLock { $0 } == nil)
         #expect(devices.reports.isEmpty, "This Network says nothing while it is off")

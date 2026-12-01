@@ -245,7 +245,7 @@ extension IntegrationTests {
             let host = try #require(devices.reached.first, "the other side reaches this Mac")
             let device = try #require(devices.paired.first, "this Mac has the second identity paired")
 
-            let name = "rl18-mac-\(UUID().uuidString.prefix(6).lowercased())"
+            let name = "pairing-mac-\(UUID().uuidString.prefix(6).lowercased())"
             // screen_capture needs a display.
             try environment.run(
                 environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G", "--user", "osmates",
@@ -380,7 +380,7 @@ extension IntegrationTests {
                 addresses = run("ip", "-6", "-o", "addr", "show", "dev", interface, "scope", "link").stdout.split()
                 source = addresses[addresses.index("inet6") + 1].split("/")[0]
                 rule = ["OUTPUT", "-p", "tcp", "--sport", "40000:60999", "--tcp-flags", "RST", "RST", "-j", "DROP"]
-                table = ["inet", "osmates-rl18"]
+                table = ["inet", "osmates-pairing"]
                 if run("ip6tables", "-I", *rule).returncode == 0:
                     undo = ["ip6tables", "-D", *rule]
                 elif run("nft", "add", "table", *table).returncode == 0:
@@ -455,7 +455,7 @@ extension IntegrationTests {
             let prior = try await networkOn(environment)
             defer { restore(environment, prior) }
 
-            let name = "rl18-pair-\(UUID().uuidString.prefix(6).lowercased())"
+            let name = "pairing-guest-\(UUID().uuidString.prefix(6).lowercased())"
             try environment.run(
                 environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G", "--user", "osmates")
             defer { environment.remove(name) }

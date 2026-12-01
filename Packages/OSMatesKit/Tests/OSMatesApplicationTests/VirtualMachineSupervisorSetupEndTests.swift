@@ -103,7 +103,7 @@ extension VirtualMachineSupervisorTests {
         try await restarted.report(.stopped, detail: nil, for: id)
         launcher.exit(9)
 
-        try await until {
+        try await eventually {
             try await state(of: "win", in: restarted)
                 == .interrupted(
                     .failed(

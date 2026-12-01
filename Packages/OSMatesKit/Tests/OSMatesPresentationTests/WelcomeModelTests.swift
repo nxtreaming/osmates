@@ -22,7 +22,7 @@ import Testing
     let service: ForwardingService
     let library: LibraryModel
     let suite = "com.osmates.tests.welcome.\(UUID().uuidString)"
-    let keys = ["ssh-ed25519 AAAA dat@mac"]
+    let keys = ["ssh-ed25519 AAAA me@mac"]
 
     init() {
         self.init(host: .fake)
@@ -60,15 +60,8 @@ import Testing
     ) -> WelcomeModel {
         WelcomeModel(
             library: library, registration: registration ?? self.registration(),
-            preference: WelcomePreference(suite: suite), defaultUser: "dat", availableKeys: { [keys] in keys },
+            preference: WelcomePreference(suite: suite), defaultUser: "me", availableKeys: { [keys] in keys },
             updates: updates)
-    }
-
-    func until(_ condition: @MainActor () async throws -> Bool) async throws {
-        for _ in 0..<300 where !(try await condition()) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
     }
 
     func removeSuite() {
@@ -197,7 +190,7 @@ import Testing
     @Test func oneClickSizesCreatesMarksAndCloses() async throws {
         defer { removeSuite() }
         let running = Task { await library.run() }
-        try await until { library.isLoaded }
+        try await eventually(timeout: .seconds(3)) { library.isLoaded }
         await images.holdRequests()
         let welcome = welcome()
         #expect(welcome.createsByDefault)
@@ -209,11 +202,11 @@ import Testing
         #expect(library.startsWhenCreated("debian"))
         let created = try await jobs.jobs().filter { $0.kind == .createMachine }
         #expect(created.map(\.machine) == ["debian"])
-        try await until { library.items.first { $0.name == "debian" }?.isCreation == true }
+        try await eventually(timeout: .seconds(3)) { library.items.first { $0.name == "debian" }?.isCreation == true }
         let request = try #require(library.items.first { $0.name == "debian" }?.creation?.request)
         #expect(request.image == "debian-13" && request.display == nil)
         #expect(request.cpuCount == 4 && request.memorySize == 4 << 30 && request.diskSize == 32 << 30)
-        #expect(request.user == "dat" && request.authorizedKeys == keys)
+        #expect(request.user == "me" && request.authorizedKeys == keys)
         #expect(library.selectedItem?.name == "debian")
         await images.release()
         running.cancel()
@@ -242,7 +235,7 @@ import Testing
         let welcome = welcome()
 
         let click = Task { await welcome.createFirstMachine() }
-        try await until { await images.sizeQuestionsHeld == 1 }
+        try await eventually(timeout: .seconds(3)) { await images.sizeQuestionsHeld == 1 }
         #expect(welcome.isCreating)
         welcome.close()
         await images.releaseSizes()

@@ -6,7 +6,7 @@ import Testing
 // A writable share's return paths: the git folder's rows, the sieve, a link's way to one, what a comparison tells and
 // what the trail and the person get (ADR-0168).
 @Suite struct ShareReturnPathsTests {
-    static let share = SharedFolder(name: "repo", folder: URL(filePath: "/Users/dat/repo"))
+    static let share = SharedFolder(name: "repo", folder: URL(filePath: "/Users/me/repo"))
 
     @Test func countsTheGitFolderOfAShare() {
         #expect(ReturnPathRules.shareGroups(of: ".git/hooks/pre-commit") == [.hooks])
@@ -106,8 +106,8 @@ import Testing
         #expect(changes[1].before == "sha256 a, executable" && changes[1].now == "sha256 a2, executable")
         #expect(changes[0].now == nil && changes[2].before == nil)
         #expect(changes[3].now == "sha256 c, executable")
-        #expect(changes[2].macPath == "/Users/dat/repo/.vscode/tasks.json")
-        #expect(changes[0].shownInFinder == "/Users/dat/repo/.git/hooks")
+        #expect(changes[2].macPath == "/Users/me/repo/.vscode/tasks.json")
+        #expect(changes[0].shownInFinder == "/Users/me/repo/.git/hooks")
     }
 
     // What a scan did not reach, past where it stopped or in a folder it could not list, is not told as gone or new.

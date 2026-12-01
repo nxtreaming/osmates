@@ -15,11 +15,6 @@ final class SSHRecorder: Sendable {
         var editors: [(host: String, home: String)] = []
     }
 
-    static let includeLines = "# OSMates: osmates ssh-config uninstall removes these two lines.\nInclude \"~/x\""
-    static let createdLines =
-        "# OSMates made this file; osmates ssh-config uninstall removes these two lines and it.\n"
-        + "Include \"~/x\""
-
     let state = Mutex(State())
 
     var terminals: [String] { state.withLock { $0.terminals } }
@@ -40,7 +35,6 @@ final class SSHRecorder: Sendable {
 
     func setup() -> SSHSetup {
         SSHSetup(
-            includeLines: Self.includeLines, createdLines: Self.createdLines,
             backup: "~/.ssh/config.osmates-backup", command: "'/Applications/OSMates.app/Contents/Helpers/osmates'",
             includeStatus: {
                 self.state.withLock { state in

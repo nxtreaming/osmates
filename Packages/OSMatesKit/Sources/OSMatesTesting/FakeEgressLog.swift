@@ -10,7 +10,6 @@ public final class FakeEgressLog: EgressLog {
         var files: [URL: [Data]] = [:]
         var rotatedAway: [URL: Int] = [:]
         var written: [URL: Date] = [:]
-        var purges: [(folder: URL, cutoff: Date, keeping: Set<VirtualMachineID>)] = []
         var reads = 0
     }
 
@@ -52,10 +51,6 @@ public final class FakeEgressLog: EgressLog {
 
     public var files: [URL] {
         state.withLock { Array($0.files.keys) }
-    }
-
-    public var purgeCount: Int {
-        state.withLock { $0.purges.count }
     }
 
     public func setWritten(_ file: URL, at date: Date) {
@@ -112,7 +107,6 @@ public final class FakeEgressLog: EgressLog {
 
     public func purge(in folder: URL, writtenBefore cutoff: Date, keeping: Set<VirtualMachineID>) throws -> [URL] {
         state.withLock { state in
-            state.purges.append((folder, cutoff, keeping))
             let gone = state.written.filter { file, date in
                 file.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL && date < cutoff
                     && !keeping.contains { file.lastPathComponent == "\($0).jsonl" }

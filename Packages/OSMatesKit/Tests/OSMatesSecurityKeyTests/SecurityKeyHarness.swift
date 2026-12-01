@@ -53,16 +53,8 @@ struct SecurityKeyHarness {
 
     // Lets the person's answer wait until the key's own timer runs out.
     func timesOut() async throws {
-        try await waitFor { consent.isAsking && clock.sleepers > 0 }
+        try await eventually(timeout: .seconds(4), every: .milliseconds(2)) { consent.isAsking && clock.sleepers > 0 }
         clock.advance(by: SecurityKey.answerTime)
-    }
-
-    func waitFor(_ condition: @escaping @Sendable () -> Bool) async throws {
-        for _ in 0..<2000 {
-            if condition() { return }
-            try await Task.sleep(for: .milliseconds(2))
-        }
-        Issue.record("the condition did not come")
     }
 
     // authenticatorMakeCredential's parameters (CTAP 2.1, 6.1).

@@ -570,10 +570,6 @@ fn listed_actions(actions: &[Action]) -> String {
         .join(", ")
 }
 
-fn failed(message: String) -> RpcError {
-    RpcError::new(RpcError::SYSTEM_ERROR, message)
-}
-
 fn fault_message(fault: &Fault) -> String {
     match fault {
         Fault::Gone => "it is gone".to_string(),
@@ -1065,7 +1061,7 @@ impl<S: Source> Walker<'_, S> {
 fn fault_error(context: &str, fault: Fault) -> RpcError {
     match fault {
         Fault::Refused(error) => error,
-        fault => failed(format!("cannot read {context}: {}", fault_message(&fault))),
+        fault => RpcError::failed(format!("cannot read {context}: {}", fault_message(&fault))),
     }
 }
 
@@ -1171,7 +1167,7 @@ fn find<S: Source>(
         .find(reference)
         .map_err(|reason| RpcError::stale(reference, reason))?;
     let Some(node) = entry.node.clone() else {
-        return Err(failed(format!(
+        return Err(RpcError::failed(format!(
             "element {reference} is a window that was listed without its controls; read the elements again"
         )));
     };
@@ -1180,7 +1176,7 @@ fn find<S: Source>(
         Err(Fault::Gone) => return Err(RpcError::stale(reference, "it is gone")),
         Err(Fault::Refused(error)) => return Err(error),
         Err(fault) => {
-            return Err(failed(format!(
+            return Err(RpcError::failed(format!(
                 "element {reference} cannot be read: {}",
                 fault_message(&fault)
             )));
@@ -1254,7 +1250,7 @@ pub fn act<S: Source>(
     let reference = params.reference.as_str();
     let (node, props, focus) = find(source, refs, reference)?;
     if !props.enabled {
-        return Err(failed(format!(
+        return Err(RpcError::failed(format!(
             "{} is disabled; it takes {}",
             describe(&props),
             listed_actions(&props.takes)
@@ -1265,11 +1261,11 @@ pub fn act<S: Source>(
         .map_err(|refusal| {
             let element = describe(&props);
             match refusal {
-                Refusal::Unsuitable => failed(format!(
+                Refusal::Unsuitable => RpcError::failed(format!(
                     "{element} does not take that action; it takes {}",
                     listed_actions(&props.takes)
                 )),
-                Refusal::ReadOnly => failed(format!("{element} is read-only")),
+                Refusal::ReadOnly => RpcError::failed(format!("{element} is read-only")),
                 Refusal::NotANumber => {
                     RpcError::invalid_params(format!("{element} takes a number"))
                 }
@@ -1297,11 +1293,14 @@ pub fn act<S: Source>(
             });
         }
         Err(Fault::NotEnabled) => {
-            return Err(failed(format!("{} is disabled", describe(&props))));
+            return Err(RpcError::failed(format!(
+                "{} is disabled",
+                describe(&props)
+            )));
         }
         Err(Fault::Refused(error)) => return Err(error),
         Err(fault) => {
-            return Err(failed(format!(
+            return Err(RpcError::failed(format!(
                 "{} did not take the action: {}",
                 describe(&props),
                 fault_message(&fault)

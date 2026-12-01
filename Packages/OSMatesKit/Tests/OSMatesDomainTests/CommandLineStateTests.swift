@@ -38,9 +38,9 @@ struct CommandLineStateTests {
 
     @Test func anotherCopyNamesItsAppAndVersion() {
         let scan = CommandLineScan(
-            personal: .link(to: "/Users/dat/Downloads/OSMates.app/Contents/Helpers/osmates"),
+            personal: .link(to: "/Users/me/Downloads/OSMates.app/Contents/Helpers/osmates"),
             personalBuild: AppBuild(version: "0.3.0", signature: "aa"))
-        #expect(state(scan).personal == .anotherCopy(app: "/Users/dat/Downloads/OSMates.app", version: "0.3.0"))
+        #expect(state(scan).personal == .anotherCopy(app: "/Users/me/Downloads/OSMates.app", version: "0.3.0"))
     }
 
     @Test func aGoneCopyHasNoVersion() {
@@ -73,7 +73,7 @@ struct CommandLineStateTests {
     @Test func aCommandOfAnAppEndsInHelpersOsmates() {
         #expect(CommandLineLink.isOSMatesCommand(command))
         #expect(CommandLineLink.app(ofCommand: command) == thisApp)
-        #expect(CommandLineLink.isOSMatesCommand("/Users/dat/Applications/OSMates 2.app/Contents/Helpers/osmates"))
+        #expect(CommandLineLink.isOSMatesCommand("/Users/me/Applications/OSMates 2.app/Contents/Helpers/osmates"))
         #expect(!CommandLineLink.isOSMatesCommand("/x/osmates"))
         #expect(!CommandLineLink.isOSMatesCommand("/Applications/OSMates.app/Contents/MacOS/OSMates"))
         #expect(!CommandLineLink.isOSMatesCommand("/.app/Contents/Helpers/osmates"))

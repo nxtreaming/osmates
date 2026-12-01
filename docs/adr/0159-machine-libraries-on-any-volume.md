@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-09
 ---
 
@@ -136,5 +136,3 @@ HD", with one UUID, local, writable, `apfs`. `/Volumes` belongs to root and is n
 - copyfile(3) for the copy: it reads nothing back, and APFS fills a gap under 16 MiB between its writes.
 - Bundles named by their machine's name: ADR-0014 point 2 names them by identifier so that a rename moves nothing.
 - Deleting an offline machine, or forgetting it: its files are on the drive, which can come back with them.
-
-Tests: `FileMachineStoreVolumeTests`, `JobQueueTests.listsAMachineWhoseVolumeWentAsOffline`, `JobQueueTests.refusesEveryOperationOnAnOfflineMachine`, `JobQueueTests.anOfflineMachineKeepsItsName`, `JobQueueTests.aMachineComesBackWithItsVolume`, `JobQueueTests.movesAMachineAsAJob`, `JobQueueTests.aMacOSMachineMovedToADriveSaysWhatICloudDoes`, `JobQueueTests.refusesAMoveOfARunningMachine`, `JobQueueTests.refusesAMoveToTheVolumeItIsOn`, `JobQueueTests.refusesAVolumeNoMachineCanGoOn`, `JobQueueTests.refusesAMoveTheVolumeHasNoRoomFor`, `JobQueueTests.aCancelledMoveLeavesTheMachineWhereItWas`, `JobQueueTests.aMoveThatFailsHalfwayLeavesTheMachineWhereItWas`, `JobQueueTests.createsAMachineOnTheVolumeItsRequestNames`, `MachineLibraryTests.countsADownloadAgainstTheCachesVolume`, `MachineLibraryTests.aCachedImageIsCopiedOntoAnotherVolume`, `MachineLibraryImportTests.aConversionOutOfRoomNamesTheVolumeItWritesTo`, `AgentOperationTests.specFilesPasswordsSettingsAndSharesAreNeverAllowed`, `MachineVolumeActionsTests`, `MachineCreatorModelTests.takesTheVolumeChosenForTheMachine`, `MachineCreatorModelTests.aMacOSMachineOnADriveSaysWhatICloudDoes`, `MoveMachineScreenshots`, `AgentGateTests.anAgentLearnsNoBundlePath`, `ExplanationTextTests.kindsSayWhetherToTryAgainOrHandOverAnotherFile`, `ActionPlacementTests`, `SharedWordsTests`, `GuideTests`.

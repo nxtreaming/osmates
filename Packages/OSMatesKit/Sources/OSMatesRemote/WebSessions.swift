@@ -19,9 +19,8 @@ public actor WebSessions {
     struct Challenge {
         var bytes: Data
         var expires: Date
-        // A registration's: the link's code it answers and the user handle the passkey keeps.
+        // A registration's: the link's code it answers.
         var code: String?
-        var user: Data?
     }
 
     struct Session {
@@ -61,10 +60,6 @@ public actor WebSessions {
         passkeys[passkey.id] = passkey
     }
 
-    func passkey(_ id: RemoteDeviceID) -> TailnetPasskey? {
-        passkeys[id]
-    }
-
     func passkey(credential: Data) -> TailnetPasskey? {
         passkeys.values.first { $0.credential == credential }
     }
@@ -82,8 +77,7 @@ public actor WebSessions {
         let user = code == nil ? nil : Self.random(16)
         challenges[ticket] = Challenge(
             bytes: bytes, expires: now().addingTimeInterval(Self.seconds(TailnetListener.challengeLifetime)),
-            code: code,
-            user: user)
+            code: code)
         return (ticket, bytes, user)
     }
 

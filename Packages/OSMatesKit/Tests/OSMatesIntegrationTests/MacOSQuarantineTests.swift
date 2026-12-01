@@ -15,7 +15,7 @@ extension IntegrationTests.MacOS {
             plutil -create xml1 \(plist)
             plutil -insert CFBundleExecutable -string Made \(plist)
             plutil -insert CFBundlePackageType -string APPL \(plist)
-            plutil -insert CFBundleIdentifier -string com.example.sf13.\(marker) \(plist)
+            plutil -insert CFBundleIdentifier -string com.example.guest.\(marker) \(plist)
             printf '#!/bin/sh\\ntouch /private/tmp/\(marker)-app\\n' > \(folder)/Made.app/Contents/MacOS/Made
             chmod 0755 \(folder)/Made.app/Contents/MacOS/Made
             printf '#!/bin/sh\\ntouch /private/tmp/\(marker)-command\\n' > \(folder)/tool.command
@@ -34,50 +34,51 @@ extension IntegrationTests.MacOS {
         let environment = screen.environment
         let name = screen.machine
         let home = "/Users/\(user)"
-        let work = environment.workDirectory.appending(path: "\(name)-sf13", directoryHint: .isDirectory)
+        let work = environment.workDirectory.appending(path: "\(name)-marked", directoryHint: .isDirectory)
         try? FileManager.default.removeItem(at: work)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
         defer {
             _ = try? environment.osmatesSSH(
-                name, "rm -rf ~/sf13 ~/plain ~/Back /private/tmp/sf13-* /private/tmp/plain-* /private/tmp/sf13.tar")
+                name,
+                "rm -rf ~/marked ~/plain ~/Back /private/tmp/marked-* /private/tmp/plain-* /private/tmp/marked.tar")
         }
-        for marker in ["sf13", "plain"] {
+        for marker in ["marked", "plain"] {
             _ = try environment.osmatesSSH(name, Self.makesItems(in: "\(home)/\(marker)", marker: marker))
         }
         for item in ["Made.app", "tool.command"] {
             _ = try environment.osmatesSSH(
                 name,
-                "xattr -w com.example.sf13 guest ~/sf13/\(item) "
-                    + "&& xattr -w com.apple.quarantine '01c2;00000000;Guest;' ~/sf13/\(item)")
+                "xattr -w com.example.guest guest ~/marked/\(item) "
+                    + "&& xattr -w com.apple.quarantine '01c2;00000000;Guest;' ~/marked/\(item)")
         }
 
-        try environment.run(environment.cli, "vm", "copy", "\(name):\(home)/sf13", work.path)
-        let copied = work.appending(path: "sf13")
-        #expect(Quarantine.expectFromAGuest(copied) == 8, "sf13, Made.app with its 5 items, tool.command, hello")
+        try environment.run(environment.cli, "vm", "copy", "\(name):\(home)/marked", work.path)
+        let copied = work.appending(path: "marked")
+        #expect(Quarantine.expectFromAGuest(copied) == 8, "marked, Made.app with its 5 items, tool.command, hello")
         for path in try FileManager.default.subpathsOfDirectory(atPath: copied.path(percentEncoded: false)) {
             #expect(!URL(filePath: path).lastPathComponent.hasPrefix("._"), "\(path)")
             #expect(
-                !QuarantineReading.attributeNames(of: copied.appending(path: path)).contains("com.example.sf13"),
+                !QuarantineReading.attributeNames(of: copied.appending(path: path)).contains("com.example.guest"),
                 "\(path)")
         }
 
         // bsdtar on the Mac keeps the quarantine in AppleDouble entries, which the guest's restores as its user.
-        let archive = work.appending(path: "sf13.tar")
+        let archive = work.appending(path: "marked.tar")
         try IntegrationEnvironment.run(
             URL(filePath: "/usr/bin/tar"),
-            ["-c", "-f", archive.path(percentEncoded: false), "-C", work.path(percentEncoded: false), "sf13"])
-        try environment.run(environment.cli, "vm", "copy", archive.path, "\(name):/private/tmp/sf13.tar")
+            ["-c", "-f", archive.path(percentEncoded: false), "-C", work.path(percentEncoded: false), "marked"])
+        try environment.run(environment.cli, "vm", "copy", archive.path, "\(name):/private/tmp/marked.tar")
         _ = try environment.osmatesSSH(
-            name, "rm -rf ~/Back && mkdir ~/Back && tar -x --mac-metadata -f /private/tmp/sf13.tar -C ~/Back")
+            name, "rm -rf ~/Back && mkdir ~/Back && tar -x --mac-metadata -f /private/tmp/marked.tar -C ~/Back")
         for item in ["Made.app", "tool.command", "hello"] {
             let attribute = try environment.osmatesSSH(
-                name, "xattr -p com.apple.quarantine ~/Back/sf13/\(item) 2>&1; true")
-            print("Quarantine: in the guest, ~/Back/sf13/\(item) has com.apple.quarantine \(attribute)")
+                name, "xattr -p com.apple.quarantine ~/Back/marked/\(item) 2>&1; true")
+            print("Quarantine: in the guest, ~/Back/marked/\(item) has com.apple.quarantine \(attribute)")
             #expect(attribute.contains(";"), "\(item): \(attribute)")
         }
 
-        for (folder, marker, refused) in [("\(home)/Back/sf13", "sf13", true), ("\(home)/plain", "plain", false)] {
+        for (folder, marker, refused) in [("\(home)/Back/marked", "marked", true), ("\(home)/plain", "plain", false)] {
             for (item, kind) in [("Made.app", "app"), ("tool.command", "command")] {
                 _ = try environment.osmatesSSH(name, "open \(folder)/\(item)")
                 try await Task.sleep(for: .seconds(15))
@@ -98,7 +99,7 @@ extension IntegrationTests.MacOS {
                 print("Quarantine: Gatekeeper refused \(item) carrying OSMates' quarantine.")
             }
         }
-        for folder in ["\(home)/Back/sf13", "\(home)/plain"] {
+        for folder in ["\(home)/Back/marked", "\(home)/plain"] {
             let hello = try environment.osmatesSSH(name, "\(folder)/hello hi 2>&1; echo \"exit $?\"")
             print("Quarantine: \(folder)/hello from a shell: \(hello)")
             if folder.hasSuffix("plain") {

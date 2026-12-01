@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-26
 ---
 
@@ -405,18 +405,5 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
   - Point 19's first line reads: nothing is sold while the beta is private. The beta waits for the TablePro Account:
     its first build carries the private package, signs in to the TablePro Account and is soaked again. No build that
     names `account.osmates.com` ships.
-
-Tests: `AccountTests`, `AccountModelTests`, `AccountCallbackTests`, `SystemWebAuthenticationTests`,
-`SystemHostIdentityTests`, `KeychainSecretStoreTests.aReplacementKeepsOneSecretAndALockedKeychainSaysSo`,
-`KeychainSecretStoreTests.aQuietSearchShowsNoDialogAndReadsNoData`, `UnavailableAccountTests`,
-`FakeAccountServiceTests`, `AccountErrorWordsTests`, `EditionLapseWordsTests`, `EditionTests`, `PeerRoleTests`,
-`DaemonRequestAuditTests`, `VirtualMachineSupervisorEditionTests.aChangeHandsOnWaitingStarts`, `AccountCommandTests`,
-`IntegrationTests.AccountCommands`, `AccountSettingsUITests`, `AppSettingsScreenshots.account`,
-`AppSettingsScreenshots.accountSignedInAndOut`, `AppSettingsScreenshots.accountMacs`,
-`AppSettingsScreenshots.accountSignOut`, `ComponentManifestTests.everyPackageResolvedPinIsAComponent`,
-`ComponentManifestTests.onlyTheAccountClientsPackagesAreOfficialAppOnly`,
-`SBOMBuilderTests.officialAppOnlyComponentsNeedTheAgreement`, `ThreatModelTests`, `GuideTests`,
-`scripts/test/test-release.sh`, and the private package's `AccountEndpointsTests`, `BrowserSignInTests`,
-`DeviceSignInTests`, `TokensTests`, `DPoPTests`, `RefreshTests`, `EntitlementVectorTests`, `KeySetTests`,
-`TrustedClockTests`, `MappingTests`, `OfflineImportTests` and `ProFuzzTests` with its targets `browser-callback`,
-`entitlement-jws`, `activation-file` and `dpop-challenge`.
+- On 2026-12-01 no workflow makes releases, so no release job installs the official app's profile from
+  `APP_PROVISIONING_PROFILE`: the Mac that releases has it installed.

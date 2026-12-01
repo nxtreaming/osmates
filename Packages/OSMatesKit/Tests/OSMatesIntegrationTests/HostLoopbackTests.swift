@@ -84,7 +84,7 @@ extension IntegrationTests {
 
         // The round's frames sent from the guest as root; its output, the advertisement's flags among it.
         func send(_ plan: [[String: Any]], from name: String, in environment: IntegrationEnvironment) throws -> String {
-            let file = environment.workDirectory.appending(path: "sf12-plan-\(UUID().uuidString.prefix(6)).json")
+            let file = environment.workDirectory.appending(path: "hostnet-plan-\(UUID().uuidString.prefix(6)).json")
             try JSONSerialization.data(withJSONObject: plan).write(to: file)
             defer { try? FileManager.default.removeItem(at: file) }
             for (source, target) in [
@@ -171,19 +171,19 @@ extension IntegrationTests {
             ["--allow", "tcp host:\(base)-\(base + 10)", "--allow", "udp host:\(base)-\(base + 10)"]
         }
 
-        @Test(.timeLimit(.minutes(30)), arguments: ["nat", "host-only:sf12-hl"])
+        @Test(.timeLimit(.minutes(30)), arguments: ["nat", "host-only:hostnet"])
         func staysOffTheLoopbackWhenFiltered(network: String) async throws {
             let environment = try #require(environment)
             let base = MacServices.randomBase()
             let name = try machine(
-                "sf12-hl",
+                "hostnet",
                 ["--egress", "allowlist", "--allow", "[::/0]", "--allow", "0.0.0.0/0"] + Self.hostRules(base),
                 network: network, in: environment)
             defer { environment.remove(name) }
             let services = try await MacServices(gateway: try gateway(of: name, in: environment), base: base)
             defer { services.stop() }
             let broadcast = try subnetBroadcast(of: name, in: environment)
-            let nonce = "sf12-\(UUID().uuidString.prefix(8))"
+            let nonce = "mark-\(UUID().uuidString.prefix(8))"
             let output = try send(
                 Self.plan(services, nonce: nonce, subnetBroadcast: broadcast), from: name, in: environment)
             print("Host loopback \(network) allowlist: \(output.split(separator: "\n").filter { $0.hasPrefix("ra") })")
@@ -191,7 +191,7 @@ extension IntegrationTests {
             expectsNothingOnLoopback(services, nonce: nonce, sentFragmentedError: sentFragmentedError(output, services))
             expectsTheMac(reached: true, services, nonce: nonce, round: "\(network) allowlist")
             try environment.run(environment.cli, "vm", "egress", name, "--mode", "blocked")
-            let blocked = "sf12-\(UUID().uuidString.prefix(8))"
+            let blocked = "mark-\(UUID().uuidString.prefix(8))"
             let blockedOutput = try send(
                 Self.plan(services, nonce: blocked, subnetBroadcast: broadcast), from: name, in: environment)
             try await Task.sleep(for: .seconds(2))
@@ -209,7 +209,7 @@ extension IntegrationTests {
             let info = try environment.run(environment.cli, "vm", "info", name)
             #expect(info.contains(MacReach.allButLoopback.sentence), "\(info)")
             #expect(info.contains("After a restart: " + MacReach.kernel.sentence), "\(info)")
-            let open = "sf12-\(UUID().uuidString.prefix(8))"
+            let open = "mark-\(UUID().uuidString.prefix(8))"
             let openOutput = try send(
                 Self.plan(services, nonce: open, subnetBroadcast: broadcast, sourcePort: 42000), from: name,
                 in: environment)
@@ -222,13 +222,13 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(20))) func rangesNeverReachTheMac() async throws {
             let environment = try #require(environment)
             let name = try machine(
-                "sf12-hl-ranges", ["--egress", "allowlist", "--allow", "0.0.0.0/0", "--allow", "[::/0]"],
+                "hostnet-ranges", ["--egress", "allowlist", "--allow", "0.0.0.0/0", "--allow", "[::/0]"],
                 in: environment)
             defer { environment.remove(name) }
             let services = try await MacServices(gateway: try gateway(of: name, in: environment))
             defer { services.stop() }
             let broadcast = try subnetBroadcast(of: name, in: environment)
-            let nonce = "sf12-\(UUID().uuidString.prefix(8))"
+            let nonce = "mark-\(UUID().uuidString.prefix(8))"
             let output = try send(
                 Self.plan(services, nonce: nonce, subnetBroadcast: broadcast), from: name, in: environment)
             try await Task.sleep(for: .seconds(2))
@@ -264,7 +264,7 @@ extension IntegrationTests {
 
         @Test(.timeLimit(.minutes(20))) func aFilteredRunSetOpenSaysSo() async throws {
             let environment = try #require(environment)
-            let name = try machine("sf12-hl-open", ["--egress", "blocked"], in: environment)
+            let name = try machine("hostnet-open", ["--egress", "blocked"], in: environment)
             defer { environment.remove(name) }
             let services = try await MacServices(gateway: try gateway(of: name, in: environment))
             defer { services.stop() }
@@ -273,7 +273,7 @@ extension IntegrationTests {
             #expect(info.contains(MacReach.allButLoopback.sentence), "\(info)")
             #expect(info.contains("After a restart: " + MacReach.kernel.sentence), "\(info)")
             let broadcast = try subnetBroadcast(of: name, in: environment)
-            let nonce = "sf12-\(UUID().uuidString.prefix(8))"
+            let nonce = "mark-\(UUID().uuidString.prefix(8))"
             let output = try send(
                 Self.plan(services, nonce: nonce, subnetBroadcast: broadcast), from: name, in: environment)
             try await Task.sleep(for: .seconds(2))
@@ -284,12 +284,12 @@ extension IntegrationTests {
         // A direct run keeps macOS's behaviour; whether ::1 is reached is what `vm info` says.
         @Test(.timeLimit(.minutes(20))) func aDirectRunIsWhatVmInfoSays() async throws {
             let environment = try #require(environment)
-            let name = try machine("sf12-hl-direct", [], in: environment)
+            let name = try machine("hostnet-direct", [], in: environment)
             defer { environment.remove(name) }
             let services = try await MacServices(gateway: try gateway(of: name, in: environment))
             defer { services.stop() }
             let broadcast = try subnetBroadcast(of: name, in: environment)
-            let nonce = "sf12-\(UUID().uuidString.prefix(8))"
+            let nonce = "mark-\(UUID().uuidString.prefix(8))"
             let output = try send(
                 Self.plan(services, nonce: nonce, subnetBroadcast: broadcast), from: name, in: environment)
             try await Task.sleep(for: .seconds(2))
@@ -310,7 +310,7 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(20))) func staysOffTheLoopbackOnTheEngine() async throws {
             let environment = try #require(environment)
             // No slash at its end: SharedFolder refuses one.
-            let signal = environment.workDirectory.appending(path: "sf12-signal-\(UUID().uuidString.prefix(8))")
+            let signal = environment.workDirectory.appending(path: "hostnet-signal-\(UUID().uuidString.prefix(8))")
             try FileManager.default.createDirectory(at: signal, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: signal) }
             let script = try String(contentsOf: Self.fixtures.appending(path: "raw-frames.py"), encoding: .utf8)
@@ -334,7 +334,7 @@ extension IntegrationTests {
                 } 2>&1 | while IFS= read -r line; do printf '%s\\n' "$line" > /dev/ttyAMA0; done
                 """
             let (spec, files) = try await environment.startEngineLinux(
-                named: "sf12-engine", running: probe, network: .nat(macAddress: .randomLocallyAdministered()),
+                named: "hostnet-engine", running: probe, network: .nat(macAddress: .randomLocallyAdministered()),
                 shares: [SharedFolder(name: "signal", folder: signal)], egress: .open)
             defer { for file in files { try? FileManager.default.removeItem(at: file) } }
             defer { environment.stop(spec) }
@@ -359,7 +359,7 @@ extension IntegrationTests {
                     try environment.run(environment.cli, "vm", "egress", spec.name, "--mode", "blocked")
                 default: break
                 }
-                let nonce = "sf12-\(UUID().uuidString.prefix(8))"
+                let nonce = "mark-\(UUID().uuidString.prefix(8))"
                 nonces[round] = nonce
                 let plan = try Self.plan(services, nonce: nonce, subnetBroadcast: broadcast)
                 try JSONSerialization.data(withJSONObject: plan).write(to: signal.appending(path: "\(round).json"))

@@ -116,7 +116,7 @@ extension IntegrationTests {
 
         @Test(.timeLimit(.minutes(30))) func forwardsTCPAndUDPFromBothLoopbackAddresses() async throws {
             let environment = try #require(environment)
-            let name = try machine("dv01-cli", in: environment)
+            let name = try machine("ports-cli", in: environment)
             defer { environment.remove(name) }
             let address = try #require(
                 try environment.info(of: name).agent?.guest?.addresses.map(\.address).first { IPv4Address($0) != nil })
@@ -249,7 +249,7 @@ extension IntegrationTests {
         // the test opens by the question's link and presses through Accessibility when it may.
         @Test(.timeLimit(.minutes(15))) func forwardsThroughMCP() async throws {
             let environment = try #require(environment)
-            let name = try machine("dv01-mcp", in: environment)
+            let name = try machine("ports-mcp", in: environment)
             defer { environment.remove(name) }
             try serve(Self.tcpEcho("AF_INET", "127.0.0.1", 8000), in: name, environment)
             try serve(Self.udpEcho(5300), in: name, environment)
@@ -327,7 +327,7 @@ extension IntegrationTests {
         // An sshd that serves only the guest's own loopback is reached through the agent.
         @Test(.timeLimit(.minutes(10))) func sshGoesThroughTheAgent() async throws {
             let environment = try #require(environment)
-            let name = try machine("dv01-ssh", in: environment)
+            let name = try machine("ports-ssh", in: environment)
             defer { environment.remove(name) }
             let direct = try ssh(name, environment)
             #expect(
@@ -335,7 +335,7 @@ extension IntegrationTests {
                 "the direct path first: \(direct.errors)")
             _ = try environment.guestOutput(
                 name, "sh", "-c",
-                "printf 'ListenAddress 127.0.0.1\\nListenAddress ::1\\n' > /etc/ssh/sshd_config.d/osmates-dv01.conf "
+                "printf 'ListenAddress 127.0.0.1\\nListenAddress ::1\\n' > /etc/ssh/sshd_config.d/osmates-local.conf "
                     + "&& systemctl restart ssh")
 
             let (status, errors) = try ssh(name, environment)
@@ -346,7 +346,7 @@ extension IntegrationTests {
 
         @Test(.timeLimit(.minutes(10))) func sshWithTheLinkDown() async throws {
             let environment = try #require(environment)
-            let name = try machine("dv01-link", in: environment)
+            let name = try machine("ports-link", in: environment)
             defer { environment.remove(name) }
             let interface = try #require(
                 try environment.info(of: name).agent?.guest?.addresses.first { IPv4Address($0.address) != nil }?

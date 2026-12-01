@@ -42,7 +42,7 @@ import Testing
 
     // A template pushed as `tag`, its manifest's digest.
     @discardableResult
-    func push(_ tag: String, publisher: String? = "Dat Ngo", name: String = "base") async throws -> OCIDigest {
+    func push(_ tag: String, publisher: String? = "Jane Doe", name: String = "base") async throws -> OCIDigest {
         if await !store.configurations.values.contains(where: { $0.name == name }) {
             let machine = MachineImagesTests.machine(name)
             try await store.update(machine)
@@ -80,7 +80,7 @@ import Testing
         #expect(pulled.digest == digest.description)
         let copy = try #require(await copy())
         #expect(copy.pulledFrom?.signedBy == (try signer.key().id))
-        #expect(copy.pulledFrom?.publisher == "Dat Ngo")
+        #expect(copy.pulledFrom?.publisher == "Jane Doe")
     }
 
     // Nothing is written, and no chunk is read, before the signature holds.
@@ -204,7 +204,7 @@ import Testing
                     repositories: [repository.description], managed: false, signingKeys: [try signer.key().id]))
         #expect(listing.images.map(\.tag) == ["1.1", "1.0"], "the signature's tag is no image")
         let signed = try #require(listing.images.first { $0.tag == "1.0" })
-        #expect(signed.digest == first.description && signed.publisher == "Dat Ngo")
+        #expect(signed.digest == first.description && signed.publisher == "Jane Doe")
         #expect(signed.signature == .verified(by: try signer.key()) && signed.template == "copy")
         #expect(signed.operatingSystem == .linux && signed.size == 3 * Self.mebibyte)
         let unsigned = try #require(listing.images.first { $0.tag == "1.1" })
@@ -229,7 +229,7 @@ import Testing
     @Test func aRepositoryThatCantBeListedIsAProblem() async throws {
         try await push("1.0")
         let missing = RegistryReference(registry: fake.host, repository: "acme/missing")
-        let locked = FakeOCIRegistry(access: .basic(user: "dat", password: "s3cret"))
+        let locked = FakeOCIRegistry(access: .basic(user: "me", password: "s3cret"))
         let closed = RegistryReference(registry: locked.host, repository: "acme/base")
         repositories.setRepositories([repository, missing, closed])
 

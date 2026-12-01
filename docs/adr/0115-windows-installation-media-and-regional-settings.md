@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-31
 ---
 
@@ -225,9 +225,6 @@ What changes once Windows follows the Mac:
 - Point 7 of [ADR-0090](0090-linux-machines-from-arm-disk-images.md): osmatesd's executable has a third
   child, `--read-windows-media`.
 
-- [ADR-0102](0102-guest-content-is-marked-and-bounded.md): the `tools/list` sizes and
-  digests in its evidence are those after this ADR.
-
 - Point 7 of [ADR-0103](0103-fuzzing-parsers-of-untrusted-data.md): new targets `udf` and
   `wim-image-list` for images handed over.
 
@@ -279,5 +276,3 @@ What changes once Windows follows the Mac:
 - Points 1 and 2 are amended by [ADR-0207](0207-windows-server-and-freebsd-on-the-engine.md) on 2026-11-13: the
   reader keeps `Server Core`, Windows Server's installation type with a space, and media whose images are all
   Windows Server's is refused as Windows Server before the processor, build and edition checks.
-
-Tests: `IntegrationTests.Windows`, `IntegrationTests.Library`, `InstallUITests.testDropsAnISOOnTheFileRow`, `UDFVolumeTests`, `WindowsImageFileTests`, `WindowsEditionTests`, `WindowsSetupTests`, `WindowsKeyboardsTests`, `WindowsLocalesTests`, `WindowsTimeZonesTests`, `GuestKeyboardLayoutTests`, `WindowsAnswerFileTests`, `InputTests`, `MachineRequestValidationTests`, `AuditDetailTests`, `WindowsMediaReaderTests`, `MachineLibraryTests`, `VirtualMachineRunnerTests`, `VirtualMachineRunnerTests.typesTextAsOneActionOfRunsOnTheGuestsLayout`, `VirtualMachineRunnerTests.aCapitalLeavesAnotherCallersShiftHeld`, `VirtualMachineRunnerTests.shortcutsFollowTheGuestsLetters`, `VirtualMachineRunnerTests.withoutAMapOnlyUSTypes`, `VirtualMachineRunnerTests.aSlowAgentGivesAClientNoMapAndSigningInAMap`, `VirtualMachineRunnerTests.mappedTextOverThirtySecondsIsRefusedBeforeAnyKey`, `VirtualMachineRunnerTests.aLinuxGuestWithoutAnAnswerTypesOnUS`, `VirtualMachineSupervisorTests`, `VirtualMachineSupervisorTests.refusesAClientsKeystrokes`, `VirtualMachineSupervisorTests.checksALinuxGuestsTextAgainstUSBeforeTheWorker`, `VirtualMachineSupervisorTests.signingInPassesTheWorkersRefusalOnWithAWayOut`, `ExplanationTextTests`, `GuestAgentClientTests`, `GuestAgentClientTests.readsTheGuestsLayout`, `GuestAgentClientTests.dropsEntriesAndKeepsAtMost256`, `GuestAgentClientTests.refusesALayoutThatIsNotEightHexDigits`, `GuestAgentClientTests.refusesAMapWhoseSpaceTypesNoSpace`, `USBInputTests`, `USBInputTests.holdsAltGrAsLeftControlThenRightOption`, `USBInputTests.leavesAShiftItDidNotPress`, `USBInputTests.aFailedRunLetsUpWhatItPressed`, `MachineCreatorModelTests`, `MachineCreatorModelTests.fillsTheChoicesFromTheISOAndTheMac`, `MachineCreatorModelTests.homeNeedsAKeyAndAnUpgradeTakesNone`, `MachineCreatorModelTests.showsARefusalUnderTheFileRow`, `MachineCreatorModelTests.aDroppedFileIsReadAsAChosenOne`, `VirtualMachineToolboxCreationTests`, `VirtualMachineToolboxCreationTests.vmCreateTakesWindowsChoices`, `VirtualMachineToolboxCreationTests.vmCreateRefusesAProductKeyForAnUpgrade`, `MCPStaticSurfaceTests.toolsListFitsItsBudget`, `IntegrationTests.Library.refusesWindowsMediaItCannotInstall`, `IntegrationTests.Library.readsMicrosoftsWindowsISO`, `InstallUITests`, `WindowsAnswerFileTests.setsTheRegionsFormatAfterTheLanguageList`.

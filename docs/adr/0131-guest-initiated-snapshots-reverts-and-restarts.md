@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-31
 ---
 
@@ -321,5 +321,3 @@ Platform facts:
   and the launch gate let the restart go, before the stop. Its stop is forced once it outlasts `stopTimeout` with no
   wait for Windows reported, also when the worker does not take it, and the bound counts again from the end of each
   wait. A machine that failed on its way down boots again for it. The person's and a guest's restarts keep no bound.
-
-Tests: `agent-replies`, `MachineSettingsScreenshots`, `PermissionsModelTests`, `GuestHostCallTests`, `GuestNoticeTests`, `GuestCallRateTests`, `SnapshotRoomTests`, `SnapshotPolicyTests.aGuestRevertNeverPrunesThePersonsOrASessionsSnapshots`, `GuestHostRequestsTests`, `RunnerGuestCallsTests`, `GuestAgentClientTests`, `VirtualMachineSupervisorGuestTests`, `VirtualMachineSupervisorRosettaTests.revertThatLeavesRosettasMemoryOutTellsTheGuestItBooted`, `AgentAccessGuestTests`, `GuestClientKeyTests.neverMakesAGuestKey`, `AuditActorTests.aGuestHasNoSession`, `GuestFieldsTests.aGuestSnapshotsNameIsMarked`, `MachineSettingsModelTests.programsInThisMachine`, `MachineSettingsUITests.testProgramsInThisMachine`, `VirtualMachineToolboxSnapshotTests.aSnapshotAProgramInTheGuestTookIsMarkedAndSaysSo`, `WindowsSuitePlanTests.listsTheSuitesSteps`, `ThreatModelTests`, `IntegrationTests.GuestRequests`, `GuestHostRequestsTests.aRevertLetsTheProgramThatAskedReportItsExit`, `GuestHostRequestsTests.aRestartLetsTheProgramThatAskedReportItsExit`, `GuestHostRequestsTests.aProgramThatRunsOnHoldsTheRevertOnlyToItsBound`, `GuestHostRequestsTests.anAnswerThatWasNotDeliveredWaitsForNoProgram`, `VirtualMachineSupervisorGuestTests.programsWhoseExitWasReadOrThatWereReleasedAreNotWaitedFor`, `VirtualMachineSupervisorGuestTests.aProgramTheAgentNoLongerHoldsIsNotWaitedFor`, `VirtualMachineSupervisorGuestTests.aMachineStartedAgainForgetsTheProgramsFollowedBefore`, `checksGuestRequests`, `install`, `guest`, `snapshots`, `host::tests`, `fuzzing::tests::replays_every_corpus`, `host::listen_windows::tests`, `protocol::tests::read_message_within_refuses_a_large_header_before_allocating`, `main::tests::main_takes_host_verbs`, `install::tests::windows_install_*`, `local_folder::tests`.

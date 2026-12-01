@@ -47,7 +47,7 @@ struct LocalAgentScreenshots {
     @Test func aConversation() async throws {
         defer { UserDefaults().removePersistentDomain(forName: suite) }
         let agents = FakeLocalAgents(found: [Self.claude])
-        let model = model(agents, machine: LocalAgentModel.Machine(id: VirtualMachineID(), name: "ubuntu"))
+        let model = model(agents, machine: LocalAgentModel.Machine(name: "ubuntu"))
         await model.findPrograms()
         await model.start()
         let connection = try #require(agents.connection)

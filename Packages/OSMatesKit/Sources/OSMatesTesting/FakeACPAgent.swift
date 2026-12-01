@@ -10,7 +10,6 @@ public final class FakeACPAgent: LocalAgentLauncher, Sendable {
         public var protocolVersion = 1
         // `agentCapabilities` as JSON.
         public var capabilities = "{}"
-        public var authMethods = "[]"
         public var session = "sess-1"
         // `session/new` fails with this JSON-RPC error code and message.
         public var newSessionError: (code: Int, message: String)?
@@ -241,7 +240,7 @@ public final class FakeACPProcess: LocalAgentProcess {
                     "protocolVersion": options.protocolVersion,
                     "agentCapabilities": Self.value(options.capabilities) ?? [:],
                     "agentInfo": ["name": "fake-agent", "title": "Fake Agent", "version": "1.0.0"],
-                    "authMethods": Self.value(options.authMethods) ?? [],
+                    "authMethods": [] as [Any],
                 ])
         case "session/new":
             if let failure = options.newSessionError {

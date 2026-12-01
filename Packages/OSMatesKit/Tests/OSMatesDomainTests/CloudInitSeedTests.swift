@@ -7,15 +7,15 @@ import Testing
     let seed = CloudInitSeed(
         instanceID: "6f9619ff-8b86-d011-b42d-00c04fc964ff",
         hostname: "dev",
-        user: "dat",
-        authorizedKeys: ["ssh-ed25519 AAAAC3Nza dat@mac"],
+        user: "me",
+        authorizedKeys: ["ssh-ed25519 AAAAC3Nza me@mac"],
         macAddress: MACAddress("02:05:a7:de:00:01")!,
         nameservers: [IPv4Address("192.168.50.1")!]
     )
 
     @Test func namesTheThreeNoCloudFilesAndTheInstallScript() {
         #expect(Set(seed.files.keys) == ["meta-data", "user-data", "network-config", "osmates-install"])
-        #expect(seed.files["osmates-install"] == CloudInitSeed.installScript(user: "dat"))
+        #expect(seed.files["osmates-install"] == CloudInitSeed.installScript(user: "me"))
     }
 
     @Test func metaDataGivesTheInstanceAndHostName() {
@@ -31,11 +31,11 @@ import Testing
         let expected = """
             #cloud-config
             users:
-              - name: "dat"
+              - name: "me"
                 shell: "/bin/bash"
                 sudo: "ALL=(ALL) NOPASSWD:ALL"
                 lock_passwd: true
-                ssh_authorized_keys: ["ssh-ed25519 AAAAC3Nza dat@mac"]
+                ssh_authorized_keys: ["ssh-ed25519 AAAAC3Nza me@mac"]
             write_files:
 
             """
@@ -56,7 +56,7 @@ import Testing
         let expected = """
               - path: "/var/lib/cloud/scripts/per-boot/osmates-agent"
                 permissions: "0755"
-                content: \(YAML.render(.string(CloudInitSeed.installScript(user: "dat"))))\
+                content: \(YAML.render(.string(CloudInitSeed.installScript(user: "me"))))\
               - path: "/var/lib/cloud/scripts/per-instance/osmates-console"
                 permissions: "0755"
                 content: \(YAML.render(.string(CloudInitSeed.consoleScript)))
@@ -70,9 +70,9 @@ import Testing
 
     // ADR-0090: systemd or OpenRC, the account's shell and doas rule, and the seed found by blkid or findfs.
     @Test func installScriptCoversSystemdOpenRCAndNeither() {
-        let script = CloudInitSeed.installScript(user: "dat")
+        let script = CloudInitSeed.installScript(user: "me")
         #expect(script.hasPrefix("#!/bin/sh\nset -eu\nagent=/usr/local/bin/osmates-agent\n"))
-        #expect(script.contains("\nuser='dat'\nif id \"$user\""))
+        #expect(script.contains("\nuser='me'\nif id \"$user\""))
         #expect(script.contains("if [ -d /run/systemd/system ]; then"))
         #expect(
             script.contains(
@@ -111,7 +111,7 @@ import Testing
                 WantedBy=sysinit.target
 
                 """)
-        let script = CloudInitSeed.installScript(user: "dat")
+        let script = CloudInitSeed.installScript(user: "me")
         let systemd = script.components(separatedBy: "elif command -v openrc-run")
         #expect(systemd.count == 2)
         #expect(
@@ -125,7 +125,7 @@ import Testing
     // cloud-init's timezone module links /etc/localtime behind systemd-timedated, which the agent reads the zone from:
     // at each boot timedated reads the file again before the agent starts (ADR-0165).
     @Test func timedatedReadsTheZoneAgainBeforeTheAgentStarts() throws {
-        let script = CloudInitSeed.installScript(user: "dat")
+        let script = CloudInitSeed.installScript(user: "me")
         let systemd = script.components(separatedBy: "elif command -v openrc-run")[0]
         let reread = try #require(
             systemd.range(of: "\n    systemctl try-restart systemd-timedated.service 2> /dev/null || true\n"))
@@ -137,7 +137,7 @@ import Testing
 
     // useradd only warns about a missing shell, which sshd refuses; Alpine's doas reads /etc/doas.d.
     @Test func installScriptRepairsTheShellAndAddsADoasRule() {
-        let script = CloudInitSeed.installScript(user: "dat")
+        let script = CloudInitSeed.installScript(user: "me")
         #expect(script.contains(#"if [ ! -x "$shell" ] && command -v usermod > /dev/null; then"#))
         #expect(script.contains(#"usermod -s /bin/sh "$user""#))
         #expect(script.contains(#"'!' | '!!' | '!*')"#) && script.contains(#"usermod -p '*' "$user""#))
@@ -147,7 +147,7 @@ import Testing
         #expect(CloudInitSeed.installScript(user: "a'b").contains(#"user='a'\''b'"#))
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: ["dat", nil])
+    @Test(.timeLimit(.minutes(1)), arguments: ["me", nil])
     func installScriptIsValidShell(_ user: String?) throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-install-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -286,7 +286,7 @@ import Testing
 
     // Else the OSMATES disc, then the seed as before.
     @Test func findsItsFilesOnOSMATES() throws {
-        let script = CloudInitSeed.installScript(user: "dat")
+        let script = CloudInitSeed.installScript(user: "me")
         let osmates = try #require(script.range(of: "blkid -L OSMATES"))
         let cidata = try #require(script.range(of: "blkid -L cidata"))
         #expect(osmates.lowerBound < cidata.lowerBound)
@@ -325,7 +325,7 @@ import Testing
                   - name: "dict"
                     settings: ["no_replace", "recurse_list"]
                 users:
-                  - name: "dat"
+                  - name: "me"
 
                 """))
         #expect(ours.contains("/var/lib/cloud/scripts/per-boot/osmates-agent"))
@@ -347,7 +347,7 @@ import Testing
                   variant: ",dvorak"
                   options: "grp:alt_shift_toggle"
                 users:
-                  - name: "dat"
+                  - name: "me"
 
                 """))
         seed.locale?.locale = nil
@@ -546,10 +546,10 @@ import Testing
         #expect(files.map(\.permissions) == ["0755", "0755", "0644", "0644", "0644", "0755", "0755", "0644", "0755"])
         let desktop = LinuxDesktop.xfce
         #expect(
-            desktop.lightDMConfiguration(user: "dat")
-                == "[Seat:*]\nautologin-user=dat\nautologin-user-timeout=0\nautologin-session=xfce\n")
+            desktop.lightDMConfiguration(user: "me")
+                == "[Seat:*]\nautologin-user=me\nautologin-user-timeout=0\nautologin-session=xfce\n")
         #expect(
-            desktopSeed.userData.contains(YAML.render(.string(desktop.lightDMConfiguration(user: "dat"))).dropLast()))
+            desktopSeed.userData.contains(YAML.render(.string(desktop.lightDMConfiguration(user: "me"))).dropLast()))
         #expect(
             desktop.aptPin
                 == "Package: light-locker xfce4-screensaver xscreensaver mate-screensaver\nPin: version *\n"

@@ -148,7 +148,7 @@ public struct TrajectoryBatch: Sendable {
         await events(.deleting(clone: clone))
         result.deleted = await delete(clone, problems: &result.problems)
         if let id, !Task.isCancelled, result.outcome.result != .cancelled {
-            await write(id, of: index, plan, started: started, into: &result)
+            await write(id, plan, started: started, into: &result)
         }
         result.elapsed = Milliseconds(ContinuousClock.now - clock)
         return result
@@ -192,8 +192,7 @@ public struct TrajectoryBatch: Sendable {
 
     // Each recorded session of the clone, oldest first, once its deletion closed them.
     private func write(
-        _ id: VirtualMachineID, of index: Int, _ plan: TrajectoryPlan, started: Date,
-        into result: inout TrajectoryCloneResult
+        _ id: VirtualMachineID, _ plan: TrajectoryPlan, started: Date, into result: inout TrajectoryCloneResult
     ) async {
         let recordings = await closed(id, problems: &result.problems)
         guard !recordings.isEmpty else {

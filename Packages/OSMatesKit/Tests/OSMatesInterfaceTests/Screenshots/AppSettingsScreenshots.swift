@@ -323,8 +323,6 @@ struct SettingsFixtures {
 
     static func ssh(installed: Bool) -> SSHSetup {
         SSHSetup(
-            includeLines: "Include \"~/Library/Application Support/OSMates/ssh_config\"",
-            createdLines: "Include \"~/Library/Application Support/OSMates/ssh_config\"",
             backup: "~/.ssh/config.osmates-backup", command: "'/Applications/OSMates.app/Contents/Helpers/osmates'",
             includeStatus: { installed ? .installed : .notInstalled }, install: {}, uninstall: {},
             openTerminal: { _ in }, openVSCode: { _, _ in }, vsCodeAvailable: { false },

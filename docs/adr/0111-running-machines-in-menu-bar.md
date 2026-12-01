@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-29
 ---
 
@@ -218,5 +218,3 @@ subtitle for a menu's buttons and toggles, not for a submenu's label.
   `eye` symbol in place of its phase's or the microphone's in the extra, while the submenu keeps the microphone's
   line, and "Viewed from" and the devices' names among its submenu's lines, from osmatesd's `remoteViewers`, which
   only the app reads.
-
-Tests: `MenuBarUITests`, `MenuBarContentTests`, `MenuBarContentTests.thisMacsQuestionComesFirstAndEveryOneCounts`, `MenuBarContentTests.collectsThisMacsQuestionsThenItsPairedMacs`, `MenuBarContentTests.agentActionsFollowTheLease`, `MenuBarContentTests.ordersTheActions`, `MenuBarWordsTests`, `MenuBarWordsTests.aMachinesFirstLineIsItsPhase`, `MenuBarWordsTests.oneQuestionNamesItsAgentAndMoreSayHowMany`, `LibraryModelTests`, `LibraryModelTests.aRefusedShowWindowFromTheMenuIsItsFailure`, `LibraryModelTests.aRefusedShowWindowAfterTheClickSelectsItsMachine`, `LibraryModelTests.aFailureOnAMachineTheSearchHidesClearsTheSearch`, `LibraryModelTests.endsTheAgentsSession`, `MenuBarScreenshots`, `MenuBarUITests.testAPausedMachinesLinesSayWhatHoldsIt`, `MenuBarUITests.testEndsAnAgentsSession`, `MenuBarUITests.testTwoQuestionsSayHowManyWait`, `MenuBarUITests.testAQuestionWithTheLibraryClosedOpensItsWindow`, `MenuBarPreferenceTests`, `LibraryModelMenuBarTests.swift`, `ApprovalModelTests.followsOnce`, `MachineCommandsTests.resumeFollowsWhatThePersonCanLift`, `WindowRulesTests.swift`, `VirtualMachineStateTests.personCanLiftThePersonsPauseAndTheMacsSleep`, `UpdateModelTests.takesOnlyTheUpdatesLink`, `VirtualMachineEventTests.saysWhetherTheMachineCanBeSuspended`, `VirtualMachineRunnerSuspendTests.recordsWhenItCanSuspend`, `VirtualMachineSupervisorTests.recordsWhetherTheWorkerCanSuspend`, `AgentPermissionsUITests.testAnswerBringsTheQuestionsSheet`, `whetherTheWorkerCanSuspendCrossesProcesses`, `recordsAMachineThatSavesItsMemoryFromItsStart`, `MenuBarContentTests.aViewedMachinesRowNamesItsViewers`, `MenuBarWordsTests.aViewedMachineNamesItsDevicesOnce`, `RemoteViewersModelTests`.

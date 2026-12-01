@@ -234,7 +234,7 @@ public struct OmarchyAnswers: Hashable, Sendable {
         set -u
         console=/dev/hvc0
         here=$(dirname "$0")
-        user=\#(CloudInitSeed.shellWord(user))
+        user=\#(ShellWords.quoted(user))
         uid=\#(uid.map(String.init) ?? "")
         autologin=\#(Self.autologinPath)
         session_command=\#(Self.sessionCommandPath)
@@ -339,8 +339,7 @@ enum InstallerJSON: Encodable, Hashable, Sendable {
     }
 
     var rendered: String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let encoder = JSONEncoder.sortedPretty()
         guard let data = try? encoder.encode(self) else { preconditionFailure("a JSON value always encodes") }
         return String(decoding: data, as: UTF8.self) + "\n"
     }

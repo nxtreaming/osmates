@@ -13,7 +13,7 @@ public enum TerminalScript {
         """
         #!/bin/sh
         rm -f -- "$0"; rmdir -- "${0%/*}" 2>/dev/null
-        exec \(SSHConfiguration.shellQuoted(command.path)) ssh \(SSHConfiguration.shellQuoted(machine))
+        exec \(ShellWords.quoted(command.path)) ssh \(ShellWords.quoted(machine))
 
         """
     }

@@ -4,7 +4,7 @@ class SSHTest < Minitest::Test
   def running(state: "listening", guest_port: 22, guest: "localhost", machine: "running")
     {
       "status" => { "state" => machine },
-      "configuration" => { "account" => { "user" => "dat" } },
+      "configuration" => { "account" => { "user" => "me" } },
       "forwards" => [
         { "forward" => { "hostPort" => 8080, "guestPort" => 80, "guest" => "localhost", "transport" => "tcp" },
           "state" => "listening" },
@@ -15,7 +15,7 @@ class SSHTest < Minitest::Test
   end
 
   def test_vagrants_ssh_uses_the_forward_of_its_port
-    assert_equal({ host: "127.0.0.1", port: 2200, username: "dat" }, OSM::Core::SSH.info(running, guest_port: 22))
+    assert_equal({ host: "127.0.0.1", port: 2200, username: "me" }, OSM::Core::SSH.info(running, guest_port: 22))
   end
 
   def test_no_ssh_until_the_forward_listens

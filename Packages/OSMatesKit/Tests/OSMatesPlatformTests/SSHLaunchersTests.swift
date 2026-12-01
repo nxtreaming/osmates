@@ -56,10 +56,10 @@ import Testing
 
 @Suite struct VSCodeTests {
     @Test func opensTheHomeOfTheMachineOverRemoteSSH() {
-        #expect(VSCode.arguments(host: "dev", home: "/home/dat") == ["--remote", "ssh-remote+dev", "/home/dat"])
+        #expect(VSCode.arguments(host: "dev", home: "/home/me") == ["--remote", "ssh-remote+dev", "/home/me"])
         #expect(
-            VSCode.arguments(host: "win.osmates", home: "/C:/Users/dat")
-                == ["--remote", "ssh-remote+win.osmates", "/C:/Users/dat"])
+            VSCode.arguments(host: "win.osmates", home: "/C:/Users/me")
+                == ["--remote", "ssh-remote+win.osmates", "/C:/Users/me"])
         let app = URL(filePath: "/Applications/Visual Studio Code.app")
         #expect(VSCode.command(in: app).path == "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code")
     }

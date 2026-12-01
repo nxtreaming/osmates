@@ -206,7 +206,9 @@ pub(super) fn start_through(
         .and_then(Value::as_u64)
         .and_then(|pid| u32::try_from(pid).ok())
         .filter(|&pid| pid > 1)
-        .ok_or_else(|| failed(format!("the session helper of {} sent no pid", helper.user)))?;
+        .ok_or_else(|| {
+            RpcError::failed(format!("the session helper of {} sent no pid", helper.user))
+        })?;
     Ok(DesktopStarted {
         desktop: Desktop {
             uid: helper.uid,

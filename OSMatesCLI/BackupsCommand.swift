@@ -1,6 +1,5 @@
 import ArgumentParser
 import Foundation
-import OSMatesApplication
 import OSMatesXPC
 
 // The person's backup setting, which osmatesd keeps and applies to every machine bundle (ADR-0124).

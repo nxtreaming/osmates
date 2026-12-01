@@ -64,7 +64,7 @@ import Testing
     @Test func refusesWhatWouldOpenIt() throws {
         let preset = MachinePreset.agentSandbox
         let policy = EgressPolicy(mode: .allowlist, rules: Self.global)
-        let share = SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work"))
+        let share = SharedFolder(name: "work", folder: URL(filePath: "/Users/me/work"))
         let refused: [(MachineSettingChange, SandboxRefusal)] = [
             (.clipboard(.both), .clipboard), (.clipboard(.toGuest), .clipboard), (.clipboard(.toMac), .clipboard),
             (.share(share), .share), (.egress(.mode(.open)), .openNetwork),
@@ -123,13 +123,13 @@ import Testing
 
     // In the account's own session, which the agent checks is the one at the screen; the name never goes in a script.
     @Test func theWindowsAccountCommandRunsOnItsDesktop() throws {
-        let commands = try SandboxScreen.accountCommands(for: .windows, user: "Dat Ngo")
+        let commands = try SandboxScreen.accountCommands(for: .windows, user: "Jane Doe")
         let command = try #require(commands.first)
         #expect(commands.count == 1)
-        #expect(command.runsOnDesktop && command.user == "Dat Ngo" && command.timeout == .seconds(60))
+        #expect(command.runsOnDesktop && command.user == "Jane Doe" && command.timeout == .seconds(60))
         #expect(command.arguments.first == WindowsGuestTool.powerShell.path)
         let script = try Self.script(of: command)
-        #expect(!script.contains("Dat"))
+        #expect(!script.contains("Jane"))
         // SPI_SETSCREENSAVEACTIVE and SPI_SETSCREENSAVESECURE, then their GET pair.
         #expect(script.contains("@(0x11, 0x77)") && script.contains("0x10") && script.contains("0x76"))
         #expect(script.contains(#"HKCU:\Software\Policies\Microsoft\Windows\Control Panel\Desktop"#))
@@ -139,7 +139,7 @@ import Testing
     // script's read of a policy key that is absent does.
     @Test func bothWindowsScriptsEndWithAnExplicitExit() throws {
         let machine = try #require(SandboxScreen.machineCommands(for: .windows).first)
-        let account = try #require(try SandboxScreen.accountCommands(for: .windows, user: "dat").first)
+        let account = try #require(try SandboxScreen.accountCommands(for: .windows, user: "ana").first)
         for command in [machine, account] {
             let lines = try Self.script(of: command).split(whereSeparator: \.isNewline)
             #expect(lines.last?.trimmingCharacters(in: .whitespaces) == "exit 0")
@@ -149,14 +149,14 @@ import Testing
 
     // The account's name is the last argument, outside the script.
     @Test func theMacOSAccountCommandTakesTheNameAsAnArgument() throws {
-        let commands = try SandboxScreen.accountCommands(for: .macOS, user: "dat")
+        let commands = try SandboxScreen.accountCommands(for: .macOS, user: "ana")
         #expect(commands.count == 1)
         let arguments = try #require(commands.first?.arguments)
-        #expect(arguments.prefix(2) == ["/bin/sh", "-c"] && arguments.suffix(2) == ["sh", "dat"])
-        #expect(!arguments[2].contains("dat"))
+        #expect(arguments.prefix(2) == ["/bin/sh", "-c"] && arguments.suffix(2) == ["sh", "ana"])
+        #expect(!arguments[2].contains("ana"))
         #expect(arguments[2].contains("defaults -currentHost write com.apple.screensaver idleTime -int 0"))
-        #expect(try SandboxScreen.accountCommands(for: .linux, user: "dat").isEmpty)
-        for name in ["Dat Ngo", "dat'; reboot", "-x", ""] {
+        #expect(try SandboxScreen.accountCommands(for: .linux, user: "ana").isEmpty)
+        for name in ["Jane Doe", "ana'; reboot", "-x", ""] {
             #expect(throws: (any Error).self, "\(name)") { try SandboxScreen.accountCommands(for: .macOS, user: name) }
         }
     }
@@ -185,7 +185,7 @@ import Testing
         #expect(
             SandboxScreen.failure(of: windows, GuestCommandResult(exitCode: 3010, standardError: Data(written.utf8)))
                 == "powershell.exe exited with 3010: \(limit)")
-        let account = try #require(try SandboxScreen.accountCommands(for: .windows, user: "dat").first)
+        let account = try #require(try SandboxScreen.accountCommands(for: .windows, user: "ana").first)
         for command in [windows, account] {
             #expect(try Self.script(of: command).hasPrefix("$ProgressPreference = 'SilentlyContinue'\n"))
         }

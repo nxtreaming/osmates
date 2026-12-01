@@ -43,17 +43,6 @@ struct LinkGuard: Sendable {
         ownIPv6 = previous.ownIPv6
     }
 
-    // A new network: its subnet, the Mac's MAC and the guest's lease are learned again.
-    mutating func reset(subnet: AddressRange?, prefixes: [AddressRange], macMAC: MAC?) {
-        self.subnet = subnet
-        self.prefixes = prefixes
-        self.macMAC = macMAC
-        lease = nil
-        pendingDHCP = nil
-        peers = [:]
-        ownIPv6 = []
-    }
-
     // Two halves, with the filter's every-mode stages between them (ADR-0153 point 3).
     mutating func checkOrigin(_ frame: UnsafeRawBufferPointer, _ parsed: ParsedFrame) -> Verdict {
         guard parsed.source == guestMAC else { return .drop(.link) }

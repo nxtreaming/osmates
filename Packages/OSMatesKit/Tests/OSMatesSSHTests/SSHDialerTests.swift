@@ -163,7 +163,7 @@ import Testing
 
     func endpoint(_ system: GuestOperatingSystem) -> SSHEndpoint {
         SSHEndpoint(
-            name: "wssh", hostName: "wssh", system: system, home: "/C:/Users/dat",
+            name: "wssh", hostName: "wssh", system: system, home: "/C:/Users/me",
             addresses: [IPv4Address(0xC0A8_4006)], configuration: URL(filePath: "/tmp/config"))
     }
 

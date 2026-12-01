@@ -206,13 +206,13 @@ class ActionsTest < Minitest::Test
   end
 
   def test_grant_key_makes_a_key_and_authorizes_it_as_the_account
-    found = created("state" => "running", "user" => "dat")
+    found = created("state" => "running", "user" => "me")
     assert run_action(OSM::Action::GrantKey, environment(found))
     private_key = File.join(@data, "private_key")
     assert_equal "PRIVATE KEY\n", File.read(private_key)
     assert_equal 0o600, File.stat(private_key).mode & 0o777
     exec = @library.calls_of("vm", "exec").first
-    assert_equal ["vm", "exec", "WEB-ID", "--user", "dat", "--json", "--", "/bin/sh", "-c"], exec.first(9)
+    assert_equal ["vm", "exec", "WEB-ID", "--user", "me", "--json", "--", "/bin/sh", "-c"], exec.first(9)
     assert_equal found.provider.key_pair.first, exec.last
     run_action(OSM::Action::GrantKey, environment(found))
     assert_equal 2, @library.calls_of("vm", "exec").length
@@ -232,12 +232,12 @@ class ActionsTest < Minitest::Test
     found = created("state" => "running")
     @library.update { |state| state["exec"] = { "exitCode" => 1, "stderr" => "mkdir: Permission denied\n" } }
     error = assert_raises(OSM::Core::Error) { run_action(OSM::Action::GrantKey, environment(found)) }
-    assert_equal "The guest agent could not authorize Vagrant's key for dat: mkdir: Permission denied", error.message
+    assert_equal "The guest agent could not authorize Vagrant's key for me: mkdir: Permission denied", error.message
   end
 
   def test_grant_key_leaves_a_key_the_vagrantfile_names
     found = created("state" => "running")
-    found.config.ssh.private_key_path = ["/Users/dat/.ssh/box_key"]
+    found.config.ssh.private_key_path = ["/Users/me/.ssh/box_key"]
     assert run_action(OSM::Action::GrantKey, environment(found))
     assert_empty @library.calls_of("vm", "exec")
     refute File.exist?(File.join(@data, "private_key"))

@@ -25,7 +25,7 @@ import Testing
         var machine = MachineConfiguration(
             name: "win", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
             network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
-            display: DisplaySpec(width: 1600, height: 900), account: GuestAccount(user: "dat"),
+            display: DisplaySpec(width: 1600, height: 900), account: GuestAccount(user: "me"),
             lastBuild: FakeInstalledApp.a, windowsDrivers: .setup())
         machine.firmware = FirmwareRecord(version: "2025.02-8+deb13u1", sha256: Self.old.sha256)
         change(&machine)
@@ -426,7 +426,7 @@ import Testing
         let supervisor = world.supervisor
         let job = JobID()
         let updating = Task { try await supervisor.updateFirmware(named: "win", withoutAgent: true, job: job) }
-        try await world.eventually { await world.store.heldStagingCount == 1 }
+        try await eventually(timeout: .seconds(20)) { await world.store.heldStagingCount == 1 }
 
         await #expect(throws: ServiceError.firmwareUpdate(machine: "win", .updating(job: job))) {
             _ = try await supervisor.startMachine(named: "win", options: StartOptions())

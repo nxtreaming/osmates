@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesProcess
 
 // `tailscale status --json` and `tailscale cert`, Tailscale's own commands; OSMates doesn't bundle, configure or start
 // Tailscale (ADR-0174).
@@ -102,53 +103,18 @@ public struct TailscaleCommand: TailnetSource {
         }
     }
 
-    // Bounded in time and size; no shell, and no environment of the helper's beyond the person's home.
+    // Bounded in time and size; no shell, and no environment of the helper's beyond the person's home. A run that
+    // printed past `outputLimit` fails, and what it printed is dropped.
     static func run(_ executable: URL, _ arguments: [String]) async throws -> Output {
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = arguments
-        process.environment = ProcessInfo.processInfo.environment.filter {
-            ["HOME", "USER", "TMPDIR"].contains($0.key)
+        let environment = ProcessInfo.processInfo.environment.filter { ["HOME", "USER", "TMPDIR"].contains($0.key) }
+        let ran = try await ChildProcess.run(
+            executable, arguments, environment: environment, keeping: outputLimit + 1, within: timeout)
+        guard ran.output.count <= outputLimit, ran.errors.count <= outputLimit else {
+            return Output(
+                status: EXIT_FAILURE, standardOutput: Data(),
+                standardError: Data("it printed more than \(outputLimit >> 20) MiB".utf8))
         }
-        process.standardInput = FileHandle.nullDevice
-        let output = Pipe()
-        let errors = Pipe()
-        process.standardOutput = output
-        process.standardError = errors
-        try process.run()
-        let killer = Task {
-            try? await Task.sleep(for: timeout)
-            if process.isRunning { process.terminate() }
-        }
-        defer { killer.cancel() }
-        async let read = Self.read(output.fileHandleForReading, process: process)
-        async let readErrors = Self.read(errors.fileHandleForReading, process: process)
-        let (standardOutput, standardError) = await (read, readErrors)
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global().async {
-                process.waitUntilExit()
-                continuation.resume()
-            }
-        }
-        return Output(
-            status: process.terminationStatus, standardOutput: standardOutput, standardError: standardError)
-    }
-
-    private static func read(_ handle: FileHandle, process: Process) async -> Data {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global().async {
-                var data = Data()
-                while let chunk = try? handle.read(upToCount: 64 * 1024), !chunk.isEmpty {
-                    data.append(chunk)
-                    if data.count > outputLimit {
-                        process.terminate()
-                        data = Data()
-                        break
-                    }
-                }
-                continuation.resume(returning: data)
-            }
-        }
+        return Output(status: ran.status, standardOutput: ran.output, standardError: ran.errors)
     }
 }
 

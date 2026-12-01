@@ -116,7 +116,7 @@ extension VirtualMachineRunnerDisplayTests {
         let atLogin = try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000))
 
         #expect(atLogin.outcome == .pending(reason: .noDesktop))
-        guest.signIn("dat")
+        guest.signIn("me")
         try await eventually { guest.displays.last == DisplaySpec(width: 1600, height: 1000) }
         await stop(run)
     }
@@ -165,7 +165,7 @@ extension VirtualMachineRunnerDisplayTests {
         let machine = try machine
         try await machine.perform([.move(to: DisplayPoint(x: 100, y: 100))])
 
-        machine.guest.signIn("dat")
+        machine.guest.signIn("me")
 
         try await eventually { machine.guest.displays == [DisplaySpec(width: 1280, height: 800)] }
         #expect(machine.guest.displaysMayShowAnotherSize == [true])

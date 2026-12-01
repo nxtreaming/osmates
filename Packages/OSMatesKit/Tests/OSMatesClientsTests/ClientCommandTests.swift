@@ -170,7 +170,7 @@ import Testing
 @Suite(.timeLimit(.minutes(1))) struct ClientErrorTests {
     @Test func namesNoOSMatesCommand() throws {
         let vocabulary = try ReferenceVocabulary(repository: ReferenceVocabulary.repository(of: #filePath))
-        let file = URL(filePath: "/Users/dat/.cursor/mcp.json")
+        let file = URL(filePath: "/Users/me/.cursor/mcp.json")
         let errors: [ClientError] = [
             .malformedFile(file, "line 3: a value was expected."), .changedSincePlan(file),
             .commandNotFound("claude"), .commandFailed("claude mcp add-json", "Error: no such scope"),
@@ -178,7 +178,7 @@ import Testing
             .readOnly(file, .add("Include ~/.osmates/ssh/config")),
             .readOnly(file, .remove("Include ~/.osmates/ssh/config")),
             .addedByThePerson(file, line: "Include ~/.osmates/ssh/config"),
-            .missingProfile(URL(filePath: "/Users/dat/.hermes/profiles/typo")),
+            .missingProfile(URL(filePath: "/Users/me/.hermes/profiles/typo")),
             .otherMacsEntry(file, name: "osmates-mac-a", mac: "Mac A"),
             .otherMacsEntry(file, name: "osmates-mac-a", mac: nil),
         ]

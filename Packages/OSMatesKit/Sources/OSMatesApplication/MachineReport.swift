@@ -22,9 +22,8 @@ public struct MachineReport: Hashable, Sendable {
     public var isShutDownUnanswered: Bool
     // The agent that drives the machine, while one does (ADR-0077 point 12).
     public var control: ControlState?
-    // The worker's last check of the guest's network while it runs (ADR-0078), and why its start failed (ADR-0104).
+    // The worker's last check of the guest's network while it runs (ADR-0078).
     public var network: GuestNetwork?
-    public var startFailure: StartFailure?
     // The machine has a suspension place and an engine that saves its memory, and a suspend saves it now (ADR-0064).
     public var canSuspend: Bool
     public var isSuspending: Bool
@@ -61,7 +60,7 @@ public struct MachineReport: Hashable, Sendable {
         isShutDownRequested: Bool = false, display: DisplaySpec? = nil, clipboard: ClipboardStatus? = nil,
         shortcuts: ShortcutProfile? = nil, isTakingSnapshot: Bool = false, shutdownWait: ShutdownWait? = nil,
         isShutDownUnanswered: Bool = false, control: ControlState? = nil, network: GuestNetwork? = nil,
-        startFailure: StartFailure? = nil, canSuspend: Bool = false, isSuspending: Bool = false,
+        canSuspend: Bool = false, isSuspending: Bool = false,
         otherBuild: String? = nil, sound: SoundReport? = nil, displaySource: DisplaySource? = nil,
         isBasicDisplay: Bool = false, isInstallingDrivers: Bool = false, discDrives: [DiscDrive]? = nil,
         takesDiscs: Bool = false, isChangingDisc: Bool = false, viewers: [String] = [],
@@ -79,7 +78,6 @@ public struct MachineReport: Hashable, Sendable {
         self.isShutDownUnanswered = isShutDownUnanswered
         self.control = control
         self.network = network
-        self.startFailure = startFailure
         self.canSuspend = canSuspend
         self.isSuspending = isSuspending
         self.otherBuild = otherBuild

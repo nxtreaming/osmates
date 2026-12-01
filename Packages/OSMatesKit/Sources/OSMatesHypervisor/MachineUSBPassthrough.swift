@@ -75,7 +75,7 @@ final class MachineUSBPassthrough: @unchecked Sendable {
         switch descriptors {
         case .success(let descriptors):
             passthrough = USBPassthroughDevice(
-                registryID: registryID, name: device.displayName, connection: connection, descriptors: descriptors,
+                name: device.displayName, connection: connection, descriptors: descriptors,
                 perform: perform, pause: pause ?? { Thread.sleep(forTimeInterval: $0 / .seconds(1)) })
         case .failure(let error):
             perform { connection.close() }

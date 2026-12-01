@@ -33,14 +33,6 @@ import Testing
             retryDelays: [.milliseconds(20)], timing: timing, guestAgents: .success(FakeGuestAgent.packages))
     }
 
-    func eventually(_ condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(await condition())
-    }
-
     func networks(_ coordinator: FakeWorkerCoordinator) -> [GuestNetwork] {
         coordinator.events.compactMap { if case .networkChanged(let network) = $0 { network } else { nil } }
     }

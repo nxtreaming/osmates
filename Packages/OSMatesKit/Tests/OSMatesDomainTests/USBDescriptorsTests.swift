@@ -35,9 +35,7 @@ import Testing
         // The device's own class says its interfaces' association does: the function, then the interfaces.
         #expect(descriptors.classes == [.miscellaneous, .video])
         #expect(
-            descriptors.configuration?.functions == [
-                USBFunction(firstInterface: 0, interfaceCount: 2, functionClass: .video)
-            ])
+            descriptors.configuration?.functions == [USBFunction(functionClass: .video)])
         #expect(descriptors.speed == .high)
     }
 

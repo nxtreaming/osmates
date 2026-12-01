@@ -12,7 +12,7 @@ extension VirtualMachineSupervisorTests {
         let machine = try await libraryMachine(supervisor)
         try await run(machine, in: supervisor)
         #expect(try await !supervisor.info(of: "dev").agentNeverAnswered)
-        try await until { try await library.machine(named: "dev").firstAgentAnswer != nil }
+        try await eventually { try await library.machine(named: "dev").firstAgentAnswer != nil }
     }
 
     // config.json is written whole, so the record waits for the turn of a setting change under way.
@@ -23,12 +23,12 @@ extension VirtualMachineSupervisorTests {
         control.settingDelay = .milliseconds(300)
         let web = PortForward(hostPort: 8080, guestPort: 80)
         let change = Task { try await supervisor.change(.forward(web), of: machine.name) }
-        try await until { !control.requestedChanges.isEmpty }
+        try await eventually(every: .milliseconds(5)) { !control.requestedChanges.isEmpty }
         #expect(try await !supervisor.info(of: "dev").agentNeverAnswered)
         #expect(try await library.machine(named: "dev").firstAgentAnswer == nil, "waits for the change's turn")
 
         _ = try await change.value
-        try await until { try await library.machine(named: "dev").firstAgentAnswer != nil }
+        try await eventually { try await library.machine(named: "dev").firstAgentAnswer != nil }
         #expect(try await library.machine(named: "dev").forwards == [web])
     }
 
@@ -38,7 +38,7 @@ extension VirtualMachineSupervisorTests {
         control.reportedAgentStatus = GuestAgentStatus(problem: "The guest agent has not answered.")
         try await run(machine, in: supervisor)
         #expect(try await !supervisor.info(of: "dev").agentNeverAnswered)
-        try await until { try await supervisor.info(of: "dev").agentNeverAnswered }
+        try await eventually { try await supervisor.info(of: "dev").agentNeverAnswered }
 
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: machine.id)
         #expect(try await !supervisor.info(of: "dev").agentNeverAnswered)

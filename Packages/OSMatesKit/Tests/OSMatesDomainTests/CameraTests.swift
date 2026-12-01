@@ -8,7 +8,7 @@ import Testing
     ) -> MachineConfiguration {
         MachineConfiguration(
             name: "vm", operatingSystem: system, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30, network: nil,
-            account: GuestAccount(user: "dat"), engine: engine, camera: camera)
+            account: GuestAccount(user: "me"), engine: engine, camera: camera)
     }
 
     static func spec(of machine: MachineConfiguration) -> VirtualMachineSpec {

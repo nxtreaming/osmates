@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-13
 ---
 
@@ -164,10 +164,3 @@ encoder writes baseline JPEGs.
 - [ADR-0098](0098-persistent-audit-trail-with-hash-chains.md) point 2: settled camera states are recorded events.
 - [ADR-0103](0103-fuzzing-parsers-of-untrusted-data.md) point 7: `usb-video` joins the hypervisor's targets.
 - [ADR-0186](0186-templates-through-oci-registries.md) point 2: an image carries no camera setting.
-
-Tests: `USBVideoDeviceTests`, `MachineCameraTests`, `CameraSettingsTests`, `CameraPolicyTests`,
-`CameraFrameConverterTests`, `XHCIHotPlugTests`, `HypervisorFuzzTests` (`usb-video`),
-`VirtualMachineRunnerTests.appliesTheCameraThroughTheMachine`,
-`VirtualMachineRunnerTests.publishesTheCameraAndRecordsItsStates`, `AgentGateTests.anAgentCannotTurnTheCameraOn`,
-`AgentGateTests.anAgentLearnsNoMacCamera`, `MachineSettingsModelTests.picksTheCameraTheSettingNamesByItsName`,
-`MachineImageLayoutTests.theImageCarriesNoCameraOrSecurityKey`, `IntegrationTests.HypervisorEngine.streamsTheCamera`.

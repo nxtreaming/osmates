@@ -22,13 +22,13 @@ Debian's store, which is one placeholder hash.
 - Microsoft's templates for firmware, `LegacyFirmwareDefaults` among them, whose PK, KEK and db are the ones of point
   1, give arm64 a dbx of one list of 26 image hashes, built as each template's `Firmware/DefaultDbx.bin` or
   `Firmware/DBX.bin`. The payloads Windows applies, signed with KEK 2011 and with KEK 2023, carry 22 of them, and
-  windev's Windows appended exactly those 22 to the placeholder itself. The other four are marked optional: they
+  a Windows 11 machine appended exactly those 22 to the placeholder itself. The other four are marked optional: they
   revoke four boot managers of Windows 10 1507 that PCA 2011 signed, which Windows' servicing does not add and a
   revocation of PCA 2011 would cover. No template's dbx has the Windows Production PCA 2011 certificate or the boot
   managers' SVNs, which refuse media that PCA 2011 signed.
 - Windows reports its certificate servicing in `UEFICA2023Status`, in events 1036 to 1808 and in the Secure Boot
   section of Windows Security. Its task runs at startup and every 12 hours and does what `AvailableUpdates` asks;
-  0x5944, the value Microsoft gives for IT-managed devices, asks for all of it. Without it windev logged event 1801,
+  0x5944, the value Microsoft gives for IT-managed devices, asks for all of it. Without it Windows logged event 1801,
   "Updated Secure Boot certificates are available on this device but have not yet been applied", at every run, with
   the confidence "No Data Observed - Action Required".
 - Microsoft's KEK CA 2011 and UEFI CA 2011 expired in June 2026, and the Windows Production PCA 2011 expires on
@@ -49,8 +49,8 @@ option whose path is only a file name on every file system in turn, the El Torit
 `hdiutil makehybrid` writes an El Torito image for any platform, without emulation, into the ISO 9660 discs OSMates
 already writes.
 
-TPM. libtpms hands its whole permanent state, about 6 KB on windev, to a callback after each command that changed its
-NV.
+TPM. libtpms hands its whole permanent state, about 6 KB for Windows 11, to a callback after each command that changed
+its NV.
 
 - `TPM` wrote a copy with `fsync`, which leaves data in the drive's cache, and swapped it in with
   `FileManager.replaceItemAt`.
@@ -169,7 +169,7 @@ Secure Boot trusts, PK, KEK, db and dbx byte for byte, and not the firmware's co
   before the discs moves it, and the option with it.
 - A TPM state that changed outside OSMates stops the machine with a clear error, where it started a TPM in failure
   mode. Each save costs two `F_FULLFSYNC`. OSMates reads no state written before the header: a machine made before
-  this fails to start until its state is wrapped once by hand, as windev's must be.
+  this fails to start until its state is wrapped once by hand.
 - Windows logs no event 15 of tpm.sys and `Get-Tpm` answers. It still logs events 1040 and 1041 at every boot, since
   the TPM has no endorsement key certificate. Clearing the TPM through PPI stays unavailable, as on QEMU's virt
   machine.
@@ -200,5 +200,3 @@ Secure Boot trusts, PK, KEK, db and dbx byte for byte, and not the firmware's co
 - Its consequence on firmware is amended by [ADR-0172](0172-firmware-updates-between-bitlocker-suspend-and-resume.md) (2026-11-10): a machine keeps its
   `firmware.fd` until the person updates it, between a BitLocker suspend through the agent and the resume; the store
   stays Windows', and OSMates still writes the keys only into a new machine's store.
-
-Tests: `FirmwareVariableStoreTests`, `startsWindowsSetupOnce`, `WindowsAnswerFileTests`, `readsWhetherTheFirmwareStartedSetup`, `FileMachineStoreTests`, `revertsTheTPMStateWhole`, `stagesAWindowsMachineAndKeepsSetupsDiscsOutOfTheLibrary`, `refusesMediaWithoutTheLoaderThatAsksForNoKey`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `installsWindowsWithoutAKeyBeforeTheMachineJoinsTheLibrary`, `failsAWindowsCreationWhoseFirmwareCannotLoadSetup`, `failsAWindowsCreationWhoseSetupLoaderReturns`, `keepsAWindowsCreationWhoseFirmwareNeverStartsSetup`, `TPMStateFileTests`, `TPMTests`, `refusesADamagedState`, `refusesADamagedStateAtAReset`, `refusesAStateLibtpmsCannotLoad`, `refusesAStateItCannotRead`, `failsToStartWhenItCannotSaveANewState`, `removesAnUnfinishedSave`, `holdsWhileTheStateCannotBeSaved`, `stopsWaitingWhenStopped`, `TPMInterfaceTests`, `PhysicalPresenceTests`, `ACPITablesTests`, `MachineHoldsTests`, `holdsAFailedTPMSaveForRoomOrForItsOwnReason`, `VirtualMachineStateTests`, `LibraryModelTests`, `MachineWindowModelTests`, `isReplacedByAStartElsewhereThatFails`, `isReplacedWhenTheMachineIsDeleted`, `staysAfterItsOwnStartFails`, `IntegrationTests.HypervisorEngine.bootsLinuxWithSecureBootAndATPM`, `IntegrationTests.Windows`, `checksBitLocker`, `stopsWithTheDisplayOff`.

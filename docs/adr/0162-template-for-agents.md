@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-09
 ---
 
@@ -80,8 +80,8 @@ date: 2026-11-09
    framework restores memory only into the machine identifier it was saved with, which every clone would then share
    with the template; `clone` copies no saved memory; and the restored guest would keep the template's MAC address in
    its kernel, its lease, its machine ID in every service that read it at boot, and its random pool, until programs
-   in the guest changed each. None of that is a new identity the host can give. `IntegrationTests.TemplateForAgents`
-   measures the cold path against its target, a median under 5 seconds from command to exit, recorded below.
+   in the guest changed each. None of that is a new identity the host can give. The cold path's target is a median
+   under 5 seconds from command to exit.
 
 ## Consequences
 
@@ -115,56 +115,6 @@ date: 2026-11-09
 - Removing the SSH host keys in the seal: each clone's new instance replaces them, and the template turned back into a
   machine boots with its own instance and would have none.
 
-## Measurements
-
-20 runs of `osmates run -- true` from command to exit, on a Mac shared with other builds, each build on a template it
-made, the image cached. Load is the load average over the minute and the five minutes before the runs began. The
-set-up boot, `vm create --image agent-linux`, took 10.6 to 21.1 s.
-
-| Build | How it ran | Release median (p95) | Debug median (p95) | Release lines: Starting, Running |
-|---|---|---|---|---|
-| 2026-11-21, main at 75402121, on a template of 2026-11-14 | Load not noted | 8.89 s (9.29 s) | 9.22 s (9.63 s) | 1.16 s, 6.47 s |
-| main at 2bd9d0b7, before the amendments of 2026-11-22 | Alone, load 33 to 50 | 9.25 s (14.38 s) | not run | 1.15 s, 6.41 s |
-| main at 2bd9d0b7 | One build after the other: Release at load 36 to 68, Debug 9 to 29 | 9.28 s (14.79 s) | 9.20 s (9.53 s) | 1.31 s, 6.60 s |
-| With the amendments of 2026-11-22 | One build after the other: Release at load 5 to 13, Debug 29 to 46 | 4.25 s (10.89 s) | 9.45 s (13.37 s) | 1.16 s, 4.29 s |
-| main at 2bd9d0b7 | Side by side, load 10 to 70 | 9.74 s (18.07 s) | 9.51 s (11.19 s) | 1.34 s, 7.61 s |
-| With the amendments of 2026-11-22 | Side by side, load 10 to 70 | 5.03 s (14.55 s) | 5.10 s (14.93 s) | 1.30 s, 5.02 s |
-
-Side by side, five runs of each build went in turn, four rounds, so the Mac's load fell on both. Load over about 40
-slows any guest's boot: each build had a fast group and a slow one, 8.9 to 10.4 s against 13.6 to 18.5 s before, 3.9
-to 4.8 s against 8.2 to 15.0 s after. The amended Release build's 4.25 s at load 5 to 13 is the median under the
-target; five more of its runs took 4.16 to 4.57 s at load 17 to 23. Starting and Running are the CLI's lines, which
-it polls once a second.
-
-Where a run's time goes, as medians of the same 20 runs per build from the audit trail's records of each clone:
-
-| Part | Before | After |
-|---|---|---|
-| The command to the clone's record: the CLI, its job, the template, the clone | 0.39 s | 0.35 s |
-| The clone to its start | 0.06 s | 0.07 s |
-| The start: the worker, the configuration, the framework's start | 0.40 s | 0.41 s |
-| The boot to the verdict on the guest's network | 5.24 s | 3.24 s |
-| The program, from the verdict to the clone's stop | 0.87 s | 0.24 s |
-| The stop | 2.72 s | 0.11 s |
-| The delete | 0.06 s | 0.06 s |
-| The delete to the exit | 0.16 s | 0.12 s |
-
-On a quieter Mac the boot of the amended build splits into the firmware, shim, GRUB and loading the 37 MB kernel and
-37 MB initrd, 1.20 to 1.30 s from the framework's start to the kernel's, then 1.79 to 1.90 s from the kernel to the
-agent's first answer, of which userspace is 1.67 s: cloud-init's single process and local stage 0.58 s, the network
-to the DHCP answer, cloud-init's network stage 0.26 s with the SSH host keys 0.14 s, then `sysinit.target` and the
-agent. Before, networkd's wait for the link-local address held `sysinit.target` 1.8 s more, and the agent answered
-3.8 s after the kernel started.
-
-A template made by an earlier build: each clone's agent updated itself at its first connection, within the second
-its events name, and a run took 5.85 s (load 4 to 17), most of the difference being that template's DAD wait. Right
-after the update the readiness check's lookup through `127.0.0.53` can meet the old agent's resolved drop-in before
-the worker carries DNS to the new one, so the run warns "no name service: 127.0.0.53 failed (response code 2)", as
-8 of the 20 Release runs of 2026-11-21 did on its template of 2026-11-14; no run on a template of its own build warned.
-
-Not measured here: three runs at once (one guest at a time); a clone's worker peaked at 52 MiB of its 512 MiB on
-2026-11-21.
-
 ## Amendments
 
 - Point 7 is amended on 2026-11-19: a run's exit now waits for its clone's stop and delete
@@ -185,21 +135,4 @@ Not measured here: three runs at once (one guest at a time); a clone's worker pe
   end, 3.6 s into a clone's boot, and about 0.35 s of `update-grub`. The two polls were not measured alone: a look
   comes on average half its interval after what it waits for, so each saves about 0.2 s, of the boot's 2.0 s cut (the
   rest is point 2's DAD wait) and of the program's 0.63 s cut (the rest is the reloads and the menu). The stop went
-  from 2.72 s to 0.11 s. The target is met on a Mac that is not busy: 4.25 s on the Release build at load 5 to 13.
-  Side by side with main at load 10 to 70 the median was 5.03 s (Measurements).
-
-Tests: `AgentTemplateTests`, `CloudInitSeedTests.sealsOnlyATemplatesSetUp`,
-`VirtualMachineSupervisorTests.makesTheTemplateForAgentsInOneSetUpBoot`,
-`VirtualMachineSupervisorTests.aFailedSealFailsTheCreationWithTheGuestsWords`,
-`VirtualMachineSupervisorTests.aStopWithoutTheSealFailsTheCreation`,
-`VirtualMachineSupervisorTests.withoutATemplateForAgentsARequestThatNamesNoMachineIsRefused`,
-`VirtualMachineSupervisorTests.aCloneThatNamesNoMachineTakesTheNewestAndNeverSeals`,
-`VirtualMachineSupervisorTests.aJobMakesItOnceAndAnotherWaitsForIt`,
-`VirtualMachineSupervisorTests.aJobResumesAnInterruptedCreationOfIt`,
-`VirtualMachineSupervisorTests.aNewOneIsNumberedPastAMachineOfItsName`,
-`AgentGateTests.namesTheTemplateForAgentsOrRefuses`, `AgentGateTests.refusesMakingTheTemplateForAgents`,
-`VirtualMachineToolboxAgentTemplateTests`, `ExplanationTextTests.kindsSayWhetherToTryAgainOrHandOverAnotherFile`,
-`DomainFuzzTests` (`template-seal-console`), `DisposableRunDiscardTests`,
-`VirtualMachineSupervisorTests.readinessTakesTheVerdictSoonAfterItComes`,
-`RunnerSilentStartTests.aBootingGuestsAgentIsTriedOften`, `CloudInitSeedTests.aBootThatFindsItsUnitsReloadsNothing`,
-`CloudInitSeedTests.aCloneKeepsTheMenuItsSourceMade`, `IntegrationTests.TemplateForAgents`.
+  from 2.72 s to 0.11 s. The target is met on a Mac that is not busy: 4.25 s on the Release build.

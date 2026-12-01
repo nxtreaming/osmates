@@ -18,7 +18,7 @@ import Testing
         hardware: MachineHardware(cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, display: nil),
         partitionGrowth: PartitionGrowth(diskSize: 16 << 30, problem: HostileGuest.hostile))
     let transfer = TransferResult(
-        destination: "/Users/dat/out.txt", bytes: 4, files: 1, verification: Verification(.verified, "Read back."))
+        destination: "/Users/me/out.txt", bytes: 4, files: 1, verification: Verification(.verified, "Read back."))
 
     init() {
         let supervisor = VirtualMachineSupervisor(
@@ -58,7 +58,7 @@ import Testing
         case .workspace:
             .workspace(
                 WorkspaceRecord(
-                    folder: "/Users/dat/work", guestPath: "/root/work", isGitWorkTree: true, files: 1, bytes: 1))
+                    folder: "/Users/me/work", guestPath: "/root/work", isGitWorkTree: true, files: 1, bytes: 1))
         case .workspaceDiff: .workspaceDiff(try GuestDataMarkingTests.hostileDiff(in: folder, returnPaths: 3))
         case .exported:
             .exported(DiskExportResult(machine: "dev", disk: 2, format: .qcow2, virtualSize: 8 << 30, written: 1 << 30))

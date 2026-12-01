@@ -22,7 +22,7 @@ import Testing
 
     @Test func everyGuestStringIsHostile() async throws {
         let agent = HostileGuest.agent()
-        var problems = Self.unfilled(try #require(agent.identity))
+        var problems = Self.unfilled(agent.identity)
         problems += Self.unfilled(try await agent.info())
         problems += Self.unfilled(try await agent.sessionState())
         problems += Self.unfilled(agent.accessibilityTree)

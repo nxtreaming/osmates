@@ -31,7 +31,7 @@ import Testing
             ProcessLog.Logged(
                 thread: thread,
                 entry: SystemLogEntry(
-                    date: date, process: "osmatesd", processID: 90, userID: 501, subsystem: DiagnosticsLog.subsystem,
+                    date: date, process: "osmatesd", processID: 90, subsystem: DiagnosticsLog.subsystem,
                     category: "daemon", level: "notice", message: message
                 )
             )

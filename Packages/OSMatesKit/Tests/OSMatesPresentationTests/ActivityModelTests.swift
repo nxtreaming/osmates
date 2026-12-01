@@ -123,7 +123,7 @@ import Testing
         let clock = clock
         trail = AuditTrail(
             store: store, heads: heads,
-            identity: AuditTrail.Identity(build: "b", version: "1", processIdentifier: 1, account: "dat"),
+            identity: AuditTrail.Identity(build: "b", version: "1", processIdentifier: 1, account: "me"),
             now: { clock.now })
         let trail = trail
         spy = Spy(
@@ -251,7 +251,7 @@ import Testing
         store.setData(Data(text.replacing("\"vm_info\"", with: "\"vm_list\"").utf8), of: file)
         let model = await model()
         let changed = try #require(row(model, tool: "vm_list"))
-        #expect(changed.outcome == .changed && !changed.intact && changed.isProblem)
+        #expect(changed.outcome == .changed && changed.isProblem)
         model.filter.problemsOnly = true
         await model.waitForRows()
         #expect(model.rows.contains { $0.id == changed.id })
@@ -437,7 +437,9 @@ import Testing
         let tail = Task { await model.tail() }
         defer { tail.cancel() }
         try await waitUntil { spy.queries.withLock { $0.contains { $0.wait > .zero } } }
-        _ = try await recorded.createMachine(request("second"))
+        let second = try await recorded.createMachine(request("second"))
+        // The picker can count the library's read before the tail took the record, which would read again below.
+        try await waitUntil { model.rows.contains { $0.op == "created" && $0.machine?.id == second.id } }
         try await waitUntil { model.machines.choices.count == 3 }
         #expect(spy.machinesAsked.withLock { $0 } == 0)
 

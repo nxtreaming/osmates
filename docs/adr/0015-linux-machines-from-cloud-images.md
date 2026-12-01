@@ -151,7 +151,3 @@ Checks and the integration test established:
 - Amended by [ADR-0187](0187-linux-on-the-engine.md): Debian, Ubuntu and Fedora from their cloud images also run on
   OSMates' own engine when the creation chooses it; the seed's console script then points the kernel at `ttyAMA0`,
   and the guest's DNS goes through its agent over the engine's socket device as well.
-
-Tests: `IntegrationTests.CloudImages`, `OSMatesImagesTests`, `VendorImageTests`, `OpenPGPTests`, `OSMatesStorageTests`,
-`RunnerGuestDNSTests`, `GuestDNSConnectionTests`, `GuestDNSFramesTests`, `GuestDNSAnswerTests`,
-`GuestAgentFuzzTests.dns-queries`, `osmates-agent dns_wire tests`, `agent_dns`.

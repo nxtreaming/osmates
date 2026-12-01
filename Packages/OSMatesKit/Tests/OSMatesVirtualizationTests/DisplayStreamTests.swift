@@ -249,14 +249,6 @@ final class ScriptedFrames: Sendable {
         try await eventually { scripted.starts == 2 }
     }
 
-    func eventually(_ condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(await condition())
-    }
-
     @Test func idleSamplesKeepItDrawn() async throws {
         scripted.start = .draws(1)
         scripted.capture = .fails
@@ -507,18 +499,11 @@ extension DisplayStreamTests {
         stream(timing: Self.streamOnly)
     }
 
-    func eventually(within tries: Int, _ condition: () async -> Bool) async throws {
-        for _ in 0..<tries where !(await condition()) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(await condition())
-    }
-
     // A stream that started and drew its first frame.
     func started(_ stream: DisplayStream) async throws -> ScriptedFrames.Stream {
         scripted.start = .draws(1)
         _ = await stream.state()
-        try await eventually(within: 500) { !scripted.streams.isEmpty }
+        try await eventually(timeout: .seconds(5)) { !scripted.streams.isEmpty }
         return try #require(scripted.streams.last)
     }
 
@@ -623,14 +608,14 @@ extension DisplayStreamTests {
         stream.reconfigurationEnded(width: 3, height: 2)
         stream.reconfigurationEnded(width: 4, height: 2)
         source.completeUpdates(inPlace: false)
-        try await eventually(within: 500) { source.stops == 1 }
+        try await eventually(timeout: .seconds(5)) { source.stops == 1 }
 
         scripted.start = .drawsAfter(.milliseconds(100), 2)
         _ = await stream.state()
         ScriptedFrames.draw(3, into: stream.frames, from: .stream)
         #expect(stream.frames.latest == nil, "a sample of the stopped stream")
 
-        try await eventually(within: 500) {
+        try await eventually(timeout: .seconds(5)) {
             settle(stream.frames)
             ScriptedFrames.draw(4, into: stream.frames, from: .stream, width: 4)
             return stream.frames.latest?.image.width == 4
@@ -721,7 +706,7 @@ extension DisplayStreamTests {
         try await Task.sleep(for: .milliseconds(50))
         stream.reconfigurationEnded(width: 3, height: 2)
 
-        try await eventually(within: 500) { scripted.streams.first?.updates == 1 }
+        try await eventually(timeout: .seconds(5)) { scripted.streams.first?.updates == 1 }
         #expect(stream.frames.latest == nil, "its first sample was of the size before")
     }
 
@@ -732,9 +717,9 @@ extension DisplayStreamTests {
 
         source.completeUpdates(inPlace: false)
 
-        try await eventually(within: 500) { source.stops == 1 }
+        try await eventually(timeout: .seconds(5)) { source.stops == 1 }
         _ = await stream.state()
-        try await eventually(within: 500) { scripted.streams.count == 2 }
+        try await eventually(timeout: .seconds(5)) { scripted.streams.count == 2 }
     }
 
     @Test func aReconfigurationRefusesFramesUntilItEnds() async throws {

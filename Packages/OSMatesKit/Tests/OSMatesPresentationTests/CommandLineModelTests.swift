@@ -32,7 +32,7 @@ struct CommandLineModelTests {
         await model.refresh()
         #expect(!model.asksForThePath)
 
-        recorder.update { $0.personal = .anotherCopy(app: "/Users/dat/Downloads/OSMates.app", version: "0.3.0") }
+        recorder.update { $0.personal = .anotherCopy(app: "/Users/me/Downloads/OSMates.app", version: "0.3.0") }
         await model.refresh()
         #expect(model.linkNote == .anotherCopy(app: "~/Downloads/OSMates.app", version: "0.3.0"), "in the setup's home")
         #expect(!model.isLinked && model.canChangeLink)
@@ -111,7 +111,7 @@ struct CommandLineModelTests {
     }
 
     @Test func turningOnRelinksAnotherCopy() async {
-        recorder.update { $0.personal = .anotherCopy(app: "/Users/dat/Downloads/OSMates.app", version: "0.3.0") }
+        recorder.update { $0.personal = .anotherCopy(app: "/Users/me/Downloads/OSMates.app", version: "0.3.0") }
         let model = await model()
 
         await model.setLinked(true)

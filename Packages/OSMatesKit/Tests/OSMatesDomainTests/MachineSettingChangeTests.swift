@@ -6,7 +6,7 @@ import Testing
     static func machine(_ system: GuestOperatingSystem) -> MachineConfiguration {
         MachineConfiguration(
             name: "vm", operatingSystem: system, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30, network: nil,
-            account: GuestAccount(user: "dat"))
+            account: GuestAccount(user: "me"))
     }
 
     static func spec(of machine: MachineConfiguration) -> VirtualMachineSpec {
@@ -67,22 +67,22 @@ import Testing
 
     @Test func addsReplacesAndRemovesShares() throws {
         var machine = Self.machine(.windows)
-        let work = SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work"))
+        let work = SharedFolder(name: "work", folder: URL(filePath: "/Users/me/work"))
         let add = MachineSettingChange.share(work)
         try add.validate(for: Self.spec(of: machine))
         add.apply(to: &machine)
         #expect(machine.shares == [work])
-        #expect(add.description == "share work at /Users/dat/work")
+        #expect(add.description == "share work at /Users/me/work")
 
         // The same name, ignoring case, replaces the share in its place.
-        let readOnly = SharedFolder(name: "Work", folder: URL(filePath: "/Users/dat/work"), readOnly: true)
-        MachineSettingChange.share(SharedFolder(name: "docs", folder: URL(filePath: "/Users/dat/docs")))
+        let readOnly = SharedFolder(name: "Work", folder: URL(filePath: "/Users/me/work"), readOnly: true)
+        MachineSettingChange.share(SharedFolder(name: "docs", folder: URL(filePath: "/Users/me/docs")))
             .apply(to: &machine)
         let replace = MachineSettingChange.share(readOnly)
         try replace.validate(for: Self.spec(of: machine))
         replace.apply(to: &machine)
         #expect(machine.shares.map(\.name) == ["Work", "docs"] && machine.shares[0].readOnly)
-        #expect(replace.description == "share Work at /Users/dat/work, read-only")
+        #expect(replace.description == "share Work at /Users/me/work, read-only")
 
         var spec = Self.spec(of: machine)
         let remove = MachineSettingChange.unshare(name: "WORK")
@@ -97,9 +97,9 @@ import Testing
 
     @Test func refusesASharedFolderThatOverlapsAnother() throws {
         var machine = Self.machine(.windows)
-        machine.shares = [SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work"))]
+        machine.shares = [SharedFolder(name: "work", folder: URL(filePath: "/Users/me/work"))]
         let inside = MachineSettingChange.share(
-            SharedFolder(name: "inner", folder: URL(filePath: "/Users/dat/Work/inner")))
+            SharedFolder(name: "inner", folder: URL(filePath: "/Users/me/Work/inner")))
         #expect(throws: SharedFolderError.overlapping("work", "inner")) {
             try inside.validate(for: Self.spec(of: machine))
         }
@@ -152,11 +152,11 @@ import Testing
     // Virtualization.framework's machines take shares as the engine's do (ADR-0082).
     @Test(arguments: [GuestOperatingSystem.linux, .macOS])
     func takesSharesOnVirtualizationMachines(system: GuestOperatingSystem) throws {
-        let share = MachineSettingChange.share(SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work")))
+        let share = MachineSettingChange.share(SharedFolder(name: "work", folder: URL(filePath: "/Users/me/work")))
         try share.validate(for: Self.spec(of: Self.machine(system)))
         let overlapping = MachineSettingChange.share(SharedFolder(name: "all", folder: URL(filePath: "/Users")))
         var spec = Self.spec(of: Self.machine(system))
-        spec.shares = [SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work"))]
+        spec.shares = [SharedFolder(name: "work", folder: URL(filePath: "/Users/me/work"))]
         #expect(throws: SharedFolderError.overlapping("work", "all")) { try overlapping.validate(for: spec) }
     }
 
@@ -435,7 +435,7 @@ import Testing
     @Test func aDiscIsLiveAndChangesDriveOne() throws {
         var machine = Self.machine(.windows)
         var spec = Self.spec(of: machine)
-        let disc = URL(filePath: "/Users/dat/osmdisc1.iso")
+        let disc = URL(filePath: "/Users/me/osmdisc1.iso")
         let insert = MachineSettingChange.disc(.insert(disc, drive: 1, force: false))
         #expect(insert.timing == .live)
         try insert.validate(for: spec)

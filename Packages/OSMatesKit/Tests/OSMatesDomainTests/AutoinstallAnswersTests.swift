@@ -7,7 +7,7 @@ import Testing
 // from the machine's seed (ADR-0173).
 @Suite struct AutoinstallAnswersTests {
     static let seed = CloudInitSeed(
-        instanceID: "4f0c", hostname: "srv", user: "dat", uid: 501, authorizedKeys: ["ssh-ed25519 AAAA dat@mac"],
+        instanceID: "4f0c", hostname: "srv", user: "me", uid: 501, authorizedKeys: ["ssh-ed25519 AAAA me@mac"],
         macAddress: MACAddress("02:05:a7:de:00:01")!, nameservers: [IPv4Address("192.168.50.1")!],
         locale: LinuxLocale(locale: "de_DE.UTF-8", timeZone: "Europe/Berlin", keyboards: ["us", "de(nodeadkeys)"]))
     let answers = AutoinstallAnswers(seed: Self.seed)
@@ -19,10 +19,8 @@ import Testing
     @Test func namesTheNoCloudFilesTheAgentAndTheSetUp() {
         #expect(Set(answers.files.keys) == ["user-data", "meta-data", "osmates-setup", "osmates-install"])
         #expect(answers.files["meta-data"] == "instance-id: \"4f0c\"\n")
-        #expect(answers.files["osmates-install"] == CloudInitSeed.installScript(user: "dat"))
+        #expect(answers.files["osmates-install"] == CloudInitSeed.installScript(user: "me"))
         #expect(answers.files["osmates-setup"] == AutoinstallAnswers.setUpScript)
-        #expect(InstallerAnswers.subiquity(answers).installer == .ubuntuServer)
-        #expect(InstallerAnswers.subiquity(answers).hostname == "srv")
         #expect(InstallerAnswers.subiquity(answers).files == answers.files)
     }
 
@@ -65,12 +63,12 @@ import Testing
                     "  user-data:",
                     "    hostname: \"srv\"",
                     "    users:",
-                    "      - name: \"dat\"",
+                    "      - name: \"me\"",
                     "        shell: \"/bin/bash\"",
                     "        sudo: \"ALL=(ALL) NOPASSWD:ALL\"",
                     "        lock_passwd: true",
                     "        uid: 501",
-                    "        ssh_authorized_keys: [\"ssh-ed25519 AAAA dat@mac\"]",
+                    "        ssh_authorized_keys: [\"ssh-ed25519 AAAA me@mac\"]",
                     "    write_files:",
                     "      - path: \"/var/lib/cloud/scripts/per-instance/osmates-console\"",
                     "        permissions: \"0755\"",

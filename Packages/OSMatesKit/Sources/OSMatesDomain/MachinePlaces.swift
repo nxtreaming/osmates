@@ -4,10 +4,6 @@ import Foundation
 // two, and OSMates counts its own (ADR-0104).
 public enum MacOSSlots {
     public static let count = 2
-
-    public static func holdsOne(isMacOS: Bool, state: VirtualMachineState, endingWorkerRuns: Bool) -> Bool {
-        isMacOS && MachinePlaces.holdsOne(state: state, endingWorkerRuns: endingWorkerRuns)
-    }
 }
 
 // What holds one of the places the edition counts, whatever its system (ADR-0164): a machine from its worker's launch

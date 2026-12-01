@@ -11,7 +11,7 @@ import Testing
 @Suite(.timeLimit(.minutes(1))) struct LocalAgentModelTests {
     static let claude = LocalAgentProgram(name: "Claude Code", executable: "/opt/homebrew/bin/claude-agent-acp")
     static let codex = LocalAgentProgram(name: "Codex", executable: "/opt/homebrew/bin/codex-acp")
-    static let ubuntu = LocalAgentModel.Machine(id: VirtualMachineID(), name: "ubuntu")
+    static let ubuntu = LocalAgentModel.Machine(name: "ubuntu")
 
     let suite = "com.osmates.tests.local-agent.\(UUID().uuidString)"
 
@@ -33,13 +33,6 @@ import Testing
 
     func clean() {
         UserDefaults().removePersistentDomain(forName: suite)
-    }
-
-    func eventually(_ condition: () -> Bool) async throws {
-        for _ in 0..<500 where !condition() {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(condition())
     }
 
     func started(_ agents: FakeLocalAgents, machine: LocalAgentModel.Machine? = nil) async throws -> (
@@ -129,7 +122,7 @@ import Testing
         model.draft = "  Install nginx  "
         #expect(model.canSend)
         let turn = Task { await model.send() }
-        try await eventually { connection.isInTurn }
+        try await eventually(timeout: .seconds(5)) { connection.isInTurn }
         #expect(model.isWorking && !model.canSend)
         #expect(connection.prompts.first?.prompt.text == "Install nginx")
         #expect(connection.prompts.first?.prompt.links == [Self.ubuntu.link])
@@ -144,7 +137,7 @@ import Testing
         connection.emit(.update(session, .plan([LocalAgentPlanEntry(content: "Install", status: .completed)])))
         connection.emit(.update(LocalAgentSessionID("other"), .agentText("elsewhere", message: nil)))
         connection.emit(.update(session, .title("Nginx")))
-        try await eventually { model.title == "Nginx" }
+        try await eventually(timeout: .seconds(5)) { model.title == "Nginx" }
         connection.endTurn(.endTurn)
         await turn.value
         var done = call
@@ -158,7 +151,7 @@ import Testing
         #expect(!model.isWorking)
         model.draft = "Then start it"
         let second = Task { await model.send() }
-        try await eventually { connection.prompts.count == 2 }
+        try await eventually(timeout: .seconds(5)) { connection.prompts.count == 2 }
         #expect(connection.prompts[1].prompt.links.isEmpty)
         connection.endTurn(.maxTokens)
         await second.value
@@ -181,7 +174,7 @@ import Testing
         connection.emit(.permission(first))
         connection.emit(.permission(second))
         connection.emit(.permission(stray))
-        try await eventually { model.permissions.count == 2 && connection.answers.count == 1 }
+        try await eventually(timeout: .seconds(5)) { model.permissions.count == 2 && connection.answers.count == 1 }
         #expect(connection.answers.first.map { [$0.0] } == [3])
         #expect(model.permission == first)
         await model.answer(first, with: options[0])
@@ -203,7 +196,7 @@ import Testing
                 .init(id: "never", name: "Never", kind: .rejectAlways),
             ])
         connection.emit(.permission(question))
-        try await eventually { model.permission != nil }
+        try await eventually(timeout: .seconds(5)) { model.permission != nil }
         #expect(model.permission?.refusal == nil)
         await model.answer(question, with: nil)
         #expect(model.permission == nil)
@@ -219,10 +212,10 @@ import Testing
             id: 7, session: LocalAgentSessionID("sess-1"), toolCall: .init(id: "c1"),
             options: [.init(id: "yes", name: "Allow", kind: .allowOnce)])
         connection.emit(.permission(question))
-        try await eventually { model.permission != nil }
+        try await eventually(timeout: .seconds(5)) { model.permission != nil }
         #expect(model.permission?.refusal == nil)
         connection.emit(.permissionWithdrawn(7))
-        try await eventually { model.permission == nil }
+        try await eventually(timeout: .seconds(5)) { model.permission == nil }
     }
 
     @Test func stopCancelsTheTurnAndItsUnfinishedCalls() async throws {
@@ -232,14 +225,14 @@ import Testing
         let session = LocalAgentSessionID("sess-1")
         model.draft = "Delete the logs"
         let turn = Task { await model.send() }
-        try await eventually { connection.isInTurn }
+        try await eventually(timeout: .seconds(5)) { connection.isInTurn }
         connection.emit(.update(session, .toolCall(LocalAgentToolCall(id: "c1", title: "rm", status: .inProgress))))
         connection.emit(
             .permission(
                 LocalAgentPermission(
                     id: 1, session: session, toolCall: .init(id: "c1"),
                     options: [.init(id: "yes", name: "Allow", kind: .allowOnce)])))
-        try await eventually { model.permission != nil && model.entries.count == 2 }
+        try await eventually(timeout: .seconds(5)) { model.permission != nil && model.entries.count == 2 }
         await model.stop()
         await turn.value
         #expect(connection.cancels == [session])
@@ -259,11 +252,11 @@ import Testing
         let (model, connection) = try await started(agents)
         model.draft = "Go"
         let turn = Task { await model.send() }
-        try await eventually { connection.isInTurn }
+        try await eventually(timeout: .seconds(5)) { connection.isInTurn }
         let exit = LocalAgentExit(status: 1, errors: "panic\n")
         connection.exit(exit)
         await turn.value
-        try await eventually { model.phase == .ended(exit) }
+        try await eventually(timeout: .seconds(5)) { model.phase == .ended(exit) }
         #expect(!model.isConnected && model.canStart && !model.canSend)
         #expect(model.entries.last?.content == .failure(.quit(exit)))
     }
@@ -275,7 +268,7 @@ import Testing
         let newer = LocalAgentSessionSummary(
             id: LocalAgentSessionID("b"), folder: "/Users/me", title: "New", updated: Date(timeIntervalSince1970: 2))
         let loading = FakeLocalAgents(
-            found: [Self.claude], info: LocalAgentInfo(name: "Fake", canLoadSessions: true, canListSessions: true))
+            found: [Self.claude], info: LocalAgentInfo(canLoadSessions: true, canListSessions: true))
         let (model, connection) = try await started(loading)
         connection.list([older, newer])
         await model.refreshSessions()
@@ -283,17 +276,17 @@ import Testing
         #expect(model.canReopen)
         await model.reopen(older)
         connection.emit(.update(LocalAgentSessionID("a"), .userText("Fix it", message: nil)))
-        try await eventually { model.entries.count == 1 }
+        try await eventually(timeout: .seconds(5)) { model.entries.count == 1 }
         #expect(connection.loaded == [LocalAgentSessionID("a")])
         #expect(model.session == LocalAgentSessionID("a") && model.title == "Old")
 
         let resuming = FakeLocalAgents(
-            found: [Self.claude], info: LocalAgentInfo(name: "Fake", canResumeSessions: true, canListSessions: true))
+            found: [Self.claude], info: LocalAgentInfo(canResumeSessions: true, canListSessions: true))
         let (other, second) = try await started(resuming)
         await other.reopen(newer)
         #expect(second.resumed == [LocalAgentSessionID("b")] && second.loaded.isEmpty)
 
-        let neither = FakeLocalAgents(found: [Self.claude], info: LocalAgentInfo(name: "Fake", canListSessions: true))
+        let neither = FakeLocalAgents(found: [Self.claude], info: LocalAgentInfo(canListSessions: true))
         let (plain, _) = try await started(neither)
         #expect(!plain.canReopen)
     }

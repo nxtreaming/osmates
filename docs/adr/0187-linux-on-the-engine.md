@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-12
 ---
 
@@ -136,13 +136,3 @@ buffers posted.
 - Point 1 is amended by [ADR-0205](0205-nested-virtualization-at-el2.md) on 2026-11-13: the table gains nested
   virtualization, for Windows and Linux on the engine and Linux on Virtualization.framework, and
   `takesNestedVirtualization` reads it. Whether this Mac offers it is each engine's `EngineLimits`, outside the table.
-
-Tests: `EngineChoiceTests`, `MachineLibraryEngineTests`, `VirtioSocketTests`, `SocketConnectionsTests`,
-`FileMachineStoreTests.stagesAMachinesOwnFirmware`, `FileMachineStoreTests.leavesNoFirmwareBehindWhenStagingFails`,
-`VirtualMachineSupervisorDriverTests.refusesBothOptionsWhereTheyDoNotApply`,
-`MachineStateTests.roundTripsEveryDeviceKind`, `HypervisorFuzzTests.virtio-vsock`, `CloudInitSeedTests`,
-`SoundSettingsTests`, `VirtualMachineToolboxRosettaTests`, `VirtualMachineToolboxSecureBootTests`,
-`VirtualMachineToolboxEngineTests`, `MachineCreatorModelTests.onlyALinuxServerOffersTheEngine`,
-`MachineSettingsModelTests.hardwareNamesTheEngineAndWhatItChanges`,
-`LibraryWordsTests.anEngineNoteSaysWhatTheChoiceChanges`, `IntegrationTests.LinuxOnTheEngine`,
-`IntegrationTests.HypervisorEngine`, `IntegrationTests.CloudImages`.

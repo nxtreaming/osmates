@@ -44,15 +44,18 @@ extension VirtualMachineSupervisorTests {
         #expect(assignment.spec.disks.map(\.image) == [bundle.rootDisk])
         #expect(assignment.spec.discDrives?.map(\.disc) == [bundle.installationMedia, bundle.answerFile])
         #expect(assignment.spec.display == nil, "a headless server, as its cloud image")
-        #expect(await store.installerAnswers[id]?.installer == .ubuntuServer)
-        try await until { try await installerStep(in: supervisor) == .installingLinux(installer: .ubuntuServer) }
+        guard case .subiquity = await store.installerAnswers[id] else {
+            Issue.record("no Subiquity answers")
+            return
+        }
+        try await eventually { try await installerStep(in: supervisor) == .installingLinux(installer: .ubuntuServer) }
         store.setConsole(Self.desktopConsole("progress 80", "progress 90"), of: id)
         try await Task.sleep(for: .seconds(1.2))
         #expect(try await installerStep(in: supervisor) == .installingLinux(installer: .ubuntuServer), "no fraction")
         #expect(firstBootEnds().isEmpty, "the live system has no agent")
 
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: id)
-        try await until { firstBootEnds().count == 1 }
+        try await eventually(every: .milliseconds(5)) { firstBootEnds().count == 1 }
         #expect(try await installerStep(in: supervisor) == .finishing)
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: id)
         store.appendConsole(Self.desktopConsole("progress 100", "installed"), of: id)
@@ -130,10 +133,10 @@ extension VirtualMachineSupervisorTests {
         exitsOnPowerOff()
         _ = try await restarted.rejoin(assignment, state: .running, worker: 9, control: control)
 
-        try await until { firstBootEnds().count == 1 }
+        try await eventually(every: .milliseconds(5)) { firstBootEnds().count == 1 }
         #expect(try await installerStep(in: restarted) == .finishing)
         // The guest says nothing more, so the adopted installation keeps the installer's limit.
         let late = ServiceError.installationFailed("Ubuntu was not installed in time.").explanation
-        try await until { try await state(of: "srv", in: restarted) == .interrupted(.failed(late)) }
+        try await eventually { try await state(of: "srv", in: restarted) == .interrupted(.failed(late)) }
     }
 }

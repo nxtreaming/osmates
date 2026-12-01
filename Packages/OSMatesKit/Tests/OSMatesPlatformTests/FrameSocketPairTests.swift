@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import OSMatesTesting
 import Synchronization
 import Testing
 
@@ -45,12 +46,6 @@ struct FrameSocketPairTests {
         [UInt8(index & 0xFF), UInt8(index >> 8)] + [UInt8](repeating: UInt8(index & 0xFF), count: size - 2)
     }
 
-    static func waitFor(_ condition: () -> Bool) async {
-        for _ in 0..<500 where !condition() {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
     @Test func carriesFramesBothWaysInOrder() async throws {
         let pair = try FrameSocketPair()
         let link = Link()
@@ -60,7 +55,7 @@ struct FrameSocketPairTests {
             let frame = Self.frame(index)
             _ = frame.withUnsafeBytes { send(guest, $0.baseAddress, $0.count, 0) }
         }
-        await Self.waitFor { link.written.withLock { $0.count } == 200 }
+        try await eventually(timeout: .seconds(5)) { link.written.withLock { $0.count } == 200 }
         #expect(link.written.withLock { $0 } == (0..<200).map { Self.frame($0) })
         link.queue((0..<20).map { Self.frame(1000 + $0) })
         var received: [[UInt8]] = []
@@ -102,7 +97,7 @@ struct FrameSocketPairTests {
         }
         let link = Link()
         pair.start(link.link)
-        await Self.waitFor { link.written.withLock { $0.count } == 150 }
+        try await eventually(timeout: .seconds(5)) { link.written.withLock { $0.count } == 150 }
         let batches = link.batches.withLock { $0 }
         #expect(batches.allSatisfy { $0 <= FrameSocketPair.guestBatch })
         #expect(batches.contains { $0 > 1 })
@@ -114,7 +109,7 @@ struct FrameSocketPairTests {
         let link = Link()
         pair.start(link.link)
         _ = Self.frame(1).withUnsafeBytes { send(pair.guestEnd.fileDescriptor, $0.baseAddress, $0.count, 0) }
-        await Self.waitFor { !link.batches.withLock { $0 }.isEmpty }
+        try await eventually(timeout: .seconds(5)) { !link.batches.withLock { $0 }.isEmpty }
         #expect(link.batches.withLock { $0 } == [1])
         pair.stop()
     }
@@ -156,7 +151,7 @@ struct FrameSocketPairTests {
         var pair: FrameSocketPair? = try FrameSocketPair()
         pair?.start(link.link)
         pair = nil
-        await Self.waitFor { link.handler.withLock { $0 } == nil }
+        try await eventually(timeout: .seconds(5)) { link.handler.withLock { $0 } == nil }
         #expect(link.handler.withLock { $0 } == nil)
     }
 }

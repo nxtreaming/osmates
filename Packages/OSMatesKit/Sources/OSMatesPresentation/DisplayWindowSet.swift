@@ -26,12 +26,6 @@ public struct DisplayWindowSet: Equatable, Sendable {
         windows = [.shown] + Array(repeating: .waiting, count: max(count, 1) - 1)
     }
 
-    public var count: Int { windows.count }
-
-    public func window(of index: Int) -> Window? {
-        windows.indices.contains(index) ? windows[index] : nil
-    }
-
     // The guest drew the display at a size, the first time when it set it up.
     public mutating func displayShown(_ index: Int) -> [Change] {
         guard index > 0, windows.indices.contains(index), windows[index] == .waiting else { return [] }

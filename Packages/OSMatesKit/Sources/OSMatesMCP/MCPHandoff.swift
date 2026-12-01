@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesDomain
 
 // A session `osmates mcp` hands to the build now at its path; its keys are in the bootstrap (ADR-0093 point 15).
 public struct MCPHandoff: Codable, Hashable, Sendable {
@@ -20,9 +21,7 @@ public struct MCPHandoff: Codable, Hashable, Sendable {
     }
 
     public func encoded() throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return try encoder.encode(self)
+        return try JSONEncoder.sorted().encode(self)
     }
 
     public static func decode(_ data: Data) throws -> MCPHandoff {

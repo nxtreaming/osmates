@@ -58,13 +58,13 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         let machine = try await createMachine(in: supervisor)
         _ = try await runMachine(machine, in: supervisor)
-        control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: true)
+        control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: true)
 
         do {
             _ = try await supervisor.guest(.clipboardState, in: machine.id)
             Issue.record("the clipboard was read")
         } catch let error as ServiceError {
-            #expect(error == .guestScreenLocked(machine: "dev", user: "dat", system: .linux))
+            #expect(error == .guestScreenLocked(machine: "dev", user: "me", system: .linux))
             #expect(error.explanation.suggestion == "Unlock it at the machine's window.")
             #expect(error.explanation.actions.isEmpty)
         }

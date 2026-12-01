@@ -74,9 +74,9 @@ import Testing
     @Test func runsTheScriptForEachSystem() throws {
         let request = MatrixRequest(
             machines: ["win11", "ubuntu"], process: GuestProcessRequest([], timeout: .seconds(600)),
-            scripts: [MatrixScript(path: "/Users/dat/t/test.sh"), MatrixScript(path: "/Users/dat/t/test.PS1")],
-            copiesIn: [MatrixCopy(local: "/Users/dat/t/data"), MatrixCopy(local: "/Users/dat/t/x", guest: "/opt/x")],
-            copiesOut: ["/tmp/results.xml", #"C:\out\log.txt"#, "report.txt"], folder: "/Users/dat/m")
+            scripts: [MatrixScript(path: "/Users/me/t/test.sh"), MatrixScript(path: "/Users/me/t/test.PS1")],
+            copiesIn: [MatrixCopy(local: "/Users/me/t/data"), MatrixCopy(local: "/Users/me/t/x", guest: "/opt/x")],
+            copiesOut: ["/tmp/results.xml", #"C:\out\log.txt"#, "report.txt"], folder: "/Users/me/m")
 
         let linux = try #require(request.run(of: "ubuntu", system: .linux))
         #expect(linux.source == "ubuntu")
@@ -86,15 +86,15 @@ import Testing
         #expect(linux.process.timeout == .seconds(600))
         #expect(
             linux.copiesIn == [
-                FileCopy(host: "/Users/dat/t/test.sh", guest: "/tmp/"),
-                FileCopy(host: "/Users/dat/t/data", guest: "/tmp/"),
-                FileCopy(host: "/Users/dat/t/x", guest: "/opt/x"),
+                FileCopy(host: "/Users/me/t/test.sh", guest: "/tmp/"),
+                FileCopy(host: "/Users/me/t/data", guest: "/tmp/"),
+                FileCopy(host: "/Users/me/t/x", guest: "/opt/x"),
             ])
         #expect(
             linux.copiesOut == [
-                FileCopy(host: "/Users/dat/m/ubuntu/artifacts/results.xml", guest: "/tmp/results.xml"),
-                FileCopy(host: "/Users/dat/m/ubuntu/artifacts/log.txt", guest: #"C:\out\log.txt"#),
-                FileCopy(host: "/Users/dat/m/ubuntu/artifacts/report.txt", guest: "/tmp/report.txt"),
+                FileCopy(host: "/Users/me/m/ubuntu/artifacts/results.xml", guest: "/tmp/results.xml"),
+                FileCopy(host: "/Users/me/m/ubuntu/artifacts/log.txt", guest: #"C:\out\log.txt"#),
+                FileCopy(host: "/Users/me/m/ubuntu/artifacts/report.txt", guest: "/tmp/report.txt"),
             ])
 
         let windows = try #require(request.run(of: "win11", system: .windows))
@@ -104,17 +104,17 @@ import Testing
                 "-File", #"C:\Users\Public\test.PS1"#,
             ])
         #expect(windows.process.workingDirectory == #"C:\Users\Public"#)
-        #expect(windows.copiesIn.first == FileCopy(host: "/Users/dat/t/test.PS1", guest: #"C:\Users\Public\"#))
+        #expect(windows.copiesIn.first == FileCopy(host: "/Users/me/t/test.PS1", guest: #"C:\Users\Public\"#))
         #expect(
             windows.copiesOut.last
-                == FileCopy(host: "/Users/dat/m/win11/artifacts/report.txt", guest: #"C:\Users\Public\report.txt"#))
+                == FileCopy(host: "/Users/me/m/win11/artifacts/report.txt", guest: #"C:\Users\Public\report.txt"#))
     }
 
     @Test func runsACommandScriptWithCmd() {
-        let script = MatrixScript(path: "/Users/dat/build.cmd")
+        let script = MatrixScript(path: "/Users/me/build.cmd")
         #expect(script.systems == .windows)
         #expect(script.arguments(on: .windows) == ["cmd.exe", "/d", "/c", #"C:\Users\Public\build.cmd"#])
-        #expect(MatrixScript(path: "/Users/dat/run").systems == .unix)
+        #expect(MatrixScript(path: "/Users/me/run").systems == .unix)
     }
 
     @Test func aMachineWithoutAScriptForItsSystemHasNoRun() {

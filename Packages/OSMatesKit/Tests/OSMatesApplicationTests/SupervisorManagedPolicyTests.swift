@@ -189,15 +189,15 @@ import Testing
         defer { follow.cancel() }
         let closed = ManagedPolicy(clipboard: false)
 
-        try await world.eventually { clock.sleepers == 1 }
+        try await eventually(timeout: .seconds(20)) { clock.sleepers == 1 }
         clock.advance(by: .seconds(30))
-        try await world.eventually { clock.sleepers == 1 && source.reads == 1 }
+        try await eventually(timeout: .seconds(20)) { clock.sleepers == 1 && source.reads == 1 }
         #expect(handed.value.isEmpty)
         source.set(closed)
         clock.advance(by: .seconds(30))
-        try await world.eventually { handed.value == [closed] }
+        try await eventually(timeout: .seconds(20)) { handed.value == [closed] }
         clock.advance(by: .seconds(30))
-        try await world.eventually { source.reads == 3 && clock.sleepers == 1 }
+        try await eventually(timeout: .seconds(20)) { source.reads == 3 && clock.sleepers == 1 }
         #expect(handed.value == [closed])
     }
 }

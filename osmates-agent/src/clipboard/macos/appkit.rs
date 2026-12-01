@@ -109,7 +109,7 @@ fn images() -> Result<&'static Images, RpcError> {
     IMAGES
         .get_or_init(load_images)
         .as_ref()
-        .map_err(|error| RpcError::new(RpcError::SYSTEM_ERROR, error.clone()))
+        .map_err(|error| RpcError::failed(error.clone()))
 }
 
 #[derive(Clone, Copy)]
@@ -139,11 +139,7 @@ fn classes() -> Result<Classes, RpcError> {
             })
         })
         .clone()
-        .map_err(|error| RpcError::new(RpcError::SYSTEM_ERROR, error))
-}
-
-fn failed(message: impl Into<String>) -> RpcError {
-    RpcError::new(RpcError::SYSTEM_ERROR, message)
+        .map_err(RpcError::failed)
 }
 
 // Inside an autorelease pool, which a thread without a run loop drains only so.
@@ -183,7 +179,7 @@ impl AppKit {
 
     fn with(pasteboard: Option<Cf>) -> Result<AppKit, RpcError> {
         Ok(AppKit {
-            general: pasteboard.ok_or_else(|| failed("AppKit gave no pasteboard"))?,
+            general: pasteboard.ok_or_else(|| RpcError::failed("AppKit gave no pasteboard"))?,
             item: classes()?.item,
             images: images()?,
             #[cfg(test)]
@@ -230,7 +226,7 @@ impl AppKit {
     fn item(&self) -> Result<Cf, RpcError> {
         // SAFETY: +[NSPasteboardItem new] returns a new item the caller owns.
         let item = unsafe { objc::owned(self.item, c"new") };
-        item.ok_or_else(|| failed("AppKit made no pasteboard item"))
+        item.ok_or_else(|| RpcError::failed("AppKit made no pasteboard item"))
     }
 }
 
@@ -281,7 +277,7 @@ fn picture(images: &Images, encoded: &[u8]) -> Option<Picture> {
 
 // A PNG of the host's pixels, for a set whose PNG the host left out.
 fn png(images: &Images, image: Image<'_>) -> Result<Vec<u8>, RpcError> {
-    let failed = || failed("ImageIO could not make a PNG of the image");
+    let failed = || RpcError::failed("ImageIO could not make a PNG of the image");
     let pixels = cf::data(image.bgra);
     let kind = cf::string(PNG);
     // SAFETY: each call takes the CF objects made just before it, and each result comes back owned.
@@ -330,7 +326,7 @@ fn set_data(item: &Cf, data: &[u8], kind: &str) -> Result<(), RpcError> {
         )
     };
     set.then_some(())
-        .ok_or_else(|| failed(format!("the pasteboard took no {kind}")))
+        .ok_or_else(|| RpcError::failed(format!("the pasteboard took no {kind}")))
 }
 
 fn set_string(item: &Cf, string: &Cf, kind: &str) -> Result<(), RpcError> {
@@ -345,7 +341,7 @@ fn set_string(item: &Cf, string: &Cf, kind: &str) -> Result<(), RpcError> {
         )
     };
     set.then_some(())
-        .ok_or_else(|| failed(format!("the pasteboard took no {kind}")))
+        .ok_or_else(|| RpcError::failed(format!("the pasteboard took no {kind}")))
 }
 
 impl Pasteboard for AppKit {
@@ -463,7 +459,7 @@ impl Pasteboard for AppKit {
             let written =
                 unsafe { objc::flag_with(self.general.raw(), c"writeObjects:", array.raw()) };
             if !written {
-                return Err(failed("the pasteboard did not take the items"));
+                return Err(RpcError::failed("the pasteboard did not take the items"));
             }
             // SAFETY: as in change_count.
             let count = unsafe { objc::integer(self.general.raw(), c"changeCount") };

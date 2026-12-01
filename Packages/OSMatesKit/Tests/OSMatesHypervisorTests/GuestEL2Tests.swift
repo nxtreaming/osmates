@@ -214,7 +214,7 @@ import Testing
     static func tables(cpuCount: Int, el2: GuestEL2?) throws -> Data {
         let files = ACPITables(
             cpuCount: cpuCount, caches: ProcessorCacheTests.thisMac, redistributorRegion: HypervisorLimitsTests.region,
-            messageFrameSize: 0x10000, messageInterrupts: 96..<160, tpm: .fifo, batterySerial: "0123456789AB",
+            messageInterrupts: 96..<160, tpm: .fifo, batterySerial: "0123456789AB",
             el2: el2
         ).files()
         return try #require(files.first { $0.name == ACPITables.tablesFile }).data

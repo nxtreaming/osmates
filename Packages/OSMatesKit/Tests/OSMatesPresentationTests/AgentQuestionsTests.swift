@@ -24,13 +24,6 @@ import Testing
         return (AgentQuestions(approvals: ApprovalModel(access: local), remoteMacs: remoteMacs), local)
     }
 
-    func eventually(_ condition: () -> Bool) async throws {
-        for _ in 0..<500 where !condition() {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(condition())
-    }
-
     @Test func thisMacsQuestionsComeFirstUntilAnotherIsAskedFor() async throws {
         let (questions, _) = try await questions()
         let first = ApprovalModelTests.question(1)
@@ -38,7 +31,7 @@ import Testing
         questions.approvals.take([first, second])
         let paired = ApprovalModelTests.question(3)
         channel.deliver(DeviceFrames.encode(DeviceEvent.questions([paired])))
-        try await eventually { questions.all.count == 3 }
+        try await eventually(timeout: .seconds(5)) { questions.all.count == 3 }
 
         #expect(questions.all.map(\.question.id) == [first.id, second.id, paired.id])
         #expect(questions.current?.question.id == first.id && questions.others == 2)
@@ -72,7 +65,7 @@ import Testing
         questions.approvals.take([mine])
         let paired = ApprovalModelTests.question(2)
         channel.deliver(DeviceFrames.encode(DeviceEvent.questions([paired])))
-        try await eventually { questions.all.count == 2 }
+        try await eventually(timeout: .seconds(5)) { questions.all.count == 2 }
 
         questions.isOnScreen = true
         questions.isOnScreen = false
@@ -85,7 +78,7 @@ import Testing
         let remote = try #require(questions.current)
         #expect(remote.mac == RemoteMacsModelTests.studio.id)
         let answering = Task { try await questions.answer(remote, with: .allow(duration: nil)) }
-        try await eventually {
+        try await eventually(timeout: .seconds(5)) {
             channel.sent == [DeviceFrames.encode(DeviceEventRequest.answer(paired.id, .allow(duration: nil)))]
         }
         channel.deliver(DeviceFrames.encode(DeviceEvent.answered(paired.id, failure: nil)))
@@ -101,7 +94,7 @@ import Testing
         questions.approvals.take([mine])
         let paired = ApprovalModelTests.question(2)
         channel.deliver(DeviceFrames.encode(DeviceEvent.questions([paired])))
-        try await eventually { questions.all.count == 2 }
+        try await eventually(timeout: .seconds(5)) { questions.all.count == 2 }
 
         #expect(await questions.deny(mine.id.url))
         #expect(local.answers.withLock { $0.map(\.0) } == [mine.id] && questions.refusals.isEmpty)
@@ -112,7 +105,7 @@ import Testing
 
         let link = RemoteApprovalLink(mac: RemoteMacsModelTests.studio.id, question: paired.id)
         let denying = Task { await questions.deny(link.url) }
-        try await eventually { channel.sent.count == 1 }
+        try await eventually(timeout: .seconds(5)) { channel.sent.count == 1 }
         channel.deliver(DeviceFrames.encode(DeviceEvent.answered(paired.id, failure: "osmatesd did not answer")))
         #expect(await !denying.value)
         let waiting = try #require(questions.current)
@@ -120,7 +113,7 @@ import Testing
         #expect(questions.refusals[waiting.id]?.description.contains("osmatesd did not answer") == true)
 
         let answering = Task { try await questions.answer(waiting, with: .deny) }
-        try await eventually { questions.refusals[waiting.id] == nil && channel.sent.count == 2 }
+        try await eventually(timeout: .seconds(5)) { questions.refusals[waiting.id] == nil && channel.sent.count == 2 }
         channel.deliver(DeviceFrames.encode(DeviceEvent.answered(paired.id, failure: nil)))
         try await answering.value
         #expect(questions.current == nil)

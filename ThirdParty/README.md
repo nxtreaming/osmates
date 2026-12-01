@@ -58,6 +58,8 @@ The command-line tool links Swift Argument Parser under Apache 2.0 with its Runt
 In the official app, `osmatesd` links Swift OpenAPI Generator Runtime, its URLSession transport and Swift HTTP Types,
 under Apache 2.0, for its account client.
 The transport brings in Swift Collections, under Apache 2.0 with its Runtime Library Exception.
+`osmatesd` and `osmates-remoted` link swift-certificates, SwiftASN1, Swift Crypto and the BoringSSL it builds, under
+Apache 2.0.
 The worker links libtpms and OpenSSL's libcrypto.
 OSMates links musl's SHA-512-crypt, one file carried unchanged, for an installer's password hashes.
 
@@ -91,9 +93,10 @@ Unicode CLDR's `windowsZones` maps your Mac's time zone to Windows' under Unicod
 | `checkedWith` | the `rust` and `llvm-mingw` releases its facts were last checked with |
 
 A script that downloads what the app links or carries reads the pin from the manifest, as `scripts/build/build-libtpms.sh`
-reads OpenSSL's and libtpms'. `ComponentManifestTests` fails when a folder has no manifest, a notice or a listed file
-is missing or changed, a binary target, an xcframework or program the Xcode project embeds or a `Package.resolved` pin
-has no component, `build-libtpms.sh` or `build-virgl.sh` pins a version of its own, the Rust or llvm-mingw pin
+reads OpenSSL's and libtpms' and `scripts/build/build-guest-agent.sh` WinFsp's installer. `ComponentManifestTests` fails
+when a folder has no manifest, a notice or a listed file is missing or changed, a binary target, an xcframework or
+program the Xcode project embeds or a `Package.resolved` pin has no component, `build-libtpms.sh`, `build-virgl.sh` or
+`build-guest-agent.sh` pins a version of its own, the Rust or llvm-mingw pin
 moves before `checkedWith` does, the agent's `Cargo.lock` gains a crate that compiles C, a folder carries
 patches, or a fork's source is not GitHub's archive of its commit. `WindowsDriverTests` and
 `SecureBootCertificateTests` compare the code's digests with `virtio-win`'s, `winfsp`'s and `secureboot_objects`', and

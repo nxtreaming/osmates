@@ -40,7 +40,7 @@ extension GuestAgentClientTests {
     @Test func dropsFilesAtAPointAndReadsTheEffect() async throws {
         let agent = try ScriptedAgent { id, method, params, _ in
             #expect(method == "drop/files")
-            #expect(params["paths"] as? [String] == ["Z:\\work\\a.txt", "C:\\Users\\dat\\b.png"])
+            #expect(params["paths"] as? [String] == ["Z:\\work\\a.txt", "C:\\Users\\me\\b.png"])
             #expect(params["x"] as? Int == 400 && params["y"] as? Int == 300)
             #expect(params.count == 3)
             return .send([ScriptedAgent.result(id, ["effect": "link"])])
@@ -48,7 +48,7 @@ extension GuestAgentClientTests {
         let client = try await agent.connect()
 
         let effect = try await client.dropFiles(
-            ["Z:\\work\\a.txt", "C:\\Users\\dat\\b.png"], at: DisplayPoint(x: 400, y: 300))
+            ["Z:\\work\\a.txt", "C:\\Users\\me\\b.png"], at: DisplayPoint(x: 400, y: 300))
 
         #expect(effect == .link)
     }
@@ -72,7 +72,7 @@ extension GuestAgentClientTests {
                     [
                         "files": [
                             ["path": "Z:\\work\\a.txt", "folder": false, "count": 1, "bytes": 3],
-                            ["path": "C:\\Users\\dat\\b", "folder": true, "count": 4, "bytes": 1024],
+                            ["path": "C:\\Users\\me\\b", "folder": true, "count": 4, "bytes": 1024],
                         ]
                     ])
             ])
@@ -84,13 +84,13 @@ extension GuestAgentClientTests {
         #expect(
             files == [
                 GuestDraggedFile(path: "Z:\\work\\a.txt", isFolder: false, count: 1, bytes: 3),
-                GuestDraggedFile(path: "C:\\Users\\dat\\b", isFolder: true, count: 4, bytes: 1024),
+                GuestDraggedFile(path: "C:\\Users\\me\\b", isFolder: true, count: 4, bytes: 1024),
             ])
     }
 
     // The guest is untrusted: what is no absolute path of a file, or a name taken twice, closes the connection.
     @Test(arguments: [
-        ["a.txt"], ["/Users/dat/a.txt"], ["C:\\a\u{0}b"], ["C:\\"], ["C:\\a\\.."], ["C:\\a\\x.txt", "D:\\X.TXT"],
+        ["a.txt"], ["/Users/me/a.txt"], ["C:\\a\u{0}b"], ["C:\\"], ["C:\\a\\.."], ["C:\\a\\x.txt", "D:\\X.TXT"],
     ])
     func refusesDraggedFilesThatAreNoPaths(paths: [String]) async throws {
         let agent = try ScriptedAgent { id, _, _, _ in
@@ -128,7 +128,7 @@ extension GuestAgentClientTests {
                     id,
                     [
                         "files": [
-                            ["path": "/Users/dat/Desktop/Q: why?.txt", "folder": false, "count": 1, "bytes": 3],
+                            ["path": "/Users/me/Desktop/Q: why?.txt", "folder": false, "count": 1, "bytes": 3],
                             ["path": "/Volumes/osmates/work", "folder": true, "count": 4, "bytes": 1024],
                         ]
                     ])
@@ -140,7 +140,7 @@ extension GuestAgentClientTests {
 
         #expect(
             files == [
-                GuestDraggedFile(path: "/Users/dat/Desktop/Q: why?.txt", isFolder: false, count: 1, bytes: 3),
+                GuestDraggedFile(path: "/Users/me/Desktop/Q: why?.txt", isFolder: false, count: 1, bytes: 3),
                 GuestDraggedFile(path: "/Volumes/osmates/work", isFolder: true, count: 4, bytes: 1024),
             ])
     }

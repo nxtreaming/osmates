@@ -33,7 +33,7 @@ public final class FakeViewSource: ViewSource, Sendable {
 public final class FakeViewPicture: ViewPicture, Sendable {
     public let view: UUID
     private let writer: @Sendable (ViewMessage) -> Void
-    private let state = Mutex((received: [ViewMessage](), ended: false, refuses: false))
+    private let state = Mutex((received: [ViewMessage](), ended: false))
 
     init(view: UUID, write: @escaping @Sendable (ViewMessage) -> Void) {
         self.view = view
@@ -47,22 +47,11 @@ public final class FakeViewPicture: ViewPicture, Sendable {
     }
 
     public func received(_ message: ViewMessage) async throws {
-        let refuses = state.withLock { state in
-            state.received.append(message)
-            return state.refuses
-        }
-        if refuses {
-            throw ServiceError.invalidInput("an acknowledgment of a frame not sent")
-        }
+        state.withLock { $0.received.append(message) }
     }
 
     public func end() async {
         state.withLock { $0.ended = true }
-    }
-
-    // Every message from now on is one the view's protocol doesn't take.
-    public func refuseMessages() {
-        state.withLock { $0.refuses = true }
     }
 
     public var received: [ViewMessage] { state.withLock { $0.received } }

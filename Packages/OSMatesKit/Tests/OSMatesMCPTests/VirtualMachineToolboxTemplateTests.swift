@@ -19,7 +19,7 @@ import Testing
         let harness = Harness(store: store)
         let base = MachineConfiguration(
             name: "base", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, network: nil,
-            account: GuestAccount(user: "dat"), templateSince: Self.since)
+            account: GuestAccount(user: "me"), templateSince: Self.since)
         try await store.update(base)
 
         let cloned = try await harness.callTool("vm_clone", ["source": "base", "name": "web"])

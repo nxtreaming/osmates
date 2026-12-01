@@ -12,9 +12,9 @@ import Testing
         #expect(!DiscImageError(reason: "", said: "Error: Resource temporarily unavailable").refusesImage)
     }
 
-    @Test func aToolThatDidNotRunSaidNothing() {
+    @Test func aToolThatDidNotRunSaidNothing() async {
         do {
-            _ = try Tool.run("/nonexistent/osmates-tool", [])
+            _ = try await Tool.run("/nonexistent/osmates-tool", [])
             Issue.record("the tool ran")
         } catch let error as DiscImageError {
             #expect(error.said == nil && !error.refusesImage)
@@ -23,9 +23,9 @@ import Testing
         }
     }
 
-    @Test func aToolThatSaysWhyOnStandardOutputIsHeard() {
+    @Test func aToolThatSaysWhyOnStandardOutputIsHeard() async {
         do {
-            _ = try Tool.run("/bin/sh", ["-c", "echo 'Error: Failed to mount the volume'; exit 1"])
+            _ = try await Tool.run("/bin/sh", ["-c", "echo 'Error: Failed to mount the volume'; exit 1"])
             Issue.record("the tool succeeded")
         } catch let error as DiscImageError {
             #expect(error.refusesImage)

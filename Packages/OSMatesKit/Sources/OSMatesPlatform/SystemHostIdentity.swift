@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import IOKit
 import OSMatesApplication
+import OSMatesDomain
 import SystemConfiguration
 
 public struct SystemHostIdentity: HostIdentity {
@@ -21,7 +22,7 @@ public struct SystemHostIdentity: HostIdentity {
         let key = HKDF<SHA256>.deriveKey(
             inputKeyMaterial: SymmetricKey(data: withUnsafeBytes(of: uuid.uuid) { Data($0) }),
             info: Data("com.osmates.machine-id".utf8), outputByteCount: 32)
-        return key.withUnsafeBytes { $0.map { String(format: "%02x", $0) }.joined() }
+        return key.withUnsafeBytes { $0.hexText }
     }
 
     private static func hardwareUUID() throws -> UUID {

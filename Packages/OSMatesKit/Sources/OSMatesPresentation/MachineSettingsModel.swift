@@ -209,7 +209,8 @@ public final class MachineSettingsModel {
     @ObservationIgnored private let cameras: (any MacCameraList)?
     private let memory: MachineSettingsMemory
     private let timing: Timing
-    private let queue = SerialQueue()
+    // A change, the load and a refresh one at a time, in the order they came, each held while osmatesd answers.
+    private let queue = TurnQueue()
     private var lastSequence: UInt64?
     private var startedAt: Date?
     private var libraryNetworks: [KnownNetwork] = []
@@ -233,8 +234,8 @@ public final class MachineSettingsModel {
         self.machine = machine
         agents = access.map { PermissionsModel(access: $0) }
         self.credentials = credentials.map { CredentialsModel(service: $0) }
-        storage = DiskGrowthModel(machine: machine, jobs: jobs)
-        firmware = FirmwareUpdateModel(machine: machine, jobs: jobs)
+        storage = DiskGrowthModel(jobs: jobs)
+        firmware = FirmwareUpdateModel(jobs: jobs)
         usb = MachineUSBModel(machine: machine, service: service)
         self.service = service
         self.recordings = recordings
@@ -308,8 +309,8 @@ public final class MachineSettingsModel {
 
     @discardableResult
     public func load() async -> Bool {
-        await queue.enter()
-        defer { queue.leave() }
+        await queue.take()
+        defer { queue.pass() }
         do {
             startedAt = try await service.status().startedAt
             lastSequence = try await service.events(after: nil, of: machine.description, waiting: .zero).last?.sequence
@@ -358,8 +359,8 @@ public final class MachineSettingsModel {
                     return
                 }
                 if !events.isEmpty {
-                    await queue.enter()
-                    defer { queue.leave() }
+                    await queue.take()
+                    defer { queue.pass() }
                     try await reload()
                 }
             } catch {
@@ -1195,8 +1196,8 @@ public final class MachineSettingsModel {
         let mutation = Mutation(id: nextMutation, field: field, request: request)
         nextMutation += 1
         pending.append(mutation)
-        await queue.enter()
-        defer { queue.leave() }
+        await queue.take()
+        defer { queue.pass() }
         let (answer, took) = await send(mutation)
         pending.removeAll { $0.id == mutation.id }
         guard pending.isEmpty else { return took }
@@ -1242,29 +1243,6 @@ public final class MachineSettingsModel {
 
     public func error(of field: Field) -> (any Error)? {
         errors[field]
-    }
-}
-
-// One at a time, in the order they came: a change, the load and a refresh each hold it while osmatesd answers.
-@MainActor
-final class SerialQueue {
-    private var isHeld = false
-    private var waiting: [CheckedContinuation<Void, Never>] = []
-
-    func enter() async {
-        guard isHeld else {
-            isHeld = true
-            return
-        }
-        await withCheckedContinuation { waiting.append($0) }
-    }
-
-    func leave() {
-        if waiting.isEmpty {
-            isHeld = false
-        } else {
-            waiting.removeFirst().resume()
-        }
     }
 }
 

@@ -120,6 +120,13 @@
     {
       "target" : {
         "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesProcessTests",
+        "name" : "OSMatesProcessTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
         "identifier" : "OSMatesPresentationTests",
         "name" : "OSMatesPresentationTests"
       }
@@ -234,6 +241,13 @@
         "containerPath" : "container:Packages\/OSMatesKit",
         "identifier" : "OSMatesCredentialProxyTests",
         "name" : "OSMatesCredentialProxyTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesSecurityKeyTests",
+        "name" : "OSMatesSecurityKeyTests"
       }
     },
     {

@@ -70,7 +70,6 @@ enum InputVocabulary {
         "triple_click", "click", "click_at", "left_mouse_down", "left_mouse_up", "mouse_down", "mouse_up",
         "left_click_drag", "drag", "drag_and_drop", "scroll", "scroll_at", "scroll_document", "zoom",
     ]
-    static let maximumWait = Duration.seconds(300)
     static let maximumRepeat = 100
     static let defaultNotches = 3.0
     // Gemini's default scroll, in pixels.

@@ -10,7 +10,7 @@ import Testing
     }
 
     @Test func keepsTheDesktopAndTheArchitecture() throws {
-        let command = GuestCommand(["winver.exe"], user: "dat", runsOnDesktop: true, architecture: .x64)
+        let command = GuestCommand(["winver.exe"], user: "me", runsOnDesktop: true, architecture: .x64)
         #expect(command.process.runsOnDesktop && command.process.architecture == .x64)
         let request = command.process
         let decoded = try JSONDecoder().decode(GuestProcessRequest.self, from: JSONEncoder().encode(request))

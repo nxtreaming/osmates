@@ -19,8 +19,8 @@ import Testing
         let shares = AllowAhead(
             client: Self.key, target: .machine("dev"), scopes: [.input, .hostTransfer],
             folders: [
-                FolderAllowance(path: "/Users/dat/My Code", readOnly: true), FolderAllowance(path: "/Users/dat/docs"),
-                FolderAllowance(path: "/Users/dat/notes", readOnly: true),
+                FolderAllowance(path: "/Users/me/My Code", readOnly: true), FolderAllowance(path: "/Users/me/docs"),
+                FolderAllowance(path: "/Users/me/notes", readOnly: true),
             ])
 
         #expect(
@@ -28,19 +28,19 @@ import Testing
                 GrantRequest(
                     client: Self.key, target: .machine("dev"), scopes: [.input, .hostTransfer],
                     folders: [
-                        FolderAllowance(path: "/Users/dat/My Code", readOnly: true),
-                        FolderAllowance(path: "/Users/dat/notes", readOnly: true),
+                        FolderAllowance(path: "/Users/me/My Code", readOnly: true),
+                        FolderAllowance(path: "/Users/me/notes", readOnly: true),
                     ], duration: .day),
                 GrantRequest(
                     client: Self.key, target: .machine("dev"), scopes: [.hostTransfer],
-                    folders: [FolderAllowance(path: "/Users/dat/docs")], duration: .day),
+                    folders: [FolderAllowance(path: "/Users/me/docs")], duration: .day),
             ])
         #expect(
             suggestion(shares)
                 == Self.waits + Self.ahead
-                + "\(Self.allow) --vm dev --scope input,host_transfer --folder '/Users/dat/My Code' --folder "
-                + "/Users/dat/notes --read-only --for 24h && \(Self.allow) --vm dev --scope host_transfer --folder "
-                + "/Users/dat/docs --for 24h")
+                + "\(Self.allow) --vm dev --scope input,host_transfer --folder '/Users/me/My Code' --folder "
+                + "/Users/me/notes --read-only --for 24h && \(Self.allow) --vm dev --scope host_transfer --folder "
+                + "/Users/me/docs --for 24h")
     }
 
     @Test func oneCommandWhenTheFoldersShareTheirMode() {
@@ -50,11 +50,11 @@ import Testing
 
         let push = AllowAhead(
             client: Self.key, target: .machine("dev"), scopes: [.hostTransfer],
-            folders: [FolderAllowance(path: "/Users/dat/out", readOnly: true)])
+            folders: [FolderAllowance(path: "/Users/me/out", readOnly: true)])
         #expect(
             suggestion(push)
                 == Self.waits + Self.ahead
-                + "\(Self.allow) --vm dev --scope host_transfer --folder /Users/dat/out --read-only --for 24h")
+                + "\(Self.allow) --vm dev --scope host_transfer --folder /Users/me/out --read-only --for 24h")
 
         let create = AllowAhead(client: "cdhash:1111", target: .newMachines, scopes: [.lifecycle])
         #expect(
@@ -62,16 +62,5 @@ import Testing
                 == Self.waits + Self.ahead
                 + "osmates agents allow cdhash:1111 --new-machines --scope lifecycle --for 24h")
         #expect(suggestion(nil) == Self.waits)
-    }
-}
-
-@Suite struct ShellWordsTests {
-    @Test func aCommandIsQuotedAsAShellReadsIt() {
-        #expect(
-            ShellWords.command(["/Users/alex/.local/bin/claude", "mcp", "add-json", "-s", "user", #"{"a":1}"#])
-                == #"/Users/alex/.local/bin/claude mcp add-json -s user '{"a":1}'"#)
-        #expect(
-            ShellWords.command(["/Applications/OS Mates.app/osmates", "", "it's", "observe,input"])
-                == #"'/Applications/OS Mates.app/osmates' '' 'it'\''s' observe,input"#)
     }
 }

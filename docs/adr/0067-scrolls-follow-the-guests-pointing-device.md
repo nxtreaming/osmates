@@ -68,8 +68,8 @@ person asking reported that a guest with it shows no Mouse or Trackpad settings.
 - `vm scroll` and `input_actions` scroll macOS machines the way they name. A notch moves a line, as far as the app
   makes it: about 10 points in Finder's list and in System Settings, so a Finder column, about 25 lines wide, takes
   more than 10 notches. Pixel vocabularies, at 100 pixels a notch, move a line per 100 pixels asked, and at least one.
-- 1000 notches reach Linux as 1000 notches, where main's one event of 12000 lines wrapped to 92 notches the other
-  way, and a macOS guest's worker no longer stops on them.
+- 1000 notches reach Linux as 1000 notches, where the earlier single event of 12000 lines wrapped to 92 notches the
+  other way, and a macOS guest's worker no longer stops on them.
 - Linux guests get the same wheel values for whole notches and halves, a line more where the lines have a fraction
   below one half (0.01 notch is 1 line and 0.35 notch 5, where they were 0 and 4), and their pointer stays at the
   scroll's point.
@@ -84,5 +84,3 @@ person asking reported that a guest with it shows no Mouse or Trackpad settings.
 - Amends points 4 and 5 of [ADR-0011](0011-display-capture-and-input.md): a scroll is a wheel event of the
   machine's window at the action's point; a part of a line is a whole line, away from zero, and a macOS
   guest's notch is one line, which scrolls down when positive.
-
-Tests: `FrameworkPointerTests`, `FrameworkDevicesTests`, `InputSynthesizerTests`, `aScrollIsAWheelEventOfTheWindowAtItsPoint`, `aLinuxScrollKeepsItsLines`, `aLinuxScrollOfTheMostNotchesGoesInWheelsItsReportHolds`, `aScrollCarriesTheHeldModifiers`, `IntegrationTests.MacOS`, `IntegrationTests.DisplayControl`, `pointerActionsLandOnTheGuestPixel`, `pointerActionsHoldModifiersAndScrollByPartOfANotch`.

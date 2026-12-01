@@ -11,7 +11,7 @@ extension LibraryModelTests {
         let machine = MachineConfiguration(
             name: name, operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
             network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
-            display: DisplaySpec(width: 1600, height: 900), account: GuestAccount(user: "dat"))
+            display: DisplaySpec(width: 1600, height: 900), account: GuestAccount(user: "me"))
         try await store.update(machine)
         return machine
     }
@@ -21,7 +21,7 @@ extension LibraryModelTests {
         _ = try await machine("dev", display: DisplaySpec(width: 1280, height: 800))
         let model = makeModel()
         let running = try await run(model)
-        try await until { item(model, "win") != nil }
+        try await eventually(timeout: .seconds(3)) { item(model, "win") != nil }
 
         #expect(item(model, "win")?.canStartWithBasicDisplay == true)
         #expect(item(model, "dev")?.canStartWithBasicDisplay == false, "a Linux machine")
@@ -33,7 +33,7 @@ extension LibraryModelTests {
         let assignment = try await supervisor.checkIn(win.id, worker: 7, control: control)
         #expect(assignment.spec.basicDisplay == true)
         try await supervisor.report(.running, detail: nil, for: win.id)
-        try await until { item(model, "win")?.state == .running }
+        try await eventually(timeout: .seconds(3)) { item(model, "win")?.state == .running }
         #expect(item(model, "win")?.canStartWithBasicDisplay == false, "a running machine")
         running.cancel()
     }

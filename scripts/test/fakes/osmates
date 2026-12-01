@@ -44,7 +44,7 @@ guest() {
     local arguments=" $* " section
     if [[ "$1" == */osmates-bench-metal-probe ]]; then
         [[ "${FAKE_FAIL:-}" != metal ]] || answer 1 "" "osmates-metal-probe: this system has no Metal device"
-        answer 0 "$(cat "${FAKE_METAL_GUEST:-$fixtures/metal-guest.json}")"
+        answer 0 "$(cat "${FAKE_METAL_GUEST:-$fixtures/runs/macOS/metal-guest.json}")"
     elif [[ "$arguments" == *" --section="* ]]; then
         section="${arguments#* --section=}"
         section="${section%% *}"

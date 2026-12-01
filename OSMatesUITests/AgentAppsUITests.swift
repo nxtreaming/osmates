@@ -148,7 +148,7 @@ final class AgentAppsUITests: UITestCase {
         connect.buttons["agents.connect.cancel"].click()
     }
 
-    // inv-c: an app whose settings can't be read is under their own header, not Not Found.
+    // An app whose settings can't be read is under their own header, not Not Found.
     @MainActor
     func testAnUnreadableAppIsNeitherFoundNorMissing() throws {
         try Data("{\"mcpServers\": {\"osmates\": ".utf8).write(to: home.appending(path: ".cursor/mcp.json"))

@@ -12,14 +12,12 @@ public struct MachineFacts: Hashable, Sendable {
     // Every client holds on it what it holds on `origin` (ADR-0203).
     public var sharesOriginAccess: Bool
     public var shares: [SharedFolder]
-    // A machine started from a spec file has no snapshots, so no undo.
-    public var isInLibrary: Bool
     public var snapshotCount: Int
 
     public init(
         id: VirtualMachineID, name: String, account: String? = nil, accountIsAdministrator: Bool = false,
-        creator: String? = nil, origin: VirtualMachineID? = nil, shares: [SharedFolder] = [], isInLibrary: Bool = true,
-        snapshotCount: Int = 0, sharesOriginAccess: Bool = false
+        creator: String? = nil, origin: VirtualMachineID? = nil, shares: [SharedFolder] = [], snapshotCount: Int = 0,
+        sharesOriginAccess: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -29,7 +27,6 @@ public struct MachineFacts: Hashable, Sendable {
         self.origin = origin
         self.sharesOriginAccess = sharesOriginAccess
         self.shares = shares
-        self.isInLibrary = isInLibrary
         self.snapshotCount = snapshotCount
     }
 
@@ -42,7 +39,7 @@ public struct MachineFacts: Hashable, Sendable {
     }
 
     public init(_ spec: VirtualMachineSpec) {
-        self.init(id: spec.id, name: spec.name, shares: spec.shares ?? [], isInLibrary: false)
+        self.init(id: spec.id, name: spec.name, shares: spec.shares ?? [])
     }
 
     // The account the machine records as an administrator, for the sheet's words.

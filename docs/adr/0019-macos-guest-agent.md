@@ -68,5 +68,3 @@ A macOS guest has vsock too, and like Linux it lets only root listen on a port b
   [ADR-0131](0131-guest-initiated-snapshots-reverts-and-restarts.md): the
   package links `/usr/local/bin/osmates-agent` to the agent, so programs find `osmates-agent host` on the
   path.
-
-Tests: `IntegrationTests.MacOS`, the agent's tests on macOS.

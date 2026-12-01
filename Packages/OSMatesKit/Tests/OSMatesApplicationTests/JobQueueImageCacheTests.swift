@@ -50,13 +50,6 @@ import Testing
         try await jobs.job(job.id, waiting: .seconds(10))
     }
 
-    func until(_ condition: () async throws -> Bool) async throws {
-        for _ in 0..<500 where !(try await condition()) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     @Test func movesTheImageCacheAsAJobTheStatusNames() async throws {
         let job = try await jobs.startJob(.moveImageCache(ImageCacheMoveRequest(folder: folder)))
 
@@ -76,7 +69,7 @@ import Testing
     @Test func refusesAMoveWhileAMachineIsBeingCreated() async throws {
         await images.holdRequests()
         let creation = try await jobs.startJob(.createMachine(linux))
-        try await until { try await !supervisor.creations().isEmpty }
+        try await eventually(timeout: .seconds(5)) { try await !supervisor.creations().isEmpty }
 
         let move = try await finished(
             try await jobs.startJob(.moveImageCache(ImageCacheMoveRequest(folder: folder))))
@@ -91,7 +84,7 @@ import Testing
     @Test func refusesACreationWhileTheCacheMoves() async throws {
         files.holdCopies()
         let move = try await jobs.startJob(.moveImageCache(ImageCacheMoveRequest(folder: folder)))
-        try await until { files.isCopying }
+        try await eventually(timeout: .seconds(5)) { files.isCopying }
         #expect(try await supervisor.status().imageCache?.movingJob == move.id)
 
         let creation = try await finished(try await jobs.startJob(.createMachine(linux)))
@@ -116,7 +109,7 @@ import Testing
     @Test func aCancelledMoveLeavesTheCacheWhereItWas() async throws {
         files.holdCopies()
         let move = try await jobs.startJob(.moveImageCache(ImageCacheMoveRequest(folder: folder)))
-        try await until { files.isCopying }
+        try await eventually(timeout: .seconds(5)) { files.isCopying }
 
         try await jobs.cancelJob(move.id)
         files.releaseCopies()

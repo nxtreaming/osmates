@@ -15,7 +15,7 @@ extension MachineCreatorModelTests {
         let templates = try await supervisor.library().templates
         let model = MachineCreatorModel(
             service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake,
-            takenNames: ["base"], defaultUser: "dat", templateMachines: templates)
+            takenNames: ["base"], defaultUser: "me", templateMachines: templates)
 
         model.choose(id: MachineCreatorModel.id(of: try #require(templates.first)))
         #expect(model.step == .configure && model.chosenTemplate?.name == "base" && model.choice == nil)
@@ -47,7 +47,7 @@ extension MachineCreatorModelTests {
         let templates = try await supervisor.library().templates
         let model = MachineCreatorModel(
             service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake,
-            takenNames: ["xcode"], defaultUser: "dat", templateMachines: templates)
+            takenNames: ["xcode"], defaultUser: "me", templateMachines: templates)
         model.choose(id: MachineCreatorModel.id(of: try #require(templates.first)))
         model.name = "ios"
 
@@ -71,7 +71,7 @@ extension MachineCreatorModelTests {
         let templates = try await supervisor.library().templates
         let model = MachineCreatorModel(
             service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake,
-            takenNames: ["base"], defaultUser: "dat", templateMachines: templates)
+            takenNames: ["base"], defaultUser: "me", templateMachines: templates)
         model.choose(id: MachineCreatorModel.id(of: try #require(templates.first)))
         model.templateIdentity = .keep
 
@@ -95,7 +95,7 @@ extension MachineCreatorModelTests {
         func model(sources: [VirtualMachineID: ImageSource]) async throws -> MachineCreatorModel {
             let model = MachineCreatorModel(
                 service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake,
-                takenNames: ["sonoma"], defaultUser: "dat", templateMachines: templates, templateSources: sources)
+                takenNames: ["sonoma"], defaultUser: "me", templateMachines: templates, templateSources: sources)
             model.choose(id: MachineCreatorModel.id(of: try #require(templates.first)))
             model.name = ""
             return model

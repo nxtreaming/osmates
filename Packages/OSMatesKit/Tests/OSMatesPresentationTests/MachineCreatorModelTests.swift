@@ -33,19 +33,12 @@ import Testing
     ) async throws -> MachineCreatorModel {
         MachineCreatorModel(
             service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake,
-            takenNames: taken, defaultUser: "dat", availableKeys: ["ssh-ed25519 AAAA dat@mac"],
+            takenNames: taken, defaultUser: "me", availableKeys: ["ssh-ed25519 AAAA me@mac"],
             timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(10)), discChoice: discChoice)
     }
 
     func choose(_ id: String, in model: MachineCreatorModel) throws {
         model.choose(try #require(model.choices.first { $0.id == id }))
-    }
-
-    func until(_ condition: @MainActor () async throws -> Bool) async throws {
-        for _ in 0..<300 where !(try await condition()) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
     }
 
     @Test func offersEveryTemplate() async throws {
@@ -115,9 +108,9 @@ import Testing
         #expect(model.step == .configure)
         #expect(model.cpuCount == 4 && model.memorySize == 8 << 30 && model.diskSize == 64 << 30)
         #expect(model.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
-        #expect(model.name == "windows-2" && model.user == "dat")
+        #expect(model.name == "windows-2" && model.user == "me")
         try choose("debian-13", in: model)
-        #expect(model.name == "debian" && model.display == nil && model.authorizedKeys == ["ssh-ed25519 AAAA dat@mac"])
+        #expect(model.name == "debian" && model.display == nil && model.authorizedKeys == ["ssh-ed25519 AAAA me@mac"])
         model.back()
         #expect(model.step == .chooseSystem)
     }
@@ -190,7 +183,7 @@ import Testing
         #expect(model.restoreImage == nil && model.memoryRange.lowerBound == MachineTemplate.macOS.minimums.memorySize)
         #expect(model.problems(for: .installationFile).isEmpty)
         #expect(restoreImages.loaded.isEmpty)
-        try await until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
     }
 
     // A file chosen while another is checked replaces it, whichever check ends last.
@@ -201,9 +194,9 @@ import Testing
         let newer = try FakeHandedFiles.make(Data("NEW".utf8), named: "Newer.ipsw")
         service.holdInspections()
         let first = Task { await model.chooseFile(older) }
-        try await until { service.heldInspections == 1 }
+        try await eventually(timeout: .seconds(3)) { service.heldInspections == 1 }
         let second = Task { await model.chooseFile(newer) }
-        try await until { service.heldInspections == 2 }
+        try await eventually(timeout: .seconds(3)) { service.heldInspections == 2 }
 
         service.releaseNewestInspection()
         await second.value
@@ -217,28 +210,28 @@ import Testing
     @Test func refreshesTheEstimateWhenTheDiskOrFileChanges() async throws {
         let model = try await makeModel()
         try choose("windows", in: model)
-        try await until { model.estimate?.diskSize == 64 << 30 }
+        try await eventually(timeout: .seconds(3)) { model.estimate?.diskSize == 64 << 30 }
         #expect(model.estimate?.mediaCopy == 0)
 
         model.diskSize = 128 << 30
-        try await until { model.estimate?.diskSize == 128 << 30 }
+        try await eventually(timeout: .seconds(3)) { model.estimate?.diskSize == 128 << 30 }
         await model.chooseFile(try FakeHandedFiles.make(Data(count: 1024), named: "Win11_Arm64.iso"))
-        try await until { model.estimate?.mediaCopy == 1024 }
+        try await eventually(timeout: .seconds(3)) { model.estimate?.mediaCopy == 1024 }
     }
 
     @Test func showsWhyTheSpaceCouldNotBeMeasured() async throws {
         await store.setVolumeUnreadable(true)
         let model = try await makeModel()
         try choose("debian-13", in: model)
-        try await until { model.estimateFailure != nil }
+        try await eventually(timeout: .seconds(3)) { model.estimateFailure != nil }
         #expect(model.estimate == nil && !model.canCreate)
 
         await store.setVolumeUnreadable(false)
         model.measureAgain()
 
-        try await until { model.estimate != nil }
+        try await eventually(timeout: .seconds(3)) { model.estimate != nil }
         #expect(model.estimateFailure == nil)
-        try await until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
     }
 
     @Test func createHandsTheFileAndStartsAJob() async throws {
@@ -247,12 +240,12 @@ import Testing
         model.password = "secret"
         model.passwordConfirmation = "secret"
         await model.chooseFile(try FakeHandedFiles.make(Data("ISO".utf8), named: "Win11_Arm64.iso"))
-        try await until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
 
         let job = try #require(await model.create())
 
         #expect(job.kind == .createMachine && job.machine == "windows")
-        try await until { !launcher.launched.isEmpty }
+        try await eventually(timeout: .seconds(3)) { !launcher.launched.isEmpty }
         let id = try #require(launcher.launched.first)
         #expect(await store.received[store.stagingBundle(for: id).installationMedia] == Data("ISO".utf8))
         try await jobs.cancelJob(job.id)
@@ -263,7 +256,7 @@ import Testing
         try choose("macos", in: model)
         model.password = "secret"
         model.passwordConfirmation = "secret"
-        try await until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
 
         _ = try #require(await model.create())
 
@@ -279,7 +272,7 @@ import Testing
         model.passwordConfirmation = "secret"
         #expect(!model.canCreate)
         await model.chooseFile(try FakeHandedFiles.make(Data("ISO".utf8), named: "Win11_Arm64.iso"))
-        try await until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
         model.name = "2026"
         #expect(!model.canCreate)
     }
@@ -290,7 +283,7 @@ import Testing
         try choose("debian-13", in: model)
 
         #expect(model.estimate == nil && !model.canCreate)
-        try await until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
     }
 
     @Test func warningsDoNotBlockCreate() async throws {
@@ -302,7 +295,7 @@ import Testing
         model.memorySize = 30 << 30
 
         #expect(model.problems == [MachineRequestProblem(.memorySize, .memoryLeavesTheMacLittle(left: 2 << 30))])
-        try await until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
     }
 
     // ADR-0106: the welcome's click asks at once, once, and leaves nothing scheduled: a later estimate would come
@@ -310,7 +303,7 @@ import Testing
     @Test func estimateNowAsksOnceWithoutTheDelay() async throws {
         let model = MachineCreatorModel(
             service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake, takenNames: [],
-            defaultUser: "dat", timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(20)))
+            defaultUser: "me", timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(20)))
         try choose("debian-13", in: model)
         #expect(service.calls("storageEstimate") == 0)
 
@@ -327,7 +320,7 @@ import Testing
         let model = try await makeModel()
         try choose("debian-13", in: model)
 
-        try await until { model.estimate != nil }
+        try await eventually(timeout: .seconds(3)) { model.estimate != nil }
         #expect(model.estimate?.isEnough == false && !model.canCreate)
     }
 }
@@ -337,7 +330,7 @@ import Testing
 extension MachineCreatorModelTests {
     func source() throws -> HandedSource {
         HandedSource(
-            folder: "/Users/dat/VMs/Windows 11", chosen: nil, entries: ["Windows 11.vmx"],
+            folder: "/Users/me/VMs/Windows 11", chosen: nil, entries: ["Windows 11.vmx"],
             files: [try FakeHandedFiles.make(Data("displayName = \"Windows 11\"\n".utf8), named: "Windows 11.vmx")])
     }
 
@@ -345,7 +338,7 @@ extension MachineCreatorModelTests {
         let model = try await makeModel(taken: ["windows-11"])
         try choose(MachineTemplate.importID, in: model)
         #expect(model.isImport && !model.canCreate)
-        await model.chooseImport(try source(), at: URL(filePath: "/Users/dat/VMs/Windows 11"))
+        await model.chooseImport(try source(), at: URL(filePath: "/Users/me/VMs/Windows 11"))
         #expect(model.importSurvey == .sample() && model.importRefusal == nil)
         #expect(model.name == "windows-11-2" && model.cpuCount == 4 && model.memorySize == 6 << 30)
         #expect(model.importIdentity == .keep && model.canCreate)
@@ -362,7 +355,7 @@ extension MachineCreatorModelTests {
         let model = MachineCreatorModel(
             service: ForwardingService(supervisor), jobs: jobs, templates: try await supervisor.templates(),
             host: .fake,
-            takenNames: [], defaultUser: "dat")
+            takenNames: [], defaultUser: "me")
         try choose(MachineTemplate.importID, in: model)
         await model.chooseImport(try source(), at: nil)
         #expect(model.importIdentity == nil && !model.canCreate)
@@ -384,7 +377,7 @@ extension MachineCreatorModelTests {
         let model = MachineCreatorModel(
             service: ForwardingService(supervisor), jobs: jobs, templates: try await supervisor.templates(),
             host: .fake,
-            takenNames: [], defaultUser: "dat")
+            takenNames: [], defaultUser: "me")
         try choose(MachineTemplate.importID, in: model)
         await model.chooseImport(try source(), at: nil)
         #expect(model.importRefusal?.description.contains("encrypts the machine's disk") == true && !model.canCreate)
@@ -394,7 +387,7 @@ extension MachineCreatorModelTests {
     // another kind lets it wait (ADR-0117, ADR-0122).
     @Test func aDroppedMachineOpensTheImportsForm() async throws {
         let model = try await makeModel()
-        let location = URL(filePath: "/Users/dat/VMs/Windows 11")
+        let location = URL(filePath: "/Users/me/VMs/Windows 11")
         let dropped = OpenedFile(name: "Windows 11", content: .machine(try source(), location))
         #expect(model.takes(dropped))
         await model.open(dropped)
@@ -424,7 +417,7 @@ extension MachineCreatorModelTests {
                 processes: FakeProcessMonitor(), processIdentifier: 1, version: "1")
             let model = MachineCreatorModel(
                 service: ForwardingService(supervisor), jobs: jobs, templates: try await supervisor.templates(),
-                host: .fake, takenNames: [], defaultUser: "dat")
+                host: .fake, takenNames: [], defaultUser: "me")
             try choose(MachineTemplate.importID, in: model)
             #expect(model.importPreparationNotes.isEmpty)
             await model.chooseImport(try source(), at: nil)
@@ -441,7 +434,7 @@ extension MachineCreatorModelTests {
             processes: FakeProcessMonitor(), processIdentifier: 1, version: "1")
         let model = MachineCreatorModel(
             service: ForwardingService(supervisor), jobs: jobs, templates: try await supervisor.templates(),
-            host: .fake, takenNames: [], defaultUser: "dat")
+            host: .fake, takenNames: [], defaultUser: "me")
         return (model, importer)
     }
 
@@ -458,11 +451,11 @@ extension MachineCreatorModelTests {
         #expect(model.display == MachineTemplate.linuxImport.display)
         let request = try #require(model.request)
         #expect(request.image == MachineTemplate.linuxImport.id && request.importIdentity == .keep)
-        model.user = "-dat"
+        model.user = "-me"
         #expect(model.problems(for: .user).map(\.reason) == [.invalidUser] && !model.canCreate)
-        model.user = "dat"
+        model.user = "me"
         model.bringsOtherDisks = false
-        #expect(model.request?.user == "dat" && model.request?.importOtherDisks == false && model.canCreate)
+        #expect(model.request?.user == "me" && model.request?.importOtherDisks == false && model.canCreate)
         model.identityChoice = .new
         #expect(model.request?.importIdentity == .new)
     }

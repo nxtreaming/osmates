@@ -10,7 +10,7 @@ extension MachineCreatorModelTests {
     func macOSModel() async throws -> MachineCreatorModel {
         let model = MachineCreatorModel(
             service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake, takenNames: [],
-            defaultUser: "dat", timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(10)),
+            defaultUser: "me", timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(10)),
             hostLocaleSource: FakeHostLocale())
         await model.load()
         try choose("macos", in: model)

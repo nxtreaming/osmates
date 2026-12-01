@@ -31,13 +31,13 @@ extension JobQueueTests {
 
     @Test func reportsAFilesSHA256() async throws {
         _ = try await runningMachine()
-        host[file: "/Users/dat/notes.txt"] = Data("notes".utf8)
+        host[file: "/Users/me/notes.txt"] = Data("notes".utf8)
         let pushed = try await finished(
             try await jobs.startJob(
                 .transfer(
                     FileTransfer(
                         machine: "dev", direction: .push,
-                        paths: FileCopy(host: "/Users/dat/notes.txt", guest: "/home/dat/notes.txt"))),
+                        paths: FileCopy(host: "/Users/me/notes.txt", guest: "/home/me/notes.txt"))),
                 media: nil))
         guard case .transfer(let push) = pushed.result else { throw TestFailure() }
         #expect(push.sha256 == AuditDigest.sha256Hex(Data("notes".utf8)))
@@ -47,7 +47,7 @@ extension JobQueueTests {
                 .transfer(
                     FileTransfer(
                         machine: "dev", direction: .pull,
-                        paths: FileCopy(host: "/Users/dat/back.txt", guest: "/home/dat/notes.txt"))),
+                        paths: FileCopy(host: "/Users/me/back.txt", guest: "/home/me/notes.txt"))),
                 media: nil))
         guard case .transfer(let pull) = pulled.result else { throw TestFailure() }
         #expect(pull.sha256 == AuditDigest.sha256Hex(Data("notes".utf8)))

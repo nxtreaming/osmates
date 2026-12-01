@@ -168,6 +168,6 @@ module ActionTest
   end
 
   def environment(machine, extra = {})
-    { machine: machine, ui: FakeUI.new, root_path: Pathname.new("/Users/dat/Projects/Web App") }.merge(extra)
+    { machine: machine, ui: FakeUI.new, root_path: Pathname.new("/Users/me/Projects/Web App") }.merge(extra)
   end
 end

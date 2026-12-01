@@ -136,13 +136,11 @@ struct AddressRange: Hashable, Sendable {
 
 // The Mac's addresses as the filter compares them: HostAddresses' sets in the filter's own form.
 struct CompiledHosts: Sendable {
-    let source: HostAddresses
     let loopback: Set<HostAddress>
     let mac: Set<HostAddress>
 
     // The loopback set keeps only what the static test misses, lo0's aliases, so that it is empty on most Macs.
     init(_ source: HostAddresses) {
-        self.source = source
         loopback = Set(source.loopback.map(HostAddress.init).filter { !$0.isNever })
         mac = Set(source.mac.map(HostAddress.init))
     }

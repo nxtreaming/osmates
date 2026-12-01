@@ -8,6 +8,9 @@ use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use osmates_agent::tree::walk::{
+    ActResult, Bounds, Effect, Element, Pattern, Role, Source, State, Tree, act, tree,
+};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{
@@ -30,9 +33,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::super::refs::Refs;
-use super::super::walk::{
-    ActResult, Bounds, Effect, Element, Pattern, Role, Source, State, Tree, act, tree,
-};
 use super::super::{ActParams, Action, Scope, TreeParams};
 use super::Uia;
 use crate::protocol::RpcError;

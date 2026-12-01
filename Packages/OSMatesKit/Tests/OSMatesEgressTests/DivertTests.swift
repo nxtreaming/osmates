@@ -139,7 +139,7 @@ final class Loopback: @unchecked Sendable {
         #expect(!ended.value, "the guest still sends")
         client.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .idempotent)
         #expect(await Loopback.receive(upstream, count: 1).ended, "the server sees the guest's close")
-        try await Self.waitFor(ended)
+        try await eventually("the relay ended", timeout: .seconds(3)) { ended.value }
         _ = relay
     }
 
@@ -158,7 +158,7 @@ final class Loopback: @unchecked Sendable {
         guest.queue.async { relay.0.cancel() }
         #expect(await Loopback.receive(client, count: 1).ended, "the guest's connection ends")
         #expect(await Loopback.receive(upstream, count: 1).ended, "the server's connection ends")
-        try await Self.waitFor(ended)
+        try await eventually("the relay ended", timeout: .seconds(3)) { ended.value }
     }
 
     // A server's connection closed both ways fails while the end of its response still waits to be read: a guest
@@ -183,7 +183,7 @@ final class Loopback: @unchecked Sendable {
 
         let answer = await Loopback.receive(client, count: head.utf8.count + size + 1)
         #expect(answer.bytes.count == head.utf8.count + size && answer.ended)
-        try await Self.waitFor(ended)
+        try await eventually("the relay ended", timeout: .seconds(3)) { ended.value }
         _ = relay
     }
 
@@ -207,15 +207,8 @@ final class Loopback: @unchecked Sendable {
         }
 
         #expect(error == .posix(.ECONNRESET), "reset, not a clean end")
-        try await Self.waitFor(ended)
+        try await eventually("the relay ended", timeout: .seconds(3)) { ended.value }
         _ = relay
-    }
-
-    static func waitFor(_ ended: Locked<Bool>) async throws {
-        for _ in 0..<300 where !ended.value {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(ended.value, "the relay ended")
     }
 
     // The relay holds at most one read each way, so the guest's 256 MiB stop once the sockets between it and a server

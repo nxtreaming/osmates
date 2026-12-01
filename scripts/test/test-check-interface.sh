@@ -82,7 +82,7 @@ fails "$(catalog other-words '.strings["Hello there %@"] = {} | del(.strings["He
 # A tree with the check's folders, empty catalogs and an empty allow list; Swift files with no string to extract.
 TREE="$WORK/tree"
 INTERFACE="$TREE/Packages/OSMatesKit/Sources/OSMatesInterface"
-mkdir -p "$TREE/scripts/check/check-interface/allow" "$TREE/OSMates" "$TREE/OSMatesWorker" "$INTERFACE/Resources"
+mkdir -p "$TREE/scripts/check/check-interface" "$TREE/OSMates" "$TREE/OSMatesWorker" "$INTERFACE/Resources"
 cp "$SCRIPTS/../check/check-interface.sh" "$TREE/scripts/check/"
 cp "$SCRIPTS/../check/check-interface/catalog-keys.py" "$TREE/scripts/check/check-interface/"
 for catalog in "$TREE/OSMates" "$TREE/OSMatesWorker" "$INTERFACE/Resources"; do
@@ -98,7 +98,7 @@ SWIFT
 # as above.
 tree() {
     rm -f "$TREE/OSMates/Extra.swift"
-    printf '%s' "$1" > "$TREE/scripts/check/check-interface/allow/permanent.txt"
+    printf '%s' "$1" > "$TREE/scripts/check/check-interface/allowed.txt"
     if [[ $# -eq 3 ]]; then
         printf 'import AppKit\n\n%s\n' "$3" > "$TREE/OSMates/$2"
     fi

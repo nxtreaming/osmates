@@ -93,7 +93,7 @@ import Testing
         let operation = AgentOperation.makeMachine(.create)
         #expect(operation.target == .newMachines)
         #expect(operation.scopes == [.lifecycle])
-        #expect(AgentOperation.hostFile("/Users/dat/Downloads/win.iso", for: "installs dev").scopes.isEmpty)
+        #expect(AgentOperation.hostFile("/Users/me/Downloads/win.iso", for: "installs dev").scopes.isEmpty)
     }
 
     @Test func expiredGrantsGiveNothing() {
@@ -132,7 +132,7 @@ import Testing
 
         let claude = AgentClient(
             signature: CodeSignature(
-                executable: "/Users/dat/.local/share/claude/versions/2.1.296", identifier: "com.anthropic.claude-code",
+                executable: "/Users/me/.local/share/claude/versions/2.1.296", identifier: "com.anthropic.claude-code",
                 teamIdentifier: "Q6L2SF6YDW", designatedRequirement: "identifier \"com.anthropic.claude-code\"",
                 organization: "Anthropic PBC", signer: "Developer ID Application: Anthropic PBC (Q6L2SF6YDW)"),
             reportedName: "Claude Code")
@@ -204,7 +204,7 @@ import Testing
 
     static let claude = AgentClient(
         key: "identifier \"com.anthropic.claude-code\"", kind: .team, name: "claude-code",
-        executable: "/Users/dat/.local/share/claude/versions/2.1.319")
+        executable: "/Users/me/.local/share/claude/versions/2.1.319")
 
     // A client nobody answers in, such as `claude -p`, is told what grant answers the question for 24 hours (ADR-0077
     // point 8): what it needs on the machine with its shares, each in its own mode, or the copies in the copy's folder.
@@ -219,8 +219,8 @@ import Testing
         #expect(exec.allowAhead(by: Self.claude)?.duration == .day)
 
         let shares = [
-            SharedFolder(name: "code", folder: URL(filePath: "/Users/dat/My Code"), readOnly: true),
-            SharedFolder(name: "docs", folder: URL(filePath: "/Users/dat/docs"), readOnly: false),
+            SharedFolder(name: "code", folder: URL(filePath: "/Users/me/My Code"), readOnly: true),
+            SharedFolder(name: "docs", folder: URL(filePath: "/Users/me/docs"), readOnly: false),
         ]
         let shared = ApprovalSubject.grant(
             GrantQuestion(
@@ -228,8 +228,8 @@ import Testing
                 shares: shares))
         #expect(
             shared.allowAhead(by: Self.claude)?.folders == [
-                FolderAllowance(path: "/Users/dat/My Code", readOnly: true),
-                FolderAllowance(path: "/Users/dat/docs", readOnly: false),
+                FolderAllowance(path: "/Users/me/My Code", readOnly: true),
+                FolderAllowance(path: "/Users/me/docs", readOnly: false),
             ])
 
         let create = ApprovalSubject.grant(
@@ -241,16 +241,16 @@ import Testing
             .copy(
                 CopyQuestion(
                     direction: direction, machine: dev, machineName: "dev", guestPath: "/root/a",
-                    hostPath: "/Users/dat/out/a", folder: folder))
+                    hostPath: "/Users/me/out/a", folder: folder))
         }
         #expect(
-            copy(.toGuest, folder: "/Users/dat/out").allowAhead(by: Self.claude)
+            copy(.toGuest, folder: "/Users/me/out").allowAhead(by: Self.claude)
                 == AllowAhead(
                     client: key, target: .machine("dev"), scopes: [.hostTransfer],
-                    folders: [FolderAllowance(path: "/Users/dat/out", readOnly: true)]))
+                    folders: [FolderAllowance(path: "/Users/me/out", readOnly: true)]))
         #expect(
-            copy(.toMac, folder: "/Users/dat/out").allowAhead(by: Self.claude)?.folders == [
-                FolderAllowance(path: "/Users/dat/out", readOnly: false)
+            copy(.toMac, folder: "/Users/me/out").allowAhead(by: Self.claude)?.folders == [
+                FolderAllowance(path: "/Users/me/out", readOnly: false)
             ])
         #expect(copy(.toMac, folder: nil).allowAhead(by: Self.claude) == nil)
     }
@@ -260,7 +260,7 @@ import Testing
         let dev = VirtualMachineID()
         let web = PortForward(hostPort: 8080, guestPort: 80)
         for subject: ApprovalSubject in [
-            .hostFile(path: "/Users/dat/Win11.iso", purpose: "installs Windows"),
+            .hostFile(path: "/Users/me/Win11.iso", purpose: "installs Windows"),
             .deleteMachine(machine: dev, name: "dev", snapshots: 1),
             .useAgain(machine: dev, name: "dev"),
             .forward(ForwardQuestion(machine: dev, machineName: "dev", forwards: [web])),

@@ -6,11 +6,9 @@ import OSMatesScanout
 
 // The view that takes the person's pointer and the focus, and over it the GPU's display, a sibling events pass through.
 final class AcceleratedDisplayView: NSView {
-    let inputView: AcceleratedInputView
     let scanout: ScanoutView
 
     init(_ inputView: AcceleratedInputView, gpu: VirglGPU) {
-        self.inputView = inputView
         scanout = ScanoutView(source: gpu)
         super.init(frame: .zero)
         for view in [inputView, scanout] {

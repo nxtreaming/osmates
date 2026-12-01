@@ -56,11 +56,11 @@ class DriverTest < Minitest::Test
 
   def test_a_share_carries_its_flags
     @library.add("dev")
-    @driver.share("dev", "vagrant", "/Users/dat/web", read_only: true, events: false)
-    assert_equal ["vm", "set", "dev", "--share", "vagrant=/Users/dat/web", "--read-only", "--no-events", "--json"],
+    @driver.share("dev", "vagrant", "/Users/me/web", read_only: true, events: false)
+    assert_equal ["vm", "set", "dev", "--share", "vagrant=/Users/me/web", "--read-only", "--no-events", "--json"],
                  @library.calls.last
-    @driver.share("dev", "data", "/Users/dat/data")
-    assert_equal ["vm", "set", "dev", "--share", "data=/Users/dat/data", "--json"], @library.calls.last
+    @driver.share("dev", "data", "/Users/me/data")
+    assert_equal ["vm", "set", "dev", "--share", "data=/Users/me/data", "--json"], @library.calls.last
   end
 
   def test_start_waits_for_the_agent_without_a_window_unless_asked
@@ -110,8 +110,8 @@ class DriverTest < Minitest::Test
   def test_exec_decodes_the_programs_output
     @library.add("dev", "state" => "running")
     @library.update { |state| state["exec"] = { "exitCode" => 2, "stdout" => "out", "stderr" => "bad key" } }
-    result = @driver.exec("dev", ["/bin/sh", "-c", "exit 2"], user: "dat")
-    assert_equal ["vm", "exec", "dev", "--user", "dat", "--json", "--", "/bin/sh", "-c", "exit 2"], @library.calls.last
+    result = @driver.exec("dev", ["/bin/sh", "-c", "exit 2"], user: "me")
+    assert_equal ["vm", "exec", "dev", "--user", "me", "--json", "--", "/bin/sh", "-c", "exit 2"], @library.calls.last
     assert_equal 2, result.exit_code
     assert_equal "out", result.stdout
     assert_equal "bad key", result.stderr

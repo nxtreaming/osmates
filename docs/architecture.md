@@ -51,14 +51,15 @@ source dependencies explicit ([ADR-0004](adr/0004-layered-architecture.md)).
 
 | Layer or job | Modules |
 |---|---|
-| Values and validation | `OSMatesDomain` |
+| Values and validation | `OSMatesDomain`, `CMuslCrypt` |
 | Ports and use cases | `OSMatesApplication` |
 | Process messages and transport | `OSMatesContracts`, `OSMatesXPC` |
-| Engines | `OSMatesVirtualization`, `OSMatesHypervisor`, `OSMatesScanout` |
+| Engines | `OSMatesVirtualization`, `OSMatesHypervisor` |
+| Accelerated graphics | `OSMatesGPU`, `OSMatesScanout`, `OSMatesVirgl`, `OSMatesVirglBridge` |
 | Device support | `OSMatesTPM`, `OSMatesFUSE`, `OSMatesAccessories`, `OSMatesSecurityKey` |
 | Networking | `OSMatesVmnet`, `OSMatesEgress`, `OSMatesCredentialProxy` |
 | Bundles and images | `OSMatesStorage`, `OSMatesImages` |
-| Host and guest services | `OSMatesPlatform`, `OSMatesGuestAgent`, `OSMatesSSH` |
+| Host and guest services | `OSMatesPlatform`, `OSMatesProcess`, `OSMatesGuestAgent`, `OSMatesSSH` |
 | Agent tools and API | `OSMatesMCP`, `OSMatesClients`, `OSMatesACP`, `OSMatesAPI` |
 | Presentation | `OSMatesPresentation`, `OSMatesInterface`, `OSMatesVision`, `OSMatesLanguageModel` |
 | Sound and video | `OSMatesAudio`, `OSMatesAudioRealtime`, `OSMatesVideo` |
@@ -67,9 +68,10 @@ source dependencies explicit ([ADR-0004](adr/0004-layered-architecture.md)).
 | Test support | `OSMatesTesting` |
 
 The [layers](#layers) section describes each module and its permitted package dependencies. The package also contains
-the `CLibTPMS` binary target and three small test executables. A second local package, `Packages/OSMatesEdition`,
-holds the official app's edition, which only `osmatesd` links ([OSMatesEdition](#osmatesedition)). The main app, daemon,
-worker, command line and remote helper are Xcode targets, each with its own composition root.
+the `CLibTPMS` and `CVirgl` binary targets and three small test executables. A second local package,
+`Packages/OSMatesEdition`, holds the official app's edition, which only `osmatesd` links
+([OSMatesEdition](#osmatesedition)). The main app, daemon, worker, command line and remote helper are Xcode targets,
+each with its own composition root.
 
 ## Request flow
 
@@ -252,11 +254,12 @@ Dependencies point toward the core. Domain values describe machines and requests
 through ports. Adapters supply files, frameworks and transports. Composition roots pass these implementations through
 initializers and closures, without a dependency container. A port's types stay independent of its adapter's framework.
 
-The package manifest enforces which package targets can depend on one another. Domain has no package dependencies;
+The package manifest enforces which package targets can depend on one another. Domain depends only on `CMuslCrypt`;
 Application depends only on Domain. Most adapters depend on those two modules. Contracts is an additional dependency of
-XPC, API of MCP, and the support dependencies listed below are explicit exceptions. External networking products belong
-to Remote. The architectural rules also forbid Domain and Application from importing Virtualization, vmnet, XPC, AppKit,
-SwiftUI or ServiceManagement ([ADR-0004](adr/0004-layered-architecture.md)).
+XPC, API of MCP, Process of the adapters that run the Mac's programs, and the support dependencies listed below are
+explicit exceptions. External networking products belong to Remote. The architectural rules also forbid Domain and
+Application from importing Virtualization, vmnet, XPC, AppKit, SwiftUI or ServiceManagement
+([ADR-0004](adr/0004-layered-architecture.md)).
 
 An adapter covers a technology area, and composition roots connect separate adapters. For example, the worker's
 `NetworkBinder` supplies engine networking through closures rather than an engine importing the vmnet adapter. A port
@@ -270,10 +273,17 @@ The dependency lists below name local package targets. Platform frameworks are n
 
 Domain contains values, validation and common errors, including `VirtualMachineID`, `VirtualMachineSpec`,
 `MachineConfiguration` and `VirtualMachineState`. These types carry machine identity, configuration and state between
-processes without depending on an engine. The module has no local target dependencies. It uses Foundation, Compression
-and CryptoKit for pure data operations, bounded compression and digests. Keep framework objects and live services
-outside this layer ([ADR-0004](adr/0004-layered-architecture.md), [ADR-0014](adr/0014-machine-bundles.md),
+processes without depending on an engine. Its one local target dependency is `CMuslCrypt`. It uses Foundation,
+Compression and CryptoKit for pure data operations, bounded compression and digests. Keep framework objects and live
+services outside this layer ([ADR-0004](adr/0004-layered-architecture.md), [ADR-0014](adr/0014-machine-bundles.md),
 [ADR-0098](adr/0098-persistent-audit-trail-with-hash-chains.md)).
+
+### `CMuslCrypt`
+
+CMuslCrypt is musl 1.2.5's `src/crypt/crypt_sha512.c`, carried unchanged as a C target. Domain's `SHA512Crypt` calls it
+for the SHA-512-crypt hashes of an installer's accounts, which macOS has no API or tool to write. It has no target
+dependencies, and only Domain imports it. `ThirdParty/musl` records the file's SHA-256 and license
+([ADR-0156](adr/0156-omarchy-installs-from-its-signed-iso.md), [ADR-0087](adr/0087-open-source-notices-and-sbom.md)).
 
 ### `OSMatesApplication`
 
@@ -406,6 +416,20 @@ Mac's USB devices, keeping those adapters out of the engine's dependency graph. 
 untrusted parser inputs, not ordinary application values ([ADR-0018](adr/0018-hypervisor-engine.md),
 [ADR-0020](adr/0020-hypervisor-devices.md), [ADR-0064](adr/0064-hypervisor-memory-and-suspend.md)).
 
+### `OSMatesGPU`
+
+GPU holds the virtio GPU's protocol and the virgl device. `GPURequest` decodes a request from bytes copied out of guest
+memory, bounds first; the engine's 2D `VirtioGPU` reads requests through it too ([ADR-0030](adr/0030-virtio-gpu.md)).
+`VirglGPU` runs `VirglDevice`, the virtio GPU with the virgl capability sets and a scanout for each display, on a
+renderer thread of its own; the device checks `GPULimits` before the renderer allocates. The renderer sits behind the
+`GPURenderer` protocol, which Virgl's `VirglRenderer` and the tests' `FakeGPURenderer` implement, and the host-visible
+region behind `GPUSharedMemory`, which each engine implements for its device: Virtualization's `AcceleratedGPU` on the
+framework's custom virtio device and Hypervisor's `AcceleratedVirtioGPU` on its PCI transport. `EDID` describes each
+display's sizes, rates and HDR. It depends only on Domain and uses Metal. It never imports virglrenderer: the worker
+hands each engine the renderer through a closure ([ADR-0157](adr/0157-accelerated-linux-graphics.md),
+[ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md), [ADR-0188](adr/0188-several-displays-on-the-engine.md),
+[ADR-0193](adr/0193-accelerated-gpu-on-the-engine.md), [ADR-0206](adr/0206-retina-and-hdr-displays-for-windows.md)).
+
 ### `OSMatesScanout`
 
 Scanout shows an accelerated GPU's scanout on either engine: `ScanoutPresenter` has the renderer draw into a
@@ -415,12 +439,32 @@ which `VirglGPU` and its scanouts are. Virtualization's window refreshes its vie
 window ticks the presenter from its own paced link and shows the ramfb as an image until the guest's driver takes over
 ([ADR-0157](adr/0157-accelerated-linux-graphics.md), [ADR-0189](adr/0189-120-hz-on-the-engine.md)).
 
+### `OSMatesVirgl`
+
+Virgl implements `GPURenderer` with `VirglRenderer`: virglrenderer's vrend on ANGLE's OpenGL ES on Metal, with limits
+on the objects, sub-contexts and shader text vrend holds for all contexts and for each. One renderer runs in a process,
+as virglrenderer keeps its state there. `RenderServer` finds `virgl_render_server` and KosmicKrisp's manifest in the
+bundle and says why Venus cannot run on a Mac, and `RenderServerProcess` runs the server and its contexts' processes in
+a process group of their own. It depends on GPU and VirglBridge. Only the worker links it, and it loads ANGLE's
+libraries only for a machine with 3D acceleration ([ADR-0157](adr/0157-accelerated-linux-graphics.md),
+[ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md), [ADR-0193](adr/0193-accelerated-gpu-on-the-engine.md)).
+
+### `OSMatesVirglBridge`
+
+VirglBridge is the C between virglrenderer and Virgl. It opens EGL on ANGLE's Metal back end, with robust access and
+robust resource initialization where ANGLE offers them, so a guest's shaders read nothing past its buffers and its
+textures show nothing the Mac's memory held. It answers virglrenderer's context, fence, log and render-server
+callbacks, draws a scanout and its cursor into a Metal texture for the window, signalled on a shared event, and reads
+it into pixels for streams. It depends only on the `CVirgl` binary target, which supplies virglrenderer and libepoxy,
+and only Virgl imports it ([ADR-0157](adr/0157-accelerated-linux-graphics.md),
+[ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)).
+
 ### `OSMatesPlatform`
 
 Platform implements host services such as `WorkspaceWorkerLauncher`, `LaunchAgentRegistration`, `SystemCodeIdentity` and
-`HostFiles`. It depends on Application and Domain and uses the relevant macOS frameworks. This is where app launching,
-signing checks, Keychain access, host file operations and other OS-specific mechanisms meet application ports. It
-supplies mechanisms to the composition roots; the supervisor and access use cases decide when to use them
+`HostFiles`. It depends on Application, Domain and Process and uses the relevant macOS frameworks. This is where app
+launching, signing checks, Keychain access, host file operations and other OS-specific mechanisms meet application
+ports. It supplies mechanisms to the composition roots; the supervisor and access use cases decide when to use them
 ([ADR-0005](adr/0005-process-model.md), [ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md),
 [ADR-0100](adr/0100-shared-diagnostics-archive-for-all-clients.md)). `KeychainCredentialStore` keeps each credential
 as one generic password in the login keychain, found by its attributes and read, changed or deleted by reference
@@ -431,27 +475,35 @@ the worker's engine ([ADR-0205](adr/0205-nested-virtualization-at-el2.md)), and 
 the GPU aligns a Windows guest's surfaces, which a Windows machine's 3D needs
 ([ADR-0193](adr/0193-accelerated-gpu-on-the-engine.md)).
 
+### `OSMatesProcess`
+
+Process holds `ChildProcess`, the one runner of a program of the Mac that host code waits for. `ChildProcess.run` holds
+no Swift concurrency thread while the program runs, writes its output and errors to files without a name, which never
+fill as a pipe would, and ends a program past its limit, or one whose caller was cancelled, with SIGTERM and then
+SIGKILL 2 seconds later. It has no target dependencies. Platform, Storage, Images, Clients and Remote depend on it;
+[Where code goes](development/conventions.md#where-code-goes) has the rule.
+
 ### `OSMatesStorage`
 
 Storage implements persistent stores, led by `FileMachineStore`, plus audit, permission, job-output and recording
-storage. It depends on Application and Domain. It creates and updates machine bundles, manages clones and snapshots, and
-applies storage rules without making clients understand directory layouts. Runtime state remains with the supervisor and
-worker; a stored configuration is the input to a launch, not evidence that the machine is running
+storage. It depends on Application, Domain and Process. It creates and updates machine bundles, manages clones and
+snapshots, and applies storage rules without making clients understand directory layouts. Runtime state remains with
+the supervisor and worker; a stored configuration is the input to a launch, not evidence that the machine is running
 ([ADR-0014](adr/0014-machine-bundles.md), [ADR-0053](adr/0053-disk-image-cloning-and-compaction.md),
 [ADR-0098](adr/0098-persistent-audit-trail-with-hash-chains.md)).
 
 ### `OSMatesImages`
 
 Images provides `ImageCache`, `ImageUnpacker` and `RestoreImages` for acquiring and preparing installation media. It
-depends on Application and Domain, and on swift-asn1 and swift-certificates for a Linux loader's signatures. Downloads,
-signature checks, image conversion and bounded image parsers live here, `Authenticode` among them, which names the db
-certificates a loader's signatures reach ([ADR-0167](adr/0167-secure-boot-for-signed-linux-loaders.md)); the daemon
-composes the child-process boundaries. Cache entries can be shared by multiple creations, while each resulting machine
-gets its own disk. The cache asks for its folder at each use that begins while nothing else uses it: the folder the
-person chose, which Application's `ImageCacheLocation` finds again on its own volume and moves as a job, with
-Storage's `FileImageCacheFiles` copying its items. Imported images remain untrusted throughout inspection and conversion
-([ADR-0015](adr/0015-linux-machines-from-cloud-images.md), [ADR-0068](adr/0068-restore-image-lookup-process.md),
-[ADR-0090](adr/0090-linux-machines-from-arm-disk-images.md),
+depends on Application, Domain and Process, and on swift-asn1 and swift-certificates for a Linux loader's signatures.
+Downloads, signature checks, image conversion and bounded image parsers live here, `Authenticode` among them, which
+names the db certificates a loader's signatures reach ([ADR-0167](adr/0167-secure-boot-for-signed-linux-loaders.md));
+the daemon composes the child-process boundaries. Cache entries can be shared by multiple creations, while each
+resulting machine gets its own disk. The cache asks for its folder at each use that begins while nothing else uses
+it: the folder the person chose, which Application's `ImageCacheLocation` finds again on its own volume and moves as a
+job, with Storage's `FileImageCacheFiles` copying its items. Imported images remain untrusted throughout inspection and
+conversion ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md),
+[ADR-0068](adr/0068-restore-image-lookup-process.md), [ADR-0090](adr/0090-linux-machines-from-arm-disk-images.md),
 [ADR-0147](adr/0147-importing-machines-and-exporting-disks.md)). `OCIRegistries` speaks the OCI distribution spec
 over URLSession for template pushes and pulls, with Docker's token and Basic sign-in, and plain HTTP only to a
 registry on this Mac ([ADR-0186](adr/0186-templates-through-oci-registries.md)).
@@ -580,11 +632,11 @@ daemon independently checks permission and machine leases for every protected op
 
 Clients contains `ClientRegistrar`, `ClientListing` and `SSHConfigEditor` for integrating OSMates with other local
 tools, and `AccountCommandLine`, the account's commands over the `AccountService` port. It depends on API, Application,
-Contracts, for the app's sign-in link, and Domain. `SchemaContext.commandLine` names the command line's error object for
-its schemas. It edits client configuration and the person's SSH include without putting those formats into the daemon's
-service contract. The app and command line share these adapters. Configuration changes must preserve surrounding user
-content and use the supported format of each client ([ADR-0036](adr/0036-mcp-surface.md), [ADR-0056](adr/0056-ssh.md),
-[ADR-0121](adr/0121-agent-registration-uses-block-yaml.md)).
+Contracts, for the app's sign-in link, Domain and Process. `SchemaContext.commandLine` names the command line's error
+object for its schemas. It edits client configuration and the person's SSH include without putting those formats into
+the daemon's service contract. The app and command line share these adapters. Configuration changes must preserve
+surrounding user content and use the supported format of each client ([ADR-0036](adr/0036-mcp-surface.md),
+[ADR-0056](adr/0056-ssh.md), [ADR-0121](adr/0121-agent-registration-uses-block-yaml.md)).
 
 ### `OSMatesACP`
 
@@ -636,7 +688,7 @@ Remote implements `RemoteHTTPServer`, `DeviceListener`, `DeviceDialer`, `Keychai
 `WebEndpoint`, `TailscaleCommand`, `WebPushSender`, the Funnel's `CloudService`, `CloudWebListener`, `CloudEndpoint`
 and `CloudAuthorizer`, and `ViewRelay`, which carries a view's binary messages between the
 Device listener's `/v1/view` or the Tailnet listener's `/v1/web/view` and the worker's socket osmatesd hands over, each
-parsed before it goes on. It depends on Application and Domain plus the declared SwiftNIO,
+parsed before it goes on. It depends on Application, Domain and Process plus the declared SwiftNIO,
 certificate, ASN.1 and cryptography products. Only the remote helper links this module. It supplies HTTP, WebSocket,
 pairing, authenticated device connections and the tailnet browser's pages through application ports, leaving MCP tool
 dispatch and daemon authorization in their existing layers
@@ -668,10 +720,11 @@ sides the same SPDX representation ([ADR-0087](adr/0087-open-source-notices-and-
 ### `OSMatesTesting`
 
 Testing provides port fakes and shared test utilities such as `Screenshots`, `HostileGuest` and `GuestMarkupScan`. It
-depends on API, Application and Domain. Unit tests can exercise application decisions without launching a VM, while
-integration tests compose real adapters. Shared hostile-input helpers check that guest strings stay bounded and marked
-through the same results a client receives ([ADR-0004](adr/0004-layered-architecture.md),
-[ADR-0038](adr/0038-xcode-test-plan.md), [ADR-0102](adr/0102-guest-content-is-marked-and-bounded.md)).
+depends on API, Application, Domain, GPU and Scanout, for the GPU's fakes. Unit tests can exercise application
+decisions without launching a VM, while integration tests compose real adapters. Shared hostile-input helpers check that
+guest strings stay bounded and marked through the same results a client receives
+([ADR-0004](adr/0004-layered-architecture.md), [ADR-0038](adr/0038-xcode-test-plan.md),
+[ADR-0102](adr/0102-guest-content-is-marked-and-bounded.md)).
 
 ### Test executables
 
@@ -689,7 +742,9 @@ library serializes bundle changes, and the job queue tracks long operations. Pac
 code; main-actor isolation is explicit where presentation or a framework requires it. Async ports and sendable values
 cross these boundaries. A new operation should respect the existing actor's state transitions instead of creating
 another mutable copy of the same machine state ([ADR-0004](adr/0004-layered-architecture.md),
-[ADR-0031](adr/0031-long-operations-run-as-jobs.md)).
+[ADR-0031](adr/0031-long-operations-run-as-jobs.md)). Work that must not interleave across a suspension takes a turn of
+Application's `TurnQueue`, or `KeyedTurnQueue` for one key, which lets callers through one at a time in the order they
+came.
 
 Virtualization.framework machines run on the main actor. The Hypervisor.framework engine uses virtual-CPU threads and
 separate device queues or threads, with locks around shared device state. Blocking disk work and real-time audio

@@ -3041,7 +3041,7 @@ extension IntegrationTests {
         // The recorder's window, maximized in the signed-in session; returns its job.
         func startInputRecorder(_ name: String, in environment: IntegrationEnvironment) async throws -> String {
             _ = try? environment.exec(name, ["cmd.exe", "/c", "del /q \(Self.inputLog)"])
-            let script = environment.workDirectory.appending(path: "\(name)-fx23-input.ps1")
+            let script = environment.workDirectory.appending(path: "\(name)-input.ps1")
             try Data(Self.inputRecorder.utf8).write(to: script)
             defer { try? FileManager.default.removeItem(at: script) }
             try environment.run(environment.cli, "vm", "copy", script.path, "\(name):\(Self.inputRecorderPath)")
@@ -3246,7 +3246,7 @@ extension IntegrationTests {
             // On Windows' defaults, HID selective suspend off.
             let idleSince = Date.now
             try await idles(for: .seconds(600), phase: "defaults")
-            _ = try await typesAndMoves("fx23", keys: ["F", "X", "D2", "D3"], to: [700, 500], phase: "defaults")
+            _ = try await typesAndMoves("hi23", keys: ["H", "I", "D2", "D3"], to: [700, 500], phase: "defaults")
             run.note("defaults: \(try inputDevices(of: name, in: environment).map(\.power))")
             run.note(
                 "defaults: Kernel-Power 566 \((try? powerLog(PowerLog.display, of: name, in: environment)) ?? "unread")"

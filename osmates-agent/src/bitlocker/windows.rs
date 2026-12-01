@@ -81,10 +81,10 @@ pub fn with_volume<T: Send>(
 }
 
 fn failed(call: &str, error: &windows::core::Error) -> RpcError {
-    RpcError::new(
-        RpcError::SYSTEM_ERROR,
-        format!("{call} failed with 0x{:08X}", error.code().0 as u32),
-    )
+    RpcError::failed(format!(
+        "{call} failed with 0x{:08X}",
+        error.code().0 as u32
+    ))
 }
 
 fn secure(proxy: impl Param<IUnknown>) -> Result<(), RpcError> {
@@ -149,18 +149,14 @@ impl Volume {
             // WBEM_S_FALSE: no system volume.
             _ if code.0 == 1 => return Ok(None),
             _ => {
-                return Err(RpcError::new(
-                    RpcError::SYSTEM_ERROR,
-                    format!(
-                        "Win32_EncryptableVolume's query answered 0x{:08X}",
-                        code.0 as u32
-                    ),
-                ));
+                return Err(RpcError::failed(format!(
+                    "Win32_EncryptableVolume's query answered 0x{:08X}",
+                    code.0 as u32
+                )));
             }
         };
-        let path = string(&property(&row, "__PATH")?).ok_or_else(|| {
-            RpcError::new(RpcError::SYSTEM_ERROR, "the system volume has no __PATH")
-        })?;
+        let path = string(&property(&row, "__PATH")?)
+            .ok_or_else(|| RpcError::failed("the system volume has no __PATH"))?;
         let mut class = None;
         // SAFETY: `class` receives an owned object.
         unsafe {
@@ -173,12 +169,7 @@ impl Volume {
             )
         }
         .map_err(|error| failed("GetObject(Win32_EncryptableVolume)", &error))?;
-        let class = class.ok_or_else(|| {
-            RpcError::new(
-                RpcError::SYSTEM_ERROR,
-                "WMI gave no Win32_EncryptableVolume",
-            )
-        })?;
+        let class = class.ok_or_else(|| RpcError::failed("WMI gave no Win32_EncryptableVolume"))?;
         Ok(Some(Volume {
             services,
             class,
@@ -203,12 +194,8 @@ impl Volume {
                     .GetMethod(&name, 0, &mut signature, std::ptr::null_mut())
             }
             .map_err(|error| failed(&format!("GetMethod({method})"), &error))?;
-            let signature = signature.ok_or_else(|| {
-                RpcError::new(
-                    RpcError::SYSTEM_ERROR,
-                    format!("{method} takes no parameters"),
-                )
-            })?;
+            let signature = signature
+                .ok_or_else(|| RpcError::failed(format!("{method} takes no parameters")))?;
             // SAFETY: as above.
             let instance = unsafe { signature.SpawnInstance(0) }
                 .map_err(|error| failed(&format!("SpawnInstance({method})"), &error))?;
@@ -234,23 +221,16 @@ impl Volume {
             )
         }
         .map_err(|error| failed(&format!("Win32_EncryptableVolume.{method}"), &error))?;
-        let out = out.ok_or_else(|| {
-            RpcError::new(RpcError::SYSTEM_ERROR, format!("{method} gave no result"))
-        })?;
-        let code = unsigned(&property(&out, "ReturnValue")?).ok_or_else(|| {
-            RpcError::new(
-                RpcError::SYSTEM_ERROR,
-                format!("{method} gave no ReturnValue"),
-            )
-        })?;
+        let out = out.ok_or_else(|| RpcError::failed(format!("{method} gave no result")))?;
+        let code = unsigned(&property(&out, "ReturnValue")?)
+            .ok_or_else(|| RpcError::failed(format!("{method} gave no ReturnValue")))?;
         Ok(if code == 0 { Ok(out) } else { Err(code) })
     }
 
     fn number(&self, method: &str, output: &str) -> Result<u32, RpcError> {
         match self.call(method, &[])? {
-            Ok(out) => unsigned(&property(&out, output)?).ok_or_else(|| {
-                RpcError::new(RpcError::SYSTEM_ERROR, format!("{method} gave no {output}"))
-            }),
+            Ok(out) => unsigned(&property(&out, output)?)
+                .ok_or_else(|| RpcError::failed(format!("{method} gave no {output}"))),
             Err(code) => Err(returned(method, code)),
         }
     }
@@ -272,12 +252,10 @@ impl Volume {
             }
         }
         let suspend_count = match self.call("GetSuspendCount", &[])? {
-            Ok(out) => Some(unsigned(&property(&out, "SuspendCount")?).ok_or_else(|| {
-                RpcError::new(
-                    RpcError::SYSTEM_ERROR,
-                    "GetSuspendCount gave no SuspendCount",
-                )
-            })?),
+            Ok(out) => Some(
+                unsigned(&property(&out, "SuspendCount")?)
+                    .ok_or_else(|| RpcError::failed("GetSuspendCount gave no SuspendCount"))?,
+            ),
             Err(ERROR_NOT_SUPPORTED | ERROR_NOT_SUPPORTED_WIN32) => None,
             Err(code) => return Err(returned("GetSuspendCount", code)),
         };
@@ -308,10 +286,9 @@ impl Volume {
 }
 
 fn returned(method: &str, code: u32) -> RpcError {
-    RpcError::new(
-        RpcError::SYSTEM_ERROR,
-        format!("Win32_EncryptableVolume.{method} returned 0x{code:08X}"),
-    )
+    RpcError::failed(format!(
+        "Win32_EncryptableVolume.{method} returned 0x{code:08X}"
+    ))
 }
 
 fn property(object: &IWbemClassObject, name: &str) -> Result<VARIANT, RpcError> {

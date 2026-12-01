@@ -686,9 +686,7 @@ public actor SessionRecorder: SessionRecording {
     }
 
     private func keep(_ tree: AccessibilityTree, _ key: Key, seq: UInt64) {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        guard let data = try? encoder.encode(tree) else { return }
+        guard let data = try? JSONEncoder.sorted().encode(tree) else { return }
         let file = RecordingFiles.tree(seq)
         guard writeMedia(data, to: file, budget: .screens, key, seq: seq) else { return }
         write(.tree(at: now(), seq: seq, file: file, bytes: data.count, sha256: AuditDigest.sha256Hex(data)), key)

@@ -25,11 +25,11 @@ extension IntegrationTests.MacOS {
             try await actsOnSystemSettings(screen, session)
             try await closesFinderAndItsRefGoesStale(screen)
         } catch {
-            _ = try? screen.environment.osmatesSSH(screen.machine, "rm -rf ~/MG04")
+            _ = try? screen.environment.osmatesSSH(screen.machine, "rm -rf ~/Tree")
             try? await bringsTerminalBack(screen)
             throw error
         }
-        _ = try screen.environment.osmatesSSH(screen.machine, "rm -rf ~/MG04")
+        _ = try screen.environment.osmatesSSH(screen.machine, "rm -rf ~/Tree")
         try await bringsTerminalBack(screen)
     }
 
@@ -77,7 +77,7 @@ extension IntegrationTests.MacOS {
         _ = try environment.osmatesSSH(name, "pkill -x 'System Settings'")
     }
 
-    private static let files = ["mg04 alpha.txt", "mg04 beta.txt"]
+    private static let files = ["tree alpha.txt", "tree beta.txt"]
 
     // An OCR line with the text that starts inside the box, at its height: Finder's list may read its columns as one.
     private func shows(_ text: String, inside box: ElementBox, of name: String, _ environment: IntegrationEnvironment)
@@ -94,15 +94,15 @@ extension IntegrationTests.MacOS {
         let environment = screen.environment
         let name = screen.machine
         _ = try environment.osmatesSSH(
-            name, "mkdir -p ~/MG04 && : > ~/MG04/'mg04 alpha.txt' && : > ~/MG04/'mg04 beta.txt' && open ~/MG04")
-        try await screen.clickTitle("MG04")
+            name, "mkdir -p ~/Tree && : > ~/Tree/'tree alpha.txt' && : > ~/Tree/'tree beta.txt' && open ~/Tree")
+        try await screen.clickTitle("Tree")
         try await screen.key("cmd+2", to: "Finder")
         var read = try environment.elements(of: name)
         var listed: [String: AccessibilityElement] = [:]
         #expect(
             try await environment.eventually(timeout: .seconds(30)) {
                 read = try environment.elements(of: name)
-                guard let finder = read.tree.window(of: "Finder"), finder.first?.name == "MG04" else {
+                guard let finder = read.tree.window(of: "Finder"), finder.first?.name == "Tree" else {
                     return false
                 }
                 listed = [:]
@@ -110,7 +110,7 @@ extension IntegrationTests.MacOS {
                     listed[file] = finder.first { ($0.name == file || $0.value == file) && $0.box != nil }
                 }
                 return listed.count == Self.files.count
-            }, "Finder's MG04 and its files: \(read.tree.elements.prefix(40))")
+            }, "Finder's Tree and its files: \(read.tree.elements.prefix(40))")
         print(read.summary("Finder's tree"))
         #expect(read.tree.displayWidth == 2880 && read.tree.displayHeight == 1800, "boxes in the screenshot's pixels")
         #expect(read.tree.truncation == nil, "\(read.tree.truncation?.rawValue ?? "")")
@@ -166,9 +166,9 @@ extension IntegrationTests.MacOS {
             settings(try environment.elements(of: name).tree)?.first { $0.native == search.native })
         #expect(searched.value == "Displays", "\(searched.value ?? "no value")")
 
-        // The same through MCP: screen_elements lists System Settings, and Finder's MG04 behind it with its files and
-        // the boxes the CLI gives; element_action sets the search field. A listing stops at a result's 32 KiB of the
-        // guest's text, so Finder's window is read by its ref, as the cut listing says to (ADR-0102).
+        // The same through MCP: screen_elements lists System Settings, and Finder's Tree folder behind it with its
+        // files and the boxes the CLI gives; element_action sets the search field. A listing stops at a result's 32 KiB
+        // of the guest's text, so Finder's window is read by its ref, as the cut listing says to (ADR-0102).
         func listed(_ arguments: [String: Any]) throws -> [[String: Any]] {
             let listing = try session.call("screen_elements", arguments.merging(["vm": name]) { $1 })
             #expect(listing["isError"] as? Bool != true, "\(MCPSession.text(of: listing))")
@@ -182,8 +182,8 @@ extension IntegrationTests.MacOS {
         #expect(structured.contains { isRoot($0, of: "System Settings") }, "\(structured.prefix(3))")
         let windows = try listed(["scope": "screen", "max_depth": 1])
         let finderRef = try #require(
-            windows.first { isRoot($0, of: "Finder") && $0["name"] as? String == "MG04" }?["ref"] as? String,
-            "Finder's MG04 through MCP: \(windows.filter { $0["depth"] as? Int == 0 })")
+            windows.first { isRoot($0, of: "Finder") && $0["name"] as? String == "Tree" }?["ref"] as? String,
+            "Finder's Tree through MCP: \(windows.filter { $0["depth"] as? Int == 0 })")
         let finder = try listed(["scope": "element", "ref": finderRef, "max_elements": 2000])
         for file in Self.files {
             #expect(
@@ -253,10 +253,10 @@ extension IntegrationTests.MacOS {
                 return body(read.tree) != nil
             }, "Notes' text area: \(read.tree.elements.prefix(30))")
         let text = try #require(body(read.tree), "Notes' text area")
-        _ = try environment.act(name, text.ref, "set-value", "AG-26")
+        _ = try environment.act(name, text.ref, "set-value", "Elements")
         try await lean.check("notes") { tree in
             let text = try #require(body(tree), "Notes' text area")
-            let set = try environment.act(name, text.ref, "set-value", "AG-26 lean")
+            let set = try environment.act(name, text.ref, "set-value", "Elements lean")
             #expect(set.hasPrefix("Verified"), "\(set)")
             // A window named by its note goes and comes back with another name.
             return { changes in changes.entries.contains { $0.element.native.hasSuffix("AXTextArea") } }
@@ -303,13 +303,13 @@ extension IntegrationTests.MacOS {
     private func closesFinderAndItsRefGoesStale(_ screen: MacScreen) async throws {
         let environment = screen.environment
         let name = screen.machine
-        _ = try environment.osmatesSSH(name, "open ~/MG04")
+        _ = try environment.osmatesSSH(name, "open ~/Tree")
         var finder: ArraySlice<AccessibilityElement>?
         #expect(
             try await environment.eventually(timeout: .seconds(30)) {
                 finder = try environment.elements(of: name).tree.window(of: "Finder")
-                return finder?.first?.name == "MG04"
-            }, "Finder's MG04")
+                return finder?.first?.name == "Tree"
+            }, "Finder's Tree")
         let root = try #require(finder?.first)
         let close = try #require(
             finder?.first { $0.native == "AXButton:AXCloseButton" }, "the close button: \(Array(finder ?? []))")

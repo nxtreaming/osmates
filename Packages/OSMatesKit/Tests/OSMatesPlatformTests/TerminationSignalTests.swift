@@ -1,5 +1,6 @@
 import Darwin
 import OSMatesPlatform
+import OSMatesTesting
 import Synchronization
 import Testing
 
@@ -67,13 +68,6 @@ import Testing
         }
     }
 
-    // Bounded by the suite's time limit, not by a wait of its own.
-    func until(_ condition: () -> Bool) async throws {
-        while !condition() {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
     @Test func exitsOnceTheMachineHasStopped() async throws {
         let (exits, terminations, timers) = (Exits(), Exits(), Timers())
         let handler = TerminationSignal(
@@ -82,7 +76,7 @@ import Testing
 
         kill(getpid(), SIGWINCH)
         kill(getpid(), SIGWINCH)
-        try await until { !exits.all.isEmpty }
+        try await eventually { !exits.all.isEmpty }
         timers.fire()
 
         #expect(terminations.all.count == 1)
@@ -98,10 +92,10 @@ import Testing
             after: timers.start)
 
         kill(getpid(), SIGINFO)
-        try await until { !timers.delays.isEmpty }
+        try await eventually { !timers.delays.isEmpty }
         #expect(exits.all.isEmpty, "the machine still stops")
         timers.fire()
-        try await until { !exits.all.isEmpty }
+        try await eventually { !exits.all.isEmpty }
         gate.open()
 
         #expect(timers.delays == [.milliseconds(300)])

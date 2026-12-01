@@ -52,7 +52,6 @@ public final class RemoteHTTPServer: RemoteListener, Sendable {
 
     private let group: NIOTSEventLoopGroup
     private let channel: any Channel
-    private let open: Count
 
     // The port it listens on, which a port of 0 picks.
     public let port: Int
@@ -79,11 +78,8 @@ public final class RemoteHTTPServer: RemoteListener, Sendable {
             throw error
         }
         self.group = group
-        self.open = open
         self.port = channel.localAddress?.port ?? port
     }
-
-    public var connections: Int { open.current }
 
     // The listener closes, and so does every connection it took.
     public func close() async {

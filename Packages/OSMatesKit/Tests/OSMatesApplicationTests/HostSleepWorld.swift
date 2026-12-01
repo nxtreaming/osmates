@@ -66,7 +66,7 @@ struct HostSleepWorld {
         let run = Task { [runner, spec] in
             await runner.run(MachineAssignment(spec: spec, sharedNetwork: sharedNetwork))
         }
-        try await Self.eventually { coordinator.reportedStates == [.running] }
+        try await eventually { coordinator.reportedStates == [.running] }
         return (try #require(engine.machines.first), run)
     }
 
@@ -86,14 +86,6 @@ struct HostSleepWorld {
 
     var details: [String] {
         coordinator.reports.compactMap(\.detail)
-    }
-
-    static func eventually(_ condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(await condition())
     }
 
     static let didNotComeBack = "The network did not come back after the Mac woke"

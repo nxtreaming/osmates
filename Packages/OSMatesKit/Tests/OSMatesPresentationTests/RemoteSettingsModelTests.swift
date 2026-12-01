@@ -76,18 +76,22 @@ import Testing
         #expect(model.isHelperMissing)
 
         await service.helperStarted()
-        try await eventually { !model.isHelperMissing }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { !model.isHelperMissing }
         let made = try await service.createRemoteToken(RemoteTokenRequest(name: "cli"))
         await service.connect(
             RemoteConnection(
                 session: "remote:" + RemoteSessionID().rawValue, client: "cli", token: made.token.id, era: .modern,
                 address: "127.0.0.1:52144", reportedName: nil, startedAt: .now, attached: true))
-        try await eventually { model.tokens.map(\.name) == ["cli"] && model.connections(of: made.token).count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            model.tokens.map(\.name) == ["cli"] && model.connections(of: made.token).count == 1
+        }
         _ = try await service.changeRemoteSettings(RemoteSettingsChange(local: false))
-        try await eventually { !model.isLocalOn && model.connections.isEmpty }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            !model.isLocalOn && model.connections.isEmpty
+        }
     }
 
-    // inv-c: Cancel while osmatesd makes the token. The token goes, and its secret never shows on the next sheet.
+    // Cancel while osmatesd makes the token. The token goes, and its secret never shows on the next sheet.
     @Test func aTokenMadeAfterTheSheetClosedIsRevokedAndNeverShown() async throws {
         let model = RemoteSettingsModel(service: service, devices: FakeRemoteDeviceService())
         await service.holdCreates()
@@ -131,14 +135,6 @@ import Testing
         await model.revoke(try #require(model.tokens.first))
         #expect(model.tokens.isEmpty)
         #expect(await service.tokens.isEmpty)
-    }
-
-    func eventually(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !condition(), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(condition())
     }
 
     // Each pane loaded before the other's change (ADR-0150 point 6).

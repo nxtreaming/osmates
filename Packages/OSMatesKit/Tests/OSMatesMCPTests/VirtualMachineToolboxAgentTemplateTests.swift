@@ -23,7 +23,7 @@ import Testing
 
         let template = MachineConfiguration(
             name: "agent-linux", cpuCount: 2, memorySize: 1 << 30, diskSize: 8 << 30, network: nil,
-            source: ImageSource(image: AgentTemplate.image), account: GuestAccount(user: "dat"),
+            source: ImageSource(image: AgentTemplate.image), account: GuestAccount(user: "me"),
             templateSince: Self.since)
         try await store.update(template)
         let cloned = try await harness.callTool("vm_clone", ["name": "web", "preset": "agent-sandbox"])

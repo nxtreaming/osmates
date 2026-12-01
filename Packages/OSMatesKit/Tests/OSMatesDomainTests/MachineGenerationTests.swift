@@ -19,7 +19,7 @@ import Testing
         let generation = MachineGeneration.random(onVolume: "A")
         let machine = MachineConfiguration(
             name: "win", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
-            network: nil, account: GuestAccount(user: "dat"), generation: generation)
+            network: nil, account: GuestAccount(user: "me"), generation: generation)
         let bundle = MachineBundle(library: URL(filePath: "/library"), id: machine.id)
         #expect(machine.spec(in: bundle).generation == generation)
         let decoded = try MachineConfiguration.decode(machine.encoded())

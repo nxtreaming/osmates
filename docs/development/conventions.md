@@ -14,7 +14,7 @@ Use these rules to place code, keep the interface consistent and change the API 
 | Something a use case needs from the outside world | a port in `OSMatesApplication/Ports`, implemented by an adapter and faked in `OSMatesTesting` |
 | A message between processes | `OSMatesContracts`; the bootstrap of [ADR-0093](../adr/0093-daemon-updates-restore-running-machines.md) in `UpdateBootstrap.swift`, `BootstrapMessages.swift` and `Packages/OSMatesKit/Tests/OSMatesXPCTests/Fixtures/update-bootstrap.json` stays as it is from the first release on |
 | Code that calls an Apple framework | the adapter module for that framework |
-| A program of the Mac that host code waits for | `ChildProcess.run` in `OSMatesPlatform`, which holds no Swift concurrency thread while the program runs and ends it at its limit or a cancel; no wait on a pipe, a group or `waitUntilExit` in async code |
+| A program of the Mac that host code waits for | `ChildProcess.run` in `OSMatesProcess`, which holds no Swift concurrency thread while the program runs and ends it at its limit or a cancel; no wait on a pipe, a group or `waitUntilExit` in async code |
 | Code on a Core Audio realtime thread | `OSMatesAudioRealtime`, in C and Objective-C, which the SDK's realtime-safe initializers need, and nothing that blocks: the target treats function-effect warnings as errors ([ADR-0099](../adr/0099-engine-uses-usb-audio.md)) |
 | Code that runs in a guest | `osmates-agent/` (Rust); its protocol changes with `OSMatesGuestAgent` and ADR-0032, except the bootstrap of ADR-0040 and `osmates-agent/tests/fixtures/bootstrap.json`, which stay as they are from the first release on |
 | An MCP tool | `OSMatesMCP`, the corresponding CLI command and the plugin skill; see [MCP tools](#mcp-tools). |
@@ -66,7 +66,7 @@ The app and the worker use system parts the way Apple's own apps do. `make lint`
 
 | Do | Don't |
 |---|---|
-| Secondary text with `.foregroundStyle(.secondary)`; values in the readable foreground `LabeledContent+Readable.swift` keeps | Red text for errors, `.foregroundStyle(.red)`, `Color.red`, `NSColor.systemRed` |
+| Secondary text with `.foregroundStyle(.secondary)`; a grouped form's values with `.foregroundStyle(.primary)`, as `ReadableRow` draws them | Red text for errors, `.foregroundStyle(.red)`, `Color.red`, `NSColor.systemRed` |
 | An error or a warning as a `Label` with `xmark.octagon.fill` or `exclamationmark.triangle.fill` in `.multicolor`, the text in the normal color, or `ExplanationView` | Color as the only signal |
 | Two facts as title and subtitle, three as title, subtitle and a trailing value, or `LabeledContent` rows | Facts joined with a middle dot or a dash |
 | State as a word with its SF Symbol from `OSMatesInterface` (`MachineStatusLabel`) | Capsule badges, colored dots, a filled circle for running |
@@ -122,7 +122,7 @@ The app and the worker use system parts the way Apple's own apps do. `make lint`
   shadows, gradients, fixed font sizes and widths, em dashes and middle dots in strings, and status words outside
   `OSMatesInterface`. It also rejects keys missing from a String Catalog. An interpolation whose type extraction
   cannot infer matches any format specifier. `scripts/test/test-check-interface.sh` checks these rules.
-- A measured exception needs one line per occurrence in `scripts/check/check-interface/allow/permanent.txt`.
+- A measured exception needs one line per occurrence in `scripts/check/check-interface/allowed.txt`.
   There are no exceptions today. An entry whose file or matching occurrence is gone also fails.
   The agent's pointer is the one custom drawing without a system replacement; it shapes its name's material with
   a mask image. Run `scripts/check/check-interface.sh --list` to list every matching occurrence.

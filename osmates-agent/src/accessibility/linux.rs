@@ -209,7 +209,7 @@ async fn act(connection: &Connection, to: &str, path: &str, act: &Act) -> Result
 }
 
 fn unreachable_bus(step: &str, error: impl std::fmt::Display) -> RpcError {
-    RpcError::new(RpcError::SYSTEM_ERROR, format!("cannot {step}: {error}"))
+    RpcError::failed(format!("cannot {step}: {error}"))
 }
 
 // The session bus, which the helper's environment names, then the accessibility bus at the address it gives.

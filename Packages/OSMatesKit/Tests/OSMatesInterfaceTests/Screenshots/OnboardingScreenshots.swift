@@ -44,7 +44,7 @@ struct OnboardingScreenshots {
         try await shootPending(fixture.pending(model), "pending")
 
         let finishing = Task { await model.finish() }
-        try await until { model.rows.first?.step == .suspending }
+        try await eventually(timeout: .seconds(5)) { model.rows.first?.step == .suspending }
         try await shootPending(fixture.pending(model), "finishing")
         fixture.failTheDrain()
         await finishing.value
@@ -86,7 +86,7 @@ struct OnboardingScreenshots {
 
         fixture.logs.script = .hangs
         let saving = Task { await model.save(to: URL(filePath: "/Users/alex/Desktop/OSMates-Diagnostics.zip")) }
-        try await until { model.phase == .collecting(.readingLog) }
+        try await eventually(timeout: .seconds(5)) { model.phase == .collecting(.readingLog) }
         try await shootDiagnostics(fixture.view(model), "collecting")
         model.cancel()
         await saving.value
@@ -169,13 +169,6 @@ struct OnboardingScreenshots {
         (view as? NSTableView).map { [$0] } ?? view.subviews.flatMap(tables)
     }
 
-    private func until(_ condition: @MainActor () -> Bool) async throws {
-        for _ in 0..<500 where !condition() {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        try #require(condition())
-    }
-
     private func expectDrawn(_ shots: [Screenshots.Shot]) throws {
         try #require(shots.count == Screenshots.Appearance.allCases.count)
         for shot in shots {
@@ -193,7 +186,7 @@ enum OnboardingFixtures {
 
     static func ssh() -> SSHSetup {
         SSHSetup(
-            includeLines: "", createdLines: "", backup: "", command: "osmates", includeStatus: { .installed },
+            backup: "", command: "osmates", includeStatus: { .installed },
             install: {}, uninstall: {}, openTerminal: { _ in }, openVSCode: { _, _ in }, vsCodeAvailable: { false },
             macNetworks: { SSHSetup.Networks(subnets: [], addresses: []) })
     }

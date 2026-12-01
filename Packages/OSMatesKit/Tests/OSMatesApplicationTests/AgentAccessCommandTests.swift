@@ -44,7 +44,7 @@ extension AgentAccessTests {
         world.processes.exit(600)
         #expect(ended.withLock { $0 }.isEmpty, "a command's exit leaves its session")
         world.processes.exit(300)
-        try await eventually { !ended.withLock { $0 }.isEmpty }
+        try await eventually(timeout: .milliseconds(2500), every: .milliseconds(5)) { !ended.withLock { $0 }.isEmpty }
 
         #expect(ended.withLock { $0 } == [session])
         #expect(try await access.permissions().grants.isEmpty)
@@ -91,7 +91,9 @@ extension AgentAccessTests {
         let asked = world.presenter.openings
 
         world.processes.exit(300)
-        try await eventually { await !access.holds(.observe, on: .machine(dev.id), for: session) }
+        try await eventually(timeout: .milliseconds(2500), every: .milliseconds(5)) {
+            await !access.holds(.observe, on: .machine(dev.id), for: session)
+        }
 
         await #expect(
             throws: ServiceError.notPermitted(PermissionDenial(operation: "seeing dev", reason: .sessionEnded))
@@ -198,17 +200,10 @@ extension AgentAccessTests {
         #expect(await access.got(read: ids[0], on: other, by: session), "each machine its own")
 
         world.processes.exit(500)
-        try await eventually { !ended.withLock { $0 }.isEmpty }
+        try await eventually(timeout: .milliseconds(2500), every: .milliseconds(5)) { !ended.withLock { $0 }.isEmpty }
         await access.received(read: "0000000f", on: dev, by: session)
 
         #expect(await !access.got(read: "0000000f", on: dev, by: session), "a session that ended records nothing")
         #expect(await !access.got(read: ids[8], on: dev, by: session))
-    }
-
-    func eventually(_ condition: () async -> Bool) async throws {
-        for _ in 0..<500 where !(await condition()) {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(await condition())
     }
 }

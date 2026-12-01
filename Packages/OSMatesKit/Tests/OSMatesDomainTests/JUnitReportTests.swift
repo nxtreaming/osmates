@@ -109,7 +109,7 @@ import Testing
     }
 
     static let matrix = MatrixResult(
-        outcome: .error, started: started, elapsed: .milliseconds(120_000), folder: "/Users/dat/matrix",
+        outcome: .error, started: started, elapsed: .milliseconds(120_000), folder: "/Users/me/matrix",
         machines: [
             machine(
                 "fedora", .linux, .passed,
@@ -208,7 +208,7 @@ import Testing
             folder: "/tmp/soak",
             host: ReleaseSoakPlan.Host(
                 chip: "Apple M4 Pro", model: "Mac16,11", cores: 14, memory: 24 << 30, macOS: "27.0", name: "mac",
-                user: "dat"),
+                user: "me"),
             machine: "it-soak-run-1", base: "it-windows-base",
             iso: WindowsBaseManifest.Media(name: "Win11.iso", sha256: "00"),
             selection: [

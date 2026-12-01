@@ -35,13 +35,13 @@ What Windows does with an unsigned program:
   a folder that only administrators can write (Learn, App Control policy rules and file rules, 2026-03-29).
 - SmartScreen and Defender's block at first sight look only at downloads. The agent comes from the answer disc or
   through `update/write`, so neither looks at it.
-- Defender found nothing in the agent after any update on the Windows 11 development machine (ADR-0040).
+- Defender found nothing in the agent after any update in a Windows 11 machine (ADR-0040).
 
 A certificate that Smart App Control trusts names a validated legal entity. Free code signing for open source exists
 only through programmes that sign in their own name after an application: SignPath Foundation, and another programme
 that wants six months of public activity. Microsoft's managed signing service takes individual developers only in the
 US and Canada, on a paid subscription, and a CA's certificate in the developer's name is paid. The developer publishes OSMates
-alone, uses free options only, and applies to no programme (2026-10-11).
+alone, uses free options only, and applies to no programme.
 
 ## Decision
 
@@ -147,5 +147,3 @@ alone, uses free options only, and applies to no programme (2026-10-11).
 - Adds the step `agent-file` after `agent` to point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md), 60 steps in all.
 - Points 4 and 5 are amended by [ADR-0092](0092-publishing-docs-with-each-release.md): the guide is `docs/guide/windows-guest-agent.md`, and the notes link it from the known
   issue about the unsigned agent.
-
-Tests: `WindowsAgentSignatureTests`, `ReleaseNotesTests`, `WindowsSuitePlanTests.listsTheSuitesSteps`, `IntegrationTests.Windows`, `agent-file`.

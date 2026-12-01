@@ -18,8 +18,8 @@ extension VirtualMachineRunner {
 
     // Input that holds the turn already turns the display on.
     func wakeDisplay(_ machine: any RunningMachine) async {
-        guard !isPerformingInput, let shown = try? await machine.displayState(), shown.width > 1, shown.height > 0,
-            !isPerformingInput
+        guard !inputTurns.isHeld, let shown = try? await machine.displayState(), shown.width > 1, shown.height > 0,
+            !inputTurns.isHeld
         else { return }
         let point = pointer ?? shown.pointer ?? DisplayPoint(x: shown.width / 2, y: shown.height / 2)
         let back = DisplayPoint(x: min(point.x, shown.width - 1), y: min(point.y, shown.height - 1))

@@ -78,5 +78,3 @@ Apple's license does not allow redistributing restore images, and Apple publishe
   [ADR-0125](0125-macos-creation-applies-regional-settings.md): the
   account is named after the Mac's user, and the set-up also sets the language, region, time zone and
   keyboard.
-
-Tests: `IntegrationTests.MacOS`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`.

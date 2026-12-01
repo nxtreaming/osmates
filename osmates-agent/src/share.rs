@@ -382,13 +382,10 @@ mod platform {
             .output()
             .map_err(|error| RpcError::system("cannot run mount_virtiofs", &error))?;
         if !output.status.success() {
-            return Err(RpcError::new(
-                RpcError::SYSTEM_ERROR,
-                format!(
-                    "mount_virtiofs could not mount the share device at {ROOT}: {}",
-                    String::from_utf8_lossy(&output.stderr).trim()
-                ),
-            ));
+            return Err(RpcError::failed(format!(
+                "mount_virtiofs could not mount the share device at {ROOT}: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            )));
         }
         Ok(())
     }

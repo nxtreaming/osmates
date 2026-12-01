@@ -6,13 +6,13 @@ import Testing
 
 // What vm_info and vm info say of a machine's shares; no tool changes them (ADR-0043).
 @Suite struct VirtualMachineToolboxShareTests {
-    static let work = SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work"))
-    static let docs = SharedFolder(name: "docs", folder: URL(filePath: "/Users/dat/docs"), readOnly: true)
+    static let work = SharedFolder(name: "work", folder: URL(filePath: "/Users/me/work"))
+    static let docs = SharedFolder(name: "docs", folder: URL(filePath: "/Users/me/docs"), readOnly: true)
 
     static func machine(shares: [SharedFolder]) -> MachineConfiguration {
         MachineConfiguration(
             name: "win", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
-            network: nil, account: GuestAccount(user: "dat"), shares: shares)
+            network: nil, account: GuestAccount(user: "me"), shares: shares)
     }
 
     @Test func describesTheSharesOfAStoppedMachine() {
@@ -21,7 +21,7 @@ import Testing
             status: VirtualMachineStatus(id: machine.id, name: "win", state: .stopped), configuration: machine)
         #expect(
             VirtualMachineToolbox.describeShares(info).description
-                == "Shares: work (/Users/dat/work), docs (/Users/dat/docs, read-only).")
+                == "Shares: work (/Users/me/work), docs (/Users/me/docs, read-only).")
         #expect(VirtualMachineToolbox.describe(info).description.contains("Shares: work"))
         let none = MachineInfo(
             status: VirtualMachineStatus(id: machine.id, name: "win", state: .stopped),
@@ -40,12 +40,12 @@ import Testing
             shares: [
                 ShareStatus(share: Self.work),
                 ShareStatus(
-                    share: Self.docs, problem: "the worker cannot open /Users/dat/docs: Operation not permitted."),
+                    share: Self.docs, problem: "the worker cannot open /Users/me/docs: Operation not permitted."),
             ])
         #expect(
             VirtualMachineToolbox.describeShares(info).description
-                == "Shares, under Z:\\ in the guest: work (/Users/dat/work); the guest does not see docs (the worker "
-                + "cannot open /Users/dat/docs: Operation not permitted).")
+                == "Shares, under Z:\\ in the guest: work (/Users/me/work); the guest does not see docs (the worker "
+                + "cannot open /Users/me/docs: Operation not permitted).")
     }
 
     @Test func noToolChangesShares() {

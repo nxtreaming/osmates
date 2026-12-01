@@ -119,7 +119,7 @@ import Testing
 
     func entry(_ date: Date, _ category: String, _ message: String) -> SystemLogEntry {
         SystemLogEntry(
-            date: date, process: "osmatesd", processID: 88, userID: 501, subsystem: "com.osmates.OSMates",
+            date: date, process: "osmatesd", processID: 88, subsystem: "com.osmates.OSMates",
             category: category, level: "notice", message: message)
     }
 

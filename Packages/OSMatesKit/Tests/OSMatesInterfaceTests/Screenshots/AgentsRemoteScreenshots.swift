@@ -102,7 +102,7 @@ struct AgentsRemoteScreenshots {
             fixture.pairingSheet(), "pairing-sheet", "waiting", ideal: PairingSheet.idealWidth,
             smallest: PairingSheet.minimumWidth)
         await fixture.devices.asked(by: "Mac mini", fingerprint: RemoteFixtures.miniKey, code: "042917")
-        try await until { if case .asking? = pairing.host { true } else { false } }
+        try await eventually(timeout: .seconds(10)) { if case .asking? = pairing.host { true } else { false } }
         try await shootSheet(
             fixture.pairingSheet(), "pairing-sheet", "asking", ideal: PairingSheet.idealWidth,
             smallest: PairingSheet.minimumWidth)
@@ -138,24 +138,24 @@ struct AgentsRemoteScreenshots {
         let joining = try await RemoteFixtures(channel: channel)
         let pairing = joining.pairing
         let started = Task { await pairing.join("studio.local") }
-        try await until { pairing.joining == .connecting }
+        try await eventually(timeout: .seconds(10)) { pairing.joining == .connecting }
         try await shootSheet(
             joining.connectSheet(), "connect-to-mac-sheet", "connecting", ideal: ConnectToMacSheet.idealWidth,
             smallest: ConnectToMacSheet.minimumWidth)
         await started.value
         channel.deliver(
             DeviceFrames.encode(PairingProgress.code("042917", host: "Studio", fingerprint: RemoteFixtures.studioKey)))
-        try await until { if case .code? = pairing.joining { true } else { false } }
+        try await eventually(timeout: .seconds(10)) { if case .code? = pairing.joining { true } else { false } }
         try await shootSheet(
             joining.connectSheet(), "connect-to-mac-sheet", "code", ideal: ConnectToMacSheet.idealWidth,
             smallest: ConnectToMacSheet.minimumWidth)
         channel.deliver(DeviceFrames.encode(PairingProgress.hostPaired(host: "Studio", as: "Mac mini")))
-        try await until { if case .confirm? = pairing.joining { true } else { false } }
+        try await eventually(timeout: .seconds(10)) { if case .confirm? = pairing.joining { true } else { false } }
         try await shootSheet(
             joining.connectSheet(), "connect-to-mac-sheet", "confirm", ideal: ConnectToMacSheet.idealWidth,
             smallest: ConnectToMacSheet.minimumWidth)
         channel.deliver(DeviceFrames.encode(PairingProgress.kept(RemoteFixtures.studio)))
-        try await until { if case .kept? = pairing.joining { true } else { false } }
+        try await eventually(timeout: .seconds(10)) { if case .kept? = pairing.joining { true } else { false } }
         try await shootSheet(
             joining.connectSheet(), "connect-to-mac-sheet", "kept", ideal: ConnectToMacSheet.idealWidth,
             smallest: ConnectToMacSheet.minimumWidth)
@@ -213,14 +213,6 @@ struct AgentsRemoteScreenshots {
             #expect(shot.png.count > 1_000, "\(shot.name)")
             #expect(shot.file == nil || screenshots.folder != nil)
         }
-    }
-
-    private func until(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !condition(), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        try #require(condition())
     }
 }
 

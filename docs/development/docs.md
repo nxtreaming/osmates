@@ -41,5 +41,7 @@ Run `make docs-reference` after a command, option or MCP tool changes, and commi
 This includes `api.json` and `schemas/`. `GuideTests` checks the guide's `osmates` commands, options, values,
 tool names and `https://osmates.com` links against that reference.
 For compatibility checks and schema conventions, see [API changes](conventions.md#api-changes).
+`managed-preferences.json` and `managed-preferences.mobileconfig` are written by hand: update both when a `ManagedKey`
+changes, and `ManagedProfileTests` checks them against it.
 
 See also: [Development docs](index.md), [Code conventions](conventions.md), [Releasing](releasing.md).

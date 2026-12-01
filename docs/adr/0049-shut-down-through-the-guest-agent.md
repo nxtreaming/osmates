@@ -9,7 +9,7 @@ date: 2026-10-12
 
 [ADR-0027](0027-power-button.md) has `vm stop` press the machine's ACPI power button, wait 30 seconds, then stop the
 machine. A press does not shut down a Windows whose power plan has turned its display off, which it does after 5
-idle minutes by default (`VIDEOIDLE`). On windev:
+idle minutes by default (`VIDEOIDLE`). On a Windows 11 machine:
 
 - The press arrives as with the display on: `\_SB.GED._EVT` runs, and Kernel-Acpi logs the notification of
   `\_SB.PWRB`.
@@ -45,8 +45,8 @@ shutdown, with flags to force the sessions and to override a scheduled grace. Fo
 - While a shutdown is scheduled but not started, the call succeeds only with `SHUTDOWN_GRACE_OVERRIDE`.
 - `ERROR_NOT_READY` can come with fast user switching on and nobody signed in; the page says no more of it. On
   Windows XP and Server 2003, `InitiateSystemShutdownEx` answered it to a request that came as a user logged on, and
-  said to wait a short while and call again. At windev's login screen after a cold boot, nobody signed in, the
-  agent's call shut Windows down.
+  said to wait a short while and call again. At a Windows machine's login screen after a cold boot, nobody signed
+  in, the agent's call shut Windows down.
 
 The worker reported `stopped` after it stopped the machine, while the run loop reported the engine's own stop, so
 a worker could exit before its last report reached osmatesd, and a late report of a lost network could show a
@@ -98,7 +98,7 @@ stopping machine as running.
   30 seconds, and `vm events` says how the worker asked and that it turned the machine off.
 - Apps in a signed-in Windows session close without asking to save. Inside a 30-second grace the alternative is a
   power cut, which loses the same work and risks the disk.
-- How long the shutdown takes is Windows' own and grows with the host's load: 3 seconds on windev on a quiet host,
+- How long the shutdown takes is Windows' own and grows with the host's load: 3 seconds on a quiet host,
   through the agent as through `shutdown.exe /s /f`, and up to 25 seconds on a busy one. A shutdown past the grace
   is cut, and the machine's `stopped` state says so.
 - Linux and macOS guests get one more round trip to the agent before the press, and `vm events` shows both steps.
@@ -144,5 +144,3 @@ stopping machine as running.
 - Point 2 is amended by [ADR-0156](0156-omarchy-installs-from-its-signed-iso.md): the Linux agent takes `power/off`
   where systemd runs and runs `systemctl poweroff --no-block` once its answer is out, since Omarchy ignores
   `requestStop`; a Linux guest without systemd keeps the power button.
-
-Tests: `VirtualMachineRunnerTests`, `asksTheAgentToPowerTheGuestOff`, `shutDownAsksTheGuestFirst`, `pressesThePowerButtonWhenTheAgentRefuses`, `pressesThePowerButtonWhenTheAgentDoesNotAnswer`, `pressesThePowerButtonWhenTheAgentDeclines`, `reportsWhatTheAgentSaidPrintableAndShort`, `turnsOffAGuestThatSaidYesAndRunsOn`, `shutDownStopsAGuestThatIgnoresTheRequest`, `reportsTheForcedStopBeforeTheRunEnds`, `waitsForTheReportOfAGuestThatHasJustStopped`, `reportsNothingAfterTheGuestHasStopped`, `pressesThePowerButtonWhileTheAgentIsUpdated`, `pressesThePowerButtonWhenTheAgentIsRefused`, `shutsDownAMachineThatRunsAfterTheStopCame`, `turnsOffAMachineThatDoesNotRunInTime`, `shutsDownOnce`, `pressesThePowerButtonOnce`, `reportsNothingButTheShutdownOnceItStarts`, `stopsWatchingTheGuestOnceItShutsDown`, `stopsAPausedMachineAtOnce`, `stopsAtOnceWhenTheMachinePausesWhileShuttingDown`, `stopsAtOnceWhenTheMachinePausesWhileTheAgentIsAsked`, `GuestAgentClientTests.powersTheGuestOff`, `power_off_takes_no_parameters`, `power::tests::a_guest_without_systemd_keeps_the_power_button`, `power::tests::only_root_can_shut_down`, `every_method_refuses_unknown_fields`, `IntegrationTests.Windows`, `IntegrationTests.CloudImages`, `IntegrationTests.HypervisorEngine`, `osmates-agent tests`.

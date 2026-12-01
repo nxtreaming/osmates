@@ -11,7 +11,7 @@ import Testing
     {
         MachineConfiguration(
             name: name, cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, network: nil,
-            account: GuestAccount(user: "dat"), origin: origin, templateSince: templateSince)
+            account: GuestAccount(user: "me"), origin: origin, templateSince: templateSince)
     }
 
     static func listing(_ machines: [MachineConfiguration]) -> LibraryListing {

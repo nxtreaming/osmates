@@ -130,14 +130,6 @@ import Testing
         return (next, fields, kept)
     }
 
-    func until(_ condition: @escaping @Sendable () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !(await condition()) {
-            guard ContinuousClock.now < deadline else { throw EndpointFailure(description: "timed out") }
-            try await Task.sleep(for: .milliseconds(5))
-        }
-    }
-
     func expectRefused(_ replies: [HTTPReply], _ comment: Comment) {
         for reply in replies {
             #expect(answer(reply)?.status == 401, comment)
@@ -505,8 +497,8 @@ import Testing
         async let stranger = post(
             next, Self.message(3, "tools/list"), token: RemoteTokenSecret.make().text, fields: fields)
         let daemon = daemon
-        try await until { daemon.waiting == 1 }
-        try await until { await next.restorationWaiters == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { daemon.waiting == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { await next.restorationWaiters == 2 }
         #expect(daemon.waiting == 1, "one request asks osmatesd for it")
         daemon.release()
 
@@ -544,10 +536,10 @@ import Testing
         async let stranger = post(
             next, Self.message(2, "tools/list"), token: daemon.otherSecret.text, fields: fields)
         let daemon = daemon
-        try await until { daemon.waiting == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { daemon.waiting == 1 }
         async let refused = post(
             next, Self.message(3, "tools/list"), token: RemoteTokenSecret.make().text, fields: fields)
-        try await until { await next.restorationWaiters == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { await next.restorationWaiters == 1 }
         daemon.release()
 
         #expect(answer(try await stranger)?.status == 404)
@@ -562,9 +554,9 @@ import Testing
         async let stranger = post(
             next, Self.message(2, "tools/list"), token: daemon.otherSecret.text, fields: fields)
         let daemon = daemon
-        try await until { daemon.waiting == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { daemon.waiting == 1 }
         async let owner = post(next, Self.message(3, "tools/list"), fields: fields)
-        try await until { await next.restorationWaiters == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { await next.restorationWaiters == 1 }
         daemon.release()
 
         #expect(answer(try await stranger)?.status == 404)

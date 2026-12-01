@@ -30,7 +30,7 @@ struct LocalAgentWindow: View {
         .onChange(of: name, initial: true) {
             guard model == nil, machine == nil || name != nil else { return }
             model = LocalAgentModel(
-                machine: machine.flatMap { id in name.map { LocalAgentModel.Machine(id: id, name: $0) } },
+                machine: name.map { LocalAgentModel.Machine(name: $0) },
                 dependencies: Self.dependencies)
         }
         .onDisappear {
@@ -48,9 +48,8 @@ struct LocalAgentWindow: View {
         let osmates = Bundle.main.bundleURL.appending(path: "Contents/Helpers/osmates").resolvingSymlinksInPath()
             .path(percentEncoded: false)
         let children = ChildLocalAgents()
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
         return LocalAgentModel.Dependencies(
-            agents: ACPLocalAgents(launcher: children, clientVersion: version), finder: children,
+            agents: ACPLocalAgents(launcher: children, clientVersion: Bundle.main.releaseVersion), finder: children,
             server: { profile in
                 let command = ServerCommand.osmates(path: osmates, profile: profile)
                 return LocalAgentServer(name: command.name, command: command.path, arguments: command.arguments)

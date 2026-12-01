@@ -483,10 +483,9 @@ extension IntegrationTests {
         }
 
         // ADR-0126: the first launch and the welcome leave the switches off, write none of their keys and make no Reports
-        // folder; the release has OSMatesReportsURL. With OSMATES_RELEASE_FORCES_HANG, set once the probe
-        // metrickit-hangs saw a stopped app's hang reach MetricKit, a stopped app's hang reaches its outbox while
-        // osmates.com resolves to loopback alone in the guest, for IPv4 and IPv6; the step then turns the switch off and
-        // quits the app.
+        // folder; the release has OSMatesReportsURL. With OSMATES_RELEASE_FORCES_HANG, set only on a guest macOS whose
+        // MetricKit reports a stopped app's hang, a stopped app's hang reaches its outbox while osmates.com resolves to
+        // loopback alone in the guest, for IPv4 and IPv6; the step then turns the switch off and quits the app.
         func sendsNothingUntilTurnedOn(in guest: Guest) async throws {
             let reports = "\(guest.home)/Library/Application Support/OSMates/Reports"
             #expect(try guest.asUser("test -e '\(reports)' && echo present || echo absent") == "absent")
@@ -499,7 +498,10 @@ extension IntegrationTests {
                 try guest.root(
                     "/usr/libexec/PlistBuddy -c 'Print :OSMatesReportsURL' \(Self.installed)/Contents/Info.plist")
                     == "https://osmates.com/api/reports/v1")
-            guard IntegrationEnvironment.setting("OSMATES_RELEASE_FORCES_HANG") != nil else { return }
+            guard IntegrationEnvironment.setting("OSMATES_RELEASE_FORCES_HANG") != nil else {
+                print("No OSMATES_RELEASE_FORCES_HANG: a stopped app's hang report is not checked.")
+                return
+            }
             try guest.root(
                 "printf '127.0.0.1 osmates.com\\n::1 osmates.com\\n' >> /etc/hosts && dscacheutil -flushcache"
                     + "; killall -HUP mDNSResponder; true")

@@ -13,7 +13,7 @@ import Testing
     {
         MachineConfiguration(
             name: name, cpuCount: 2, memorySize: 1 << 30, diskSize: 8 << 30, network: nil,
-            source: image.map { ImageSource(image: $0) }, account: GuestAccount(user: "dat"),
+            source: image.map { ImageSource(image: $0) }, account: GuestAccount(user: "me"),
             templateSince: templateSince)
     }
 
@@ -82,11 +82,11 @@ import Testing
     // MARK: - The seal
 
     @Test func theSealChecksTheAgentThenEmptiesWhatEachMachineTakesOfItsOwn() {
-        let script = TemplateSeal.script(user: "dat")
+        let script = TemplateSeal.script(user: "me")
         let steps = [
             "systemctl is-enabled osmates-agent.service > /dev/null 2>&1 || fail agent $?",
             "[ -x /usr/local/bin/osmates-agent ] || fail agent 1",
-            "id -u 'dat' > /dev/null 2>&1 || fail account $?",
+            "id -u 'me' > /dev/null 2>&1 || fail account $?",
             "truncate -s 0 /etc/machine-id || fail machine-id $?",
             "rm -f /var/lib/systemd/random-seed /var/lib/systemd/credential.secret || fail random-seed $?",
             "rm -f \"$0\"",

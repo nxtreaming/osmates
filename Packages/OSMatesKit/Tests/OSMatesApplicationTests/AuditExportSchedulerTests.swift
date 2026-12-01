@@ -18,14 +18,14 @@ import Testing
     let edition = FakeEditionSource(.pro())
     let recorder = FakeAuditRecorder()
 
-    static let folder = "/Users/dat/Audit"
+    static let folder = "/Users/me/Audit"
     static let day = Duration.seconds(24 * 60 * 60)
 
     init() {
         let clock = clock
         trail = AuditTrail(
             store: store, heads: heads,
-            identity: AuditTrail.Identity(build: "abc", version: "1.0", processIdentifier: 4242, account: "dat"),
+            identity: AuditTrail.Identity(build: "abc", version: "1.0", processIdentifier: 4242, account: "me"),
             now: { clock.now })
     }
 
@@ -35,9 +35,9 @@ import Testing
             store: store, heads: heads, snapshot: { await trail.snapshot() }, now: { [clock] in clock.now })
         return AuditExportScheduler(
             exporter: AuditExporter(audit: reader, version: "0.9.0", now: { [clock] in clock.now }), files: files,
-            settings: settings, policy: OrganizationPolicy.over(policy), home: "/Users/dat",
+            settings: settings, policy: OrganizationPolicy.over(policy), home: "/Users/me",
             editions: Editions.over(edition, now: { [clock] in clock.now }), recorder: recorder,
-            forbidden: ["/Users/dat/Library/Application Support/OSMates/"], clock: sleeps,
+            forbidden: ["/Users/me/Library/Application Support/OSMates/"], clock: sleeps,
             now: { [clock] in clock.now })
     }
 
@@ -51,14 +51,6 @@ import Testing
 
     func readings(in folder: String = folder) -> [AuditExportReading] {
         files.files(in: folder).sorted { $0.key < $1.key }.map { AuditExportReading.read($0.value, name: $0.key) }
-    }
-
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(try await condition())
     }
 
     @Test func exportsNothingWithoutAFolder() async throws {
@@ -120,9 +112,9 @@ import Testing
         settings.setAuditExport(AuditExportSetting(folder: Self.folder))
         let schedule = scheduler()
         _ = await schedule.tick()
-        settings.setAuditExport(AuditExportSetting(folder: "/Users/dat/Other"))
+        settings.setAuditExport(AuditExportSetting(folder: "/Users/me/Other"))
         _ = await schedule.tick()
-        #expect(readings(in: "/Users/dat/Other").first?.chain.first == 1)
+        #expect(readings(in: "/Users/me/Other").first?.chain.first == 1)
     }
 
     @Test func anEditionWithoutTheExportRunsNone() async throws {
@@ -150,7 +142,7 @@ import Testing
         policy.set(managed)
         let schedule = scheduler()
         let status = try await schedule.auditExportSchedule()
-        #expect(status.folder == "/Users/dat/Library/OrgAudit" && status.keep == 5)
+        #expect(status.folder == "/Users/me/Library/OrgAudit" && status.keep == 5)
         #expect(status.managed == [.auditExportFolder])
         for change in [AuditExportChange(folder: "/tmp/elsewhere"), AuditExportChange(off: true)] {
             await #expect(throws: ServiceError.managedByOrganization(ManagedRefusal(.auditExportFolder))) {
@@ -165,13 +157,13 @@ import Testing
             try await schedule.changeAuditExportSchedule(AuditExportChange(keep: 3))
         }
         _ = await schedule.tick()
-        #expect(readings(in: "/Users/dat/Library/OrgAudit").count == 1)
+        #expect(readings(in: "/Users/me/Library/OrgAudit").count == 1)
         #expect(files.files(in: Self.folder).isEmpty)
     }
 
     @Test func refusesFoldersItCantTake() async throws {
         let schedule = scheduler()
-        for folder in ["Audit", "/Users/dat/Library/Application Support/OSMates/Audit"] {
+        for folder in ["Audit", "/Users/me/Library/Application Support/OSMates/Audit"] {
             await #expect(throws: ServiceError.self) {
                 try await schedule.changeAuditExportSchedule(AuditExportChange(folder: folder))
             }
@@ -206,11 +198,11 @@ import Testing
         settings.setAuditExport(AuditExportSetting(folder: Self.folder))
         let schedule = scheduler()
         await schedule.start()
-        try await eventually { sleeps.sleepers == 1 }
+        try await eventually(every: .milliseconds(5)) { sleeps.sleepers == 1 }
         sleeps.advance(by: .seconds(60))
-        try await eventually { readings().count == 1 }
-        _ = try await schedule.changeAuditExportSchedule(AuditExportChange(folder: "/Users/dat/Other"))
-        try await eventually { readings(in: "/Users/dat/Other").count == 1 }
+        try await eventually(every: .milliseconds(5)) { readings().count == 1 }
+        _ = try await schedule.changeAuditExportSchedule(AuditExportChange(folder: "/Users/me/Other"))
+        try await eventually(every: .milliseconds(5)) { readings(in: "/Users/me/Other").count == 1 }
         await schedule.stop()
     }
 
@@ -219,13 +211,13 @@ import Testing
         settings.setAuditExport(AuditExportSetting(folder: Self.folder))
         let schedule = scheduler()
         await schedule.start()
-        try await eventually { sleeps.sleepers == 1 }
+        try await eventually(every: .milliseconds(5)) { sleeps.sleepers == 1 }
         sleeps.advance(by: .seconds(60))
-        try await eventually { readings().count == 1 }
-        try await eventually { sleeps.sleepers == 1 }
+        try await eventually(every: .milliseconds(5)) { readings().count == 1 }
+        try await eventually(every: .milliseconds(5)) { sleeps.sleepers == 1 }
         clock.advance(minutes: 24 * 60)
         sleeps.advance(by: .seconds(60 * 60))
-        try await eventually { readings().count == 2 }
+        try await eventually(every: .milliseconds(5)) { readings().count == 2 }
         await schedule.stop()
     }
 }

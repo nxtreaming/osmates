@@ -18,14 +18,6 @@ import Testing
         return machine
     }
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     func guestSnapshot(_ machine: MachineConfiguration, _ name: String = "t1") async throws -> SnapshotRecord {
         try await supervisor.takeSnapshot(
             of: machine, origin: .guest(account: "root"), named: name, includingMemory: false)
@@ -49,7 +41,7 @@ import Testing
                     on: machine.id, within: .seconds(3))
             }
         }
-        try await eventually { control.powerOffCount > 0 }
+        try await eventually(timeout: .seconds(10)) { control.powerOffCount > 0 }
         world.launcher.exit(7)
         _ = try await revert.value
 
@@ -73,7 +65,7 @@ import Testing
                     on: machine.id, within: .milliseconds(300))
             }
         }
-        try await eventually { control.powerOffCount > 0 }
+        try await eventually(timeout: .seconds(10)) { control.powerOffCount > 0 }
         #expect(ContinuousClock.now - started < .seconds(10))
         world.launcher.exit(7)
         _ = try await revert.value
@@ -102,7 +94,7 @@ import Testing
         let memory = try await supervisor.takeSnapshot(
             of: machine, origin: .guest(account: "root"), named: "m1", includingMemory: true)
         let revert = Task { try await supervisor.revert("dev", to: memory.id.uuidString) }
-        try await eventually { control.powerOffCount > 0 }
+        try await eventually(timeout: .seconds(10)) { control.powerOffCount > 0 }
         world.launcher.exit(7)
         _ = try await revert.value
         #expect(try await notice(machine)?.revert?.booted == false)
@@ -110,7 +102,7 @@ import Testing
         _ = try await supervisor.checkIn(machine.id, worker: FakeWorkerLauncher.firstWorker + 1, control: control)
         try await supervisor.report(.stopped, detail: nil, restoreFailure: "the host's build changed", for: machine.id)
 
-        try await eventually { try await notice(machine)?.revert?.booted == true }
+        try await eventually(timeout: .seconds(10)) { try await notice(machine)?.revert?.booted == true }
         #expect(try await notice(machine)?.revert?.reason == "the host's build changed")
     }
 
@@ -118,7 +110,7 @@ import Testing
         let machine = try await running()
         let answered = Locked(false)
         let restart = Task { try await supervisor.restartForGuest(machine) { answered.withLock { $0 = true } } }
-        try await eventually { control.stopCount > 0 }
+        try await eventually(timeout: .seconds(10)) { control.stopCount > 0 }
         #expect(answered.value)
         #expect(await supervisor.isRestartingForGuest(machine.id))
         #expect(try await notice(machine)?.restart != nil)
@@ -139,7 +131,7 @@ import Testing
         _ = try await supervisor.checkIn(machine.id, worker: 7, control: control)
         try await supervisor.report(.running, detail: nil, for: machine.id)
         let restart = Task { try await supervisor.restartForGuest(machine) {} }
-        try await eventually { control.stopCount > 0 }
+        try await eventually(timeout: .seconds(10)) { control.stopCount > 0 }
 
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         world.launcher.exit(7)
@@ -167,7 +159,7 @@ import Testing
         let control = try await world.run(mac1, worker: 7)
         _ = try await world.run(mac2, worker: 8)
         let restart = Task { try await world.supervisor.restartForGuest(mac1) {} }
-        try await world.eventually { control.stopCount > 0 }
+        try await eventually(timeout: .seconds(20)) { control.stopCount > 0 }
         try await world.supervisor.report(.stopped, detail: nil, for: mac1.id)
 
         let refusal = await #expect(throws: ServiceError.self) {
@@ -189,9 +181,9 @@ import Testing
         let machine = try await running()
         _ = try await supervisor.createSnapshot(of: "dev", named: "p1", includingMemory: false)
         let restart = Task { try await supervisor.restartForGuest(machine) {} }
-        try await eventually { control.stopCount > 0 }
+        try await eventually(timeout: .seconds(10)) { control.stopCount > 0 }
         let other = Task { [supervisor] in await request(supervisor, machine.id) }
-        try await eventually { await supervisor.isRestartingForGuest(machine.id) == false }
+        try await eventually(timeout: .seconds(10)) { await supervisor.isRestartingForGuest(machine.id) == false }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         world.launcher.exit(7)
         let status = try await restart.value
@@ -247,7 +239,7 @@ import Testing
         let machine = try await world.machine()
         try await world.run(machine)
         let restart = Task { try await world.supervisor.restartForGuest(machine) {} }
-        try await eventually { world.control.stopCount > 0 }
+        try await eventually(timeout: .seconds(10)) { world.control.stopCount > 0 }
         draining.startDraining()
 
         try await world.supervisor.report(.stopped, detail: nil, for: machine.id)
@@ -341,7 +333,7 @@ import Testing
         let stop = Task { [supervisor] in
             _ = try? await supervisor.stop(machine.id, force: true, workspace: .take, discardingMemory: false)
         }
-        try await eventually { control.powerOffCount > 0 }
+        try await eventually(timeout: .seconds(10)) { control.powerOffCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         world.launcher.exit(7)
         await stop.value

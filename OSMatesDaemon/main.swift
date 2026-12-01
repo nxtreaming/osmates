@@ -113,7 +113,7 @@ let host = HostCapacity(
     engineLinearTextureAlignments: MetalLinearTextures().alignments,
     virtualizationIsSupported: VZVirtualMachine.isSupported)
 // The audit trail beside the library, which osmatesd alone writes and which outlives every machine (ADR-0098).
-let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
+let version = Bundle.main.releaseVersion
 let auditStore = FileAuditStore()
 let auditHeads = SystemLogAuditHeads(imagePathSuffix: "/" + UpdateBootstrap.bundleProgram)
 // The machines of each closed file stay in the cache folder, so a start reads only the files without them.

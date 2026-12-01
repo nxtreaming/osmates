@@ -2,6 +2,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 import OSMatesPresentation
+import OSMatesTesting
 import Testing
 
 // The library window's sidebar items, sections and the selection they keep (ADR-0155).
@@ -66,7 +67,7 @@ extension LibraryModelTests {
         let model = makeModel()
         model.rowWords = Self.words
         let running = try await run(model)
-        try await until { model.items.count == names.count }
+        try await eventually(timeout: .seconds(3)) { model.items.count == names.count }
         return (model, running)
     }
 
@@ -109,13 +110,13 @@ extension LibraryModelTests {
         model.rowWords = Self.words
         let running = try await run(model)
         defer { running.cancel() }
-        try await until { item(model, "dev") != nil }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev") != nil }
         model.selection = item(model, "dev")?.id
         model.searchText = "stopped"
 
         try await runMachine(configuration)
 
-        try await until { model.selection == nil }
+        try await eventually(timeout: .seconds(3)) { model.selection == nil }
         #expect(model.visibleItems.isEmpty)
     }
 
@@ -127,7 +128,7 @@ extension LibraryModelTests {
             name: "spec", cpuCount: 1, memorySize: 512 << 20,
             boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/guest/Image"), commandLine: "")))
         _ = try await supervisor.start(spec)
-        try await until { item(model, "spec") != nil }
+        try await eventually(timeout: .seconds(3)) { item(model, "spec") != nil }
 
         model.searchText = "unknown"
 
@@ -147,7 +148,7 @@ extension LibraryModelTests {
         await model.reveal(dev)
         #expect(navigation.selection == .machine(dev) && model.destination == nil)
         try await supervisor.deleteMachine(named: "dev")
-        try await until { model.items.isEmpty }
+        try await eventually(timeout: .seconds(3)) { model.items.isEmpty }
         #expect(navigation.selection == nil, "not back to Activity")
     }
 
@@ -288,7 +289,7 @@ extension LibraryModelTests {
         navigation.selection = nil
 
         _ = try await machine("dev")
-        try await until { model.items.count == 1 }
+        try await eventually(timeout: .seconds(3)) { model.items.count == 1 }
         #expect(detail() == .noSelection)
         model.searchText = "web"
         #expect(detail() == .noResults)
@@ -311,11 +312,11 @@ extension LibraryModelTests {
         service.interrupt(with: CocoaError(.xpcConnectionInterrupted))
         reconnect.yield()
 
-        try await until { model.connectionProblem != nil }
+        try await eventually(timeout: .seconds(3)) { model.connectionProblem != nil }
         #expect(navigation.detail(updatePending: false, serviceRegistered: true) == .unavailable)
         #expect(!model.isAvailable)
         service.restart(as: supervisor)
-        try await until { model.connectionProblem == nil }
+        try await eventually(timeout: .seconds(3)) { model.connectionProblem == nil }
     }
 
     // The sidebar keeps the rows it had: Return or a double-click on one asks osmatesd nothing.
@@ -327,14 +328,14 @@ extension LibraryModelTests {
 
         service.interrupt(with: CocoaError(.xpcConnectionInterrupted))
         reconnect.yield()
-        try await until { model.connectionProblem != nil }
+        try await eventually(timeout: .seconds(3)) { model.connectionProblem != nil }
         #expect(model.items.map(\.name) == ["dev"])
         await model.performPrimaryAction(on: dev)
 
         #expect(service.calls("startMachine") == 0)
         #expect(model.failure == nil)
         service.restart(as: supervisor)
-        try await until { model.connectionProblem == nil }
+        try await eventually(timeout: .seconds(3)) { model.connectionProblem == nil }
     }
 
     @Test func aDiscChangeFromHereIsTheEnginesToo() async throws {

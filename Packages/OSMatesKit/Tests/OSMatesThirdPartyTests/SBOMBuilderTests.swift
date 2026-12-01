@@ -43,6 +43,16 @@ import Testing
             toolchainNotices: [.rust: try fixture("COPYRIGHT-library.txt")])
     }
 
+    // The official app's, with the pins only the private package brings, which a checkout without it lacks.
+    static func officialInputs() throws -> SBOMBuilder.Inputs {
+        var inputs = try Self.inputs()
+        inputs.app.agreement = ComponentManifestTests.repository.appending(path: "docs/legal/eula.md")
+        let missing = try PackageResolved.decoded(from: Data(contentsOf: fixture("PrivatePackage.resolved"))).pins
+            .filter { inputs.packageResolved.pin($0.identity) == nil }
+        inputs.packageResolved.pins += missing
+        return inputs
+    }
+
     static let builder = SBOMBuilder(uuid: { identifier }, clock: { created })
 
     static func bundle() throws -> SBOMBuilder.Bundle {
@@ -237,9 +247,8 @@ import Testing
     // The official app carries the private package, which its license agreement covers with the app as a whole; the
     // guest agents stay MIT, and the release's disk image declares what the app does (ADR-0164 point 17).
     @Test func theOfficialAppDeclaresItsLicenseAgreement() throws {
-        var inputs = try Self.inputs()
-        let agreement = ComponentManifestTests.repository.appending(path: "docs/legal/eula.md")
-        inputs.app.agreement = agreement
+        var inputs = try Self.officialInputs()
+        let agreement = try #require(inputs.app.agreement)
         let document = try Self.builder.bundle(inputs).document
 
         let declared = "MIT AND LicenseRef-OSMates-License-Agreement"
@@ -271,10 +280,8 @@ import Testing
             "SPDXRef-Component-swift-openapi-urlsession",
         ]
         let folders = ["swift-http-types/", "swift-openapi-runtime/", "swift-openapi-urlsession/"]
-        var inputs = try Self.inputs()
-        let fromSource = try Self.builder.bundle(inputs)
-        inputs.app.agreement = ComponentManifestTests.repository.appending(path: "docs/legal/eula.md")
-        let official = try Self.builder.bundle(inputs)
+        let fromSource = try Self.bundle()
+        let official = try Self.builder.bundle(Self.officialInputs())
 
         #expect(Set(fromSource.document.packages.map(\.spdxID)).isDisjoint(with: only))
         #expect(!fromSource.files.keys.contains { path in folders.contains { path.hasPrefix($0) } })
@@ -286,6 +293,18 @@ import Testing
         }
         let transport = official.document.package("SPDXRef-Component-swift-openapi-urlsession")
         #expect(transport?.licenseDeclared == "Apache-2.0")
+    }
+
+    // A checkout without the private package resolves none of the pins only that package brings.
+    @Test func aBuildFromSourceNeedsNoPinOfThePrivatePackage() throws {
+        var inputs = try Self.inputs()
+        let officialOnly = Set(
+            inputs.manifests.filter(\.officialAppOnly).compactMap(ComponentManifestTests.pinIdentity))
+        inputs.packageResolved.pins.removeAll { officialOnly.contains($0.identity) }
+
+        #expect(try Self.builder.bundle(inputs).document == Self.bundle().document)
+        inputs.app.agreement = ComponentManifestTests.repository.appending(path: "docs/legal/eula.md")
+        #expect(throws: ThirdPartyError.missingVersion("Swift HTTP Types")) { try Self.builder.bundle(inputs) }
     }
 
     @Test func refusesAComponentOutsideThePolicy() throws {

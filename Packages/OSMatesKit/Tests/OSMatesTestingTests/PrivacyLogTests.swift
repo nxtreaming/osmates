@@ -173,10 +173,10 @@ struct PrivacyLogTests {
                 configuration: shares.map {
                     MachineConfiguration(
                         id: id, name: name, operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30,
-                        diskSize: 64 << 30, network: nil, account: GuestAccount(user: "dat"), shares: $0)
+                        diskSize: 64 << 30, network: nil, account: GuestAccount(user: "me"), shares: $0)
                 })
         }
-        let work = [SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/Downloads/work"))]
+        let work = [SharedFolder(name: "work", folder: URL(filePath: "/Users/me/Downloads/work"))]
         let listing = LibraryListing(machines: [
             machine("serving", .running, shares: work),
             machine("starting", .starting, shares: work),

@@ -9,14 +9,6 @@ import Testing
 @MainActor @Suite(.timeLimit(.minutes(1))) struct PairingModelTests {
     static let fingerprint = DeviceFingerprint(spki: Data("laptop".utf8))
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     @Test func theHostWaitsThenTakesTheCodeTheOtherMacShows() async throws {
         let service = FakeRemoteDeviceService()
         let model = PairingModel(service: service, connect: { _ in FakeLineChannel() })
@@ -28,7 +20,7 @@ import Testing
         #expect(until != nil)
 
         await service.asked(by: "Laptop", fingerprint: Self.fingerprint, code: "042917")
-        try await eventually {
+        try await eventually(timeout: .seconds(10)) {
             if case .asking("Laptop", Self.fingerprint, 5, false)? = model.host { true } else { false }
         }
         await model.type("000000")
@@ -55,16 +47,18 @@ import Testing
         #expect(asked.withLock { $0 } == [RemoteMacRequest(mac: "100.64.0.2", route: .pair)])
         channel.deliver(
             DeviceFrames.encode(PairingProgress.code("042917", host: "Studio", fingerprint: Self.fingerprint)))
-        try await eventually { model.joining == .code("042917", host: "Studio", fingerprint: Self.fingerprint) }
+        try await eventually(timeout: .seconds(10)) {
+            model.joining == .code("042917", host: "Studio", fingerprint: Self.fingerprint)
+        }
 
         channel.deliver(DeviceFrames.encode(PairingProgress.hostPaired(host: "Studio", as: "Laptop")))
-        try await eventually { model.joining == .confirm(host: "Studio", as: "Laptop") }
+        try await eventually(timeout: .seconds(10)) { model.joining == .confirm(host: "Studio", as: "Laptop") }
         await model.confirm(true)
         #expect(channel.sent == [DeviceFrames.encode(PairingProgress.keep(true))])
 
         let kept = RemoteMac(name: "Studio", fingerprint: Self.fingerprint, address: "100.64.0.2", pairedAt: .now)
         channel.deliver(DeviceFrames.encode(PairingProgress.kept(kept)))
-        try await eventually { model.joining == .kept(kept) }
+        try await eventually(timeout: .seconds(10)) { model.joining == .kept(kept) }
         channel.end()
         try await Task.sleep(for: .milliseconds(20))
         #expect(model.joining == .kept(kept), "the end after a kept pairing changes nothing")
@@ -75,7 +69,7 @@ import Testing
         let model = PairingModel(service: FakeRemoteDeviceService(), connect: { _ in channel })
         await model.join("studio.local")
         channel.end()
-        try await eventually {
+        try await eventually(timeout: .seconds(10)) {
             if case .failed? = model.joining { true } else { false }
         }
 
@@ -99,22 +93,22 @@ import Testing
             DeviceFrames.encode(
                 PairingProgress.refused(
                     DeviceRefusal(code: "deviceProtocolMismatch", message: "studio.local", version: 2))))
-        try await eventually { if case .failed? = model.joining { true } else { false } }
+        try await eventually(timeout: .seconds(10)) { if case .failed? = model.joining { true } else { false } }
         guard case .failed(let reason)? = model.joining else { return }
         #expect(reason.contains("Update OSMates on studio.local"))
     }
 
-    // inv-c: a close while osmatesd opens the window waits for it, closes it, and shows nothing of it.
+    // A close while osmatesd opens the window waits for it, closes it, and shows nothing of it.
     @Test func aCloseBeforeTheWindowOpensClosesItOnceItOpens() async throws {
         let service = FakeRemoteDeviceService()
         await service.hold()
         let model = PairingModel(service: service, connect: { _ in FakeLineChannel() })
         let opening = Task { await model.openWindow() }
-        try await eventually { await service.waiting == 1 }
+        try await eventually(timeout: .seconds(10)) { await service.waiting == 1 }
         #expect(model.host == .opening)
 
         let closing = Task { await model.closeWindow() }
-        try await eventually { model.host == nil }
+        try await eventually(timeout: .seconds(10)) { model.host == nil }
         await service.release()
         await opening.value
         await closing.value
@@ -130,11 +124,11 @@ import Testing
         await service.hold()
         let model = PairingModel(service: service, connect: { _ in FakeLineChannel() })
         let first = Task { await model.openWindow() }
-        try await eventually { await service.waiting == 1 }
+        try await eventually(timeout: .seconds(10)) { await service.waiting == 1 }
         let closing = Task { await model.closeWindow() }
-        try await eventually { model.host == nil }
+        try await eventually(timeout: .seconds(10)) { model.host == nil }
         let second = Task { await model.openWindow() }
-        try await eventually { model.host == .opening }
+        try await eventually(timeout: .seconds(10)) { model.host == .opening }
 
         await service.release()
         await first.value
@@ -157,9 +151,9 @@ import Testing
         await model.openWindow()
         await service.hold()
         let closing = Task { await model.closeWindow() }
-        try await eventually { await service.waiting == 1 }
+        try await eventually(timeout: .seconds(10)) { await service.waiting == 1 }
         let opening = Task { await model.openWindow() }
-        try await eventually { model.host == .opening }
+        try await eventually(timeout: .seconds(10)) { model.host == .opening }
         try await Task.sleep(for: .milliseconds(50))
         #expect(await service.waiting == 1, "the open isn't sent while osmatesd closes")
 
@@ -189,10 +183,10 @@ import Testing
             await service.holdStatuses()
             let model = PairingModel(service: service, connect: { _ in FakeLineChannel() })
             await model.openWindow()
-            try await eventually { await service.waitingStatuses == 1 }
+            try await eventually(timeout: .seconds(10)) { await service.waitingStatuses == 1 }
             await model.closeWindow()
             await model.openWindow()
-            try await eventually { await service.waitingStatuses == 2 }
+            try await eventually(timeout: .seconds(10)) { await service.waitingStatuses == 2 }
 
             await service.answerStatus(answer)
             try await Task.sleep(for: .milliseconds(50))
@@ -215,13 +209,13 @@ import Testing
         let model = PairingModel(service: service, connect: { _ in FakeLineChannel() })
         await model.openWindow()
         await service.asked(by: "Mac mini", fingerprint: Self.fingerprint, code: "042917")
-        try await eventually { if case .asking? = model.host { true } else { false } }
+        try await eventually(timeout: .seconds(10)) { if case .asking? = model.host { true } else { false } }
         await service.hold()
         let typing = Task { await model.type("042917") }
-        try await eventually { await service.waiting == 1 }
+        try await eventually(timeout: .seconds(10)) { await service.waiting == 1 }
 
         let closing = Task { await model.closeWindow() }
-        try await eventually { model.host == nil }
+        try await eventually(timeout: .seconds(10)) { model.host == nil }
         await service.release()
         await typing.value
         await closing.value
@@ -231,13 +225,13 @@ import Testing
         #expect(await service.closes == 1, "the close went after the code")
     }
 
-    // inv-c: the keep the person chose never reached the other Mac.
+    // The keep the person chose never reached the other Mac.
     @Test func aConfirmationThatIsNotSentSaysSo() async throws {
         let channel = FakeLineChannel()
         let model = PairingModel(service: FakeRemoteDeviceService(), connect: { _ in channel })
         await model.join("studio.local")
         channel.deliver(DeviceFrames.encode(PairingProgress.hostPaired(host: "Studio", as: "Laptop")))
-        try await eventually { model.joining == .confirm(host: "Studio", as: "Laptop") }
+        try await eventually(timeout: .seconds(10)) { model.joining == .confirm(host: "Studio", as: "Laptop") }
 
         channel.refuse()
         await model.confirm(true)
@@ -275,7 +269,7 @@ import Testing
 
         for outcome in ["connection", "failure"] {
             let cancelled = Task { await model.join("studio.local") }
-            try await eventually { await connections.isWaiting("studio.local") }
+            try await eventually(timeout: .seconds(10)) { await connections.isWaiting("studio.local") }
             #expect(model.joining == .connecting)
             model.leave()
             let late = FakeLineChannel()
@@ -288,14 +282,16 @@ import Testing
 
         for outcome in ["connection", "failure"] {
             let replaced = Task { await model.join("studio.local") }
-            try await eventually { await connections.isWaiting("studio.local") }
+            try await eventually(timeout: .seconds(10)) { await connections.isWaiting("studio.local") }
             let replacing = Task { await model.join("100.64.0.2") }
-            try await eventually { await connections.isWaiting("100.64.0.2") }
+            try await eventually(timeout: .seconds(10)) { await connections.isWaiting("100.64.0.2") }
             let current = FakeLineChannel()
             await connections.answer("100.64.0.2", with: .success(current))
             await replacing.value
             current.deliver(code)
-            try await eventually { model.joining == .code("042917", host: "Studio", fingerprint: Self.fingerprint) }
+            try await eventually(timeout: .seconds(10)) {
+                model.joining == .code("042917", host: "Studio", fingerprint: Self.fingerprint)
+            }
 
             let late = FakeLineChannel()
             await connections.answer(
@@ -303,7 +299,7 @@ import Testing
             await replaced.value
             #expect(late.closed == (outcome == "connection"), "\(outcome) after another join")
             current.deliver(DeviceFrames.encode(PairingProgress.hostPaired(host: "Studio", as: "Laptop")))
-            try await eventually { model.joining == .confirm(host: "Studio", as: "Laptop") }
+            try await eventually(timeout: .seconds(10)) { model.joining == .confirm(host: "Studio", as: "Laptop") }
             await model.confirm(true)
             #expect(current.sent == [DeviceFrames.encode(PairingProgress.keep(true))] && late.sent.isEmpty)
             model.leave()
@@ -313,11 +309,11 @@ import Testing
         // A join whose lines are being read, then another: the first reader's end says nothing of the second.
         let first = FakeLineChannel()
         let reading = Task { await model.join("studio.local") }
-        try await eventually { await connections.isWaiting("studio.local") }
+        try await eventually(timeout: .seconds(10)) { await connections.isWaiting("studio.local") }
         await connections.answer("studio.local", with: .success(first))
         await reading.value
         let next = Task { await model.join("100.64.0.2") }
-        try await eventually { await connections.isWaiting("100.64.0.2") }
+        try await eventually(timeout: .seconds(10)) { await connections.isWaiting("100.64.0.2") }
         try await Task.sleep(for: .milliseconds(50))
         #expect(first.closed && model.joining == .connecting)
         await connections.answer("100.64.0.2", with: .failure(Self.refused))

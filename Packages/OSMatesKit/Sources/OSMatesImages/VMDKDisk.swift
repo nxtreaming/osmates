@@ -12,7 +12,6 @@ final class VMDKDisk: VirtualDisk {
     }
 
     struct Layer {
-        var name: String
         var descriptor: VMDKDescriptor
         // Each extent's first guest byte and the extent, in order.
         var extents: [(start: UInt64, end: UInt64, extent: Extent)]
@@ -148,7 +147,7 @@ final class VMDKDisk: VirtualDisk {
             }
             start = end
         }
-        return Layer(name: name, descriptor: descriptor, extents: extents, size: start)
+        return Layer(descriptor: descriptor, extents: extents, size: start)
     }
 
     func read(at offset: UInt64, count: Int) throws -> Data {

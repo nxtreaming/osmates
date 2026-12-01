@@ -338,7 +338,7 @@ public struct CloudInitSeed: Hashable, Sendable {
     // The account's shell, password lock and doas rule, when the seed names its user.
     static func accountBlock(_ user: String) -> String {
         """
-        user=\(shellWord(user))
+        user=\(ShellWords.quoted(user))
         if id "$user" > /dev/null 2>&1; then
             shell=$(getent passwd "$user" | cut -d: -f7)
             if [ ! -x "$shell" ] && command -v usermod > /dev/null; then
@@ -387,11 +387,6 @@ public struct CloudInitSeed: Hashable, Sendable {
         }
 
         """
-
-    // A single-quoted word of the shell.
-    static func shellWord(_ text: String) -> String {
-        "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
-    }
 
     // MARK: - Kernel console (ADR-0073)
 

@@ -47,7 +47,7 @@ public struct HostShareFiles: ShareFiles {
         var hash = SHA256()
         let read = try withFile(file, in: root, limit: limit) { bytes in hash.update(data: bytes) }
         guard read else { return nil }
-        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+        return hash.finalize().hexText
     }
 
     public func read(_ file: [String], in root: String, limit: UInt64) throws -> [UInt8]? {

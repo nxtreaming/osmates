@@ -27,7 +27,7 @@ date: 2026-10-28
   - The unified log's store, `/private/var/db/diagnostics`, is root's and readable by administrators; `log erase`
     needs root. `log show --style ndjson` gives each entry's process image path, process id and user id, and its
     predicate takes `processImagePath`. `OSLogStore.local()` would also need an entitlement Apple does not publish.
-    On the development Mac a 30-day query took 10.5 s, and `osmatesd`'s oldest entry was about 2.5 days old.
+    A 30-day query took 10.5 s, and `osmatesd`'s oldest entry was about 2.5 days old.
   - Time Machine backs up `~/Library/Application Support` and leaves out `~/Library/Logs`.
 - macOS's own audit (`audit_control(5)`) rotates its trail by size, expires files by age or total size, and by
   default goes on when it cannot write.
@@ -261,19 +261,7 @@ date: 2026-10-28
   among them.
 - The egress log can use the same line, chain and verify; the credential proxy and session recording add their records through
   `AuditRecorder`.
-
-## Measurements
-
-On 2026-10-30, main `2bfb93d`, with this Mac's trail of 8,316 KB:
-
-- `osmates audit show` of a deleted machine printed its 303 lines in 1.74 s.
-- `osmates audit verify` exited 0 in 10.39 s.
-- `log show` alone, from the trail's first record, took 15.17 s and returned 152 heads, the oldest from 2026-10-30
-  16:25:50.
-
-`verify` stays a request: it ends well within a minute. On 2026-11-01, main `64cf02b`, `IntegrationTests.Audit` passed
-5 of 5 on a library Debian 13 machine, and the Windows suite's `file-copy`, `desktop-programs`, `desktop-run`, `paste`
-and `audit` steps passed on a clone of the Windows base.
+- `osmates audit verify` stays a request: an 8 MB trail verifies in about 10 seconds.
 
 ## Amendments
 
@@ -376,5 +364,3 @@ and `audit` steps passed on a clone of the Windows base.
   `auditExported`, and a change of the schedule is a recorded change. `audit verify --against` reads exports too.
 - Point 2 is amended by [ADR-0198](0198-usb-camera-on-the-engine.md) on 2026-11-13: settled camera states are recorded
   events, and `camera` and `cameraDevice` changes record what the person named.
-
-Tests: `AuditLineTests`, `AuditChainTests`, `namesTheLargestSeqWithoutOverflow`, `AuditDetailTests`, `AuditRetentionTests`, `AuditToolCallTests`, `AuditActorTests`, `VirtualMachineEventTests.auditsLifecycleLeasesWorkspacesAndNetworkOnly`, `AuditTrailTests`, `goesOnWhenRetentionCannotRemoveAFile`, `failsAndOpensAgainWhenItCannotBeginTheNextFile`, `passesOverASeqNoRecordCanFollow`, `AuditReaderTests`, `AuditMachineIndexTests`, `AuditMachineIndexTests.beforeItsTrailOpensTheNewestFileIsReadForEachRequest`, `FileAuditIndexStoreTests`, `ActivityTableTimingTests.auditMachinesOverManyFilesAnswersFromTheIndex`, `recordsWhileAVerifyRuns`, `comparesOnlyHeadsLoggedUpToTheSnapshot`, `verifiesAgainWhenRetentionRemovedAFileMeanwhile`, `AgentGateTests.refusesAgentsPathsInOSMatesFolders`, `AgentGateTests.refusesAgentsPathsInOSMatesFoldersThroughTheDataVolume`, `HostFilesTests.namesAPathOnItsVolumeThroughFirmlinks`, `AgentAccessTests.identifiesACommandLineClientWithoutSavingIt`, `MachineLibraryTests.refusesAShareOfOSMatesOwnFolders`, `WorkspaceSyncTests.refusesThePushOfTheAuditFolder`, `JobQueueTests.recordsAJobsEndWithItsTicketAndOutputBytes`, `JobQueueTests.reportsAFilesSHA256`, `VirtualMachineSupervisorTests.recordsAuditedEventsAndItsOwnSnapshots`, `FileAuditStoreTests`, `SystemLogAuditHeadsTests`, `readsAHeadItPublished`, `callsEntriesWithoutItsKeysUnreadable`, `MessageEnvelopeTests.carriesTheToolCallAndTheProcess`, `MessageEnvelopeTests.sendsTheTaskLocalToolCallWithARequest`, `DaemonRequestAuditTests`, `DaemonListenerAuditTests`, `VirtualMachineToolboxTests.namesTheToolCallInItsRequests`, `ToolSchemaTests`, `WindowsSuitePlanTests`, `IntegrationTests.Audit`, `file-copy`, `desktop-run`, `paste`, `audit`.

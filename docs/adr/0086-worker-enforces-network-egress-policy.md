@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-01
 ---
 
@@ -23,7 +23,7 @@ What the platforms give:
   app manages, without an entitlement. Its MTU is 1500 to 65535. Apple asks for `SO_RCVBUF` at least twice `SO_SNDBUF`,
   and four times for best performance.
 - The file handle carries bare frames, and the guest gets no checksum or TSO offloads on it, where NAT gives both.
-  - On an M4 Pro with macOS 27.0.1, a worker relaying the file handle to a vmnet interface, with no filter, moved
+  - On macOS 27.0.1, a worker relaying the file handle to a vmnet interface, with no filter, moved
     11.4 Gbit/s from guest to Mac and 12.2 back: 14% and 18% of NAT's 79.9 and 67.8. It took 2.22 and 2.24 s of CPU
     per GiB against 0.25 and 0.35.
   - Larger MTUs, batching and socket buffers did not change that. One datagram hop alone moves about a million
@@ -44,9 +44,9 @@ What the platforms give:
 - A virtio-net configuration is "only valid with valid MACAddress and attachment", so a run starts with an attachment.
   It can drop it afterwards: the guest then sees its link go down.
 - On 2026-11-03 a macOS 27.2 guest on the file handle at MTU 1500 took its lease in 46 ms, had no checksum or TSO
-  offloads, passed `validateSaveRestoreSupport`, moved 4 GiB at 6.08 Gbit/s up and 5.22 down beside other builds, and
-  after a restore on a new network took a new lease 8 to 10 seconds after its link came back. macOS machines
-  keep Allowed Destinations Only on Virtualization.framework.
+  offloads, passed `validateSaveRestoreSupport`, moved 4 GiB at 6.08 Gbit/s up and 5.22 down, and after a restore on
+  a new network took a new lease 8 to 10 seconds after its link came back. macOS machines keep Allowed Destinations
+  Only on Virtualization.framework.
 - vmnet's DNS proxy keeps NXDOMAIN and NODATA. `DNSServiceQueryRecord` reports both as NoSuchRecord. A process without
   root cannot bind the gateway's port 53. `vmnet_network_configuration_disable_dns_proxy` changes nothing visible on
   27.0.1.
@@ -55,7 +55,7 @@ What the platforms give:
 - A machine on a shared network shares its link with machines OSMates may not filter, so addresses alone do not say
   where a frame goes.
 - ssh and forwards reach a guest through its agent when the guest has no address (ADR-0056, ADR-0084).
-- The choices on 2026-11-01 were:
+- The choices are:
   - the file-handle path only for machines with an allowlist or the agent sandbox;
   - every other Virtualization.framework machine on NAT at full speed;
   - `VZCustomVirtioDevice` out, as a grey area of ADR-0002;
@@ -309,65 +309,6 @@ What the platforms give:
   OSMates is allowed once and the guide says so.
 - Shares, the clipboard and files the person pulls are their own settings, outside the policy.
 
-## With macOS sound and the worker's memory budget (2026-11-04)
-
-Egress filtering uses
-[ADR-0144](0144-macos-audio-configuration-at-startup.md)'s sound and
-[ADR-0149](0149-worker-memory-budget-and-notifications.md)'s memory
-budget.
-
-- **Saved memory.** A suspension's record and a memory snapshot's keep `networkPath` beside the run's
-  `frameworkSound`, and a resume or a memory revert takes both. The worker reads the path before it makes the machine,
-  so a record without one stays suspended, or its revert starts from the disk, with its own reason. The framework
-  checks the sink at the restore, which then fails as memory that does not load. Neither check stands in for the
-  other, and a revert that ADR-0144 point 8 starts from the disk takes no path.
-- **Configurations.** Every configuration the worker builds for a macOS machine has the sound device: its runs and
-  set-up boots beside the run's attachment, VZNAT, the shared network's or the file handle through the filter, and
-  its install without one. A restore needs the attachment kind and the sink it was saved with.
-- **Memory.** The filter's state is the worker's, inside ADR-0149's budget: 512 MiB for a Virtualization.framework
-  worker, the machine's memory and 768 MiB on the engine. Its tables are bounded: 16,384 flows, 1,024 held hellos
-  within 4 MiB, 65,536 name bindings and 64 DNS lookups in flight, a few tens of MiB when full. The socket pair's
-  1 MiB and 4 MiB buffers are the kernel's, outside `phys_footprint`.
-  - The port-80 relay read each side again before the other took what it sent, so a server slower than the guest
-    left the rest of an upload in the worker. It now holds a request head of at most 8 KiB and one read of at most
-    64 KiB each way per connection (`HTTPRelayTests.readsTheGuestNoFasterThanTheServerTakes`).
-  - A connection closed both ways fails, Network.framework's "irrecoverably closed", here with POSIX 50, while the
-    end of what it received may still wait to be read. The relay reset the guest when the server's connection failed,
-    so a guest that closed its side first lost the end of the response. The server's reads now decide: their end
-    closes the guest's side, their error resets it, a refused connection's included. The relay ends when the guest's
-    connection fails, which a finished exchange makes it do, or when either is cancelled (`HTTPRelayTests`:
-    `endsOnceBothSidesClosed`, `aGuestThatClosesFirstGetsTheWholeResponse`, `aServerThatRefusesResetsTheGuest`).
-  - A guest that keeps thousands of port-80 connections open to servers that do not read can still take up to about
-    2 GiB, 136 KiB for each of the table's 16,384 flows. ADR-0149's check reports it; no cap on relayed connections
-    is set.
-  - `MemoryBudget` stays: nothing measured a filtered worker yet. The measurement fills the flow table with connection
-    storms and reads the filtered worker's footprint and lifetime peak from `vm info --json` once
-    the worker's next 30-second read has followed its second and its third storm, and prints the allowance
-    ADR-0149 point 2's rule gives; a peak above 256 MiB raises the Virtualization.framework allowance.
-
-## The host boundary (2026-11-05)
-
-[ADR-0153](0153-guest-isolation-from-host-loopback.md) amends:
-
-- **Decision 8.** `host` is the Mac at any of its addresses but loopback, from a live list, decided before ranges
-  and names, so a range never reaches the Mac. A range inside `127.0.0.0/8`, `::1/128` or `::ffff:127.0.0.0/104`,
-  and one inside `0.0.0.0/8`, `::/128` or `::ffff:0.0.0.0/104`, is not a rule.
-- **Decision 9.** In every mode, before the policy: frames to the Mac's loopback and the unspecified addresses are
-  dropped as `loopback`, and ICMP errors from the guest pass only whole and only about a packet sent to the guest
-  from outside that set. The IPv6 walk goes on past a first fragment's header, and a first fragment's UDP length may
-  pass its end, so Open passes UDP in fragments. A flow's key holds whether an IPv6
-  link-local remote is the Mac, at every place a key is made, errors from the network and divert replies included.
-- **Decision 10.** The order of a guest's frame: its MAC and source in every mode, then the never check, the drop of
-  UDP to IPv6 multicast and the ICMP error check in every mode, then allowlist and blocked's tag and destination
-  checks; the first failing check names the refusal. Broadcast and multicast carry only the link's own messages by
-  the IP destination too, the broadcasts of every address on the network's bridge among them. UDP to IPv6 multicast
-  outside interface-local scope is dropped in every mode without a record, DHCPv6 included.
-- **Decision 11.** The relay connects through `UpstreamConnector`, which never takes lo0.
-- **Decision 12.** A `host` rule keeps the Mac's address in an answer, as this decision said and the code did not;
-  a loopback answer is always stripped.
-- **Decision 16** and its consequence on direct runs: `loopback` refusals reach the log in every mode, Open included;
-  every other Open record stays in memory. A direct run keeps macOS's behaviour, which `vm info` states.
-
 ## Alternatives
 
 - `VZCustomVirtioDevice` serving a standard virtio-net: faster for Linux guests, but Apple documents it for custom
@@ -392,6 +333,54 @@ budget.
 
 ## Amendments
 
+- 2026-11-04: egress filtering uses [ADR-0144](0144-macos-audio-configuration-at-startup.md)'s sound and
+  [ADR-0149](0149-worker-memory-budget-and-notifications.md)'s memory budget.
+  - **Saved memory.** A suspension's record and a memory snapshot's keep `networkPath` beside the run's
+    `frameworkSound`, and a resume or a memory revert takes both. The worker reads the path before it makes the machine,
+    so a record without one stays suspended, or its revert starts from the disk, with its own reason. The framework
+    checks the sink at the restore, which then fails as memory that does not load. Neither check stands in for the
+    other, and a revert that ADR-0144 point 8 starts from the disk takes no path.
+  - **Configurations.** Every configuration the worker builds for a macOS machine has the sound device: its runs and
+    set-up boots beside the run's attachment, VZNAT, the shared network's or the file handle through the filter, and
+    its install without one. A restore needs the attachment kind and the sink it was saved with.
+  - **Memory.** The filter's state is the worker's, inside ADR-0149's budget: 512 MiB for a Virtualization.framework
+    worker, the machine's memory and 768 MiB on the engine. Its tables are bounded: 16,384 flows, 1,024 held hellos
+    within 4 MiB, 65,536 name bindings and 64 DNS lookups in flight, a few tens of MiB when full. The socket pair's
+    1 MiB and 4 MiB buffers are the kernel's, outside `phys_footprint`.
+    - The port-80 relay read each side again before the other took what it sent, so a server slower than the guest
+      left the rest of an upload in the worker. It now holds a request head of at most 8 KiB and one read of at most
+      64 KiB each way per connection.
+    - A connection closed both ways fails, Network.framework's "irrecoverably closed", here with POSIX 50, while the
+      end of what it received may still wait to be read. The relay reset the guest when the server's connection failed,
+      so a guest that closed its side first lost the end of the response. The server's reads now decide: their end
+      closes the guest's side, their error resets it, a refused connection's included. The relay ends when the guest's
+      connection fails, which a finished exchange makes it do, or when either is cancelled.
+    - A guest that keeps thousands of port-80 connections open to servers that do not read can still take up to about
+      2 GiB, 136 KiB for each of the table's 16,384 flows. ADR-0149's check reports it; no cap on relayed connections
+      is set.
+    - `MemoryBudget` stays: nothing measured a filtered worker yet. The measurement fills the flow table with connection
+      storms and reads the filtered worker's footprint and lifetime peak from `vm info --json` once
+      the worker's next 30-second read has followed its second and its third storm, and prints the allowance
+      ADR-0149 point 2's rule gives; a peak above 256 MiB raises the Virtualization.framework allowance.
+- 2026-11-05, [ADR-0153](0153-guest-isolation-from-host-loopback.md): decisions 8 to 12 and 16.
+  - **Decision 8.** `host` is the Mac at any of its addresses but loopback, from a live list, decided before ranges
+    and names, so a range never reaches the Mac. A range inside `127.0.0.0/8`, `::1/128` or `::ffff:127.0.0.0/104`,
+    and one inside `0.0.0.0/8`, `::/128` or `::ffff:0.0.0.0/104`, is not a rule.
+  - **Decision 9.** In every mode, before the policy: frames to the Mac's loopback and the unspecified addresses are
+    dropped as `loopback`, and ICMP errors from the guest pass only whole and only about a packet sent to the guest
+    from outside that set. The IPv6 walk goes on past a first fragment's header, and a first fragment's UDP length may
+    pass its end, so Open passes UDP in fragments. A flow's key holds whether an IPv6
+    link-local remote is the Mac, at every place a key is made, errors from the network and divert replies included.
+  - **Decision 10.** The order of a guest's frame: its MAC and source in every mode, then the never check, the drop of
+    UDP to IPv6 multicast and the ICMP error check in every mode, then allowlist and blocked's tag and destination
+    checks; the first failing check names the refusal. Broadcast and multicast carry only the link's own messages by
+    the IP destination too, the broadcasts of every address on the network's bridge among them. UDP to IPv6 multicast
+    outside interface-local scope is dropped in every mode without a record, DHCPv6 included.
+  - **Decision 11.** The relay connects through `UpstreamConnector`, which never takes lo0.
+  - **Decision 12.** A `host` rule keeps the Mac's address in an answer, as this decision said and the code did not;
+    a loopback answer is always stripped.
+  - **Decision 16** and its consequence on direct runs: `loopback` refusals reach the log in every mode, Open included;
+    every other Open record stays in memory. A direct run keeps macOS's behaviour, which `vm info` states.
 - 2026-11-08: Points 9 and 10 allow validated client DHCP messages to the network's server or broadcast before
   ordinary flow checks. The IPv4 source and ciaddr must both be zero or both equal the validated lease; a new
   network permits only bootstrap DHCP from zero. Until the gateway MAC is validated, DHCP must use Ethernet
@@ -520,5 +509,3 @@ budget.
   is not configured is refused too, and a policy change to allowlist or blocked takes such attached devices out. The
   engine also judges every configuration a device has ([ADR-0192](0192-usb-devices-of-the-mac-on-the-engine.md) point
   13); Virtualization.framework sees only the one macOS reports. A device whose detach fails turns the machine off.
-
-Tests: `EgressRuleTests`, `DomainPatternTests`, `AddressRangeTests`, `EgressPolicyTests`, `EgressEditTests`, `EgressRecordTests`, `EgressPathTests`, `EgressSettingTests`, `FrameParserTests`, `LinkGuardTests`, `JoinedNetworkTests`, `JoinedNetworkFilterTests`, `FlowTableTests`, `DNSMessageTests`, `DNSForwarderTests`, `GuestDNSAnswerTests`, `TLSHoldTests`, `HTTPRequestStreamTests`, `HTTPRelayTests`, `DivertTests`, `ReplyFramesTests`, `EgressFilterTests`, `EgressFuzzTests`, `SystemNameResolverTests`, `FrameSocketPairTests`, `NetworkLinkTests`, `FileEgressLogTests`, `RunnerEgressTests`, `VirtualMachineRunnerSuspendTests`, `EgressActivityTests`, `SupervisorEgressTests`, `VirtualMachineSupervisorFrameworkSoundTests`, `VirtualMachineEventTests.auditsLifecycleLeasesWorkspacesAndNetworkOnly`, `AgentGateTests`, `PeerRoleTests`, `DiagnosticsCollectorTests`, `EgressAllowingRuleTests`, `LogTailFollowerTests`, `MachineSettingsModelTests`, `EgressToolTests`, `VirtualMachineToolboxTests`, `runNamesItsMachine`, `JobQueueTests`, `aRunNamesItsClonesIdentifier`, `MCPStaticSurfaceTests`, `MessageEnvelopeTests`, `DomainSchemasTests`, `APICompatibilityTests`, `IntegrationTests.Egress`, `NetworkAccessUITests`, `keepsItsThroughput`, `NetworkAccessUITests.testReturnLeavesTheRestartQuestionUnanswered`, `aRestartFollowsOnlyAPolicyOsmatesdTook`, `aRestartWaitsOnlyForADetachedRun`, `MachineSettingsNetworkWordsTests`, `notesNameTheMachineInQuotesAndKeepTheRatioForTheHelpTag`, `aNetworkOffUntilRestartReadsAlikeEverywhere`, `NetworkActivityModelTests`, `showsNamesAndFlowsNewestFirstWithAThirdResult`, `onlyARefusalHasARule`, `refusedShowsOnlyRefusals`, `eachEmptyTableSaysWhy`, `allowAsksBeforeItAdds`, `aRefusedRuleKeepsTheSheetWithWhy`, `theSelectionGoesWithItsRow`, `MachineWindowMenusTests.eachResultHasItsWordAndSymbol`, `NetworkAccessUITests.testAnAllowlistOnARunningMachineAsksFirstAndCancelChangesNothing`, `NetworkActivityUITests`, `testAllowShowsTheRuleAndAddsItOnlyWhenAsked`, `testTheRefusedFilterClearsAHiddenSelection`, `testAnAllowlistFromTheIOMenuAsksAndRestartLaterTurnsTheNetworkOff`, `SegmentSizeTests`, `SystemRouteMTUTests`.

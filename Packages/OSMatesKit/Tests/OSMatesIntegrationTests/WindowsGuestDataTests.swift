@@ -12,7 +12,7 @@ extension IntegrationTests.Windows {
         defer { session.close() }
         _ = try session.raw(
             "initialize",
-            ["protocolVersion": "2025-06-18", "capabilities": [String: Any](), "clientInfo": ["name": "sf11"]])
+            ["protocolVersion": "2025-06-18", "capabilities": [String: Any](), "clientInfo": ["name": "guestdata"]])
         let listed = try MCPSession.result(in: try session.raw("tools/list", [:]))
         var problems: [String] = []
         func scan(_ tool: String, _ arguments: [String: Any]) throws -> [String: Any] {

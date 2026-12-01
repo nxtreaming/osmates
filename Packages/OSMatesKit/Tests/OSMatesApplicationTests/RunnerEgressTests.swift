@@ -34,14 +34,6 @@ import Testing
             guestAgents: .success(FakeGuestAgent.packages), egress: filter, egressLog: log)
     }
 
-    func eventually(_ condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(await condition())
-    }
-
     func running(_ spec: VirtualMachineSpec) async throws
         -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator)
     {
@@ -323,7 +315,7 @@ import Testing
             settled.withLock { $0 = applied }
             return try await runner.applyEgress(.blocked, over: applied.revision)
         }
-        try await eventually { await runner.egressState.waiters.count == 1 }
+        try await eventually { await runner.egressState.turns.waiting == 1 }
         #expect(settled.withLock { $0 } == nil, "the settling waits for the attachment")
         machine.releaseAttaches()
         #expect(try await opening.value == .live)

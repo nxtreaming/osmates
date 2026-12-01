@@ -25,7 +25,7 @@ import Testing
 
     func device(_ connection: FakeUSBHostConnection) throws -> USBPassthroughDevice {
         let device = USBPassthroughDevice(
-            registryID: 7, name: "Test Device", connection: connection,
+            name: "Test Device", connection: connection,
             descriptors: try USBPassthroughDescriptors(reading: connection),
             perform: MachineUSBPassthrough.serialQueue(7), pause: { _ in }, notice: { _ in })
         let continuation = wakes.continuation

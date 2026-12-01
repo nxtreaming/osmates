@@ -37,11 +37,6 @@ public struct GPURequest: Equatable, Sendable {
         public var isOnRing: Bool { isFenced && flags & GPUProtocol.ringFlag != 0 }
     }
 
-    public init(header: Header, command: GPUCommand) {
-        self.header = header
-        self.command = command
-    }
-
     // Throws `GPURequestError`, whose response is the reply's type.
     public init(_ bytes: Data) throws {
         guard bytes.count >= Header.size else { throw GPURequestError.shorterThanAHeader }

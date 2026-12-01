@@ -23,8 +23,7 @@ struct NetworkJoins {
     var asked = 0
     var served = 0
     var reasons: [NetworkJoin] = []
-    var isJoining = false
-    var waiters: [CheckedContinuation<Void, Never>] = []
+    let turns = TurnQueue()
     var lastLossJoin: SuspendingClock.Instant?
     // The last join's, which the tickets it served and that wait for their turn behind it take up.
     var lastError: (any Error)?
@@ -158,18 +157,6 @@ extension VirtualMachineRunner {
     }
 
     private func withNetworkTurn(_ body: () async throws -> Void) async throws {
-        if networkJoins.isJoining {
-            await withCheckedContinuation { networkJoins.waiters.append($0) }
-        } else {
-            networkJoins.isJoining = true
-        }
-        defer {
-            if networkJoins.waiters.isEmpty {
-                networkJoins.isJoining = false
-            } else {
-                networkJoins.waiters.removeFirst().resume()
-            }
-        }
-        try await body()
+        try await networkJoins.turns.run(body)
     }
 }

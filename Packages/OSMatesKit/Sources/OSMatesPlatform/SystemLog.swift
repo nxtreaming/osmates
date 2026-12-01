@@ -47,7 +47,7 @@ public struct SystemLog: SystemLogReader {
             let date = entry.date
         else { return nil }
         return SystemLogEntry(
-            date: date, process: process, processID: entry.processID, userID: entry.userID,
+            date: date, process: process, processID: entry.processID,
             subsystem: entry.subsystem.flatMap { $0.isEmpty ? nil : $0 },
             category: entry.category.flatMap { $0.isEmpty ? nil : $0 }, level: entry.messageType.map(Self.level),
             message: entry.eventMessage)

@@ -453,8 +453,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
     }
 
     public func encoded() throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let encoder = JSONEncoder.sortedPretty()
         encoder.dateEncodingStrategy = .iso8601
         return try encoder.encode(self)
     }
@@ -529,6 +528,16 @@ public enum GuestOperatingSystem: String, Codable, Hashable, Sendable, CaseItera
 }
 
 extension GuestOperatingSystem {
+    // As a sentence names it.
+    public var spoken: String {
+        switch self {
+        case .linux: "Linux"
+        case .macOS: "macOS"
+        case .windows: "Windows"
+        case .freeBSD: "FreeBSD"
+        }
+    }
+
     // FreeBSD has no virtio socket driver and no build of OSMates' guest agent: its machine is reached by ssh, its
     // screen and its input (ADR-0207).
     public var hasGuestAgent: Bool {

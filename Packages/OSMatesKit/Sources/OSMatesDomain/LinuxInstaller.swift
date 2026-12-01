@@ -98,15 +98,6 @@ public enum InstallerAnswers: Hashable, Sendable {
         "[ -e \(failureMark) ] || printf '\\n%s\\n' "
         + "'\(LinuxDesktop.consolePrefix)failed the installer stopped with an error' > /dev/hvc0"
 
-    public var installer: LinuxInstaller {
-        switch self {
-        case .omarchy: .omarchy
-        case .subiquity: .ubuntuServer
-        case .anaconda(let answers): answers.product.installer
-        case .agama: .openSUSELeap
-        }
-    }
-
     // Omarchy's loader and cloud-init's NoCloud read a volume labeled cidata; Anaconda's initramfs and Agama one
     // labeled OEMDRV.
     public var volumeName: String {
@@ -114,15 +105,6 @@ public enum InstallerAnswers: Hashable, Sendable {
         case .omarchy, .subiquity: "cidata"
         case .anaconda: KickstartAnswers.volumeName
         case .agama: AgamaAnswers.volumeName
-        }
-    }
-
-    public var hostname: String {
-        switch self {
-        case .omarchy(let answers): answers.hostname
-        case .subiquity(let answers): answers.seed.hostname
-        case .anaconda(let answers): answers.seed.hostname
-        case .agama(let answers): answers.seed.hostname
         }
     }
 

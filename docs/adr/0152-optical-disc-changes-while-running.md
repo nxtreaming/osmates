@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-04
 ---
 
@@ -38,7 +38,7 @@ What the Mac side must keep:
 - open(2)'s O_NOFOLLOW_ANY fails on a link anywhere on the way. `fclonefileat` clones the file a descriptor names,
   atomically, on the same APFS volume only.
 
-A separate test program (`scripts/probes/fx04-disc`) that boots a library machine's bundle with an explicit
+A separate test program (`scripts/probes/usb-disc`) that boots a library machine's bundle with an explicit
 `VZXHCIControllerConfiguration`, attaches a clone of a 4 MiB ISO labelled OSMV1 with a fixed UUID, and saves and
 restores in new processes:
 
@@ -277,5 +277,3 @@ Checks of where macOS asks about a disc's folder, on that clone with nothing res
 - Point 1 is amended by [ADR-0204](0204-more-linux-isos-and-installs-by-hand.md) (2026-11-13): Linux from an ISO's
   creation puts the person's ISO in drive 1 by its path. The app and the CLI resolve that path with the check they
   run before inserting a disc, and osmatesd checks it as `vm disc insert` checks a shut-down machine's.
-
-Tests: `IntegrationTests.HypervisorEngine.changesDiscsWhileUbuntuRuns`, `IntegrationTests.Discs`, `LibraryWordsTests.aDiscInTheDriveIsChanged`, `OverviewWordsTests.eachDiscReasonHasWords`, `MachineOverviewUITests.testInsertsADiscIntoAShutDownMachine`, `EngineDiscMenuUITests.testInsertsAndEjectsADisc`, `OpticalDriveTests`, `OpticalDiscTests`, `USBMassStorageTests`, `USBMassStorageReaderTests`, `MachineStateTests`, `DeviceStateTests`, `HypervisorFuzzTests`, `HypervisorMachineDiscTests`, `HostDiscImagesTests`, `VirtualMachineSpecTests`, `DiscDriveTests`, `MachineSettingChangeTests`, `MachineConfigurationTests`, `SnapshotPolicyTests.aMemorySnapshotKeepsItsDisc`, `ExplanationTests`, `ExplanationTextTests`, `DiagnosticsMachineTests.namesNoDiscPath`, `VirtualMachineSupervisorTests`, `VirtualMachineSupervisorDiscControllerTests`, `VirtualMachineRunnerTests`, `MachineLibraryTests`, `BundleSpaceTests.leavesTheDiscsFolderOut`, `FileMachineStoreTests.movesALeftoverDiscsFolderToTheTrash`, `VirtualMachineDiscDeviceTests`, `AgentGateTests.refusesDiscChanges`, `DaemonRequestAuditTests`, `MessageEnvelopeTests`, `VirtualMachineToolboxDiscTests`, `CommandLineRecoveryTests`, `MCPRecoveryTests`, `DiscCommandLineTests`, `DiscCommandReferenceTests`, `FrameworkDrivesTests`, `MachineCommandsDiscTests`, `MachineWindowModelTests`, `LibraryModelTests`, `disc`, `aCloneAndASnapshotCopyNoDiscs`.

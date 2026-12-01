@@ -44,12 +44,6 @@ struct EgressFilterTests {
         return tcp.flags.contains(.rst) && parsed.ip?.destination == destination
     }
 
-    static func waitFor(_ condition: () -> Bool) async {
-        for _ in 0..<200 where !condition() {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
     @Test(arguments: [false, true]) func startsBlocked(ipv6: Bool) {
         let rig = FilterRig(policy: nil)
         rig.lease()
@@ -149,7 +143,7 @@ struct EgressFilterTests {
         #expect(rig.send(Self.tcpFrame(to: Self.remote4, port: 443)).isEmpty)
     }
 
-    @Test func resolvesAnUnseenServerNameBeforeDeciding() async {
+    @Test func resolvesAnUnseenServerNameBeforeDeciding() async throws {
         let rig = FilterRig(policy: Self.policy(.allowlist, "*.example.com"))
         rig.lease()
         Self.resolve(rig, "www.example.com", to: ["93.184.215.14"])
@@ -164,7 +158,7 @@ struct EgressFilterTests {
         held.withUnsafeBytes { pointer.copyMemory(from: $0) }
         defer { pointer.deallocate() }
         rig.port.write([UnsafeRawBufferPointer(pointer)])
-        await Self.waitFor { !rig.link.frames.isEmpty }
+        try await eventually(timeout: .seconds(2)) { !rig.link.frames.isEmpty }
         #expect(rig.resolver.queries == ["api.example.com 1"])
         #expect(rig.link.frames.count == 1)
     }
@@ -316,13 +310,13 @@ struct EgressFilterTests {
         #expect(sent.first?.count == large.count)
     }
 
-    @Test func callsReadableWhileInjectedFramesWait() async {
+    @Test func callsReadableWhileInjectedFramesWait() async throws {
         let rig = FilterRig(policy: .blocked)
         rig.lease()
         let called = Locked(false)
         rig.port.onReadable { called.set(true) }
         rig.send(Self.tcpFrame(to: Self.remote4, port: 443))
-        await Self.waitFor { called.value }
+        try await eventually(timeout: .seconds(2)) { called.value }
         #expect(called.value)
     }
 
@@ -447,7 +441,7 @@ struct EgressFilterTests {
 
     // The worker's own lookups strip what is not globally reachable, as the forwarder does: a held hello's name bound
     // to a public and a loopback address lets the loopback one in no flow (ADR-0086 decision 12).
-    @Test func stripsPrivateAnswersOfItsOwnLookups() async {
+    @Test func stripsPrivateAnswersOfItsOwnLookups() async throws {
         let rig = FilterRig(policy: Self.policy(.allowlist, "*.example.com"))
         rig.lease()
         Self.resolve(rig, "www.example.com", to: ["93.184.215.14"])
@@ -460,7 +454,7 @@ struct EgressFilterTests {
         rig.send(Self.tcpFrame(to: Self.remote4, port: 443))
         let hello = TestFrames.clientHello(serverName: "evil.example.com")
         rig.send(Self.tcpFrame(to: Self.remote4, port: 443, flags: [.ack, .psh], sequence: 1001, payload: hello))
-        await Self.waitFor { !rig.link.frames.isEmpty }
+        try await eventually(timeout: .seconds(2)) { !rig.link.frames.isEmpty }
         #expect(rig.send(Self.tcpFrame(to: TestFrames.address("127.0.0.1"), port: 443, sequence: 5000)).isEmpty)
     }
 

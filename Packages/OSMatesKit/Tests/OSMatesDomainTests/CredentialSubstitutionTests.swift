@@ -154,7 +154,6 @@ import Testing
             zip(forward.responsePatterns, forward.responsePatterns.dropFirst()).allSatisfy {
                 $0.match.count >= $1.match.count
             })
-        #expect(forward.placeholders == [Self.placeholder])
         // A value without reserved bytes has one form.
         var plain = Self.github
         plain.value = Data("abcdefgh".utf8)

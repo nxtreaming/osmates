@@ -29,8 +29,6 @@ public struct JSONSchema: Codable, Hashable, Sendable {
         }
     }
 
-    public static let dialect = "https://json-schema.org/draft/2020-12/schema"
-
     public var dialect: String?
     public var id: String?
     public var ref: String?

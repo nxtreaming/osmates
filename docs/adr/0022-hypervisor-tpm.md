@@ -80,6 +80,3 @@ Of Debian's builds of EDK2 for Arm, only the Secure Boot ones include the TPM 2.
   - The DSDT changes, so PCR 1 changes once on every engine machine with a TPM. BitLocker binds PCR 7 and 11
     ([ADR-0051](0051-firmware-trust-setup-and-tpm-state.md)) and is not affected.
   - `tpm-fifo` checks the line against the registers after each command.
-
-Tests: `IntegrationTests.HypervisorEngine`, `TPMTests`, `TPMInterfaceTests`, `TPMInterruptTests`, `ACPITablesTests`,
-`MemoryMapTests.describesTheTPMWithItsInterfacesSize`, `MemoryMapTests.wiresEachDeviceToAnSPIOfItsOwn`.

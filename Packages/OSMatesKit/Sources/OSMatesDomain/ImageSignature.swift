@@ -19,7 +19,7 @@ public struct ImageSigningKey: Codable, Hashable, Sendable, CustomStringConverti
             throw .notP256
         }
         self.pem = pem
-        id = SHA256.hash(data: key.derRepresentation).map { String(format: "%02x", $0) }.joined()
+        id = SHA256.hash(data: key.derRepresentation).hexText
     }
 
     public init(from decoder: any Decoder) throws {

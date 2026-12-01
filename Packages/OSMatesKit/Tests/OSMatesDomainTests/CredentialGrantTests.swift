@@ -179,7 +179,7 @@ import Testing
     static func machine() -> MachineConfiguration {
         MachineConfiguration(
             name: "dev", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30,
-            network: .nat(macAddress: .randomLocallyAdministered()), account: GuestAccount(user: "dat"),
+            network: .nat(macAddress: .randomLocallyAdministered()), account: GuestAccount(user: "me"),
             createdAt: start)
     }
 

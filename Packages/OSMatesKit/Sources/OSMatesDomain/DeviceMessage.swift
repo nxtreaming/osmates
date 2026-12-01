@@ -232,8 +232,7 @@ public enum DeviceFrames {
     }
 
     public static func encode(_ value: some Encodable) -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let encoder = JSONEncoder.sorted()
         encoder.dateEncodingStrategy = .iso8601
         // Every value here encodes.
         return (try? encoder.encode(value)) ?? Data("{}".utf8)

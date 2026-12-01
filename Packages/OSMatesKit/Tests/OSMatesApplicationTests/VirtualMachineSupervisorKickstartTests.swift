@@ -35,14 +35,18 @@ extension VirtualMachineSupervisorTests {
         #expect(assignment.spec.disks.map(\.image) == [bundle.rootDisk])
         #expect(assignment.spec.discDrives?.map(\.disc) == [bundle.installationMedia, bundle.answerFile])
         #expect(assignment.spec.display == nil, "a headless server, as its cloud image")
-        #expect(await store.installerAnswers[id]?.installer == .fedoraServer)
-        try await until { try await installerStep(in: supervisor) == .installingLinux(installer: .fedoraServer) }
+        guard case .anaconda(let answers) = await store.installerAnswers[id] else {
+            Issue.record("no Anaconda answers")
+            return
+        }
+        #expect(answers.product == .fedoraServer)
+        try await eventually { try await installerStep(in: supervisor) == .installingLinux(installer: .fedoraServer) }
         store.setConsole(Self.desktopConsole("progress 80", "progress 90"), of: id)
         try await Task.sleep(for: .seconds(1.2))
         #expect(try await installerStep(in: supervisor) == .installingLinux(installer: .fedoraServer), "no fraction")
 
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: id)
-        try await until { fedoraFirstBootEnds().count == 1 }
+        try await eventually(every: .milliseconds(5)) { fedoraFirstBootEnds().count == 1 }
         #expect(firstBootEnds().isEmpty, "not Ubuntu's cloud-init wait")
         #expect(try await installerStep(in: supervisor) == .finishing)
         store.appendConsole(Self.desktopConsole("progress 100", "installed"), of: id)
@@ -61,10 +65,10 @@ extension VirtualMachineSupervisorTests {
     @Test func aFedoraInstallationThatPrintsALongShutdownIsInstalled() async throws {
         let supervisor = makeSupervisor()
         let (creation, id, _) = try await installingFedora(supervisor)
-        try await until { try await installerStep(in: supervisor) == .installingLinux(installer: .fedoraServer) }
+        try await eventually { try await installerStep(in: supervisor) == .installingLinux(installer: .fedoraServer) }
         store.setConsole(Self.desktopConsole("progress 80", "progress 90"), of: id)
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: id)
-        try await until { fedoraFirstBootEnds().count == 1 }
+        try await eventually(every: .milliseconds(5)) { fedoraFirstBootEnds().count == 1 }
 
         store.appendConsole(Self.desktopConsole("progress 100", "installed") + Self.shutdownLines(4000), of: id)
         try await supervisor.report(.stopped, detail: nil, for: id)

@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import OSMatesDomain
+import OSMatesTesting
 import Synchronization
 import Testing
 
@@ -51,21 +52,13 @@ final class DisplayVideoTests {
             frames: { display.frame(after: $0) })
     }
 
-    func eventually(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !condition(), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(condition())
-    }
-
     @Test func looksOnlyWhileNotHeld() async throws {
         let display = Display()
         let video = try video(display)
         try await Task.sleep(for: .milliseconds(150))
         #expect(display.looks == 0, "it starts held")
         await video.hold(false)
-        try await eventually { display.looks > 2 }
+        try await eventually(timeout: .seconds(10)) { display.looks > 2 }
         await video.hold(true)
         let looks = display.looks
         try await Task.sleep(for: .milliseconds(200))
@@ -80,7 +73,7 @@ final class DisplayVideoTests {
         let video = try video(display)
         await video.hold(false)
         // A look begins after the one before it took its frame.
-        try await eventually { display.looks > 3 }
+        try await eventually(timeout: .seconds(10)) { display.looks > 3 }
         let summary = await video.finish(.closed)
         #expect(summary.frames == 1, "\(summary), \(display.looks) looks")
     }
@@ -102,12 +95,12 @@ final class DisplayVideoTests {
         let display = Display(moves: false)
         let video = try video(display)
         await video.hold(false)
-        try await eventually { display.looks > 1 }
+        try await eventually(timeout: .seconds(10)) { display.looks > 1 }
         await video.hold(true)
         let looks = display.looks
         await video.hold(false)
         // The look the hold cut can still count once.
-        try await eventually { display.looks > looks + 2 }
+        try await eventually(timeout: .seconds(10)) { display.looks > looks + 2 }
         let summary = await video.finish(.closed)
         #expect(summary.frames == 2, "\(summary)")
     }

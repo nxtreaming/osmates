@@ -56,20 +56,12 @@ import Testing
     @Test func freeRunsTwoMachinesAtOnceAndProDropsTheLimit() {
         let free = Entitlement.free(.builtFromSource)
         #expect(free.machineLimit == 2)
-        #expect(free.admitsStart(whileHolding: 0))
-        #expect(free.admitsStart(whileHolding: 1))
-        #expect(!free.admitsStart(whileHolding: 2))
         #expect(Self.pro.machineLimit == nil)
-        #expect(Self.pro.admitsStart(whileHolding: 40))
     }
 
-    // Past the limit only a new start is refused: five machines that run after a lapse are five that hold places.
-    @Test func aLapsedMacRefusesNewStartsPastTwoAndNothingElse() {
+    @Test func aLapsedMacFallsBackToTwoMachinesAtOnce() {
         let lapsed = Self.pro.inForce(at: Self.now.addingTimeInterval(15 * Self.day), released: nil)
         #expect(lapsed.machineLimit == 2)
-        #expect(!lapsed.admitsStart(whileHolding: 5))
-        #expect(!lapsed.admitsStart(whileHolding: 2))
-        #expect(lapsed.admitsStart(whileHolding: 1))
     }
 
     // The egress allowlist is no feature: it is Free (answer 3). There is no trial (answer 5). Team adds its own to

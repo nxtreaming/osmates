@@ -106,16 +106,13 @@ impl Session {
             return Ok(None);
         }
         if !output.status.success() {
-            return Err(RpcError::new(
-                RpcError::SYSTEM_ERROR,
-                format!("{} failed: {}", argv[0], output.status),
-            ));
+            return Err(RpcError::failed(format!(
+                "{} failed: {}",
+                argv[0], output.status
+            )));
         }
         if std::str::from_utf8(&output.bytes).is_err() {
-            return Err(RpcError::new(
-                RpcError::SYSTEM_ERROR,
-                "the clipboard text is not UTF-8",
-            ));
+            return Err(RpcError::failed("the clipboard text is not UTF-8"));
         }
         Ok(Some(output.bytes))
     }
@@ -171,10 +168,10 @@ impl Session {
             deadline,
         )?;
         if !output.status.success() {
-            return Err(RpcError::new(
-                RpcError::SYSTEM_ERROR,
-                format!("{} failed: {}", argv[0], output.status),
-            ));
+            return Err(RpcError::failed(format!(
+                "{} failed: {}",
+                argv[0], output.status
+            )));
         }
         Ok(match self.screen.session_type {
             SessionType::Wayland => text.map(<[u8]>::to_vec),

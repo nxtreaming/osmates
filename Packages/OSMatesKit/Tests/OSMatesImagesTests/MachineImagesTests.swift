@@ -33,7 +33,7 @@ import Testing
     static func machine(_ name: String = "base", template: Bool = true) -> MachineConfiguration {
         MachineConfiguration(
             name: name, cpuCount: 2, memorySize: 2 << 30, diskSize: diskSize,
-            network: .nat(macAddress: .randomLocallyAdministered()), account: GuestAccount(user: "dat"),
+            network: .nat(macAddress: .randomLocallyAdministered()), account: GuestAccount(user: "me"),
             templateSince: template ? Date(timeIntervalSince1970: 1_790_000_000) : nil)
     }
 

@@ -19,7 +19,7 @@ extension NoticesTests {
         note(notices, .macOSUpdateNotSaved(offered: offered, reason: reason), id, "mac")
         note(notices, .macOSUpdateNotSaved(offered: offered, reason: reason), id, "mac", after: 1800)
         note(notices, .macOSUpdateNotSaved(offered: MacOSVersion("27.3"), reason: reason), id, "mac", after: 3600)
-        try await eventually { seen.count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.count == 2 }
         try await settle(notices)
 
         #expect(seen.map(\.id) == [.macOSSave(id, offered: offered), .macOSSave(id, offered: MacOSVersion("27.3"))])
@@ -32,6 +32,8 @@ extension NoticesTests {
         #expect(first.machine == id && first.isWithdrawable)
 
         note(notices, .deleted, id, "mac")
-        try await eventually { try await current(notices).allSatisfy(\.isWithdrawn) }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            try await current(notices).allSatisfy(\.isWithdrawn)
+        }
     }
 }

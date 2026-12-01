@@ -63,7 +63,7 @@ import Testing
         #expect(read.first?.isInstalling == true && read.first?.creator == "claude")
         #expect(read.first?.memorySize == nil, "an installation holds no memory the person can give back")
         let creations = await source.creations()
-        #expect(creations.map(\.id) == [id] && creations.first?.name == "win")
+        #expect(creations.map(\.id) == [id])
         #expect(creations.first?.creator == "claude")
         #expect(creations.first?.system == .windows && creations.first?.file == .iso)
 

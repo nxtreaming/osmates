@@ -161,13 +161,11 @@ extension EngineFacts {
 
 // The engine's EDK2 has no Secure Boot, so its bundle keeps its own firmware and variable store (ADR-0187).
 public struct LinuxCreationPlan: Hashable, Sendable {
-    public var engine: VirtualMachineEngineKind
     public var firmware: FirmwarePackage?
     public var console: LinuxConsole
     public var setsSecureBoot: Bool
 
     public init(engine: VirtualMachineEngineKind) {
-        self.engine = engine
         firmware = engine == .hypervisor ? .edk2 : nil
         console = LinuxConsole(engine: engine)
         setsSecureBoot = engine.has(.secureBoot, for: .linux)

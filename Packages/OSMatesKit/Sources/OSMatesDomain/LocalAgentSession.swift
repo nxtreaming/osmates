@@ -15,26 +15,14 @@ public struct LocalAgentSessionID: Codable, Hashable, Sendable, CustomStringConv
 // What the agent said of itself and its capabilities in `initialize`; self-reported, so it names nothing it is trusted
 // for.
 public struct LocalAgentInfo: Hashable, Sendable {
-    public var name: String?
-    public var version: String?
     public var canLoadSessions: Bool
     public var canResumeSessions: Bool
     public var canListSessions: Bool
-    public var canCloseSessions: Bool
-    // The names of the sign-in methods it offers, which the person uses in the agent's own way.
-    public var signInMethods: [String]
 
-    public init(
-        name: String? = nil, version: String? = nil, canLoadSessions: Bool = false, canResumeSessions: Bool = false,
-        canListSessions: Bool = false, canCloseSessions: Bool = false, signInMethods: [String] = []
-    ) {
-        self.name = name
-        self.version = version
+    public init(canLoadSessions: Bool = false, canResumeSessions: Bool = false, canListSessions: Bool = false) {
         self.canLoadSessions = canLoadSessions
         self.canResumeSessions = canResumeSessions
         self.canListSessions = canListSessions
-        self.canCloseSessions = canCloseSessions
-        self.signInMethods = signInMethods
     }
 
     public var canReopenSessions: Bool {

@@ -37,7 +37,7 @@ extension IntegrationTests.CloudImages {
     @Test(.timeLimit(.minutes(120)))
     func holdsADebianMachineOnAFragmentedDisk() async throws {
         let environment = try #require(environment)
-        let name = "it-fx21-\(UUID().uuidString.prefix(8).lowercased())"
+        let name = "it-disk-\(UUID().uuidString.prefix(8).lowercased())"
         let decoder = PublishedJSON.decoder()
         let machine = try decoder.decode(
             MachineDetails.self,
@@ -92,7 +92,7 @@ extension IntegrationTests.CloudImages {
             print("Disk writes: no clone boots beside the machine; OSMATES_TWO_GUESTS=1 adds that step.")
         }
         for cycle in 1...3 {
-            let snapshot = "fx21-\(cycle)"
+            let snapshot = "cycle-\(cycle)"
             let clone = "\(name)-\(cycle)"
             defer { environment.remove(clone) }
             let steps = [

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-14
 ---
 
@@ -30,17 +30,17 @@ date: 2026-10-14
   Dock's app switcher, a menu being tracked, a window drag. `NSEvent.modifierFlags` reads the modifiers the Mac has
   down whichever app got their events. AppKit hands a key event to the key window's first responder whatever window
   the event names. AppKit posts `NSMenu.didBeginTrackingNotification` when the main menu or a pop-up menu starts
-  tracking, and `NSWindow.willMoveNotification` when a window is about to move; on this Mac on 2026-10-15 a window
+  tracking, and `NSWindow.willMoveNotification` when a window is about to move; a window
   moved by `setFrameOrigin`, `setFrame` or `center()` posted no `willMove`.
-- On 2026-10-14 a check found windev holding Left Windows (VK `0x5B`), repeated by Windows at 30 Hz, while
+- A check found a Windows machine holding Left Windows (VK `0x5B`), repeated by Windows at 30 Hz, while
   its window was on the person's screen and the pointer outside it, so Windows' idle timer never ran out. Nothing in the
   suite pressed the Windows key before that step. The window server's log of the run shows other apps coming to the
   front around the worker, which got a lone modifier change after it came to the front and before the next app did;
   the log names no key.
 
-Seen on this Mac and windev on 2026-10-14, in the probes:
+Seen in the probes:
 
-- On windev, `KeyRouter` let go of every key it had sent when the window stopped being key or the machine paused: a
+- On Windows, `KeyRouter` let go of every key it had sent when the window stopped being key or the machine paused: a
   Command sent before a click went up at the resign and at the pause. So a press that stayed down after the next app
   came to the front was one the router never booked.
 - A Command held back whose release went to another event loop reached the guest at the next key or click, and stayed
@@ -59,13 +59,13 @@ Seen on this Mac and windev on 2026-10-14, in the probes:
 - `CopySymbolicHotKeys` lists 233 hot keys here; `disableProcessSwitching` with `hideDock` is accepted, without it it
   raises.
 - Since Windows 8 `LoadKeyboardLayout` does nothing unless the calling process owns the window with the keyboard
-  focus. On a clone of windev on 2026-10-15, a form that loaded the German layout while another program held the
+  focus. On a Windows clone, a form that loaded the German layout while another program held the
   foreground read it back with `GetKeyboardLayout`, then typed in the user's input language once a click gave it the
   focus. The integration test's first recorder loaded its layout once when shown, and typed US characters in the ISO
   suite, inferred to be the same case. The recorder now activates its layout while its form has the foreground, and
   the test types once the form reports it.
 
-Seen in the verification of this ADR's first build on 2026-10-14: on a clone of windev, an agent's Left Windows key
+Seen with this ADR's first build: on a Windows clone, an agent's Left Windows key
 kept Windows' idle timer from running out, its last input changing 277 times in 10 seconds, as in the earlier check, and stayed
 down through a restart of `osmatesd`; an agent's Shift and left button stayed down through a pause. On an Ubuntu 26.04
 machine on Virtualization.framework, an agent's Shift went up at `vm pause`, before the guest stopped, and its left
@@ -165,9 +165,8 @@ the held Windows key; the person's ⌘Tab check below would confirm it.
   from an ANSI Mac; whether a JIS Mac's own keys reach it is the person's hand check.
 - Agents' keys never change with the style.
 
-`IntegrationTests.HypervisorEngine` (`reportsISOAndJISKeysToUbuntu`) and `IntegrationTests.DisplayControl`
-(`isoKeysReachALinuxGuestAndTheOthersAreRefused`) passed on 2026-10-18. The first sends one `vm key` per key: the 66
-input events of one call with all 11 keys overflow a slow evdev reader's 64-event buffer.
+`IntegrationTests.HypervisorEngine.reportsISOAndJISKeysToUbuntu` sends one `vm key` per key: the 66 input events of one
+call with all 11 keys overflow a slow evdev reader's 64-event buffer.
 
 Not seen on a guest yet, with `KeyboardShortcutsUITests` and the person's checks as their canaries: that the held Windows key
 took the path above, which ⌘Tab through a captured engine window several times, then `GetAsyncKeyState` showing no key
@@ -182,7 +181,7 @@ a key held while the Machine menu, the toolbar's context menu or a title bar dra
 down or repeating in Windows (`GetAsyncKeyState`); ISO and JIS keyboards of Apple's and of PCs on the engine, on
 Virtualization.framework and in a macOS guest, where a key let go of with Command keeps its press's code; a Linux guest
 on Virtualization.framework letting go of the person's keys at a pause, where the router's releases reach the view while
-the machine is paused (only the engine on windev was seen).
+the machine is paused (only the engine was seen).
 
 ## Alternatives
 - `capturesSystemKeys` for Linux guests: its way to the guest is undocumented, and keys it hands the guest past the
@@ -240,5 +239,3 @@ the machine is paused (only the engine on windev was seen).
 - Points 11 and 12 are amended by [ADR-0175](0175-accelerated-linux-input-through-the-agent.md) on 2026-11-11: a
   Linux machine with 3D acceleration has no framework keyboard. The guest agent's keyboard refuses no key, and Send
   Keys offers it the engine's entries, the Keys a Mac Keyboard Lacks submenu included.
-
-Tests: `KeyRouterTests`, `aMenuOrWindowDragLetsGoOfKeysAndButtons`, `SystemShortcutPolicyTests`, `SystemShortcutsTests`, `popsAtReleaseResignKeyPauseStopAndClose`, `pushesOncePerCapture`, `readsTrustAtEachCaptureStart`, `FullScreenPresentationTests`, `MachineCommandsTests`, `MacKeyCodesTests`, `SendKeysTests`, `ShortcutProfileTests`, `KeystrokeTests`, `namesTheISOAndJISKeys`, `keystrokesTakeTheNewKeys`, `MachineSettingChangeTests`, `MachineConfigurationTests`, `decodesAConfigurationWithoutShortcuts`, `MacKeyEventTests`, `USBInputTests`, `reportsTheISOAndJISUsages`, `descriptorDeclaresUsagesUpTo0xFF`, `everyKeysUsageIsInTheDeclaredRange`, `FramebufferKeyTests`, `FramebufferDropTests`, `PersonInputTests`, `InputSynthesizerTests`, `MachineWindowModelTests`, `aMacOSBootWithoutASystemHasNoShortcuts`, `HeldInputTests`, `VirtualMachineRunnerTests`, `shortcutsChangeReachesTheReports`, `letsGoOfCallersKeysAndButtonsBeforeThePersonsPause`, `letsGoOfCallersKeysAndButtonsWhenTheHostHoldsTheGuest`, `letsGoOfWhatAnInputInFlightPressesOnceItIsDone`, `letsGoOfCallersKeysAndButtonsWhenOsmatesdGoesAway`, `letsGoOfAButtonWhereThePointerIs`, `VirtualMachineSupervisorTests`, `shortcutsChangeGoesToTheWorkerThenTheLibrary`, `shortcutsChangeOfAStoppedMachineIsRecorded`, `shortcutsChangeIsRefusedForMacOS`, `VirtualMachineToolboxTests`, `keysAreSentAsNamed`, `aCancelledHoldStillLetsItsKeysGo`, `describeNamesTheShortcutsForWindowsAndLinuxOnly`, `IntegrationTests.HypervisorEngine`, `reportsISOAndJISKeysToUbuntu`, `IntegrationTests.DisplayControl`, `isoKeysReachALinuxGuestAndTheOthersAreRefused`, `IntegrationTests.Windows`, `checksTheKeyboardLayouts`, `KeyboardShortcutsUITests`, `EngineWindowUITests`, `testTypesIntoTheShellAfterAClick`, `KeyboardShortcutsUITests.testSwitchingInIOKeyboardShortcutsTakesEffectAtTheNextPress`, `MachineWindowSubtitleTests.theAnnouncementAndTheHelpTagSayWhatStaysWithTheMac`, `aHoldCancelledDuringItsKeyDownStillLetsItsKeysGo`, `aHoldWhoseKeyDownFailsStillSendsItsRelease`.

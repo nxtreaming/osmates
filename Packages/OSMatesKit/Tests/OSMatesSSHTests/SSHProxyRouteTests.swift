@@ -21,7 +21,7 @@ import Testing
 
     func endpoint(_ addresses: [IPv4Address] = [guest], system: GuestOperatingSystem = .linux) -> SSHEndpoint {
         SSHEndpoint(
-            name: "dev", hostName: "dev", system: system, home: "/home/dat", addresses: addresses,
+            name: "dev", hostName: "dev", system: system, home: "/home/me", addresses: addresses,
             configuration: URL(filePath: "/tmp/config"))
     }
 

@@ -32,10 +32,12 @@ import Testing
         #expect(linux == (Self.common + ["libc"]).sorted())
         #expect(macOS == linux)
         #expect(windows == (Self.common + Self.windowsOnly).sorted())
-        for build in [
+        // zvariant is a dev-dependency.
+        for unshipped in [
             "serde_derive", "syn", "quote", "proc-macro2", "unicode-ident", "windows-implement", "osmates-agent",
+            "zvariant",
         ] {
-            #expect(!(linux + windows).contains(build), "\(build)")
+            #expect(!(linux + macOS + windows).contains(unshipped), "\(unshipped)")
         }
     }
 

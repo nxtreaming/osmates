@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
@@ -14,13 +13,8 @@ extension FileMachineStore {
         do {
             let handle = try FileHandle(forReadingFrom: file)
             defer { try? handle.close() }
-            var hasher = SHA256()
-            var size: UInt64 = 0
-            while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
-                hasher.update(data: chunk)
-                size += UInt64(chunk.count)
-            }
-            return FirmwareFile(size: size, sha256: hasher.finalize().map { String(format: "%02x", $0) }.joined())
+            let (size, sha256) = try handle.sha256()
+            return FirmwareFile(size: size, sha256: sha256)
         } catch {
             throw StorageError.readFailed(file.path, error.localizedDescription)
         }

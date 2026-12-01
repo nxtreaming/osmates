@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesProcess
 import Testing
 
 @testable import OSMatesPlatform

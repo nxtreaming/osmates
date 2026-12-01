@@ -178,13 +178,6 @@ extension VirtualMachineSupervisorTests {
 
 // ADR-0148: one name, one kind, and a network lives while a machine uses it.
 extension VirtualMachineSupervisorTests {
-    // Bounded by the suite's time limit: the release runs in a task of its own.
-    func until(_ condition: () -> Bool) async throws {
-        while !condition() {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-    }
-
     @Test func refusesANameAnotherMachineUsesWithTheOtherKind() async throws {
         let supervisor = makeSupervisor()
         _ = try await createMachine(in: supervisor)
@@ -231,7 +224,7 @@ extension VirtualMachineSupervisorTests {
 
         try await supervisor.report(WorkerReport(.stopped, worker: 4242), for: spec.id)
 
-        try await until { networks.released == [lease] }
+        try await eventually(every: .milliseconds(5)) { networks.released == [lease] }
         #expect(try await supervisor.status().runningNetworks.isEmpty)
     }
 
@@ -245,7 +238,7 @@ extension VirtualMachineSupervisorTests {
 
         try await supervisor.report(WorkerReport(state, worker: 4242), for: spec.id)
 
-        try await until { networks.released == [lease] }
+        try await eventually(every: .milliseconds(5)) { networks.released == [lease] }
         #expect(networks.held.isEmpty)
     }
 
@@ -289,7 +282,7 @@ extension VirtualMachineSupervisorTests {
         _ = try await supervisor.start(spec)
         networks.holdNextAcquire()
         let late = Task { try await supervisor.checkIn(spec.id, worker: 4242, control: control) }
-        try await until { networks.heldAcquires == 1 }
+        try await eventually(every: .milliseconds(5)) { networks.heldAcquires == 1 }
         launcher.exit(4242)
         #expect(try await supervisor.virtualMachines().first { $0.id == spec.id }?.state == .failed)
         _ = try await supervisor.start(spec)

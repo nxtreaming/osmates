@@ -100,10 +100,6 @@ public final class FakeOCIRegistry: Sendable {
         state.withLock { $0.blobs[repository, default: [:]][OCIDigest.of(data)] = data }
     }
 
-    public func removeBlob(_ digest: OCIDigest, from repository: String) {
-        _ = state.withLock { $0.blobs[repository]?.removeValue(forKey: digest) }
-    }
-
     public func blob(_ digest: OCIDigest, in repository: String) -> Data? {
         state.withLock { $0.blobs[repository]?[digest] }
     }

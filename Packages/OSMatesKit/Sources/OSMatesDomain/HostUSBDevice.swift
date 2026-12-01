@@ -103,18 +103,14 @@ public struct USBClassCode: RawRepresentable, Codable, Hashable, Sendable, Compa
     }
 
     public static let perInterface = USBClassCode(rawValue: 0x00)
-    public static let audio = USBClassCode(rawValue: 0x01)
     public static let communications = USBClassCode(rawValue: 0x02)
     public static let hid = USBClassCode(rawValue: 0x03)
-    public static let printer = USBClassCode(rawValue: 0x07)
     public static let massStorage = USBClassCode(rawValue: 0x08)
-    public static let hub = USBClassCode(rawValue: 0x09)
     public static let cdcData = USBClassCode(rawValue: 0x0A)
     public static let smartCard = USBClassCode(rawValue: 0x0B)
     public static let video = USBClassCode(rawValue: 0x0E)
     public static let wirelessController = USBClassCode(rawValue: 0xE0)
     public static let miscellaneous = USBClassCode(rawValue: 0xEF)
-    public static let applicationSpecific = USBClassCode(rawValue: 0xFE)
     public static let vendorSpecific = USBClassCode(rawValue: 0xFF)
 
     // A USB network adapter's classes: CDC's control and data, Bluetooth and RNDIS, and the vendor class common USB

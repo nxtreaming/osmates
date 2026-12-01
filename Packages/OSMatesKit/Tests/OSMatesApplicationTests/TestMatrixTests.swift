@@ -43,14 +43,6 @@ import Testing
             folder: "/Users/ana/matrix", parallel: parallel)
     }
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     // MARK: - Results
 
     @Test func aMachineThatFailsStopsNoneOfTheOthers() async throws {

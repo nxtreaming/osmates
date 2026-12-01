@@ -37,7 +37,7 @@ extension NoticesTests {
         try await settle(notices)
         #expect(seen.isEmpty)
         note(notices, .watchdogRefused(Explanation(problem: "OSMates is updating.")), id, "server")
-        try await eventually { seen.contains { $0.id == .hang(id) } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.contains { $0.id == .hang(id) } }
 
         #expect(seen.map(\.id) == [.hang(id)])
         #expect(seen.first?.subject == .notResponding(machine: id, name: "server", hasDisplay: true, worker: 77))
@@ -58,7 +58,7 @@ extension NoticesTests {
 
         let noted = ContinuousClock.now
         note(notices, .guestUnresponsive, id, "server")
-        try await eventually { seen.contains { $0.id == .hang(id) } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.contains { $0.id == .hang(id) } }
         #expect(ContinuousClock.now - noted >= Self.short.hangWait)
     }
 
@@ -95,7 +95,7 @@ extension NoticesTests {
         #expect(notice.title == "dev stopped responding")
         #expect(notice.body == fourth.description)
         #expect(notice.category == "notice.start" && notice.thread == "machine-\(dev)")
-        try await eventually { presenter.openings.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { presenter.openings.count == 1 }
 
         note(notices, .state(.starting, detail: nil), dev, "dev")
         note(notices, .deleted, ci, "ci")

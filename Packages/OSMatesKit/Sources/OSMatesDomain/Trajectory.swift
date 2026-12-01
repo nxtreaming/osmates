@@ -29,9 +29,7 @@ public struct TrajectoryDocument: Codable, Hashable, Sendable {
 
     public var json: Data {
         get throws {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes, .prettyPrinted]
-            return try encoder.encode(self) + Data([0x0A])
+            return try JSONEncoder.sortedPretty().encode(self) + Data([0x0A])
         }
     }
 }

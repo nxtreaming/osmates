@@ -10,7 +10,7 @@ import Testing
         MachineConfiguration(
             id: VirtualMachineID(UUID(uuidString: "6F9619FF-8B86-D011-B42D-00C04FC964FF")!), name: "dev",
             operatingSystem: .linux, cpuCount: 4, memorySize: 4 << 30, diskSize: 16 << 30,
-            network: .nat(macAddress: mac), source: ImageSource(image: "debian-13"), account: GuestAccount(user: "dat"),
+            network: .nat(macAddress: mac), source: ImageSource(image: "debian-13"), account: GuestAccount(user: "me"),
             createdAt: Date(timeIntervalSince1970: 1_791_400_000), engine: engine)
     }
 
@@ -319,11 +319,11 @@ import Testing
     // The kernel's console is the engine's own, which serial.log keeps from the second boot.
     @Test func theSeedPointsTheKernelAtTheEnginesConsole() throws {
         let seed = CloudInitSeed(
-            instanceID: "i", hostname: "dev", user: "dat", macAddress: mac, console: .pl011)
+            instanceID: "i", hostname: "dev", user: "me", macAddress: mac, console: .pl011)
         let script = try #require(seed.files["user-data"])
         #expect(script.contains("console=ttyAMA0 console=tty0 systemd.tty.rows.ttyAMA0=24"))
         #expect(!script.contains("hvc0"))
-        let framework = CloudInitSeed(instanceID: "i", hostname: "dev", user: "dat", macAddress: mac)
+        let framework = CloudInitSeed(instanceID: "i", hostname: "dev", user: "me", macAddress: mac)
         #expect(try #require(framework.files["user-data"]).contains("console=hvc0 console=tty0"))
     }
 }

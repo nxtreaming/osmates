@@ -29,7 +29,6 @@ actor ViewHub {
     }
 
     var isEmpty: Bool { views.isEmpty }
-    var count: Int { views.count }
 
     func attach(_ view: UUID, write: @escaping @Sendable (ViewMessage) -> Void) async -> ViewStream {
         let stream = ViewStream(canvas: canvas, interval: interval, write: write, freed: freed)

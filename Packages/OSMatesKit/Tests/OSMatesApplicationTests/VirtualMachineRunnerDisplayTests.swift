@@ -77,15 +77,6 @@ import Testing
         await run.value
     }
 
-    // Up to 30 seconds, so that a loaded host passes too; the suite's limit ends a wait for what never comes.
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     func agentConnected(_ coordinator: FakeWorkerCoordinator) async throws {
         try await eventually { coordinator.events.contains { if case .agentConnected = $0 { true } else { false } } }
     }
@@ -180,17 +171,17 @@ import Testing
 
         let atLogin = try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000))
         #expect(atLogin.outcome == .pending(reason: .noDesktop))
-        guest.signIn("dat")
+        guest.signIn("me")
         try await eventually { guest.displays.last == DisplaySpec(width: 1600, height: 1000) }
 
-        guest.session = GuestSessionState(isGraphical: true, user: "dat", dialogs: [.elevation])
+        guest.session = GuestSessionState(isGraphical: true, user: "me", dialogs: [.elevation])
         try await eventually { coordinator.events.contains(.dialogShown(.elevation)) }
         let prompted = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800))
         #expect(prompted.outcome == .pending(reason: .noDesktop))
-        guest.session = GuestSessionState(isGraphical: true, user: "dat")
+        guest.session = GuestSessionState(isGraphical: true, user: "me")
         try await eventually { guest.displays.last == DisplaySpec(width: 1280, height: 800) }
 
-        guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: true)
+        guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: true)
         try await eventually { coordinator.events.contains(.locked) }
         let locked = try await runner.resizeDisplay(DisplaySpec(width: 1920, height: 1200))
         #expect(locked.outcome == .shown)
@@ -447,7 +438,7 @@ import Testing
         let guest = try machine.guest
         guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
         try await eventually { coordinator.events.contains(.loginScreen) }
-        guest.signIn("dat")
+        guest.signIn("me")
         try await eventually { await runner.agentStatus().display?.dpi == 192 }
         await stop(run)
     }
@@ -478,8 +469,8 @@ import Testing
         let guest = try machine.guest
         guest.desktopRefusals = 2
 
-        guest.signIn("dat")
-        try await eventually { coordinator.events.contains(.signedIn(user: "dat")) }
+        guest.signIn("me")
+        try await eventually { coordinator.events.contains(.signedIn(user: "me")) }
         try await eventually { !guest.displays.isEmpty }
 
         #expect(guest.displays == [DisplaySpec(width: 1920, height: 1200)])
@@ -522,8 +513,8 @@ import Testing
         let atLogin = try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000))
         #expect(atLogin.outcome == .pending(reason: .noDesktop))
         machine.guest.desktopRefusals = 1000
-        machine.guest.signIn("dat")
-        try await eventually { coordinator.events.contains(.signedIn(user: "dat")) }
+        machine.guest.signIn("me")
+        try await eventually { coordinator.events.contains(.signedIn(user: "me")) }
         machine.emit(.displayChanged(DisplaySpec(width: 1280, height: 800)))
         try await eventually { log.lines.withLock { $0 }.contains { $0.contains("changes to 1600 x 1000") } }
         machine.guest.desktopRefusals = 0
@@ -544,7 +535,7 @@ import Testing
 
         machine.emit(.displayChanged(DisplaySpec(width: 1440, height: 900)))
         try await eventually { log.lines.withLock { $0 }.contains { $0.contains("while nobody is signed in") } }
-        machine.guest.signIn("dat")
+        machine.guest.signIn("me")
 
         try await eventually { machine.guest.displays.last == DisplaySpec(width: 1920, height: 1200) }
         #expect(!coordinator.events.contains(shows(1440, 900)))
@@ -772,7 +763,7 @@ import Testing
 
         machine.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
         try await eventually { coordinator.events.contains(.loginScreen) }
-        machine.guest.signIn("dat")
+        machine.guest.signIn("me")
         try await Task.sleep(for: .milliseconds(100))
 
         #expect(machine.guest.displays.isEmpty)

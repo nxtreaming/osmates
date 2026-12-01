@@ -40,15 +40,6 @@ import Testing
         updateWindows: [UpdateWindow(from: fileRunsOut.addingTimeInterval(-365 * 86_400), until: fileRunsOut)],
         validThrough: fileRunsOut)
 
-    func eventually<Value>(_ read: () -> Value?) async throws -> Value {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < deadline {
-            if let value = read() { return value }
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        return try #require(read())
-    }
-
     func failure(_ body: () async throws -> some Any) async -> CommandLineFailure? {
         do {
             _ = try await body()
@@ -84,7 +75,8 @@ import Testing
                 .deviceCode, interrupt: AccountSignInInterrupt(account: account),
                 openApp: { _ in Issue.record("The app opened.") }, show: shown.show)
         }
-        let flow = try await eventually { account.deviceCodes.first }
+        try await eventually(every: .milliseconds(5)) { !account.deviceCodes.isEmpty }
+        let flow = try #require(account.deviceCodes.first)
         account.settle(flow, as: .signedIn(FakeAccountService.signedIn))
 
         let overview = try await signingIn.value
@@ -100,7 +92,8 @@ import Testing
             try await commands.signIn(
                 .deviceCode, interrupt: AccountSignInInterrupt(account: account), openApp: { _ in }, show: { _ in })
         }
-        account.settle(try await eventually { account.deviceCodes.first }, as: .failed(.denied))
+        try await eventually(every: .milliseconds(5)) { !account.deviceCodes.isEmpty }
+        account.settle(try #require(account.deviceCodes.first), as: .failed(.denied))
 
         await #expect(throws: ServiceError.accountSignInFailed(.denied)) { _ = try await signingIn.value }
     }
@@ -112,7 +105,8 @@ import Testing
         let signingIn = Task {
             try await commands.signIn(.deviceCode, interrupt: interrupt, openApp: { _ in }, show: { _ in })
         }
-        let flow = try await eventually { account.deviceCodes.first }
+        try await eventually(every: .milliseconds(5)) { !account.deviceCodes.isEmpty }
+        let flow = try #require(account.deviceCodes.first)
         interrupt.press()
 
         let failure = await failure { try await signingIn.value }
@@ -174,7 +168,8 @@ import Testing
         let signingIn = Task {
             try await commands.signIn(.deviceCode, interrupt: interrupt, openApp: { _ in }, show: { _ in })
         }
-        let flow = try await eventually { account.deviceCodes.first }
+        try await eventually(every: .milliseconds(5)) { !account.deviceCodes.isEmpty }
+        let flow = try #require(account.deviceCodes.first)
         interrupt.press()
 
         let failure = await failure { try await signingIn.value }
@@ -194,7 +189,8 @@ import Testing
             try await commands.signIn(
                 .deviceCode, interrupt: AccountSignInInterrupt(account: account), openApp: { _ in }, show: { _ in })
         }
-        await account.cancelSignIn(try await eventually { account.deviceCodes.first })
+        try await eventually(every: .milliseconds(5)) { !account.deviceCodes.isEmpty }
+        await account.cancelSignIn(try #require(account.deviceCodes.first))
 
         await #expect(throws: ServiceError.accountSignInFailed(.cancelled)) { _ = try await signingIn.value }
     }
@@ -208,7 +204,7 @@ import Testing
                 .app, interrupt: AccountSignInInterrupt(account: account), openApp: { shown.show($0.absoluteString) },
                 show: shown.show)
         }
-        _ = try await eventually { shown.all.count == 2 ? true : nil }
+        try await eventually(every: .milliseconds(5)) { shown.all.count == 2 }
         // The app's sign-in, which osmatesd finishes for it.
         account.set(FakeAccountService.signedIn, entitlement: .pro())
 
@@ -227,7 +223,7 @@ import Testing
         let signingIn = Task {
             try await commands.signIn(.app, interrupt: interrupt, openApp: { _ in }, show: shown.show)
         }
-        _ = try await eventually { shown.all.isEmpty ? nil : true }
+        try await eventually(every: .milliseconds(5)) { !shown.all.isEmpty }
         interrupt.press()
 
         let failure = await failure { try await signingIn.value }

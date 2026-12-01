@@ -88,8 +88,7 @@ or Settings tab of `license` needs to be read.
 - This decision changes point 4 of [ADR-0111](0111-running-machines-in-menu-bar.md): an activation no
   longer reads a license;
 - This decision changes point 3 of [ADR-0122](0122-file-opening-selects-machine-creator.md)
-  and its amendment of ADR-0095's point 8: a `.osmateslicense` file is a file like any other, and `LicenseUITests`
-  leaves its tests still to run;
+  and its amendment of ADR-0095's point 8: a `.osmateslicense` file is a file like any other;
 - This decision changes [ADR-0130](0130-api-versioning-and-published-json-schemas.md): its amendment of
   ADR-0095's point 9 and point 5's `license --json` go with the command;
 - `docs/architecture.md`: `Licensing` leaves the use cases the app and the CLI run, and the rule on the use cases
@@ -101,5 +100,3 @@ or Settings tab of `license` needs to be read.
 - Accepted on 2026-11-28 with [ADR-0212](0212-account-sign-in-and-entitlements.md), which signs the official app in
   to an account in osmatesd. Point 1 still holds: an activation file is the account's entitlement for one Mac, not a
   license file.
-
-Tests: `SettingsUITests`, `LicenseUITests`, `GuideTests`, `ReferenceVocabularyTests`, `ThreatModelTests`, `APIBaselineTests`, `IntegrationTests.APIOutputs.theHostsOutputs`, `SettingsUITests.testAKeptTabThatIsGoneOpensGeneral`, `GuideTests.commandsAreInTheReference`, `GuideTests.everyPageIsInTheNavigation`, `GuideTests.siteLinksResolve`, `GuideTests.siteLinkProblemsAreTheSitesPages`.

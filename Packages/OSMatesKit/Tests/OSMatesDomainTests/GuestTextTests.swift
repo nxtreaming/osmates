@@ -17,7 +17,7 @@ import Testing
         #expect(GuestText.escaped("invoice\u{202E}fdp.exe") == "invoice\\u{202e}fdp.exe")
         #expect(GuestText.escaped("line\nnext\ttab") == "line\\nnext\\ttab")
         #expect(GuestText.escaped("Xin chào Việt Nam, 你好 😀") == "Xin chào Việt Nam, 你好 😀")
-        #expect(GuestText.escaped("C:\\Users\\dat") == "C:\\Users\\dat")
+        #expect(GuestText.escaped("C:\\Users\\me") == "C:\\Users\\me")
         #expect(GuestText.hasControlCharacters("a\u{85}"))
         #expect(!GuestText.hasControlCharacters("Xin chào"))
     }

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-30
 ---
 
@@ -139,19 +139,6 @@ at its next start ([ADR-0033](0033-clones-and-runs.md) point 5), but:
 - Marking the run on the owner's process identity: sessions, leases, the person's grants and snapshots' session marks
   share that type, and a new field would make an owner unequal to the process `ProcessMonitor` reads.
 
-## Disk format results
-
-`IntegrationTests.DiskFormats` has not run yet. Each row comes from the CSV it writes. Given back is what the image took
-after the guest wrote 4 GiB, less what it took after the delete and the trim; the day's growth is what it took after
-the loop, less what it took at the start.
-
-| System | Format | Given back of 4 GiB | Trim | Day's growth | In order (MB/s) | Random (4 KiB a second) | Forced stops | macOS |
-|---|---|---|---|---|---|---|---|---|
-| Debian 13 | RAW | | fstrim | | | | | |
-| Debian 13 | ASIF | | fstrim | | | | | |
-| macOS | RAW | | restart | | | | | |
-| macOS | ASIF | | restart | | | | | |
-
 ## Amendments
 
 - Amends points 5 to 7 of [ADR-0033](0033-clones-and-runs.md): an owner that ended while `osmatesd` was away
@@ -201,7 +188,7 @@ the loop, less what it took at the start.
   a library that comes back gets both at the listing that finds it, and a move carries the bundle's exclusion and
   then takes the current setting.
 
-- Point 2 is amended on 2026-11-10, pending the numbers in Disk format results: machine disks stay RAW, and each
+- Point 2 is amended on 2026-11-10: machine disks stay RAW, and each
   system's format follows this rule once `IntegrationTests.DiskFormats` has run on it.
   - Windows stays RAW: the engine reads and writes its disks with `pread` and `pwrite`, and DiskImageKit has no block
     I/O.
@@ -223,5 +210,3 @@ the loop, less what it took at the start.
     `VZDiskImageStorageDeviceAttachment(diskImage:)`; Release builds have none. The suites write the RAW's data
     ranges into a blank ASIF attached without mounting: on 2026-11-10 `diskutil image create from --format ASIF`
     turned a sparse 1 GiB RAW holding 4 MiB into an ASIF that took 1 GiB.
-
-Tests: `IntegrationTests.LibrarySpace`, `IntegrationTests.Leftovers`, `BackupsUITests`, `FileMachineStoreTests`, `OverviewWordsTests`, `SnapshotWordsTests.deleteSaysWhatItFreesWhenKnown`, `BundleSpaceTests`, `BundleSpaceTests.countsAllocatedAsDuDoes`, `BundleSpaceTests.countsLogicalAsTheSumOfSizes`, `BundleSpaceTests.givesEachSnapshotItsPart`, `BundleSpaceTests.skipsAnEntryThatWentAway`, `BundleSpaceTests.aSnapshotThatWentMidWalkLeavesTheRestCounted`, `BundleSpaceTests.anUnreadableFolderLeavesNoFigure`, `BundleSpaceTests.aMissingFolderHasNoSpace`, `FileMachineStoreTests.describesAMachineWhoseDisksAreLockedExclusively`, `FileMachineStoreTests.keepsBundlesOutOfBackups`, `FileMachineStoreTests.putsBundlesBackInBackups`, `FileMachineStoreTests.aStagingBundleCarriesTheExclusionIntoTheLibrary`, `FileMachineStoreTests.followsAStagingBundleThatJoinedMeanwhile`, `FileMachineStoreTests.keepsTheTrashOutOfBackups`, `FileMachineStoreTests.reclaimsACloneCutBeforeItJoined`, `FileMachineStoreTests.reclaimsStagedSnapshotsLeftBehind`, `FileMachineStoreTests.reclaimsAHalfSavedSuspension`, `FileMachineStoreTests.keepsAHalfSavedSuspensionAWorkerHolds`, `FileMachineStoreTests.keepsACreationsStagingBundle`, `FileMachineStoreTests.leavesWhatOSMatesDidNotName`, `FileMachineStoreTests.leavesWhatThisOsmatesdStaged`, `DefaultsLibrarySettingsTests`, `MachineLibraryTests`, `MachineLibraryTests.stagesNewBundlesOutOfBackupsByDefault`, `MachineLibraryTests.stagesNewBundlesPlainOnceBackupsAreOn`, `MachineLibraryTests.appliesTheExclusionAtStartOnlyWhileOff`, `MachineLibraryTests.switchingOnIncludesEveryBundle`, `MachineLibraryTests.aSwitchThatFailsSaysSo`, `MachineLibraryTests.aSwitchWaitsForAStagingBundleUnderWay`, `MachineLibraryTests.stagingAndTheNextSwitchWaitForTheSwitchUnderWay`, `VirtualMachineSupervisorTests`, `VirtualMachineSupervisorTests.listsSpaceOnlyWhenAsked`, `VirtualMachineSupervisorTests.describesSpaceOnlyWhenAsked`, `VirtualMachineSupervisorTests.describesWhatTheBundleAndEachSnapshotTake`, `VirtualMachineSupervisorTests.oneUnreadableMachineLeavesTheListingWhole`, `VirtualMachineSupervisorTests.countsNoLayoutOfAMachineAnotherWorkerHolds`, `VirtualMachineSupervisorTests.stopsAnOwnedMachineWhoseOwnerEndedWhileOsmatesdWasAway`, `VirtualMachineSupervisorTests.asksAnOwnedMachineToStopOnce`, `VirtualMachineSupervisorTests.asksAnOwnedMachineWhoseOwnerEndedWhileOsmatesdWasAwayToStopOnce`, `VirtualMachineSupervisorTests.endsAnOwnedMachineAWorkerOfAnotherBuildHolds`, `VirtualMachineSupervisorTests.endsARunsCloneLeftByItsOsmatesd`, `VirtualMachineSupervisorTests.keepsARunsCloneThePersonKeptAcrossARestart`, `VirtualMachineSupervisorTests.keepsARunsCloneThePersonHeldWhenItsOsmatesdEnded`, `VirtualMachineSupervisorTests.endsARunsCloneWhoseHoldWentWithItsAgent`, `VirtualMachineSupervisorTests.stopsASessionBoundCloneAsBefore`, `FileMachineStoreTests.listsMachinesByNameAndSkipsUnreadableBundles`, `DisposableRunQueueTests.aRunsCloneIsOwnedByOsmatesd`, `AgentGateTests.refusesChangingBackups`, `PeerRoleTests.anAgentCannotChangeBackups`, `DaemonRequestAuditTests.recordsAChangeOfBackups`, `MessageEnvelopeTests.roundTripsBackupsAndSpace`, `VirtualMachineToolboxDiskTests`, `VirtualMachineToolboxDiskTests.saysWhatTheBundleAndEachSnapshotTake`, `VirtualMachineToolboxDiskTests.saysARunsCloneGoesWithItsRun`, `VirtualMachineToolboxSnapshotTests.snapshotsSayWhatEachSnapshotsFilesTake`, `LibraryModelTests`, `LibraryModelTests.turnsBackupsOnThroughOsmatesd`, `LibraryModelTests.saysWhyBackupsDidNotChange`, `LibraryModelTests.refreshesTheBackupSettingWhenSettingsShows`, `LibraryModelTests.asksSpaceOnlyOutsideThePoll`, `LibraryModelTests.thePollLeavesTheSpaceRequestToAnswer`, `SnapshotsModelTests.aRowSaysWhatItsFilesTake`, `IntegrationTests.DiskFormats`, `IntegrationTests.ForcedStops`, `VirtualMachineRootDiskImageTests`.

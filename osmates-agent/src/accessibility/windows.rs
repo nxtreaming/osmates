@@ -7,6 +7,9 @@ use std::marker::PhantomData;
 use std::ptr;
 use std::time::{Duration, Instant};
 
+use osmates_agent::tree::walk::{
+    Bounds, Check, Fault, Pattern, Props, Rect, Refusal, Root, Source, decode_units,
+};
 use windows::Win32::Foundation::{E_ACCESSDENIED, ERROR_TIMEOUT, HWND, RECT, S_OK};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
@@ -63,9 +66,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::uia::{self, Call, Desktop, Detail, Focus, Patterns, RangeProps, Raw, Window};
-use super::walk::{
-    Bounds, Check, Fault, Pattern, Props, Rect, Refusal, Root, Source, decode_units,
-};
 use super::{Action, Scope};
 
 const MAX_WINDOWS: usize = 4096;

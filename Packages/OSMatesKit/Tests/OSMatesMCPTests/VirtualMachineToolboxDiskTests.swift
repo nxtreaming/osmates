@@ -10,7 +10,7 @@ import Testing
 @Suite struct VirtualMachineToolboxDiskTests {
     static let machine = MachineConfiguration(
         name: "windev", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30, network: nil,
-        account: GuestAccount(user: "dat"))
+        account: GuestAccount(user: "me"))
 
     static func layout(_ extents: Int) -> DiskLayout {
         DiskLayout(extents: extents, compactedSize: 48 << 30)

@@ -9,7 +9,7 @@ import Testing
 @Suite struct VirtualMachineToolboxDiscTests {
     static let machine = MachineConfiguration(
         name: "windev", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30, network: nil,
-        account: GuestAccount(user: "dat"))
+        account: GuestAccount(user: "me"))
 
     static func info(_ drives: [DiscDrive]?) -> MachineInfo {
         MachineInfo(
@@ -18,11 +18,11 @@ import Testing
     }
 
     @Test func namesTheDiscItsPathAndAnEmptyDrive() {
-        let disc = URL(filePath: "/Users/dat/Downloads/osmdisc1.iso")
+        let disc = URL(filePath: "/Users/me/Downloads/osmdisc1.iso")
         let text = VirtualMachineToolbox.describe(
             Self.info([DiscDrive(disc: disc), DiscDrive(disc: URL(filePath: "/m/agent.iso"), isRequired: true)])
         ).description
-        #expect(text.contains("Disc drive 1: osmdisc1.iso (/Users/dat/Downloads/osmdisc1.iso)"))
+        #expect(text.contains("Disc drive 1: osmdisc1.iso (/Users/me/Downloads/osmdisc1.iso)"))
         #expect(text.contains("Disc drive 2: agent.iso (/m/agent.iso, OSMates' own)"))
         #expect(VirtualMachineToolbox.describe(Self.info([DiscDrive()])).description.contains("Disc drive 1: empty"))
         #expect(!VirtualMachineToolbox.describe(Self.info(nil)).description.contains("Disc drive"))

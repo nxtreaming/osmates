@@ -26,12 +26,6 @@ public enum VmnetError: Error, Sendable, Equatable {
         self = .refused(operation, status: status.rawValue)
     }
 
-    public var operation: Operation {
-        switch self {
-        case .refused(let operation, _), .noAnswer(let operation, _), .pending(let operation, _): operation
-        }
-    }
-
     public func problem(at step: HostNetworkProblem.Step) -> HostNetworkProblem {
         switch self {
         case .refused(_, let status):

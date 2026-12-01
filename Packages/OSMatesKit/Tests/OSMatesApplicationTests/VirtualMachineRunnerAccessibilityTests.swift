@@ -64,7 +64,7 @@ import Testing
 
         // A new connection to the agent renews it, so the guest answers that the older ref is stale.
         machine.guest.disconnect()
-        try await display.eventually { machine.guest.isConnected }
+        try await eventually { machine.guest.isConnected }
         await #expect(throws: ServiceError.staleElement(ref: "kqzxw2", reason: FakeGuestAgent.staleReason)) {
             try await act(runner, "kqzxw2")
         }
@@ -146,7 +146,7 @@ import Testing
         _ = try await read(runner)
         machine.holdInput()
         let typing = Task { try await runner.perform([.type("abc")], by: .agent) }
-        try await display.eventually { machine.performed.contains(.type("abc")) }
+        try await eventually { machine.performed.contains(.type("abc")) }
 
         let acting = Task { try await act(runner, "kqzxw2") }
         try await Task.sleep(for: .milliseconds(100))
@@ -165,10 +165,10 @@ import Testing
         machine.guest.holdsActs = true
 
         let acting = Task { try await act(runner, "kqzxw2") }
-        try await display.eventually { machine.guest.heldActs == 1 }
+        try await eventually { machine.guest.heldActs == 1 }
         machine.windowInput(.press(Keystroke(.a)))
         try await runner.perform([.type("xy")], by: .agent)
-        try await display.eventually { machine.performed.contains(.press(Keystroke(.a))) }
+        try await eventually { machine.performed.contains(.press(Keystroke(.a))) }
 
         #expect(machine.guest.heldActs == 1)
         machine.guest.holdsActs = false
@@ -193,7 +193,7 @@ import Testing
     @Test func aPausedMachineRefusesBoth() async throws {
         let (runner, _, run, machine) = try await running()
         machine.emit(.paused(.volumeFull(path: "/")))
-        try await display.eventually { await runner.pauseReason != nil }
+        try await eventually { await runner.pauseReason != nil }
 
         for request in [
             GuestRequest.accessibilityTree(.tree(.init(), mode: .full)),
@@ -210,12 +210,12 @@ import Testing
         let (runner, _, run, machine) = try await running()
         machine.holdInput()
         let typing = Task { try await runner.perform([.type("abc")], by: .agent) }
-        try await display.eventually { machine.performed.contains(.type("abc")) }
+        try await eventually { machine.performed.contains(.type("abc")) }
         let acting = Task { try await act(runner, "kqzxw2") }
         try await Task.sleep(for: .milliseconds(100))
 
         machine.emit(.paused(.volumeFull(path: "/")))
-        try await display.eventually { await runner.pauseReason != nil }
+        try await eventually { await runner.pauseReason != nil }
         machine.releaseInput()
 
         _ = try? await typing.value
@@ -263,7 +263,7 @@ import Testing
         let first = try await read(runner, .tree(.init(), mode: .full))
 
         machine.guest.disconnect()
-        try await display.eventually { machine.guest.isConnected }
+        try await eventually { machine.guest.isConnected }
 
         await #expect(throws: ServiceError.noSuchElementRead(first.id)) {
             try await read(runner, .changes(since: first.id, timeout: .seconds(5)))

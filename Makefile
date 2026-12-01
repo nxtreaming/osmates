@@ -217,7 +217,7 @@ fuzz: fuzz-names $(addprefix fuzz-,$(FUZZ_HALVES)) ## Run fuzz targets with cove
 
 fuzz-swift fuzz-agent: fuzz-names
 
-fuzz-names: ## Check the requested fuzz target names.
+fuzz-names:
 	@for target in $(FUZZ_NAMES); do \
 		case $$target in \
 		agent_*) folder="$(AGENT)/fuzz/corpus/$$target" ;; \
@@ -334,7 +334,7 @@ soak-week: $(TEST_GUEST)/Image
 benchmark: $(BENCH_TOOLS)/macos/iperf3 $(FIO_MSI) $(METAL_PROBE)
 
 ## Registers the LaunchAgent for the run and unregisters it afterwards.
-integration-locked: build agent-variant $(STATE_PROBE) ## Run integration while the integration lock is held.
+integration-locked: build agent-variant $(STATE_PROBE)
 	PACKAGE="$(PACKAGE)" ATTACHMENTS="$(ATTACHMENTS)" ATTACHMENTS_PATH="$(abspath $(ATTACHMENTS))" \
 		INTEGRATION_FILTER='$(INTEGRATION_FILTER)' OSMATES_APP="$(abspath $(APP))" OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		OSMATES_AGENT_VARIANT="$(abspath $(AGENT_VARIANT))" OSMATES_STATE_PROBE="$(abspath $(STATE_PROBE))" \
@@ -354,7 +354,7 @@ endif
 
 ## Installs the Windows suite's base from OSMATES_WINDOWS_ISO and keeps it stopped, or names the one that matches the
 ## tree (ADR-0055); with SOAK_APP, that app makes it and nothing is built (ADR-0118).
-windows-base-locked: $(if $(SOAK_APP),,build) ## Run windows-base while the integration lock is held.
+windows-base-locked: $(if $(SOAK_APP),,build)
 	mkdir -p $(ATTACHMENTS)
 	OSMATES_WINDOWS_MAKE_BASE=1 OSMATES_APP="$(abspath $(if $(SOAK_APP),$(SOAK_APP),$(APP)))" \
 		OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
@@ -369,7 +369,7 @@ endif
 
 ## Installs the macOS suite's base from OSMATES_MACOS_IPSW, `latest` or an IPSW file, and keeps it stopped, or names the
 ## one that matches the tree and this Mac (ADR-0112).
-macos-base-locked: build ## Run macos-base while the integration lock is held.
+macos-base-locked: build
 	mkdir -p $(ATTACHMENTS)
 	OSMATES_MACOS_MAKE_BASE=1 OSMATES_APP="$(abspath $(APP))" OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		swift test --package-path $(PACKAGE) --filter 'IntegrationTests/MacOS/makesABase' \
@@ -385,7 +385,7 @@ macos-base-locked: build ## Run macos-base while the integration lock is held.
 ## in a login session that had no login run yet starts the library's machines set to start at login, so the run refuses
 ## while one is (ADR-0123). It stops before registering if Xcode signed the test runner with App Sandbox, and
 ## UITEST_FILTER runs some classes or tests of the plan.
-uitest-locked: build ## Run uitest while the integration lock is held.
+uitest-locked: build
 	LIBRARY="$(LIBRARY)" RUNNER="$(RUNNER)" APP="$(APP)" PROJECT="$(PROJECT)" SCHEME="$(SCHEME)" \
 		CONFIGURATION="$(CONFIGURATION)" DERIVED_DATA="$(DERIVED_DATA)" TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		OSMATES_WINDOWS_ISO="$(OSMATES_WINDOWS_ISO)" OSMATES_MACOS_IPSW="$(OSMATES_MACOS_IPSW)" \
@@ -399,7 +399,7 @@ uitest-locked: build ## Run uitest while the integration lock is held.
 ## same commit in the same boot of the Mac. Its report and record are in .build/soak/<run> (ADR-0118). The official app
 ## imports OSMATES_SOAK_OFFLINE_FILE, an activation file made for this Mac, before the clone's first start, and is built
 ## as make edition builds it (ADR-0212).
-soak-locked: ## Run soak while the integration lock is held.
+soak-locked:
 	$(if $(SOAK_APP),,$(MAKE) --no-print-directory \
 		$(if $(and $(PRIVATE_EDITION),$(OSMATES_SOAK_OFFLINE_FILE)),edition,build) CONFIGURATION=Release)
 	mkdir -p .build/soak $(ATTACHMENTS)
@@ -416,7 +416,7 @@ soak-locked: ## Run soak while the integration lock is held.
 ## the whole run, as no other run may register its own osmatesd meanwhile; a run cut short, also by a restart of the
 ## Mac, goes on at the next make soak-week of the same request. Its report, JUnit and memory series are in
 ## .build/soak-week/<run> (ADR-0211).
-soak-week-locked: ## Run soak-week while the integration lock is held.
+soak-week-locked:
 	$(if $(SOAK_APP),,$(MAKE) --no-print-directory build CONFIGURATION=Release)
 	mkdir -p .build/soak-week $(ATTACHMENTS)
 	OSMATES_SOAK_WEEK=1 OSMATES_SOAK_WEEK_HOURS="$(SOAK_HOURS)" OSMATES_SOAK_FOLDER="$(abspath .build/soak-week)" \
@@ -426,7 +426,7 @@ soak-week-locked: ## Run soak-week while the integration lock is held.
 		swift test --package-path $(PACKAGE) --filter 'IntegrationTests/WeekSoak' \
 		--attachments-path "$(abspath $(ATTACHMENTS))"
 
-contract-locked: build ## Run contract while the integration lock is held.
+contract-locked: build
 	OSMATES_CONTRACT_CLIENTS="$(CLIENTS)" OSMATES_APP="$(abspath $(APP))" \
 		OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		swift test --package-path $(PACKAGE) --filter "IntegrationTests/ClientContract"
@@ -440,7 +440,7 @@ endif
 ## One guest at a time on clones of BENCH_MACHINE, with this tree's Release build and its osmatesd registered for the run;
 ## the samples, the commands, the Mac and the build, and the summary the site reads go into .build/benchmark/<run>
 ## (ADR-0171).
-benchmark-locked: ## Run benchmark while the integration lock is held.
+benchmark-locked:
 	$(MAKE) --no-print-directory build CONFIGURATION=Release
 	scripts/test/with-daemon.sh "$(abspath $(BENCH_APP))" python3 -I scripts/test/benchmark.py run \
 		--app "$(abspath $(BENCH_APP))" --machine "$(BENCH_MACHINE)" --guest-tools "$(abspath $(BENCH_TOOLS))" \
@@ -450,11 +450,11 @@ benchmark-locked: ## Run benchmark while the integration lock is held.
 
 ## The MCP TypeScript SDK's client, at the versions scripts/test/mcp-conformance pins, against this build's
 ## `osmates mcp serve` in both protocol eras, and with CONFORMANCE_MACHINE on a running clone of it (ADR-0171).
-mcp-conformance-locked: build ## Run mcp-conformance while the integration lock is held.
+mcp-conformance-locked: build
 	scripts/test/with-daemon.sh "$(abspath $(APP))" scripts/test/mcp-conformance.sh "$(abspath $(APP))" \
 		$(CONFORMANCE_MACHINE)
 
-## A notarized DMG and its appcast in .build/release/$(VERSION), the same here and in CI (ADR-0083).
+## A notarized DMG and its appcast in .build/release/$(VERSION) (ADR-0083).
 release: $(LIBTPMS) $(VIRGL) ## Create a signed, notarized release and appcast.
 	@test -n "$(VERSION)" || { echo "Set VERSION to MARKETING_VERSION, such as make release VERSION=0.2.0." >&2; exit 64; }
 	OSMATES_FEED_URL="$(OSMATES_FEED_URL)" OSMATES_DOWNLOADS="$(OSMATES_DOWNLOADS)" R2_FOLDER="$(R2_FOLDER)" \
@@ -484,7 +484,7 @@ TEST_GUEST_HASH := $(shell scripts/test/make-test-guest.sh --inputs-hash)
 $(TEST_GUEST)/Image: $(if $(filter $(TEST_GUEST_HASH),$(shell cat $(TEST_GUEST)/inputs.sha256 2> /dev/null)),,FORCE)
 	scripts/test/make-test-guest.sh
 
-FORCE: ## Force prerequisites to be checked.
+FORCE:
 
 format: ## Format Swift and Rust sources.
 	xcrun swift-format format --in-place --recursive --parallel $(SWIFT_SOURCES)
@@ -495,7 +495,7 @@ shell-check: ## Check shell syntax with each script's declared shell.
 	sh scripts/check/shell-syntax.sh
 
 ## The Windows agent's build script compiles its version resource with llvm-mingw's windres (ADR-0089). The interface
-## check holds CONTRIBUTING.md's interface conventions and the String Catalogs' keys.
+## check holds docs/development/conventions.md's interface conventions and the String Catalogs' keys.
 lint: shell-check ## Check source formatting and conventions.
 	@missing=0; for file in docs/adr/[0-9]*.md; do \
 		if ! grep -Fq "$${file##*/}" docs/adr/README.md; then \
@@ -504,6 +504,8 @@ lint: shell-check ## Check source formatting and conventions.
 	 done; exit $$missing
 	xcrun swift-format lint --strict --recursive --parallel $(SWIFT_SOURCES)
 	scripts/check/check-interface.sh
+	scripts/check/check-schemas.sh
+	scripts/check/check-links.sh
 	scripts/build/fetch-llvm-mingw.sh .build/llvm-mingw
 	cd $(AGENT) && cargo fmt --check
 	cd $(AGENT) && rustfmt --edition 2024 --check fuzz/fuzz_targets/*.rs

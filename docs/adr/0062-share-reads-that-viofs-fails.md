@@ -127,12 +127,12 @@ Other ways that leave `viofs` alone:
    > We run with Secure Boot on and can only use signed drivers. Could the fix go out in a release with the Arm64 viofs
    > attestation-signed, as 0.1.302's is?
 
-7. **Taking the fix.** When a release carries PR 1633 or 1669 with an attestation-signed Arm64 `viofs`, OSMates takes
-   it as `ThirdParty/virtio-win` says, every driver together, and runs `shares-reads`' two readers for 10 rounds beside
-   12 spinners at a host load of 13 to 26, as measured, with no in-page error. Every round failed here, so the share
-   of failing rounds is at least 0.74 with 95% confidence, and at that share 4 clean rounds already leave less than a 1%
-   chance that the error is still there. Then the read again of point 2, `shares`' retry, the known issue and
-   `shares-reads`' known-issue line go. Machines get the driver through driver updates, or are created again.
+7. **Taking the fix.** When a release carries PR 1633 or 1669 with an attestation-signed Arm64 `viofs`, OSMates takes it
+   as `ThirdParty/virtio-win` says, every driver together, and runs `shares-reads`' two readers for 10 rounds beside 12
+   spinners, as measured, with no in-page error. Every round failed there, so the share of failing rounds is at least
+   0.74 with 95% confidence, and at that share 4 clean rounds already leave less than a 1% chance that the error is
+   still there. Then the read again of point 2, `shares`' retry, the known issue and `shares-reads`' known-issue line
+   go. Machines get the driver through driver updates, or are created again.
 
 ## Consequences
 
@@ -160,5 +160,3 @@ Other ways that leave `viofs` alone:
 - Point 3 is amended by
   [ADR-0092](0092-publishing-docs-with-each-release.md): the known
   issue is in `docs/guide/known-issues.md`, not the README.
-
-Tests: `reads_again_after_a_failed_page_in`, `stops_after_three_reads`, `does_not_read_again_after_another_error`, `reads_on_from_its_own_offset`, `WindowsSuitePlanTests.listsTheSuitesSteps`, `IntegrationTests.Windows`.

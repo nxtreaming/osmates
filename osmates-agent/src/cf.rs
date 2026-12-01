@@ -4,7 +4,7 @@
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
-use crate::accessibility::walk::{VALUE_CHARS, decode_units};
+use osmates_agent::tree::walk::{VALUE_CHARS, decode_units};
 
 pub type Raw = *const c_void;
 
@@ -421,9 +421,9 @@ mod tests {
     fn a_file_url_string_names_its_path() {
         for (path, folder, read) in [
             (
-                "/Users/dat/Ghi chú 😀.txt",
+                "/Users/me/Ghi chú 😀.txt",
                 false,
-                "/Users/dat/Ghi chu\u{301} 😀.txt",
+                "/Users/me/Ghi chu\u{301} 😀.txt",
             ),
             ("/tmp/a b", true, "/tmp/a b"),
         ] {

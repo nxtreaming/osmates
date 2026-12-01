@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesProcess
 
 // Starts the agent's program as a shell would, so a bare name is found on PATH (ADR-0203).
 public struct HostAgentPrograms: AgentPrograms {

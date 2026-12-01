@@ -4,7 +4,7 @@ These limits can affect a plan. For problems in features that exist, see [Fix a 
 
 ## Devices, sound and graphics
 
-- Machines that don't run on [OSMates' own engine](linux.md#run-a-server-on-osmates-own-engine) may refuse USB cameras, microphones and Bluetooth adapters. Windows machines take them, as [Use USB devices](usb.md) shows.
+- A USB camera, microphone or Bluetooth adapter can fail to attach. See [A camera or microphone doesn't attach](known-issues.md#a-camera-or-microphone-doesnt-attach).
 - Linux machines other than [Debian 13 Desktop and Omarchy](settings.md#hear-and-record-sound) have no sound, unless they [run on OSMates' own engine](linux.md#run-a-server-on-osmates-own-engine).
 - Linux 3D needs [3D acceleration](linux-use.md#use-3d-acceleration). It gives OpenGL ES 3.0, OpenGL 2.1 and, on Linux 7.2 or later, Vulkan 1.4.
 - A Linux machine with 3D acceleration on can't be suspended or keep memory in a snapshot.

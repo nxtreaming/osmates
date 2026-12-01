@@ -29,7 +29,7 @@ extension NoticesTests {
                 .overMemoryBudget(machine: person, name: "dev", memory: Self.memory(over: true)),
                 .overMemoryBudget(machine: agents, name: "sandbox", memory: Self.memory(over: true)),
             ])
-        try await eventually { presenter.openings.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { presenter.openings.count == 1 }
     }
 
     @Test func withdrawsTheMemoryNotice() async throws {
@@ -102,16 +102,16 @@ extension NoticesTests {
         defer { running.cancel() }
 
         note(notices, .memoryOverBudget(Self.memory(over: true)), id, "dev")
-        try await eventually { seen.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.count == 1 }
         note(notices, .memoryWithinBudget(Self.memory(over: false)), id, "dev")
-        try await eventually { seen.count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.count == 2 }
         note(notices, .memoryOverBudget(Self.memory(over: true)), id, "dev")
-        try await eventually { clock.sleepers == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { clock.sleepers == 1 }
         clock.advance(by: timing.repeatAfter - .seconds(1))
         try await settle(notices)
         #expect(seen.count == 2, "not before the half hour ends")
         clock.advance(by: .seconds(1))
-        try await eventually { seen.count == 3 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.count == 3 }
 
         let again = try #require(seen.last)
         #expect(again.id == .memory(id) && !again.isWithdrawn)
@@ -131,7 +131,7 @@ extension NoticesTests {
             note(notices, .memoryWithinBudget(Self.memory(over: false)), id, name)
             note(notices, .memoryOverBudget(Self.memory(over: true)), id, name)
         }
-        try await eventually { clock.sleepers == machines.count }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { clock.sleepers == machines.count }
         note(notices, .memoryWithinBudget(Self.memory(over: false)), within, "a")
         note(notices, .state(.stopped, detail: nil), stopped, "b")
         note(notices, .deleted, deleted, "c")
@@ -164,7 +164,7 @@ extension NoticesTests {
         defer { running.cancel() }
 
         note(notices, .memoryOverBudget(Self.memory(over: true)), id, "dev")
-        try await eventually { seen.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.count == 1 }
         note(notices, .state(.failed, detail: nil), id, "dev")
         try await settle(notices)
 

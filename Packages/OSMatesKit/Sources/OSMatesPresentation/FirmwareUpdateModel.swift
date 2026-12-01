@@ -20,7 +20,6 @@ public final class FirmwareUpdateModel {
         case unavailable
     }
 
-    public let machine: VirtualMachineID
     public private(set) var info: MachineInfo?
     // A refusal before the job, the service's error, or the job's failure, with the actions it offers.
     public private(set) var problem: (any Error)?
@@ -33,8 +32,7 @@ public final class FirmwareUpdateModel {
     private var following: Task<Void, Never>?
     private var isStarting = false
 
-    public init(machine: VirtualMachineID, jobs: any JobService, poll: Duration = .seconds(1)) {
-        self.machine = machine
+    public init(jobs: any JobService, poll: Duration = .seconds(1)) {
         self.jobs = jobs
         self.poll = poll
     }

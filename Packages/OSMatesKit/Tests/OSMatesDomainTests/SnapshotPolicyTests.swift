@@ -162,7 +162,7 @@ import Testing
     static func machine(_ policy: SnapshotPolicy = .standard, isEphemeral: Bool = false) -> MachineConfiguration {
         MachineConfiguration(
             name: "dev", cpuCount: 2, memorySize: 4 << 30, diskSize: 32 << 30, network: nil,
-            account: GuestAccount(user: "dat"), isEphemeral: isEphemeral, snapshotPolicy: policy)
+            account: GuestAccount(user: "me"), isEphemeral: isEphemeral, snapshotPolicy: policy)
     }
 
     @Test func aRevertSavesTheDisksOrTheWholeMachineByState() {
@@ -217,9 +217,9 @@ import Testing
     @Test func aMemorySnapshotKeepsItsDisc() throws {
         let record = SnapshotRecord(
             name: "x", createdAt: Date(timeIntervalSince1970: 5000), includesMemory: true,
-            hardware: SnapshotPolicyTests.hardware, networkPath: .direct, disc: URL(filePath: "/Users/dat/x.iso"))
+            hardware: SnapshotPolicyTests.hardware, networkPath: .direct, disc: URL(filePath: "/Users/me/x.iso"))
         let decoded = try SnapshotRecord.decode(record.encoded())
-        #expect(decoded == record && decoded.disc == URL(filePath: "/Users/dat/x.iso"))
+        #expect(decoded == record && decoded.disc == URL(filePath: "/Users/me/x.iso"))
     }
 
     @Test func automaticNamesFitOneHundredCharacters() {

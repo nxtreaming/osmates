@@ -22,7 +22,7 @@ class NamesTest < Minitest::Test
 
   def test_a_share_name_comes_from_the_guest_path
     assert_equal "vagrant", OSM::Core::Names.share("/vagrant")
-    assert_equal "home-dat-src", OSM::Core::Names.share("/home/dat/src/")
+    assert_equal "home-me-src", OSM::Core::Names.share("/home/me/src/")
     assert_equal "C-vagrant", OSM::Core::Names.share("C:\\vagrant")
     assert_equal "srv-my app", OSM::Core::Names.share("/srv/my app")
     assert_equal "root", OSM::Core::Names.share("/")

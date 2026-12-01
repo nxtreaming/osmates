@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-09
 ---
 
@@ -116,16 +116,3 @@ In the code, `MachineTemplate` is a creator's image (ADR-0047). Here a template 
 - Point 8 is extended by [ADR-0197](0197-organization-images-and-their-signatures.md) on 2026-11-13: the creator lists
   the organization's images after the library's templates; choosing one pulls it by its digest when the library has
   no template from it, and makes the machine once the pull's checks passed.
-
-Tests: `TemplateMachineTests`, `TemplateDiskTests.aTemplatesFilesStayAsTheyAreWhileItsMachineRuns`,
-`VirtualMachineSupervisorTests.aTemplateNeverStarts`,
-`VirtualMachineSupervisorTests.aTemplateTakesNoSettingSnapshotRevertGrowthOrCompaction`,
-`VirtualMachineSupervisorTests.aTemplateAndItsSnapshotsCanBeDeletedWithoutItsMachines`,
-`VirtualMachineSupervisorTests.onlyAShutDownMachineThatStaysBecomesATemplate`,
-`VirtualMachineSupervisorTests.aTemplateStartsAtNoLoginAndStaysAsItWasMade`,
-`VirtualMachineSupervisorTests.itsClonesAreMachinesThatRecordTheTemplate`,
-`AgentGateTests.refusesMakingTemplatesAndClonesThem`, `PeerRoleTests.anAgentCannotMakeOrRemoveATemplate`,
-`DaemonRequestAuditTests`, `ExplanationTextTests.kindsSayWhetherToTryAgainOrHandOverAnotherFile`,
-`VirtualMachineToolboxTemplateTests`, `TemplateActionsTests`, `ActionPlacementTests`,
-`MachineCreatorModelTests.makesAMachineFromATemplate`, `CreatorScreenshots.fromATemplate`,
-`IntegrationTests.Templates`.

@@ -25,10 +25,10 @@ import Testing
         }
         let into = try await channel(guest, ["tar", "-x", "-f", "-"], takesInput: true)
         let sent = try await GuestArchiveStream.send(
-            try host.archive("/Users/dat/a", as: "a"), to: into, failure: "unpack"
+            try host.archive("/Users/me/a", as: "a"), to: into, failure: "unpack"
         ) { _ in }
-        #expect(guest.commands.last?.standardInput == Data("tar of /Users/dat/a as a".utf8))
-        #expect(sent == 24)
+        #expect(guest.commands.last?.standardInput == Data("tar of /Users/me/a as a".utf8))
+        #expect(sent == 23)
 
         let from = try await channel(guest, ["tar", "-c", "-f", "-"])
         let received = try await GuestArchiveStream.receive(

@@ -3,8 +3,7 @@
 The event loops, channels and HTTP/1.1 codec under `osmates-remoted`'s listeners
 ([ADR-0150](../../docs/adr/0150-local-mcp-over-authenticated-http.md)), a Swift
 package only the helper links: NIOCore, NIOPosix, NIOHTTP1 with its copy of llhttp, NIOWebSocket with its copy of
-FreeBSD's sha1.c, and what they take in. The build
-reads its version from the project's `Package.resolved`.
+FreeBSD's `sha1.c`, and what they take in. The build reads its version from the project's `Package.resolved`.
 
 - License: Apache-2.0, in `LICENSE.txt`, with the project's `NOTICE.txt`; NIOHTTP1's llhttp is MIT, in
   `LICENSE-llhttp.txt`, the file `Sources/CNIOLLHTTP/LICENSE` of the package, unchanged; NIOCore's atomics are built

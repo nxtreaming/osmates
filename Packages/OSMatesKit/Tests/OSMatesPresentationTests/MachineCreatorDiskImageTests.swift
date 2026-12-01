@@ -64,7 +64,7 @@ extension MachineCreatorModelTests {
     @Test func createsFromAFile() async throws {
         let model = try await linux()
         await model.chooseFile(try FakeHandedFiles.make(Data("qcow2".utf8), named: "noble.img"))
-        try await until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
         let job = try #require(await model.create())
         #expect(job.kind == .createMachine && job.machine == "linux")
         try await jobs.cancelJob(job.id)
@@ -77,7 +77,7 @@ extension MachineCreatorModelTests {
         model.imageInput = .url
         model.imageURL = Self.url.absoluteString
         #expect(model.problems(for: .image).map(\.reason) == [.checksumRequired(offered: nil)])
-        try await until { model.checksumOffer == offered }
+        try await eventually(timeout: .seconds(3)) { model.checksumOffer == offered }
         model.useOfferedChecksum()
         #expect(model.checksum == offered.absoluteString)
         #expect(model.problems(for: .image).isEmpty)
@@ -134,7 +134,7 @@ extension MachineCreatorModelTests {
         model.imageURL = Self.url.absoluteString
         model.checksum = Self.digest
         model.chooseUserData(Data("#cloud-config\n".utf8), named: "setup.yaml")
-        try await until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
         let job = try #require(await model.create())
         let status = try await jobs.job(job.id, waiting: .seconds(10))
         guard case .machine(let machine) = status.result else {

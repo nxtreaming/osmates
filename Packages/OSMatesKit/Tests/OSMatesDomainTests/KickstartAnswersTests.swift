@@ -15,10 +15,10 @@ import Testing
 
     @Test func namesTheKickstartTheAgentAndTheSetUp() {
         #expect(Set(answers.files.keys) == ["ks.cfg", "osmates-setup", "osmates-install"])
-        #expect(answers.files["osmates-install"] == CloudInitSeed.installScript(user: "dat"))
+        #expect(answers.files["osmates-install"] == CloudInitSeed.installScript(user: "me"))
         #expect(answers.files["osmates-setup"] == answers.setUpScript)
         let disc = InstallerAnswers.anaconda(answers)
-        #expect(disc.installer == .fedoraServer && disc.hostname == "srv" && disc.files == answers.files)
+        #expect(disc.files == answers.files)
         #expect(disc.volumeName == "OEMDRV", "the label Anaconda's initramfs reads ks.cfg from")
         #expect(InstallerAnswers.subiquity(AutoinstallAnswers(seed: Self.seed)).volumeName == "cidata")
         // Anaconda's initramfs also takes an OEMDRV volume for a driver disc, which a top-level ISO or rhdd3 makes.
@@ -46,8 +46,8 @@ import Testing
                     "bootloader --append='console=hvc0 console=tty0 systemd.tty.rows.hvc0=24 "
                         + "systemd.tty.columns.hvc0=80'",
                     "rootpw --lock",
-                    "user --name='dat' --uid=501 --shell=/bin/bash --lock",
-                    "sshkey --username='dat' 'ssh-ed25519 AAAA dat@mac'",
+                    "user --name='me' --uid=501 --shell=/bin/bash --lock",
+                    "sshkey --username='me' 'ssh-ed25519 AAAA me@mac'",
                     "services --enabled=sshd",
                     "firstboot --disable",
                     "reboot",
@@ -85,7 +85,7 @@ import Testing
         let plain = try lines(KickstartAnswers(seed: bare))
         #expect(plain.contains("lang 'en_US.UTF-8'") && plain.contains("timezone 'Etc/UTC' --utc"))
         #expect(plain.contains("keyboard --xlayouts='us'"))
-        #expect(plain.contains("user --name='dat' --shell=/bin/bash --lock"), "the image's ID without the Mac's")
+        #expect(plain.contains("user --name='me' --shell=/bin/bash --lock"), "the image's ID without the Mac's")
         #expect(plain.contains("network --device='02:05:a7:de:00:01' --bootproto=dhcp --activate --hostname='srv'"))
 
         var french = Self.seed
@@ -102,9 +102,9 @@ import Testing
         let keys = try lines(KickstartAnswers(seed: keyed)).filter { $0.hasPrefix("sshkey ") }
         #expect(
             keys == [
-                "sshkey --username='dat' 'ssh-ed25519 AAAA one'",
-                "sshkey --username='dat' 'ssh-ed25519 BBBB two'",
-                #"sshkey --username='dat' 'ssh-rsa CCCC it'\''s'"#,
+                "sshkey --username='me' 'ssh-ed25519 AAAA one'",
+                "sshkey --username='me' 'ssh-ed25519 BBBB two'",
+                #"sshkey --username='me' 'ssh-rsa CCCC it'\''s'"#,
             ])
     }
 
@@ -155,7 +155,7 @@ import Testing
                 == server.dropFirst().filter { !$0.hasPrefix("@^") })
         #expect(try packages(answers) == ["@^server-product-environment"])
         let disc = InstallerAnswers.anaconda(workstation)
-        #expect(disc.installer == .fedoraWorkstation && disc.volumeName == "OEMDRV")
+        #expect(disc.volumeName == "OEMDRV")
     }
 
     // CentOS Stream's boot ISO holds no packages either: BaseOS and AppStream come from CentOS's metalinks, and the
@@ -172,7 +172,6 @@ import Testing
         #expect(written.prefix(3).map(String.init) == sources)
         #expect(Array(written.dropFirst(3)) == Array(try lines(answers).dropFirst()))
         #expect(centOS.setUpScript == answers.setUpScript, "SELinux and sudo as on Fedora Server")
-        #expect(InstallerAnswers.anaconda(centOS).installer == .centOSStream)
     }
 
     // The account has no password: GDM signs it in by itself, GNOME neither locks nor sleeps, and toolkits turn on
@@ -243,7 +242,7 @@ import Testing
         let positions = steps.map { script.range(of: $0)?.lowerBound }
         #expect(positions.allSatisfy { $0 != nil })
         #expect(positions.compactMap(\.self) == positions.compactMap(\.self).sorted(), "in order")
-        #expect(script.contains("user='dat'\n") && script.contains("sudoers=/etc/sudoers.d/90-osmates\n"))
+        #expect(script.contains("user='me'\n") && script.contains("sudoers=/etc/sudoers.d/90-osmates\n"))
         #expect(script.contains(": > /run/osmates-setup-failed\n"), "the error script then stays quiet")
         #expect(!script.contains("installed"), "the installer's system never says it")
         let quoted = CloudInitSeed(instanceID: "1", hostname: "a", user: "a'b", macAddress: Self.seed.macAddress)

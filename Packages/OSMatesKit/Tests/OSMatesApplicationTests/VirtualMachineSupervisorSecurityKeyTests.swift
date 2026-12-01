@@ -14,7 +14,7 @@ extension VirtualMachineSupervisorTests {
                 code: URL(filePath: "/firmware/code.fd"), variables: URL(filePath: "/machine/nvram.bin"),
                 processor: .standard))
         spec.guestSystem = .windows
-        spec.securityKey = URL(filePath: "/Users/dat/OSMates/other.osmates/security-key.json")
+        spec.securityKey = URL(filePath: "/Users/me/OSMates/other.osmates/security-key.json")
         #expect(spec.takesSecurityKey)
 
         await #expect(throws: ServiceError.self) { _ = try await supervisor.start(spec) }

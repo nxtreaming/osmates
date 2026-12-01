@@ -38,7 +38,7 @@ public final class PairingModel {
     @ObservationIgnored private var hosting = 0
     // osmatesd answers each request on its own task and its window has no attempt of its own, so opens, codes and
     // closes go one at a time: a close sent beside a later open could otherwise end the new window.
-    @ObservationIgnored private let hostCalls = SerialQueue()
+    @ObservationIgnored private let hostCalls = TurnQueue()
     @ObservationIgnored private var channel: (any LineChannel)?
     @ObservationIgnored private var joinReading: Task<Void, Never>?
     // A leave or a later join makes an earlier join's connection and lines stale.
@@ -57,8 +57,8 @@ public final class PairingModel {
         hostFollowing?.cancel()
         host = .opening
         failure = nil
-        await hostCalls.enter()
-        defer { hostCalls.leave() }
+        await hostCalls.take()
+        defer { hostCalls.pass() }
         guard current == hosting else { return }
         let status: PairingStatus
         do {
@@ -111,8 +111,8 @@ public final class PairingModel {
     // What the person typed; spaces and a hyphen between the digits are fine.
     public func type(_ code: String) async {
         let current = hosting
-        await hostCalls.enter()
-        defer { hostCalls.leave() }
+        await hostCalls.take()
+        defer { hostCalls.pass() }
         guard current == hosting else { return }
         do {
             let typed = try await service.typePairingCode(code)
@@ -141,8 +141,8 @@ public final class PairingModel {
         host = nil
         failure = nil
         guard !paired else { return }
-        await hostCalls.enter()
-        defer { hostCalls.leave() }
+        await hostCalls.take()
+        defer { hostCalls.pass() }
         try? await service.closePairingWindow()
     }
 

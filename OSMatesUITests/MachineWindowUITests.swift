@@ -583,19 +583,19 @@ final class EngineWindowUITests: EngineWindowUITestCase {
     func testTypesIntoTheShellAfterAClick() {
         capture()
 
-        display.typeText("echo ui03-typed\n")
+        display.typeText("echo window-typed\n")
 
-        expectConsole("\nui03-typed")
+        expectConsole("\nwindow-typed")
     }
 
     func testReleasesTheKeyboardWithControlOption() {
         capture()
         releaseWithTheChord()
 
-        display.typeText("echo ui03-released\n")
+        display.typeText("echo window-released\n")
         Thread.sleep(forTimeInterval: 2)
 
-        XCTAssertFalse(console.contains("ui03-released"))
+        XCTAssertFalse(console.contains("window-released"))
         worker.typeKey("m", modifierFlags: .command)
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { !self.window.isHittable }, "⌘M is the Mac's once released")
     }
@@ -605,14 +605,14 @@ final class EngineWindowUITests: EngineWindowUITestCase {
         toolbarButton("Pause").click()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.status?.state == .paused })
 
-        let refused = (try? UITestSupport.osmates("vm", "type", spec.id.description, "echo ui03-held\n")) == nil
+        let refused = (try? UITestSupport.osmates("vm", "type", spec.id.description, "echo window-held\n")) == nil
         XCTAssertTrue(refused, "an agent's input is refused while paused")
         toolbarButton("Resume").click()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.status?.state == .running })
         capture()
-        display.typeText("echo ui03-resumed\n")
-        expectConsole("\nui03-resumed")
-        XCTAssertFalse(console.contains("ui03-held"))
+        display.typeText("echo window-resumed\n")
+        expectConsole("\nwindow-resumed")
+        XCTAssertFalse(console.contains("window-held"))
     }
 
     // The firmware ignores the power button: the machine runs on, says so, and still takes keys; Force Stop asks.
@@ -622,8 +622,8 @@ final class EngineWindowUITests: EngineWindowUITestCase {
             UITestSupport.waitUntil(timeout: 10) { self.status?.detail == "The guest was asked to shut down." })
         XCTAssertEqual(status?.state, .running)
         capture()
-        display.typeText("echo ui03-still\n")
-        expectConsole("\nui03-still")
+        display.typeText("echo window-still\n")
+        expectConsole("\nwindow-still")
 
         chooseMachineMenu("Force Stop…")
         let force = window.sheets.buttons["Force Stop"]

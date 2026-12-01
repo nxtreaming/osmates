@@ -33,8 +33,6 @@ struct VMDKDescriptor: Equatable {
     var extents: [Extent]
     var encrypted: Bool
 
-    var capacity: UInt64 { extents.reduce(0) { $0 + $1.sectors } }
-
     var format: ImportFormat {
         switch createType.lowercased() {
         case "monolithicsparse": .vmdkSparse

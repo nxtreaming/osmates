@@ -38,9 +38,9 @@ struct DesktopSetUpReportTests {
         let reset = "\u{1B}[!p\u{1B}]104\u{07}\u{1B}[?7h\u{1B}[6n\u{1B}[32766;32766H\u{1B}[6n"
         let failed = "\(reset)\r\nOSMATES-DESKTOP failed update: exit 100\r\n"
         #expect(DesktopSetUpReport.read(failed) == DesktopSetUpReport(failure: "update: exit 100"))
-        let installed = "\r\r\nDebian GNU/Linux 13 lx03-p1 hvc0\r\n\r\nlx03-p1 login: \r\nOSMATES-DESKTOP installed\r\n"
+        let installed = "\r\r\nDebian GNU/Linux 13 guest-1 hvc0\r\n\r\nguest-1 login: \r\nOSMATES-DESKTOP installed\r\n"
         #expect(DesktopSetUpReport.read(installed) == DesktopSetUpReport(installed: true))
-        #expect(DesktopSetUpReport.read("lx03-p1 login: OSMATES-DESKTOP installed\r\n") == DesktopSetUpReport())
+        #expect(DesktopSetUpReport.read("guest-1 login: OSMATES-DESKTOP installed\r\n") == DesktopSetUpReport())
     }
 
     @Test func aFailureIsCutAndControlCharactersAreRefused() {

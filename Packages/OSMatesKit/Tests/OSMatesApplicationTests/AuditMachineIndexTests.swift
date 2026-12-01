@@ -19,7 +19,7 @@ import Testing
         let clock = clock
         return AuditTrail(
             store: store, heads: heads,
-            identity: AuditTrail.Identity(build: "abc", version: "1.0", processIdentifier: 4242, account: "dat"),
+            identity: AuditTrail.Identity(build: "abc", version: "1.0", processIdentifier: 4242, account: "me"),
             retention: AuditRetention(fileSize: 2048), saved: saved, now: { clock.now })
     }
 
@@ -50,7 +50,7 @@ import Testing
         for index in 0..<12 {
             var machine = MachineConfiguration(
                 name: "m\(index)", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, network: nil,
-                account: GuestAccount(user: "dat"))
+                account: GuestAccount(user: "me"))
             machine.isEphemeral = index.isMultiple(of: 3)
             machine.creator = index.isMultiple(of: 2) ? "claude-key" : nil
             trail.note(
@@ -86,7 +86,7 @@ import Testing
         // Made again after its deletion.
         var again = MachineConfiguration(
             name: "m0", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, network: nil,
-            account: GuestAccount(user: "dat"))
+            account: GuestAccount(user: "me"))
         again.id = ids[0]
         count = Int(await trail.snapshot().head?.seq ?? 0) + 1
         trail.note(
@@ -215,16 +215,8 @@ import Testing
         #expect(saved.saved[oldest] != nil)
         clock.advance(minutes: 91 * 24 * 60)
         try await record("info", AuditMachine(name: "m1"), in: trail)
-        try await eventually { !store.names.contains(oldest) }
+        try await eventually(timeout: .seconds(20)) { !store.names.contains(oldest) }
         #expect(saved.saved[oldest] == nil)
         #expect(try await reader(trail).auditMachines() == Self.scan(store.auditFiles))
-    }
-
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(20)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
     }
 }

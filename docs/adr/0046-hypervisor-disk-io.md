@@ -36,20 +36,20 @@ NVMe 1.4 sets what a faster controller must keep:
   can be enabled again (3.1.5, 3.1.6). Delete I/O Submission Queue completes after the queue's commands (5.6). The
   host finds new completions by their phase tag (4.6).
 
-What the guests do, from the controller's log on the development machine: EDK2 creates two queue pairs without
+What the guests do, from the controller's log: EDK2 creates two queue pairs without
 Number of Queues. StorNVMe asks for 8 submission and 4 completion queues, sets Interrupt Coalescing to 0 and no
 Interrupt Vector Configuration, and puts two submission queues of 1024 entries on each completion queue, on vectors
 1 to 4. Linux never sets Features 08h or 09h.
 
 NVMe 1.3 added Doorbell Buffer Config (7Ch, OACS bit 8) for emulated controllers: the driver writes its doorbells
 to memory as well, and writes the register only when the controller's event index asks for it. Microsoft's command
-table lists 7Ch for StorNVMe as neither supported nor issued by the driver. With the controller offering it on the
-development machine, StorNVMe sent none over a boot and a restart, while Linux sent it for each disk. Every
+table lists 7Ch for StorNVMe as neither supported nor issued by the driver. With the controller offering it,
+StorNVMe sent none over a boot and a restart, while Linux sent it for each disk. Every
 submission and every completion queue head update of Windows stays a trapped register write.
 
 macOS has three ways to keep file I/O off a thread:
 
-- POSIX AIO, which the kernel serves with `kern.aiothreads` threads, four on the development machine;
+- POSIX AIO, which the kernel serves with `kern.aiothreads` threads, four by default;
 - Dispatch I/O, which reads into buffers of its own;
 - `preadv` and `pwritev` on the caller's own threads, with up to `IOV_MAX` (1024) ranges of guest memory.
 
@@ -57,7 +57,7 @@ With the GIC, Hypervisor.framework waits at WFI inside `hv_vcpu_run`, and wakes 
 message or raises a line. A sample of the worker running Windows shows the vCPU threads waiting there and none in
 the engine's own WFI path. A device thread needs no wake.
 
-`F_FULLFSYNC` works on APFS, and on ExFAT and FAT volumes of disk images too. On the development machine's SSD a
+`F_FULLFSYNC` works on APFS, and on ExFAT and FAT volumes of disk images too. On a Mac's SSD a
 4 KiB write and `F_FULLFSYNC` take about 4 ms, against 34 µs with `fsync`.
 
 Disks are sparse files and APFS clones ([ADR-0014](0014-machine-bundles.md),
@@ -160,7 +160,7 @@ generation the work started in.
       once it gets the input turn it waited for, and what the worker asks of the agent on its own stops or waits, as
       below. A call that was already asking the agent when the pause came waits for the guest, as a request in flight
       does. The worker tells its clipboard and its display of a pause or a resume before osmatesd, so that a request
-      meanwhile finds them in step. What later items added is either refused with the reason, as input is, or taken
+      meanwhile finds them in step. What later decisions added is either refused with the reason, as input is, or taken
       and waits for the guest, as a running process's requests do:
       - The guest's clipboard through osmatesd (state, read, buffer transfer and set, `vm_read_clipboard` and
         `vm_write_clipboard`) is refused ([ADR-0045](0045-clipboard.md)).
@@ -215,15 +215,15 @@ Identify Controller reports what 1.4 requires of it: an I/O controller, one firm
 ## Consequences
 
 - Disk commands from different guest CPUs run at the same time, and a vCPU no longer waits in a disk system call.
-  In Windows on the development machine fio reads 1 MiB blocks in order at 4.1 to 4.5 GB/s, from 1.6, and 4 KiB at
+  In Windows fio reads 1 MiB blocks in order at 4.1 to 4.5 GB/s, from 1.6, and 4 KiB at
   random, 32 outstanding, at 67,000 to 86,000 IOPS, from 68,500, in Debug builds; a Release build gets 4.9 to 7.8 GB/s
   and 77,000 to 86,000 IOPS. Runs differ by up to a tenth, and other work on the host takes time from the vCPU
-  threads, which run at the default QoS until thread priority is changed. With other projects' builds holding the host's load average at
-  60 to 90, a Debug build read 1.0 GB/s in order and 21,000 to 31,000 IOPS at random, and one run of the Windows
-  suite measured 14,000 to 30,000, so the suite's checks need a quiet host.
-- The first target was 100,000 IOPS, which Windows does not reach on this engine with Hypervisor.framework on the
-  development machine. The criterion became what the platform reaches: 4 KiB at random, 32
-  outstanding, at 60,000 IOPS or more in a Debug build on a quiet host, as `IntegrationTests.Windows` asserts.
+  threads, which run at the default QoS until thread priority is changed. On a busy host a Debug build read 1.0 GB/s
+  in order and 21,000 to 31,000 IOPS at random, and one run of the Windows suite measured 14,000 to 30,000, so the
+  suite's checks need a quiet host.
+- The first target was 100,000 IOPS, which Windows does not reach on this engine with Hypervisor.framework. The
+  criterion became what the platform reaches: 4 KiB at random, 32 outstanding, at 60,000 IOPS or more in a Debug
+  build on a quiet host, as `IntegrationTests.Windows` asserts.
   Interrupts are not held back to reach more, since StorNVMe asks for none. During the random reads the four vCPU threads
   are busy 98 percent of the time, about 46 µs for each command in a Release build, and DiskSpd for Arm64, without
   fio's emulation, gets no more. By `hv_vcpu_get_exec_time` the guest runs for 44 to 48 percent of the vCPU threads'
@@ -238,8 +238,8 @@ Identify Controller reports what 1.4 requires of it: an I/O controller, one firm
   its trapped counter reads stay ([ADR-0018](0018-hypervisor-engine.md)).
 - The controller does not offer Doorbell Buffer Config. Linux would use it, but Windows, whose disk is measured here,
   does not.
-- A flush, a write with FUA and every write with the cache off cost a drive cache flush, about 4 ms on the
-  development machine's SSD, as with Virtualization.framework's default. StorNVMe sent neither for fio's
+- A flush, a write with FUA and every write with the cache off cost a drive cache flush, about 4 ms on a
+  Mac's SSD, as with Virtualization.framework's default. StorNVMe sent neither for fio's
   write-through writes at a depth of 1, which stayed at 5,700 to 9,500 IOPS.
 - What the guest reads or writes stays in the host's cache while memory allows. fio's numbers include that, and
   depend on the host's memory pressure: from a cold cache a Debug build read 1.1 GB/s in order and 35,000 IOPS at
@@ -297,14 +297,4 @@ Identify Controller reports what 1.4 requires of it: an I/O controller, one firm
   ends a minute or more after the first one it counts, and when the disk closes, the worker logs the count if one of
   its syncs took a second or more: how many did, of how many, in the seconds the line names, the longest, and how many
   waiters needed no sync of their own. Writing the image back with `fsync` after every 16 MiB, so that a Flush finds
-  less to write, was measured and rejected: on the development machine at a load of 10 to 21, eight parallel 128 KiB
-  writes into a punched 256 MiB region and then `F_FULLFSYNC`, three rounds of 25 seconds each way, took a median of
-  441 to 473 ms a sync against 354 to 411 without, moved 293 to 370 MiB/s against 337 to 419, and its longest 1 MiB
-  write took 785 to 1,459 ms against 241 to 931. Tests:
-  `BlockStorageTests.neverAnswersAWaiterWithASyncThatStartedBeforeAChangeItFollows`,
-  `sharesASyncWithWaitersThatCameAfterTheLastChange`, `answersEveryWaiterWithTheResultAndSyncsAgain`,
-  `reportsAMinuteWithSlowSyncs`, `NVMeTests.groupsConcurrentFlushes`,
-  `neverAnswersAFlushWithASyncThatStartedBeforeAWriteItFollows`, `flushesAnImageNothingChangedWithoutASync`,
-  `syncsAgainAfterAFailedFlush`.
-
-Tests: `NVMeTests`, `BlockStorageTests`, `MachineHoldsTests`, `PCISlotsTests`, `VirtualMachineRunnerTests`, `reportsAPauseWhileTheHostDiskIsFull`, `stopsAPausedMachineAtOnce`, `refusesSnapshotsAndInputWhilePaused`, `setsTheGuestClockAfterAPause`, `reportsThePauseAgainAfterARejoin`, `reportsAPauseWhileTheClockIsBeingSet`, `setsTheClockOnAHeartbeatAfterAFailure`, `stopsAtOnceWhenTheMachinePausesWhileShuttingDown`, `refusesThePersonsPasteWhilePaused`, `stopsWatchingTheGuestsClipboardWhilePaused`, `refusesTheGuestsClipboardRequestsWhilePaused`, `appliesSettingChangesWhilePaused`, `refusesDropsAndDragsWhilePaused`, `dropsTheWindowsInputWhilePaused`, `refusesInputThatWaitedForItsTurnThroughAPause`, `finishesADropTheGuestTookBeforeThePause`, `VirtualMachineRunnerDisplayTests`, `refusesAResizeWhilePaused`, `asksForTheWindowsSizeOnceResumed`, `takesTheSizeShownDuringAPauseOnceResumed`, `setsTheDisplayAgainAfterAPauseCutItsGuestStep`, `waitsForTheGuestWhenAPauseCutsTheDeviceStep`, `waitsForTheGuestWhenAPauseComesBeforeTheSizeShows`, `showsTheSizeWhenAPauseEndsWithinOneReadOfTheDisplay`, `leavesTheDeviceAloneForAChangeQueuedThroughAPause`, `resizesOnceResumedBeforeOsmatesdHears`, `ClipboardSyncTests`, `copiesFilesPendingBeforeAPauseOnceItEnds`, `letsACopyUnderWayGoOnThroughAPause`, `VirtualMachineSupervisorTests`, `stopsAPausedMachine`, `showsWhyAMachineIsPaused`, `showsTheScreenOfAPausedMachine`, `refusesGuestCommandsWhilePaused`, `letsAProcessThatRunsWaitForTheGuest`, `refusesClipboardRequestsWhilePaused`, `thumbnailsPausedMachines`, `showsAPausedInstallationInItsCreation`, `finishesAnInstallationPausedPastItsTimeLimit`, `JobQueueCreationTests.jobProgressShowsThePauseOfAnInstallation`, `LibraryModelTests`, `showsAPausedInstallation`, `thumbnailsAPausedInstallationOnce`, `GuestAgentClientTests`, `waitsThroughAHoldOfTheGuest`, `runsTheDeadlineOnTheGuestsClock`, `looksAtTheDeadlineRarelyDuringAHold`, `VirtualMachineToolboxTests.listsWhyAMachineIsPaused`, `IntegrationTests.HypervisorEngine`, `pausesWhileTheHostDiskIsFull`, `joinsItsNetworkThroughVirtioNet`, `IntegrationTests.Windows`, `measuresTheDisk`.
+  less to write, was measured and rejected: syncs took longer and writes moved fewer bytes a second.

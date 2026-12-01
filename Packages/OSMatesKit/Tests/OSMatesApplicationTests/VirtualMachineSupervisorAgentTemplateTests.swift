@@ -29,7 +29,7 @@ extension VirtualMachineSupervisorTests {
     func settingUpTemplate(
         _ supervisor: VirtualMachineSupervisor, worker: Int32 = 9, launches: Int = 1
     ) async throws -> (VirtualMachineID, MachineAssignment) {
-        try await until { launcher.launched.count == launches }
+        try await eventually(every: .milliseconds(5)) { launcher.launched.count == launches }
         let id = try await launchedWorker()
         let assignment = try await supervisor.checkIn(id, worker: worker, control: control)
         try await supervisor.report(.running, detail: nil, for: id)
@@ -52,7 +52,7 @@ extension VirtualMachineSupervisorTests {
         #expect(assignment.spec.cpuCount == 2 && assignment.spec.memorySize == 1 << 30)
         #expect(await store.seeds[id]?.sealsTemplate == true)
         #expect(await store.records[id]?.phase == .install)
-        try await until {
+        try await eventually {
             try await state(of: "agent-linux", in: supervisor) == .inProgress(step: .settingUpTemplate, job: nil)
         }
         try await sealed(id, in: supervisor)
@@ -132,7 +132,7 @@ extension VirtualMachineSupervisorTests {
             try await supervisor.agentTemplate(
                 making: JobID(), progress: { note in notes.withLock { $0.append(note) } })
         }
-        try await until { !notes.withLock { $0.isEmpty } }
+        try await eventually(every: .milliseconds(5)) { !notes.withLock { $0.isEmpty } }
 
         try await sealed(id, in: supervisor)
 

@@ -77,7 +77,7 @@ extension VirtualMachineSupervisorTests {
         let id = try await launchedWorker()
         _ = try await supervisor.checkIn(id, worker: 9, control: control)
         try await supervisor.report(.running, detail: nil, for: id)
-        try await until {
+        try await eventually {
             try await state(of: "win", in: supervisor) == .inProgress(step: .installingWindows, job: nil)
         }
 

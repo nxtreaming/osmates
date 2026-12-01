@@ -162,8 +162,7 @@ final class ProxyExchange: @unchecked Sendable {
                 misplaced: forward.misplaced, outcome: .failed("the service's connection ended"))
             return false
         }
-        let pump = BodyPump(
-            from: reader, to: service.channel, framing: framing, finder: PlaceholderFinder(entries), wait: timing.read)
+        let pump = BodyPump(from: reader, to: service.channel, framing: framing, finder: PlaceholderFinder(entries))
         let pumping = Task { await pump.run() }
         let outcome = await respond(
             to: head, forward: forward, service: service, pump: pump, webSocket: webSocket)
@@ -486,19 +485,14 @@ final class BodyPump: @unchecked Sendable {
     let reader: ChannelReader
     private let channel: any ByteChannel
     private let framing: BodyFraming
-    private let wait: Duration
     private let state = Mutex(State())
     private var finder: PlaceholderFinder
 
-    init(
-        from reader: ChannelReader, to channel: any ByteChannel, framing: BodyFraming, finder: PlaceholderFinder,
-        wait: Duration
-    ) {
+    init(from reader: ChannelReader, to channel: any ByteChannel, framing: BodyFraming, finder: PlaceholderFinder) {
         self.reader = reader
         self.channel = channel
         self.framing = framing
         self.finder = finder
-        self.wait = wait
         if framing == .none {
             state.withLock { $0.finished = true }
         }

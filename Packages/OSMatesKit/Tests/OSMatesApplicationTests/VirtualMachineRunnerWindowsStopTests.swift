@@ -93,13 +93,13 @@ extension VirtualMachineRunnerTests {
         }
     }
 
-    func waitFor(_ coordinator: FakeWorkerCoordinator, _ condition: @escaping (FakeWorkerCoordinator.Report) -> Bool)
-        async throws
-    {
-        for _ in 0..<500 where !coordinator.reports.contains(where: condition) {
-            try await Task.sleep(for: .milliseconds(10))
+    func waitFor(
+        _ coordinator: FakeWorkerCoordinator, sourceLocation: SourceLocation = #_sourceLocation,
+        _ condition: @escaping (FakeWorkerCoordinator.Report) -> Bool
+    ) async throws {
+        try await eventually(timeout: .seconds(5), sourceLocation: sourceLocation) {
+            coordinator.reports.contains(where: condition)
         }
-        #expect(coordinator.reports.contains(where: condition))
     }
 
     static func isWaiting(_ work: ShutdownWait.Work) -> (FakeWorkerCoordinator.Report) -> Bool {

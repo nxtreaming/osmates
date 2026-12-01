@@ -78,5 +78,3 @@ in the bundle changes after notarization, so code-signing validation and Gatekee
   screen with the app's icon over its corner, as the Dock shows a minimized window, and otherwise the app's
   icon, through `NSDockTile.contentView`; the initials, their colors and the clipboard copy's percentage on
   the tile go. One behavior, no setting.
-
-Tests: `DockTileModelTests`, `DockTileViewTests`, `VirtualMachineRunnerTests.theCountedFrameIsTheMachinesWhileItRuns`, `theDockTileTakesNoScreenWhileASnapshotHoldsTheGuest`, `theDockTileTakesNoScreenWhilePaused`, `DisplayStreamTests.theCountedFrameIsTheStreamsWhileItRuns`, `aCancelledThumbnailLeavesTheNextReadToTry`, `MachineWindowScreenshots.dockTilesOfThreeMachines`.

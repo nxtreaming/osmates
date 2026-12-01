@@ -7,7 +7,6 @@ import Network
 import OSMatesApplication
 import OSMatesDomain
 import Synchronization
-import os
 
 // Machine networks' peers close before TLS (ADR-0151 point 2).
 public final class DeviceListener: RemoteListener, Sendable {
@@ -27,8 +26,6 @@ public final class DeviceListener: RemoteListener, Sendable {
             self.request = request
         }
     }
-
-    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "remote")
 
     private let group: NIOTSEventLoopGroup
     private let channel: any Channel

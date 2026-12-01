@@ -656,14 +656,14 @@ mod tests {
     fn checks_the_user_at_the_screen() {
         let screen = Screen {
             sid: vec![1, 5, 0, 0],
-            name: "WIN\\dat".into(),
+            name: "WIN\\me".into(),
         };
         let nobody = decide(None, Some(&[1, 5, 0, 0])).unwrap_err();
         assert_eq!((nobody.code, nobody.data), (RpcError::NOT_SIGNED_IN, None));
 
         let other = decide(Some(&screen), Some(&[9, 9])).unwrap_err();
         assert_eq!(other.code, RpcError::NOT_SIGNED_IN);
-        assert_eq!(other.data.unwrap()["user"], "WIN\\dat");
+        assert_eq!(other.data.unwrap()["user"], "WIN\\me");
 
         assert!(decide(Some(&screen), Some(&[1, 5, 0, 0])).is_ok());
         assert!(decide(Some(&screen), None).is_ok());
@@ -679,7 +679,7 @@ mod tests {
             "a session a sign-out ends"
         );
         assert_eq!(on_screen(None, Some(true), true, false).locked, None);
-        let locked = on_screen(Some("dat".into()), Some(true), true, true);
+        let locked = on_screen(Some("me".into()), Some(true), true, true);
         assert!(!locked.login_screen);
         assert_eq!(
             (locked.locked, locked.dialogs),
@@ -689,22 +689,22 @@ mod tests {
 
     #[test]
     fn a_locked_screen_names_its_user() {
-        assert!(unlocked(Some("dat"), Some(false)).is_ok());
-        assert!(unlocked(Some("dat"), None).is_ok());
+        assert!(unlocked(Some("me"), Some(false)).is_ok());
+        assert!(unlocked(Some("me"), None).is_ok());
         assert!(unlocked(None, Some(true)).is_ok());
-        let locked = unlocked(Some("dat"), Some(true)).unwrap_err();
-        assert_eq!(locked, RpcError::screen_locked("dat"));
+        let locked = unlocked(Some("me"), Some(true)).unwrap_err();
+        assert_eq!(locked, RpcError::screen_locked("me"));
     }
 
     #[test]
     fn a_prompt_keeps_the_users_desktop_out_of_reach() {
-        assert!(on_user_desktop(Some("dat"), false).is_ok());
+        assert!(on_user_desktop(Some("me"), false).is_ok());
         assert!(on_user_desktop(None, true).is_ok());
-        let prompt = on_user_desktop(Some("dat"), true).unwrap_err();
-        assert_eq!(prompt, RpcError::prompt_shows("dat"));
+        let prompt = on_user_desktop(Some("me"), true).unwrap_err();
+        assert_eq!(prompt, RpcError::prompt_shows("me"));
         assert_eq!(
             prompt.data,
-            Some(serde_json::json!({ "user": "dat", "prompt": "elevation" }))
+            Some(serde_json::json!({ "user": "me", "prompt": "elevation" }))
         );
     }
 
@@ -749,7 +749,7 @@ mod tests {
         assert_eq!(permission(Some(true)), Some("allowed"));
         assert_eq!(permission(Some(false)), Some("notAllowed"));
         assert_eq!(permission(None), None);
-        let mut state = on_screen(Some("dat".into()), Some(false), false, false);
+        let mut state = on_screen(Some("me".into()), Some(false), false, false);
         assert_eq!(
             serde_json::to_value(&state).unwrap().get("accessibility"),
             None
@@ -767,7 +767,7 @@ mod tests {
         assert_eq!(usable(Some((0, 8))), None, "zero says nothing");
         assert_eq!(usable(Some((1_879_048_192, 4))), None, "a short value");
         assert_eq!(usable(None), None);
-        let mut state = on_screen(Some("dat".into()), Some(false), false, false);
+        let mut state = on_screen(Some("me".into()), Some(false), false, false);
         assert_eq!(
             serde_json::to_value(&state).unwrap().get("usableMemory"),
             None
@@ -792,7 +792,7 @@ mod tests {
         );
         assert!(greeter.graphical && greeter.login_screen && greeter.user.is_none());
         let signed_in = linux_state(
-            "Name=dat\nClass=user\nType=x11\nState=active\nRemote=no\nLockedHint=no\n",
+            "Name=me\nClass=user\nType=x11\nState=active\nRemote=no\nLockedHint=no\n",
             true,
         );
         assert_eq!(
@@ -801,9 +801,9 @@ mod tests {
                 signed_in.login_screen,
                 signed_in.locked
             ),
-            (Some("dat"), false, Some(false))
+            (Some("me"), false, Some(false))
         );
-        let tty = linux_state("Name=dat\nClass=user\nType=tty\nState=active\n", true);
+        let tty = linux_state("Name=me\nClass=user\nType=tty\nState=active\n", true);
         assert!(tty.graphical && tty.login_screen && tty.user.is_none());
     }
 
@@ -815,7 +815,7 @@ mod tests {
         for state in ["opening", "online", "closing"] {
             let session = linux_state(
                 &format!(
-                    "Name=dat\nClass=user\nType=x11\nState={state}\nRemote=no\nLockedHint=no\n"
+                    "Name=me\nClass=user\nType=x11\nState={state}\nRemote=no\nLockedHint=no\n"
                 ),
                 true,
             );
@@ -823,7 +823,7 @@ mod tests {
             assert_eq!((session.user, session.locked), (None, None), "{state}");
         }
         let remote = linux_state(
-            "Name=dat\nClass=user\nType=x11\nState=active\nRemote=yes\n",
+            "Name=me\nClass=user\nType=x11\nState=active\nRemote=yes\n",
             true,
         );
         assert!(remote.user.is_none() && remote.login_screen);

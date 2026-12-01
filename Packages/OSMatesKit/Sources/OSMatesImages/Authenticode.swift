@@ -24,7 +24,7 @@ enum Authenticode {
         of image: Data, trusting database: [SecureBootCertificate], revoked: [String]
     ) -> [SecureBootCertificate] {
         guard let pe = try? PEImage(image) else { return [] }
-        guard !revoked.contains(pe.digest(SHA256.self).map { String(format: "%02x", $0) }.joined()) else { return [] }
+        guard !revoked.contains(pe.digest(SHA256.self).hexText) else { return [] }
         let trusted = database.compactMap(TrustedCertificate.init)
         var found: Set<String> = []
         for signature in pe.table.map({ entries(in: pe.bytes[$0]) }) ?? [] {

@@ -9,11 +9,6 @@ public struct CredentialID: Hashable, Sendable, Codable, CustomStringConvertible
         self.rawValue = rawValue
     }
 
-    public init?(_ text: String) {
-        guard let uuid = UUID(uuidString: text) else { return nil }
-        rawValue = uuid
-    }
-
     public var description: String {
         rawValue.uuidString
     }

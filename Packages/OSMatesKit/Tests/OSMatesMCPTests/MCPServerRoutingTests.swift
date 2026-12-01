@@ -19,10 +19,9 @@ import Testing
             messages.withLock { $0.filter { body($0.0) }.map(\.1) }
         }
 
-        func waitFor(_ count: Int) async throws {
-            let deadline = ContinuousClock.now + .seconds(10)
-            while messages.withLock({ $0.count }) < count, ContinuousClock.now < deadline {
-                try await Task.sleep(for: .milliseconds(5))
+        func waitFor(_ count: Int, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+            try await eventually(timeout: .seconds(10), every: .milliseconds(5), sourceLocation: sourceLocation) {
+                messages.withLock { $0.count } >= count
             }
         }
     }
@@ -60,14 +59,6 @@ import Testing
         ]
     }
 
-    func eventually(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !condition(), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(condition())
-    }
-
     // Two calls in flight at once: each one's progress and response go to that call, and nothing to the session.
     @Test func responsesAndProgressGoToTheirRequest() async throws {
         let server = server()
@@ -102,7 +93,7 @@ import Testing
                 ],
             ]))
         try await routed.waitFor(1)
-        try await eventually { changes.listeners == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { changes.listeners == 1 }
         changes.change("osmates://machines")
         try await routed.waitFor(2)
         let acknowledged = routed.routes { $0["method"] == "notifications/subscriptions/acknowledged" }
@@ -126,7 +117,7 @@ import Testing
                 "jsonrpc": "2.0", "id": 2, "method": "resources/subscribe", "params": ["uri": "osmates://machines"],
             ]))
         try await routed.waitFor(before + 2)
-        try await eventually { changes.listeners == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { changes.listeners == 2 }
         changes.change("osmates://machines")
         try await routed.waitFor(before + 3)
         let olderUpdates = routed.messages.withLock {

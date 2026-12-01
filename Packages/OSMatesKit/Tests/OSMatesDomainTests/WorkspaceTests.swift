@@ -7,7 +7,7 @@ import Testing
     @Test func makesAnAgentSandbox() {
         let request = CloneRequest(
             source: "dev", name: "sbx", clipboard: .both,
-            shares: [SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work"))], preset: .agentSandbox)
+            shares: [SharedFolder(name: "work", folder: URL(filePath: "/Users/me/work"))], preset: .agentSandbox)
         let applied = request.applyingPreset
         #expect(applied.isEphemeral && applied.shares == [] && applied.clipboard == .off)
         #expect(applied.preset == .agentSandbox && applied.source == "dev" && applied.name == "sbx")
@@ -28,13 +28,13 @@ import Testing
         ("core.repositoryformatversion", "1"), ("core.filemode", "true"), ("core.bare", "false"),
         ("core.hookspath", "tools/hooks"), ("core.fsmonitor", "/tmp/fsmonitor.sh"), ("core.sshCommand", "ssh -i k"),
         ("extensions.objectformat", "sha256"), ("extensions.worktreeConfig", "true"),
-        ("remote.origin.url", "https://dat:ghp_secret@github.com/osmates/osmates.git"),
+        ("remote.origin.url", "https://me:ghp_secret@github.com/osmates/osmates.git"),
         ("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"),
         ("remote.mirror.url", "ssh://git@example.com/repo.git"), ("branch.main.remote", "origin"),
         ("branch.main.merge", "refs/heads/main"),
         ("submodule.vendor/lib.url", "https://token@example.com/lib.git"), ("submodule.vendor/lib.active", "true"),
         ("credential.helper", "osxkeychain"), ("http.https://github.com/.extraheader", "AUTHORIZATION: basic x"),
-        ("include.path", "~/.gitconfig.work"), ("user.name", "Dat"), ("user.email", "dat@example.com"),
+        ("include.path", "~/.gitconfig.work"), ("user.name", "Jane"), ("user.email", "me@example.com"),
         ("filter.lfs.process", "git-lfs filter-process"),
     ].map { GitConfigTemplate.Entry(key: $0.0, value: $0.1) }
 
@@ -59,7 +59,7 @@ import Testing
         #expect(config.contains("[branch \"main\"]\n\tremote = \"origin\"\n\tmerge = \"refs/heads/main\"\n"))
         for absent in [
             "secret", "token", "credential", "extraheader", "include", "hookspath", "fsmonitor", "worktreeconfig",
-            "sshCommand", "name = ", "dat@example.com", "filter", "worktree =",
+            "sshCommand", "name = ", "me@example.com", "filter", "worktree =",
         ] {
             #expect(!config.lowercased().contains(absent.lowercased()), "\(absent)")
         }
@@ -95,13 +95,13 @@ import Testing
     }
 
     @Test func putsTheCopyInTheAccountsHome() {
-        #expect(WorkspaceRequest.defaultGuestPath(for: .linux, user: "dat", name: "app") == "/home/dat/app")
+        #expect(WorkspaceRequest.defaultGuestPath(for: .linux, user: "me", name: "app") == "/home/me/app")
         #expect(WorkspaceRequest.defaultGuestPath(for: .linux, user: "root", name: "app") == "/root/app")
-        #expect(WorkspaceRequest.defaultGuestPath(for: .macOS, user: "dat", name: "app") == "/Users/dat/app")
-        #expect(WorkspaceRequest.defaultGuestPath(for: .windows, user: "dat", name: "app") == "C:\\Users\\dat\\app")
+        #expect(WorkspaceRequest.defaultGuestPath(for: .macOS, user: "me", name: "app") == "/Users/me/app")
+        #expect(WorkspaceRequest.defaultGuestPath(for: .windows, user: "me", name: "app") == "C:\\Users\\me\\app")
         #expect(throws: WorkspaceError.self) { try WorkspaceRequest(folder: "relative").validate() }
         #expect(throws: WorkspaceError.self) {
-            try WorkspaceRequest(folder: "/Users/dat/app", guestPath: "relative").validate()
+            try WorkspaceRequest(folder: "/Users/me/app", guestPath: "relative").validate()
         }
     }
 

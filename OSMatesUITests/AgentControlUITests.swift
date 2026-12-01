@@ -381,7 +381,7 @@ final class EngineAgentControlUITests: MachineWindowUITestCase {
         bringFinderForward()
         let typing = try agent.start(
             "type_text",
-            ["vm": spec.id.description, "text": "echo ui13-" + String(repeating: "X", count: 990), "method": "keys"])
+            ["vm": spec.id.description, "text": "echo control-" + String(repeating: "X", count: 990), "method": "keys"])
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 20) { self.console.filter { $0 == "X" }.count >= 10 })
 
         display.click()
@@ -397,16 +397,16 @@ final class EngineAgentControlUITests: MachineWindowUITestCase {
         XCTAssertTrue(refused.isError)
 
         display.click()
-        display.typeText("\necho ui13-person\n")
-        expectConsole("\nui13-person")
+        display.typeText("\necho control-person\n")
+        expectConsole("\ncontrol-person")
         window.descendants(matching: .any)["control.resume"].click()
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 10) {
                 (try? self.agent.answer(
-                    "type_text", ["vm": self.spec.id.description, "text": "echo ui13-agent\n", "method": "keys"]))?
+                    "type_text", ["vm": self.spec.id.description, "text": "echo control-agent\n", "method": "keys"]))?
                     .isError == false
             })
-        expectConsole("\nui13-agent")
+        expectConsole("\ncontrol-agent")
     }
 
     func testHoverDoesNotMoveTheGuestPointer() throws {
@@ -429,11 +429,11 @@ final class EngineAgentControlUITests: MachineWindowUITestCase {
             "input_actions",
             ["vm": spec.id.description, "actions": [["action": "left_click", "coordinate": [200, 600]]]])
         let second = try agent.start(
-            "type_text", ["vm": spec.id.description, "text": "echo ui13-parallel\n", "method": "keys"])
+            "type_text", ["vm": spec.id.description, "text": "echo control-parallel\n", "method": "keys"])
 
         XCTAssertFalse(try agent.reply(to: first, of: "input_actions").isError)
         XCTAssertFalse(try agent.reply(to: second, of: "type_text").isError)
-        expectConsole("\nui13-parallel")
+        expectConsole("\ncontrol-parallel")
         XCTAssertTrue((try UITestSupport.osmates("vm", "info", spec.id.description)).contains("is driving"))
     }
 
@@ -450,11 +450,11 @@ final class EngineAgentControlUITests: MachineWindowUITestCase {
             XCTAssertTrue(
                 UITestSupport.waitUntil(timeout: 10) { (try? self.click(1000, 650, by: self.agent))?.isError == false })
             let typed = try? self.agent.answer(
-                "type_text", ["vm": self.spec.id.description, "text": "echo ui13-held\n", "method": "keys"])
+                "type_text", ["vm": self.spec.id.description, "text": "echo control-held\n", "method": "keys"])
             XCTAssertEqual(typed?.isError, false, typed?.text ?? "")
         }
 
-        expectConsole("\nui13-held")
+        expectConsole("\ncontrol-held")
         XCTAssertTrue((try UITestSupport.osmates("vm", "info", spec.id.description)).contains("is driving"))
     }
 

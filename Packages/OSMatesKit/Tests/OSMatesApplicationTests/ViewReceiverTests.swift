@@ -41,21 +41,13 @@ import Testing
                 data: Data([0, 0, 0, 1, 0x65])))
     }
 
-    func until(_ condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !(await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(await condition())
-    }
-
     @Test func aStalledRendererHoldsAtMostTwoFramesAndAcknowledgesNothing() async throws {
         let decoder = FakeFrameDecoder()
         let sent = Sent()
         let receiver = receiver(decoder, sent)
         #expect(await receiver.take(Self.stream()))
         #expect(await receiver.take(Self.frame(1, key: true)))
-        try await until { decoder.isHandingOver }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { decoder.isHandingOver }
         #expect(await receiver.take(Self.frame(2)))
         #expect(await receiver.unacknowledged == 2)
         #expect(await !receiver.take(Self.frame(3)), "a third unacknowledged frame breaks the view's protocol")
@@ -72,12 +64,14 @@ import Testing
         _ = await receiver.take(Self.stream())
         _ = await receiver.take(Self.frame(1, key: true))
         _ = await receiver.take(Self.frame(2))
-        try await until { decoder.isHandingOver }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { decoder.isHandingOver }
         #expect(sent.acks.isEmpty)
         decoder.answer()
-        try await until { sent.acks.count == 1 && decoder.isHandingOver }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            sent.acks.count == 1 && decoder.isHandingOver
+        }
         decoder.answer(.admittedWithDecodeFailures)
-        try await until { sent.acks.count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { sent.acks.count == 2 }
         #expect(sent.acks == [.ack(sequence: 1, dropped: false), .ack(sequence: 2, dropped: false)])
         #expect(sent.keyFrameAsks == 1, "a decode failure asks for a key frame")
         #expect(sent.shown.withLock { $0 } == [1, 2], "the newest admitted frame is the one points are made on")
@@ -91,9 +85,9 @@ import Testing
         _ = await receiver.take(Self.stream())
         _ = await receiver.take(Self.frame(1, key: true))
         _ = await receiver.take(Self.frame(2))
-        try await until { decoder.isHandingOver }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { decoder.isHandingOver }
         decoder.report(.needsFlush)
-        try await until { sent.acks.count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { sent.acks.count == 2 }
         #expect(sent.acks == [.ack(sequence: 1, dropped: true), .ack(sequence: 2, dropped: true)])
         #expect(sent.keyFrameAsks == 1)
         #expect(decoder.flushes == 1)
@@ -101,20 +95,20 @@ import Testing
 
         // Frames before the key frame go as dropped without a hand-over; the key frame goes in.
         _ = await receiver.take(Self.frame(3))
-        try await until { sent.acks.count == 3 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { sent.acks.count == 3 }
         #expect(sent.acks.last == .ack(sequence: 3, dropped: true))
         _ = await receiver.take(Self.frame(4, key: true))
-        try await until { decoder.isHandingOver }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { decoder.isHandingOver }
         decoder.answer()
-        try await until { sent.acks.count == 4 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { sent.acks.count == 4 }
         #expect(sent.acks.last == .ack(sequence: 4, dropped: false))
         #expect(decoder.handedOver.map(\.frame.sequence) == [1, 4])
 
         // A decoder that refuses until a flush is flushed the same way.
         _ = await receiver.take(Self.frame(5))
-        try await until { decoder.isHandingOver }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { decoder.isHandingOver }
         decoder.answer(.needsFlush)
-        try await until { sent.acks.count == 5 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { sent.acks.count == 5 }
         #expect(sent.acks.last == .ack(sequence: 5, dropped: true))
         #expect(sent.keyFrameAsks == 2 && decoder.flushes == 2)
         await receiver.end()
@@ -126,9 +120,9 @@ import Testing
         let receiver = receiver(decoder, sent)
         _ = await receiver.take(Self.stream())
         _ = await receiver.take(Self.frame(1, key: true))
-        try await until { sent.acks.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { sent.acks.count == 1 }
         decoder.report(.decodeFailed)
-        try await until { sent.keyFrameAsks == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { sent.keyFrameAsks == 1 }
         #expect(decoder.flushes == 0)
         await receiver.end()
     }
@@ -140,16 +134,20 @@ import Testing
         _ = await receiver.take(Self.stream(sets: 1))
         _ = await receiver.take(Self.frame(1, key: true))
         _ = await receiver.take(Self.frame(2))
-        try await until { decoder.isHandingOver }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { decoder.isHandingOver }
         let smaller = ViewPixels(width: 1280, height: 800)
         _ = await receiver.take(Self.stream(smaller, sets: 2))
         decoder.answer()
-        try await until { sent.acks.count == 1 && decoder.isHandingOver }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            sent.acks.count == 1 && decoder.isHandingOver
+        }
         _ = await receiver.take(Self.frame(3, key: true))
         decoder.answer()
-        try await until { sent.acks.count == 2 && decoder.isHandingOver }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            sent.acks.count == 2 && decoder.isHandingOver
+        }
         decoder.answer()
-        try await until { sent.acks.count == 3 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { sent.acks.count == 3 }
         #expect(decoder.handedOver.map(\.format.parameterSets) == [Data([1, 1]), Data([1, 1]), Data([1, 2])])
         #expect(decoder.handedOver.map(\.format.size) == [Self.size, Self.size, smaller])
         #expect(sent.acks == [1, 2, 3].map { ViewMessage.ack(sequence: $0, dropped: false) })

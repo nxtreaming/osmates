@@ -7,7 +7,7 @@ import Testing
     static func machine(_ name: String, _ choice: NetworkChoice) -> MachineConfiguration {
         MachineConfiguration(
             name: name, operatingSystem: .linux, cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30,
-            network: choice.attachment(keeping: nil), account: GuestAccount(user: "dat"))
+            network: choice.attachment(keeping: nil), account: GuestAccount(user: "me"))
     }
 
     static let hostOnlyLab = NetworkSpec(name: "lab", mode: .hostOnly)

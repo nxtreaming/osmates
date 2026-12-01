@@ -25,7 +25,7 @@ aspect ratio and its layer scales the frame, so on a Retina screen a 100% deskto
 - E-EDID 1.4: a detailed timing has at most 4095 pixels a side and a 655.35 MHz clock.
 - AppKit tells a view when a live resize starts and ends; `contentResizeIncrements` excludes an aspect ratio.
 
-A probe on the development machine with the build before this change: `SetDisplayConfig` took 15 to 121 ms, a
+A probe with the build before this change: `SetDisplayConfig` took 15 to 121 ms, a
 desktop `vm exec` about 35 ms more than one as LocalSystem, the DPI values applied after signing out and in, the
 lock screen took a mode and the elevation prompt refused it, and Windows gave the GPU MSI-X.
 
@@ -185,5 +185,3 @@ and give a temporary profile.
   8184 pixels a side and 16,777,216 pixels, the 64 MiB BAR 0 still holds, so a 5K screen's 5120 x 2880 fits; past a
   detailed timing the base block prefers the half of the size; and a Windows EDID gives its physical size at 109 points
   an inch, which Microsoft's published default scale formula takes to the machine's scale.
-
-Tests: `EDIDTests`, `VirtioGPUTests`, `MachineDisplayTests`, `USBInputTests`, `DisplayWindowSizingTests`, `DisplayTests`, `InputActionTests`, `MachineConfigurationTests`, `WindowsAnswerFileTests`, `MachineLibraryTests`, `VirtualMachineRunnerDisplayTests`, `VirtualMachineSupervisorTests`, `GuestAgentClientTests`, `MessageEnvelopeTests`, `VirtualMachineToolboxTests`, `ToolSchemaTests`, `set_mode_reads_back_the_source_mode`, `IntegrationTests.HypervisorEngine`, `aResizeInTheFirmwareWaitsForADriver`, `IntegrationTests.DisplayControl`, `resizeIsNotAvailableAndInputFollowsTheShownSize`, `IntegrationTests.Windows`, `osmates-agent tests`, `MachineSettingsModelTests`, `offersTheScreenAndTheMachinesOwnSize`, `showsWhyTheRunningGuestDidNotShowTheSize`, `aStoppedMachineTakesTheSizeForItsNextStart`, `aResizeFromElsewhereEndsAPendingOne`, `MachineSettingsUITests.testDisplayPaneOffersSizesAndCustom`, `CustomDisplaySizeTests`, `MachineSettingsModelTests.aCustomSizeChangesTheDisplay`.

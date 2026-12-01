@@ -54,15 +54,6 @@ import Testing
         try await (jobs ?? self.jobs).job(job.id, waiting: .seconds(10))
     }
 
-    // Up to 30 seconds, so that a loaded host passes too; the suite's limit ends a wait for what never comes.
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     // MARK: - A silent guest agent (ADR-0071)
 
     // While the agent does not answer, the job says so and waits; it ends with the program's own status, and its
@@ -282,71 +273,71 @@ import Testing
 
     @Test func pushesAFileIntoAFolderAndVerifiesIt() async throws {
         _ = try await runningMachine()
-        host[file: "/Users/dat/notes.txt"] = Data("notes".utf8)
-        control.guest[file: "/home/dat/.profile"] = Data()
+        host[file: "/Users/me/notes.txt"] = Data("notes".utf8)
+        control.guest[file: "/home/me/.profile"] = Data()
 
         let job = try await jobs.startJob(
             .transfer(
                 FileTransfer(
-                    machine: "dev", direction: .push, paths: FileCopy(host: "/Users/dat/notes.txt", guest: "/home/dat"))
+                    machine: "dev", direction: .push, paths: FileCopy(host: "/Users/me/notes.txt", guest: "/home/me"))
             ))
         let status = try await finished(job)
 
         guard case .transfer(let result) = status.result else { throw TestFailure() }
-        #expect(result.destination == "/home/dat/notes.txt" && result.bytes == 5)
+        #expect(result.destination == "/home/me/notes.txt" && result.bytes == 5)
         #expect(result.verification.status == .verified)
-        #expect(control.guest[file: "/home/dat/notes.txt"] == Data("notes".utf8))
+        #expect(control.guest[file: "/home/me/notes.txt"] == Data("notes".utf8))
         #expect(status.progress?.fraction == 1)
         #expect(host.fromGuest.isEmpty, "a copy into the guest is not one from it")
     }
 
     @Test func pushesAFolderThroughTheGuestsTar() async throws {
         _ = try await runningMachine()
-        host.addFolder("/Users/dat/project")
-        control.guest[file: "/home/dat/.profile"] = Data()
+        host.addFolder("/Users/me/project")
+        control.guest[file: "/home/me/.profile"] = Data()
 
         let job = try await jobs.startJob(
             .transfer(
                 FileTransfer(
-                    machine: "dev", direction: .push, paths: FileCopy(host: "/Users/dat/project", guest: "/home/dat/"),
-                    owner: "dat")))
+                    machine: "dev", direction: .push, paths: FileCopy(host: "/Users/me/project", guest: "/home/me/"),
+                    owner: "me")))
         let status = try await finished(job)
 
         guard case .transfer(let result) = status.result else { throw TestFailure() }
-        #expect(result.destination == "/home/dat/project")
+        #expect(result.destination == "/home/me/project")
         let tar = try #require(control.guest.commands.last)
-        #expect(tar.arguments == ["tar", "-x", "-f", "-", "-C", "/home/dat", "--no-same-owner"])
-        #expect(tar.user == "dat")
-        #expect(tar.standardInput == Data("tar of /Users/dat/project as project".utf8))
+        #expect(tar.arguments == ["tar", "-x", "-f", "-", "-C", "/home/me", "--no-same-owner"])
+        #expect(tar.user == "me")
+        #expect(tar.standardInput == Data("tar of /Users/me/project as project".utf8))
         #expect(host.fromGuest.isEmpty)
     }
 
     @Test func pullsAFileAndAFolder() async throws {
         _ = try await runningMachine()
         control.guest[file: "/var/log/syslog"] = Data("log".utf8)
-        host.addFolder("/Users/dat/out")
+        host.addFolder("/Users/me/out")
 
         let file = try await finished(
             jobs.startJob(
                 .transfer(
                     FileTransfer(
                         machine: "dev", direction: .pull,
-                        paths: FileCopy(host: "/Users/dat/out", guest: "/var/log/syslog")))))
+                        paths: FileCopy(host: "/Users/me/out", guest: "/var/log/syslog")))))
         let folder = try await finished(
             jobs.startJob(
                 .transfer(
                     FileTransfer(
-                        machine: "dev", direction: .pull, paths: FileCopy(host: "/Users/dat/logs", guest: "/var/log"))))
+                        machine: "dev", direction: .pull, paths: FileCopy(host: "/Users/me/logs", guest: "/var/log"))))
         )
 
         guard case .transfer(let copied) = file.result else { throw TestFailure() }
         #expect(copied.verification.status == .verified)
-        #expect(host[file: "/Users/dat/out/syslog"] == Data("log".utf8))
+        #expect(host[file: "/Users/me/out/syslog"] == Data("log".utf8))
         #expect(folder.state == .succeeded)
-        #expect(host.extracted(into: "/Users/dat/logs") == Data("tar of the guest folder".utf8))
+        #expect(host.extracted(into: "/Users/me/logs") == Data("tar of the guest folder".utf8))
         #expect(control.guest.commands.last?.arguments == ["tar", "-c", "-f", "-", "-C", "/var/log", "."])
         // Both through the calls that quarantine what a guest hands the Mac (ADR-0129).
-        #expect(host.fromGuest.map(\.path) == ["/Users/dat/out/syslog", "/Users/dat/logs"])
+        #expect(host.fromGuest.map(\.path) == ["/Users/me/out/syslog", "/Users/me/logs"])
         #expect(host.fromGuest.map(\.unpacking) == [nil, .tree])
     }
 
@@ -374,12 +365,12 @@ import Testing
     @Test func runsInAThrowawayCloneAndDeletesIt() async throws {
         let source = try await supervisor.createMachine(
             MachineRequest(name: "base", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
-        host[file: "/Users/dat/input.txt"] = Data("in".utf8)
+        host[file: "/Users/me/input.txt"] = Data("in".utf8)
         control.guest[file: "/tmp/result.txt"] = Data("out".utf8)
         let request = RunRequest(
             source: "base", process: GuestProcessRequest(["echo", "ran"]),
-            copiesIn: [FileCopy(host: "/Users/dat/input.txt", guest: "/tmp/input.txt")],
-            copiesOut: [FileCopy(host: "/Users/dat/result.txt", guest: "/tmp/result.txt")])
+            copiesIn: [FileCopy(host: "/Users/me/input.txt", guest: "/tmp/input.txt")],
+            copiesOut: [FileCopy(host: "/Users/me/result.txt", guest: "/tmp/result.txt")])
 
         let job = try await jobs.startJob(.run(request))
         // The clone's worker checks in once it is launched.
@@ -403,8 +394,8 @@ import Testing
         #expect(run.clone.hasPrefix("base-run-"))
         #expect(run.copiedOut.first?.verification.status == .verified)
         #expect(control.guest[file: "/tmp/input.txt"] == Data("in".utf8))
-        #expect(host[file: "/Users/dat/result.txt"] == Data("out".utf8))
-        #expect(host.fromGuest.map(\.path) == ["/Users/dat/result.txt"], "copied out through the quarantining call")
+        #expect(host[file: "/Users/me/result.txt"] == Data("out".utf8))
+        #expect(host.fromGuest.map(\.path) == ["/Users/me/result.txt"], "copied out through the quarantining call")
         #expect(try await output.read(.standardOutput, of: job.id, at: 0, length: 10) == Data("ran".utf8))
         // The clone was turned off and, being ephemeral, deleted once its worker said so and ended, before the job
         // ended.
@@ -468,7 +459,7 @@ import Testing
                 try? await Task.sleep(for: .milliseconds(10))
             }
             if control.performed.contains(.type(password)) {
-                control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
+                control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
             }
         }
     }
@@ -476,19 +467,19 @@ import Testing
     @Test(.timeLimit(.minutes(1)))
     func runsOnTheDesktopOfAThrowawayClone() async throws {
         let source = try await source(.macOS)
-        host[file: "/Users/dat/input.txt"] = Data("in".utf8)
+        host[file: "/Users/me/input.txt"] = Data("in".utf8)
         let signingIn = signsIn(with: "secret")
         defer { signingIn.cancel() }
         let request = RunRequest(
             source: "base", process: GuestProcessRequest(["open", "-a", "TextEdit"], runsOnDesktop: true),
-            copiesIn: [FileCopy(host: "/Users/dat/input.txt", guest: "/tmp/input.txt")])
+            copiesIn: [FileCopy(host: "/Users/me/input.txt", guest: "/tmp/input.txt")])
 
         let status = try await run(request, from: source)
 
         #expect(status.state == .succeeded, "\(String(describing: status.failure))")
         #expect(control.performed.contains(.type("secret")))
         #expect(control.guest.commands.last?.runsOnDesktop == true)
-        #expect(control.guest.owner(of: "/tmp/input.txt") == "dat")
+        #expect(control.guest.owner(of: "/tmp/input.txt") == "me")
     }
 
     // A clone that sets up its new devices shows no login screen at first, and its agent may go away as it restarts.
@@ -503,7 +494,7 @@ import Testing
             for _ in 0..<500 where !control.performed.contains(.type("secret")) {
                 try? await Task.sleep(for: .milliseconds(10))
             }
-            control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
+            control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
         defer { showing.cancel() }
 
@@ -530,7 +521,7 @@ import Testing
                 try? await Task.sleep(for: .milliseconds(10))
             }
             if typed("secret") == 2 {
-                control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
+                control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
             }
         }
         defer { signingIn.cancel() }
@@ -603,16 +594,16 @@ import Testing
     @Test(.timeLimit(.minutes(1)), arguments: [GuestOperatingSystem.windows, .linux])
     func copiesInAsTheAccountTheProgramRunsAs(system: GuestOperatingSystem) async throws {
         let source = try await source(system)
-        host[file: "/Users/dat/input.txt"] = Data("in".utf8)
+        host[file: "/Users/me/input.txt"] = Data("in".utf8)
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
         let request = RunRequest(
-            source: "base", process: GuestProcessRequest(["id"], user: "dat"),
-            copiesIn: [FileCopy(host: "/Users/dat/input.txt", guest: "/tmp/input.txt")])
+            source: "base", process: GuestProcessRequest(["id"], user: "me"),
+            copiesIn: [FileCopy(host: "/Users/me/input.txt", guest: "/tmp/input.txt")])
 
         let status = try await run(request, from: source)
 
         #expect(status.state == .succeeded, "\(String(describing: status.failure))")
-        #expect(control.guest.owner(of: "/tmp/input.txt") == (system == .windows ? nil : "dat"))
+        #expect(control.guest.owner(of: "/tmp/input.txt") == (system == .windows ? nil : "me"))
         #expect(control.performed.isEmpty)
     }
     // A clone that boots slowly is waited for while it writes to its disks, past its start timeout (ADR-0071).
@@ -663,7 +654,7 @@ import Testing
             for _ in 0..<500 where !control.performed.contains(.type("secret")) {
                 try? await Task.sleep(for: .milliseconds(10))
             }
-            control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
+            control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
         defer { showing.cancel() }
 

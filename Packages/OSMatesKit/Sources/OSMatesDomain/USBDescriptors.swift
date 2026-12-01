@@ -8,10 +8,7 @@ public struct USBDescriptors: Hashable, Sendable {
     public var productID: UInt16
     // BCD, as 0x0320 for USB 3.2.
     public var usbVersion: UInt16
-    public var deviceRelease: UInt16
     public var deviceClass: USBClassCode
-    public var deviceSubclass: UInt8
-    public var deviceProtocol: UInt8
     // As a power of two at SuperSpeed and above, in bytes below.
     public var controlPacketSize: UInt8
     // Nil while the device is not configured.
@@ -21,17 +18,13 @@ public struct USBDescriptors: Hashable, Sendable {
     static let configurationDescriptorLength = 9
 
     public init(
-        vendorID: UInt16, productID: UInt16, usbVersion: UInt16 = 0x0200, deviceRelease: UInt16 = 0x0100,
-        deviceClass: USBClassCode = .perInterface, deviceSubclass: UInt8 = 0, deviceProtocol: UInt8 = 0,
+        vendorID: UInt16, productID: UInt16, usbVersion: UInt16 = 0x0200, deviceClass: USBClassCode = .perInterface,
         controlPacketSize: UInt8 = 64, configuration: USBConfiguration? = nil
     ) {
         self.vendorID = vendorID
         self.productID = productID
         self.usbVersion = usbVersion
-        self.deviceRelease = deviceRelease
         self.deviceClass = deviceClass
-        self.deviceSubclass = deviceSubclass
-        self.deviceProtocol = deviceProtocol
         self.controlPacketSize = controlPacketSize
         self.configuration = configuration
     }
@@ -44,8 +37,7 @@ public struct USBDescriptors: Hashable, Sendable {
         guard bytes[1] == USBDescriptorType.device.rawValue else { throw .wrongType(.device, bytes[1]) }
         self.init(
             vendorID: Self.word(bytes, 8), productID: Self.word(bytes, 10), usbVersion: Self.word(bytes, 2),
-            deviceRelease: Self.word(bytes, 12), deviceClass: USBClassCode(rawValue: bytes[4]),
-            deviceSubclass: bytes[5], deviceProtocol: bytes[6], controlPacketSize: bytes[7],
+            deviceClass: USBClassCode(rawValue: bytes[4]), controlPacketSize: bytes[7],
             configuration: try configuration.map { data throws(USBDescriptorError) in try USBConfiguration(data) })
     }
 
@@ -230,23 +222,18 @@ public struct USBEndpoint: Hashable, Sendable {
 }
 
 public struct USBFunction: Hashable, Sendable {
-    public var firstInterface: UInt8
-    public var interfaceCount: UInt8
     public var functionClass: USBClassCode
 
     static let length = 8
 
-    public init(firstInterface: UInt8, interfaceCount: UInt8, functionClass: USBClassCode) {
-        self.firstInterface = firstInterface
-        self.interfaceCount = interfaceCount
+    public init(functionClass: USBClassCode) {
         self.functionClass = functionClass
     }
 
     init(_ descriptor: ArraySlice<UInt8>) throws(USBDescriptorError) {
         let bytes = Array(descriptor)
         guard bytes.count >= Self.length else { throw .badLength(.interfaceAssociation, bytes.count) }
-        self.init(
-            firstInterface: bytes[2], interfaceCount: bytes[3], functionClass: USBClassCode(rawValue: bytes[4]))
+        self.init(functionClass: USBClassCode(rawValue: bytes[4]))
     }
 }
 

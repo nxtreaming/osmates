@@ -31,7 +31,7 @@ extension IntegrationTests.CloudImages {
         if agentGrows {
             _ = try environment.guestOutput(
                 name, "/bin/sh", "-c",
-                "printf 'growpart:\\n  mode: \"off\"\\nresize_rootfs: false\\n' > /etc/cloud/cloud.cfg.d/99-st01.cfg")
+                "printf 'growpart:\\n  mode: \"off\"\\nresize_rootfs: false\\n' > /etc/cloud/cloud.cfg.d/99-test.cfg")
         }
         try environment.run(environment.cli, "snapshot", "create", name, "--name", "before")
         let running = environment.failure(["vm", "set", name, "--disk", "40G"])

@@ -24,7 +24,7 @@ import Testing
         var request = MachineRequest(template: .linuxImage, name: name)
         request.imageURL = url
         request.checksum = url == nil ? nil : checksum
-        request.authorizedKeys = ["ssh-ed25519 AAAA dat@mac"]
+        request.authorizedKeys = ["ssh-ed25519 AAAA me@mac"]
         return request
     }
 

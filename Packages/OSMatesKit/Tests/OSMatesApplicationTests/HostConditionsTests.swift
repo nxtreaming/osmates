@@ -15,26 +15,24 @@ import Testing
         return HostConditions(memory: memory, thermal: thermal, log: { line in lines.withLock { $0.append(line) } })
     }
 
-    func eventually(_ condition: () async -> Bool) async {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !(await condition()), ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(await condition())
-    }
-
-    @Test func startsCalmAndFollowsBothSources() async {
+    @Test func startsCalmAndFollowsBothSources() async throws {
         let conditions = conditions()
         #expect(await conditions.current == .calm)
         let running = Task { await conditions.run() }
         defer { running.cancel() }
 
         memory.send(.critical)
-        await eventually { await conditions.current == HostCondition(memory: .critical) }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            await conditions.current == HostCondition(memory: .critical)
+        }
         thermal.send(.serious)
-        await eventually { await conditions.current == HostCondition(memory: .critical, thermal: .serious) }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            await conditions.current == HostCondition(memory: .critical, thermal: .serious)
+        }
         memory.send(.normal)
-        await eventually { await conditions.current == HostCondition(thermal: .serious) }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            await conditions.current == HostCondition(thermal: .serious)
+        }
         #expect(
             lines.value == [
                 "The Mac's memory pressure critical, thermal state nominal",

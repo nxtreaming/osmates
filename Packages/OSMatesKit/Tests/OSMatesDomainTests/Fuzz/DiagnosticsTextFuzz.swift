@@ -17,8 +17,8 @@ enum DiagnosticsTextFuzz {
             RedactionTerms.Machine(names: ["dev"], hostNames: ["dev-box"]),
             RedactionTerms.Machine(names: ["win11"], hostNames: ["WIN11-PC"]),
         ],
-        guestUsers: ["dat"], folders: ["\(home)/Projects/acme"],
-        snapshots: [RedactionTerms.Snapshot(name: "before-tests", id: "6f1c0000")], namesKnown: true)
+        guestUsers: ["ana"], folders: ["\(home)/Projects/acme"],
+        snapshots: [RedactionTerms.Snapshot(name: "before-tests", id: "6f1c0000")])
 
     static let target = FuzzTarget(
         name: "diagnostics-text", maximumSize: 16384,

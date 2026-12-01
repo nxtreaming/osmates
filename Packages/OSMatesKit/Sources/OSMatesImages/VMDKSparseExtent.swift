@@ -7,7 +7,6 @@ import OSMatesDomain
 // field bounded before use (ADR-0117).
 final class VMDKSparseExtent {
     struct Header: Equatable {
-        var version: UInt32
         var flags: UInt32
         var capacity: UInt64
         var grainSize: UInt64
@@ -102,7 +101,7 @@ final class VMDKSparseExtent {
         let version = LittleEndian.read32(bytes, 4)
         guard (1...3).contains(version) else { throw .unsupported(.vmdkVersion) }
         let header = Header(
-            version: version, flags: LittleEndian.read32(bytes, 8), capacity: LittleEndian.read64(bytes, 12),
+            flags: LittleEndian.read32(bytes, 8), capacity: LittleEndian.read64(bytes, 12),
             grainSize: LittleEndian.read64(bytes, 20), descriptorOffset: LittleEndian.read64(bytes, 28),
             descriptorSize: LittleEndian.read64(bytes, 36), gtesPerGT: LittleEndian.read32(bytes, 44),
             gdOffset: LittleEndian.read64(bytes, 56), uncleanShutdown: bytes[72] != 0,
@@ -129,8 +128,6 @@ final class VMDKSparseExtent {
             throw .malformed(.vmdkHeader)
         }
     }
-
-    var size: UInt64 { header.capacity * 512 }
 
     enum Grain: Equatable {
         // Read through to the parent, or zeros without one.
@@ -260,19 +257,5 @@ final class VMDKSparseExtent {
             }
         }
         return ranges
-    }
-
-    // Grains with data, which the room check counts; zeroed grains take none.
-    func dataGrains() throws(ImportProblem) -> UInt64 {
-        var count: UInt64 = 0
-        for (tableIndex, entry) in directory.enumerated() where entry != 0 {
-            let table = try self.table(tableIndex)
-            for (index, grain) in table.enumerated() where grain > 1 || (grain == 1 && !header.zeroedGrains) {
-                let first = (UInt64(tableIndex) * UInt64(header.gtesPerGT) + UInt64(index)) * header.grainSize
-                guard first < header.capacity else { break }
-                count += 1
-            }
-        }
-        return count
     }
 }

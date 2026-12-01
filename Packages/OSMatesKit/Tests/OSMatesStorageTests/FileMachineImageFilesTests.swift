@@ -29,7 +29,7 @@ import Testing
     func configuration(_ name: String = "base") -> MachineConfiguration {
         MachineConfiguration(
             name: name, cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30,
-            network: .nat(macAddress: .randomLocallyAdministered()), account: GuestAccount(user: "dat"),
+            network: .nat(macAddress: .randomLocallyAdministered()), account: GuestAccount(user: "me"),
             templateSince: Date(timeIntervalSince1970: 1_790_000_000))
     }
 

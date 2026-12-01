@@ -73,7 +73,7 @@ import UniformTypeIdentifiers
         let provider = NSFilePromiseProvider(fileType: UTType.plainText.identifier, delegate: view)
         provider.userInfo = DraggedFile(
             name: "notes.txt", isFolder: false,
-            source: .guest(GuestDraggedFile(path: #"C:\Users\dat\notes.txt"#, isFolder: false, count: 1, bytes: 5)))
+            source: .guest(GuestDraggedFile(path: #"C:\Users\me\notes.txt"#, isFolder: false, count: 1, bytes: 5)))
         nonisolated(unsafe) let delegate = view
         nonisolated(unsafe) let promise = provider
         let (name, queue) = await withCheckedContinuation { continuation in

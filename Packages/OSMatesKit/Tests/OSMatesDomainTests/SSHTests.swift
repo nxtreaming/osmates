@@ -138,7 +138,7 @@ enum SSHKeyLines {
         let text = """
             # Host commented
             Host dev web
-              User dat # trailing comment
+              User me # trailing comment
             Host dev*\r
             Host=api
             Host *
@@ -165,7 +165,7 @@ enum SSHKeyLines {
     @Test func anAgentsMachineHasNoBareName() {
         var machine = MachineConfiguration(
             name: "github", cpuCount: 1, memorySize: 1 << 30, diskSize: 8 << 30, network: nil,
-            account: GuestAccount(user: "dat"))
+            account: GuestAccount(user: "me"))
         #expect(SSHHostNames.names(for: machine, taken: [], reserved: []).served == ["github", "github.osmates"])
         machine.creator = "identifier \"codex\""
         let names = SSHHostNames.names(for: machine, taken: [], reserved: [])
@@ -185,7 +185,7 @@ enum SSHKeyLines {
     func machine(_ name: String) -> MachineConfiguration {
         MachineConfiguration(
             name: name, cpuCount: 2, memorySize: 2 << 30, diskSize: 16 << 30, network: nil,
-            account: GuestAccount(user: "dat"))
+            account: GuestAccount(user: "me"))
     }
 
     @Test func servesTheBareNameOnlyWhenItIsFree() {
@@ -251,7 +251,7 @@ enum SSHKeyLines {
     let command = URL(filePath: "/Applications/OSMates.app/Contents/Helpers/osmates")
 
     func entry(
-        _ name: String, withheld: SSHHostNames.Conflict? = nil, home: String = "/Users/dat", user: String = "dat"
+        _ name: String, withheld: SSHHostNames.Conflict? = nil, home: String = "/Users/me", user: String = "me"
     ) -> SSHHostEntry {
         let id = VirtualMachineID()
         let bundle = MachineBundle(
@@ -280,7 +280,7 @@ enum SSHKeyLines {
         #expect(
             first == """
                 Host dev dev.osmates
-                  User dat
+                  User me
                   Port 22
                   HostKeyAlias \(dev.id.description.lowercased())
                   UserKnownHostsFile "\(knownHosts)"
@@ -326,12 +326,12 @@ enum SSHKeyLines {
         let blocks = blocks(text)
         #expect(!blocks[1].contains("User "), "\(user)")
         #expect(blocks[1].hasPrefix("Host win win.osmates\n  Port 22\n"))
-        #expect(blocks[0].contains("\n  User dat\n"))
+        #expect(blocks[0].contains("\n  User me\n"))
     }
 
     @Test func keepsAWindowsNameThatIsOneToken() {
-        let text = SSHConfiguration.text(for: [entry("win", user: "Dat.Ngo-2")], command: command)
-        #expect(text.contains("\n  User Dat.Ngo-2\n"))
+        let text = SSHConfiguration.text(for: [entry("win", user: "Jane.Doe-2")], command: command)
+        #expect(text.contains("\n  User Jane.Doe-2\n"))
     }
 
     @Test func rendersAnEmptyLibraryAsItsHeader() {

@@ -6,7 +6,7 @@ import Testing
     static func machine(_ system: GuestOperatingSystem, sound: SoundSettings? = nil) -> MachineConfiguration {
         MachineConfiguration(
             name: "vm", operatingSystem: system, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30, network: nil,
-            account: GuestAccount(user: "dat"), sound: sound)
+            account: GuestAccount(user: "me"), sound: sound)
     }
 
     static func spec(of machine: MachineConfiguration) -> VirtualMachineSpec {

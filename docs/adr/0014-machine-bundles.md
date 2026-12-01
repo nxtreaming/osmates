@@ -106,5 +106,3 @@ Machines on Virtualization.framework need the same few things from their files:
   `macOS`, a macOS machine's version as its agent last reported it and what Software Update last offered it.
 - Point 2 is amended by [ADR-0172](0172-firmware-updates-between-bitlocker-suspend-and-resume.md) (2026-11-10): `config.json` has `firmware`, the version and
   SHA-256 of a Windows machine's `firmware.fd`.
-
-Tests: `IntegrationTests.CloudImages`, `OSMatesStorageTests`.

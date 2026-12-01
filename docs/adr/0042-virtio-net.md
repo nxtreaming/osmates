@@ -147,7 +147,7 @@ Point 5 was confirmed for full frames (`sendsFullFramesWhole`). The 1500-byte TC
 - virtio-win does not test its Arm64 drivers. A bug of NetKVM's on Arm shows first in OSMates.
 - The firmware's `VirtioNetDxe` binds the device too, and adds network boot options. They stay behind Windows Boot
   Manager, which `IntegrationTests.Windows` checks on the firmware's console; a restart took about 20 seconds to an
-  address on the development machine.
+  address.
 - A Windows machine installed before this has no NetKVM in its driver store: it is created again, or gets the
   driver with `pnputil` by hand.
 - There is no USB network adapter ID to register, and the serial port is always on port 3.
@@ -166,5 +166,3 @@ Point 5 was confirmed for full frames (`sendsFullFramesWhole`). The 1500-byte TC
 - Point 4 is amended by [ADR-0086](0086-worker-enforces-network-egress-policy.md) on 2026-11-03: the device's link is a port of the worker's egress
   filter in front of the vmnet interface, in every mode, so every frame of an engine machine crosses the
   filter.
-
-Tests: `VirtqueueTests`, `VirtioPCITests`, `VirtioNetTests`, `PCISlotsTests`, `EthernetFramesTests`, `VirtioGPUTests`, `WindowsDriverTests`, `WindowsAnswerFileTests`, `FileMachineStoreTests`, `IntegrationTests.HypervisorEngine`, `joinsItsNetworkThroughVirtioNet`, `movesToTheNewNetworkAfterTheDaemonRestarts`, `IntegrationTests.Windows`, `VirtioNetTests.sendsFullFramesWhole`.

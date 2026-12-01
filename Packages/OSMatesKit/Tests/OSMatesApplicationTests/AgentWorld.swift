@@ -36,7 +36,7 @@ struct AgentWorld {
     let updateGate: UpdateGate
 
     static let claude = FakeCodeIdentity.team(
-        "/Users/dat/.local/share/claude/versions/2.1.296", identifier: "com.anthropic.claude-code", team: "Q6L2SF6YDW",
+        "/Users/me/.local/share/claude/versions/2.1.296", identifier: "com.anthropic.claude-code", team: "Q6L2SF6YDW",
         organization: "Anthropic PBC")
     static let codex = FakeCodeIdentity.team(
         "/opt/homebrew/bin/codex", identifier: "codex", team: "2DC432GLL2", organization: "OpenAI OpCo, LLC")
@@ -57,8 +57,8 @@ struct AgentWorld {
             access: access, processIdentifier: 1, version: "1",
             timing: VirtualMachineSupervisor.Timing(rejoinGrace: .milliseconds(10)), build: build, gate: gate)
         queue = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: files, startTimeout: .seconds(5))
-        files.addFolder("/Users/dat/Downloads")
-        files.addFolder("/Users/dat/Documents")
+        files.addFolder("/Users/me/Downloads")
+        files.addFolder("/Users/me/Documents")
     }
 
     // `osmates mcp` as process `process` under the client, with the profile it was registered with.

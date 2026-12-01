@@ -40,7 +40,7 @@ import Testing
         let iso = try opened("win.iso", .iso)
 
         let opening = Task { await model.open(iso) }
-        try await creator.until { creator.service.heldInspections == 1 }
+        try await eventually(timeout: .seconds(3)) { creator.service.heldInspections == 1 }
         #expect(model.openedFile == .checking("win.iso") && model.isCheckingOpenedFile)
         #expect(model.step == .chooseSystem)
         creator.service.releaseNewestInspection()
@@ -59,12 +59,12 @@ import Testing
         await model.open(try opened("win.iso", .iso, contents: "Microsoft's ISO"))
         model.password = "secret"
         model.passwordConfirmation = "secret"
-        try await creator.until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
 
         let job = try #require(await model.create())
 
         #expect(job.kind == .createMachine && job.machine == "windows")
-        try await creator.until { !creator.launcher.launched.isEmpty }
+        try await eventually(timeout: .seconds(3)) { !creator.launcher.launched.isEmpty }
         let id = try #require(creator.launcher.launched.first)
         #expect(await store.received[store.stagingBundle(for: id).installationMedia] == Data("Microsoft's ISO".utf8))
         try await creator.jobs.cancelJob(job.id)
@@ -97,7 +97,7 @@ import Testing
     func opensAnArm64LinuxISOOnLinuxFromAnISO(_ problem: WindowsMediaProblem) async throws {
         let model = try await creator.makeModel()
         await images.setWindowsReading(.unsuitable(problem))
-        let path = URL(filePath: "/Users/dat/Downloads/debian-13-arm64-netinst.iso")
+        let path = URL(filePath: "/Users/me/Downloads/debian-13-arm64-netinst.iso")
         let file = try FakeHandedFiles.make(Data("ISO".utf8), named: "debian.iso", opened: path)
 
         await model.open(OpenedFile(name: "debian.iso", content: .installationFile(file, .iso)))
@@ -156,7 +156,7 @@ import Testing
         let model = try await creator.makeModel { _ in throw refusal }
         try creator.choose(MachineTemplate.linuxISOID, in: model)
         let file = try FakeHandedFiles.make(
-            Data("ISO".utf8), named: "debian.iso", opened: URL(filePath: "/Users/dat/link/debian.iso"))
+            Data("ISO".utf8), named: "debian.iso", opened: URL(filePath: "/Users/me/link/debian.iso"))
 
         await model.chooseFile(file)
 
@@ -172,7 +172,7 @@ import Testing
         let model = try await creator.makeModel { _ in throw refusal }
         await images.setWindowsReading(.unsuitable(.notUDF))
         let file = try FakeHandedFiles.make(
-            Data("ISO".utf8), named: "debian.iso", opened: URL(filePath: "/Users/dat/debian.iso"))
+            Data("ISO".utf8), named: "debian.iso", opened: URL(filePath: "/Users/me/debian.iso"))
 
         await model.open(OpenedFile(name: "debian.iso", content: .installationFile(file, .iso)))
 
@@ -198,7 +198,7 @@ import Testing
         creator.service.holdInspections()
         let iso = try opened("win.iso", .iso)
         let opening = Task { await model.open(iso) }
-        try await creator.until { creator.service.heldInspections == 1 }
+        try await eventually(timeout: .seconds(3)) { creator.service.heldInspections == 1 }
         #expect(model.isCheckingOpenedFile)
 
         creator.service.interrupt(with: TestFailure())
@@ -216,10 +216,10 @@ import Testing
         creator.service.holdInspections()
         let iso = try opened("win.iso", .iso)
         let reading = Task { await model.open(iso) }
-        try await creator.until { creator.service.heldInspections == 1 }
+        try await eventually(timeout: .seconds(3)) { creator.service.heldInspections == 1 }
         let ipsw = try opened("UniversalMac.ipsw", .ipsw)
         let opening = Task { await model.open(ipsw) }
-        try await creator.until { creator.service.heldInspections == 2 }
+        try await eventually(timeout: .seconds(3)) { creator.service.heldInspections == 2 }
 
         creator.service.releaseNewestInspection()
         await opening.value
@@ -267,12 +267,12 @@ import Testing
         let starts = HeldJobStarts(creator.jobs)
         let model = MachineCreatorModel(
             service: creator.service, jobs: starts, templates: try await creator.supervisor.templates(), host: .fake,
-            takenNames: [], defaultUser: "dat", timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(10)))
+            takenNames: [], defaultUser: "me", timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(10)))
         await model.open(try opened("win.iso", .iso))
         model.name = "work"
         model.password = "secret"
         model.passwordConfirmation = "secret"
-        try await creator.until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
         return (model, starts)
     }
 
@@ -280,7 +280,7 @@ import Testing
         let (model, starts) = try await formWithHeldCreate()
 
         let creating = Task { await model.create() }
-        try await creator.until { await starts.waiting == 1 }
+        try await eventually(timeout: .seconds(3)) { await starts.waiting == 1 }
         let second = try opened("second.iso", .iso)
         #expect(model.isCreating && !model.takes(second))
         await starts.release()
@@ -294,7 +294,7 @@ import Testing
         let (model, starts) = try await formWithHeldCreate()
 
         let creating = Task { await model.create() }
-        try await creator.until { await starts.waiting == 1 }
+        try await eventually(timeout: .seconds(3)) { await starts.waiting == 1 }
         let second = try opened("second.iso", .iso)
         await starts.release(failing: TestFailure())
 
@@ -345,7 +345,7 @@ import Testing
         creator.service.holdInspections()
         let file = try FakeHandedFiles.make(Data("ISO".utf8), named: "win.iso")
         let reading = Task { await model.chooseFile(file) }
-        try await creator.until { creator.service.heldInspections == 1 }
+        try await eventually(timeout: .seconds(3)) { creator.service.heldInspections == 1 }
 
         model.back()
         try creator.choose("macos-file", in: model)

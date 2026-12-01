@@ -18,10 +18,10 @@ fn screen(session: &str, user: &str) -> Screen {
 
 fn account() -> Account {
     Account {
-        name: "dat".into(),
+        name: "me".into(),
         uid: 501,
         gid: 1000,
-        home: "/home/dat".into(),
+        home: "/home/me".into(),
         shell: "/bin/bash".into(),
     }
 }
@@ -97,15 +97,15 @@ const WAIT: Duration = Duration::from_secs(5);
 #[test]
 fn the_helper_runs_as_the_screens_user_with_its_session_environment() {
     let environment = crate::desktop::environment(
-        &screen("2", "dat"),
+        &screen("2", "me"),
         &account(),
-        Some(r#"{"type":"as","data":["XAUTHORITY=/home/dat/.Xauthority","LANG=vi_VN.UTF-8"]}"#),
+        Some(r#"{"type":"as","data":["XAUTHORITY=/home/me/.Xauthority","LANG=vi_VN.UTF-8"]}"#),
         &|_| true,
         &BTreeMap::new(),
     );
     let x11 = plan(
         "/usr/local/bin/osmates-agent",
-        &screen("2", "dat"),
+        &screen("2", "me"),
         &account(),
         environment.clone(),
         true,
@@ -113,7 +113,7 @@ fn the_helper_runs_as_the_screens_user_with_its_session_environment() {
     assert_eq!(x11.program, "/usr/local/bin/osmates-agent");
     assert_eq!(x11.arguments, ["session", "x11"]);
     assert_eq!((x11.account.uid, x11.account.gid), (501, 1000));
-    assert_eq!(x11.directory, "/home/dat");
+    assert_eq!(x11.directory, "/home/me");
     assert_eq!(x11.environment["DISPLAY"], ":0");
     assert_eq!(x11.environment["XDG_RUNTIME_DIR"], "/run/user/501");
     assert_eq!(
@@ -123,7 +123,7 @@ fn the_helper_runs_as_the_screens_user_with_its_session_environment() {
     assert_eq!(x11.environment["LANG"], "vi_VN.UTF-8");
     let wayland = Screen {
         session_type: SessionType::Wayland,
-        ..screen("2", "dat")
+        ..screen("2", "me")
     };
     let on_wayland = plan(
         "/usr/local/bin/osmates-agent",
@@ -141,13 +141,13 @@ fn a_new_session_or_user_ends_the_old_helper() {
     let launch = FakeLaunch::default();
     let (launched, closed) = (Arc::clone(&launch.launched), Arc::clone(&launch.closed));
     let helpers = Helpers::new(launch);
-    let first = screen("2", "dat");
+    let first = screen("2", "me");
     assert_eq!(helper_of(helpers.call(&first, "tree", json!({}), WAIT)), 1);
     assert_eq!(helper_of(helpers.call(&first, "tree", json!({}), WAIT)), 1);
     helpers.keep_only(&first);
     assert!(helpers.running());
 
-    let signed_in_again = screen("3", "dat");
+    let signed_in_again = screen("3", "me");
     helpers.keep_only(&signed_in_again);
     assert!(!helpers.running());
     assert!(
@@ -173,7 +173,7 @@ fn a_locked_linux_screen_is_32008_locked_and_keeps_the_helper() {
     let launch = FakeLaunch::default();
     let launched = Arc::clone(&launch.launched);
     let helpers = Helpers::new(launch);
-    let unlocked = screen("2", "dat");
+    let unlocked = screen("2", "me");
     let locked = Screen {
         locked: true,
         ..unlocked.clone()
@@ -181,10 +181,7 @@ fn a_locked_linux_screen_is_32008_locked_and_keeps_the_helper() {
     let refused = |helpers: &Helpers<FakeLaunch>| {
         let error = helpers.ask(&locked, "tree", json!({}), WAIT).unwrap_err();
         assert_eq!(error.code, RpcError::NOT_SIGNED_IN);
-        assert_eq!(
-            error.data.unwrap(),
-            json!({ "user": "dat", "locked": true })
-        );
+        assert_eq!(error.data.unwrap(), json!({ "user": "me", "locked": true }));
     };
     refused(&helpers);
     assert_eq!(launched.load(Ordering::SeqCst), 0);
@@ -209,7 +206,7 @@ fn a_closed_helper_is_started_again_at_the_next_call() {
     };
     let launched = Arc::clone(&launch.launched);
     let helpers = Helpers::new(launch);
-    let at = screen("2", "dat");
+    let at = screen("2", "me");
     assert_eq!(helper_of(helpers.call(&at, "tree", json!({}), WAIT)), 1);
     assert!(
         wait_for(|| !helpers.running()),
@@ -243,7 +240,7 @@ fn an_idle_helper_ends_after_ten_minutes() {
     assert_eq!(ended.recv_timeout(Duration::from_secs(5)), Ok(0));
 }
 
-const KEEP_FOR_TESTS: Duration = crate::accessibility::walk::KEEP;
+const KEEP_FOR_TESTS: Duration = osmates_agent::tree::walk::KEEP;
 
 #[test]
 fn frames_cross_the_socket_pair() {
@@ -267,7 +264,7 @@ fn frames_cross_the_socket_pair() {
         );
     });
     let started = Helper::start(
-        &screen("2", "dat"),
+        &screen("2", "me"),
         Launched {
             stream: agent,
             #[cfg(target_os = "linux")]

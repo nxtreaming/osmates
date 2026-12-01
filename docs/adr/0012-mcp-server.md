@@ -91,5 +91,3 @@ It reads a finished task's result from `tasks/get`. Codex 0.167.0 still opens wi
   call `osmatesd` never answered, as when launchd cannot spawn it, kept the process for good. A regular file as
   standard input is read as lines are asked for, since kqueue never reports a file's end; a pipe, a socket, a terminal
   or `/dev/null` is read when kqueue says it is readable. Before, `osmates mcp serve < file` never exited.
-
-Tests: `IntegrationTests.AgentProtocol`, `OSMatesMCPTests`, `MCPProtocolTests.cachesForEveryoneOnlyWhatIsTheSameForEveryone`, `IntegrationTests.ClientContract`, `claudeCodeFollowsATaskToItsResult`, `codexSeesTheScreen`, `MCPProtocolTests.aRequestRightAfterInitializeTakesItsVersion`, `MCPSilentDaemonTests`, `StdioInputTests`.

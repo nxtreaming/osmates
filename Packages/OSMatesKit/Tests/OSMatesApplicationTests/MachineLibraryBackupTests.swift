@@ -108,12 +108,4 @@ extension MachineLibraryTests {
         #expect(await store.backupSwitches == [false, true])
         #expect(await store.stagedOutOfBackups[clone.id] == true)
     }
-
-    func eventually(_ condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(await condition())
-    }
 }

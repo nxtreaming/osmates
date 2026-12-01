@@ -20,12 +20,6 @@ public final class ViewCanvasBuffer: ViewCanvas, @unchecked Sendable {
         }
     }
 
-    public var size: ViewPixels? {
-        queue.sync {
-            buffer.map { ViewPixels(width: CVPixelBufferGetWidth($0), height: CVPixelBufferGetHeight($0)) }
-        }
-    }
-
     // A new, empty canvas of the format's size, which waits for a full frame; false when none could be made.
     @discardableResult
     public func reset(to size: ViewPixels, format: CapturePixelFormat) -> Bool {
@@ -69,10 +63,6 @@ public final class ViewCanvasBuffer: ViewCanvas, @unchecked Sendable {
             context.draw(image, in: CGRect(x: 0, y: 0, width: size.width, height: size.height))
             return true
         }
-    }
-
-    public func clear() {
-        queue.sync { buffer = nil }
     }
 
     private static let sRGB = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()

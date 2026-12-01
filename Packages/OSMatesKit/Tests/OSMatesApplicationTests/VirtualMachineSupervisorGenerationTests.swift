@@ -12,7 +12,7 @@ extension VirtualMachineSupervisorTests {
         let machine = MachineConfiguration(
             name: "win", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
             network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
-            display: DisplaySpec(width: 1600, height: 900), account: GuestAccount(user: "dat"))
+            display: DisplaySpec(width: 1600, height: 900), account: GuestAccount(user: "me"))
         try await store.update(machine)
         let started = try await runMachine(machine, in: supervisor)
         let generation = try #require(started.spec.generation)

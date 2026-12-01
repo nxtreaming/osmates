@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-01
 ---
 
@@ -36,6 +36,8 @@ date: 2026-11-01
   on the app, which says the app has no telemetry. The site has no analytics and uses plain policy pages.
 - The app already reads the audit trail (`auditRecords`, `auditMachines`), the library listing and the Mac's facts
   (`HostFacts`) for the Agents window and diagnostics.
+- A development build's `MetricManager`, in the app and in a helper app, got no report within 10 minutes of a 6-second
+  hang, so only a notarized build shows whether macOS hands OSMates its hangs.
 
 ## Decision
 
@@ -193,8 +195,8 @@ date: 2026-11-01
 - An agent with a shell can write the app's defaults as the person can.
 - A Mac that was under a profile turning reports off has both switches off once the profile goes; the person turns
   them on again if they want.
-- If macOS gives an app outside the App Store no hangs, the crash switch sends crashes only, and the first notarized
-  beta shows it.
+- If macOS gives an app outside the App Store no hangs, the crash switch sends crashes only, and a notarized build
+  shows it.
 - A hang in a binary the app does not load, a worker's own framework for one, keeps that binary's UUID only.
 
 ## Alternatives
@@ -215,21 +217,6 @@ date: 2026-11-01
 - Guest faults, failures while running and agent sessions in usage statistics: no question above needs them.
 - Asking at each crash: the person decided once, and Show Reports shows what went.
 - Sparkle's system profiling: it stays off, as Sparkle's default; the usage summary is the one place telemetry lives.
-
-## Measurements
-
-Point 5's question, on 2026-11-02 in a clone of a macOS 27.2 (26B123) base on this Mac (macOS 27.0.1). A probe app
-built for development, with one `MetricManager` in the app and one in a helper app, got no report of any kind within
-10 minutes of each hang:
-
-- the app's main thread blocked for 6 s, with Share with app developers unset, as the base has it;
-- the same again with that setting's keys on in
-  `/Library/Application Support/CrashReporter/DiagnosticMessagesHistory.plist`;
-- the app stopped with `SIGSTOP` for 6 s.
-
-The helper's own hang did not run: the probe's LaunchAgent did not find the helper. So point 5's adapter stays,
-`MetricKitHangsTests.mapsRecordedReports` stays off without a recorded report, and the first notarized beta shows
-whether macOS hands OSMates its hangs.
 
 ## Amendments
 
@@ -255,5 +242,3 @@ whether macOS hands OSMates its hangs.
 - Point 7 is amended by [ADR-0207](0207-windows-server-and-freebsd-on-the-engine.md) (2026-11-13): the systems are
   linux, macOS, windows, freeBSD or unknown, and FreeBSD machines name no image. The site's list of systems takes
   `freeBSD` before an app that sends it.
-
-Tests: `crash-summary`, `ReportsUITests`, `OnboardingUITests`, `IntegrationTests.Reports`, `ReleaseInstallTests`, `ReportsModelTests.aListingThatFailsSaysSoInsteadOfNone`, `FileReportOutboxTests`, `ReportFinderTests.findOpensTheReportsFindBar`, `AppSettingsScreenshots.reports`, `CrashSummaryTests`, `HangSummaryTests`, `UsageDayTests`, `UsageDayTests.countsFreeBSDMachinesUnderTheirOwnSystem`, `ReportEnvelopeTests`, `ReporterTests`, `URLSessionReportTransportTests`, `DefaultsReportSwitchesTests`, `FolderReportTransportTests`, `ReleaseReportsTests`, `ReportsModelTests`, `MetricKitHangsTests.findsTheImagesThisProcessLoads`, `OnboardingUITests.testReportSwitchesStartOff`, `ReleaseInstallTests.registersFromApplications`, `FileReportOutboxTests.aReportThatCannotBeReadFailsItsListing`, `FileReportOutboxTests.theReporterListsAgainOnceTheReportCanBeRead`, `ReportsUITests.testAnUnreadableFolderSaysSo`, `ReportsUITests.testFindSearchesTheReport`, `ReleaseReportsTests.check_reports_reach`, `mapsRecordedReports`, `sendsNothingUntilTurnedOn`, `check_reports_reach`.

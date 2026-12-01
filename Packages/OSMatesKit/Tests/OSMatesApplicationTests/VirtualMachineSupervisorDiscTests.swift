@@ -7,7 +7,7 @@ import Testing
 // A disc changes through the path of every live setting, and a shut-down library machine's is recorded for its next
 // start; a suspended machine keeps the drive its memory holds (ADR-0152).
 extension VirtualMachineSupervisorTests {
-    static let disc = URL(filePath: "/Users/dat/Downloads/osmdisc1.iso")
+    static let disc = URL(filePath: "/Users/me/Downloads/osmdisc1.iso")
 
     func discEvents(of machine: MachineConfiguration, in supervisor: VirtualMachineSupervisor) async throws
         -> [VirtualMachineEvent.Kind]
@@ -81,7 +81,7 @@ extension VirtualMachineSupervisorTests {
     @Test func refusesARequiredDrive() async throws {
         let supervisor = makeSupervisor()
         var spec = Fixtures.spec(name: "from-a-file")
-        spec.discDrives = [DiscDrive(), DiscDrive(disc: URL(filePath: "/Users/dat/tools.iso"), isRequired: true)]
+        spec.discDrives = [DiscDrive(), DiscDrive(disc: URL(filePath: "/Users/me/tools.iso"), isRequired: true)]
         _ = try await supervisor.start(spec)
         _ = try await supervisor.checkIn(spec.id, worker: 7, control: control)
         try await supervisor.report(.running, detail: nil, for: spec.id)
@@ -173,7 +173,7 @@ extension VirtualMachineSupervisorTests {
         let machine = try await libraryMachine(supervisor)
         _ = try await supervisor.change(.disc(.insert(Self.disc, drive: 1, force: false)), of: machine.name)
         try await run(machine, in: supervisor)
-        let second = URL(filePath: "/Users/dat/Downloads/osmdisc2.iso")
+        let second = URL(filePath: "/Users/me/Downloads/osmdisc2.iso")
         control.discDrivesAnswer = [DiscDrive(disc: second)]
         control.settingDelay = .milliseconds(300)
         let change = Task { try await supervisor.change(.disc(.insert(second, drive: 1, force: false)), of: "dev") }
@@ -199,7 +199,7 @@ extension VirtualMachineSupervisorTests {
 
         await #expect(throws: ServiceError.self) {
             _ = try await supervisor.change(
-                .disc(.insert(URL(filePath: "/Users/dat/osmdisc2.iso"), drive: 1, force: false)), of: machine.name)
+                .disc(.insert(URL(filePath: "/Users/me/osmdisc2.iso"), drive: 1, force: false)), of: machine.name)
         }
         try await eventually { try await self.library.machine(named: machine.name).disc == nil }
     }

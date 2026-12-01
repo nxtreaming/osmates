@@ -1,6 +1,5 @@
 import CoreGraphics
 import Foundation
-import OSMatesApplication
 import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI

@@ -36,7 +36,6 @@ public actor Notices: MachineEventSink, NoticeService {
     }
 
     private struct Creation {
-        var name: String
         var startedAt: Date
         var creator: String?
         var kind: CreationKind
@@ -45,7 +44,6 @@ public actor Notices: MachineEventSink, NoticeService {
         var ran: Bool
 
         init(_ creation: NoticeCreation, startedAt: Date, ran: Bool) {
-            name = creation.name
             self.startedAt = startedAt
             creator = creation.creator
             kind = creation.kind

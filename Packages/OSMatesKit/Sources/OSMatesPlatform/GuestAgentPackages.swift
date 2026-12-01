@@ -34,7 +34,7 @@ public enum GuestAgentPackages {
             guard payload.count <= GuestAgentPackage.maximumPayload else {
                 throw GuestAgentPackageError.tooLarge(url.path, size: payload.count)
             }
-            let digest = SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
+            let digest = SHA256.hash(data: payload).hexText
             guard digest == entry.sha256 else {
                 throw GuestAgentPackageError.digestMismatch(url.path, expected: entry.sha256, actual: digest)
             }

@@ -19,15 +19,6 @@ public enum ClipboardWords {
     public static let statusHeader = String(localized: "Status", bundle: .module)
     public static let lastCopyHeader = String(localized: "Last Copy", bundle: .module)
 
-    // The channel's state, then what it carried last and each part it left out.
-    public static func lines(
-        _ status: ClipboardStatus, locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .autoupdatingCurrent
-    ) -> [String] {
-        let channel = self.channel(status.channel, locale: locale)
-        guard let carry = status.lastCarry else { return [channel] }
-        return [channel, lastCopy(carry, locale: locale, timeZone: timeZone)] + carry.leftOut.map(leftOut)
-    }
-
     public static func channel(_ channel: ClipboardChannel, locale: Locale = .autoupdatingCurrent) -> String {
         switch channel {
         case .off: String(localized: "Not shared with the Mac", bundle: .module)

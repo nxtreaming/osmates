@@ -2,14 +2,15 @@ use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::atomic::AtomicUsize;
 
+use osmates_agent::helper_wire::header;
+use osmates_agent::tree::walk::Accessibility;
+
 use super::desktop::start_through;
 use super::*;
-use crate::accessibility::walk::Accessibility;
-use crate::accessibility::walk::tests::{FakeSource, button, rect};
+use crate::accessibility::walk_tests::{FakeSource, button, rect};
 use crate::clipboard::macos::tests::{Board, FakePasteboard, guest};
 use crate::helper::macos::drags::Event;
 use crate::helper::macos::drags::tests::{FakeSurface, QUICK};
-use crate::helper::wire::header;
 use crate::local_folder::prepare;
 
 const EPOCH: &str = "0123456789abcdef";
@@ -123,7 +124,7 @@ impl Host for Arc<Fake> {
 
     fn require_unlocked(&self) -> Result<(), RpcError> {
         if self.locked.load(Ordering::SeqCst) {
-            return Err(RpcError::screen_locked("dat"));
+            return Err(RpcError::screen_locked("me"));
         }
         Ok(())
     }
@@ -142,7 +143,7 @@ impl Host for Arc<Fake> {
             .lock()
             .unwrap()
             .clone()
-            .ok_or_else(|| failed("no capture program".into()))
+            .ok_or_else(|| RpcError::failed("no capture program"))
     }
 
     fn ask_to_record(&self) {
@@ -243,7 +244,7 @@ fn served(registry: &Arc<Registry>, uid: u32, host: Arc<Fake>) -> Arc<Session<Ar
 }
 
 fn call(registry: &Registry, uid: u32, method: &str, params: Value) -> Outcome {
-    registry.call(uid, "dat", method, params, &[], Duration::from_secs(5))
+    registry.call(uid, "me", method, params, &[], Duration::from_secs(5))
 }
 
 #[test]
@@ -373,8 +374,8 @@ fn requests_go_to_the_console_users_helper() {
     let mine = fake(true);
     served(&registry, 502, Arc::clone(&theirs));
     served(&registry, 501, Arc::clone(&mine));
-    let resident = resident(&registry, Some(("dat".into(), 501)), Duration::from_secs(1)).unwrap();
-    assert_eq!((resident.uid, resident.user.as_str()), (501, "dat"));
+    let resident = resident(&registry, Some(("me".into(), 501)), Duration::from_secs(1)).unwrap();
+    assert_eq!((resident.uid, resident.user.as_str()), (501, "me"));
     let (tree, _) = call(&registry, resident.uid, "tree", tree_params()).unwrap();
     assert_eq!(tree["elements"][0]["name"], "Finder");
     assert_eq!(mine.jobs.load(Ordering::SeqCst), 1);
@@ -387,7 +388,7 @@ fn no_helper_within_the_wait_says_it_is_not_running() {
     let started = Instant::now();
     let error = resident(
         &registry,
-        Some(("dat".into(), 501)),
+        Some(("me".into(), 501)),
         Duration::from_millis(200),
     )
     .err()
@@ -400,21 +401,21 @@ fn no_helper_within_the_wait_says_it_is_not_running() {
         (error.code, error.message.as_str()),
         (
             RpcError::SYSTEM_ERROR,
-            "the session helper of dat is not running"
+            "the session helper of me is not running"
         )
     );
     assert_eq!(
         registry
             .call(
                 501,
-                "dat",
+                "me",
                 "tree",
                 tree_params(),
                 &[],
                 Duration::from_secs(1)
             )
             .unwrap_err(),
-        not_running("dat")
+        not_running("me")
     );
 }
 
@@ -451,10 +452,7 @@ fn an_untrusted_helper_asks_once_and_answers_32011() {
 fn ax_that_does_not_load_answers_what_is_missing() {
     let registry = Arc::new(Registry::default());
     let host = fake(false);
-    let missing = RpcError::new(
-        RpcError::SYSTEM_ERROR,
-        "ApplicationServices has no AXIsProcessTrusted",
-    );
+    let missing = RpcError::failed("ApplicationServices has no AXIsProcessTrusted");
     *host.broken.lock().unwrap() = Some(missing.clone());
     served(&registry, 501, Arc::clone(&host));
     assert_eq!(
@@ -466,7 +464,7 @@ fn ax_that_does_not_load_answers_what_is_missing() {
         missing
     );
     assert_eq!(
-        read_allowed(&registry, 501, "dat"),
+        read_allowed(&registry, 501, "me"),
         None,
         "session/state leaves the permission out"
     );
@@ -565,7 +563,7 @@ fn a_grant_only_a_new_process_sees_restarts_the_helper() {
     };
     let session = Session::timed(Arc::clone(&host), checks, KEEP);
     serve_on(&registry, 501, &session);
-    assert_eq!(read_allowed(&registry, 501, "dat"), Some(false));
+    assert_eq!(read_allowed(&registry, 501, "me"), Some(false));
     wait_until(|| host.restarts.load(Ordering::SeqCst) == 1);
     assert_eq!(host.checks.load(Ordering::SeqCst), 1);
 
@@ -578,13 +576,13 @@ fn a_grant_only_a_new_process_sees_restarts_the_helper() {
     };
     let session = Session::timed(Arc::clone(&host), checks, KEEP);
     serve_on(&registry, 501, &session);
-    assert_eq!(read_allowed(&registry, 501, "dat"), Some(false));
+    assert_eq!(read_allowed(&registry, 501, "me"), Some(false));
     wait_until(|| host.checks.load(Ordering::SeqCst) == 1);
     let first = *session.checked.lock().unwrap();
     host.anew.store(true, Ordering::SeqCst);
     // Each read is served after the one before it decided, so all but the last decided by the end.
     for _ in 0..3 {
-        assert_eq!(read_allowed(&registry, 501, "dat"), Some(false));
+        assert_eq!(read_allowed(&registry, 501, "me"), Some(false));
     }
     assert_eq!(*session.checked.lock().unwrap(), first);
     assert_eq!(host.restarts.load(Ordering::SeqCst), 0);
@@ -678,12 +676,12 @@ fn answers_go_back_only_on_the_connection_that_asked() {
 #[test]
 fn state_reads_the_permission_live() {
     let registry = Arc::new(Registry::default());
-    assert_eq!(read_allowed(&registry, 501, "dat"), None, "no helper");
+    assert_eq!(read_allowed(&registry, 501, "me"), None, "no helper");
     let host = fake(true);
     served(&registry, 501, Arc::clone(&host));
-    assert_eq!(read_allowed(&registry, 501, "dat"), Some(true));
+    assert_eq!(read_allowed(&registry, 501, "me"), Some(true));
     host.trusted.store(false, Ordering::SeqCst);
-    assert_eq!(read_allowed(&registry, 501, "dat"), Some(false));
+    assert_eq!(read_allowed(&registry, 501, "me"), Some(false));
 }
 
 #[test]
@@ -740,12 +738,12 @@ fn a_refused_helper_backs_off_and_stays() {
 #[test]
 fn the_daemon_logs_each_helpers_build_and_permission() {
     assert_eq!(
-        hello_line("dat", &"ab12cd34ef".repeat(6), true),
-        "The session helper of dat: build ab12cd34, accessibility allowed"
+        hello_line("me", &"ab12cd34ef".repeat(6), true),
+        "The session helper of me: build ab12cd34, accessibility allowed"
     );
     assert_eq!(
-        hello_line("dat", "\u{1b}[31mzz", false),
-        "The session helper of dat: build 31, accessibility not allowed",
+        hello_line("me", "\u{1b}[31mzz", false),
+        "The session helper of me: build 31, accessibility not allowed",
         "only the build's hex digits"
     );
     let registry = Arc::new(Registry::default());
@@ -918,7 +916,7 @@ fn a_child_past_its_limit_fails() {
 }
 
 fn call_with_data(registry: &Registry, method: &str, params: Value, data: &[u8]) -> Outcome {
-    registry.call(501, "dat", method, params, data, Duration::from_secs(5))
+    registry.call(501, "me", method, params, data, Duration::from_secs(5))
 }
 
 #[test]
@@ -955,7 +953,7 @@ fn a_set_on_a_locked_screen_is_refused_and_writes_nothing() {
     served(&registry, 501, Arc::clone(&host));
     let error = call_with_data(&registry, "set", json!({ "origin": "host" }), &[]).unwrap_err();
     assert_eq!(error.code, RpcError::NOT_SIGNED_IN);
-    assert_eq!(error.data, Some(json!({ "user": "dat", "locked": true })));
+    assert_eq!(error.data, Some(json!({ "user": "me", "locked": true })));
     assert!(host.board.lock().unwrap().puts.is_empty());
 }
 
@@ -1023,10 +1021,7 @@ fn a_read_answers_a_chunk_with_its_bytes() {
 #[test]
 fn a_pasteboard_that_does_not_load_answers_why_and_ax_goes_on() {
     let host = fake(true);
-    *host.no_appkit.lock().unwrap() = Some(RpcError::new(
-        RpcError::SYSTEM_ERROR,
-        "AppKit has no NSPasteboard",
-    ));
+    *host.no_appkit.lock().unwrap() = Some(RpcError::failed("AppKit has no NSPasteboard"));
     let registry = Arc::new(Registry::default());
     served(&registry, 501, Arc::clone(&host));
     let error = call(&registry, 501, "watch", json!({ "waitMs": 0 })).unwrap_err();
@@ -1061,7 +1056,7 @@ fn desktop_params(argv: &[&str], stdin: bool) -> StartParams {
 fn resident_501() -> Resident {
     Resident {
         uid: 501,
-        user: "dat".into(),
+        user: "me".into(),
     }
 }
 
@@ -1303,7 +1298,7 @@ fn a_locked_screen_takes_no_drop_or_drag() {
     ] {
         let error = call(&registry, 501, method, params).unwrap_err();
         assert_eq!(error.code, RpcError::NOT_SIGNED_IN, "{method}");
-        assert_eq!(error.data, Some(json!({ "user": "dat", "locked": true })));
+        assert_eq!(error.data, Some(json!({ "user": "me", "locked": true })));
     }
     assert!(host.surface.shown.lock().unwrap().is_empty());
 }
@@ -1366,7 +1361,7 @@ fn the_capture_descriptor_goes_only_to_the_console_users_helper() {
     *mine.capture.lock().unwrap() = Some(capture_script("mine", 0));
     served(&registry, 502, Arc::clone(&theirs));
     served(&registry, 501, Arc::clone(&mine));
-    let console = resident(&registry, Some(("dat".into(), 501)), Duration::from_secs(1)).unwrap();
+    let console = resident(&registry, Some(("me".into(), 501)), Duration::from_secs(1)).unwrap();
     let (mut ours, connection) = UnixStream::pair().unwrap();
     let capture = capture::start_capture_through(
         &registry,

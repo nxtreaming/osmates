@@ -19,7 +19,7 @@ extension SessionRecorderTests {
     // A recording opened by a read, whose video the worker started, with what the worker wrote in its file.
     func videoRecording(_ recorder: SessionRecorder) async throws -> RecordingID {
         await serve(recorder, call(10, "info"))
-        try await eventually { lines.contains { $0.type == .video } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { lines.contains { $0.type == .video } }
         let id = try #require(self.id)
         store.seed(id, machine: Self.machine.id, files: [RecordingFiles.video(1): Self.videoData])
         return id
@@ -62,7 +62,7 @@ extension SessionRecorderTests {
         source.refuseVideos("This Mac has no hardware HEVC encoder, which a recording's video needs.")
         let recorder = recorder()
         await serve(recorder, call(10, "info"))
-        try await eventually { lines.contains { $0.type == .missed } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { lines.contains { $0.type == .missed } }
         let missed = try #require(lines.first { $0.type == .missed })
         #expect(missed.what == "video" && missed.reason?.contains("hardware HEVC encoder") == true)
         recorder.note(event(.state(.running, detail: nil)))
@@ -83,12 +83,12 @@ extension SessionRecorderTests {
         source.failVideoStarts(Self.notAnswering)
         let recorder = recorder()
         await serve(recorder, call(10, "info"))
-        try await eventually { lines.contains { $0.type == .missed } }
-        try await eventually { source.videoStops.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { lines.contains { $0.type == .missed } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { source.videoStops.count == 1 }
         #expect(!lines.contains { $0.type == .video })
         source.failVideoStarts(nil)
         recorder.note(event(.state(.running, detail: nil)))
-        try await eventually { lines.contains { $0.type == .video } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { lines.contains { $0.type == .video } }
         #expect(source.videoStarts.map(\.file.lastPathComponent) == ["video-1.mp4"])
         #expect(lines.filter { $0.type == .missed }.count == 1)
     }
@@ -99,13 +99,13 @@ extension SessionRecorderTests {
         source.failVideoStarts(Self.notAnswering, startedAnyway: true)
         let recorder = recorder()
         await serve(recorder, call(10, "info"))
-        try await eventually { videoEnds().count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { videoEnds().count == 1 }
         let id = try #require(self.id)
         #expect(lines.map(\.type).suffix(3) == [.missed, .video, .videoEnd])
         #expect(videoEnds().first?.file == "video-1.mp4" && videoEnds().first?.end == "closed")
         source.failVideoStarts(nil)
         recorder.note(event(.state(.running, detail: nil)))
-        try await eventually { source.videoStarts.count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { source.videoStarts.count == 2 }
         #expect(source.videoStarts.last?.file.lastPathComponent == "video-2.mp4")
         store.seed(id, machine: Self.machine.id, files: [RecordingFiles.video(2): Self.videoData])
         await recorder.sessionEnded(Self.session)
@@ -120,7 +120,7 @@ extension SessionRecorderTests {
         #expect(source.videoStarts.isEmpty && !lines.contains { $0.type == .video || $0.type == .missed })
         source.setRunning(true, Self.machine.id)
         recorder.note(event(.state(.running, detail: nil)))
-        try await eventually { lines.contains { $0.type == .video } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { lines.contains { $0.type == .video } }
         #expect(source.videoStarts.map(\.file.lastPathComponent) == ["video-1.mp4"])
     }
 
@@ -131,10 +131,12 @@ extension SessionRecorderTests {
         source.endVideos(
             with: VideoSummary(bytes: 11, frames: 3, duration: 2, width: 1280, height: 800, end: .machineStopped))
         recorder.note(event(.state(.stopped, detail: nil)))
-        try await eventually { videoEnds().count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { videoEnds().count == 1 }
         #expect(videoEnds().first?.end == "machineStopped" && videoEnds().first?.frames == 3)
         recorder.note(event(.state(.running, detail: nil)))
-        try await eventually { lines.filter { $0.type == .video }.count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            lines.filter { $0.type == .video }.count == 2
+        }
         #expect(source.videoStarts.map(\.file.lastPathComponent) == ["video-1.mp4", "video-2.mp4"])
         store.seed(id, machine: Self.machine.id, files: [RecordingFiles.video(2): Self.videoData])
         await recorder.sessionEnded(Self.session)
@@ -147,7 +149,7 @@ extension SessionRecorderTests {
         _ = try await videoRecording(recorder)
         source.endVideos(with: nil, workerGone: true)
         recorder.note(event(.state(.failed, detail: "the worker exited")))
-        try await eventually { videoEnds().count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { videoEnds().count == 1 }
         let end = try #require(videoEnds().first)
         #expect(end.end == "machineStopped" && end.frames == nil)
         #expect(end.sha256 == AuditDigest.sha256Hex(Self.videoData) && end.bytes == UInt64(Self.videoData.count))
@@ -158,7 +160,7 @@ extension SessionRecorderTests {
         source.endVideos(with: VideoSummary(bytes: 0, frames: 0, duration: 0, width: 1280, height: 800, end: .closed))
         let recorder = recorder()
         await serve(recorder, call(10, "info"))
-        try await eventually { lines.contains { $0.type == .video } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { lines.contains { $0.type == .video } }
         await recorder.sessionEnded(Self.session)
         let end = try #require(videoEnds().first)
         #expect(end.frames == 0 && end.sha256 == nil && end.bytes == nil)
@@ -172,7 +174,7 @@ extension SessionRecorderTests {
         source.endVideos(
             with: VideoSummary(bytes: 11, frames: 9, duration: 2, width: 1280, height: 800, end: .capped))
         recorder.note(event(.state(.stopped, detail: nil)))
-        try await eventually { lines.contains { $0.type == .capped } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { lines.contains { $0.type == .capped } }
         #expect(lines.first { $0.type == .capped }?.budget == .video && videoEnds().first?.end == "capped")
         recorder.note(event(.state(.running, detail: nil)))
         try await Task.sleep(for: .milliseconds(50))
@@ -186,15 +188,15 @@ extension SessionRecorderTests {
         let recorder = recorder(limits)
         let id = try await videoRecording(recorder)
         recorder.note(event(.state(.stopped, detail: nil)))
-        try await eventually { videoEnds().count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { videoEnds().count == 1 }
         recorder.note(event(.state(.running, detail: nil)))
-        try await eventually { source.videoStarts.count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { source.videoStarts.count == 2 }
         #expect(source.videoStarts.last?.limits.maxBytes == 100 - UInt64(Self.videoData.count))
         store.seed(id, machine: Self.machine.id, files: [RecordingFiles.video(2): Data(count: 100)])
         recorder.note(event(.state(.stopped, detail: nil)))
-        try await eventually { videoEnds().count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { videoEnds().count == 2 }
         recorder.note(event(.state(.running, detail: nil)))
-        try await eventually { lines.contains { $0.type == .capped } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { lines.contains { $0.type == .capped } }
         #expect(source.videoStarts.count == 2 && lines.first { $0.type == .capped }?.budget == .video)
     }
 
@@ -231,7 +233,7 @@ extension SessionRecorderTests {
         let lowRoom = VideoSummary(bytes: 11, frames: 4, duration: 1, width: 1280, height: 800, end: .lowRoom)
         source.endVideos(with: lowRoom)
         recorder.note(event(.state(.stopped, detail: nil)))
-        try await eventually { videoEnds().count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { videoEnds().count == 1 }
         var missed = lines.filter { $0.type == .missed }
         #expect(missed.count == 1 && missed.first?.what == "video", "\(missed)")
         #expect(missed.first?.reason?.contains("less than") == true, "\(String(describing: missed.first?.reason))")
@@ -241,10 +243,12 @@ extension SessionRecorderTests {
         #expect(lines.filter { $0.type == .missed }.count == 1 && source.videoStarts.count == 1)
         store.setRoom(1 << 40)
         recorder.note(event(.state(.running, detail: nil)))
-        try await eventually { lines.filter { $0.type == .video }.count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            lines.filter { $0.type == .video }.count == 2
+        }
         store.seed(id, machine: Self.machine.id, files: [RecordingFiles.video(2): Self.videoData])
         recorder.note(event(.state(.stopped, detail: nil)))
-        try await eventually { videoEnds().count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { videoEnds().count == 2 }
         missed = lines.filter { $0.type == .missed }
         #expect(missed.count == 2 && missed.last?.what == "video", "a video started since: \(missed)")
     }
@@ -256,7 +260,7 @@ extension SessionRecorderTests {
         let recorder = recorder()
         _ = try await videoRecording(recorder)
         recorder.note(event(.state(.stopped, detail: nil)))
-        try await eventually { source.videoStops.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { source.videoStops.count == 1 }
         await recorder.sessionEnded(Self.session)
         #expect(source.videoStops.count == 1)
         #expect(lines.suffix(2).map(\.type) == [.videoEnd, .close])
@@ -270,7 +274,7 @@ extension SessionRecorderTests {
         let recorder = recorder()
         _ = try await videoRecording(recorder)
         let ending = Task { await recorder.sessionEnded(Self.session) }
-        try await eventually { source.videoStops.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { source.videoStops.count == 1 }
         await recorder.closeAll(.osmatesdExit)
         #expect(closed.count == 1, "the session's close is in the trail")
         #expect(lines.last?.type == .close && lines.last?.closeReason == .sessionEnded)
@@ -282,12 +286,12 @@ extension SessionRecorderTests {
         await serve(recorder, call(10, "info"))
         recordsVideo()
         recorder.note(event(.settingsChanged))
-        try await eventually { lines.contains { $0.type == .video } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { lines.contains { $0.type == .video } }
         let id = try #require(self.id)
         store.seed(id, machine: Self.machine.id, files: [RecordingFiles.video(1): Self.videoData])
         recordsVideo(.on)
         recorder.note(event(.settingsChanged))
-        try await eventually { videoEnds().count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { videoEnds().count == 1 }
         #expect(videoEnds().first?.end == "closed" && lines.last?.type == .videoEnd, "the recording goes on")
     }
 

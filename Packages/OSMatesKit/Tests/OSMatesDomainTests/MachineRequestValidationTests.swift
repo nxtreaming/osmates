@@ -64,7 +64,7 @@ struct MachineRequestValidationTests {
     @Test func linuxFromAnISOTakesItsDiscAlone() throws {
         var request = MachineRequest(template: .linuxISO, name: "any")
         #expect(problems(request, template: .linuxISO).map(\.reason) == [.discRequired])
-        request.disc = URL(filePath: "/Users/dat/Downloads/linux-arm64.iso")
+        request.disc = URL(filePath: "/Users/me/Downloads/linux-arm64.iso")
         #expect(problems(request, template: .linuxISO).isEmpty)
         request.userData = try GuestUserData(Data("#cloud-config\n".utf8))
         request.secureBoot = true
