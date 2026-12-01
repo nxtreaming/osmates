@@ -104,7 +104,10 @@ builds and publishes, with repository secrets while the repository is private.
    describes the local file, and the release needs a new version.
 8. **One way to release.** `make release VERSION=<version> [CHANNEL=beta]` runs `scripts/release/release.sh` and
    `make publish VERSION=<version>` runs `scripts/release/publish.sh`, on a Mac with the identities in the login keychain, the
-   notarytool profile `osmates-notary` and the Sparkle key, then `make announce` (ADR-0154). Before it builds, `release.sh`
+   notarytool profile `osmates-notary` and the Sparkle key, or in `.github/workflows/release.yml`. That automation runs on
+   a `v*` tag of a commit on `main`, imports one `.p12` with both identities into a keychain of its own, writes the
+   notary API key to a file, runs the same two targets with repository secrets, then `make announce` (ADR-0154), keeps
+   the dSYMs, the notary log and the appcast as artifacts, and deletes the keychain. Before it builds, `release.sh`
    checks that the tree is committed and that the folders the build reads contain no file outside the commit, and names
    every credential that is missing: an identity, the private key, the notary credentials, the bucket's R2 values. It
    takes `SPARKLE_PRIVATE_KEY` and the R2 values out of the environment of the build, whose scripts include the build
