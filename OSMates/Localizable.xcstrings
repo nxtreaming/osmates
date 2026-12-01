@@ -56,39 +56,6 @@
     "%@ could not start" : {
 
     },
-    "%@ of %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ of %2$@"
-          }
-        }
-      }
-    },
-    "%@, paused" : {
-
-    },
-    "%@, used by “%@”" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@, used by “%2$@”"
-          }
-        }
-      }
-    },
-    "%@, “%@” paused" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@, “%2$@” paused"
-          }
-        }
-      }
-    },
     "%lld machines" : {
 
     },
@@ -137,28 +104,10 @@
     "Collect Diagnostics…" : {
 
     },
-    "Converting the disk, %@" : {
-
-    },
-    "Copying Xcode" : {
-
-    },
-    "Copying the installation file, %@" : {
-
-    },
     "Create a machine from this file" : {
 
     },
     "Don’t Allow" : {
-
-    },
-    "Downloading" : {
-
-    },
-    "Downloading the iOS Simulator" : {
-
-    },
-    "Downloading, %@" : {
 
     },
     "Export" : {
@@ -182,9 +131,6 @@
     "Finish updating OSMates" : {
 
     },
-    "Finishing" : {
-
-    },
     "Force ${machine} to stop" : {
 
     },
@@ -198,24 +144,6 @@
 
     },
     "Insert" : {
-
-    },
-    "Installing %@" : {
-
-    },
-    "Installing Windows" : {
-
-    },
-    "Installing macOS" : {
-
-    },
-    "Installing the desktop" : {
-
-    },
-    "Installing the desktop, %lld%%" : {
-
-    },
-    "Installing the guest agent" : {
 
     },
     "It Runs" : {
@@ -275,9 +203,6 @@
     "OSMates couldn’t read this Mac’s edition, which decides the updates it gets. Settings > Account says why." : {
 
     },
-    "OSMates stopped while it read %@. Resume, and choose the file again." : {
-
-    },
     "Offline" : {
 
     },
@@ -290,16 +215,10 @@
     "Paused" : {
 
     },
-    "Preparing" : {
-
-    },
     "Readiness" : {
 
     },
     "Reading the library…" : {
-
-    },
-    "Reading the machine" : {
 
     },
     "Register" : {
@@ -315,12 +234,6 @@
 
     },
     "Saves a running machine’s memory and turns it off. Start Machine continues it where it was." : {
-
-    },
-    "Setting up Xcode" : {
-
-    },
-    "Setting up the template" : {
 
     },
     "Show in Finder" : {
@@ -344,9 +257,6 @@
     "Starting" : {
 
     },
-    "Starting macOS for the first time" : {
-
-    },
     "Starts a machine of your OSMates library, or continues one where it was suspended." : {
 
     },
@@ -354,9 +264,6 @@
 
     },
     "Stopped" : {
-
-    },
-    "Stopping the installation" : {
 
     },
     "Suspend ${machine}" : {
@@ -404,19 +311,10 @@
     "The disk of %@ could not be exported" : {
 
     },
-    "The guest lacked %@, so its set-up left them." : {
-
-    },
     "The host key of %@ changed" : {
 
     },
-    "The installation stopped, as when the Mac restarts. Resume starts it over." : {
-
-    },
     "The machine could not be opened" : {
-
-    },
-    "The set-up stopped, as when the Mac restarts. Resume starts it again." : {
 
     },
     "The window of %@ could not be shown" : {
@@ -434,19 +332,7 @@
     "Unknown system" : {
 
     },
-    "Unpacking the image" : {
-
-    },
-    "Verifying the image" : {
-
-    },
     "Wait Until" : {
-
-    },
-    "Waiting for a macOS machine to stop" : {
-
-    },
-    "Waiting for a machine to stop" : {
 
     },
     "Waiting to Start" : {
@@ -458,16 +344,7 @@
     "Windows" : {
 
     },
-    "keyboard %@" : {
-
-    },
-    "login window language %@" : {
-
-    },
     "macOS" : {
-
-    },
-    "time zone %@" : {
 
     },
     "“%@” is a copy of a machine, and OSMates keeps copies out of the library." : {
