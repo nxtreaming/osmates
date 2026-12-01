@@ -1,4 +1,4 @@
-# Probe remote-helper-sandbox, the parts without launchd
+# Remote helper sandbox probe, the parts without launchd
 
 Whether `osmates-remoted` can run in App Sandbox, as
 [ADR-0150](../../../docs/adr/0150-local-mcp-over-authenticated-http.md) point 2
@@ -18,7 +18,7 @@ ad hoc with `exception.entitlements` (App Sandbox, network client and server, an
   from (ADR-0093 point 1).
 
 ```sh
-sh scripts/probes/rl18-local/probe.sh <work dir>
+sh scripts/probes/helper-sandbox/probe.sh <work dir>
 ```
 
 On macOS 27.0.1 (26A434) on 2026-11-04:

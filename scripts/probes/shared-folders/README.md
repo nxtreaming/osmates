@@ -10,7 +10,7 @@ after it stops and starts the machine once, whether a share set before the start
 product code.
 
 ```sh
-scripts/probes/dv02/probe.sh <machine> <work folder>    # a running library machine with its agent
+scripts/probes/shared-folders/probe.sh <machine> <work folder>    # a running library machine with its agent
 ```
 
 It prints one line per question and the times it measured. Run it on a new Debian 13 machine of the library and on a

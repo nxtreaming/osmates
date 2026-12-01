@@ -4,8 +4,9 @@ A single-file program that compares Virtualization.framework's NAT with a vmnet 
 macOS's network sharing service is in each failure row of `scripts/test/network-matrix.sh --probe` ([ADR-0078](../../../docs/adr/0078-network-start-and-readiness.md)
 decision 2). It is evidence, not product code.
 
-Build it with `swiftc -O -o .build/nw03-probe scripts/probes/nw03/vz-network-start.swift` and sign it with
-`codesign --force --sign - --entitlements scripts/probes/nw03/ent.plist .build/nw03-probe`; the script does both.
+Build it with `swiftc -O -o .build/network-start-probe scripts/probes/network-start/vz-network-start.swift` and sign
+it with `codesign --force --sign - --entitlements scripts/probes/network-start/ent.plist .build/network-start-probe`;
+the script does both.
 
 | Arguments | Prints |
 |---|---|

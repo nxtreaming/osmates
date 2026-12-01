@@ -716,7 +716,7 @@ verify_dmg() {
     grep -q "source=Notarized Developer ID" <<<"$assessment" || die "the app in $DMG is not notarized: $assessment"
 }
 
-# Homebrew's cask, beside feed/ and not in it, which the release workflow commits to the tap; a beta gets none
+# Homebrew's cask, beside feed/ and not in it, which goes to the tap osmates/homebrew-tap by hand; a beta gets none
 # (ADR-0127 point 9).
 write_cask() {
     [[ -n "$CHANNEL" ]] || OSMATES_DOWNLOADS="$DOWNLOADS" "$CASK" write "$DMG" "$OUT" >/dev/null
@@ -795,7 +795,8 @@ main() {
     if [[ -n "$CHANNEL" ]]; then
         echo "A beta has no Homebrew cask."
     else
-        echo "$OUT/osmates.rb is its Homebrew cask, which the release workflow commits to the tap."
+        echo "$OUT/osmates.rb is its Homebrew cask: after make publish, commit it to osmates/homebrew-tap by hand," \
+            "as docs/development/releasing.md says."
     fi
 }
 

@@ -2,8 +2,8 @@
 // storage disc attached and detached while it runs, and saved memory restored with the disc there, gone or other.
 // Evidence, not product code (ADR-0152).
 //
-// fx04-disc config <bundle> [display] [disc=<iso>:<uuid>]        validate() and validateSaveRestoreSupport()
-// fx04-disc run <bundle> <work> [display] [noxhci] [disc=<iso>:<uuid>] [restore=<file>] [reattach=<iso>:<uuid>]
+// usb-disc config <bundle> [display] [disc=<iso>:<uuid>]        validate() and validateSaveRestoreSupport()
+// usb-disc run <bundle> <work> [display] [noxhci] [disc=<iso>:<uuid>] [restore=<file>] [reattach=<iso>:<uuid>]
 //                                                                 boots, or restores and resumes, then runs <work>/cmd
 //
 // <work>/cmd lines are `<n> <verb> <arguments>`, answered with DONE <n> or FAIL <n>: connect [s], sh and bg
@@ -626,7 +626,7 @@ case "config":
     do {
         let machine = try Machine(URL(filePath: arguments[2]))
         let options = try Options(arguments.dropFirst(3))
-        let work = FileManager.default.temporaryDirectory.appending(path: "fx04-disc-config-\(getpid())")
+        let work = FileManager.default.temporaryDirectory.appending(path: "usb-disc-config-\(getpid())")
         let configuration = try configuration(for: machine, options: options, work: work, console: nil)
         try configuration.validate()
         try configuration.validateSaveRestoreSupport()

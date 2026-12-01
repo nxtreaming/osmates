@@ -1,5 +1,5 @@
 # jsonschema, which scripts/check/check-schemas.py checks the published schemas with, and what it needs on CPython 3.11 to
-# 3.14, each pinned with the SHA-256 of every file PyPI has of that version (ADR-0130). CI's Schemas job installs only
+# 3.14, each pinned with the SHA-256 of every file PyPI has of that version (ADR-0130). check-schemas.sh installs only
 # wheels from it. To update, change the versions and take the digests from https://pypi.org/pypi/<name>/<version>/json.
 attrs==26.1.0 \
     --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309 \

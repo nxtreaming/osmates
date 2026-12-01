@@ -73,8 +73,21 @@ for driver in viogpudo netkvm viofs; do
 done
 install -m 0644 "$DRIVERS/LICENSE" "$OUTPUT/WindowsDrivers/virtio-win-LICENSE.txt"
 WINFSP="$CRATE/../ThirdParty/winfsp"
+WINFSP_URL="$(plutil -extract source.url raw -o - "$WINFSP/component.json")"
+WINFSP_SHA256="$(plutil -extract source.sha256 raw -o - "$WINFSP/component.json")"
+INSTALLER="$CRATE/../.build/winfsp/$(basename "$WINFSP_URL")"
+if ! echo "$WINFSP_SHA256  $INSTALLER" | shasum -a 256 -c -s 2>/dev/null; then
+    mkdir -p "$(dirname "$INSTALLER")"
+    curl --fail --silent --show-error --location --output "$INSTALLER.download" "$WINFSP_URL"
+    if ! echo "$WINFSP_SHA256  $INSTALLER.download" | shasum -a 256 -c -s; then
+        echo "error: $WINFSP_URL does not have the SHA-256 ThirdParty/winfsp/component.json names" >&2
+        rm -f "$INSTALLER.download"
+        exit 1
+    fi
+    mv "$INSTALLER.download" "$INSTALLER"
+fi
 mkdir -p "$OUTPUT/WindowsDrivers/winfsp"
-install -m 0644 "$WINFSP/winfsp-2.1.25156.msi" "$WINFSP/License.txt" "$OUTPUT/WindowsDrivers/winfsp/"
+install -m 0644 "$INSTALLER" "$WINFSP/License.txt" "$OUTPUT/WindowsDrivers/winfsp/"
 
 UNSIGNED="$CRATE/$TARGET_DIR/aarch64-apple-darwin/release/osmates-agent"
 mkdir -p target/macos-signed
