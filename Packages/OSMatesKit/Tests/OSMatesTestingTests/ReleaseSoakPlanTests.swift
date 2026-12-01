@@ -411,34 +411,49 @@ struct ReleaseSoakPlanTests {
         #expect(Plan.witnessKeys == ["system|tpm-wmi|1041"])
     }
 
-    @Test func knowsWindowsServersThatDidNotRegister() {
+    @Test func knowsMicrosoftServersAtASessionsEnd() {
         func timeout(_ server: String) -> Probe.EventGroup {
             Self.group(
                 "Microsoft-Windows-DistributedCOM", 10010, level: 2,
                 message: "The server \(server) did not register with DCOM within the required timeout.",
                 properties: [server])
         }
-        let windows = [
+        let servers = [
             "{1A1F4206-0688-4E7F-BE03-D82EC69DF9A5}", "{a463fcb9-6b1c-4e0d-a80b-a2ca7999e25d}",
+            "{FD06603A-2BDF-4BB1-B7DF-5DC68F353601}",
             "Microsoft.YourPhone_0.26062.148.0_arm64__8wekyb3d8bbwe!App.AppXq4pp6n5npdnsvfemhypj6kgvembsaa3q.mca",
             "Microsoft.AAD.BrokerPlugin_1000.19580.1000.2_neutral_neutral_cw5n1h2txyewy!Windows.Security.Authentication",
             "MicrosoftWindows.Client.CBS_1000.26100.411.0_arm64__cw5n1h2txyewy!WebExperienceHost.AppX9rnfkj9q8kfv11br",
-            "{544C4C52-DE0B-4D14-9510-21745381D5CA}", "{3eb3c877-1f16-487c-9050-104dbcd66683}",
-            "{338B40F9-9D68-4B53-A793-6B9AA0C5F63B}",
-            "Microsoft.OutlookForWindows_1.2026.1026.100_arm64__8wekyb3d8bbwe!"
-                + "Microsoft.OutlookforWindows.AppXsa3j3azx0zfwncx7gty6r66",
+            "Microsoft.WindowsStore_22610.1401.10.0_arm64__8wekyb3d8bbwe!App.AppXbe",
         ]
-        let known = Plan.judgeEvents(windows.map(timeout), during: .coldBoots)
-        #expect(known.findings.isEmpty && known.known.count == windows.count, "\(known)")
+        for kind in [Plan.Kind.restarts, .coldBoots] {
+            let known = Plan.judgeEvents(servers.map(timeout), during: kind, endedASession: true)
+            #expect(known.findings.isEmpty && known.known.count == servers.count, "\(known)")
+            // The same servers at a boot that ended no session.
+            let unended = Plan.judgeEvents(servers.map(timeout), during: kind)
+            #expect(unended.findings.count == servers.count, "\(unended)")
+            #expect(unended.findings.allSatisfy { $0.detail.hasSuffix("; the cycle ended no signed-in session") })
+        }
 
+        // Another publisher's package, a class by name and a GUID not exactly in braces stay findings.
         for other in [
-            "{00000000-0000-0000-0000-000000000001}",
             "Contoso.Tool_1.0.0.0_arm64__abcdefghjkmnp!App.AppXabc.mca",
             "Microsoft.YourPhone_0.26062.148.0_arm64__abcdefghjkmnp!App.AppXq4pp6n5npdnsvfemhypj6kgvembsaa3q.mca",
-            "Microsoft.YourPhone_8wekyb3d8bbwe",
+            "Microsoft.YourPhone_8wekyb3d8bbwe", "Windows.Gaming.GameBar.PresenceServer.Internal.PresenceWriter",
+            "1A1F4206-0688-4E7F-BE03-D82EC69DF9A5", "{1A1F4206-0688-4E7F-BE03-D82EC69DF9A5}x",
         ] {
-            #expect(Plan.judgeEvents([timeout(other)], during: .restarts).findings.count == 1, "\(other)")
+            let judged = Plan.judgeEvents([timeout(other)], during: .restarts, endedASession: true)
+            #expect(judged.findings.count == 1, "\(other)")
+            #expect(judged.findings.first?.detail.hasSuffix("session") == false, "\(other)")
         }
+
+        let events = Probe.Events(
+            system: Probe.LogRange(oldest: 400, newest: 900, from: 850),
+            application: Probe.LogRange(oldest: 1, newest: 300, from: 300), groups: [timeout(servers[0])], cut: false)
+        var ended = Self.expectation()
+        ended.endedASession = true
+        #expect(Plan.judge(Self.probe(events: events), against: ended).findings.isEmpty)
+        #expect(Plan.judge(Self.probe(events: events), against: Self.expectation()).findings.map(\.check) == [.events])
     }
 
     @Test func knowsWindowsUpdateCutByARestart() {
@@ -486,6 +501,8 @@ struct ReleaseSoakPlanTests {
         for known in Plan.knownErrors {
             #expect(known.subjects?.isEmpty == false || known.witness != nil, "\(known)")
             #expect(!known.reason.isEmpty)
+            // Any GUID is a subject only at a session's end.
+            #expect(known.subjects?.contains(.guid) != true || known.atASessionsEnd, "\(known)")
         }
         #expect(Set(Plan.knownErrors.map { "\($0.provider.lowercased()) \($0.id)" }).count == Plan.knownErrors.count)
     }

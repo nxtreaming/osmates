@@ -846,13 +846,14 @@ final class ReleaseSoakRun {
             return
         }
         let mac = try windows.configuration().network?.macAddress.description ?? ""
+        let first = current.phase == selection.first?.id && current.index == 1
         let judgement = Plan.judge(
             probe,
             against: Plan.Expectation(
                 kind: kind, bootTime: checkpoint.bootTime, macAddress: mac, marker: checkpoint.marker,
                 pendingMarker: checkpoint.pendingMarker, uuid: checkpoint.uuid, events: checkpoint.events,
                 dumps: checkpoint.dumps, memoryDump: checkpoint.memoryDump, sent: sent, received: received,
-                screenshot: screenshot))
+                screenshot: screenshot, endedASession: current.signedIn || first))
         current.findings += judgement.findings
         current.notes +=
             judgement.notes + judgement.known.map { "known: \($0)" }

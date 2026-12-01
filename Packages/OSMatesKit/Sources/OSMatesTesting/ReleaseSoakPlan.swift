@@ -404,11 +404,15 @@ public enum ReleaseSoakPlan {
         public var received: Date
         public var screenshot: Screenshot?
         public var knownErrors: [KnownError]
+        // The restart or stop before this boot ended a signed-in session: the cycle signed in, or it is a run's first,
+        // which ends the session the clone's first start signed in to.
+        public var endedASession: Bool
 
         public init(
             kind: Kind, bootTime: Int64?, macAddress: String, marker: String?, pendingMarker: String? = nil,
             uuid: String?, events: EventIDs?, dumps: [String] = [], memoryDump: Int64? = nil, sent: Date,
-            received: Date, screenshot: Screenshot?, knownErrors: [KnownError] = ReleaseSoakPlan.knownErrors
+            received: Date, screenshot: Screenshot?, knownErrors: [KnownError] = ReleaseSoakPlan.knownErrors,
+            endedASession: Bool = false
         ) {
             self.kind = kind
             self.bootTime = bootTime
@@ -423,6 +427,7 @@ public enum ReleaseSoakPlan {
             self.received = received
             self.screenshot = screenshot
             self.knownErrors = knownErrors
+            self.endedASession = endedASession
         }
     }
 
@@ -497,7 +502,9 @@ public enum ReleaseSoakPlan {
                     fail(.events, "the probe read the \(log) log above \(range.from), not \(read.from)")
                 }
             }
-            let events = judgeEvents(probe.events.groups, during: expected.kind, known: expected.knownErrors)
+            let events = judgeEvents(
+                probe.events.groups, during: expected.kind, known: expected.knownErrors,
+                endedASession: expected.endedASession)
             judgement.findings += events.findings
             judgement.known += events.known
             judgement.recorded += events.recorded
@@ -626,11 +633,12 @@ public enum ReleaseSoakPlan {
     public struct KnownError: Codable, Hashable, Sendable {
         // What the event's first property may be.
         public enum Subject: Codable, Hashable, Sendable {
-            // The whole property: a service's name, an error code, a COM server's CLSID.
+            // The whole property: a service's name or an error code.
             case named(String)
-            // A packaged COM server, `<package full name>!<entry>`, of this family, `<name>_<publisher ID>`, at any
-            // version.
-            case package(String)
+            // A packaged COM server, `<package full name>!<entry>`, of any package of this publisher ID.
+            case publisher(String)
+            // A COM class or AppID as DistributedCOM names one, `{8-4-4-4-12}`.
+            case guid
         }
 
         // Another event of the same read that says the cause: each of its groups has this first property.
@@ -651,13 +659,19 @@ public enum ReleaseSoakPlan {
         // nil: any first property.
         public var subjects: [Subject]?
         public var witness: Witness?
+        // Only after a restart or stop that ended a signed-in session (Expectation.endedASession).
+        public var atASessionsEnd: Bool
         public var reason: String
 
-        public init(provider: String, id: Int, subjects: [Subject]? = nil, witness: Witness? = nil, reason: String) {
+        public init(
+            provider: String, id: Int, subjects: [Subject]? = nil, witness: Witness? = nil,
+            atASessionsEnd: Bool = false, reason: String
+        ) {
             self.provider = provider
             self.id = id
             self.subjects = subjects
             self.witness = witness
+            self.atASessionsEnd = atASessionsEnd
             self.reason = reason
         }
     }
@@ -675,9 +689,9 @@ public enum ReleaseSoakPlan {
             reason: "Windows' pre-attestation check fails only on its required endorsement key certificate, which the "
                 + "TPM has none of (ADR-0051 point 9); the TCG log matches the PCRs"),
         KnownError(
-            provider: "DistributedCOM", id: 10010, subjects: windowsServers,
-            reason: "a COM server of Windows or of an app it ships that a sign-in started did not register in time; "
-                + "Microsoft's page for 10010 puts the cause in the server"),
+            provider: "DistributedCOM", id: 10010, subjects: sessionServers, atASessionsEnd: true,
+            reason: "a COM server of Windows or of a Microsoft app that the session started had not registered when "
+                + "the restart or stop ended the session; Microsoft's page for 10010 puts the cause in the server"),
         // 0x8024001E as the probe prints the Int32.
         KnownError(
             provider: "WindowsUpdateClient", id: 20, subjects: [.named("-2145124322")],
@@ -691,20 +705,11 @@ public enum ReleaseSoakPlan {
                 + "Windows goes on with the shutdown (Microsoft's SERVICE_PRESHUTDOWN_INFO)"),
     ]
 
-    // The servers of DistributedCOM 10010 the soak saw: by HKCR\CLSID and HKCR\PackagedCom on the base's clone, Sync
-    // Center, SmartScreen, the per-app runtime broker, the user OOBE broker, the thumbnail cache's server and a class
-    // of MicrosoftWindows.Client.CBS; OneDrive's FileCoAuth.exe, which OneDrive registers per user, the WinINet cache's
-    // surrogate (WinInetCacheServer) and Delivery Optimization's user class; then Windows' and Microsoft's packages.
-    public static let windowsServers: [KnownError.Subject] = [
-        .named("{1A1F4206-0688-4E7F-BE03-D82EC69DF9A5}"), .named("{A463FCB9-6B1C-4E0D-A80B-A2CA7999E25D}"),
-        .named("{2593F8B9-4EAF-457C-B68A-50F6B8EA6B54}"), .named("{5F7F3F7B-1177-4D4B-B1DB-BC6F671B8F25}"),
-        .named("{AB8902B4-09CA-4BB6-B78D-A8F59079A8D5}"), .named("{A7451292-7906-414C-BB7B-DFD32C749E5C}"),
-        .named("{544C4C52-DE0B-4D14-9510-21745381D5CA}"), .named("{3EB3C877-1F16-487C-9050-104DBCD66683}"),
-        .named("{338B40F9-9D68-4B53-A793-6B9AA0C5F63B}"),
-        .package("MicrosoftWindows.Client.CBS_cw5n1h2txyewy"), .package("MicrosoftWindows.Client.OOBE_cw5n1h2txyewy"),
-        .package("MicrosoftWindows.CrossDevice_cw5n1h2txyewy"), .package("Microsoft.LockApp_cw5n1h2txyewy"),
-        .package("Microsoft.AAD.BrokerPlugin_cw5n1h2txyewy"), .package("Microsoft.YourPhone_8wekyb3d8bbwe"),
-        .package("Microsoft.OutlookForWindows_8wekyb3d8bbwe"),
+    // Packages of Microsoft's two publishers, Microsoft Windows and Microsoft Corporation, and any CLSID or AppID. The
+    // event names no file, and on the base's clone only Windows and Microsoft's apps register COM servers: OSMates'
+    // drivers, agent, virtiofs and WinFsp register none (ADR-0118).
+    public static let sessionServers: [KnownError.Subject] = [
+        .publisher("cw5n1h2txyewy"), .publisher("8wekyb3d8bbwe"), .guid,
     ]
 
     // The witnesses' events, which the probe reads at any level: "log|provider|id", lowercased.
@@ -770,9 +775,9 @@ public enum ReleaseSoakPlan {
     }
 
     // During an update only the hard events fail; other errors are recorded.
-    public static func judgeEvents(_ groups: [Probe.EventGroup], during kind: Kind, known: [KnownError] = knownErrors)
-        -> Judgement
-    {
+    public static func judgeEvents(
+        _ groups: [Probe.EventGroup], during kind: Kind, known: [KnownError] = knownErrors, endedASession: Bool = false
+    ) -> Judgement {
         var judgement = Judgement()
         for group in groups {
             if isHard(group) {
@@ -783,11 +788,19 @@ public enum ReleaseSoakPlan {
             } else if group.log == "System", (1...2).contains(group.level) {
                 if isUpdate(kind) {
                     judgement.recorded.append(line(group))
-                } else if let match = known.first(where: { matches($0, group, among: groups) }) {
+                } else if let match = known.first(where: {
+                    matches($0, group, among: groups, endedASession: endedASession)
+                }) {
                     judgement.known.append("\(line(group)); known: \(match.reason)")
                 } else {
+                    let sessionless = known.contains {
+                        $0.atASessionsEnd && matches($0, group, among: groups, endedASession: true)
+                    }
                     judgement.findings.append(
-                        Finding(.events, line(group) + witnesses(of: group, among: groups, known: known)))
+                        Finding(
+                            .events,
+                            line(group) + witnesses(of: group, among: groups, known: known)
+                                + (sessionless ? "; the cycle ended no signed-in session" : "")))
                 }
             } else if group.log == "Application" {
                 judgement.recorded.append(line(group))
@@ -796,8 +809,12 @@ public enum ReleaseSoakPlan {
         return judgement
     }
 
-    static func matches(_ known: KnownError, _ group: Probe.EventGroup, among groups: [Probe.EventGroup]) -> Bool {
-        guard provider(known.provider) == provider(group.provider), known.id == group.id else { return false }
+    static func matches(
+        _ known: KnownError, _ group: Probe.EventGroup, among groups: [Probe.EventGroup], endedASession: Bool
+    ) -> Bool {
+        guard provider(known.provider) == provider(group.provider), known.id == group.id,
+            endedASession || !known.atASessionsEnd
+        else { return false }
         let first = group.properties.first ?? ""
         if let subjects = known.subjects, !subjects.contains(where: { matches($0, first) }) {
             return false
@@ -811,8 +828,11 @@ public enum ReleaseSoakPlan {
         switch subject {
         case .named(let name):
             first.caseInsensitiveCompare(name) == .orderedSame
-        case .package(let family):
-            packageFamily(ofServer: first)?.caseInsensitiveCompare(family) == .orderedSame
+        case .publisher(let id):
+            packageFamily(ofServer: first)?.lowercased().hasSuffix("_" + id.lowercased()) == true
+        case .guid:
+            first.count == 38 && first.hasPrefix("{") && first.hasSuffix("}")
+                && UUID(uuidString: String(first.dropFirst().dropLast())) != nil
         }
     }
 
