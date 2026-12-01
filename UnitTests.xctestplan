@@ -239,6 +239,13 @@
     {
       "target" : {
         "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesSecurityKeyTests",
+        "name" : "OSMatesSecurityKeyTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
         "identifier" : "OSMatesXPCTests",
         "name" : "OSMatesXPCTests"
       }

@@ -33,7 +33,7 @@ extension VirtualMachineRunnerAccessibilityTests {
         _ = try await read(runner)
         presenter.holdApproaches()
         let action = Task { try await act(runner, "kqzxw2") }
-        try await display.eventually { presenter.approached.count == 1 }
+        try await eventually { presenter.approached.count == 1 }
 
         await runner.personUsedWindow()
 

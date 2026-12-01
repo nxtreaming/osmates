@@ -16,3 +16,6 @@ scripts/test/test-announce.sh
 scripts/test/test-check-interface.sh
 scripts/test/test-benchmark.sh
 scripts/test/test-sdk-python.sh
+scripts/test/test-sdk-typescript.sh
+scripts/test/test-vagrant.sh
+scripts/test/test-hermes.sh

@@ -73,25 +73,16 @@ import Testing
         }
     }
 
-    // A copy runs off the request's way.
-    func eventually(_ condition: () throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !(try condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(try condition())
-    }
-
     @Test func copiesTheLinesWrittenWhileItWasOpen() async throws {
         try logs("before.example")
         let recorder = recorder()
         await recorder.willServe(call(10))
         try logs("during.example")
         await recorder.served(10, .ok)
-        try await eventually { copies.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { copies.count == 1 }
         try logs("between.example")
         await serve(recorder, call(11))
-        try await eventually { copies.count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { copies.count == 2 }
         try logs("closing.example")
         await recorder.sessionEnded(Self.session)
         try logs("after.example")
@@ -116,7 +107,7 @@ import Testing
         try logs("curl.example")
         await recorder.output(AuditTicket(1, seq: 60), job: job, .standardOutput, Data("ok\n".utf8))
         await recorder.served(60, .ok)
-        try await eventually { copies.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { copies.count == 1 }
         #expect(try copied == ["curl.example"] && copies.first?.seq == 60)
     }
 
@@ -129,7 +120,7 @@ import Testing
             id: JobID(), kind: .execute, summary: "", machine: "dev", state: .succeeded,
             result: .process(GuestProcessState(isRunning: false, exitCode: 0)))
         await recorder.jobEnded(AuditTicket(1, seq: 60), status)
-        try await eventually { copies.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { copies.count == 1 }
         #expect(try copied == ["job.example"] && copies.first?.seq == 60)
     }
 
@@ -152,7 +143,7 @@ import Testing
         await serve(recorder, call(10))
         try logs("a.example", "b.example", "c.example")
         await serve(recorder, call(11))
-        try await eventually { lines.contains { $0.type == .capped } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { lines.contains { $0.type == .capped } }
         let reads = log.reads
         try logs("d.example")
         await recorder.sessionEnded(Self.session)
@@ -169,7 +160,7 @@ import Testing
         await serve(recorder, call(10))
         try logs("a.example")
         await serve(recorder, call(11))
-        try await eventually { copies.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { copies.count == 1 }
         #expect(!lines.contains { $0.type == .capped }, "full, with nothing past it yet")
         try logs("b.example")
         await recorder.sessionEnded(Self.session)
@@ -181,12 +172,12 @@ import Testing
         try logs("before.example")
         let recorder = recorder()
         await serve(recorder, call(10))
-        try await eventually { log.reads == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { log.reads == 1 }
         try logs("gone.example")
         log.rotateAway(2, of: file)
         try logs("kept.example")
         await serve(recorder, call(11))
-        try await eventually { copies.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { copies.count == 1 }
         #expect(try copied == ["kept.example"])
         let missed = try #require(lines.first { $0.type == .missed })
         #expect(missed.what == "egress.jsonl" && missed.seq == 11 && missed.reason?.contains("rotated") == true)
@@ -197,9 +188,9 @@ import Testing
         let recorder = recorder()
         await serve(recorder, call(10))
         log.appendLine(Data("not a record".utf8), to: file)
-        try await eventually { log.reads == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { log.reads == 1 }
         await serve(recorder, call(11))
-        try await eventually { lines.contains { $0.type == .missed } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { lines.contains { $0.type == .missed } }
         try logs("kept.example")
         log.appendLine(Data("{}".utf8), to: file)
         await recorder.sessionEnded(Self.session)
@@ -217,10 +208,10 @@ import Testing
         store.setRoom(1 << 20)
         try logs("a.example")
         await serve(recorder, call(11))
-        try await eventually { lines.contains { $0.type == .missed } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { lines.contains { $0.type == .missed } }
         try logs("b.example")
         await serve(recorder, call(12))
-        try await eventually { log.reads == 3 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { log.reads == 3 }
         store.setRoom(1 << 40)
         await recorder.sessionEnded(Self.session)
         #expect(try copied == ["a.example", "b.example"])
@@ -233,7 +224,7 @@ import Testing
         store.fail("the disk is gone", files: RecordingFiles.egress)
         try logs("a.example")
         await serve(recorder, call(11))
-        try await eventually { lines.contains { $0.type == .missed } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { lines.contains { $0.type == .missed } }
         store.fail(nil)
         try logs("b.example")
         await recorder.sessionEnded(Self.session)

@@ -61,14 +61,6 @@ import Testing
         _ = try await supervisor.addCredential(CredentialRequest(name: name, uses: uses), value: Self.value)
     }
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        for _ in 0..<300 {
-            if try await condition() { return }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        Issue.record("the condition never held")
-    }
-
     @Test func aGrantReachesTheRunningWorker() async throws {
         let supervisor = await makeSupervisor()
         let dev = try await running(supervisor)
@@ -157,7 +149,7 @@ import Testing
         try await add(supervisor)
         _ = try await supervisor.grantCredential(CredentialGrantRequest(credential: "gh", machine: "dev"))
         try await supervisor.report(.stopped, detail: nil, for: dev.id)
-        try await eventually { proxy.stops == [dev.id] }
+        try await eventually(timeout: .seconds(3)) { proxy.stops == [dev.id] }
     }
 
     @Test func aTimedGrantThatEndedIsRecordedWithAnEvent() async throws {
@@ -165,7 +157,9 @@ import Testing
         try await running(supervisor)
         try await add(supervisor)
         _ = try await supervisor.grantCredential(CredentialGrantRequest(credential: "gh", machine: "dev"))
-        try await eventually { try await library.machine(named: "dev").grants.first?.ended != nil }
+        try await eventually(timeout: .seconds(3)) {
+            try await library.machine(named: "dev").grants.first?.ended != nil
+        }
         #expect(try await library.machine(named: "dev").grants.first?.ended?.reason == .expired)
         let events = try await supervisor.events(after: nil, of: "dev", waiting: .zero).compactMap { event in
             if case .credential(let credential) = event.kind { credential } else { nil }
@@ -182,7 +176,7 @@ import Testing
             CredentialExchange(
                 machine: dev.id, host: Self.api.host, method: "GET", path: "/user", status: 403,
                 outcome: .refused(.grantEnded)))
-        try await eventually { !control.notedEgress.withLock { $0.isEmpty } }
+        try await eventually(timeout: .seconds(3)) { !control.notedEgress.withLock { $0.isEmpty } }
         let record = try #require(control.notedEgress.withLock { $0.first?.first })
         #expect(record.type == .credential)
         #expect(record.decision == .refused)

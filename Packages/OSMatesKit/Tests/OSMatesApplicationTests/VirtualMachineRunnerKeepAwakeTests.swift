@@ -8,10 +8,6 @@ import Testing
 // The worker keeps the Mac from idle sleep while a machine with the setting starts, runs or stops; a pause, the Mac's
 // sleep and a stop let go (ADR-0109).
 @Suite(.timeLimit(.minutes(1))) struct VirtualMachineRunnerKeepAwakeTests {
-    func eventually(_ condition: () async -> Bool) async throws {
-        try await HostSleepWorld.eventually(condition)
-    }
-
     @Test func keepsTheMacAwakeOnlyWhileTheGuestRuns() async throws {
         var spec = Fixtures.spec()
         spec.keepsMacAwake = true

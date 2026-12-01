@@ -237,7 +237,7 @@ class ActionsTest < Minitest::Test
 
   def test_grant_key_leaves_a_key_the_vagrantfile_names
     found = created("state" => "running")
-    found.config.ssh.private_key_path = ["/Users/dat/.ssh/box_key"]
+    found.config.ssh.private_key_path = ["/Users/me/.ssh/box_key"]
     assert run_action(OSM::Action::GrantKey, environment(found))
     assert_empty @library.calls_of("vm", "exec")
     refute File.exist?(File.join(@data, "private_key"))

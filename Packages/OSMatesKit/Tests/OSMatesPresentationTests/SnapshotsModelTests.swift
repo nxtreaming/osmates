@@ -49,13 +49,6 @@ import Testing
         return model
     }
 
-    func until(_ condition: @MainActor () async throws -> Bool) async throws {
-        for _ in 0..<300 where !(try await condition()) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     // A row's files line: what the snapshot's folder takes, beside what deleting it frees (ADR-0124).
     @Test func aRowSaysWhatItsFilesTake() async throws {
         let machine = try await machine()
@@ -107,7 +100,7 @@ import Testing
         control.holdScreenshots()
 
         let taking = Task { await model.takeSnapshot(named: "new", includingMemory: false) }
-        try await until { model.pending?.job != nil }
+        try await eventually(timeout: .seconds(3)) { model.pending?.job != nil }
         #expect(model.pending?.name == "new" && model.snapshots.isEmpty)
         control.releaseScreenshots()
         await taking.value
@@ -277,7 +270,7 @@ import Testing
 
         _ = try await supervisor.createSnapshot(of: "dev", named: "from the CLI", includingMemory: false)
 
-        try await until { model.snapshots.map(\.record.name) == ["from the CLI"] }
+        try await eventually(timeout: .seconds(3)) { model.snapshots.map(\.record.name) == ["from the CLI"] }
     }
 
     @Test func renamesAndRefusesANameInUse() async throws {
@@ -334,7 +327,7 @@ import Testing
         await store.holdStaging()
 
         let taking = Task { await model.takeSnapshot(named: "first", includingMemory: false) }
-        try await until { await store.heldStagingCount == 1 }
+        try await eventually(timeout: .seconds(3)) { await store.heldStagingCount == 1 }
         #expect(model.pending != nil && !model.canTakeSnapshot && !model.canRevert)
         await store.releaseStaging()
         await taking.value
@@ -454,7 +447,7 @@ import Testing
         await store.holdScreens()
 
         let copying = Task { await model.quickLookCopy(of: snapshot.id) }
-        try await until { await store.heldScreenCount == 1 }
+        try await eventually(timeout: .seconds(3)) { await store.heldScreenCount == 1 }
         model.closeQuickLook()
         await store.releaseScreens()
 
@@ -472,7 +465,7 @@ import Testing
         files.holdWrites()
 
         let copying = Task { await model.quickLookCopy(of: snapshot.id) }
-        try await until { files.heldWrites == 1 }
+        try await eventually(timeout: .seconds(3)) { files.heldWrites == 1 }
         model.closeQuickLook()
         files.releaseWrites()
 
@@ -490,10 +483,10 @@ import Testing
         let model = try await model(machine)
         files.holdWrites()
         let first = Task { await model.quickLookCopy(of: snapshot.id) }
-        try await until { files.heldWrites == 1 }
+        try await eventually(timeout: .seconds(3)) { files.heldWrites == 1 }
 
         let second = Task { await model.quickLookCopy(of: snapshot.id) }
-        try await until { files.heldWrites == 2 }
+        try await eventually(timeout: .seconds(3)) { files.heldWrites == 2 }
         files.releaseWrites()
 
         #expect(await first.value == nil)
@@ -521,7 +514,7 @@ import Testing
         let model = try await model(machine)
         let asked = service.calls("events")
         let running = Task { await model.run() }
-        try await until { service.calls("events") >= asked + 2 }
+        try await eventually(timeout: .seconds(3)) { service.calls("events") >= asked + 2 }
 
         try await supervisor.deleteMachine(named: "dev")
 
@@ -548,17 +541,19 @@ import Testing
         let asked = service.calls("events")
         let running = Task { await model.run() }
         defer { running.cancel() }
-        try await until { service.calls("events") >= asked + 2 }
+        try await eventually(timeout: .seconds(3)) { service.calls("events") >= asked + 2 }
 
         service.interrupt(with: TestFailure())
-        try await until { model.connectionProblem != nil }
+        try await eventually(timeout: .seconds(3)) { model.connectionProblem != nil }
         let tries = service.calls("status")
-        try await until { service.calls("status") >= tries + 3 }
+        try await eventually(timeout: .seconds(3)) { service.calls("status") >= tries + 3 }
         #expect(model.failure == nil && model.isLoaded && !model.isGone)
         _ = try await supervisor.createSnapshot(of: "dev", named: "meanwhile", includingMemory: false)
         service.restart(as: supervisor)
 
-        try await until { model.connectionProblem == nil && model.snapshots.map(\.record.name) == ["meanwhile"] }
+        try await eventually(timeout: .seconds(3)) {
+            model.connectionProblem == nil && model.snapshots.map(\.record.name) == ["meanwhile"]
+        }
         #expect(model.failure == nil)
     }
 
@@ -573,7 +568,7 @@ import Testing
         let running = Task { await model.run() }
         defer { running.cancel() }
         // Following: run's load asked once, and the first wait for events is under way.
-        try await until { service.calls("events") >= asked + 2 }
+        try await eventually(timeout: .seconds(3)) { service.calls("events") >= asked + 2 }
         let restarted = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
             processes: processes, processIdentifier: 2, version: "1", startedAt: Date(timeIntervalSince1970: 2000))
@@ -581,7 +576,7 @@ import Testing
         service.restart(as: restarted)
         _ = try await restarted.createSnapshot(of: "dev", named: "after the restart", includingMemory: false)
 
-        try await until { model.snapshots.map(\.record.name) == ["after the restart"] }
+        try await eventually(timeout: .seconds(3)) { model.snapshots.map(\.record.name) == ["after the restart"] }
         #expect(model.failure == nil)
     }
 }

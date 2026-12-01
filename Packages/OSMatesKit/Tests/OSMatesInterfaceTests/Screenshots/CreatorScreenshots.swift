@@ -42,13 +42,6 @@ struct CreatorScreenshots {
         model.choose(try #require(model.choices.first { $0.id == id }))
     }
 
-    func until(_ condition: @MainActor () -> Bool) async throws {
-        for _ in 0..<500 where !condition() {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        try #require(condition())
-    }
-
     func opened(_ name: String, _ kind: InstallationFileKind) throws -> OpenedFile {
         OpenedFile(
             name: name, content: .installationFile(try FakeHandedFiles.make(Data(count: 4096), named: name), kind))
@@ -148,7 +141,7 @@ struct CreatorScreenshots {
     @Test func linux() async throws {
         let model = try await model()
         try choose("debian-13", in: model)
-        try await until { model.estimate != nil }
+        try await eventually(timeout: .seconds(5)) { model.estimate != nil }
         try await shoot(model, "creator-linux", "default", full: 1000)
 
         // OSMates' own engine: its footer, and no Secure Boot section (ADR-0187).
@@ -157,12 +150,12 @@ struct CreatorScreenshots {
         model.engine = nil
 
         try choose("debian-13-desktop", in: model)
-        try await until { model.estimate != nil }
+        try await eventually(timeout: .seconds(5)) { model.estimate != nil }
         try await shoot(model, "creator-linux-desktop", "default", full: 1000)
 
         await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 3 << 30, free: 3 << 30))
         try choose("debian-13", in: model)
-        try await until { model.estimate != nil }
+        try await eventually(timeout: .seconds(5)) { model.estimate != nil }
         try await shoot(model, "creator-linux", "no-space", full: 1000)
     }
 
@@ -170,14 +163,14 @@ struct CreatorScreenshots {
     @Test func linuxFromAnISO() async throws {
         let model = try await model()
         try choose(MachineTemplate.linuxISOID, in: model)
-        try await until { model.estimate != nil }
+        try await eventually(timeout: .seconds(5)) { model.estimate != nil }
         try await shoot(model, "creator-linux-iso", "no-iso", full: 1000)
 
         model.back()
         await images.setWindowsReading(.unsuitable(.noWindowsImage))
         await model.open(try opened("debian-13.2.0-arm64-netinst.iso", .iso))
         try #require(model.choice?.id == MachineTemplate.linuxISOID)
-        try await until { model.estimate != nil && !model.isInspecting }
+        try await eventually(timeout: .seconds(5)) { model.estimate != nil && !model.isInspecting }
         try await shoot(model, "creator-linux-iso", "opened-iso", full: 1000)
     }
 
@@ -204,18 +197,18 @@ struct CreatorScreenshots {
         drafting.words = "A Linux server that reads my builds folder, only package registries"
         await drafting.start(into: drafted)?.value
         try #require(drafted.draft != nil)
-        try await until { drafted.estimate != nil }
+        try await eventually(timeout: .seconds(5)) { drafted.estimate != nil }
         try await shoot(drafted, "creator-assistant", "drafted", full: 2000, assistant: drafting)
     }
 
     @Test func linuxFromADiskImage() async throws {
         let model = try await model()
         try choose("linux", in: model)
-        try await until { model.estimate != nil }
+        try await eventually(timeout: .seconds(5)) { model.estimate != nil }
         try await shoot(model, "creator-disk-image", "no-file", full: 1100)
 
         await model.chooseFile(try FakeHandedFiles.make(Data(count: 4096), named: "noble-server-cloudimg-arm64.img"))
-        try await until { model.estimate != nil && !model.isInspecting }
+        try await eventually(timeout: .seconds(5)) { model.estimate != nil && !model.isInspecting }
         try await shoot(model, "creator-disk-image", "read", full: 1100)
 
         // The URL with its checksum, and the user-data the Advanced section took.
@@ -223,11 +216,11 @@ struct CreatorScreenshots {
         await images.offer(url.deletingLastPathComponent().appending(path: "SHA256SUMS"), for: url)
         model.imageInput = .url
         model.imageURL = url.absoluteString
-        try await until { model.checksumOffer != nil }
+        try await eventually(timeout: .seconds(5)) { model.checksumOffer != nil }
         try await shoot(model, "creator-disk-image", "url-without-checksum", full: 1300)
         model.useOfferedChecksum()
         model.chooseUserData(Data("#cloud-config\nhostname: web\n".utf8), named: "web.yaml")
-        try await until { model.estimate != nil }
+        try await eventually(timeout: .seconds(5)) { model.estimate != nil }
         try await shoot(model, "creator-disk-image", "url-and-user-data", full: 1300)
         model.chooseUserData(Data("hello".utf8), named: "notes.txt")
         try await shoot(model, "creator-disk-image", "user-data-refused", full: 1300)
@@ -236,7 +229,7 @@ struct CreatorScreenshots {
     @Test func macOS() async throws {
         let model = try await model(taken: ["macos"])
         try choose("macos", in: model)
-        try await until { model.estimate != nil }
+        try await eventually(timeout: .seconds(5)) { model.estimate != nil }
         try await shoot(model, "creator-macos", "default", full: 1300)
 
         model.name = "My Mac"
@@ -248,14 +241,14 @@ struct CreatorScreenshots {
         model.back()
         await model.open(try opened("UniversalMac_27.1_26B70_Restore.ipsw", .ipsw))
         try #require(model.choice?.id == "macos-file")
-        try await until { model.estimate != nil && !model.isInspecting }
+        try await eventually(timeout: .seconds(5)) { model.estimate != nil && !model.isInspecting }
         try await shoot(model, "creator-macos-file", "opened-ipsw", full: 1300)
     }
 
     @Test func windows() async throws {
         let model = try await model()
         try choose("windows", in: model)
-        try await until { model.estimate != nil }
+        try await eventually(timeout: .seconds(5)) { model.estimate != nil }
         try await shoot(model, "creator-windows", "no-iso", full: 1100)
 
         model.back()
@@ -263,7 +256,7 @@ struct CreatorScreenshots {
         try #require(model.windowsMedia != nil)
         model.password = "Osmates-UI-1"
         model.passwordConfirmation = "Osmates-UI-1"
-        try await until { model.estimate != nil }
+        try await eventually(timeout: .seconds(5)) { model.estimate != nil }
         try await shoot(
             model, "creator-windows", "opened-iso", full: 1500, waitingFile: "UniversalMac.ipsw")
 

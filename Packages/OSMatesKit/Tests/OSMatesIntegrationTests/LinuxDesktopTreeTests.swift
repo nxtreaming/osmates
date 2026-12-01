@@ -93,16 +93,16 @@ extension IntegrationTests.LinuxDesktop {
 
     func checkTheTree(of name: String, in environment: IntegrationEnvironment) async throws {
         let home = "/home/\(Self.account)"
-        _ = try desktop(name, "mkdir -p ~/lx05/alpha ~/lx05/beta", in: environment)
+        _ = try desktop(name, "mkdir -p ~/folders/alpha ~/folders/beta", in: environment)
         _ = try desktop(
             name, "xfconf-query -c thunar -p /last-view -n -t string -s ThunarDetailsView", in: environment)
-        _ = try environment.detach(name, ["thunar", "\(home)/lx05"], options: ["--desktop"])
+        _ = try environment.detach(name, ["thunar", "\(home)/folders"], options: ["--desktop"])
         defer { _ = try? guest(name, Self.pkill("thunar"), in: environment) }
         let read = try #require(
             try await waitForWindow(of: "thunar", on: name, in: environment), "Thunar's window first within 5 s")
         print(read.summary("Desktop accessibility Thunar's tree"))
         let window = try #require(read.tree.elements.first)
-        #expect(window.name == "lx05 - Thunar", "\(window.name)")
+        #expect(window.name == "folders - Thunar", "\(window.name)")
         for folder in ["alpha", "beta"] {
             let found = read.tree.elements.filter { $0.name == folder }
             #expect(found.count == 1, "\(folder): \(found)")
@@ -137,8 +137,8 @@ extension IntegrationTests.LinuxDesktop {
             _ = try environment.act(name, parent.ref, "invoke")
             #expect(
                 try await environment.eventually(timeout: .seconds(5)) {
-                    try environment.elements(of: name).tree.elements.first?.name == "lx05 - Thunar"
-                }, "back in lx05")
+                    try environment.elements(of: name).tree.elements.first?.name == "folders - Thunar"
+                }, "back in folders")
         } else {
             Issue.record("Thunar's Open Parent button")
         }
@@ -217,16 +217,16 @@ extension IntegrationTests.LinuxDesktop {
         try await checkTheToggleCell(of: name, in: environment)
         try await checkTheTreePane(of: name, in: environment)
 
-        let page = "/home/\(Self.account)/lx05-scroll.html"
+        let page = "/home/\(Self.account)/scroll-page.html"
         try environment.run(
-            environment.cli, "vm", "copy", Self.fixtures.appending(path: "lx05-scroll.html").path, "\(name):\(page)",
+            environment.cli, "vm", "copy", Self.fixtures.appending(path: "scroll-page.html").path, "\(name):\(page)",
             "--owner", Self.account)
         _ = try environment.detach(name, ["firefox-esr", "--new-window", "file://\(page)"], options: ["--desktop"])
         defer { _ = try? guest(name, "pkill -f firefox-esr", in: environment) }
         var far: AccessibilityElement?
         _ = try await environment.eventually(timeout: .seconds(30)) {
             far = try environment.elements(of: name, ["--offscreen"]).tree.elements.first {
-                $0.name == "lx05 far button"
+                $0.name == "Far button"
             }
             return far != nil
         }
@@ -234,7 +234,7 @@ extension IntegrationTests.LinuxDesktop {
         #expect(button.actions.contains(.scrollIntoView))
         let scrolled = try environment.act(name, button.ref, "scroll-into-view")
         #expect(scrolled.hasPrefix("Verified"), "\(scrolled)")
-        let shown = try environment.elements(of: name).tree.elements.first { $0.name == "lx05 far button" }
+        let shown = try environment.elements(of: name).tree.elements.first { $0.name == "Far button" }
         let box = try #require(shown?.box, "a box after the scroll")
         #expect(box.y >= 0 && box.y + box.height <= 800)
         let screen = try environment.elements(of: name, ["--scope", "screen", "--elements", "2000"]).tree
@@ -339,7 +339,7 @@ extension IntegrationTests.LinuxDesktop {
     func checkTheTreePane(of name: String, in environment: IntegrationEnvironment) async throws {
         _ = try desktop(
             name, "xfconf-query -c thunar -p /last-side-pane -n -t string -s ThunarTreePane", in: environment)
-        _ = try environment.detach(name, ["thunar", "/home/\(Self.account)/lx05"], options: ["--desktop"])
+        _ = try environment.detach(name, ["thunar", "/home/\(Self.account)/folders"], options: ["--desktop"])
         defer {
             _ = try? guest(name, Self.pkill("thunar"), in: environment)
             _ = try? desktop(name, "xfconf-query -c thunar -p /last-side-pane -s ThunarShortcutsPane", in: environment)
@@ -364,7 +364,7 @@ extension IntegrationTests.LinuxDesktop {
     }
 
     func checkTheErrors(of name: String, in environment: IntegrationEnvironment) async throws {
-        _ = try environment.detach(name, ["zenity", "--info", "--text", "lx05 stale"], options: ["--desktop"])
+        _ = try environment.detach(name, ["zenity", "--info", "--text", "Stale dialog"], options: ["--desktop"])
         let dialog = try #require(try await waitForWindow(of: "zenity", on: name, in: environment), "zenity")
         let ref = try #require(dialog.tree.elements.first).ref
         _ = try guest(name, Self.pkill("zenity"), in: environment)
@@ -390,7 +390,7 @@ extension IntegrationTests.LinuxDesktop {
                 (try? environment.elements(of: name)) != nil
             }, "a read after the sign-in")
 
-        _ = try environment.detach(name, ["thunar", "/home/\(Self.account)/lx05"], options: ["--desktop"])
+        _ = try environment.detach(name, ["thunar", "/home/\(Self.account)/folders"], options: ["--desktop"])
         _ = try environment.detach(name, ["xfce4-settings-manager"], options: ["--desktop"])
         _ = try await waitForWindow(of: "xfce4-settings-manager", on: name, in: environment, timeout: .seconds(10))
         _ = try guest(name, Self.pkill("thunar", signal: "STOP"), in: environment)

@@ -813,7 +813,7 @@ extension VirtualMachineSupervisorTests {
         #expect(boot.restoreImage != nil)
         #expect(assignment.spec.provisioning == nil, "the installer boots no account")
         try await supervisor.reportProgress(0.5, for: id)
-        try await until {
+        try await eventually {
             try await supervisor.creations().map(\.state) == [
                 .inProgress(step: .installingMacOS(fraction: 0.5), job: nil)
             ]
@@ -838,7 +838,7 @@ extension VirtualMachineSupervisorTests {
         _ id: VirtualMachineID, in supervisor: VirtualMachineSupervisor, launches: Int = 2,
         stoppingAt last: CreationStep = .finishing
     ) async throws -> MachineAssignment {
-        try await until { launcher.launched.count == launches }
+        try await eventually(every: .milliseconds(5)) { launcher.launched.count == launches }
         let assignment = try await supervisor.checkIn(id, worker: 10, control: control)
         try await supervisor.report(.running, detail: nil, for: id)
         try await supervisor.reportStep(.installingGuestAgent, for: id)
@@ -1092,9 +1092,9 @@ extension VirtualMachineSupervisorTests {
 
         await #expect(
             throws: ServiceError.invalidSpecification(
-                MachineConfigurationError.invalidName("fx21-cA1").description)
+                MachineConfigurationError.invalidName("clone-A1").description)
         ) {
-            try await supervisor.clone(CloneRequest(source: "dev", name: "fx21-cA1"))
+            try await supervisor.clone(CloneRequest(source: "dev", name: "clone-A1"))
         }
         await #expect(throws: ServiceError.machineExists("dev")) {
             try await supervisor.clone(CloneRequest(source: "dev", name: "dev"))
@@ -1125,7 +1125,7 @@ extension VirtualMachineSupervisorTests {
         launcher.exit(8)
 
         // The record goes after the library's delete, which writes OSMates' ssh_config once the bundle is gone.
-        try await until { try await supervisor.virtualMachines().map(\.name) == ["dev"] }
+        try await eventually { try await supervisor.virtualMachines().map(\.name) == ["dev"] }
         #expect(await store.configurations[clone.id] == nil)
     }
 

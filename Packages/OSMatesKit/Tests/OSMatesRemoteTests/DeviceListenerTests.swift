@@ -57,14 +57,6 @@ import Testing
         #"{"id":1,"jsonrpc":"2.0","method":"initialize","params":{"capabilities":{},"clientInfo":{"name":"t","version":"1"},"protocolVersion":"2025-06-18"}}"#
             .utf8)
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     @Test func eachRouteUpgradesAndCarriesFramesBothWays() async throws {
         let listener = try await listen(paired: [laptop], pairingUntil: .now.addingTimeInterval(300))
 
@@ -116,7 +108,7 @@ import Testing
             return
         }
         await connection.channel.leave()
-        try await eventually { host.connections.contains { $0.1 == .mcp && !$0.2 } }
+        try await eventually(timeout: .seconds(10)) { host.connections.contains { $0.1 == .mcp && !$0.2 } }
         #expect(opener.ended.isEmpty, "cut, not ended")
 
         var again = hello
@@ -126,7 +118,7 @@ import Testing
         let reopened = try DeviceFrames.mcpControl(try #require(await back.next()))
         #expect(reopened == .opened(session: session, host: "Studio") && opener.opened.count == 1)
         await resumed.channel.close(nil)
-        try await eventually { opener.ended == [session] }
+        try await eventually(timeout: .seconds(10)) { opener.ended == [session] }
         await listener.close()
     }
 
@@ -150,12 +142,12 @@ import Testing
             DeviceFrames.encode(PairingMessage.hello(name: "Laptop", commitment: nonce.commitment)))
         _ = await waiting.next()
         await connection.channel.send(DeviceFrames.encode(PairingMessage.reveal(nonce)))
-        try await eventually { !host.asks.isEmpty }
+        try await eventually(timeout: .seconds(10)) { !host.asks.isEmpty }
         listener.update(RemoteHelperState(sequence: 2, settings: RemoteSettings(network: true), pairingUntil: until))
-        try await eventually { listener.connectionCount == 1 }
+        try await eventually(timeout: .seconds(10)) { listener.connectionCount == 1 }
         listener.update(RemoteHelperState(sequence: 3, settings: RemoteSettings(network: true)))
         #expect(await waiting.next() == nil, "the window ended")
-        try await eventually { host.askEnded == [DeviceFingerprint(spki: clientSPKI)] }
+        try await eventually(timeout: .seconds(10)) { host.askEnded == [DeviceFingerprint(spki: clientSPKI)] }
         await listener.close()
     }
 

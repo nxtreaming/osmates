@@ -326,7 +326,7 @@ struct ImportCase {
         self.environment = environment
         self.label = label
         folder = environment.workDirectory.appending(
-            path: "wg11-\(label)-\(UUID().uuidString.prefix(6).lowercased())", directoryHint: .isDirectory)
+            path: "import-\(label)-\(UUID().uuidString.prefix(6).lowercased())", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
 
@@ -338,7 +338,7 @@ struct ImportCase {
     }
 
     private mutating func name(_ role: String) -> String {
-        let name = "wg11-\(label)-\(role)-\(UUID().uuidString.prefix(6).lowercased())"
+        let name = "import-\(label)-\(role)-\(UUID().uuidString.prefix(6).lowercased())"
         made.append(name)
         return name
     }

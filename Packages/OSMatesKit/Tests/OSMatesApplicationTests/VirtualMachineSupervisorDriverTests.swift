@@ -92,7 +92,7 @@ import Testing
         await world.store.holdStaging()
         let supervisor = world.supervisor
         let starting = Task { try await supervisor.startMachine(named: "win", options: StartOptions()) }
-        try await world.eventually { await world.store.heldStagingCount == 1 }
+        try await eventually(timeout: .seconds(20)) { await world.store.heldStagingCount == 1 }
 
         _ = try await world.supervisor.revert("win", to: "clean")
         await world.store.releaseStaging()

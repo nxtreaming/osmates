@@ -369,7 +369,9 @@ import Testing
             RemoteAgentHello(
                 credential: .cloud(RemoteTokenDigest(of: tokens.accessToken)), era: .modern, address: "funnel"))
         let waiting = Task { try await remote.requestCloudConsent(Self.request(client.id)) }
-        try await eventually { try await !remote.cloudConsents(after: nil, waiting: .zero).pending.isEmpty }
+        try await eventually(timeout: .seconds(10)) {
+            try await !remote.cloudConsents(after: nil, waiting: .zero).pending.isEmpty
+        }
 
         let status = try await remote.changeRemoteSettings(RemoteSettingsChange(tailnet: false))
         #expect(!status.settings.cloudClients && status.cloud == .off)
@@ -406,13 +408,5 @@ import Testing
         #expect(try await remote.helperState(after: nil, waiting: .zero).cloud.grants == [grant.id])
         try await remote.revokeCloudGrant(grant.id)
         #expect(try await remote.helperState(after: nil, waiting: .zero).cloud.grants.isEmpty)
-    }
-
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
     }
 }

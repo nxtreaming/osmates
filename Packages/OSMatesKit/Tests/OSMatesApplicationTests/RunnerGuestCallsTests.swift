@@ -36,21 +36,13 @@ import Testing
         let runner = makeRunner(coordinator)
         let assignment = MachineAssignment(spec: spec, guestNotice: notice)
         let run = Task { await runner.run(assignment) }
-        try await eventually { !calls.order.isEmpty }
+        try await eventually(timeout: .seconds(20)) { !calls.order.isEmpty }
         return (runner, coordinator, run)
     }
 
     // The agent of the machine the run made.
     var calls: FakeHostCalls {
         engine.machines.last?.guest.hostCalls ?? FakeHostCalls()
-    }
-
-    func eventually(_ condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(20)
-        while !(await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(await condition())
     }
 
     static func call(_ action: GuestHostAction = .status) -> GuestHostCall {
@@ -67,7 +59,7 @@ import Testing
 
     @Test func theNoticeGoesBeforeTheFirstHostNext() async throws {
         let (_, _, run) = try await running()
-        try await eventually { calls.order.contains("next") }
+        try await eventually(timeout: .seconds(20)) { calls.order.contains("next") }
         let order = calls.order
         #expect(order.first == "notice")
         #expect(calls.notices == [Self.notice])
@@ -79,7 +71,7 @@ import Testing
         let call = Self.call(.snapshot(name: "t1", memory: false))
         coordinator.guestAnswer.withLock { $0 = { _ in GuestHostAnswer(.done, "Took t1.") } }
         calls.queue(call)
-        try await eventually { !calls.answers.isEmpty }
+        try await eventually(timeout: .seconds(20)) { !calls.answers.isEmpty }
         #expect(coordinator.guestCalls.withLock { $0 } == [call])
         #expect(calls.answers.first?.0 == call.id)
         #expect(calls.answers.first?.1 == GuestHostAnswer(.done, "Took t1."))
@@ -90,7 +82,7 @@ import Testing
         let (_, coordinator, run) = try await running()
         coordinator.guestAnswer.withLock { $0 = { _ in nil } }
         calls.queue(Self.call(.revert(snapshot: "t1")))
-        try await eventually { coordinator.guestCalls.withLock { $0.count } == 1 }
+        try await eventually(timeout: .seconds(20)) { coordinator.guestCalls.withLock { $0.count } == 1 }
         try await Task.sleep(for: .milliseconds(100))
         #expect(calls.answers.isEmpty)
         await stop(run)
@@ -101,7 +93,7 @@ import Testing
         for _ in 0..<11 {
             calls.queue(Self.call())
         }
-        try await eventually { calls.answers.count == 11 }
+        try await eventually(timeout: .seconds(20)) { calls.answers.count == 11 }
         #expect(coordinator.guestCalls.withLock { $0.count } == 10, "the eleventh never reaches osmatesd")
         let last = try #require(calls.answers.last?.1)
         #expect(last.status == .refused && last.message.contains("10 times in the last minute"))
@@ -133,11 +125,11 @@ import Testing
 
     @Test func eachConnectionGetsTheNoticeBeforeItsFirstHostNext() async throws {
         let (_, _, run) = try await running()
-        try await eventually { calls.order.contains("next") }
+        try await eventually(timeout: .seconds(20)) { calls.order.contains("next") }
         let machine = try #require(engine.machines.last)
         machine.guest.disconnect()
-        try await eventually { machine.guestAgentConnections == 2 }
-        try await eventually {
+        try await eventually(timeout: .seconds(20)) { machine.guestAgentConnections == 2 }
+        try await eventually(timeout: .seconds(20)) {
             let order = calls.order
             guard let second = order.lastIndex(of: "notice"), order.firstIndex(of: "notice") != second else {
                 return false
@@ -156,12 +148,12 @@ import Testing
             guest.holdUpdates()
         }
         let run = Task { await runner.run(MachineAssignment(spec: spec, guestNotice: Self.notice)) }
-        try await eventually { await runner.agentStatus().update != nil }
+        try await eventually(timeout: .seconds(20)) { await runner.agentStatus().update != nil }
         try await Task.sleep(for: .milliseconds(200))
         #expect(calls.order.isEmpty, "\(calls.order)")
         let machine = try #require(engine.machines.last)
         machine.guest.releaseUpdates()
-        try await eventually { calls.order.contains("next") }
+        try await eventually(timeout: .seconds(20)) { calls.order.contains("next") }
         #expect(machine.guest.identity == FakeGuestAgent.identity())
         #expect(calls.order.first == "notice")
         #expect(calls.notices == [Self.notice])
@@ -179,7 +171,7 @@ import Testing
         }
         calls.queue(Self.call())
         calls.queue(Self.call())
-        try await eventually { held.value != nil }
+        try await eventually(timeout: .seconds(20)) { held.value != nil }
         let asked = calls.order.count
         try await Task.sleep(for: .milliseconds(200))
         #expect(coordinator.guestCalls.withLock { $0.count } == 1, "the second waits for the first's answer")
@@ -187,16 +179,16 @@ import Testing
         #expect(calls.answers.isEmpty)
 
         held.withLock { $0.take() }?.resume()
-        try await eventually { calls.answers.count == 1 && held.value != nil }
+        try await eventually(timeout: .seconds(20)) { calls.answers.count == 1 && held.value != nil }
         #expect(coordinator.guestCalls.withLock { $0.count } == 2)
         held.withLock { $0.take() }?.resume()
-        try await eventually { calls.answers.count == 2 }
+        try await eventually(timeout: .seconds(20)) { calls.answers.count == 2 }
         await stop(run)
     }
 
     @Test func aMachineWithNoNoticeSendsSequence0BeforeTheFirstHostNext() async throws {
         let (_, _, run) = try await running(notice: nil)
-        try await eventually { calls.order.contains("next") }
+        try await eventually(timeout: .seconds(20)) { calls.order.contains("next") }
         #expect(calls.order.first == "notice")
         #expect(calls.notices == [GuestNotice()])
         await stop(run)

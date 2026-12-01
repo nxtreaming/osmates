@@ -25,38 +25,30 @@ import Testing
     let source = FakeScanoutSource()
     let taken = Taken()
 
-    func eventually(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !condition(), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(condition())
-    }
-
     @Test func readsWhatIsNewAtItsSize() async throws {
         let stream = ScanoutStream(
             source: source, width: 32, height: 24, timing: Self.timing, delivery: taken.delivery)
         defer { stream.stop() }
-        try await eventually { taken.reads.withLock { $0.count } == 1 }
+        try await eventually(every: .milliseconds(5)) { taken.reads.withLock { $0.count } == 1 }
         let first = try #require(taken.reads.withLock { $0.first })
         #expect(first.width == 32 && first.height == 24 && first.bytes.prefix(4) == Data([0x40, 0x80, 0xC0, 0xFF]))
-        try await eventually { taken.stills.withLock { $0 } >= 2 }
+        try await eventually(every: .milliseconds(5)) { taken.stills.withLock { $0 } >= 2 }
         #expect(source.current.reads.count == 1, "a still scanout is not read again")
 
         source.draw()
-        try await eventually { source.current.reads.count == 2 }
+        try await eventually(every: .milliseconds(5)) { source.current.reads.count == 2 }
         let updated = await withCheckedContinuation { continuation in
             stream.update(width: 16, height: 12) { continuation.resume(returning: $0) }
         }
         #expect(updated)
-        try await eventually { source.current.reads.last?.width == 16 }
+        try await eventually(every: .milliseconds(5)) { source.current.reads.last?.width == 16 }
         #expect(source.current.reads.last?.height == 12, "a new size is read at once")
     }
 
     @Test func aStoppedStreamReadsNothing() async throws {
         let stream = ScanoutStream(
             source: source, width: 8, height: 6, timing: Self.timing, delivery: taken.delivery)
-        try await eventually { source.current.reads.count == 1 }
+        try await eventually(every: .milliseconds(5)) { source.current.reads.count == 1 }
         stream.stop()
         try await Task.sleep(for: .milliseconds(20))
         let reads = source.current.reads.count
@@ -70,7 +62,7 @@ import Testing
         let stream = ScanoutStream(
             source: source, width: 8, height: 6, timing: Self.timing, delivery: taken.delivery)
         defer { stream.stop() }
-        try await eventually { taken.stills.withLock { $0 } >= 1 }
+        try await eventually(every: .milliseconds(5)) { taken.stills.withLock { $0 } >= 1 }
         #expect(taken.reads.withLock { $0.isEmpty })
     }
 

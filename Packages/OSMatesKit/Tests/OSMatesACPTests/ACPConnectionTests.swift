@@ -41,12 +41,13 @@ import Testing
             all.compactMap { if case .permission(let permission) = $0 { permission } else { nil } }
         }
 
-        func waitFor(_ condition: @escaping @Sendable ([LocalAgentEvent]) -> Bool) async throws {
-            let deadline = ContinuousClock.now + .seconds(10)
-            while !condition(all), ContinuousClock.now < deadline {
-                try await Task.sleep(for: .milliseconds(5))
+        func waitFor(
+            sourceLocation: SourceLocation = #_sourceLocation,
+            _ condition: @escaping @Sendable ([LocalAgentEvent]) -> Bool
+        ) async throws {
+            try await eventually(timeout: .seconds(10), every: .milliseconds(5), sourceLocation: sourceLocation) {
+                condition(all)
             }
-            #expect(condition(all))
         }
     }
 

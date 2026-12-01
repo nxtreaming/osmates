@@ -33,14 +33,6 @@ import Testing
         await trail.end(ticket, .ok, detail: [:])
     }
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     // `dev` made, used by name and by identifier, then deleted; `other` beside it.
     func deletedMachine() async throws -> VirtualMachineID {
         await trail.open()

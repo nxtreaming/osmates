@@ -53,11 +53,14 @@ import Testing
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let package = WindowsInstaller.winFsp
         let folder = repository.appending(path: "ThirdParty/\(package.folder)")
+        let release = try Self.manifestSource("winfsp")
+        #expect(release.url.lastPathComponent == package.installer)
+        #expect(release.sha256 == package.files[package.installer])
+        let carried = package.files.filter { $0.key != package.installer }
         #expect(
             try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
-                == (package.files.keys + ["README.md", "component.json"]).sorted())
-        #expect(package.files[package.installer] != nil)
-        for (name, digest) in package.files {
+                == (carried.keys + ["README.md", "component.json"]).sorted())
+        for (name, digest) in carried {
             let hash = SHA256.hash(data: try Data(contentsOf: folder.appending(path: name)))
             #expect(hash.map { String(format: "%02x", $0) }.joined() == digest, "\(name)")
         }
@@ -71,14 +74,25 @@ import Testing
         }
         #expect(Dictionary(uniqueKeysWithValues: drivers) == virtioWin.filter { $0.key.contains("/") })
 
-        #expect(try Self.manifestFiles("winfsp") == WindowsInstaller.winFsp.files)
+        let release = try Self.manifestSource("winfsp")
+        #expect(
+            try Self.manifestFiles("winfsp").merging([release.url.lastPathComponent: release.sha256]) { $1 }
+                == WindowsInstaller.winFsp.files)
     }
 
-    static func manifestFiles(_ component: String) throws -> [String: String] {
+    static func manifest(_ component: String) throws -> [String: Any] {
         let repository = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let data = try Data(contentsOf: repository.appending(path: "ThirdParty/\(component)/component.json"))
-        let manifest = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-        return try #require(manifest["files"] as? [String: String])
+        return try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    static func manifestFiles(_ component: String) throws -> [String: String] {
+        try #require(try manifest(component)["files"] as? [String: String])
+    }
+
+    static func manifestSource(_ component: String) throws -> (url: URL, sha256: String) {
+        let source = try #require(try manifest(component)["source"] as? [String: String])
+        return (try #require(URL(string: try #require(source["url"]))), try #require(source["sha256"]))
     }
 }

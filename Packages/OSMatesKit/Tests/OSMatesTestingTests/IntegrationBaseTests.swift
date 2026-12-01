@@ -33,8 +33,8 @@ struct IntegrationBaseTests {
         #expect(choice([unfinished]) == .make(name, replacing: true))
 
         var runningClone = started
-        runningClone.runningClones = ["qa-qa08"]
-        #expect(choice([runningClone]) == .refuse(name, running: "qa-qa08"))
+        runningClone.runningClones = ["my-clone"]
+        #expect(choice([runningClone]) == .refuse(name, running: "my-clone"))
         var runningBase = started
         runningBase.isRunning = true
         #expect(choice([runningBase]) == .refuse(name, running: name))
@@ -59,7 +59,7 @@ struct IntegrationBaseTests {
                 Self.machine("4", "it-ab12cd", kind, origin: "3", isRunning: true),
                 Self.machine("5", base("0000003"), kind, hasManifest: false),
                 Self.machine("6", base("0000004"), kind, isRunning: true),
-                Self.machine("7", "qa-qa08", kind, origin: "2"),
+                Self.machine("7", "my-clone", kind, origin: "2"),
                 Self.machine("8", base("office"), kind),
                 Self.machine("9", base("3F2A9C1"), kind),
                 Self.machine("10", base("0000005"), kind, origin: "1"),

@@ -78,14 +78,6 @@ import Testing
         return (runner, machine, coordinator, run)
     }
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     func stop(_ machine: FakeMachine, _ run: Task<Void, Never>) async {
         machine.finish(with: .stopped)
         await run.value

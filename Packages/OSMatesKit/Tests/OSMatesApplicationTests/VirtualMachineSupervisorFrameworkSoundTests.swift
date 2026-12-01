@@ -127,7 +127,7 @@ import Testing
         let rejoined = try await supervisor.rejoin(
             MachineAssignment(spec: spec, control: lease), state: .running, worker: 7, control: FakeMachineControl())
         #expect(rejoined.control == lease, "adopted before it expires")
-        try await world.eventually { leaseWatch.sleepers == 1 }
+        try await eventually(timeout: .seconds(20)) { leaseWatch.sleepers == 1 }
         try await supervisor.report(WorkerReport(.stopped, worker: 7), for: mac.id)
         leaseTime.withLock { $0 = lease.expiresAt }
 

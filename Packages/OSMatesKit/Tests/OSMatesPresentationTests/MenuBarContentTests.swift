@@ -300,14 +300,6 @@ extension MenuBarContentTests {
 }
 
 @MainActor @Suite(.timeLimit(.minutes(1))) struct MenuBarQuestionsTests {
-    func eventually(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !condition(), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(condition())
-    }
-
     @Test func collectsThisMacsQuestionsThenItsPairedMacs() async throws {
         let mine = [ApprovalModelTests.question(1), ApprovalModelTests.question(2)]
         let local = ApprovalModelTests.Questions()
@@ -324,7 +316,7 @@ extension MenuBarContentTests {
         await remoteMacs.reload()
         let theirs = ApprovalModelTests.question(3)
         channel.deliver(DeviceFrames.encode(DeviceEvent.questions([theirs])))
-        try await eventually { remoteMacs.current != nil && approvals.questions.count == 2 }
+        try await eventually(timeout: .seconds(10)) { remoteMacs.current != nil && approvals.questions.count == 2 }
 
         let questions = MenuBarContent.questions(of: approvals, remoteMacs)
         #expect(questions.map(\.request.id) == [mine[0].id, mine[1].id, theirs.id])

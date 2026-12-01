@@ -56,12 +56,14 @@ extension MachineCreatorModelTests {
         try choose("fedora-44", in: model)
         model.name = "engine"
         model.engine = .hypervisor
-        try await until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
 
         let job = try #require(await model.create())
 
         #expect(job.kind == .createMachine && job.machine == "engine")
-        try await until { await store.configurations.values.contains { $0.name == "engine" } }
+        try await eventually(timeout: .seconds(3)) {
+            await store.configurations.values.contains { $0.name == "engine" }
+        }
         let machine = try #require(await store.configurations.values.first { $0.name == "engine" })
         #expect(machine.chosenEngine == .hypervisor && machine.engine == .hypervisor)
         #expect(machine.secureBoot == nil && machine.sound != nil)

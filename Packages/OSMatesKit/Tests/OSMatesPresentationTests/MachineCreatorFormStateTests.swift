@@ -92,10 +92,10 @@ extension MachineCreatorModelTests {
             service: service, jobs: starts, templates: try await supervisor.templates(), host: .fake, takenNames: [],
             defaultUser: "dat", timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(10)))
         try choose("debian-13", in: model)
-        try await until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
 
         let creating = Task { await model.create() }
-        try await until { await starts.waiting == 1 }
+        try await eventually(timeout: .seconds(3)) { await starts.waiting == 1 }
         model.back()
         try choose("macos", in: model)
         await model.chooseFile(try FakeHandedFiles.make(Data("ISO".utf8), named: "late.iso"))
@@ -115,7 +115,7 @@ extension MachineCreatorModelTests {
         let model = try await makeModel()
         try choose("debian-13", in: model)
         model.name = "web"
-        try await until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
 
         model.takenNames = ["web"]
 
@@ -128,13 +128,13 @@ extension MachineCreatorModelTests {
     @Test func createWaitsForAnEstimateOfTheFormAsItIs() async throws {
         let model = try await makeModel()
         try choose("debian-13", in: model)
-        try await until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
         #expect(model.isEstimateCurrent)
 
         model.diskSize = 96 << 30
 
         #expect(!model.isEstimateCurrent && !model.canCreate && model.estimate?.diskSize == 32 << 30)
-        try await until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
         #expect(model.estimate?.diskSize == 96 << 30)
         model.name = "web"
         #expect(model.isEstimateCurrent && model.canCreate, "a name measures nothing")

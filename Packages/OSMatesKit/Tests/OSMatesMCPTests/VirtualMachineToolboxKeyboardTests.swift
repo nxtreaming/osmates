@@ -35,12 +35,12 @@ extension VirtualMachineToolboxTests {
             ],
         ]
         await harness.server.receive(try JSONEncoder().encode(call))
-        try await Self.until { clock.sleepers == 1 }
+        try await eventually(every: .milliseconds(5)) { clock.sleepers == 1 }
         #expect(control.performed == [.keyDown(.command)], "the key is down and held")
 
         try await harness.notify("notifications/cancelled", ["requestId": 4242])
 
-        try await Self.until { control.performed.count == 2 }
+        try await eventually(every: .milliseconds(5)) { control.performed.count == 2 }
         #expect(control.performed == [.keyDown(.command), .keyUp(.command)])
     }
 
@@ -59,12 +59,12 @@ extension VirtualMachineToolboxTests {
             ],
         ]
         await harness.server.receive(try JSONEncoder().encode(call))
-        try await Self.until { control.held("perform") == 1 }
+        try await eventually(every: .milliseconds(5)) { control.held("perform") == 1 }
 
         try await harness.notify("notifications/cancelled", ["requestId": 4243])
         control.answer("perform")
 
-        try await Self.until { control.performed.count == 4 }
+        try await eventually(every: .milliseconds(5)) { control.performed.count == 4 }
         // The fake may record a release that waited beside the key-down first; the worker takes them as they came.
         #expect(
             Set(control.performed) == [.keyDown(.control), .keyDown(.a), .keyUp(.a), .keyUp(.control)],
@@ -86,14 +86,6 @@ extension VirtualMachineToolboxTests {
             "\(text(result))")
         #expect(text(result).contains("key-down lost"), "\(text(result))")
         #expect(!text(result).contains("release lost"), "\(text(result))")
-    }
-
-    static func until(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !condition(), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(condition())
     }
 
     @Test func describeNamesTheShortcutsForWindowsAndLinuxOnly() {

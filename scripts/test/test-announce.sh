@@ -115,7 +115,7 @@ grep -qx "Content-Type: application/json" "$FAKE_CURL_FOLDER/headers" || fail "t
     fail "the body is not the printed message"
 [[ "$output" == "Posted OSMates 0.2.0 to #osmates-releases." ]] || fail "the post says $output"
 
-# Run as a program, as make announce runs it, on a Mac for the first release and in the release workflow after.
+# Run as a program, as make announce runs it.
 mkdir -p "$WORK/root/scripts/release"
 cp "$SCRIPTS/../release/announce.sh" "$WORK/root/scripts/release/announce.sh"
 rm -f "$FAKE_CURL_FOLDER"/*

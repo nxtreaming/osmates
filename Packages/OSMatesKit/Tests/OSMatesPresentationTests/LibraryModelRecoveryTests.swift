@@ -34,10 +34,10 @@ extension LibraryModelTests {
         #expect(alert.recoverySuggestion == alert.explanation.description)
 
         #expect(await model.perform(wait, for: failure) == nil)
-        try await until { item(model, "mac3")?.canCancelStart == true }
+        try await eventually(timeout: .seconds(3)) { item(model, "mac3")?.canCancelStart == true }
         #expect(item(model, "mac3")?.startWait?.running == ["mac1", "mac2"])
         await model.cancelStart(try #require(item(model, "mac3")))
-        try await until { item(model, "mac3")?.state == .stopped }
+        try await eventually(timeout: .seconds(3)) { item(model, "mac3")?.state == .stopped }
         running.cancel()
     }
 
@@ -74,7 +74,7 @@ extension LibraryModelTests {
 
         await model.perform(.resumeCreation(name: "cut", file: nil), onMachine: cut.id)
 
-        try await until { model.failure != nil }
+        try await eventually(timeout: .seconds(3)) { model.failure != nil }
         #expect(model.failure?.action == .resume && model.failure?.machine == "cut")
         #expect(try await library.creations().map(\.id) == [taker.id])
         #expect(try await library.creations().first?.failure == away, "not resumed")
@@ -107,7 +107,7 @@ extension LibraryModelTests {
         await supervisor.resume()
         let model = makeModel()
         let running = try await run(model)
-        try await until { item(model, "win")?.needsInstallationFile == true }
+        try await eventually(timeout: .seconds(3)) { item(model, "win")?.needsInstallationFile == true }
         let win = try #require(item(model, "win"))
 
         #expect(await model.perform(.resumeCreation(name: "win", file: .iso)) == nil)
@@ -118,7 +118,7 @@ extension LibraryModelTests {
         #expect(model.fileRequest == nil)
 
         #expect(await model.perform(.delete(name: "win")) == nil)
-        try await until { item(model, "win") == nil }
+        try await eventually(timeout: .seconds(3)) { item(model, "win") == nil }
         #expect(try await supervisor.library().creations.isEmpty)
         running.cancel()
     }

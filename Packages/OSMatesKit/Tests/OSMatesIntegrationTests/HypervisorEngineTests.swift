@@ -106,7 +106,7 @@ extension IntegrationTests {
             try environment.run(environment.cli, "vm", "pause", spec.name)
 
             #expect(try environment.status(of: spec)?.state == .paused)
-            let refused = environment.failure(["vm", "type", spec.name, "echo ui03held\n"])
+            let refused = environment.failure(["vm", "type", spec.name, "echo typedwhilepaused\n"])
             #expect(refused?.contains(PauseReason.person.description) == true, "\(String(describing: refused))")
             try environment.run(environment.cli, "vm", "resume", spec.name)
             #expect(try environment.status(of: spec)?.state == .running)
@@ -117,7 +117,7 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(30)) {
                     Self.text(of: environment.console(of: spec)).contains("\nresumed-typing")
                 }, "\(Self.text(of: environment.console(of: spec)).suffix(500))")
-            #expect(!Self.text(of: environment.console(of: spec)).contains("ui03held"))
+            #expect(!Self.text(of: environment.console(of: spec)).contains("typedwhilepaused"))
 
             // `vm stop` lifts the person's pause and asks as for a running machine (ADR-0049 as ADR-0048 amends it):
             // the firmware has no agent and ignores the press.

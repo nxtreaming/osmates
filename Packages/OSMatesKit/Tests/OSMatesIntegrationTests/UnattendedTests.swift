@@ -78,7 +78,7 @@ extension IntegrationTests {
         }
 
         func machines(_ environment: IntegrationEnvironment) async throws -> [Machine] {
-            let linux = "dv11-linux-\(UUID().uuidString.prefix(6).lowercased())"
+            let linux = "unattended-linux-\(UUID().uuidString.prefix(6).lowercased())"
             var machines = [Machine(name: linux, system: .linux, made: true)]
             do {
                 // Ubuntu: Debian's cloud kernel leaves the EFI stub's screen and has no USB keyboard or pointer.
@@ -95,7 +95,7 @@ extension IntegrationTests {
                         }
                         let run = try await MacOSBase.run(ipsw, in: environment)
                         let (base, _) = try MacOSBase.resolve(requested, for: run, in: environment)
-                        let name = "dv11-mac-\(UUID().uuidString.prefix(6).lowercased())"
+                        let name = "unattended-mac-\(UUID().uuidString.prefix(6).lowercased())"
                         // Before the clone, so that one whose answer was lost goes too.
                         machines.append(Machine(name: name, system: .macOS, made: true))
                         _ = try MacOSBase.clone(base.name, as: name, in: environment)

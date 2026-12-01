@@ -533,11 +533,11 @@ import X509
         #expect(source.asks == 0)
 
         await service.follow(RemoteHelperState(sequence: 2, settings: RemoteSettings(tailnet: true)))
-        try await eventually { helper.reports.last == .failed(.httpsOff(Self.site)) }
+        try await eventually(timeout: .seconds(10)) { helper.reports.last == .failed(.httpsOff(Self.site)) }
         var serving = found
         serving.issuesCertificates = true
         source.set(found: .success(serving))
-        try await eventually { helper.reports.last == .serving(Self.site) }
+        try await eventually(timeout: .seconds(10)) { helper.reports.last == .serving(Self.site) }
         #expect(await service.name == Self.site)
         #expect(listeners.withLock { $0.count } == 1)
 
@@ -549,14 +549,6 @@ import X509
         await service.follow(RemoteHelperState(sequence: 4, settings: RemoteSettings()))
         #expect(listeners.withLock { $0[0].closed.withLock { $0 } })
         #expect(helper.reports.last == .off)
-    }
-
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
     }
 
     // MARK: - The listener

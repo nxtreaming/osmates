@@ -41,13 +41,6 @@ import Testing
         model.choose(try #require(model.choices.first { $0.id == id }))
     }
 
-    func until(_ condition: @MainActor () async throws -> Bool) async throws {
-        for _ in 0..<300 where !(try await condition()) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     @Test func offersEveryTemplate() async throws {
         let model = try await makeModel()
         await model.load()
@@ -190,7 +183,7 @@ import Testing
         #expect(model.restoreImage == nil && model.memoryRange.lowerBound == MachineTemplate.macOS.minimums.memorySize)
         #expect(model.problems(for: .installationFile).isEmpty)
         #expect(restoreImages.loaded.isEmpty)
-        try await until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
     }
 
     // A file chosen while another is checked replaces it, whichever check ends last.
@@ -201,9 +194,9 @@ import Testing
         let newer = try FakeHandedFiles.make(Data("NEW".utf8), named: "Newer.ipsw")
         service.holdInspections()
         let first = Task { await model.chooseFile(older) }
-        try await until { service.heldInspections == 1 }
+        try await eventually(timeout: .seconds(3)) { service.heldInspections == 1 }
         let second = Task { await model.chooseFile(newer) }
-        try await until { service.heldInspections == 2 }
+        try await eventually(timeout: .seconds(3)) { service.heldInspections == 2 }
 
         service.releaseNewestInspection()
         await second.value
@@ -217,28 +210,28 @@ import Testing
     @Test func refreshesTheEstimateWhenTheDiskOrFileChanges() async throws {
         let model = try await makeModel()
         try choose("windows", in: model)
-        try await until { model.estimate?.diskSize == 64 << 30 }
+        try await eventually(timeout: .seconds(3)) { model.estimate?.diskSize == 64 << 30 }
         #expect(model.estimate?.mediaCopy == 0)
 
         model.diskSize = 128 << 30
-        try await until { model.estimate?.diskSize == 128 << 30 }
+        try await eventually(timeout: .seconds(3)) { model.estimate?.diskSize == 128 << 30 }
         await model.chooseFile(try FakeHandedFiles.make(Data(count: 1024), named: "Win11_Arm64.iso"))
-        try await until { model.estimate?.mediaCopy == 1024 }
+        try await eventually(timeout: .seconds(3)) { model.estimate?.mediaCopy == 1024 }
     }
 
     @Test func showsWhyTheSpaceCouldNotBeMeasured() async throws {
         await store.setVolumeUnreadable(true)
         let model = try await makeModel()
         try choose("debian-13", in: model)
-        try await until { model.estimateFailure != nil }
+        try await eventually(timeout: .seconds(3)) { model.estimateFailure != nil }
         #expect(model.estimate == nil && !model.canCreate)
 
         await store.setVolumeUnreadable(false)
         model.measureAgain()
 
-        try await until { model.estimate != nil }
+        try await eventually(timeout: .seconds(3)) { model.estimate != nil }
         #expect(model.estimateFailure == nil)
-        try await until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
     }
 
     @Test func createHandsTheFileAndStartsAJob() async throws {
@@ -247,12 +240,12 @@ import Testing
         model.password = "secret"
         model.passwordConfirmation = "secret"
         await model.chooseFile(try FakeHandedFiles.make(Data("ISO".utf8), named: "Win11_Arm64.iso"))
-        try await until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
 
         let job = try #require(await model.create())
 
         #expect(job.kind == .createMachine && job.machine == "windows")
-        try await until { !launcher.launched.isEmpty }
+        try await eventually(timeout: .seconds(3)) { !launcher.launched.isEmpty }
         let id = try #require(launcher.launched.first)
         #expect(await store.received[store.stagingBundle(for: id).installationMedia] == Data("ISO".utf8))
         try await jobs.cancelJob(job.id)
@@ -263,7 +256,7 @@ import Testing
         try choose("macos", in: model)
         model.password = "secret"
         model.passwordConfirmation = "secret"
-        try await until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
 
         _ = try #require(await model.create())
 
@@ -279,7 +272,7 @@ import Testing
         model.passwordConfirmation = "secret"
         #expect(!model.canCreate)
         await model.chooseFile(try FakeHandedFiles.make(Data("ISO".utf8), named: "Win11_Arm64.iso"))
-        try await until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
         model.name = "2026"
         #expect(!model.canCreate)
     }
@@ -290,7 +283,7 @@ import Testing
         try choose("debian-13", in: model)
 
         #expect(model.estimate == nil && !model.canCreate)
-        try await until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
     }
 
     @Test func warningsDoNotBlockCreate() async throws {
@@ -302,7 +295,7 @@ import Testing
         model.memorySize = 30 << 30
 
         #expect(model.problems == [MachineRequestProblem(.memorySize, .memoryLeavesTheMacLittle(left: 2 << 30))])
-        try await until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
     }
 
     // ADR-0106: the welcome's click asks at once, once, and leaves nothing scheduled: a later estimate would come
@@ -327,7 +320,7 @@ import Testing
         let model = try await makeModel()
         try choose("debian-13", in: model)
 
-        try await until { model.estimate != nil }
+        try await eventually(timeout: .seconds(3)) { model.estimate != nil }
         #expect(model.estimate?.isEnough == false && !model.canCreate)
     }
 }

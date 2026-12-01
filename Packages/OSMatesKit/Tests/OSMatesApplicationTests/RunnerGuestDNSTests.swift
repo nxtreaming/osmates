@@ -34,14 +34,6 @@ import Testing
         return spec
     }
 
-    func eventually(_ condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(await condition())
-    }
-
     func running(_ spec: VirtualMachineSpec, poll: Duration = .seconds(30), plan: [FakeGuestDNS.Outcome] = [])
         async throws -> (FakeMachine, Task<Void, Never>)
     {

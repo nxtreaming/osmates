@@ -40,15 +40,15 @@ extension VirtualMachineSupervisorTests {
         #expect(
             assignment.ownDiscs.contains(bundle.installationMedia) && assignment.ownDiscs.contains(bundle.answerFile))
         #expect(await store.installerAnswers[id]?.hostname == "arch")
-        try await until { try await omarchyStep(in: supervisor) == .installingLinux(installer: .omarchy) }
+        try await eventually { try await omarchyStep(in: supervisor) == .installingLinux(installer: .omarchy) }
         store.setConsole("omarchy-n1x-rescue login: ", of: id)
         try await Task.sleep(for: .seconds(1.2))
         #expect(try await omarchyStep(in: supervisor) == .installingLinux(installer: .omarchy), "the installer's run")
         store.appendConsole("\r\narch login: root\r\nPassword: \r\n" + Self.desktopConsole("progress 50"), of: id)
-        try await until { try await omarchyStep(in: supervisor) == .installingDesktop(fraction: 0.5) }
+        try await eventually { try await omarchyStep(in: supervisor) == .installingDesktop(fraction: 0.5) }
         store.appendConsole(Self.desktopConsole("progress 100", "installed"), of: id)
         try await supervisor.report(.stopped, detail: nil, for: id)
-        try await until { try await omarchyStep(in: supervisor) == .finishing }
+        try await eventually { try await omarchyStep(in: supervisor) == .finishing }
         launcher.exit(9)
 
         let machine = try await creation.value
@@ -122,7 +122,7 @@ extension VirtualMachineSupervisorTests {
         launcher.nextWorker = 10
 
         let resumed = Task { try await supervisor.resumeCreation(named: "arch") }
-        try await until { launcher.launched.count == 2 }
+        try await eventually(every: .milliseconds(5)) { launcher.launched.count == 2 }
         let assignment = try await supervisor.checkIn(id, worker: 10, control: control)
         try await supervisor.report(.running, detail: nil, for: id)
         #expect(await store.restaged == [id])
@@ -156,7 +156,7 @@ extension VirtualMachineSupervisorTests {
 
         #expect(try await omarchyStep(in: restarted) == .installingLinux(installer: .omarchy))
         let late = Self.desktopLate.explanation
-        try await until { try await state(of: "arch", in: restarted) == .interrupted(.failed(late)) }
+        try await eventually { try await state(of: "arch", in: restarted) == .interrupted(.failed(late)) }
     }
 
     static let desktopLate = ServiceError.installationFailed("The desktop was not installed in time.")
@@ -179,7 +179,7 @@ extension VirtualMachineSupervisorTests {
         let machine = try await cloneLeftToNameItsGuest(supervisor)
 
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: machine.id)
-        try await until { try await library.machine(named: "arch-2").guestHostName == nil }
+        try await eventually { try await library.machine(named: "arch-2").guestHostName == nil }
         #expect(hostNameStarts() == ["start /usr/bin/hostnamectl set-hostname arch-2"])
 
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: machine.id)
@@ -192,7 +192,7 @@ extension VirtualMachineSupervisorTests {
         let machine = try await cloneLeftToNameItsGuest(supervisor)
         control.guest.refuseToStart("/usr/bin/hostnamectl", because: "Could not set the host name.")
 
-        try await until {
+        try await eventually {
             try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: machine.id)
             return hostNameStarts().count >= 2
         }

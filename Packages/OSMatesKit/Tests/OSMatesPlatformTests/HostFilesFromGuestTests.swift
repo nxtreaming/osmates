@@ -60,20 +60,20 @@ import Testing
     // Packed with its AppleDouble entry, as a macOS guest's tar does by default.
     @Test func takesNoMetadataFromTheStream() async throws {
         defer { cleanUp() }
-        try write("#!/bin/sh\n", to: "guest/sf13/a.txt")
-        let file = root.appending(path: "guest/sf13/a.txt")
-        try GuestCopyFixtures.setAttribute("com.example.sf13", "guest", on: file)
+        try write("#!/bin/sh\n", to: "guest/marked/a.txt")
+        let file = root.appending(path: "guest/marked/a.txt")
+        try GuestCopyFixtures.setAttribute("com.example.guest", "guest", on: file)
         try GuestCopyFixtures.setAttribute("com.apple.quarantine", "0042;00000000;Guest;", on: file)
-        let stream = try GuestCopyFixtures.tar(["-C", root.appending(path: "guest").path, "sf13"])
+        let stream = try GuestCopyFixtures.tar(["-C", root.appending(path: "guest").path, "marked"])
         #expect(String(decoding: stream, as: UTF8.self).contains("._a.txt"), "the stream has an AppleDouble entry")
         let copy = root.appending(path: "copy")
 
         try await extract(stream, into: copy)
 
-        let copied = copy.appending(path: "sf13/a.txt")
+        let copied = copy.appending(path: "marked/a.txt")
         #expect(try Data(contentsOf: copied) == Data("#!/bin/sh\n".utf8))
-        #expect(!QuarantineReading.attributeNames(of: copied).contains("com.example.sf13"))
-        #expect(try FileManager.default.contentsOfDirectory(atPath: copy.appending(path: "sf13").path) == ["a.txt"])
+        #expect(!QuarantineReading.attributeNames(of: copied).contains("com.example.guest"))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: copy.appending(path: "marked").path) == ["a.txt"])
         #expect(QuarantineReading.isFromAGuest(copied))
     }
 

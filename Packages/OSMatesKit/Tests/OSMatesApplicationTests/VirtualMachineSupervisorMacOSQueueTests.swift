@@ -103,7 +103,7 @@ import Testing
 
         try await world.supervisor.report(.stopped, detail: nil, for: mac1.id)
 
-        try await world.eventually { launches(of: mac3) == 1 }
+        try await eventually(timeout: .seconds(20)) { launches(of: mac3) == 1 }
         #expect(launches(of: mac4) == 0)
         #expect(try await status("mac4").startWait?.place == 1)
         #expect(try await savedFirst(mac3) == 1)
@@ -118,7 +118,7 @@ import Testing
 
         try await world.supervisor.report(.stopped, detail: nil, for: mac1.id)
 
-        try await world.eventually { try await status("mac3").state == .failed }
+        try await eventually(timeout: .seconds(20)) { try await status("mac3").state == .failed }
         #expect(try await status("mac3").failure?.code == "insufficientSpace")
         #expect(launches(of: mac3) == 0)
     }
@@ -134,7 +134,7 @@ import Testing
 
         try await world.supervisor.report(.stopped, detail: nil, for: mac1.id)
 
-        try await world.eventually { launches(of: mac4) == 1 }
+        try await eventually(timeout: .seconds(20)) { launches(of: mac4) == 1 }
         #expect(try await status("mac3").state == .failed)
         #expect(try await status("mac3").failure?.code == "settingOutOfRange")
         #expect(launches(of: mac3) == 0)
@@ -155,7 +155,7 @@ import Testing
         #expect(try await start("mac3", queue: true).startWait?.running == ["mac1", "mac2"])
         world.launcher.exit(8)
 
-        try await world.eventually { launches(of: mac3) == 1 }
+        try await eventually(timeout: .seconds(20)) { launches(of: mac3) == 1 }
     }
 
     @Test func aStopADeleteOrACancelEndsAWaitWithoutALaunch() async throws {
@@ -170,12 +170,12 @@ import Testing
         try await world.supervisor.deleteMachine(named: "mac4")
         let job = try await world.jobs.startJob(
             .startMachine(name: "mac5", readiness: .running, options: StartOptions(queue: true)))
-        try await world.eventually {
+        try await eventually(timeout: .seconds(20)) {
             let progress = try await world.jobs.job(job.id, waiting: .zero).progress
             return progress?.message.description.hasPrefix("Waiting for mac1") == true
         }
         try await world.jobs.cancelJob(job.id)
-        try await world.eventually { try await status("mac5").state == .stopped }
+        try await eventually(timeout: .seconds(20)) { try await status("mac5").state == .stopped }
         try await world.supervisor.report(.stopped, detail: nil, for: mac1.id)
         try await Task.sleep(for: .milliseconds(200))
 
@@ -222,7 +222,7 @@ import Testing
         _ = try await start("mac3", queue: true)
         _ = try await start("mac4", queue: true)
         try await world.supervisor.report(.stopped, detail: nil, for: mac1.id)
-        try await world.eventually { launches(of: mac3) == 1 }
+        try await eventually(timeout: .seconds(20)) { launches(of: mac3) == 1 }
         _ = try await world.supervisor.checkIn(mac3.id, worker: 9, control: FakeMachineControl())
         #expect(world.networks.held.count == 1)
 
@@ -232,11 +232,11 @@ import Testing
         #expect(try await status("mac3").startWait?.place == 1)
         #expect(try await status("mac4").startWait?.place == 2)
         #expect(launches(of: mac3) == 1, "it waits for mac2 to stop, not at once")
-        try await world.eventually { world.networks.held.isEmpty }
+        try await eventually(timeout: .seconds(20)) { world.networks.held.isEmpty }
         #expect(await world.networks.networks().isEmpty)
         try await world.supervisor.deleteMachine(named: "mac4")
         try await world.supervisor.report(.stopped, detail: nil, for: mac2.id)
-        try await world.eventually { launches(of: mac3) == 2 }
+        try await eventually(timeout: .seconds(20)) { launches(of: mac3) == 2 }
         _ = try await world.supervisor.checkIn(mac3.id, worker: 10, control: FakeMachineControl())
         #expect(world.networks.held.count == 1, "the start at its turn leases lab again")
         try await world.supervisor.report(
@@ -248,7 +248,7 @@ import Testing
         #expect(
             failed.failure?.problem.description.contains("another app, or OSMates in another user's session") == true)
         #expect(failed.failure?.actions.isEmpty == true)
-        try await world.eventually { world.networks.held.isEmpty }
+        try await eventually(timeout: .seconds(20)) { world.networks.held.isEmpty }
         #expect(world.networks.acquired == [lab, lab])
     }
 
@@ -258,7 +258,7 @@ import Testing
         let mac3 = try await macOS("mac3", network: NetworkSpec(name: "lab", mode: .hostOnly))
         _ = try await start("mac3", queue: true)
         try await world.supervisor.report(.stopped, detail: nil, for: mac1.id)
-        try await world.eventually { launches(of: mac3) == 1 }
+        try await eventually(timeout: .seconds(20)) { launches(of: mac3) == 1 }
         _ = try await world.supervisor.checkIn(mac3.id, worker: 9, control: FakeMachineControl())
         try await world.supervisor.report(
             WorkerReport(.failed, detail: "refused", startFailure: .machineLimit, worker: 9), for: mac3.id)
@@ -267,12 +267,12 @@ import Testing
         await world.supervisor.cancelStartWait(of: mac3.id)
 
         #expect(try await status("mac3").state == .stopped)
-        try await world.eventually { world.networks.held.isEmpty }
+        try await eventually(timeout: .seconds(20)) { world.networks.held.isEmpty }
         #expect(await world.networks.networks().isEmpty)
         _ = try await world.run(mac3, worker: 11)
         #expect(world.networks.held.count == 1)
         try await world.supervisor.report(.stopped, detail: nil, for: mac3.id)
-        try await world.eventually { world.networks.held.isEmpty }
+        try await eventually(timeout: .seconds(20)) { world.networks.held.isEmpty }
         #expect(world.networks.acquired.count == 2)
     }
 
@@ -281,7 +281,7 @@ import Testing
         let mac3 = try await macOS("mac3")
         let job = try await world.jobs.startJob(
             .startMachine(name: "mac3", readiness: .running, options: StartOptions(queue: true)))
-        try await world.eventually { try await status("mac3").startWait != nil }
+        try await eventually(timeout: .seconds(20)) { try await status("mac3").startWait != nil }
         #expect(await world.supervisor.runningNames() == ["mac1", "mac2"])
 
         world.update()
@@ -302,7 +302,7 @@ import Testing
                 MachineRequest(
                     name: "mac9", image: RestoreImage.catalogID, cpuCount: 2, memorySize: 4 << 30,
                     diskSize: 64 << 30, password: "secret-pw")))
-        try await world.eventually {
+        try await eventually(timeout: .seconds(20)) {
             try await world.jobs.job(job.id, waiting: .zero).progress?.step == .waitingForMacOS
         }
         #expect(world.launcher.launched.count == 2)
@@ -328,8 +328,8 @@ import Testing
 
         try await world.supervisor.report(.stopped, detail: nil, for: mac1.id)
 
-        try await world.eventually { world.launcher.launched.count == 3 }
-        try await world.eventually {
+        try await eventually(timeout: .seconds(20)) { world.launcher.launched.count == 3 }
+        try await eventually(timeout: .seconds(20)) {
             guard case .installingMacOS? = try await world.jobs.job(job.id, waiting: .zero).progress?.step else {
                 return false
             }
@@ -344,7 +344,7 @@ import Testing
         let (mac1, mac2) = try await twoRunning()
         let job = try await waitingCreation()
         try await world.supervisor.report(.stopped, detail: nil, for: mac1.id)
-        try await world.eventually { world.launcher.launched.count == 3 }
+        try await eventually(timeout: .seconds(20)) { world.launcher.launched.count == 3 }
         let id = try #require(world.launcher.launched.last)
         _ = try await world.supervisor.checkIn(id, worker: 9, control: FakeMachineControl())
 
@@ -353,7 +353,7 @@ import Testing
         world.launcher.exit(9)
 
         // The wait after the installation's step: until that step shows, the job may still show the first wait.
-        try await world.eventually {
+        try await eventually(timeout: .seconds(20)) {
             let steps = try await world.jobs.job(job.id, waiting: .zero).creationSteps ?? []
             return steps.suffix(2) == [.installingMacOS(fraction: 0), .waitingForMacOS]
         }
@@ -363,7 +363,7 @@ import Testing
         #expect(waiting.state == .running && waiting.progress?.step == .waitingForMacOS)
         #expect(try await world.supervisor.library().creations.first?.creation.failure == nil)
         try await world.supervisor.report(.stopped, detail: nil, for: mac2.id)
-        try await world.eventually { world.launcher.launched.count == 4 }
+        try await eventually(timeout: .seconds(20)) { world.launcher.launched.count == 4 }
         #expect(world.launcher.launched.last == id)
         try await world.jobs.cancelJob(job.id)
     }
@@ -434,7 +434,7 @@ import Testing
         try await world.supervisor.report(
             .stopped, detail: "The saved memory did not load: it differs", restoreFailure: "it differs", for: mac2.id)
 
-        try await world.eventually { launches(of: mac2) == 2 }
+        try await eventually(timeout: .seconds(20)) { launches(of: mac2) == 2 }
         try await Task.sleep(for: .milliseconds(200))
         #expect(launches(of: mac3) == 0)
         #expect(try await status("mac3").startWait?.place == 1)
@@ -464,7 +464,7 @@ import Testing
         let mac4 = try await macOS("mac4")
         _ = try await start("mac3", queue: true)
         try await world.supervisor.report(.stopped, detail: nil, for: mac1.id)
-        try await world.eventually { launches(of: mac3) == 1 }
+        try await eventually(timeout: .seconds(20)) { launches(of: mac3) == 1 }
         _ = try await world.supervisor.checkIn(mac3.id, worker: 9, control: FakeMachineControl())
         try await world.supervisor.report(
             WorkerReport(.failed, detail: "refused", startFailure: .machineLimit, worker: 9), for: mac3.id)

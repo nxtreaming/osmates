@@ -42,17 +42,6 @@ import Testing
             log: { logs.append($0) }, timing: timing)
     }
 
-    func eventually(within limit: Duration = .seconds(10), _ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + limit
-        while try await !condition() {
-            guard ContinuousClock.now < deadline else {
-                Issue.record("The condition did not hold within \(limit).")
-                return
-            }
-            try await Task.sleep(for: .milliseconds(5))
-        }
-    }
-
     func connect(_ port: UInt16 = web.hostPort, from peer: HostPeer = mac) throws -> FakeClient {
         try #require(listening.connect(to: port, from: peer))
     }
@@ -93,7 +82,9 @@ import Testing
         #expect(Self.sha256(received) == Self.sha256(sent))
         #expect(Self.sha256(guest.tunnels.received(on: 80)) == Self.sha256(sent))
         #expect(guest.tunnels.opened.map(\.target) == [.localhost])
-        try await eventually { guest.tunnels.closed.contains { !$0.reset } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            guest.tunnels.closed.contains { !$0.reset }
+        }
     }
 
     @Test func halfClosesEachWay() async throws {
@@ -105,7 +96,9 @@ import Testing
         #expect(try await client.readAll() == Data("listing".utf8))
         try client.write(Data("late".utf8))
         client.finish()
-        try await eventually { guest.tunnels.received(on: 80) == Data("late".utf8) }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            guest.tunnels.received(on: 80) == Data("late".utf8)
+        }
         #expect(!client.wasReset)
     }
 
@@ -127,10 +120,12 @@ import Testing
         let stranger = try connect(from: HostPeer(address: try #require(IPAddress("fd00::5")), port: 4000))
         let lan = HostPeer(address: .ipv4(IPv4Address(0x0A00_0002)), port: 4001)
         listening.send(Data("query".utf8), to: Self.dns.hostPort, from: lan)
-        try await eventually { stranger.wasReset }
-        try await eventually { await forwarding.statuses().map(\.dropped).reduce(0, +) == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { stranger.wasReset }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            await forwarding.statuses().map(\.dropped).reduce(0, +) == 2
+        }
         #expect(guest.tunnels.opened.isEmpty, "no tunnel opened")
-        try await eventually {
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
             events.values.filter {
                 if case .forwardRefused(_, let reason) = $0 {
                     reason.hasPrefix("not from the Mac's loopback")
@@ -146,9 +141,9 @@ import Testing
         await forwarding.start([Self.web])
         for _ in 1...3 {
             let client = try connect()
-            try await eventually { client.wasReset }
+            try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { client.wasReset }
         }
-        try await eventually { !events.values.isEmpty }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { !events.values.isEmpty }
         try await Task.sleep(for: .milliseconds(50))
         #expect(
             events.values == [.forwardRefused(forward: "18080", reason: "nothing listens on localhost:80 in the guest")]
@@ -162,8 +157,8 @@ import Testing
         })
         await forwarding.start([Self.web])
         let client = try connect()
-        try await eventually { client.wasReset }
-        try await eventually {
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { client.wasReset }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
             events.values.contains {
                 if case .forwardRefused(_, let reason) = $0 {
                     reason.hasPrefix("the guest agent is not answering")
@@ -186,7 +181,9 @@ import Testing
             }())
         await forwarding.start([Self.web, echo])
         let held = try (1...PortForwarding.maximumTunnels).map { _ in try connect() }
-        try await eventually { guest.tunnels.openTunnels == PortForwarding.maximumTunnels }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            guest.tunnels.openTunnels == PortForwarding.maximumTunnels
+        }
         let waiting = try connect(echo.hostPort)
         try waiting.write(Data("next".utf8))
         try await Task.sleep(for: .milliseconds(200))
@@ -201,11 +198,13 @@ import Testing
         let forwarding = forwarding()
         await forwarding.start([Self.web])
         let held = try (1...PortForwarding.maximumTunnels).map { _ in try connect() }
-        try await eventually { guest.tunnels.openTunnels == PortForwarding.maximumTunnels }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            guest.tunnels.openTunnels == PortForwarding.maximumTunnels
+        }
         let late = try connect()
-        try await eventually { late.wasReset }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { late.wasReset }
         #expect(held.allSatisfy { !$0.wasReset })
-        try await eventually {
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
             events.values.contains {
                 if case .forwardRefused(_, let reason) = $0 {
                     reason.hasPrefix("24 connections are open")
@@ -227,7 +226,9 @@ import Testing
         for client in stalled {
             try client.write(Self.random(512 * 1024))
         }
-        try await eventually { guest.tunnels.received(on: 80).count == 8 * 64 * 1024 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            guest.tunnels.received(on: 80).count == 8 * 64 * 1024
+        }
         let started = ContinuousClock.now
         let client = try connect(echo.hostPort)
         try client.write(Data("open".utf8))
@@ -257,9 +258,13 @@ import Testing
             }
         }
         // An open counts before its answer is held, and one released before that would wait forever.
-        try await eventually { guest.heldAnswers == PortForwarding.opensAtOnce }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            guest.heldAnswers == PortForwarding.opensAtOnce
+        }
         guest.answerHeld()
-        try await eventually { guest.tunnels.mostSendsAndCloses == PortForwarding.sendsAtOnce }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            guest.tunnels.mostSendsAndCloses == PortForwarding.sendsAtOnce
+        }
         guest.answerAgain()
         try await pumped.value
         let most = guest.tunnels.mostInFlight
@@ -277,10 +282,14 @@ import Testing
         await forwarding.start([Self.web])
         let client = try connect()
         try client.write(Self.random(512 * 1024))
-        try await eventually { guest.tunnels.received(on: 80).count == capacity }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            guest.tunnels.received(on: 80).count == capacity
+        }
         for drained in 1...3 {
             guest.tunnels.drain()
-            try await eventually { guest.tunnels.received(on: 80).count == (drained + 1) * capacity }
+            try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+                guest.tunnels.received(on: 80).count == (drained + 1) * capacity
+            }
         }
         let sent = guest.tunnels.sentBytes
         #expect(sent.dropFirst().allSatisfy { $0 <= capacity }, "\(sent)")
@@ -295,11 +304,11 @@ import Testing
         let forwarding = forwarding()
         await forwarding.start([Self.dns])
         listening.send(Data("query".utf8), to: Self.dns.hostPort, from: Self.mac)
-        try await eventually { guest.tunnels.openTunnels == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { guest.tunnels.openTunnels == 1 }
 
         await forwarding.remove(Self.dns.key)
 
-        try await eventually { guest.tunnels.openTunnels == 0 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { guest.tunnels.openTunnels == 0 }
         #expect(guest.tunnels.closed.map(\.reset) == [true])
         #expect(guest.tunnels.opened.map(\.again) == [false, true])
         #expect(events.values.isEmpty, "a flow the forward's removal ended is no refusal")
@@ -336,11 +345,13 @@ import Testing
         await forwarding.start([Self.web])
         let client = try connect()
         try client.write(Data("before".utf8))
-        try await eventually { guest.tunnels.received(on: 80).count == 6 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            guest.tunnels.received(on: 80).count == 6
+        }
         guest.restartAgent()
         guest.reconnect()
-        try await eventually { client.wasReset }
-        try await eventually {
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { client.wasReset }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
             logs.values.contains {
                 $0.contains("The guest agent no longer holds the tunnel and says there is no tunnel \"")
                     && $0.contains("\": it or the guest restarted")
@@ -353,8 +364,8 @@ import Testing
         let forwarding = forwarding()
         await forwarding.start([Self.web])
         let client = try connect()
-        try await eventually { client.wasReset }
-        try await eventually { !events.values.isEmpty }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { client.wasReset }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { !events.values.isEmpty }
         let reason = try #require(
             events.values.compactMap { event -> String? in
                 if case .forwardRefused(_, let reason) = event { reason } else { nil }
@@ -372,7 +383,7 @@ import Testing
         await forwarding.start([Self.dns])
         listening.send(Data("from v4".utf8), to: Self.dns.hostPort, from: Self.mac)
         listening.send(Data("from v6".utf8), to: Self.dns.hostPort, from: Self.macIPv6)
-        try await eventually {
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
             listening.replies(on: Self.dns.hostPort, to: Self.mac) == [Data("from v4".utf8)]
                 && listening.replies(on: Self.dns.hostPort, to: Self.macIPv6) == [Data("from v6".utf8)]
         }
@@ -390,7 +401,9 @@ import Testing
             }())
         await forwarding.start([Self.dns])
         listening.send(Data("once".utf8), to: Self.dns.hostPort, from: Self.mac)
-        try await eventually { !listening.replies(on: Self.dns.hostPort, to: Self.mac).isEmpty }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            !listening.replies(on: Self.dns.hostPort, to: Self.mac).isEmpty
+        }
         let started = ContinuousClock.now
         while ContinuousClock.now - started < .milliseconds(2500) {
             listening.send(Data("busy".utf8), to: Self.dns.hostPort, from: Self.macIPv6)
@@ -398,8 +411,10 @@ import Testing
         }
         #expect(guest.tunnels.closed.count == 1, "only the idle peer's tunnel closed")
         #expect(await forwarding.statuses().first?.connections == 1)
-        try await eventually { await forwarding.statuses().first?.connections == 0 }
-        try await eventually { guest.tunnels.closed.count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            await forwarding.statuses().first?.connections == 0
+        }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { guest.tunnels.closed.count == 2 }
     }
 
     @Test func udpEvictsTheLeastRecentlyUsedFlowAtTheCap() async throws {
@@ -410,7 +425,9 @@ import Testing
             HostPeer(address: .ipv4(IPv4Address(0x7F00_0001)), port: 40_000 + UInt16($0))
         }
         func answered(_ peer: HostPeer, _ count: Int) async throws {
-            try await eventually { listening.replies(on: Self.dns.hostPort, to: peer).count == count }
+            try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+                listening.replies(on: Self.dns.hostPort, to: peer).count == count
+            }
         }
         for peer in peers.dropLast() {
             listening.send(Data("hi".utf8), to: Self.dns.hostPort, from: peer)
@@ -421,7 +438,7 @@ import Testing
         try await answered(peers[0], 2)
         listening.send(Data("last".utf8), to: Self.dns.hostPort, from: peers[PortForwarding.maximumTunnels])
         try await answered(peers[PortForwarding.maximumTunnels], 1)
-        try await eventually { guest.tunnels.closed.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { guest.tunnels.closed.count == 1 }
         #expect(await forwarding.statuses().first?.connections == PortForwarding.maximumTunnels)
 
         let opens = guest.tunnels.opened.count
@@ -438,9 +455,11 @@ import Testing
         let forwarding = forwarding()
         await forwarding.start([Self.dns])
         listening.send(Data(count: GuestTunnelFrames.maximumDatagram + 1), to: Self.dns.hostPort, from: Self.macIPv6)
-        try await eventually { await forwarding.statuses().first?.dropped == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            await forwarding.statuses().first?.dropped == 1
+        }
         listening.send(Data(count: GuestTunnelFrames.maximumDatagram), to: Self.dns.hostPort, from: Self.macIPv6)
-        try await eventually {
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
             listening.replies(on: Self.dns.hostPort, to: Self.macIPv6).map(\.count) == [
                 GuestTunnelFrames.maximumDatagram
             ]
@@ -454,12 +473,18 @@ import Testing
         await forwarding.start([Self.dns])
         for peer in [Self.mac, Self.macIPv6] {
             listening.send(Data("ping".utf8), to: Self.dns.hostPort, from: peer)
-            try await eventually { !listening.replies(on: Self.dns.hostPort, to: peer).isEmpty }
+            try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+                !listening.replies(on: Self.dns.hostPort, to: peer).isEmpty
+            }
         }
         guest.tunnels.reportDropped(3, on: 53)
-        try await eventually { await forwarding.statuses().first?.dropped == 6 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            await forwarding.statuses().first?.dropped == 6
+        }
         guest.tunnels.reportDropped(.max, on: 53)
-        try await eventually { await forwarding.statuses().first?.dropped == .max }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            await forwarding.statuses().first?.dropped == .max
+        }
     }
 
     @Test func aRefusedDatagramRecordsTheForward() async throws {
@@ -467,7 +492,7 @@ import Testing
         let forwarding = forwarding()
         await forwarding.start([Self.dns])
         listening.send(Data("query".utf8), to: Self.dns.hostPort, from: Self.mac)
-        try await eventually {
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
             events.values.contains(
                 .forwardRefused(forward: "15353/udp", reason: "nothing listens on localhost:53 (udp) in the guest"))
         }
@@ -493,12 +518,14 @@ import Testing
         let forwarding = forwarding()
         await forwarding.start([Self.web])
         let client = try connect()
-        try await eventually { guest.tunnels.openTunnels == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { guest.tunnels.openTunnels == 1 }
         await forwarding.remove(Self.web.key)
         #expect(client.wasReset)
         #expect(!listening.isListening(Self.web.hostPort))
         #expect(await forwarding.statuses().isEmpty)
-        try await eventually { guest.tunnels.closed.map(\.reset) == [true] }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            guest.tunnels.closed.map(\.reset) == [true]
+        }
     }
 
     // `vm set --unforward P --forward P:…` in one request: the removal returns once its sockets are closed, so the
@@ -512,7 +539,7 @@ import Testing
             await forwarding.remove(Self.dns.key)
             return listening.isListening(Self.web.hostPort) || listening.isListening(Self.dns.hostPort, .udp)
         }
-        try await eventually { listening.heldStops == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { listening.heldStops == 1 }
         listening.releaseStops()
 
         #expect(await removals.value == false, "each removal returned after its close")
@@ -527,7 +554,7 @@ import Testing
         let forwarding = forwarding()
         await forwarding.start([Self.web, Self.dns])
         let client = try connect()
-        try await eventually { guest.tunnels.openTunnels == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { guest.tunnels.openTunnels == 1 }
         await forwarding.stop()
         #expect(client.wasReset)
         #expect(!listening.isListening(Self.web.hostPort) && !listening.isListening(Self.dns.hostPort, .udp))
@@ -549,10 +576,14 @@ import Testing
         await forwarding.start([Self.dns])
         let reason = "[::1]:15353 (udp) is in use on the Mac; `lsof -nP -iUDP:15353` shows by what"
         #expect(await forwarding.statuses().map(\.state) == [.unavailable(reason)])
-        try await eventually { events.values == [.forwardUnavailable(forward: "15353/udp", reason: reason)] }
-        try await eventually { listening.listens.count >= 4 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            events.values == [.forwardUnavailable(forward: "15353/udp", reason: reason)]
+        }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { listening.listens.count >= 4 }
         listening.refuse(Self.dns.hostPort, with: nil)
-        try await eventually { await forwarding.statuses().map(\.state) == [.listening] }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            await forwarding.statuses().map(\.state) == [.listening]
+        }
         #expect(listening.isListening(Self.dns.hostPort, .udp))
     }
 
@@ -560,7 +591,7 @@ import Testing
         listening.refuse(Self.web.hostPort, with: .inUse(address: "127.0.0.1:18080"))
         let forwarding = forwarding()
         await forwarding.start([Self.web])
-        try await eventually { listening.listens.count >= 3 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { listening.listens.count >= 3 }
         #expect(listening.listens.map(\.probing).prefix(3) == [true, false, false])
     }
 

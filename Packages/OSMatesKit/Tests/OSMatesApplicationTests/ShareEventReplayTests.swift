@@ -46,14 +46,6 @@ import Testing
         files.setModified(path, seconds: seconds, nanoseconds: nanoseconds)
     }
 
-    func eventually(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !condition(), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(condition())
-    }
-
     // Long enough for a batch that should not come.
     func settle() async throws {
         try await Task.sleep(for: .milliseconds(100))
@@ -65,7 +57,7 @@ import Testing
         #expect(watcher.openWatches.map(\.latency) == [.milliseconds(100)])
         file("/Users/dat/work/a.c", nanoseconds: 7)
         watcher.send([FolderChange(path: "/Users/dat/work/a.c"), FolderChange(path: "/Users/dat/work/a.c")])
-        try await eventually { batches.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { batches.count == 1 }
         #expect(batches == [[ShareReplay(path: "/mnt/osmates/work/a.c", seconds: 1_800_000_000, nanoseconds: 7)]])
     }
 
@@ -75,7 +67,7 @@ import Testing
         files.addFolder("/Users/dat/work/src")
         files.setModified("/Users/dat/work/src", seconds: 1_800_000_100)
         watcher.send([FolderChange(path: "/Users/dat/work/src/gone.c")])
-        try await eventually { batches.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { batches.count == 1 }
         #expect(batches.first?.map(\.path) == ["/mnt/osmates/work/src"])
     }
 
@@ -89,7 +81,7 @@ import Testing
         files.setModified("/Users/dat/work", seconds: 1_800_000_100)
         file("/Users/dat/work/kept.c")
         watcher.send([FolderChange(path: "/Users/dat/work/gone.c"), FolderChange(path: "/Users/dat/work/kept.c")])
-        try await eventually { batches.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { batches.count == 1 }
         let expected =
             engine == .virtualization
             ? ["/mnt/osmates/work/kept.c"] : ["/mnt/osmates/work", "/mnt/osmates/work/kept.c"]
@@ -101,13 +93,13 @@ import Testing
         await replay.serve([Self.work], root: Self.root)
         file("/Users/dat/work/a.c")
         watcher.send([FolderChange(path: "/Users/dat/work/a.c")])
-        try await eventually { batches.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { batches.count == 1 }
         watcher.send([FolderChange(path: "/Users/dat/work/a.c")])
         try await settle()
         #expect(batches.count == 1, "the same time and size again is the replay's own")
         file("/Users/dat/work/a.c", seconds: 1_800_000_001)
         watcher.send([FolderChange(path: "/Users/dat/work/a.c")])
-        try await eventually { batches.count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { batches.count == 2 }
     }
 
     @Test func manyPathsReplayTheirFolders() async throws {
@@ -119,7 +111,7 @@ import Testing
         }
         files.addFolder("/Users/dat/work/many")
         watcher.send(paths.map { FolderChange(path: $0) })
-        try await eventually { batches.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { batches.count == 1 }
         #expect(batches.first?.map(\.path) == ["/mnt/osmates/work/many"])
         #expect(sent.events.withLock { $0 } == [.shareReplayCollapsed(paths: ShareReplay.maximumItems + 1)])
     }
@@ -129,7 +121,7 @@ import Testing
         await replay.serve([Self.work], root: Self.root)
         files.addFolder("/Users/dat/work/src")
         watcher.send([FolderChange(path: "/Users/dat/work/src", mustScan: true)])
-        try await eventually { batches.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { batches.count == 1 }
         #expect(batches.first?.map(\.path) == ["/mnt/osmates/work/src"])
     }
 
@@ -141,7 +133,7 @@ import Testing
         file("/Users/dat/docs/a.txt")
         watcher.send([FolderChange(path: "/Users/dat/docs/a.txt")])
         if system == .linux {
-            try await eventually { batches.count == 1 }
+            try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { batches.count == 1 }
             #expect(batches.first?.allSatisfy(\.readOnly) == true)
         } else {
             try await settle()
@@ -155,9 +147,11 @@ import Testing
         await replay.serve([Self.work, Self.docs, quiet], root: Self.root)
         #expect(watcher.openWatches.map { Set($0.folders) } == [["/Users/dat/work", "/Users/dat/docs"]])
         await replay.serve([Self.docs], root: Self.root)
-        try await eventually { watcher.openWatches.map(\.folders) == [["/Users/dat/docs"]] }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            watcher.openWatches.map(\.folders) == [["/Users/dat/docs"]]
+        }
         await replay.stop()
-        try await eventually { watcher.openWatches.isEmpty }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { watcher.openWatches.isEmpty }
     }
 
     @Test func theEnginesWatchesLeaveOutTheWorkersOwnWrites() async throws {
@@ -176,14 +170,14 @@ import Testing
             #expect(sent.events.withLock { $0.isEmpty }, "still on after \(index - 1) stale batches")
             file("/Users/dat/work/a\(index).c")
             watcher.send([FolderChange(path: "/Users/dat/work/a\(index).c")])
-            try await eventually { batches.count == index }
+            try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { batches.count == index }
         }
-        try await eventually { sent.events.withLock { !$0.isEmpty } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { sent.events.withLock { !$0.isEmpty } }
         guard case .shareReplayOff = sent.events.withLock({ $0.first }) else {
             Issue.record("Replay says it is off.")
             return
         }
-        try await eventually { watcher.openWatches.isEmpty }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { watcher.openWatches.isEmpty }
         await replay.serve([Self.work], root: SharePaths.macOSRoot)
         #expect(watcher.openWatches.isEmpty, "it stays off")
         #expect(await replay.offReason?.contains("late") == true)
@@ -201,7 +195,7 @@ import Testing
             watcher.send([
                 FolderChange(path: "/Users/dat/work/a\(index).c"), FolderChange(path: "/Users/dat/work/b\(index).c"),
             ])
-            try await eventually { batches.count == index }
+            try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { batches.count == index }
         }
         try await settle()
         #expect(sent.events.withLock { $0.isEmpty } && !watcher.openWatches.isEmpty)

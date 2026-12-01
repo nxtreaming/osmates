@@ -4,6 +4,7 @@ import CoreVideo
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesTesting
 import Synchronization
 import Testing
 
@@ -74,14 +75,6 @@ import Testing
         var all: [DecoderTrouble] { seen.withLock { $0 } }
     }
 
-    func eventually(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !condition(), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(condition())
-    }
-
     @Test func framesFromThisMacsEncoderAreAdmittedInOrder() async throws {
         let (format, frames) = try await Self.encoded(3)
         #expect(frames.map(\.isKeyFrame) == [true, false, false])
@@ -108,9 +101,9 @@ import Testing
         let broken = ViewStreamFormat(size: Self.size, parameterSets: Data([0x01, 0x64, 0x00]))
 
         #expect(await decoder.admit(frames[0], format: broken) == .admitted)
-        try await eventually { troubles.all == [.decodeFailed] }
+        try await eventually(timeout: .seconds(10)) { troubles.all == [.decodeFailed] }
         #expect(await decoder.admit(frames[1], format: broken) == .admittedWithDecodeFailures)
-        try await eventually { troubles.all == [.decodeFailed, .decodeFailed] }
+        try await eventually(timeout: .seconds(10)) { troubles.all == [.decodeFailed, .decodeFailed] }
 
         await decoder.flush()
         #expect(await decoder.admit(frames[0], format: format) == .admitted)

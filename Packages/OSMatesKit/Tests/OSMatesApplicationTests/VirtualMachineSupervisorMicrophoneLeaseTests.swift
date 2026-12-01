@@ -114,7 +114,7 @@ extension VirtualMachineSupervisorLeaseTests {
             displayName: "“claude”")
         await hold.close(atCheck: 2)
         let start = Task { try await world.supervisor.startMachine(named: "mac") }
-        try await eventually { await hold.waiting > 0 }
+        try await eventually(timeout: .seconds(10)) { await hold.waiting > 0 }
 
         _ = try await world.supervisor.takeControl(of: mac.id, for: holder, takingSnapshot: false)
         await hold.open()
@@ -136,7 +136,7 @@ extension VirtualMachineSupervisorLeaseTests {
         try await world.store.commitSnapshot(warm, screen: nil, of: mac.id)
         await world.store.holdReverts()
         let revert = Task { try await supervisor.revert("mac", to: "warm") }
-        try await eventually { await world.store.heldRevertCount > 0 }
+        try await eventually(timeout: .seconds(10)) { await world.store.heldRevertCount > 0 }
 
         await #expect(throws: ServiceError.controlRefusedForMicrophone(machine: "mac")) {
             try await supervisor.takeControl(of: mac.id, for: holder(), takingSnapshot: false)

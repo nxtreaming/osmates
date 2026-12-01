@@ -70,14 +70,6 @@ import Testing
             reportedName: "Claude Code")
     }
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     @Test func tokensAreShownOnceListedWithoutTheirSecretAndHashedAtRest() async throws {
         let remote = remote()
         let created = try await remote.createRemoteToken(RemoteTokenRequest(name: "ci", profile: .readOnly, days: 30))
@@ -213,7 +205,7 @@ import Testing
         #expect(try await remote.remoteConnections().first?.attached == true, "an earlier XPC session changes nothing")
 
         await remote.attachmentEnded(again)
-        try await eventually { try await remote.remoteConnections().isEmpty }
+        try await eventually(timeout: .seconds(10)) { try await remote.remoteConnections().isEmpty }
         #expect(await world.access.session(session.id) == nil)
     }
 
@@ -309,7 +301,7 @@ import Testing
         #expect(try await after.helperHello(RemoteHelperHello(fingerprint: nil)).open == [info.id, theirs.id])
         #expect(try await world.supervisor.info(of: "dev").control?.holder.session == session.id)
 
-        try await eventually { try await world.supervisor.info(of: "dev").control == nil }
+        try await eventually(timeout: .seconds(10)) { try await world.supervisor.info(of: "dev").control == nil }
         #expect(try await after.helperHello(RemoteHelperHello(fingerprint: nil)).open == [theirs.id])
         #expect(ended.value.contains(session.id))
     }
@@ -362,7 +354,9 @@ import Testing
 
         world.clock.advance(minutes: 24 * 60)
         #expect(try await remote.helperState(after: state.sequence, waiting: .seconds(5)).sequence > state.sequence)
-        try await eventually { try await remote.helperHello(RemoteHelperHello(fingerprint: nil)).open.isEmpty }
+        try await eventually(timeout: .seconds(10)) {
+            try await remote.helperHello(RemoteHelperHello(fingerprint: nil)).open.isEmpty
+        }
         #expect(await world.access.session(session.id) == nil)
         #expect(await world.access.session(older.id) == nil)
         #expect(try await world.supervisor.info(of: "dev").control == nil)
@@ -398,7 +392,7 @@ import Testing
         let made = try await remote.createRemoteToken(RemoteTokenRequest(name: "ci"))
         world.permissions.holdSaves()
         let revoked = Task { try await remote.open(hello(made.secret)) }
-        try await eventually { world.permissions.savesWaiting == 1 }
+        try await eventually(timeout: .seconds(10)) { world.permissions.savesWaiting == 1 }
         try await remote.revokeRemoteToken("ci")
         world.permissions.releaseSaves()
         await #expect(throws: ServiceError.remoteTokenRefused) { try await revoked.value }
@@ -406,7 +400,7 @@ import Testing
         let next = try await remote.createRemoteToken(RemoteTokenRequest(name: "next"))
         world.permissions.holdSaves()
         let switchedOff = Task { try await remote.open(hello(next.secret)) }
-        try await eventually { world.permissions.savesWaiting == 1 }
+        try await eventually(timeout: .seconds(10)) { world.permissions.savesWaiting == 1 }
         _ = try await remote.changeRemoteSettings(RemoteSettingsChange(local: false))
         world.permissions.releaseSaves()
         await #expect(throws: ServiceError.remoteUnavailable("Local is off on this Mac")) {
@@ -437,7 +431,7 @@ import Testing
                     mcpSession: "abc")
             ])
         }
-        try await eventually { world.permissions.savesWaiting == 1 }
+        try await eventually(timeout: .seconds(10)) { world.permissions.savesWaiting == 1 }
         try await after.revokeRemoteToken("ci")
         world.permissions.releaseSaves()
         try await handing.value
@@ -620,7 +614,7 @@ import Testing
         let handing = handOver(info, to: after)
         await world.permissions.untilASaveWaits()
         let back = Task { try await after.open(hello(made.secret)) }
-        try await eventually { await after.hellosWaiting == 1 }
+        try await eventually(timeout: .seconds(10)) { await after.hellosWaiting == 1 }
         world.permissions.releaseSaves()
         try await handing.value
         let (resumed, resumedInfo, _) = try await back.value
@@ -642,7 +636,7 @@ import Testing
         let handing = handOver(info, to: after)
         await world.permissions.untilASaveWaits()
         let back = Task { try await after.open(hello(made.secret)) }
-        try await eventually { await after.hellosWaiting == 1 }
+        try await eventually(timeout: .seconds(10)) { await after.hellosWaiting == 1 }
         try await after.endRemoteSession(info.id)
         world.permissions.releaseSaves()
         try await handing.value

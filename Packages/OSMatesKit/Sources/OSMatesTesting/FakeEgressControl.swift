@@ -7,7 +7,6 @@ import Synchronization
 public final class FakeEgressControl: EgressControl {
     private struct State {
         var policies: [EgressPolicy] = []
-        var status = EgressFilterStatus()
         var last: [[EgressRecord]] = []
         var stops = 0
         var routes: [CredentialRoutes?] = []
@@ -60,11 +59,7 @@ public final class FakeEgressControl: EgressControl {
     }
 
     public func status() -> EgressFilterStatus {
-        state.withLock { $0.status }
-    }
-
-    public func setStatus(_ status: EgressFilterStatus) {
-        state.withLock { $0.status = status }
+        EgressFilterStatus()
     }
 
     public func send(_ records: [EgressRecord]) {

@@ -77,15 +77,6 @@ import Testing
         await run.value
     }
 
-    // Up to 30 seconds, so that a loaded host passes too; the suite's limit ends a wait for what never comes.
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     func agentConnected(_ coordinator: FakeWorkerCoordinator) async throws {
         try await eventually { coordinator.events.contains { if case .agentConnected = $0 { true } else { false } } }
     }

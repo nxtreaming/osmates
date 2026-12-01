@@ -34,7 +34,6 @@ public final class FakeUSBHostConnection: USBHostConnection, @unchecked Sendable
         var configureFailure: USBHostFailure?
         var reads: [UInt8: [Result<Data, USBHostFailure>]] = [:]
         var heldReads: [(UInt8, Int, Completion)] = []
-        var writeAnswer: Result<Data, USBHostFailure> = .success(Data())
         var holdsWrites = false
         var heldWrites: [(UInt8, Completion)] = []
         var removed: (@Sendable () -> Void)?
@@ -107,10 +106,6 @@ public final class FakeUSBHostConnection: USBHostConnection, @unchecked Sendable
             return state.heldReads.remove(at: index)
         }
         if let held { queue.async { held.2(result) } }
-    }
-
-    public func answerWrites(with result: Result<Data, USBHostFailure>) {
-        lock.withLock { state.writeAnswer = result }
     }
 
     // Writes wait for `completeWrite`.
@@ -258,7 +253,7 @@ public final class FakeUSBHostConnection: USBHostConnection, @unchecked Sendable
                 state.heldWrites.append((address, completion))
                 return nil
             }
-            return state.writeAnswer
+            return .success(Data())
         }
         if let result { queue.async { completion(result) } }
     }

@@ -14,7 +14,7 @@ extension VirtualMachineSupervisorTests {
         let id = try await launchedWorker()
         _ = try await supervisor.checkIn(id, worker: 9, control: control)
         try await finishInstalling(id, in: supervisor)
-        try await until { launcher.launched.count == 2 }
+        try await eventually(every: .milliseconds(5)) { launcher.launched.count == 2 }
         return (creation, id)
     }
 
@@ -28,7 +28,7 @@ extension VirtualMachineSupervisorTests {
         let id = try await launchedWorker(by: gone)
         _ = try await first.checkIn(id, worker: 9, control: control)
         try await finishInstalling(id, in: first, launcher: gone)
-        try await until { gone.launched.count == 2 }
+        try await eventually(every: .milliseconds(5)) { gone.launched.count == 2 }
         var assignment = try await first.checkIn(id, worker: 10, control: control)
         try await first.report(.running, detail: nil, for: id)
         try await first.reportStep(step, for: id)
@@ -54,7 +54,7 @@ extension VirtualMachineSupervisorTests {
         let assignment = try await supervisor.checkIn(id, worker: 10, control: control)
         try await supervisor.report(.running, detail: nil, for: id)
         try await supervisor.reportStep(.installingGuestAgent, for: id)
-        try await until {
+        try await eventually {
             try await state(of: "mac", in: supervisor) == .inProgress(step: .installingGuestAgent, job: nil)
         }
         try await supervisor.reportStep(.finishing, for: id)
@@ -147,7 +147,7 @@ extension VirtualMachineSupervisorTests {
 
         #expect(setUp.installation?.setUpStep == .startingMacOS)
         // The library drops the creation before osmatesd records the machine's creation.
-        try await until {
+        try await eventually {
             try await restarted.events(after: nil, of: id.description, waiting: .zero).last?.kind == .created
         }
         #expect(try await restarted.creations().isEmpty)
@@ -165,7 +165,7 @@ extension VirtualMachineSupervisorTests {
         try await restarted.report(.stopped, detail: nil, for: id)
         launcher.exit(10)
 
-        try await until { try await restarted.creations().isEmpty }
+        try await eventually { try await restarted.creations().isEmpty }
         #expect(await store.configurations[id]?.name == "mac")
         #expect(launcher.launched.isEmpty, "nothing installs again")
     }
@@ -179,7 +179,7 @@ extension VirtualMachineSupervisorTests {
         _ = try await restarted.rejoin(assignment, state: .stopped, worker: 10, control: control)
         launcher.exit(10)
 
-        try await until { try await restarted.creations().isEmpty }
+        try await eventually { try await restarted.creations().isEmpty }
         #expect(await store.configurations[id]?.name == "mac")
     }
 
@@ -267,7 +267,7 @@ extension VirtualMachineSupervisorTests {
         await restarted.resume()
 
         #expect(await restarted.resumableCreations().isEmpty, "a set-up boots only on Resume")
-        try await until { try await state(of: "mac", in: restarted) == .interrupted(.setUpStopped) }
+        try await eventually { try await state(of: "mac", in: restarted) == .interrupted(.setUpStopped) }
         let events = try await restarted.events(after: nil, of: id.description, waiting: .zero)
         #expect(events.map(\.kind) == [.creationInterrupted(.setUpStopped)])
     }
@@ -276,7 +276,7 @@ extension VirtualMachineSupervisorTests {
         let (id, _) = try await setUpLeftBehind()
         let restarted = makeSupervisor(rejoinGrace: .milliseconds(50))
         await restarted.resume()
-        try await until { try await state(of: "mac", in: restarted) == .interrupted(.setUpStopped) }
+        try await eventually { try await state(of: "mac", in: restarted) == .interrupted(.setUpStopped) }
         launcher.nextWorker = 10
 
         let resumed = Task { try await restarted.resumeCreation(named: "mac") }

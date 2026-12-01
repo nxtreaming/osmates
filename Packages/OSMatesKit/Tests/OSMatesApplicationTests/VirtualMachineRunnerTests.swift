@@ -42,17 +42,6 @@ import Testing
             guestAgents: guestAgents, workerLog: { "worker log" }, capacity: capacity, hostLocale: hostLocale)
     }
 
-    // Up to 30 seconds, so that a loaded host passes too; the suite's limit ends a wait for what never comes.
-    func eventually(
-        _ condition: () async -> Bool, sourceLocation: SourceLocation = #_sourceLocation
-    ) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(await condition(), sourceLocation: sourceLocation)
-    }
-
     @Test func checkInPassesTheWorkerProcessIdentifier() async throws {
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
         let assignment = try await makeRunner(coordinator).checkIn()

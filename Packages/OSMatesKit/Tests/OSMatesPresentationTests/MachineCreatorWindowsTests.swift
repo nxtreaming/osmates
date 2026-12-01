@@ -36,7 +36,7 @@ extension MachineCreatorModelTests {
                     languages: ["en-US"], region: "vi-VN", keyboards: ["0409:00000409"],
                     timeZone: "SE Asia Standard Time"))
         #expect(request.productKey == nil)
-        try await until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
     }
 
     @Test func homeNeedsAKeyAndAnUpgradeTakesNone() async throws {

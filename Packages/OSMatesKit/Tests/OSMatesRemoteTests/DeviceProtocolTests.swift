@@ -75,7 +75,7 @@ import Testing
 
     // The app's end of the socket the helper handed over, read through one reader.
     func handed(_ number: Int = 1) async throws -> (App, RemoteDialOutcome) {
-        try await eventually { client.dialed.count >= number }
+        try await eventually(timeout: .seconds(10)) { client.dialed.count >= number }
         let dialed = try #require(client.dialed.dropFirst(number - 1).first)
         let socket = try #require(dialed.socket)
         let lines = LineSocket(socket, limit: DeviceProtocol.maximumLine + 1)
@@ -89,14 +89,6 @@ import Testing
         func send(_ line: Data) async -> Bool { await socket.send(line) }
         func finishWriting() { socket.finishWriting() }
         func close() { socket.close() }
-    }
-
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
     }
 
     static func next<Value>(_ app: App, _ parse: (Data) throws -> Value) async throws -> Value {
@@ -118,7 +110,7 @@ import Testing
             return
         }
         #expect(name == "Studio" && fingerprint == DeviceFingerprint(spki: hostSPKI))
-        try await eventually { !host.asks.isEmpty }
+        try await eventually(timeout: .seconds(10)) { !host.asks.isEmpty }
         let ask = try #require(host.asks.first)
         #expect(ask.code == code, "both Macs show the same 6 digits")
         #expect(ask.name == "Laptop" && ask.fingerprint == DeviceFingerprint(spki: clientSPKI))
@@ -144,7 +136,7 @@ import Testing
         let dialed = Task { await dialing.dial(RemoteDial(address: "studio.local", pin: nil, mac: nil, route: .pair)) }
         let (app, _) = try await handed()
         _ = try await Self.next(app, DeviceFrames.progress)
-        try await eventually { !host.asks.isEmpty }
+        try await eventually(timeout: .seconds(10)) { !host.asks.isEmpty }
         host.answerPairing(.paired(laptop))
         _ = try await Self.next(app, DeviceFrames.progress)
         _ = await app.send(DeviceFrames.encode(PairingProgress.keep(false)))
@@ -159,7 +151,7 @@ import Testing
         let dialed = Task { await dialing.dial(RemoteDial(address: "studio.local", pin: nil, mac: nil, route: .pair)) }
         let (app, _) = try await handed()
         _ = try await Self.next(app, DeviceFrames.progress)
-        try await eventually { !host.asks.isEmpty }
+        try await eventually(timeout: .seconds(10)) { !host.asks.isEmpty }
         cut()
         await served.value
         #expect(host.askEnded == [DeviceFingerprint(spki: clientSPKI)])
@@ -274,7 +266,7 @@ import Testing
             Issue.record("no code")
             return
         }
-        try await eventually { !host.asks.isEmpty }
+        try await eventually(timeout: .seconds(10)) { !host.asks.isEmpty }
         dialed.cancel()
         await dialed.value
         guard case .failed = try await Self.next(app, DeviceFrames.progress) else {
@@ -372,7 +364,7 @@ import Testing
         let id = ApprovalID()
         _ = await app.send(DeviceFrames.encode(DeviceEventRequest.answer(id, .deny)))
         #expect(try await event() == .answered(id, failure: nil))
-        try await eventually { requests.signIns.count == 1 }
+        try await eventually(timeout: .seconds(10)) { requests.signIns.count == 1 }
 
         requests.releaseSignIns()
         #expect(try await event() == .signedIn(machine: "win", status: .verified, failure: nil))
@@ -509,7 +501,7 @@ import Testing
         #expect(events.count == 3 && events.allSatisfy { $0.count <= DeviceProtocol.maximumQuestions })
         #expect(events.joined().map(\.sequence) == (1...count).map(UInt64.init))
         #expect(events.first?.first?.id == changes[0].id && events.first?.first?.state == .pending)
-        try await eventually { requests.cursors.count >= 2 }
+        try await eventually(timeout: .seconds(10)) { requests.cursors.count >= 2 }
         #expect(requests.cursors.first == .some(nil))
         #expect(requests.cursors.dropFirst().allSatisfy { $0 == UInt64(count) })
 
@@ -567,7 +559,7 @@ import Testing
         app.finishWriting()
         await served.value
         await dialed.value
-        try await eventually { opener.ended == [session] }
+        try await eventually(timeout: .seconds(10)) { opener.ended == [session] }
         #expect(await hosting.count == 0)
     }
 
@@ -595,7 +587,7 @@ import Testing
         let redialed = Task {
             await retry.dial(RemoteDial(address: "studio.local", pin: nil, mac: nil, route: .mcp(again)))
         }
-        try await eventually { client.dialed.count == 2 }
+        try await eventually(timeout: .seconds(10)) { client.dialed.count == 2 }
         #expect(client.dialed.last?.outcome == .connected(session: session))
         client.dialed.last?.socket.map { LineSocket($0, limit: 1024) }?.close()
         await back.value
@@ -643,7 +635,7 @@ import Testing
         resumed.finishWriting()
         await back.value
         await redialed.value
-        try await eventually { opener.ended == [session] }
+        try await eventually(timeout: .seconds(10)) { opener.ended == [session] }
     }
 
     // The other Mac's helper passes on only whole lines of JSON; a frame that isn't ends the connection.

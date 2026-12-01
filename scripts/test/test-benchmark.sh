@@ -307,7 +307,8 @@ clone_line="$(grep -n " osmates vm clone " "$commands" | cut -d: -f1)"
     fail "commands.txt does not list the Mac's probe before the clone: $(cat "$commands")"
 for side in guest mac; do
     python3 -I -c 'import json, sys; sys.exit(json.load(open(sys.argv[1])) != json.load(open(sys.argv[2])))' \
-        "$WORK/metal/metal-$side.json" "$FIXTURES/metal-$side.json" || fail "metal-$side.json is not the probe's report"
+        "$WORK/metal/metal-$side.json" "$FIXTURES/runs/macOS/metal-$side.json" ||
+        fail "metal-$side.json is not the probe's report"
 done
 grep -q "the guest's Metal probe: Apple Paravirtual device, apple1, " "$WORK/metal.out" ||
     fail "the run did not show the guest's device"
@@ -340,7 +341,7 @@ import json, sys
 report = json.load(open(sys.argv[1]))
 report["device"]["families"].append("vulkan1")
 json.dump(report, open(sys.argv[2], "w"))
-' "$FIXTURES/metal-guest.json" "$WORK/vulkan.json"
+' "$FIXTURES/runs/macOS/metal-guest.json" "$WORK/vulkan.json"
 if bench metal-shape FAKE_SYSTEM=macOS FAKE_METAL_GUEST="$WORK/vulkan.json" --only metal >"$WORK/metal-shape.out" 2>&1; then
     fail "a guest report with another API's family passed"
 fi
@@ -351,7 +352,7 @@ grep -q "the guest's Metal probe: device.families is " "$WORK/metal-shape.out" |
     fail "a refused guest report kept its clone"
 
 # What metal_report refuses: the guest is untrusted, so each field has a type and a range.
-python3 -I - "$SCRIPTS" "$FIXTURES/metal-guest.json" <<'EOF' || fail "metal_report took a report out of shape"
+python3 -I - "$SCRIPTS" "$FIXTURES/runs/macOS/metal-guest.json" <<'EOF' || fail "metal_report took a report out of shape"
 import copy, json, sys
 sys.path.insert(0, sys.argv[1])
 import benchmark
@@ -417,10 +418,6 @@ diff -u "$FIXTURES/summary.json" "$WORK/summary.json" || fail "the summary diffe
 python3 -I "$SCRIPTS/benchmark.py" summary "$runs/linux" "$runs/macOS" "$runs/windows" >"$WORK/reversed.json" ||
     fail "summary failed"
 diff -u "$FIXTURES/summary.json" "$WORK/reversed.json" || fail "the order of the folders changed the summary"
-for side in guest mac; do
-    cmp -s "$runs/macOS/metal-$side.json" "$FIXTURES/metal-$side.json" ||
-        fail "the macOS fixture run's metal-$side.json is not the probe's fixture"
-done
 
 # p50 and p95 lie between the closest ranks, computed here without statistics.
 python3 -I - "$WORK/summary.json" "$runs" <<'EOF' || fail "a percentile differs from the closest ranks'"

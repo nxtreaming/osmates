@@ -32,14 +32,6 @@ import Testing
         AuditCall(op: op, machine: AuditMachine(name: "dev"), detail: ["n": 1], startsJob: startsJob)
     }
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     func verify() -> AuditVerification {
         AuditChain.verify(store.auditFiles, heads: [], now: clock.now)
     }

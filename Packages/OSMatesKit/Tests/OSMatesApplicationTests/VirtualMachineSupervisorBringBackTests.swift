@@ -142,7 +142,7 @@ import Testing
                 suspension: suspension),
             for: machine.id)
 
-        try await world.eventually { world.launcher.launched.count == 2 }
+        try await eventually(timeout: .seconds(20)) { world.launcher.launched.count == 2 }
         let second = try await world.supervisor.checkIn(machine.id, worker: 8, control: FakeMachineControl())
         #expect(second.spec.savedState == nil && second.spec.network == nil)
         #expect(try await world.library.machine(named: "dev").network == machine.network)
@@ -163,7 +163,7 @@ import Testing
                 suspension: UpdateWorld.suspension),
             for: machine.id)
 
-        try await world.eventually { world.launcher.launched.count == 2 }
+        try await eventually(timeout: .seconds(20)) { world.launcher.launched.count == 2 }
         #expect(await world.store.discardedSuspensions == [machine.id])
         let second = try await world.supervisor.checkIn(machine.id, worker: 8, control: FakeMachineControl())
         #expect(second.spec.savedState == nil)
@@ -297,7 +297,7 @@ import Testing
         #expect(first.spec.guestTools == true)
         try await world.supervisor.report(.running, detail: nil, for: fresh.id)
         try await world.supervisor.record(.agentConnected(agent: "osmates-agent 0.2.0"), for: fresh.id)
-        try await world.eventually {
+        try await eventually(timeout: .seconds(20)) {
             await world.store.configurations[fresh.id]?.agentAnsweredInLastRun == true
         }
         try await world.supervisor.report(.stopped, detail: nil, for: fresh.id)
@@ -370,7 +370,7 @@ import Testing
         #expect(discs(second.spec) == [disc], "that run had no agent")
         try await world.supervisor.report(.running, detail: nil, for: machine.id)
         try await world.supervisor.record(.agentConnected(agent: "osmates-agent 0.2.0"), for: machine.id)
-        try await world.eventually {
+        try await eventually(timeout: .seconds(20)) {
             await world.store.configurations[machine.id]?.agentAnsweredInLastRun == true
         }
         try await world.supervisor.report(.stopped, detail: nil, for: machine.id)
@@ -394,7 +394,7 @@ import Testing
         #expect(await world.store.configurations[machine.id]?.agentAnsweredInLastRun == false)
         try await world.supervisor.report(.running, detail: nil, for: machine.id)
         try await world.supervisor.record(.agentConnected(agent: "osmates-agent 0.2.0"), for: machine.id)
-        try await world.eventually {
+        try await eventually(timeout: .seconds(20)) {
             await world.store.configurations[machine.id]?.agentAnsweredInLastRun == true
         }
     }
@@ -407,7 +407,7 @@ import Testing
         try await world.supervisor.report(.running, detail: nil, for: machine.id)
         let snapshot = try await world.supervisor.createSnapshot(of: "win", named: "before", includingMemory: true)
         try await world.supervisor.record(.agentConnected(agent: "osmates-agent 0.2.0"), for: machine.id)
-        try await world.eventually {
+        try await eventually(timeout: .seconds(20)) {
             await world.store.configurations[machine.id]?.agentAnsweredInLastRun == true
         }
         try await world.supervisor.report(.stopped, detail: nil, for: machine.id)
@@ -428,10 +428,12 @@ import Testing
 
         try await world.supervisor.record(.signedIn(user: "a/b"), for: machine.id)
         try await world.supervisor.record(.signedIn(user: "John Smith"), for: machine.id)
-        try await world.eventually { await world.store.configurations[machine.id]?.account.user == "John Smith" }
+        try await eventually(timeout: .seconds(20)) {
+            await world.store.configurations[machine.id]?.account.user == "John Smith"
+        }
         try await world.supervisor.record(.signedIn(user: "ngoqu"), for: machine.id)
         try await world.supervisor.record(.agentConnected(agent: "osmates-agent 0.2.0"), for: machine.id)
-        try await world.eventually {
+        try await eventually(timeout: .seconds(20)) {
             await world.store.configurations[machine.id]?.agentAnsweredInLastRun == true
         }
         #expect(await world.store.configurations[machine.id]?.account.user == "John Smith", "once")
@@ -500,7 +502,7 @@ import Testing
         #expect(!first.spec.disks.contains { $0.image == world.library.bundle(of: machine).seed })
         try await world.supervisor.report(.running, detail: nil, for: machine.id)
         try await world.supervisor.record(.agentConnected(agent: "osmates-agent 0.2.0"), for: machine.id)
-        try await world.eventually {
+        try await eventually(timeout: .seconds(20)) {
             await world.store.configurations[machine.id]?.agentAnsweredInLastRun == true
         }
         try await world.supervisor.report(.stopped, detail: nil, for: machine.id)
@@ -546,10 +548,12 @@ import Testing
 
         try await world.supervisor.record(.signedIn(user: "John Smith"), for: machine.id)
         try await world.supervisor.record(.signedIn(user: "dat"), for: machine.id)
-        try await world.eventually { await world.store.configurations[machine.id]?.account.user == "dat" }
+        try await eventually(timeout: .seconds(20)) {
+            await world.store.configurations[machine.id]?.account.user == "dat"
+        }
         try await world.supervisor.record(.signedIn(user: "other"), for: machine.id)
         try await world.supervisor.record(.agentConnected(agent: "osmates-agent 0.2.0"), for: machine.id)
-        try await world.eventually {
+        try await eventually(timeout: .seconds(20)) {
             await world.store.configurations[machine.id]?.agentAnsweredInLastRun == true
         }
         #expect(await world.store.configurations[machine.id]?.account.user == "dat", "once")
@@ -567,7 +571,9 @@ import Testing
         #expect(discs(run.spec).isEmpty && run.spec.guestToolsDisc == nil)
         try await world.supervisor.report(.running, detail: nil, for: clone.id)
         try await world.supervisor.record(.signedIn(user: "dat"), for: clone.id)
-        try await world.eventually { await world.store.configurations[clone.id]?.account.user == "dat" }
+        try await eventually(timeout: .seconds(20)) {
+            await world.store.configurations[clone.id]?.account.user == "dat"
+        }
         #expect(await world.store.configurations[machine.id]?.account.user == "")
     }
 }

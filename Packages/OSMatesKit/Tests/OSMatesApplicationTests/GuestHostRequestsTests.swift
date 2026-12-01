@@ -69,15 +69,7 @@ import Testing
     func restartAsked(on machine: MachineConfiguration) async throws {
         #expect(try await ask(.restart, on: machine) == nil)
         #expect(world.control.guestAnswers.withLock { $0.last?.1 } == GuestHostAnswer(.done, "Restarting dev."))
-        try await eventually { world.control.stopCount > 0 }
-    }
-
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
+        try await eventually(timeout: .seconds(10)) { world.control.stopCount > 0 }
     }
 
     @Test func aCallFromAWorkerThatIsNotTheMachinesIsRejected() async throws {
@@ -109,7 +101,7 @@ import Testing
             let answer = try #require(try await ask(.snapshot(name: "t1", memory: false), on: machine))
             #expect(answer == .refused(GuestHostWords.switchOff("dev")))
         }
-        try await eventually {
+        try await eventually(timeout: .seconds(10)) {
             try await events(of: machine).contains { $0 == .guestRequestsRefused(count: 10) }
         }
         #expect(audit.calls.isEmpty)
@@ -266,7 +258,7 @@ import Testing
         try await allow()
         _ = try await supervisor.createSnapshot(of: "dev", named: "p1", includingMemory: false)
         let revert = Task { try await supervisor.revert("dev", to: "p1") }
-        try await eventually { world.control.powerOffCount > 0 }
+        try await eventually(timeout: .seconds(10)) { world.control.powerOffCount > 0 }
 
         #expect(
             try await ask(.snapshot(name: "t1", memory: false), on: machine)
@@ -288,7 +280,7 @@ import Testing
 
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         world.launcher.exit(7)
-        try await eventually { try await restartEvents(of: machine) == ["restarted"] }
+        try await eventually(timeout: .seconds(10)) { try await restartEvents(of: machine) == ["restarted"] }
         #expect(world.launcher.launched.count == 2)
     }
 
@@ -317,7 +309,7 @@ import Testing
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         world.launcher.exit(7)
 
-        try await eventually {
+        try await eventually(timeout: .seconds(10)) {
             try await restartEvents(of: machine) == ["its start failed: \(Self.updating.message)"]
         }
         #expect(world.launcher.launched.count == 1)
@@ -351,7 +343,9 @@ import Testing
         let delivered = try #require(world.control.guestAnswers.withLock { $0.last?.1 })
         #expect(delivered.message.hasPrefix("Reverting dev to t1."))
         world.launcher.exit(7)
-        try await eventually { try await world.library.machine(named: "dev").guestNotice?.revert?.by == .guest }
+        try await eventually(timeout: .seconds(10)) {
+            try await world.library.machine(named: "dev").guestNotice?.revert?.by == .guest
+        }
         let records = try await supervisor.snapshotRecords(of: "dev")
         #expect(records.contains { $0.origin.kind == .beforeGuestRevert })
     }
@@ -408,12 +402,14 @@ import Testing
         let result = try await follower.value
         let exited = ContinuousClock.now
         #expect(result.exitCode == 0 && result.standardOutput == Data("Reverting dev to t1.".utf8))
-        try await eventually { world.control.powerOffCount == 1 }
+        try await eventually(timeout: .seconds(10)) { world.control.powerOffCount == 1 }
         #expect(ContinuousClock.now - exited < .seconds(2), "the revert waited on for a program whose exit was read")
         let order = world.control.guestOrder.withLock { $0 }
         #expect(order.suffix(2) == ["answerGuest", "powerOff"], "\(order)")
         world.launcher.exit(7)
-        try await eventually { try await world.library.machine(named: "dev").guestNotice?.revert?.by == .guest }
+        try await eventually(timeout: .seconds(10)) {
+            try await world.library.machine(named: "dev").guestNotice?.revert?.by == .guest
+        }
     }
 
     @Test func aRestartLetsTheProgramThatAskedReportItsExit() async throws {
@@ -429,11 +425,11 @@ import Testing
 
         #expect(try await follower.value.exitCode == 0)
         let exited = ContinuousClock.now
-        try await eventually { world.control.stopCount > 0 }
+        try await eventually(timeout: .seconds(10)) { world.control.stopCount > 0 }
         #expect(ContinuousClock.now - exited < .seconds(2), "the restart waited on for a program whose exit was read")
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         world.launcher.exit(7)
-        try await eventually { try await restartEvents(of: machine) == ["restarted"] }
+        try await eventually(timeout: .seconds(10)) { try await restartEvents(of: machine) == ["restarted"] }
     }
 
     @Test func aProgramThatRunsOnHoldsTheRevertOnlyToItsBound() async throws {
@@ -445,12 +441,14 @@ import Testing
 
         let asked = ContinuousClock.now
         #expect(try await ask(.revert(snapshot: "t1"), on: machine) == nil)
-        try await eventually { world.control.powerOffCount == 1 }
+        try await eventually(timeout: .seconds(10)) { world.control.powerOffCount == 1 }
         let held = ContinuousClock.now - asked
         #expect(held >= .milliseconds(300) && held < .seconds(2), "the machine went \(held) after the call")
         await expectLost(follower)
         world.launcher.exit(7)
-        try await eventually { try await world.library.machine(named: "dev").guestNotice?.revert?.by == .guest }
+        try await eventually(timeout: .seconds(10)) {
+            try await world.library.machine(named: "dev").guestNotice?.revert?.by == .guest
+        }
     }
 
     // Without the answer the caller never ends, so nothing is waited for.
@@ -464,10 +462,12 @@ import Testing
 
         #expect(try await ask(.revert(snapshot: "t1"), on: machine) == nil)
         let answered = ContinuousClock.now
-        try await eventually { world.control.powerOffCount == 1 }
+        try await eventually(timeout: .seconds(10)) { world.control.powerOffCount == 1 }
         #expect(ContinuousClock.now - answered < .seconds(2))
         await expectLost(follower)
         world.launcher.exit(7)
-        try await eventually { try await world.library.machine(named: "dev").guestNotice?.revert?.by == .guest }
+        try await eventually(timeout: .seconds(10)) {
+            try await world.library.machine(named: "dev").guestNotice?.revert?.by == .guest
+        }
     }
 }

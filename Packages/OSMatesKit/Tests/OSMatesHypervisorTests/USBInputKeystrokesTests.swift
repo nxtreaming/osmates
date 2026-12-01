@@ -58,12 +58,12 @@ extension USBInputTests {
 
         var taken: [Data] = []
         while taken.count < 2 {
-            try await Self.until { input.keyboard.backlog.waiting > 0 }
+            try await eventually(every: .milliseconds(1)) { input.keyboard.backlog.waiting > 0 }
             if case .completed(let report) = input.keyboard.transferIn(endpoint: 1, length: 8) {
                 taken.append(report)
             }
         }
-        try await Self.until { input.keyboard.backlog.waiting > 0 }
+        try await eventually(every: .milliseconds(1)) { input.keyboard.backlog.waiting > 0 }
         try await Self.looksAgain(at: budgetClock)
         budgetClock.advance(by: InputAction.keyboardBudget(of: actions) + .milliseconds(1))
 

@@ -65,14 +65,6 @@ import Testing
         await store.configurations.values.map(\.name).filter { $0.contains("-run-") }
     }
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     @Test func aRunLogsItsSteps() async throws {
         _ = try await source("base")
         host[file: "/Users/dat/in.txt"] = Data("in".utf8)

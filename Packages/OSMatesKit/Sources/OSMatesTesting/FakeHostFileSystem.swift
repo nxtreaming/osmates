@@ -22,7 +22,6 @@ public final class FakeHostFileSystem: HostFileSystem {
         var handed: [String: String] = [:]
         var linkTargets: [String: String] = [:]
         var specials: Set<String> = []
-        var executables: Set<String> = []
         var times: [String: (seconds: Int64, nanoseconds: UInt32)] = [:]
         var gitFolders: [(plan: GitFolderPlan, folder: String)] = []
     }
@@ -272,10 +271,6 @@ public final class FakeHostFileSystem: HostFileSystem {
         state.withLock { _ = $0.specials.insert(path) }
     }
 
-    public func makeExecutable(_ path: String) {
-        state.withLock { _ = $0.executables.insert(path) }
-    }
-
     // The modification time `status(of:)` gives a file.
     public func setModified(_ path: String, seconds: Int64, nanoseconds: UInt32 = 0) {
         state.withLock { $0.times[path] = (seconds, nanoseconds) }
@@ -305,8 +300,7 @@ public final class FakeHostFileSystem: HostFileSystem {
                     state.files[staging + "/" + name] = data
                     tree.entries.append(
                         WorkspaceEntry(
-                            path: name, kind: .file, executable: state.executables.contains(path),
-                            size: UInt64(data.count), sha256: FakeHostFileSystem.sha256(data)))
+                            path: name, kind: .file, size: UInt64(data.count), sha256: FakeHostFileSystem.sha256(data)))
                 } else if let target = state.linkTargets[path] {
                     state.linkTargets[staging + "/" + name] = target
                     tree.entries.append(

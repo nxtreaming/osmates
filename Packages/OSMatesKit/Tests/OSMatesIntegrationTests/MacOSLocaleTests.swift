@@ -76,21 +76,21 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(60)) {
                     try environment.screenText(of: name).contains("\(user)@")
                 }, "Terminal's prompt")
-            let marker = "mg11^`~" + SeededText.printable(count: 24, seed: 125).filter { !"'\"\\$`!".contains($0) }
+            let marker = "mark11^`~" + SeededText.printable(count: 24, seed: 125).filter { !"'\"\\$`!".contains($0) }
             try environment.run(
-                environment.cli, "vm", "type", name, "--method", "keys", "echo '\(marker)' > /tmp/mg11.txt\\n")
+                environment.cli, "vm", "type", name, "--method", "keys", "echo '\(marker)' > /tmp/marker.txt\\n")
             #expect(
                 try await environment.eventually(timeout: .seconds(10)) {
-                    (try? environment.guestOutput(name, "cat", "/tmp/mg11.txt")) == marker
+                    (try? environment.guestOutput(name, "cat", "/tmp/marker.txt")) == marker
                 }, "the marker typed through AZERTY")
             // auto pastes what AZERTY lacks, through ⌘V on AZERTY's V; only a paste puts these characters there.
             let pasted = "ß€漢"
             try environment.run(
-                environment.cli, "vm", "type", name, "--method", "auto", "echo \(pasted) > /tmp/mg11-paste.txt")
+                environment.cli, "vm", "type", name, "--method", "auto", "echo \(pasted) > /tmp/pasted.txt")
             try environment.run(environment.cli, "vm", "key", name, "return")
             #expect(
                 try await environment.eventually(timeout: .seconds(10)) {
-                    (try? environment.guestOutput(name, "cat", "/tmp/mg11-paste.txt")) == pasted
+                    (try? environment.guestOutput(name, "cat", "/tmp/pasted.txt")) == pasted
                 }, "the text auto pasted")
             // ⌘W goes to AZERTY's W, the Z position, and closes Terminal's window.
             try environment.run(environment.cli, "vm", "key", name, "cmd+w")

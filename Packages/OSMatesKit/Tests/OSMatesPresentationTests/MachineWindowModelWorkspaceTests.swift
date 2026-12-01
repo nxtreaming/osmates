@@ -21,13 +21,6 @@ import Testing
             hostNetwork: FakeHostNetwork(), processes: FakeProcessMonitor(), processIdentifier: 1, version: "1")
     }
 
-    func until(_ condition: @MainActor () async throws -> Bool) async throws {
-        for _ in 0..<300 where !(try await condition()) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     // A library machine osmatesd runs in worker 7, and the window this worker shows of it.
     func window(sandbox: Bool) async throws
         -> (model: MachineWindowModel, machine: FakeMachine, id: VirtualMachineID, run: Task<Void, Never>)
@@ -55,7 +48,7 @@ import Testing
         let model = MachineWindowModel(spec: spec, runner: runner, service: supervisor, worker: 7)
         Task { await model.follow() }
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
-        try await until { model.report.state == .running }
+        try await eventually(timeout: .seconds(3)) { model.report.state == .running }
         return (model, try #require(engine.machines.first), configuration.id, run)
     }
 
@@ -76,7 +69,7 @@ import Testing
         machine.finish(with: .stopped)
         await run.value
         try await supervisor.report(.stopped, detail: nil, for: id)
-        try await until { await store.configurations[id]?.workspace?.outstanding != nil }
+        try await eventually(timeout: .seconds(3)) { await store.configurations[id]?.workspace?.outstanding != nil }
         #expect(await store.configurations[id]?.workspace?.outstanding == "it was turned off by a forced stop")
     }
 

@@ -849,7 +849,7 @@ public actor FakeMachineStore: MachineStore {
     public private(set) var countings: [VirtualMachineID: Int] = [:]
     public private(set) var compactions: [VirtualMachineID] = []
     // What a compaction leaves, and the bytes it copies.
-    public private(set) var compactedLayout = DiskLayout(extents: 60_000, compactedSize: 50 << 30)
+    private let compactedLayout = DiskLayout(extents: 60_000, compactedSize: 50 << 30)
     public private(set) var compactionFailure: (any Error)?
     private var holdsCountings = false
     private var heldCountings: [CheckedContinuation<Void, Never>] = []
@@ -862,10 +862,6 @@ public actor FakeMachineStore: MachineStore {
 
     public func setLayout(_ layout: DiskLayout, of id: VirtualMachineID) {
         layouts[id] = layout
-    }
-
-    public func setCompactedLayout(_ layout: DiskLayout) {
-        compactedLayout = layout
     }
 
     public func setCompactionFailure(_ error: (any Error)?) {
@@ -1480,10 +1476,9 @@ public actor FakeImageProvider: ImageProvider {
     // image.
     public private(set) var diskImageInfo = DiskImageInfo(
         format: .qcow2, virtualSize: 10 << 30, allocated: 2 << 30, bootLoader: "\\EFI\\BOOT\\BOOTAA64.EFI")
-    public private(set) var listedDigest = FileDigest(algorithm: .sha256, hex: String(repeating: "c", count: 64))
+    public let listedDigest = FileDigest(algorithm: .sha256, hex: String(repeating: "c", count: 64))
     public private(set) var offered: [URL: URL] = [:]
     public private(set) var diskImageFailure: (any Error)?
-    public private(set) var digestFailure: (any Error)?
     // What each call asked for, in order.
     public private(set) var diskImageRequests: [(source: DiskImageSource, handed: Bool, digest: FileDigest?)] = []
     public private(set) var digestRequests: [ImageChecksum] = []
@@ -1496,20 +1491,12 @@ public actor FakeImageProvider: ImageProvider {
         diskImageInfo = info
     }
 
-    public func setListedDigest(_ digest: FileDigest) {
-        listedDigest = digest
-    }
-
     public func offer(_ checksum: URL, for image: URL) {
         offered[image] = checksum
     }
 
     public func setDiskImageFailure(_ error: (any Error)?) {
         diskImageFailure = error
-    }
-
-    public func setDigestFailure(_ error: (any Error)?) {
-        digestFailure = error
     }
 
     public func cache(_ digest: FileDigest) {
@@ -1553,7 +1540,6 @@ public actor FakeImageProvider: ImageProvider {
 
     public func resolveDigest(_ checksum: ImageChecksum, image: URL) async throws -> FileDigest {
         digestRequests.append(checksum)
-        if let digestFailure { throw digestFailure }
         if case .digest(let digest) = checksum { return digest }
         return listedDigest
     }
@@ -1577,15 +1563,8 @@ public actor FakeImageProvider: ImageProvider {
         }
     }
 
-    public private(set) var windowsMediaFailure: (any Error)?
-
-    public func setWindowsMediaFailure(_ error: (any Error)?) {
-        windowsMediaFailure = error
-    }
-
     public func windowsMedia(of file: HandedFile) async throws -> WindowsMediaReading {
         windowsMediaReads.append(file.name)
-        if let windowsMediaFailure { throw windowsMediaFailure }
         return windowsReadings[file.name] ?? windowsReading
     }
 
@@ -1667,7 +1646,6 @@ public final class FakeHostNetwork: HostNetwork {
         var servers: [IPv4Address]
         var searchDomains: [String] = []
         var internet: HostRoute?
-        var routes: [IPv4Address: HostRoute?] = [:]
         var subnetRoutes: [(subnet: IPv4Subnet, interface: String)] = []
         var firewall: [String]
         var mtus: [String: Int] = [:]
@@ -1718,10 +1696,6 @@ public final class FakeHostNetwork: HostNetwork {
         set { state.withLock { $0.firewall = newValue } }
     }
 
-    public func setRoute(_ route: HostRoute?, toward address: IPv4Address) {
-        state.withLock { $0.routes[address] = .some(route) }
-    }
-
     // A route of the Mac's own into a range, as its local network's or a VPN's.
     public func route(_ subnet: IPv4Subnet, through interface: String) {
         state.withLock { $0.subnetRoutes.append((subnet, interface)) }
@@ -1769,10 +1743,7 @@ public final class FakeHostNetwork: HostNetwork {
     }
 
     public func route(toward destination: IPv4Address) -> HostRoute? {
-        state.withLock { state in
-            if let route = state.routes[destination] { return route }
-            return state.internet
-        }
+        state.withLock { $0.internet }
     }
 
     public func firewallState() async -> [String] {

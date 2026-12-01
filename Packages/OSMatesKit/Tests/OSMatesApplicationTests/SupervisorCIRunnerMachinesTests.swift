@@ -32,14 +32,6 @@ import Testing
 
     static let runner = GuestProcessRequest(["/home/ci/actions-runner/run.sh"], user: "ci")
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     func clone(_ name: String) async throws -> MachineConfiguration? {
         await store.configurations.values.first { $0.name == name }
     }

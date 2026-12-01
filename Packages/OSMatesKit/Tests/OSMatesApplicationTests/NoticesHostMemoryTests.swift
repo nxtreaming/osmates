@@ -36,7 +36,7 @@ extension NoticesTests {
         defer { running.cancel() }
 
         await notices.hostChanged(HostCondition(memory: .critical))
-        try await eventually { try await hostMemory(notices) != nil }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { try await hostMemory(notices) != nil }
 
         let notice = try #require(try await hostMemory(notices))
         #expect(
@@ -68,7 +68,7 @@ extension NoticesTests {
         defer { running.cancel() }
 
         await notices.hostChanged(HostCondition(memory: .critical))
-        try await eventually { try await hostMemory(notices) != nil }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { try await hostMemory(notices) != nil }
         await notices.hostChanged(HostCondition(memory: .warning))
         await notices.hostChanged(HostCondition(memory: .critical))
         try await Task.sleep(for: .milliseconds(300))
@@ -85,7 +85,7 @@ extension NoticesTests {
         let (notices, running) = makeNotices(Self.pressure)
         defer { running.cancel() }
         await notices.hostChanged(HostCondition(memory: .critical))
-        try await eventually { try await hostMemory(notices) != nil }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { try await hostMemory(notices) != nil }
 
         source.set([NoticeMachine]())
         note(notices, .state(.stopped, detail: nil), dev, "dev")

@@ -6,14 +6,6 @@ import Testing
 
 // Creations, the library's listing and thumbnails (ADR-0047).
 extension VirtualMachineSupervisorTests {
-    func until(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     func linuxRequest(_ name: String = "dev", display: DisplaySpec? = nil) -> MachineRequest {
         MachineRequest(
             name: name, image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, display: display)
@@ -27,7 +19,7 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         await images.holdRequests()
         let creation = Task { try await supervisor.createMachine(linuxRequest()) }
-        try await until { try await state(of: "dev", in: supervisor) != nil }
+        try await eventually { try await state(of: "dev", in: supervisor) != nil }
 
         try await supervisor.deleteMachine(named: "dev")
 
@@ -49,7 +41,7 @@ extension VirtualMachineSupervisorTests {
             try await supervisor.reportProgress(.nan, for: id)
         }
 
-        try await until {
+        try await eventually {
             try await state(of: "mac", in: supervisor) == .inProgress(step: .installingMacOS(fraction: 0.25), job: nil)
         }
         try await finishInstalling(id, in: supervisor)
@@ -74,7 +66,7 @@ extension VirtualMachineSupervisorTests {
         #expect(await store.configurations[id] == nil, "the worker still runs")
         launcher.exit(9)
         // The creation leaves the list as the library commits it, and the event follows the commit.
-        try await until {
+        try await eventually {
             try await restarted.events(after: nil, of: id.description, waiting: .zero).last?.kind == .created
         }
         #expect(try await restarted.creations().isEmpty)
@@ -137,7 +129,7 @@ extension VirtualMachineSupervisorTests {
         await images.holdSizes()
         let job = JobID()
         let first = Task { try await supervisor.resumeCreation(named: "dev", job: job) }
-        try await until { await images.sizeQuestionsHeld == 1 }
+        try await eventually { await images.sizeQuestionsHeld == 1 }
 
         #expect(try await state(of: "dev", in: supervisor) == .inProgress(step: .preparing, job: job))
         #expect(await supervisor.resumableCreations().isEmpty)
@@ -178,7 +170,7 @@ extension VirtualMachineSupervisorTests {
         await supervisor.resume()
 
         #expect(try await state(of: "win", in: supervisor) == .inProgress(step: .installingWindows, job: nil))
-        try await until { try await state(of: "win", in: supervisor) == .interrupted(.installerStopped) }
+        try await eventually { try await state(of: "win", in: supervisor) == .interrupted(.installerStopped) }
         let events = try await supervisor.events(after: nil, of: nil, waiting: .zero)
         #expect(events.map(\.kind) == [.creationInterrupted(.installerStopped)])
     }
@@ -215,7 +207,7 @@ extension VirtualMachineSupervisorTests {
         #expect(listing.machines.first?.configuration == MachineDetails(machine))
         #expect(listing.machines.last?.configuration == nil)
         #expect(listing.creations.map(\.name) == ["win"])
-        try await until {
+        try await eventually {
             try await state(of: "win", in: supervisor) == .inProgress(step: .installingWindows, job: nil)
         }
         #expect(try await supervisor.virtualMachines().contains { $0.id == id }, "lookups still find the worker")
@@ -234,7 +226,7 @@ extension VirtualMachineSupervisorTests {
 
         await images.holdRequests()
         let running = Task { try await supervisor.createMachine(linuxRequest()) }
-        try await until { try await state(of: "dev", in: supervisor) != nil }
+        try await eventually { try await state(of: "dev", in: supervisor) != nil }
         await #expect(throws: ServiceError.creationExists("dev", interrupted: false)) {
             try await supervisor.createMachine(linuxRequest())
         }

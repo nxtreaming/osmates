@@ -5,9 +5,9 @@ struct ScreenTextMatchTests {
     typealias Desktop = IntegrationTests.LinuxDesktop
 
     @Test func foldsTheGlyphsOCRConfusesAndCase() {
-        #expect(Desktop.ocrGlyphs("Ix03 click and type").contains(Desktop.ocrGlyphs("lx03 click and type")))
-        #expect(Desktop.ocrGlyphs("LX03") == Desktop.ocrGlyphs("1x03"))
-        #expect(!Desktop.ocrGlyphs("lx03").contains(Desktop.ocrGlyphs("lx08")))
+        #expect(Desktop.ocrGlyphs("Iab3 click and type").contains(Desktop.ocrGlyphs("lab3 click and type")))
+        #expect(Desktop.ocrGlyphs("LAB3") == Desktop.ocrGlyphs("1ab3"))
+        #expect(!Desktop.ocrGlyphs("lab3").contains(Desktop.ocrGlyphs("lab8")))
     }
 
     @Test func clicksAWholeWordOnly() {

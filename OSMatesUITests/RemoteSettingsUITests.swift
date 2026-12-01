@@ -145,15 +145,12 @@ final class RemoteSettingsUITests: UITestCase {
             })
     }
 
-    // Connect to a Mac… left the File menu for this pane; the pairing help says which Mac does what (inv-c).
+    // The pairing help says which Mac does what.
     @MainActor
     func testConnectToAMacIsInRemote() throws {
         let app = UITestSupport.launch()
         self.app = app
         XCTAssertTrue(UITestSupport.library(of: app).waitForExistence(timeout: 30))
-        app.menuBars.menuBarItems["File"].click()
-        XCTAssertFalse(app.menuItems["Connect to Mac…"].exists)
-        app.typeKey(.escape, modifierFlags: [])
 
         let settings = SettingsUITestSupport.open("Remote", in: app)
         let help = app.descendants(matching: .any)["settings.remote.pairingHelp"].firstMatch

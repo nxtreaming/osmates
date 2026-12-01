@@ -57,7 +57,7 @@ import Testing
         #expect(waiting.progress?.message.description.hasPrefix("Waiting for mac1 or mac2 to stop") == true)
 
         try await world.supervisor.report(.stopped, detail: nil, for: mac1.id)
-        try await world.eventually { world.launcher.launched.contains(mac3.id) }
+        try await eventually(timeout: .seconds(20)) { world.launcher.launched.contains(mac3.id) }
         let ended = try await jobs.job(job.id, waiting: .seconds(10))
         #expect(ended.state == .failed, "it never reported running")
         #expect(ended.failure?.explanation.problem.description.hasPrefix("mac3 is starting") == true)

@@ -58,15 +58,8 @@ import Testing
     // Runs the model until the test ends.
     func run(_ model: LibraryModel) async throws -> Task<Void, Never> {
         let running = Task { await model.run() }
-        try await until { model.isLoaded }
+        try await eventually(timeout: .seconds(3)) { model.isLoaded }
         return running
-    }
-
-    func until(_ condition: @MainActor () async throws -> Bool) async throws {
-        for _ in 0..<300 where !(try await condition()) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
     }
 
     func request(_ name: String, display: DisplaySpec? = nil) -> MachineRequest {
@@ -100,7 +93,7 @@ import Testing
         let model = makeModel()
         let running = try await run(model)
 
-        try await until { model.items.map(\.name) == ["desk", "dev", "dl", "spec"] }
+        try await eventually(timeout: .seconds(3)) { model.items.map(\.name) == ["desk", "dev", "dl", "spec"] }
         #expect(item(model, "dev")?.state == .stopped && item(model, "dev")?.systemTitle == "Debian 13 (trixie)")
         #expect(item(model, "desk")?.hasDisplay == true && item(model, "dev")?.hasDisplay == false)
         #expect(item(model, "dl")?.isCreation == true && item(model, "dl")?.canCancel == true)
@@ -121,7 +114,7 @@ import Testing
 
         try await runMachine(dev)
 
-        try await until { item(model, "dev")?.state == .running }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.state == .running }
         #expect(service.calls("library") <= listings + 3, "one listing for each batch of events")
         running.cancel()
     }
@@ -132,7 +125,7 @@ import Testing
 
         _ = try await machine("dev")
 
-        try await until { item(model, "dev")?.state == .stopped }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.state == .stopped }
         running.cancel()
     }
 
@@ -143,10 +136,12 @@ import Testing
 
         let job = try await jobs.startJob(.createMachine(request("dev")))
 
-        try await until { item(model, "dev")?.state == .creating(.downloading(received: 0, total: 100), job: job.id) }
+        try await eventually(timeout: .seconds(3)) {
+            item(model, "dev")?.state == .creating(.downloading(received: 0, total: 100), job: job.id)
+        }
         #expect(item(model, "dev")?.progress?.fraction == 0)
         await images.release()
-        try await until { item(model, "dev")?.state == .stopped }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.state == .stopped }
         running.cancel()
     }
 
@@ -154,11 +149,11 @@ import Testing
         _ = try await machine("dev")
         let model = makeModel()
         let running = try await run(model)
-        try await until { item(model, "dev") != nil }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev") != nil }
 
         try await supervisor.deleteMachine(named: "dev")
 
-        try await until { model.items.isEmpty }
+        try await eventually(timeout: .seconds(3)) { model.items.isEmpty }
         running.cancel()
     }
 
@@ -173,7 +168,7 @@ import Testing
 
         reconnect.yield()
 
-        try await until { item(model, "quiet") != nil }
+        try await eventually(timeout: .seconds(3)) { item(model, "quiet") != nil }
         running.cancel()
     }
 
@@ -191,7 +186,9 @@ import Testing
                 hostNetwork: FakeHostNetwork(), processes: FakeProcessMonitor(), processIdentifier: 2, version: "1",
                 startedAt: Date(timeIntervalSince1970: 2000), timing: Self.timing))
 
-        try await until { item(model, "quiet") != nil && model.status?.processIdentifier == 2 }
+        try await eventually(timeout: .seconds(3)) {
+            item(model, "quiet") != nil && model.status?.processIdentifier == 2
+        }
         running.cancel()
     }
 
@@ -201,7 +198,7 @@ import Testing
         try await runMachine(desk)
         let model = makeModel()
         let running = try await run(model)
-        try await until { model.items.count == 2 }
+        try await eventually(timeout: .seconds(3)) { model.items.count == 2 }
 
         // The words the app shows for a state, which a search matches.
         model.rowWords.status = { $0.state == .running ? "Running" : "Switched Off" }
@@ -224,7 +221,7 @@ import Testing
         let running = try await run(model)
         await images.holdRequests()
         _ = try await jobs.startJob(.createMachine(request("dl")))
-        try await until { item(model, "dl")?.progress?.phase == .downloading }
+        try await eventually(timeout: .seconds(3)) { item(model, "dl")?.progress?.phase == .downloading }
 
         model.rowWords.status = { $0.progress?.phase == .downloading ? "Downloading" : "Creating" }
         model.searchText = "download"
@@ -244,12 +241,12 @@ import Testing
         #expect(launcher.launched == [dev.id])
         _ = try await supervisor.checkIn(dev.id, worker: 7, control: control)
         try await supervisor.report(.running, detail: nil, for: dev.id)
-        try await until { item(model, "dev")?.canShutDown == true }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.canShutDown == true }
 
         await model.shutDown(try #require(item(model, "dev")))
 
         #expect(control.stopCount == 1)
-        try await until { item(model, "dev")?.state == .stopping }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.state == .stopping }
         running.cancel()
     }
 
@@ -263,7 +260,7 @@ import Testing
 
         try await supervisor.report(
             .stopping, detail: "Windows is installing updates", shutdownWait: wait, for: desk.id)
-        try await until { item(model, "desk")?.waitsForWindows == true }
+        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.waitsForWindows == true }
         let stopping = try #require(item(model, "desk"))
         #expect(stopping.canForceStop && stopping.canShowWindow && !stopping.canShutDown)
         #expect(stopping.shutdownWait == wait)
@@ -281,7 +278,7 @@ import Testing
         try await runMachine(desk)
         let model = makeModel()
         let running = try await run(model)
-        try await until { item(model, "desk")?.state == .running }
+        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.state == .running }
 
         let item = try #require(item(model, "desk"))
         #expect(item.canForceStop && !item.waitsForWindows)
@@ -305,7 +302,7 @@ import Testing
 
         // The window of a machine started here comes forward once it runs, shown for the person (ADR-0074).
         let request = LibraryModel.WindowRequest(machine: desk.id, worker: 7)
-        try await until { activation.broughtForward == [request] }
+        try await eventually(timeout: .seconds(3)) { activation.broughtForward == [request] }
         #expect(control.windowShows == 1)
 
         await model.performPrimaryAction(on: try #require(item(model, "desk")))
@@ -332,12 +329,12 @@ import Testing
                 suspension: suspension),
             for: desk.id)
         launcher.exit(7)
-        try await until { item(model, "desk")?.isSuspended == true }
+        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.isSuspended == true }
 
         _ = try await supervisor.startMachine(named: "desk")
         _ = try await supervisor.checkIn(desk.id, worker: 8, control: control)
         try await supervisor.report(.running, detail: nil, for: desk.id)
-        try await until { item(model, "desk")?.state == .running }
+        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.state == .running }
         try await Task.sleep(for: .milliseconds(100))
 
         #expect(
@@ -355,7 +352,7 @@ import Testing
         service.holdWindowShows()
 
         let show = Task { await model.showWindow(of: try #require(item(model, "desk"))) }
-        try await until { service.heldWindowShows == 1 }
+        try await eventually(timeout: .seconds(3)) { service.heldWindowShows == 1 }
         #expect(activation.broughtForward.isEmpty)
         service.releaseWindowShows()
         try await show.value
@@ -398,7 +395,9 @@ import Testing
         _ = try await supervisor.checkIn(desk.id, worker: 7, control: control)
         try await supervisor.report(.running, detail: nil, for: desk.id)
 
-        try await until { activation.broughtForward == [LibraryModel.WindowRequest(machine: desk.id, worker: 7)] }
+        try await eventually(timeout: .seconds(3)) {
+            activation.broughtForward == [LibraryModel.WindowRequest(machine: desk.id, worker: 7)]
+        }
         #expect(service.calls("showWindow") == 1 && control.windowShows == 0)
         #expect(model.failure == nil)
         running.cancel()
@@ -415,7 +414,7 @@ import Testing
         await model.start(try #require(item(model, "desk")))
         _ = try await supervisor.checkIn(desk.id, worker: 7, control: control)
         try await supervisor.report(.running, detail: nil, for: desk.id)
-        try await until { item(model, "desk")?.state == .running }
+        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.state == .running }
         try await Task.sleep(for: .milliseconds(100))
 
         #expect(activation.broughtForward.isEmpty)
@@ -486,7 +485,7 @@ import Testing
 
         await model.creationStarted(try await jobs.startJob(.createMachine(request("dev"))))
 
-        try await until { model.failure != nil }
+        try await eventually(timeout: .seconds(3)) { model.failure != nil }
         let failure = try #require(model.failure)
         #expect(failure.action == .create && failure.machine == "dev")
         #expect((failure.error as? ServiceFailure)?.description.hasPrefix("Macintosh HD has ") == true)
@@ -503,7 +502,7 @@ import Testing
 
         await model.resume(try #require(item(model, "cut")))
 
-        try await until { model.failure != nil }
+        try await eventually(timeout: .seconds(3)) { model.failure != nil }
         #expect(model.failure?.action == .resume && model.failure?.machine == "cut")
         #expect(item(model, "cut")?.state == .interrupted(.failed(away)))
         running.cancel()
@@ -529,7 +528,9 @@ import Testing
         let model = makeModel()
         let running = try await run(model)
 
-        try await until { ["win", "mac", "img"].allSatisfy { item(model, $0)?.needsInstallationFile == true } }
+        try await eventually(timeout: .seconds(3)) {
+            ["win", "mac", "img"].allSatisfy { item(model, $0)?.needsInstallationFile == true }
+        }
         #expect(item(model, "win")?.neededFileKind == .iso)
         #expect(item(model, "mac")?.neededFileKind == .ipsw)
         #expect(item(model, "img")?.neededFileKind == .diskImage)
@@ -562,7 +563,7 @@ import Testing
         let sources = FakeImportSources()
         let model = makeModel(importSources: sources)
         let running = try await run(model)
-        try await until { item(model, "win")?.needsInstallationFile == true }
+        try await eventually(timeout: .seconds(3)) { item(model, "win")?.needsInstallationFile == true }
         let win = try #require(item(model, "win"))
         #expect(win.neededFileKind == .machine)
         let location = URL(filePath: "/Users/dat/VMs/Windows 11")
@@ -590,7 +591,7 @@ import Testing
         let sources = FakeImportSources()
         let model = makeModel(importSources: sources)
         let running = try await run(model)
-        try await until { item(model, "win")?.needsInstallationFile == true }
+        try await eventually(timeout: .seconds(3)) { item(model, "win")?.needsInstallationFile == true }
         let win = try #require(item(model, "win"))
         model.selection = win.id
 
@@ -621,7 +622,7 @@ import Testing
         sources.keep(URL(filePath: "/Users/dat/VMs/Old"), for: VirtualMachineID())
         let model = makeModel(importSources: sources)
         let running = try await run(model)
-        try await until { item(model, "win") != nil }
+        try await eventually(timeout: .seconds(3)) { item(model, "win") != nil }
         #expect(sources.kept.keys.sorted { $0.description < $1.description } == [creation.id])
 
         _ = await library.discardCreation(creation.id, removingPartial: true)
@@ -641,7 +642,7 @@ import Testing
         await supervisor.resume()
         let model = makeModel()
         let running = try await run(model)
-        try await until { item(model, "win")?.needsInstallationFile == true }
+        try await eventually(timeout: .seconds(3)) { item(model, "win")?.needsInstallationFile == true }
         let win = try #require(item(model, "win"))
         model.selection = win.id
         let ipsw = try FakeHandedFiles.make(Data("IPSW".utf8), named: "Mac.ipsw")
@@ -690,7 +691,7 @@ import Testing
 
         model.isActive = true
 
-        try await until { model.thumbnails[desk.id] != nil }
+        try await eventually(timeout: .seconds(3)) { model.thumbnails[desk.id] != nil }
         #expect(model.thumbnails[dev.id] == nil)
         #expect(control.screenshotSizes.allSatisfy { $0 == MachineThumbnail.maximumPixelSize })
         running.cancel()
@@ -704,12 +705,12 @@ import Testing
         let model = makeModel()
         let running = try await run(model)
         model.selection = dev.id
-        try await until { model.selectedInfo?.agent?.problem != nil }
+        try await eventually(timeout: .seconds(3)) { model.selectedInfo?.agent?.problem != nil }
 
         control.reportedAgentStatus = nil
         try await supervisor.record(.agentConnected(agent: "0.2.0 (c4a0547e)"), for: dev.id)
 
-        try await until { model.selectedInfo?.agent?.guest?.addresses.isEmpty == false }
+        try await eventually(timeout: .seconds(3)) { model.selectedInfo?.agent?.guest?.addresses.isEmpty == false }
         #expect(model.selectedInfo?.status.id == dev.id)
         running.cancel()
     }
@@ -724,7 +725,7 @@ import Testing
         let model = makeModel()
         let running = try await run(model)
         model.selection = dev.id
-        try await until { model.selectedInfo?.agent?.guest != nil }
+        try await eventually(timeout: .seconds(3)) { model.selectedInfo?.agent?.guest != nil }
 
         var addressed = guest
         addressed.addresses = [GuestAddress(interface: "enp0s1", address: "192.168.64.3")]
@@ -734,7 +735,9 @@ import Testing
 
         model.isActive = true
 
-        try await until { model.selectedInfo?.agent?.guest?.addresses.map(\.address) == ["192.168.64.3"] }
+        try await eventually(timeout: .seconds(3)) {
+            model.selectedInfo?.agent?.guest?.addresses.map(\.address) == ["192.168.64.3"]
+        }
         running.cancel()
     }
 
@@ -752,7 +755,7 @@ import Testing
         let running = try await run(model)
         model.isActive = true
         model.selection = dev.id
-        try await until { model.selectedInfo?.activity == first }
+        try await eventually(timeout: .seconds(3)) { model.selectedInfo?.activity == first }
 
         model.isActive = false
         try await Task.sleep(for: .milliseconds(100))
@@ -761,10 +764,10 @@ import Testing
         #expect(model.selectedInfo?.activity == first, "not asked while inactive")
 
         model.isActive = true
-        try await until { model.selectedInfo?.activity == second }
+        try await eventually(timeout: .seconds(3)) { model.selectedInfo?.activity == second }
 
         try await supervisor.report(.stopped, detail: nil, for: dev.id)
-        try await until { model.selectedInfo?.status.state == .stopped }
+        try await eventually(timeout: .seconds(3)) { model.selectedInfo?.status.state == .stopped }
         #expect(model.selectedInfo?.activity == nil)
         running.cancel()
     }
@@ -776,12 +779,12 @@ import Testing
         let model = makeModel()
         let running = try await run(model)
         model.selection = dev.id
-        try await until { model.selectedInfo?.agent != nil }
+        try await eventually(timeout: .seconds(3)) { model.selectedInfo?.agent != nil }
 
         model.selection = other.id
 
         #expect(model.selectedInfo == nil)
-        try await until { model.selectedInfo?.status.id == other.id }
+        try await eventually(timeout: .seconds(3)) { model.selectedInfo?.status.id == other.id }
         #expect(model.selectedInfo?.agent == nil)
         running.cancel()
     }
@@ -791,13 +794,13 @@ import Testing
         let running = try await run(model)
         await images.holdRequests()
         _ = try await jobs.startJob(.createMachine(request("dev")))
-        try await until { item(model, "dev")?.isCreation == true }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.isCreation == true }
         let id = try #require(item(model, "dev")?.id)
         model.selection = id
 
         await images.release()
 
-        try await until { item(model, "dev")?.state == .stopped }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.state == .stopped }
         #expect(model.selection == id && model.selectedItem?.isCreation == false)
         running.cancel()
     }
@@ -807,11 +810,11 @@ import Testing
         let running = try await run(model)
         await images.holdRequests()
         _ = try await jobs.startJob(.createMachine(request("dev")))
-        try await until { item(model, "dev")?.canCancel == true }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.canCancel == true }
 
         await model.cancel(try #require(item(model, "dev")))
 
-        try await until { model.items.isEmpty }
+        try await eventually(timeout: .seconds(3)) { model.items.isEmpty }
         #expect(await images.cancelledDownloads == 1)
         running.cancel()
     }
@@ -827,15 +830,15 @@ import Testing
         let model = makeModel()
         let running = try await run(model)
         model.isActive = true
-        try await until { model.thumbnails[desk.id] != nil }
+        try await eventually(timeout: .seconds(3)) { model.thumbnails[desk.id] != nil }
         model.isActive = false
 
         try await supervisor.report(
             .paused, detail: Self.fullVolume, pauseReason: .volumeFull(path: "/m/disk.img"), for: desk.id)
-        try await until { item(model, "desk")?.state == .paused(Self.fullVolume) }
+        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.state == .paused(Self.fullVolume) }
         let calls = service.calls("thumbnail")
         model.isActive = true
-        try await until { service.calls("thumbnail") == calls + 1 }
+        try await eventually(timeout: .seconds(3)) { service.calls("thumbnail") == calls + 1 }
         try await Task.sleep(for: .milliseconds(150))
 
         #expect(service.calls("thumbnail") == calls + 1, "one since it paused")
@@ -858,7 +861,7 @@ import Testing
         try await supervisor.report(
             .paused, detail: PauseReason.person.description, pauseReason: .person, for: desk.id)
 
-        try await until { item(model, "desk")?.pauseReason == .person }
+        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.pauseReason == .person }
         let paused = try #require(item(model, "desk"))
         #expect(paused.canShutDown && !paused.shutDownStopsAtOnce)
         running.cancel()
@@ -874,7 +877,7 @@ import Testing
 
         try await supervisor.report(.paused, detail: low.description, pauseReason: low, for: desk.id)
 
-        try await until { item(model, "desk")?.pauseReason == low }
+        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.pauseReason == low }
         let paused = try #require(item(model, "desk"))
         #expect(paused.canShutDown && !paused.shutDownStopsAtOnce)
         running.cancel()
@@ -890,7 +893,7 @@ import Testing
 
         try await supervisor.report(.paused, detail: unsaved.description, pauseReason: unsaved, for: desk.id)
 
-        try await until { item(model, "desk")?.pauseReason == unsaved }
+        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.pauseReason == unsaved }
         let paused = try #require(item(model, "desk"))
         #expect(!paused.canShutDown && paused.canForceStop && paused.shutDownStopsAtOnce)
         running.cancel()
@@ -973,14 +976,14 @@ import Testing
         let model = makeModel()
         let running = try await run(model)
         model.isActive = true
-        try await until { model.thumbnails[id] != nil }
+        try await eventually(timeout: .seconds(3)) { model.thumbnails[id] != nil }
         model.isActive = false
 
         try await supervisor.report(.paused, detail: Self.fullVolume, for: id)
-        try await until { item(model, "win")?.installationPause == Self.fullVolume }
+        try await eventually(timeout: .seconds(3)) { item(model, "win")?.installationPause == Self.fullVolume }
         let calls = service.calls("thumbnail")
         model.isActive = true
-        try await until { service.calls("thumbnail") == calls + 1 }
+        try await eventually(timeout: .seconds(3)) { service.calls("thumbnail") == calls + 1 }
         try await Task.sleep(for: .milliseconds(150))
 
         #expect(service.calls("thumbnail") == calls + 1, "one since it paused")
@@ -1020,12 +1023,8 @@ import Testing
         #expect(await model.waitUntilLoaded(within: .seconds(5)))
         #expect(item(model, "dev") != nil)
         _ = await model.perform(.start(machine: "dev", withoutNetwork: false, queue: false))
-        try await until { launcher.launched.count == 1 }
+        try await eventually(timeout: .seconds(3)) { launcher.launched.count == 1 }
     }
-}
-
-struct TestFailure: Error, CustomStringConvertible {
-    var description = "simulated failure"
 }
 
 // The library shows which agent uses a machine, takes it from the agent and gives it back (ADR-0085).
@@ -1045,10 +1044,10 @@ extension LibraryModelTests {
         let model = makeModel()
         let running = try await run(model)
 
-        try await until { item(model, "desk")?.control?.name == "claude-code" }
+        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.control?.name == "claude-code" }
         #expect(item(model, "desk")?.control?.isPaused == false)
         _ = try await supervisor.control(.pause, of: "desk")
-        try await until { item(model, "desk")?.control?.isPaused == true }
+        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.control?.isPaused == true }
         running.cancel()
     }
 
@@ -1059,7 +1058,7 @@ extension LibraryModelTests {
         let model = makeModel()
         let running = try await run(model)
         activation.isActive = true
-        try await until { item(model, "desk")?.canTakeControl == true }
+        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.canTakeControl == true }
 
         await model.takeControl(of: try #require(item(model, "desk")))
 

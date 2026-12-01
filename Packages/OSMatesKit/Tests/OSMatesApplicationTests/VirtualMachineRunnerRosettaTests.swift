@@ -42,14 +42,6 @@ import Testing
         return (runner, machine, run, coordinator)
     }
 
-    func eventually(_ condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(await condition())
-    }
-
     static func registrations(_ coordinator: FakeWorkerCoordinator) -> [VirtualMachineEvent.Kind] {
         coordinator.events.filter {
             switch $0 {

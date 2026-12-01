@@ -2,6 +2,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 import OSMatesPresentation
+import OSMatesTesting
 import Testing
 
 // ADR-0093 point 8: an osmatesd of another build hears nothing more from the library until the update is finished, so
@@ -16,7 +17,7 @@ extension LibraryModelTests {
             processIdentifier: 500, phase: .outdated)
 
         service.interrupt(with: ServiceError.otherBuild(earlier))
-        try await until { model.otherBuild == earlier }
+        try await eventually(timeout: .seconds(3)) { model.otherBuild == earlier }
         let asked = service.calls("status")
         // Ten of the model's retries.
         try await Task.sleep(for: .milliseconds(200))
@@ -26,6 +27,6 @@ extension LibraryModelTests {
 
         service.restart(as: supervisor)
         model.updateFinished()
-        try await until { model.otherBuild == nil && service.calls("status") > asked }
+        try await eventually(timeout: .seconds(3)) { model.otherBuild == nil && service.calls("status") > asked }
     }
 }

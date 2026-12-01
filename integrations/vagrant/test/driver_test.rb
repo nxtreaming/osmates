@@ -56,11 +56,11 @@ class DriverTest < Minitest::Test
 
   def test_a_share_carries_its_flags
     @library.add("dev")
-    @driver.share("dev", "vagrant", "/Users/dat/web", read_only: true, events: false)
-    assert_equal ["vm", "set", "dev", "--share", "vagrant=/Users/dat/web", "--read-only", "--no-events", "--json"],
+    @driver.share("dev", "vagrant", "/Users/me/web", read_only: true, events: false)
+    assert_equal ["vm", "set", "dev", "--share", "vagrant=/Users/me/web", "--read-only", "--no-events", "--json"],
                  @library.calls.last
-    @driver.share("dev", "data", "/Users/dat/data")
-    assert_equal ["vm", "set", "dev", "--share", "data=/Users/dat/data", "--json"], @library.calls.last
+    @driver.share("dev", "data", "/Users/me/data")
+    assert_equal ["vm", "set", "dev", "--share", "data=/Users/me/data", "--json"], @library.calls.last
   end
 
   def test_start_waits_for_the_agent_without_a_window_unless_asked

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>lx05 scroll</title>
+<title>Scroll page</title>
 <style>
 body { margin: 0; font: 16px sans-serif; }
 h1 { margin: 8px; font-size: 20px; }
@@ -11,12 +11,12 @@ button { margin: 8px; font-size: 16px; }
 </style>
 </head>
 <body>
-<h1>lx05 scroll top</h1>
+<h1>Scroll page top</h1>
 <div id="space"></div>
-<button type="button">lx05 far button</button>
+<button type="button">Far button</button>
 <script>
 // The window's title carries the offset, which the AT-SPI frame's Name reports after ScrollTo.
-addEventListener('scroll', () => { document.title = 'lx05 y=' + Math.round(scrollY); });
+addEventListener('scroll', () => { document.title = 'Scroll page y=' + Math.round(scrollY); });
 </script>
 </body>
 </html>

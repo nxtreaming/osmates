@@ -249,7 +249,7 @@ import Testing
         #expect(sessionRecords.map(\.opened) == [true])
 
         processes.exit(500)
-        try await eventually { sessionRecords.count == 2 }
+        try await eventually(timeout: .milliseconds(2500), every: .milliseconds(5)) { sessionRecords.count == 2 }
 
         #expect(sessionRecords.map(\.opened) == [true, false])
         #expect(
@@ -318,10 +318,10 @@ import Testing
         let reply = await send(
             .openAgentSession(AgentSessionHello(processIdentifier: 500, kind: .mcp(profile: .full, reportedName: nil))),
             from: peer(.commandLine), router: router)
-        try await eventually { ended.value != nil }
+        try await eventually(timeout: .milliseconds(2500), every: .milliseconds(5)) { ended.value != nil }
 
         if case .done = reply {
-            try await eventually { sessionRecords.count == 2 }
+            try await eventually(timeout: .milliseconds(2500), every: .milliseconds(5)) { sessionRecords.count == 2 }
             #expect(sessionRecords.map(\.opened) == [true, false])
         } else {
             guard case .failure(.notPermitted(let denial)) = reply, denial.reason == .sessionEnded else {
@@ -358,13 +358,6 @@ import Testing
             return
         }
         #expect(ended == session.id)
-    }
-
-    func eventually(_ condition: () -> Bool) async throws {
-        for _ in 0..<500 where !condition() {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(condition())
     }
 
     @Test func recordsEachToolCallOnce() async throws {

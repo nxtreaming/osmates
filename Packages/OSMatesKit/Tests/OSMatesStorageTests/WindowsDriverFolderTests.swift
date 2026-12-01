@@ -65,8 +65,10 @@ import Testing
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let drivers = WindowsDriverFolder(url: repository.appending(path: "ThirdParty/virtio-win"))
         let installer = WindowsDriverFolder(url: repository.appending(path: "ThirdParty"))
-        for file in WindowsDriverSet.current.files {
-            _ = try (file.folder == "winfsp" ? installer : drivers).contents(of: file)
+        // The build fetches WinFsp's installer, by the digest WindowsDriverTests checks.
+        let winFsp = WindowsInstaller.winFsp
+        for file in WindowsDriverSet.current.files where file.folder != winFsp.folder || file.name != winFsp.installer {
+            _ = try (file.folder == winFsp.folder ? installer : drivers).contents(of: file)
         }
     }
 }

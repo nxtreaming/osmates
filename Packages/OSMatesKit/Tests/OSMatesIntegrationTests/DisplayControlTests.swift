@@ -303,7 +303,7 @@ extension IntegrationTests {
         // ADR-0048: input and screenshots follow the size the display shows; its window owns its scale.
         @Test(.timeLimit(.minutes(10))) func resizesTheDisplayAndInputFollowsTheShownSize() async throws {
             let environment = try #require(environment)
-            let spec = try await startMachine(named: "ui03-resize", in: environment)
+            let spec = try await startMachine(named: "display-resize", in: environment)
             defer { stop(spec, in: environment) }
 
             let refusal = environment.failure(["vm", "resize", spec.name, "1280x800", "--scale", "2"])
@@ -314,7 +314,7 @@ extension IntegrationTests {
             #expect(failure == nil, "\(String(describing: failure))")
             let shown = DisplaySpec(width: 1280, height: 800)
 
-            let screenshot = environment.workDirectory.appending(path: "ui03-resize.png")
+            let screenshot = environment.workDirectory.appending(path: "display-resize.png")
             try environment.run(environment.cli, "vm", "screenshot", spec.name, "--output", screenshot.path)
             let image = try TestPattern.image(fromPNG: Data(contentsOf: screenshot))
             #expect(image.width == shown.width && image.height == shown.height)
@@ -337,7 +337,7 @@ extension IntegrationTests {
         // ADR-0048: the person's pause holds the guest; input is refused with the reason until it resumes.
         @Test(.timeLimit(.minutes(10))) func pausesAndResumes() async throws {
             let environment = try #require(environment)
-            let spec = try await startMachine(named: "ui03-pause", in: environment)
+            let spec = try await startMachine(named: "display-pause", in: environment)
             defer { stop(spec, in: environment) }
             // The Mac's frames can trail what the guest drew; the pattern is whole once none comes.
             try environment.run(
@@ -351,7 +351,7 @@ extension IntegrationTests {
             #expect(refused?.contains("paused") == true, "\(String(describing: refused))")
             #expect(environment.failure(["vm", "pause", spec.name]) == nil, "a second pause changes nothing")
             // The window's paused overlay is a child window, which screenshots leave out.
-            let file = environment.workDirectory.appending(path: "ui03-pause.png")
+            let file = environment.workDirectory.appending(path: "display-pause.png")
             try environment.run(environment.cli, "vm", "screenshot", spec.name, "--output", file.path)
             let png = try Data(contentsOf: file)
             let square = try TestPattern.yellowSquare(in: try TestPattern.image(fromPNG: png))
@@ -386,7 +386,7 @@ extension IntegrationTests {
         // A session's end stops its input in flight and lets go what it holds (ADR-0074 point 13).
         @Test(.timeLimit(.minutes(10))) func aCallersKeysAndButtonsGoUpWhenItsSessionEnds() async throws {
             let environment = try #require(environment)
-            let spec = try await startMachine(named: "fx24-callers", in: environment)
+            let spec = try await startMachine(named: "display-callers", in: environment)
             defer { stop(spec, in: environment) }
             func seen(_ code: String, _ value: Int, since mark: Int) -> Bool {
                 events(since: mark, on: spec, in: environment).contains(InputEvent(code: code, value: value))
@@ -490,7 +490,7 @@ extension IntegrationTests {
         // ADR-0074: a machine started from the CLI shows its window and leaves the app in use frontmost.
         @Test(.timeLimit(.minutes(10))) func aCLIStartLeavesTheAppInUseFrontmost() async throws {
             let environment = try #require(environment)
-            let spec = try await startMachine(named: "fx39-cli-start", in: environment)
+            let spec = try await startMachine(named: "display-cli-start", in: environment)
             defer { stop(spec, in: environment) }
             let worker = try #require(try environment.status(of: spec)?.workerProcessIdentifier)
             func windowsOnScreen() -> Int {
@@ -538,13 +538,13 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(10))) func refusesInputFromBeforeAResizeOrARestart() async throws {
             let environment = try #require(environment)
             let machine = try environment.makeMachine(
-                named: "ag21-frames", display: Self.display, kernelOptions: "osmates.slowreader=40")
+                named: "display-frames", display: Self.display, kernelOptions: "osmates.slowreader=40")
             try environment.start(machine)
             let spec = machine.spec
             defer { stop(spec, in: environment) }
             try await waitForInput(on: spec, in: environment)
             func screenshot(_ name: String) throws -> (frame: FrameID, image: CGImage) {
-                let file = environment.workDirectory.appending(path: "ag21-\(name).png")
+                let file = environment.workDirectory.appending(path: "display-frames-\(name).png")
                 let output = try environment.run(environment.cli, "vm", "screenshot", spec.name, "--output", file.path)
                 return (try Self.frame(in: output), try TestPattern.image(fromPNG: Data(contentsOf: file)))
             }

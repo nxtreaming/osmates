@@ -62,7 +62,7 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(5))) func aHostOnlyNetworkOfTheDaemonReachesTheMacAndNotTheInternet() async throws {
             let environment = try #require(environment)
             let machine = try environment.makeMachine(
-                named: "nw02-host-only",
+                named: "nw-host-only",
                 network: .vmnet(
                     network: Self.hostOnlyNetwork, ownership: .daemon, macAddress: .randomLocallyAdministered()),
                 kernelOptions: "osmates.peer=1.1.1.1 osmates.lookup=example.com"
@@ -85,7 +85,7 @@ extension IntegrationTests {
         func machinesOnAHostOnlyNetworkReachEachOther() async throws {
             let environment = try #require(environment)
             let first = try environment.makeMachine(
-                named: "nw02-first",
+                named: "nw-host-only-first",
                 network: .vmnet(
                     network: Self.hostOnlyNetwork, ownership: .daemon, macAddress: .randomLocallyAdministered())
             )
@@ -94,7 +94,7 @@ extension IntegrationTests {
             let address = try #require(try await environment.guestAddress(of: first.spec))
 
             let second = try environment.makeMachine(
-                named: "nw02-second",
+                named: "nw-host-only-second",
                 network: .vmnet(
                     network: Self.hostOnlyNetwork, ownership: .daemon, macAddress: .randomLocallyAdministered()),
                 kernelOptions: "osmates.peer=\(address)"
@@ -113,7 +113,7 @@ extension IntegrationTests {
         }
 
         @Test(.timeLimit(.minutes(5))) func explicitSubnetCarriesTrafficOnAHostOnlyNetwork() async throws {
-            try await expectsTrafficOnASubnet(of: .hostOnly, named: "nw02-subnet")
+            try await expectsTrafficOnASubnet(of: .hostOnly, named: "nw-host-only-subnet")
         }
 
         private func expectsTrafficOnASubnet(of mode: NetworkSpec.Mode, named name: String) async throws {

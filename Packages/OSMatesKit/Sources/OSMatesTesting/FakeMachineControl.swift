@@ -1244,22 +1244,15 @@ public final class FakeMachineControl: MachineControl {
         try await guest.bitLocker(request)
     }
 
-    // Each wait's end in turn, then the agent's answer; each wait's timeout.
-    private let windowsBoots = Mutex<(ends: [WindowsBootWait], timeouts: [Duration])>(([], []))
+    // Each wait's end in turn, then the agent's answer.
+    private let windowsBoots = Mutex<[WindowsBootWait]>([])
 
     public func endWindowsBoots(_ ends: [WindowsBootWait]) {
-        windowsBoots.withLock { $0.ends = ends }
-    }
-
-    public var windowsBootTimeouts: [Duration] {
-        windowsBoots.withLock { $0.timeouts }
+        windowsBoots.withLock { $0 = ends }
     }
 
     public func waitForWindowsBoot(timeout: Duration) async throws -> WindowsBootWait {
-        windowsBoots.withLock { boots in
-            boots.timeouts.append(timeout)
-            return boots.ends.isEmpty ? .agentAnswered : boots.ends.removeFirst()
-        }
+        windowsBoots.withLock { $0.isEmpty ? .agentAnswered : $0.removeFirst() }
     }
 
     // The views osmatesd asked for, by id and device name; a refusal the next ones meet; a hold the next ones wait in.

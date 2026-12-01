@@ -104,7 +104,7 @@ import Testing
 
         try await world.supervisor.report(.stopped, detail: nil, for: machines[0].id)
 
-        try await world.eventually { launches(of: dev3) == 1 }
+        try await eventually(timeout: .seconds(20)) { launches(of: dev3) == 1 }
         #expect(launches(of: dev4) == 0)
         #expect(try await status("dev4").startWait?.place == 1)
         #expect(try await status("dev3").startWait == nil)
@@ -119,7 +119,7 @@ import Testing
         await #expect(throws: limit("base-copy", ["dev1", "dev2"])) { try await start("base-copy") }
         let job = try await world.jobs.startJob(
             .startMachine(name: "base-copy", readiness: .running, options: StartOptions(queue: true)))
-        try await world.eventually {
+        try await eventually(timeout: .seconds(20)) {
             let progress = try await world.jobs.job(job.id, waiting: .zero).progress
             return progress?.message.description.hasPrefix("Waiting for dev1 or dev2 to stop") == true
         }
@@ -127,7 +127,7 @@ import Testing
 
         try await world.supervisor.report(.stopped, detail: nil, for: machines[1].id)
 
-        try await world.eventually { launches(of: clone) == 1 }
+        try await eventually(timeout: .seconds(20)) { launches(of: clone) == 1 }
     }
 
     @Test func aMachineFromASpecFileIsRefusedAndCannotWait() async throws {
@@ -168,14 +168,14 @@ import Testing
                 MachineRequest(
                     name: "mac9", image: RestoreImage.catalogID, cpuCount: 2, memorySize: 4 << 30,
                     diskSize: 64 << 30, password: "secret-pw")))
-        try await world.eventually {
+        try await eventually(timeout: .seconds(20)) {
             try await world.jobs.job(job.id, waiting: .zero).progress?.step == .waitingForMachine
         }
         #expect(world.launcher.launched.count == 2)
 
         try await world.supervisor.report(.stopped, detail: nil, for: machines[0].id)
 
-        try await world.eventually { world.launcher.launched.count == 3 }
+        try await eventually(timeout: .seconds(20)) { world.launcher.launched.count == 3 }
     }
 
     // A restart keeps the run's place from its stop to its start, so a third machine can't take it meanwhile.
@@ -187,7 +187,7 @@ import Testing
         world.shutsDown(dev1, through: control)
 
         let restart = Task { try await world.supervisor.restartMachine(named: "dev1") }
-        try await world.eventually { try await status("dev1").state == .stopped }
+        try await eventually(timeout: .seconds(20)) { try await status("dev1").state == .stopped }
 
         await #expect(throws: limit("dev3", ["dev1", "dev2"])) { try await start("dev3") }
         world.launcher.exit(7)
@@ -253,7 +253,7 @@ import Testing
 
         edition.set(.pro())
 
-        try await world.eventually { launches(of: dev3) == 1 }
+        try await eventually(timeout: .seconds(20)) { launches(of: dev3) == 1 }
     }
 
     // The line's own check sleeps on a clock that never moves here, so only the change hands the start on.
@@ -269,12 +269,12 @@ import Testing
         let dev3 = try await world.createMachine("dev3")
         let waiting = try await world.supervisor.startMachine(named: "dev3", options: StartOptions(queue: true))
         #expect(waiting.startWait?.place == 1)
-        try await world.eventually { check.sleepers == 1 }
+        try await eventually(timeout: .seconds(20)) { check.sleepers == 1 }
         edition.set(.pro())
 
         await world.supervisor.editionChanged()
 
-        try await world.eventually { world.launcher.launched.contains(dev3.id) }
+        try await eventually(timeout: .seconds(20)) { world.launcher.launched.contains(dev3.id) }
         #expect(try await world.supervisor.info(of: "dev3").status.startWait == nil)
     }
 
@@ -305,20 +305,20 @@ import Testing
         #expect(try await runs())
         let waiting = try await world.supervisor.startMachine(named: "dev4", options: StartOptions(queue: true))
         #expect(waiting.startWait?.place == 1)
-        try await world.eventually { check.sleepers == 1 }
+        try await eventually(timeout: .seconds(20)) { check.sleepers == 1 }
 
         edition.set(.free(.account, lapse: .removedFromAccount(on: Self.ended)))
         let reads = edition.reads
         await world.supervisor.editionChanged()
 
-        try await world.eventually { edition.reads > reads }
+        try await eventually(timeout: .seconds(20)) { edition.reads > reads }
         try await Task.sleep(for: .milliseconds(200))
         #expect(try await runs())
         #expect(!world.launcher.launched.contains(dev4.id))
         #expect(try await world.supervisor.info(of: "dev4").status.startWait?.place == 1)
         try await world.supervisor.report(.stopped, detail: nil, for: machines[0].id)
         try await world.supervisor.report(.stopped, detail: nil, for: machines[1].id)
-        try await world.eventually { world.launcher.launched.contains(dev4.id) }
+        try await eventually(timeout: .seconds(20)) { world.launcher.launched.contains(dev4.id) }
     }
 
     // A source that fails leaves the Mac Free, and what waits stays in line.

@@ -52,14 +52,6 @@ import Testing
             credential: "github-runners", labels: ["gpu"])
     }
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(try await condition())
-    }
-
     // MARK: - Filling slots
 
     @Test func fillsEachSlotWithAJustInTimeRunner() async throws {
@@ -70,7 +62,7 @@ import Testing
         let added = try await pools.addCIRunner(try Self.pool())
 
         #expect(added.slots.count == 2)
-        try await eventually { machines.held == 2 }
+        try await eventually(every: .milliseconds(5)) { machines.held == 2 }
         #expect(machines.clones.count == 2)
         #expect(registry.live.count == 2)
         let registration = try #require(registry.registrations.first)
@@ -105,7 +97,7 @@ import Testing
 
         _ = try await pools.addCIRunner(try Self.pool("win", from: "win-ci", slots: 1))
 
-        try await eventually { machines.held == 1 }
+        try await eventually(every: .milliseconds(5)) { machines.held == 1 }
         let run = try #require(machines.runs.first)
         #expect(run.process.arguments == ["cmd.exe", "/c", #"C:\actions-runner\run.cmd"#])
         #expect(run.process.user == nil)
@@ -122,7 +114,7 @@ import Testing
 
         _ = try await pools.addCIRunner(try Self.pool(slots: 1))
 
-        try await eventually { machines.deleted.count >= 3 }
+        try await eventually(every: .milliseconds(5)) { machines.deleted.count >= 3 }
         _ = try await pools.removeCIRunner(named: "linux-ci")
         #expect(machines.clones.isEmpty)
         #expect(registry.live.isEmpty)
@@ -138,7 +130,7 @@ import Testing
 
         _ = try await pools.addCIRunner(try Self.pool(slots: 1))
 
-        try await eventually { machines.deleted.count >= 2 }
+        try await eventually(every: .milliseconds(5)) { machines.deleted.count >= 2 }
         let status = try #require(await pools.ciRunners().first)
         #expect(status.lastFailure?.text.contains("never answered") == true)
         #expect(registry.live.isEmpty || registry.live.count == 1, "at most the run under way")
@@ -155,7 +147,7 @@ import Testing
 
         _ = try await pools.addCIRunner(try Self.pool(slots: 1))
 
-        try await eventually { await pools.ciRunners().first?.lastFailure != nil }
+        try await eventually(every: .milliseconds(5)) { await pools.ciRunners().first?.lastFailure != nil }
         #expect(await pools.ciRunners().first?.lastFailure?.text == "GitHub's runner exited with status 2")
         _ = try await pools.removeCIRunner(named: "linux-ci")
         #expect(machines.clones.isEmpty)
@@ -169,7 +161,7 @@ import Testing
 
         _ = try await pools.addCIRunner(try Self.pool(slots: 1))
 
-        try await eventually { await pools.ciRunners().first?.lastFailure != nil }
+        try await eventually(every: .milliseconds(5)) { await pools.ciRunners().first?.lastFailure != nil }
         #expect(await pools.ciRunners().first?.lastFailure?.text.contains("HTTP 403") == true)
         #expect(machines.runs.isEmpty)
         _ = try await pools.removeCIRunner(named: "linux-ci")
@@ -182,7 +174,7 @@ import Testing
         machines.hold()
         let pools = pools()
         _ = try await pools.addCIRunner(try Self.pool(slots: 3))
-        try await eventually { machines.held == 3 }
+        try await eventually(every: .milliseconds(5)) { machines.held == 3 }
 
         let removed = try await pools.removeCIRunner(named: "linux-ci")
 
@@ -215,7 +207,7 @@ import Testing
 
         #expect(registry.removals.map(\.runner).first == 7)
         #expect(registry.removals.first?.scope == pool.github)
-        try await eventually { machines.held == 1 }
+        try await eventually(every: .milliseconds(5)) { machines.held == 1 }
         #expect(left.record.registrations.map(\.runner) == Array(registry.live))
         machines.release()
         _ = try await pools.removeCIRunner(named: pool.name)
@@ -239,14 +231,14 @@ import Testing
         let pools = pools(store: left)
 
         _ = try await pools.addCIRunner(try Self.pool(slots: 1))
-        try await eventually { machines.held == 1 }
+        try await eventually(every: .milliseconds(5)) { machines.held == 1 }
         #expect(registry.removals.map(\.runner) == [7])
         #expect(left.record.pools.map(\.name) == ["linux-ci", "recorded"])
         let live = try #require(registry.live.first)
 
         await pools.start()
 
-        try await eventually { machines.held == 2 }
+        try await eventually(every: .milliseconds(5)) { machines.held == 2 }
         #expect(registry.live.contains(live))
         #expect(registry.removals.map(\.runner) == [7])
         machines.release()
@@ -262,12 +254,12 @@ import Testing
         machines.hold()
         let pools = pools()
         _ = try await pools.addCIRunner(try Self.pool(slots: 2))
-        try await eventually { machines.held == 2 }
+        try await eventually(every: .milliseconds(5)) { machines.held == 2 }
         let first = Set(registry.live)
 
         machines.end(clone: try #require(machines.clones.sorted().first))
 
-        try await eventually { registry.registrations.count == 3 && machines.held == 2 }
+        try await eventually(every: .milliseconds(5)) { registry.registrations.count == 3 && machines.held == 2 }
         #expect(registry.removals.count == 1)
         #expect(first.intersection(registry.live).count == 1)
         machines.release()
@@ -281,11 +273,11 @@ import Testing
         registry.failRemovals(with: GitHubRunnerError.unreachable("offline"))
         let pools = pools()
         _ = try await pools.addCIRunner(try Self.pool(slots: 1))
-        try await eventually { store.record.registrations.count >= 2 }
+        try await eventually(every: .milliseconds(5)) { store.record.registrations.count >= 2 }
 
         registry.failRemovals(with: nil)
 
-        try await eventually { registry.removals.count >= 2 }
+        try await eventually(every: .milliseconds(5)) { registry.removals.count >= 2 }
         _ = try await pools.removeCIRunner(named: "linux-ci")
         #expect(registry.live.isEmpty)
         #expect(store.record.registrations.isEmpty)
@@ -303,7 +295,7 @@ import Testing
         _ = try await pools.addCIRunner(try Self.pool("mac-b", from: "macos-xcode", slots: 2))
         _ = try await pools.addCIRunner(try Self.pool("linux", from: "debian-ci", slots: 2))
 
-        try await eventually { machines.held == 4 }
+        try await eventually(every: .milliseconds(5)) { machines.held == 4 }
         try await Task.sleep(for: .milliseconds(100))
         #expect(machines.mostAtOnce(.macOS) == 2)
         #expect(machines.mostAtOnce(.linux) == 2)
@@ -312,7 +304,7 @@ import Testing
         #expect(waiting.count == 2)
         #expect(waiting.allSatisfy { $0.detail?.contains("macOS places") == true })
         machines.release()
-        try await eventually { machines.deleted.count >= 6 }
+        try await eventually(every: .milliseconds(5)) { machines.deleted.count >= 6 }
         #expect(machines.mostAtOnce(.macOS) == 2)
         for name in ["mac-a", "mac-b", "linux"] {
             _ = try await pools.removeCIRunner(named: name)
@@ -338,7 +330,7 @@ import Testing
         try await places.take(for: .linux)
         let second = Task { try await places.take(for: .macOS) }
         let cancelled = Task { try await places.take(for: .macOS) }
-        try await eventually { await places.macOSWaiting == 2 }
+        try await eventually(every: .milliseconds(5)) { await places.macOSWaiting == 2 }
 
         cancelled.cancel()
         await #expect(throws: CancellationError.self) { try await cancelled.value }
@@ -373,13 +365,13 @@ import Testing
 
         await pools.start()
 
-        try await eventually {
+        try await eventually(every: .milliseconds(5)) {
             await pools.ciRunners().first?.slots.first?.detail?.contains("needs OSMates Pro") == true
         }
         #expect(machines.runs.isEmpty)
         machines.hold()
         edition.set(.pro())
-        try await eventually { machines.held == 1 }
+        try await eventually(every: .milliseconds(5)) { machines.held == 1 }
         machines.release()
         _ = try await pools.removeCIRunner(named: pool.name)
     }
@@ -393,7 +385,7 @@ import Testing
         enterprise.api = try #require(URL(string: "https://github.example.com/api/v3"))
         machines.hold()
         _ = try await pools.addCIRunner(enterprise)
-        try await eventually { machines.held == 2 }
+        try await eventually(every: .milliseconds(5)) { machines.held == 2 }
         #expect(registry.registrations.allSatisfy { $0.api == enterprise.api })
         machines.release()
         _ = try await pools.removeCIRunner(named: enterprise.name)

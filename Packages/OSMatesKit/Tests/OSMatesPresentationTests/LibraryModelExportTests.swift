@@ -44,7 +44,7 @@ extension LibraryModelTests {
 
         let export = Task { await model.exportDisk(entry, as: .raw, disk: 1, into: file) }
 
-        try await until { item(model, "dev")?.export?.fraction == 0.5 }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.export?.fraction == 0.5 }
         let exporting = try #require(item(model, "dev"))
         #expect(!exporting.canExport && exporting.export?.message.contains("Exporting the disk") == true)
         await model.cancelExport(exporting)
@@ -75,7 +75,7 @@ extension LibraryModelTests {
         let model = makeModel(jobs: LosingJobs(jobs))
         let running = try await run(model)
         try await runMachine(desk)
-        try await until { item(model, "desk")?.state == .running }
+        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.state == .running }
         #expect(item(model, "desk")?.canExport == false)
         let (file, url) = try exportFile()
         defer { try? FileManager.default.removeItem(at: url) }
@@ -97,7 +97,7 @@ extension LibraryModelTests {
         let (file, url) = try exportFile()
         defer { try? FileManager.default.removeItem(at: url) }
         let export = Task { await model.exportDisk(try #require(item(model, "dev")), as: .raw, disk: 1, into: file) }
-        try await until { item(model, "dev")?.export != nil }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.export != nil }
 
         lost.lose()
 
@@ -130,7 +130,7 @@ extension LibraryModelTests {
         let model = makeModel()
         let running = try await run(model)
 
-        try await until { item(model, "dev")?.diskCount == 2 }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.diskCount == 2 }
         running.cancel()
     }
 }

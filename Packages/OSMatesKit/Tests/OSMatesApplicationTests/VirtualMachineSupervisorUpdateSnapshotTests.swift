@@ -168,7 +168,7 @@ import Testing
                 restoreFailure: "Virtualization.framework refused it: invalid argument",
                 suspension: UpdateWorld.suspension),
             for: machine.id)
-        try await world.eventually { world.launcher.launched.count == 2 }
+        try await eventually(timeout: .seconds(20)) { world.launcher.launched.count == 2 }
         let detail = try #require(try await runs(machine, worker: 8))
         #expect(detail.hasPrefix("Saved as snapshot \"Before OSMates 0.2.0\" first. "), "\(detail)")
         #expect(detail.contains("does not load in OSMates 0.2.0"), "\(detail)")
@@ -207,7 +207,7 @@ import Testing
         await world.store.holdStaging()
         let supervisor = world.supervisor
         let starting = Task { try await supervisor.startMachine(named: "dev", options: StartOptions()) }
-        try await world.eventually { await world.store.heldStagingCount == 1 }
+        try await eventually(timeout: .seconds(20)) { await world.store.heldStagingCount == 1 }
 
         _ = try await world.supervisor.revert("dev", to: "clean")
         await world.store.releaseStaging()

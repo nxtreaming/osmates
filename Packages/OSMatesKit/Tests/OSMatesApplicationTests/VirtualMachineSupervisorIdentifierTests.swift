@@ -81,7 +81,7 @@ import Testing
 
         try await world.supervisor.report(.stopped, detail: nil, for: mac1.id)
 
-        try await world.eventually { try await status("mac3").state == .failed }
+        try await eventually(timeout: .seconds(20)) { try await status("mac3").state == .failed }
         #expect(try await status("mac3").failure?.code == "machineIdentifierInUse")
         #expect(try await status("mac3").failure?.problem.description.contains("while mac2 runs") == true)
         #expect(launches(of: mac3) == 0)

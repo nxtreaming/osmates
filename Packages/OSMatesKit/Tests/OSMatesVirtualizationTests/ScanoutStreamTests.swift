@@ -60,14 +60,6 @@ import Testing
         image.dataProvider?.data.map { [UInt8]($0 as Data) } ?? []
     }
 
-    func eventually(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !condition(), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(condition())
-    }
-
     // B8G8R8X8, as `show` makes it.
     static let scanout = GPUScanout(
         resource: 1, rectangle: GPURectangle(x: 0, y: 0, width: 64, height: 48), format: 2)
@@ -79,7 +71,7 @@ import Testing
         let stream = try await DisplayStream.Sources.scanout(gpu, timing: Self.timing)
             .startStream(0, configuration(32, 24), frames)
         defer { stream.stop() }
-        try await eventually { frames.latest != nil }
+        try await eventually(every: .milliseconds(5)) { frames.latest != nil }
         let image = try #require(frames.latest?.image)
         #expect(image.width == 32 && image.height == 24)
         #expect(Array(bytes(of: image).prefix(4)) == Self.pixel)
@@ -94,7 +86,7 @@ import Testing
         let frames = FrameCounter(width: 64, height: 48)
         let stream = try await DisplayStream.Sources.scanout(gpu, timing: Self.timing)
             .startStream(0, configuration(64, 48), frames)
-        try await eventually { renderer.current.reads.count == 1 && frames.drawnAt != nil }
+        try await eventually(every: .milliseconds(5)) { renderer.current.reads.count == 1 && frames.drawnAt != nil }
         let drawn = try #require(frames.drawnAt)
         try await Task.sleep(for: .milliseconds(100))
         #expect(renderer.current.reads.count == 1, "a still display is not read again")
@@ -102,12 +94,12 @@ import Testing
         #expect(later > drawn, "but it is drawn")
 
         try await flush()
-        try await eventually { renderer.current.reads.count == 2 }
+        try await eventually(every: .milliseconds(5)) { renderer.current.reads.count == 2 }
         let updated = await withCheckedContinuation { continuation in
             stream.update(configuration(16, 12)) { continuation.resume(returning: $0) }
         }
         #expect(updated)
-        try await eventually { renderer.current.reads.last?.width == 16 }
+        try await eventually(every: .milliseconds(5)) { renderer.current.reads.last?.width == 16 }
         #expect(renderer.current.reads.last?.height == 12)
 
         stream.stop()

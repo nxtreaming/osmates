@@ -35,14 +35,14 @@ extension IntegrationTests {
             .timeLimit(.minutes(20)))
         func logsWhatItSeesOfTheDisplay() async throws {
             let environment = try #require(environment)
-            let name = "dv11-probe-\(UUID().uuidString.prefix(6).lowercased())"
+            let name = "display-probe-\(UUID().uuidString.prefix(6).lowercased())"
             // Ubuntu: Debian's cloud kernel leaves the EFI stub's screen and has no USB keyboard or pointer.
             try environment.run(
                 environment.cli, "vm", "create", name, "--image", "ubuntu-26.04", "--memory", "2G", "--display",
                 "1280x800",
                 "--user", "osmates")
             defer { environment.remove(name) }
-            let scroll = "for i in $(seq 1 400); do echo DV11-$i > /dev/tty1; sleep 0.05; done"
+            let scroll = "for i in $(seq 1 400); do echo PROBE-$i > /dev/tty1; sleep 0.05; done"
 
             for window in [["--no-window"], []] {
                 _ = try? environment.run(environment.cli, "vm", "stop", name)

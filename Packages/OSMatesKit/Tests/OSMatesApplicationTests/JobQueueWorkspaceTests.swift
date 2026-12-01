@@ -43,14 +43,6 @@ import Testing
         }
     }
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(20)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     func diffs() -> Int {
         guest.given.withLock { $0.filter { $0.arguments.contains("workspace") }.count }
     }
@@ -86,15 +78,15 @@ import Testing
     // The clone's worker checks in once it is launched; returns the job's end.
     func run(_ request: RunRequest, cancelling: Bool = false) async throws -> (JobStatus, VirtualMachineID) {
         let job = try await jobs.startJob(.run(request))
-        try await eventually { !launcher.launched.isEmpty }
+        try await eventually(timeout: .seconds(20)) { !launcher.launched.isEmpty }
         let clone = try #require(launcher.launched.last)
         _ = try await supervisor.checkIn(clone, worker: 21, control: control)
         try await supervisor.report(.running, detail: nil, for: clone)
         if cancelling {
-            try await eventually { control.guest.startedProcesses.count >= 2 }
+            try await eventually(timeout: .seconds(20)) { control.guest.startedProcesses.count >= 2 }
             try await jobs.cancelJob(job.id)
         }
-        try await eventually { control.stopCount + control.powerOffCount > 0 }
+        try await eventually(timeout: .seconds(20)) { control.stopCount + control.powerOffCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: clone)
         launcher.exit(21)
         return (try await jobs.job(job.id, waiting: .seconds(10)), clone)
@@ -119,7 +111,7 @@ import Testing
             result.workspace?.patchPath == "/Users/dat/out/run.patch" && host[file: "/Users/dat/out/run.patch"] != nil)
         #expect(diffs() == 1, "the stop took no second diff")
         #expect(control.powerOffCount == 1 && control.stopCount == 0, "the run took its diff: turned off at once")
-        try await eventually { await store.configurations[clone] == nil }
+        try await eventually(timeout: .seconds(20)) { await store.configurations[clone] == nil }
     }
 
     @Test func keepsTheCloneWhenTheDiffFails() async throws {
@@ -132,7 +124,9 @@ import Testing
         #expect(status.state == .failed)
         let name = try #require(await store.configurations[clone]?.name)
         #expect(status.failure?.description.contains(name) == true, "the error names the clone")
-        try await eventually { try await library.machine(named: name).workspace?.outstanding != nil }
+        try await eventually(timeout: .seconds(20)) {
+            try await library.machine(named: name).workspace?.outstanding != nil
+        }
     }
 
     // The run fails, and the clone's stop takes the diff again; once it has, the clone goes.
@@ -145,7 +139,7 @@ import Testing
                 workspace: WorkspaceRequest(folder: "/Users/dat/app")))
         #expect(status.state == .failed && diffs() == 2)
         #expect(control.stopCount == 1 && control.powerOffCount == 0, "the guest ran until its stop took the diff")
-        try await eventually { await store.configurations[clone] == nil }
+        try await eventually(timeout: .seconds(20)) { await store.configurations[clone] == nil }
     }
 
     // A clone the run could not discard is the job's last progress, with the agent's words a piece apart (ADR-0102).
@@ -160,13 +154,13 @@ import Testing
                 RunRequest(
                     source: "base", process: GuestProcessRequest(["make"]),
                     workspace: WorkspaceRequest(folder: "/Users/dat/app"))))
-        try await eventually { !launcher.launched.isEmpty }
+        try await eventually(timeout: .seconds(20)) { !launcher.launched.isEmpty }
         let clone = try #require(launcher.launched.last)
         _ = try await supervisor.checkIn(clone, worker: 21, control: control)
         try await supervisor.report(.running, detail: nil, for: clone)
         let agent = control.guest
         func program() -> String? { agent.startedProcesses.first { agent.request(of: $0)?.arguments == ["make"] } }
-        try await eventually { program() != nil }
+        try await eventually(timeout: .seconds(20)) { program() != nil }
         let make = try #require(program())
         let hold = PauseReason.volumeLow(path: "/Users/dat/Library", resumesAt: 6 << 30)
         try await supervisor.report(.paused, detail: hold.description, pauseReason: hold, for: clone)
@@ -198,7 +192,7 @@ import Testing
             cancelling: true)
         #expect(status.state == .cancelled)
         #expect(diffs() == 0)
-        try await eventually { await store.configurations[clone] == nil }
+        try await eventually(timeout: .seconds(20)) { await store.configurations[clone] == nil }
     }
 
     // A clone that failed before it started holds no workspace, so it goes at once.
@@ -213,6 +207,6 @@ import Testing
                     workspace: WorkspaceRequest(folder: "/Users/dat/app"))))
         let status = try await jobs.job(job.id, waiting: .seconds(10))
         #expect(status.state == .failed && launcher.launched.isEmpty)
-        try await eventually { await store.configurations.count == 1 }
+        try await eventually(timeout: .seconds(20)) { await store.configurations.count == 1 }
     }
 }

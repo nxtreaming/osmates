@@ -40,17 +40,9 @@ import Testing
         let runner = makeRunner(memory)
         let spec = spec
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
-        try await eventually { coordinator.reportedStates == [.running] }
+        try await eventually(every: .milliseconds(5)) { coordinator.reportedStates == [.running] }
         let machine = try #require(engine.machines.first)
         return (runner, machine, run)
-    }
-
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(try await condition())
     }
 
     var memoryEvents: [VirtualMachineEvent.Kind] {
@@ -73,7 +65,7 @@ import Testing
     @Test func recordsOnceAMachinePassesItsBudget() async throws {
         let memory = FakeProcessMemory(mebibytes: [100, 900, 900, 900, 900])
         let (_, machine, run) = try await running(memory)
-        try await eventually { memory.reads >= 12 }
+        try await eventually(every: .milliseconds(5)) { memory.reads >= 12 }
         machine.finish(with: .stopped)
         await run.value
 
@@ -86,10 +78,10 @@ import Testing
     @Test func recordsTheWayBack() async throws {
         let memory = FakeProcessMemory(mebibytes: [900, 900, 900])
         let (_, machine, run) = try await running(memory)
-        try await eventually { Self.overs(memoryEvents).count == 1 }
+        try await eventually(every: .milliseconds(5)) { Self.overs(memoryEvents).count == 1 }
         memory.then(FakeProcessMemory.reads(mebibytes: [300, 300, 300], peakFrom: 900 << 20))
-        try await eventually { Self.withins(memoryEvents).count == 1 }
-        try await eventually { memory.reads >= 12 }
+        try await eventually(every: .milliseconds(5)) { Self.withins(memoryEvents).count == 1 }
+        try await eventually(every: .milliseconds(5)) { memory.reads >= 12 }
         machine.finish(with: .stopped)
         await run.value
 
@@ -101,7 +93,7 @@ import Testing
     @Test func answersTheLatestReadWithItsPeak() async throws {
         let memory = FakeProcessMemory([ProcessFootprint(current: 200 << 20, peak: 260 << 20)])
         let (runner, machine, run) = try await running(memory)
-        try await eventually { try await runner.memory() != nil }
+        try await eventually(every: .milliseconds(5)) { try await runner.memory() != nil }
         let answer = try #require(try await runner.memory())
         #expect(answer.footprint == 200 << 20 && answer.peak == 260 << 20 && !answer.isOverBudget)
         #expect(answer.budget.bytes == 512 << 20 && answer.budget.guestMemory == spec.memorySize)
@@ -112,10 +104,10 @@ import Testing
     @Test func answersNilBeforeTheFirstRead() async throws {
         let memory = FakeProcessMemory([nil])
         let (runner, machine, run) = try await running(memory)
-        try await eventually { memory.reads >= 3 }
+        try await eventually(every: .milliseconds(5)) { memory.reads >= 3 }
         #expect(try await runner.memory() == nil, "a failed read is no figure")
         memory.then(FakeProcessMemory.reads(mebibytes: [100]))
-        try await eventually { try await runner.memory() != nil }
+        try await eventually(every: .milliseconds(5)) { try await runner.memory() != nil }
         machine.finish(with: .stopped)
         await run.value
     }
@@ -124,11 +116,11 @@ import Testing
         let memory = FakeProcessMemory(mebibytes: [100])
         let (runner, machine, run) = try await running(memory)
         machine.emit(.paused(.volumeFull(path: "/full/disk.img")))
-        try await eventually { coordinator.reportedStates.last == .paused }
+        try await eventually(every: .milliseconds(5)) { coordinator.reportedStates.last == .paused }
         let paused = memory.reads
         memory.then(FakeProcessMemory.reads(mebibytes: [900, 900, 900]))
-        try await eventually { memory.reads >= paused + 4 }
-        try await eventually { Self.overs(memoryEvents).count == 1 }
+        try await eventually(every: .milliseconds(5)) { memory.reads >= paused + 4 }
+        try await eventually(every: .milliseconds(5)) { Self.overs(memoryEvents).count == 1 }
         #expect(try await runner.memory()?.isOverBudget == true)
         machine.finish(with: .stopped)
         await run.value
@@ -137,7 +129,7 @@ import Testing
     @Test func stopsReadingWhenTheMachineEnds() async throws {
         let memory = FakeProcessMemory(mebibytes: [100])
         let (runner, machine, run) = try await running(memory)
-        try await eventually { memory.reads >= 2 }
+        try await eventually(every: .milliseconds(5)) { memory.reads >= 2 }
         machine.finish(with: .stopped)
         await run.value
         let reads = memory.reads
@@ -150,11 +142,11 @@ import Testing
     @Test func recordsAgainAtARejoinWhileOver() async throws {
         let memory = FakeProcessMemory(mebibytes: [900, 900, 900])
         let (runner, machine, run) = try await running(memory)
-        try await eventually { Self.overs(memoryEvents).count == 1 }
+        try await eventually(every: .milliseconds(5)) { Self.overs(memoryEvents).count == 1 }
         await runner.rejoin()
         #expect(Self.overs(memoryEvents).count == 2)
         memory.then(FakeProcessMemory.reads(mebibytes: [100, 100, 100], peakFrom: 900 << 20))
-        try await eventually { Self.withins(memoryEvents).count == 1 }
+        try await eventually(every: .milliseconds(5)) { Self.withins(memoryEvents).count == 1 }
         await runner.rejoin()
         #expect(Self.overs(memoryEvents).count == 2 && Self.withins(memoryEvents).count == 1, "\(memoryEvents)")
         machine.finish(with: .stopped)
@@ -165,11 +157,11 @@ import Testing
         allowance.bytes.withLock { $0 = nil }
         let memory = FakeProcessMemory(mebibytes: [100])
         let (runner, machine, run) = try await running(memory)
-        try await eventually { memory.reads >= 5 }
+        try await eventually(every: .milliseconds(5)) { memory.reads >= 5 }
         #expect(memoryEvents.isEmpty)
         #expect(try await runner.memory()?.budget.allowance == MemoryBudget.virtualizationAllowance)
         allowance.bytes.withLock { $0 = 16 << 20 }
-        try await eventually { Self.overs(memoryEvents).count == 1 }
+        try await eventually(every: .milliseconds(5)) { Self.overs(memoryEvents).count == 1 }
         #expect(Self.overs(memoryEvents).first?.budget.bytes == 16 << 20)
         machine.finish(with: .stopped)
         await run.value

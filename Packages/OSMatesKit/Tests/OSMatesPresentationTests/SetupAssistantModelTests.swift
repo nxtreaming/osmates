@@ -74,7 +74,7 @@ extension MachineCreatorModelTests {
             request.shares == [SharedFolder(name: "Builds", folder: URL(filePath: "/Users/dat/Builds"), readOnly: true)]
         )
         #expect(request.egress == model.egress)
-        try await until { model.canCreate }
+        try await eventually(timeout: .seconds(3)) { model.canCreate }
         #expect(try await jobs.jobs().isEmpty)
         let listing = try await supervisor.library(includingSpace: false)
         #expect(listing.machines.isEmpty && listing.creations.isEmpty)
@@ -144,7 +144,7 @@ extension MachineCreatorModelTests {
         assistant.words = "A Linux server"
         let task = try #require(assistant.start(into: model))
         #expect(assistant.isDrafting && !assistant.canDraft)
-        try await until { !drafter.drafts.isEmpty }
+        try await eventually(timeout: .seconds(3)) { !drafter.drafts.isEmpty }
         assistant.stop()
         #expect(assistant.phase == .idle)
         await task.value

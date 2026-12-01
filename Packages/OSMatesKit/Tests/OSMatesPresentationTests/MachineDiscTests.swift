@@ -106,9 +106,9 @@ extension MachineWindowModelTests {
         #expect(model.disc == nil)
 
         _ = try await supervisor.change(.disc(.insert(disc, drive: 1, force: false)), of: "dev")
-        try await until { model.disc == disc }
+        try await eventually(timeout: .seconds(3)) { model.disc == disc }
         _ = try await supervisor.change(.disc(.eject(drive: 1, force: false)), of: "dev")
-        try await until { model.disc == nil }
+        try await eventually(timeout: .seconds(3)) { model.disc == nil }
     }
 
     // The run's report after an insert from here supersedes it: a guest that ejected the disc before the stop leaves
@@ -126,10 +126,12 @@ extension MachineWindowModelTests {
         try await model.insertDisc(disc)
 
         machine.guestEjects(0)
-        try await until { model.report.discDrives == [DiscDrive()] }
+        try await eventually(timeout: .seconds(3)) { model.report.discDrives == [DiscDrive()] }
         control.discDrivesAnswer = [DiscDrive()]
         try await supervisor.record(.discEjected(drive: 1, name: "osmdisc1.iso", by: .guest), for: spec.id)
-        try await until { try await self.supervisor.info(of: "dev").configuration?.disc == nil }
+        try await eventually(timeout: .seconds(3)) {
+            try await self.supervisor.info(of: "dev").configuration?.disc == nil
+        }
         try await stop(model, machine, run)
         #expect(model.disc == nil)
 
@@ -167,10 +169,10 @@ extension LibraryModelTests {
         #expect(model.discBlock(of: item) == nil && item.disc == nil)
 
         await model.insertDisc(disc, into: item)
-        try await until { self.item(model, "dev")?.disc == disc }
+        try await eventually(timeout: .seconds(3)) { self.item(model, "dev")?.disc == disc }
         #expect(model.failure == nil)
         await model.ejectDisc(of: try #require(self.item(model, "dev")))
-        try await until { self.item(model, "dev")?.disc == nil }
+        try await eventually(timeout: .seconds(3)) { self.item(model, "dev")?.disc == nil }
         #expect(try await library.machine(named: dev.name).disc == nil)
         running.cancel()
     }
@@ -184,7 +186,7 @@ extension LibraryModelTests {
         service.holdListings(1)
         let item = try #require(item(model, "dev"))
         let inserting = Task { await model.insertDisc(disc, into: item) }
-        try await until { self.service.heldListings == 1 }
+        try await eventually(timeout: .seconds(3)) { self.service.heldListings == 1 }
         #expect(self.item(model, "dev")?.disc == disc)
         service.releaseListings()
         await inserting.value
@@ -201,7 +203,7 @@ extension LibraryModelTests {
 
         service.holdListings(1)
         let readBefore = Task { try await model.reloadListing() }
-        try await until { self.service.heldListings == 1 }
+        try await eventually(timeout: .seconds(3)) { self.service.heldListings == 1 }
         await model.insertDisc(disc, into: try #require(item(model, "dev")))
         #expect(model.selectedItem?.disc == disc)
         service.releaseListings()
@@ -210,7 +212,7 @@ extension LibraryModelTests {
 
         service.holdListings(1)
         let readBeforeEject = Task { try await model.reloadListing() }
-        try await until { self.service.heldListings == 1 }
+        try await eventually(timeout: .seconds(3)) { self.service.heldListings == 1 }
         await model.ejectDisc(of: try #require(item(model, "dev")))
         #expect(model.selectedItem?.disc == nil)
         service.releaseListings()
@@ -258,10 +260,10 @@ extension LibraryModelTests {
         control.hang("discDrives")
 
         try await supervisor.record(.discEjected(drive: 1, name: "osmdisc1.iso", by: .guest), for: dev.id)
-        try await until { self.control.held("discDrives") == 1 }
+        try await eventually(timeout: .seconds(3)) { self.control.held("discDrives") == 1 }
         try await Task.sleep(for: .milliseconds(300))
         control.answer("discDrives")
-        try await until { self.item(model, "dev")?.disc == nil }
+        try await eventually(timeout: .seconds(3)) { self.item(model, "dev")?.disc == nil }
         #expect(try await library.machine(named: dev.name).disc == nil)
         running.cancel()
     }
@@ -275,7 +277,7 @@ extension LibraryModelTests {
         let disc = URL(filePath: "/Users/dat/osmdisc1.iso")
 
         _ = try await supervisor.change(.disc(.insert(disc, drive: 1, force: false)), of: dev.name)
-        try await until { self.item(model, "dev")?.disc == disc }
+        try await eventually(timeout: .seconds(3)) { self.item(model, "dev")?.disc == disc }
         running.cancel()
     }
 

@@ -53,14 +53,6 @@ import Testing
         files.files(in: folder).sorted { $0.key < $1.key }.map { AuditExportReading.read($0.value, name: $0.key) }
     }
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(try await condition())
-    }
-
     @Test func exportsNothingWithoutAFolder() async throws {
         await trail.open()
         let schedule = scheduler()
@@ -206,11 +198,11 @@ import Testing
         settings.setAuditExport(AuditExportSetting(folder: Self.folder))
         let schedule = scheduler()
         await schedule.start()
-        try await eventually { sleeps.sleepers == 1 }
+        try await eventually(every: .milliseconds(5)) { sleeps.sleepers == 1 }
         sleeps.advance(by: .seconds(60))
-        try await eventually { readings().count == 1 }
+        try await eventually(every: .milliseconds(5)) { readings().count == 1 }
         _ = try await schedule.changeAuditExportSchedule(AuditExportChange(folder: "/Users/dat/Other"))
-        try await eventually { readings(in: "/Users/dat/Other").count == 1 }
+        try await eventually(every: .milliseconds(5)) { readings(in: "/Users/dat/Other").count == 1 }
         await schedule.stop()
     }
 
@@ -219,13 +211,13 @@ import Testing
         settings.setAuditExport(AuditExportSetting(folder: Self.folder))
         let schedule = scheduler()
         await schedule.start()
-        try await eventually { sleeps.sleepers == 1 }
+        try await eventually(every: .milliseconds(5)) { sleeps.sleepers == 1 }
         sleeps.advance(by: .seconds(60))
-        try await eventually { readings().count == 1 }
-        try await eventually { sleeps.sleepers == 1 }
+        try await eventually(every: .milliseconds(5)) { readings().count == 1 }
+        try await eventually(every: .milliseconds(5)) { sleeps.sleepers == 1 }
         clock.advance(minutes: 24 * 60)
         sleeps.advance(by: .seconds(60 * 60))
-        try await eventually { readings().count == 2 }
+        try await eventually(every: .milliseconds(5)) { readings().count == 2 }
         await schedule.stop()
     }
 }

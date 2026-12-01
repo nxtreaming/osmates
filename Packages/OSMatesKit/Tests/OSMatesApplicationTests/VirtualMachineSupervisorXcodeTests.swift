@@ -44,7 +44,7 @@ extension VirtualMachineSupervisorTests {
         let id = try await launchedWorker()
         _ = try await supervisor.checkIn(id, worker: 9, control: control)
         try await finishInstalling(id, in: supervisor)
-        try await until { launcher.launched.count == 2 }
+        try await eventually(every: .milliseconds(5)) { launcher.launched.count == 2 }
         _ = try await supervisor.checkIn(id, worker: 10, control: control)
         try await supervisor.report(.running, detail: nil, for: id)
         try await supervisor.reportStep(.installingGuestAgent, for: id)
@@ -52,7 +52,7 @@ extension VirtualMachineSupervisorTests {
         launcher.nextWorker = 11
         try await supervisor.report(.stopped, detail: nil, for: id)
         launcher.exit(10)
-        try await until { launcher.launched.count == 3 }
+        try await eventually(every: .milliseconds(5)) { launcher.launched.count == 3 }
         let assignment = try await supervisor.checkIn(id, worker: 11, control: xcode)
         try await supervisor.report(.running, detail: nil, for: id)
         return (creation, id, assignment)
@@ -62,7 +62,7 @@ extension VirtualMachineSupervisorTests {
     func stopXcodeBoot(_ id: VirtualMachineID, control: FakeMachineControl, in supervisor: VirtualMachineSupervisor)
         async throws
     {
-        try await until { control.stopCount == 1 }
+        try await eventually(every: .milliseconds(5)) { control.stopCount == 1 }
         try await supervisor.report(.stopping, detail: nil, for: id)
         try await supervisor.report(.stopped, detail: nil, for: id)
         launcher.exit(11)
@@ -142,11 +142,11 @@ extension VirtualMachineSupervisorTests {
         launcher.nextWorker = 12
 
         let resumed = Task { try await supervisor.resumeCreation(named: "xcode") }
-        try await until { launcher.launched.count == 4 }
+        try await eventually(every: .milliseconds(5)) { launcher.launched.count == 4 }
         let xcode = Self.xcodeControl()
         let assignment = try await supervisor.checkIn(id, worker: 12, control: xcode)
         try await supervisor.report(.running, detail: nil, for: id)
-        try await until { xcode.stopCount == 1 }
+        try await eventually(every: .milliseconds(5)) { xcode.stopCount == 1 }
         try await supervisor.report(.stopping, detail: nil, for: id)
         try await supervisor.report(.stopped, detail: nil, for: id)
         launcher.exit(12)

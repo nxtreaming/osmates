@@ -215,16 +215,8 @@ import Testing
         #expect(saved.saved[oldest] != nil)
         clock.advance(minutes: 91 * 24 * 60)
         try await record("info", AuditMachine(name: "m1"), in: trail)
-        try await eventually { !store.names.contains(oldest) }
+        try await eventually(timeout: .seconds(20)) { !store.names.contains(oldest) }
         #expect(saved.saved[oldest] == nil)
         #expect(try await reader(trail).auditMachines() == Self.scan(store.auditFiles))
-    }
-
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(20)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
     }
 }

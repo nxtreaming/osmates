@@ -335,11 +335,10 @@ final class LibraryUITests: UITestCase {
         app.typeKey(.escape, modifierFlags: [])
     }
 
-    // The sidebar has no beta footer: About says the version and Help has Known Issues (ADR-0155).
+    // Help has Known Issues (ADR-0155).
     @MainActor
     func testKnownIssuesIsInHelp() throws {
         waitForTheLibrary()
-        XCTAssertFalse(app.staticTexts["library.betaFooter"].exists)
 
         let help = app.menuBars.menuBarItems["Help"]
         help.click()

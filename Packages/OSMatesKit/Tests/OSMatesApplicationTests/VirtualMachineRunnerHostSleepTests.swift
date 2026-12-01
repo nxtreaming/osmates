@@ -12,10 +12,6 @@ import Testing
         state: .paused, detail: PauseReason.hostAsleep.description, pauseReason: .hostAsleep)
     static let volumeFull = PauseReason.volumeFull(path: "/Volumes/Full/disk.img")
 
-    func eventually(_ condition: () async -> Bool) async throws {
-        try await HostSleepWorld.eventually(condition)
-    }
-
     func sleep(_ world: HostSleepWorld) async {
         #expect(await world.runner.takeHostSleepHold() == .held)
         await world.runner.reportHostSleep()

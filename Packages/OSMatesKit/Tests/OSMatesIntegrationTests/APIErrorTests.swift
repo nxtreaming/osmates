@@ -17,7 +17,7 @@ extension IntegrationTests {
         // osmatesd's own answer for `vm info`, and the command line's lookup of a running machine for `vm exec`.
         @Test(.timeLimit(.minutes(2))) func aMissingMachineIsNoSuchMachine() throws {
             let environment = try #require(environment)
-            let info = try IntegrationEnvironment.finished(environment.cli, ["vm", "info", "dv09-missing", "--json"])
+            let info = try IntegrationEnvironment.finished(environment.cli, ["vm", "info", "no-machine", "--json"])
             #expect(info.status == 1, "\(info.status): \(info.errors)")
             #expect(info.outputData.isEmpty)
             let error = try Self.error(info)
@@ -26,7 +26,7 @@ extension IntegrationTests {
             #expect((error["actions"] as? [Any])?.isEmpty == true)
 
             let exec = try IntegrationEnvironment.finished(
-                environment.cli, ["vm", "exec", "dv09-missing", "--json", "--", "true"])
+                environment.cli, ["vm", "exec", "no-machine", "--json", "--", "true"])
             #expect(exec.status == 125, "vm exec's own failure: \(exec.status): \(exec.errors)")
             #expect(exec.outputData.isEmpty)
             let lookup = try Self.error(exec)
@@ -81,7 +81,7 @@ extension IntegrationTests {
             let environment = try #require(environment)
             for arguments in [
                 ["vm", "info", "--json", "--no-such-flag"],
-                ["vm", "elements", "dv09-missing", "--timeout", "99", "--json"],
+                ["vm", "elements", "no-machine", "--timeout", "99", "--json"],
             ] {
                 let ended = try IntegrationEnvironment.finished(environment.cli, arguments)
                 #expect(ended.status == 64, "\(arguments): \(ended.status): \(ended.errors)")

@@ -45,8 +45,13 @@ extension IntegrationTests {
             let manifests = try ComponentManifest.load(
                 from: IntegrationEnvironment.repository.appending(path: "ThirdParty"))
             let known = Set(
-                manifests.filter { $0.usage.contains(.onAnswerDisc) }.flatMap { manifest in
-                    manifest.files.map { path, digest in
+                manifests.filter { $0.usage.contains(.onAnswerDisc) }.flatMap { manifest -> [String] in
+                    var files = manifest.files
+                    // The build fetches WinFsp's installer from its release.
+                    if manifest.id == "winfsp", let source = manifest.source, let digest = source.sha256 {
+                        files[source.url.lastPathComponent] = digest
+                    }
+                    return files.map { path, digest in
                         let name = manifest.id == "winfsp" ? "winfsp/\(path)" : path
                         return name == "LICENSE" ? "virtio-win-LICENSE.txt|\(digest)" : "\(name)|\(digest)"
                     }

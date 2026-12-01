@@ -93,7 +93,6 @@ final class UpdateSheetUITests: UITestCase {
         XCTAssertTrue(element("update.sheet").waitForExistence(timeout: 10))
     }
 
-    // inv-c: the update's link with nothing to finish opens no empty sheet.
     @MainActor
     func testTheLinkWithNothingToFinishOpensNothing() throws {
         app.terminate()

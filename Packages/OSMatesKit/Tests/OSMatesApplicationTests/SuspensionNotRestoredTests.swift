@@ -16,7 +16,7 @@ import Testing
         await world.store.suspend(machine.id, suspension)
         let job = try await world.jobs.startJob(
             .startMachine(name: "dev", readiness: .running, options: StartOptions()))
-        try await world.eventually { world.launcher.launched.contains(machine.id) }
+        try await eventually(timeout: .seconds(20)) { world.launcher.launched.contains(machine.id) }
         _ = try await world.supervisor.checkIn(machine.id, worker: 7, control: FakeMachineControl())
         try await world.supervisor.report(
             WorkerReport(

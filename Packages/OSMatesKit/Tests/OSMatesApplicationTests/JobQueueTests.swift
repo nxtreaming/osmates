@@ -54,15 +54,6 @@ import Testing
         try await (jobs ?? self.jobs).job(job.id, waiting: .seconds(10))
     }
 
-    // Up to 30 seconds, so that a loaded host passes too; the suite's limit ends a wait for what never comes.
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     // MARK: - A silent guest agent (ADR-0071)
 
     // While the agent does not answer, the job says so and waits; it ends with the program's own status, and its

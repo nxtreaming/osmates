@@ -34,14 +34,6 @@ import Testing
         }
     }
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     @Test func aSessionStartsWithAFlushedSnapshot() async throws {
         let machine = try await world.machine()
         try await world.run(machine)
@@ -138,12 +130,14 @@ import Testing
             _ = try await supervisor.takeControl(of: machine.id, for: ended)
             try await supervisor.releaseControl(of: machine.id, by: ended.session)
             world.processes.exit(process)
-            try await eventually {
+            try await eventually(timeout: .seconds(10)) {
                 try await sessionSnapshots(machine).first { $0.session?.session == ended.session }?.session?.isLive
                     == false
             }
         }
-        try await eventually { try await sessionSnapshots(machine).filter { $0.session?.isLive == true }.count == 1 }
+        try await eventually(timeout: .seconds(10)) {
+            try await sessionSnapshots(machine).filter { $0.session?.isLive == true }.count == 1
+        }
 
         let kept = try await sessionSnapshots(machine)
         #expect(kept.count == 4)
@@ -280,7 +274,7 @@ import Testing
         try await supervisor.releaseControl(of: machine.id, by: first.session)
         await hold.close(atCheck: 1)
         let undo = Task { try await supervisor.undoAgentSession(of: "dev", expecting: confirmed.id) }
-        try await eventually { await hold.waiting > 0 }
+        try await eventually(timeout: .seconds(10)) { await hold.waiting > 0 }
 
         await #expect(throws: ServiceError.machineBeingReverted("dev")) {
             try await supervisor.takeControl(of: machine.id, for: holder(501))
@@ -288,7 +282,7 @@ import Testing
 
         #expect(try await sessionSnapshots(machine).map(\.id) == [confirmed.id])
         await hold.open()
-        try await eventually { world.control.powerOffCount == 1 }
+        try await eventually(timeout: .seconds(10)) { world.control.powerOffCount == 1 }
         world.launcher.exit(8)
         _ = try await undo.value
         #expect(await world.store.reverts.last?.snapshot == confirmed.id)
@@ -305,10 +299,10 @@ import Testing
         await world.store.holdStaging()
         let second = holder(501)
         let start = Task { try await supervisor.takeControl(of: machine.id, for: second) }
-        try await eventually { await world.store.heldStagingCount == 1 }
+        try await eventually(timeout: .seconds(10)) { await world.store.heldStagingCount == 1 }
         let lookups = await world.store.listings
         let undo = Task { try await supervisor.undoAgentSession(of: "dev", expecting: confirmed.id) }
-        try await eventually { await world.store.listings > lookups }
+        try await eventually(timeout: .seconds(10)) { await world.store.listings > lookups }
 
         await world.store.releaseStaging()
 
@@ -347,7 +341,7 @@ import Testing
         let snapshot = try #require(try await sessionSnapshots(machine).first)
 
         let undo = Task { try await world.undoAgentSession(of: "dev") }
-        try await eventually { world.control.powerOffCount == 1 }
+        try await eventually(timeout: .seconds(10)) { world.control.powerOffCount == 1 }
         world.launcher.exit(8)
 
         #expect(try await undo.value.status.state == .starting)
@@ -424,9 +418,9 @@ import Testing
 
         world.processes.exit(500)
 
-        try await eventually { try await supervisor.info(of: "dev").control == nil }
+        try await eventually(timeout: .seconds(10)) { try await supervisor.info(of: "dev").control == nil }
         #expect(try await sessionSnapshots(machine).first?.session?.isLive == false)
-        try await eventually {
+        try await eventually(timeout: .seconds(10)) {
             let kinds = try await supervisor.events(after: nil, of: "dev", waiting: .zero).map(\.kind)
             guard let ended = kinds.lastIndex(of: .controlEnded(holder: "“claude”", reason: .sessionEnded)) else {
                 return false
@@ -452,17 +446,17 @@ import Testing
         let gate = world.gate(try await world.session())
         world.control.hang("beginControl")
         let input = Task { try await gate.perform([.press(Keystroke(.shift))], on: machine.id, by: .agent, frame: nil) }
-        try await eventually { world.control.held("beginControl") == 1 }
+        try await eventually(timeout: .seconds(10)) { world.control.held("beginControl") == 1 }
 
         world.processes.exit(500)
-        try await eventually { try await supervisor.info(of: "dev").control == nil }
+        try await eventually(timeout: .seconds(10)) { try await supervisor.info(of: "dev").control == nil }
         world.control.answer("beginControl")
 
         await #expect(throws: ServiceError.controlEnded(machine: "dev", interruptedInput: false)) {
             try await input.value
         }
         #expect(world.control.performers.isEmpty)
-        try await eventually { world.control.controlMessages.last == .show(nil) }
+        try await eventually(timeout: .seconds(10)) { world.control.controlMessages.last == .show(nil) }
         let messages = world.control.controlMessages
         guard case .begin? = messages.first, messages.count == 2 else {
             Issue.record("\(messages)")
@@ -481,10 +475,10 @@ import Testing
         try await world.run(machine)
         world.control.hang("snapshot")
         let start = Task { try await supervisor.takeControl(of: machine.id, for: holder()) }
-        try await eventually { world.control.held("snapshot") == 1 }
+        try await eventually(timeout: .seconds(10)) { world.control.held("snapshot") == 1 }
 
         world.processes.exit(500)
-        try await eventually { try await supervisor.info(of: "dev").control == nil }
+        try await eventually(timeout: .seconds(10)) { try await supervisor.info(of: "dev").control == nil }
         world.control.answer("snapshot")
 
         await #expect(throws: ServiceError.controlEnded(machine: "dev", interruptedInput: false)) {
@@ -501,7 +495,7 @@ import Testing
         try await world.run(machine)
         world.control.hang("snapshot")
         let start = Task { try await supervisor.takeControl(of: machine.id, for: holder()) }
-        try await eventually { world.control.held("snapshot") == 1 }
+        try await eventually(timeout: .seconds(10)) { world.control.held("snapshot") == 1 }
 
         _ = try await supervisor.control(.end, of: "dev")
         world.control.answer("snapshot")
@@ -520,7 +514,7 @@ import Testing
         let holder = holder()
         world.control.hang("snapshot")
         let start = Task { try await supervisor.takeControl(of: machine.id, for: holder) }
-        try await eventually { world.control.held("snapshot") == 1 }
+        try await eventually(timeout: .seconds(10)) { world.control.held("snapshot") == 1 }
 
         try await supervisor.releaseControl(of: machine.id, by: holder.session)
         world.control.answer("snapshot")
@@ -543,14 +537,16 @@ import Testing
         _ = try await supervisor.takeControl(of: machine.id, for: first)
         world.control.hang("showControl")
         let release = Task { try await supervisor.releaseControl(of: machine.id, by: first.session) }
-        try await eventually { world.control.held("showControl") == 1 }
+        try await eventually(timeout: .seconds(10)) { world.control.held("showControl") == 1 }
 
         let input = Task {
             _ = try await supervisor.takeControl(of: machine.id, for: second)
             try await supervisor.perform(
                 [.press(Keystroke(.shift))], on: machine.id, by: .agent, origin: .agent, frame: nil)
         }
-        try await eventually { try await controlKinds().contains(.controlStarted(holder: "“codex”")) }
+        try await eventually(timeout: .seconds(10)) {
+            try await controlKinds().contains(.controlStarted(holder: "“codex”"))
+        }
         world.control.answer("showControl")
 
         try await release.value
@@ -576,14 +572,16 @@ import Testing
         _ = try await supervisor.rejoin(
             MachineAssignment(spec: spec, control: MachineLease(machine: machine.id, holder: first, acquiredAt: old)),
             state: .running, worker: 7, control: world.control)
-        try await eventually { world.control.held("showControl") == 1 }
+        try await eventually(timeout: .seconds(10)) { world.control.held("showControl") == 1 }
 
         let input = Task {
             _ = try await supervisor.takeControl(of: machine.id, for: second)
             try await supervisor.perform(
                 [.press(Keystroke(.shift))], on: machine.id, by: .agent, origin: .agent, frame: nil)
         }
-        try await eventually { try await controlKinds().contains(.controlStarted(holder: "“codex”")) }
+        try await eventually(timeout: .seconds(10)) {
+            try await controlKinds().contains(.controlStarted(holder: "“codex”"))
+        }
         world.control.answer("showControl")
 
         try await input.value
@@ -604,7 +602,7 @@ import Testing
         let gate = world.gate(try await world.session())
         world.control.hang("snapshot")
         let input = Task { try await gate.perform([.press(Keystroke(.shift))], on: machine.id, by: .agent, frame: nil) }
-        try await eventually { world.control.held("snapshot") == 1 }
+        try await eventually(timeout: .seconds(10)) { world.control.held("snapshot") == 1 }
 
         _ = try await supervisor.control(.pause, of: "dev")
         world.control.answer("snapshot")
@@ -639,7 +637,7 @@ import Testing
         world.processes.exit(500)
         await world.store.holdListings()
         let start = Task { try await supervisor.takeControl(of: machine.id, for: holder) }
-        try await eventually { world.control.controlMessages == [.show(nil)] }
+        try await eventually(timeout: .seconds(10)) { world.control.controlMessages == [.show(nil)] }
 
         await world.store.releaseListings()
 

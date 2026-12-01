@@ -123,7 +123,7 @@ struct MacOSBaseManifestTests {
                     == .known(build: "26B123", version: "27.2", source: file))
         }
 
-        let notOne = "fx45-not-an-ipsw.ipsw"
+        let notOne = "not-an-ipsw.ipsw"
         let withoutKeys = try PropertyListSerialization.data(
             fromPropertyList: ["ProductName": "macOS"], format: .xml, options: 0)
         let emptyBuild = try PropertyListSerialization.data(
@@ -135,7 +135,7 @@ struct MacOSBaseManifestTests {
         }
         #expect(
             Manifest.NotARestoreImage(file: notOne).description
-                == "fx45-not-an-ipsw.ipsw has no Restore.plist with a build: not a restore image")
+                == "not-an-ipsw.ipsw has no Restore.plist with a build: not a restore image")
     }
 
     @Test func matchesAcrossSources() throws {

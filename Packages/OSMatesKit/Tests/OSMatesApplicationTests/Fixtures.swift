@@ -29,10 +29,6 @@ extension InputCaller {
     static let agent = InputCaller.client(UUID())
 }
 
-struct TestFailure: Error, CustomStringConvertible {
-    var description = "simulated failure"
-}
-
 extension MachineHardware {
     static let test = MachineHardware(cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, display: nil)
 }

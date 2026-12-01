@@ -5,8 +5,8 @@ import Testing
 // A library Debian 13 machine resolves through its agent once the agent runs: systemd-resolved prefers the agent's
 // loopback server for every name, which answers over UDP and TCP through the Mac's resolver, by the machine's policy
 // (ADR-0015, amended). OSMATES_SPLIT_DNS_NAME names a name only the Mac's VPN resolves, and
-// OSMATES_SPLIT_DNS_ADDRESS its IPv4 address, as the network matrix's bed with a resolver file gives; without them that
-// step is left out. One guest at a time.
+// OSMATES_SPLIT_DNS_ADDRESS its IPv4 address, which the allowlist step needs in 10.99.0.0/24. Nothing sets them;
+// without them that step is left out. One guest at a time.
 extension IntegrationTests {
     @Suite(.serialized) struct GuestDNS {
         let environment = IntegrationEnvironment.current

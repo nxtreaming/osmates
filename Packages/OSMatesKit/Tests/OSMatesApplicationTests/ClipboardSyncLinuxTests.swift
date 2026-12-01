@@ -38,7 +38,7 @@ extension ClipboardSyncTests {
 
         guest.copyInGuest(ClipboardContent(text: "one\ntwo\r\n"))
 
-        try await eventually { pasteboard.writes.count == 1 }
+        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) { pasteboard.writes.count == 1 }
         #expect(pasteboard.writes.first?.content == ClipboardContent(text: "one\ntwo\r\n"), "as the guest has it")
         #expect(await sync.status.lastCarry?.direction == .toMac)
     }
@@ -50,12 +50,12 @@ extension ClipboardSyncTests {
         try await settle()
 
         guest.copyInGuest(ClipboardContent(text: "caption", image: try Self.image()))
-        try await eventually { pasteboard.writes.count == 1 }
+        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) { pasteboard.writes.count == 1 }
         #expect(pasteboard.writes.first?.content == ClipboardContent(text: "caption"))
         #expect(await sync.status.lastCarry?.leftOut.map(\.part) == [.image])
 
         guest.copyInGuest(ClipboardContent(files: ["/home/dat/a.txt"]), fileBytes: 1)
-        try await eventually { pasteboard.clears.count == 1 }
+        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) { pasteboard.clears.count == 1 }
         await sync.windowResignedKey()
         try await settle()
         #expect(pasteboard.writes.count == 1 && guest.commands.isEmpty)
@@ -70,7 +70,7 @@ extension ClipboardSyncTests {
         await sync.windowBecameKey()
         try await settle()
         guest.copyInGuest(ClipboardContent(text: "a token"), concealed: true)
-        try await eventually { pasteboard.writes.count == 1 }
+        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) { pasteboard.writes.count == 1 }
         #expect(pasteboard.writes.first?.concealed == true)
     }
 
@@ -96,7 +96,9 @@ extension ClipboardSyncTests {
 
         await sync.windowBecameKey()
 
-        try await eventually { await sync.status.channel == .unavailable("wl-paste is not installed") }
+        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) {
+            await sync.status.channel == .unavailable("wl-paste is not installed")
+        }
         #expect(await sync.status.takesMacPaste == false)
     }
 }

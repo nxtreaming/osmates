@@ -15,16 +15,16 @@ class SharesTest < Minitest::Test
 
   def folders
     {
-      "/vagrant" => { guestpath: "/vagrant", hostpath: "/Users/dat/web" },
-      "/srv/data" => { guestpath: "/srv/data", hostpath: "/Users/dat/data", read_only: true, events: false }
+      "/vagrant" => { guestpath: "/vagrant", hostpath: "/Users/me/web" },
+      "/srv/data" => { guestpath: "/srv/data", hostpath: "/Users/me/data", read_only: true, events: false }
     }
   end
 
   def test_prepare_shares_each_folder_and_remembers_the_names
     assert_empty @shares.prepare(folders)
     assert_equal [
-      ["vm", "set", "dev", "--share", "vagrant=/Users/dat/web", "--json"],
-      ["vm", "set", "dev", "--share", "srv-data=/Users/dat/data", "--read-only", "--no-events", "--json"]
+      ["vm", "set", "dev", "--share", "vagrant=/Users/me/web", "--json"],
+      ["vm", "set", "dev", "--share", "srv-data=/Users/me/data", "--read-only", "--no-events", "--json"]
     ], @library.calls_of("vm", "set")
     assert_equal %w[vagrant srv-data], @shares.recorded
   end
@@ -49,7 +49,7 @@ class SharesTest < Minitest::Test
     @library.update { |state| state["repositories"] = %w[vagrant srv-data] }
     cautions = @shares.prepare(folders)
     assert_equal 1, cautions.length
-    assert_match(%r{\AThe machine can change /Users/dat/web, which holds a Git repository}, cautions.first)
+    assert_match(%r{\AThe machine can change /Users/me/web, which holds a Git repository}, cautions.first)
   end
 
   def test_guest_paths_wait_for_the_mounts

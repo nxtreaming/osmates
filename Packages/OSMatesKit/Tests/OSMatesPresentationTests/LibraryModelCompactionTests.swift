@@ -16,8 +16,8 @@ extension LibraryModelTests {
 
         await model.compact(entry)
 
-        try await until { await store.compactions == [dev.id] }
-        try await until { item(model, "dev")?.compaction == nil }
+        try await eventually(timeout: .seconds(3)) { await store.compactions == [dev.id] }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.compaction == nil }
         #expect(model.failure == nil)
         #expect(try await jobs.jobs().map(\.kind) == [.compactDisk])
         running.cancel()
@@ -31,10 +31,10 @@ extension LibraryModelTests {
 
         await model.compact(try #require(item(model, "dev")))
 
-        try await until { item(model, "dev")?.compaction?.fraction == 0.5 }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.compaction?.fraction == 0.5 }
         #expect(item(model, "dev")?.canDelete == false)
         await model.cancelCompaction(try #require(item(model, "dev")))
-        try await until { item(model, "dev")?.compaction == nil }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.compaction == nil }
         #expect(model.failure == nil, "a cancel is no failure")
         #expect(await store.compactions == [dev.id])
         running.cancel()
@@ -47,7 +47,7 @@ extension LibraryModelTests {
         let running = try await run(model)
         try await runMachine(desk)
 
-        try await until { item(model, "desk")?.state == .running }
+        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.state == .running }
         #expect(item(model, "desk")?.canCompact == false)
         #expect(item(model, "dev")?.canCompact == true)
         await model.compact(try #require(item(model, "desk")))
@@ -63,11 +63,11 @@ extension LibraryModelTests {
 
         await model.compact(try #require(item(model, "dev")))
 
-        try await until { item(model, "dev")?.compaction != nil }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.compaction != nil }
         let compacting = try #require(item(model, "dev"))
         #expect(!compacting.canStart && !compacting.canCompact && compacting.primaryAction == nil)
         await store.releaseCompactions()
-        try await until { item(model, "dev")?.canStart == true }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.canStart == true }
         running.cancel()
     }
 
@@ -80,12 +80,12 @@ extension LibraryModelTests {
         await store.setLayout(DiskLayout(extents: 300_000, compactedSize: 52 << 30), of: dev.id)
         let entry = try #require(item(model, "dev"))
 
-        try await until { await model.compactionPlan(for: entry)?.neededSpace != nil }
+        try await eventually(timeout: .seconds(3)) { await model.compactionPlan(for: entry)?.neededSpace != nil }
         #expect(
             await model.compactionPlan(for: entry)
                 == LibraryModel.CompactionPlan(neededSpace: (52 << 30) + (1 << 30), keptByCopies: nil))
         _ = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
-        try await until { item(model, "copy") != nil }
+        try await eventually(timeout: .seconds(3)) { item(model, "copy") != nil }
         #expect(await model.compactionPlan(for: entry)?.keptByCopies == 50 << 30)
         running.cancel()
     }
@@ -98,7 +98,7 @@ extension LibraryModelTests {
         await store.setDiskUsage(DiskUsage(size: 64 << 30, allocated: 50 << 30), of: dev.id)
         await store.setLayout(DiskLayout(extents: 300_000, compactedSize: 52 << 30), of: dev.id)
         let entry = try #require(item(model, "dev"))
-        try await until { await model.compactionPlan(for: entry)?.neededSpace != nil }
+        try await eventually(timeout: .seconds(3)) { await model.compactionPlan(for: entry)?.neededSpace != nil }
         #expect(await model.compactionPlan(for: entry)?.littleRoomLeft == nil, "a volume with 1 TiB free")
 
         await store.setVolume(
@@ -119,12 +119,12 @@ extension LibraryModelTests {
 
         let job = try await jobs.startJob(.compactDisk(machine: "dev"))
 
-        try await until { item(model, "dev")?.compaction?.job == job.id }
-        try await until { item(model, "dev")?.compaction?.fraction == 0.5 }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.compaction?.job == job.id }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.compaction?.fraction == 0.5 }
         let compacting = try #require(item(model, "dev"))
         #expect(!compacting.canStart && !compacting.canCompact && !compacting.canDelete)
         await store.releaseCompactions()
-        try await until { item(model, "dev")?.compaction == nil }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.compaction == nil }
         #expect(item(model, "dev")?.canStart == true)
         #expect(await store.compactions == [dev.id])
         running.cancel()
@@ -141,12 +141,12 @@ extension LibraryModelTests {
         let running = try await run(model)
 
         model.selection = dev.id
-        try await until { model.selectedInfo?.disk != nil }
+        try await eventually(timeout: .seconds(3)) { model.selectedInfo?.disk != nil }
         #expect(model.selectedInfo?.disk?.isFragmented == false, "not counted yet")
-        try await until { await store.countings[dev.id] == 1 }
+        try await eventually(timeout: .seconds(3)) { await store.countings[dev.id] == 1 }
         await store.releaseCountings()
 
-        try await until { model.selectedInfo?.disk?.isFragmented == true }
+        try await eventually(timeout: .seconds(3)) { model.selectedInfo?.disk?.isFragmented == true }
         #expect(item(model, "dev")?.canCompact == true)
         running.cancel()
     }
@@ -161,10 +161,10 @@ extension LibraryModelTests {
 
         await model.compact(try #require(item(model, "dev")))
 
-        try await until { model.failure != nil }
+        try await eventually(timeout: .seconds(3)) { model.failure != nil }
         #expect(model.failure?.action == .compact && model.failure?.machine == "dev")
         #expect(String(describing: try #require(model.failure?.error)) == refusal.description)
-        try await until { item(model, "dev")?.compaction == nil }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.compaction == nil }
         running.cancel()
     }
 }

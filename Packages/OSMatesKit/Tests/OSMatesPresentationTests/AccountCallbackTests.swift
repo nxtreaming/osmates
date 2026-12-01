@@ -11,13 +11,6 @@ import Testing
     static let callback = URL(
         string: "com.osmates:/oauth/callback?code=c0de&state=s7ate&iss=https%3A%2F%2Faccount.tablepro.app")
 
-    func until(_ condition: @MainActor () -> Bool) async throws {
-        for _ in 0..<500 where !condition() {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(condition())
-    }
-
     func page(of flow: AccountFlowID) -> URL? {
         URL(string: "https://account.example.com/oauth/authorize?state=\(flow)")
     }
@@ -126,7 +119,7 @@ import Testing
         await model.refresh()
 
         let signIn = Task { await model.signIn() }
-        try await until { model.isSigningIn && !web.opened.isEmpty }
+        try await eventually(timeout: .seconds(5)) { model.isSigningIn && !web.opened.isEmpty }
         model.cancelSignIn()
         await signIn.value
         guard case .cancelSignIn(let flow)? = account.calls.last else {
@@ -145,7 +138,7 @@ import Testing
         await model.refresh()
 
         let first = Task { await model.signIn() }
-        try await until { !web.opened.isEmpty }
+        try await eventually(timeout: .seconds(5)) { !web.opened.isEmpty }
         let second = Task { await model.signIn() }
         try await Task.sleep(for: .milliseconds(50))
         model.cancelSignIn()

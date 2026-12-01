@@ -299,7 +299,7 @@ import Testing
         let second = makeWatch()
         let running = Task { await second.run() }
         defer { running.cancel() }
-        try await eventually { await second.hasBaseline(of: id) }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { await second.hasBaseline(of: id) }
         await take(second, .state(.running, detail: nil))
         await stop(second)
         #expect(changes().map(\.0) == [".git/hooks/pre-commit"])
@@ -312,7 +312,7 @@ import Testing
         let third = makeWatch(rejoinWait: .milliseconds(10))
         let left = Task { await third.run() }
         defer { left.cancel() }
-        try await eventually { target.reports(of: id).count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { target.reports(of: id).count == 2 }
         #expect(target.reports(of: id).last?.changes.map(\.path) == ["Makefile"])
         #expect(store.stored[id] == nil)
     }
@@ -340,13 +340,5 @@ import Testing
         let fresh = await watch.repositoryShares(among: shares, waiting: .seconds(5), fresh: true)
         #expect(fresh == ["repo", "projects", "notes"])
         #expect(files.listings(in: "/Users/dat/docs").isEmpty)
-    }
-
-    func eventually(_ condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !(await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(await condition())
     }
 }
