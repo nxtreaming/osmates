@@ -54,6 +54,11 @@ product and module `OSMatesPro`, which depends on `../../OSMatesKit` and exports
 Without it, `osmatesd` reports that the build has no account, and refuses sign-in, the Macs, refresh and import with
 `accountUnavailable`.
 
+A checkout without the private package resolves
+`OSMates.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved` again, to 10 pins in place of the
+committed 13, which include the private package's own dependencies. The committed file is the official build's, so
+leave that change out of your commits.
+
 The official build, with access to `osmates/pro`:
 
 1. `git submodule update --init --checkout Packages/OSMatesEdition/Pro` checks out the commit that `HEAD` records.

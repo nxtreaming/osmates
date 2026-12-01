@@ -365,3 +365,7 @@ Some facts shape the seam:
     and the private package carries the network and token code.
   - The claimed address is `https://account.tablepro.app/oauth/callback/osmates-macos`, when the app's signature names
     `webcredentials:account.tablepro.app` in its associated domains.
+- Point 8 is amended on 2026-12-01: `Entitlement` has no `admitsStart(whileHolding:)`, which nothing called. The
+  supervisor's `takePlace(for:name:isMacOS:canWait:pastEdition:)` judges a new start against `machineLimit`, counting
+  the machines that hold a place and the starts waiting ahead of it in `StartLine`, and the line hands a waiting start
+  on by the same count, so a machine that runs keeps its place.

@@ -164,7 +164,7 @@ machine window test writes the worker's toolbar configurations back in `tearDown
 the app fails at once when no view of it took the file, which a Debug app logs (`-TestDropLog`).
 
 Text the person reads is in the text color: a grouped form draws a row's value, a toggle's description and a footer in
-the secondary color, which the audit measures below 4.5:1 on macOS 27. `LabeledContent(_:readable:)` draws a value in
+the secondary color, which the audit measures below 4.5:1 on macOS 27. Interface's `ReadableRow` draws a value in
 it.
 
 A view whose identifier names a container is `.accessibilityElement(children: .contain)`: otherwise SwiftUI gives that

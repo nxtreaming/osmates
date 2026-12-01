@@ -59,7 +59,7 @@ source dependencies explicit ([ADR-0004](adr/0004-layered-architecture.md)).
 | Device support | `OSMatesTPM`, `OSMatesFUSE`, `OSMatesAccessories`, `OSMatesSecurityKey` |
 | Networking | `OSMatesVmnet`, `OSMatesEgress`, `OSMatesCredentialProxy` |
 | Bundles and images | `OSMatesStorage`, `OSMatesImages` |
-| Host and guest services | `OSMatesPlatform`, `OSMatesGuestAgent`, `OSMatesSSH` |
+| Host and guest services | `OSMatesPlatform`, `OSMatesProcess`, `OSMatesGuestAgent`, `OSMatesSSH` |
 | Agent tools and API | `OSMatesMCP`, `OSMatesClients`, `OSMatesACP`, `OSMatesAPI` |
 | Presentation | `OSMatesPresentation`, `OSMatesInterface`, `OSMatesVision`, `OSMatesLanguageModel` |
 | Sound and video | `OSMatesAudio`, `OSMatesAudioRealtime`, `OSMatesVideo` |
@@ -256,9 +256,10 @@ initializers and closures, without a dependency container. A port's types stay i
 
 The package manifest enforces which package targets can depend on one another. Domain depends only on `CMuslCrypt`;
 Application depends only on Domain. Most adapters depend on those two modules. Contracts is an additional dependency of
-XPC, API of MCP, and the support dependencies listed below are explicit exceptions. External networking products belong
-to Remote. The architectural rules also forbid Domain and Application from importing Virtualization, vmnet, XPC, AppKit,
-SwiftUI or ServiceManagement ([ADR-0004](adr/0004-layered-architecture.md)).
+XPC, API of MCP, Process of the adapters that run the Mac's programs, and the support dependencies listed below are
+explicit exceptions. External networking products belong to Remote. The architectural rules also forbid Domain and
+Application from importing Virtualization, vmnet, XPC, AppKit, SwiftUI or ServiceManagement
+([ADR-0004](adr/0004-layered-architecture.md)).
 
 An adapter covers a technology area, and composition roots connect separate adapters. For example, the worker's
 `NetworkBinder` supplies engine networking through closures rather than an engine importing the vmnet adapter. A port
@@ -461,9 +462,9 @@ and only Virgl imports it ([ADR-0157](adr/0157-accelerated-linux-graphics.md),
 ### `OSMatesPlatform`
 
 Platform implements host services such as `WorkspaceWorkerLauncher`, `LaunchAgentRegistration`, `SystemCodeIdentity` and
-`HostFiles`. It depends on Application and Domain and uses the relevant macOS frameworks. This is where app launching,
-signing checks, Keychain access, host file operations and other OS-specific mechanisms meet application ports. It
-supplies mechanisms to the composition roots; the supervisor and access use cases decide when to use them
+`HostFiles`. It depends on Application, Domain and Process and uses the relevant macOS frameworks. This is where app
+launching, signing checks, Keychain access, host file operations and other OS-specific mechanisms meet application
+ports. It supplies mechanisms to the composition roots; the supervisor and access use cases decide when to use them
 ([ADR-0005](adr/0005-process-model.md), [ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md),
 [ADR-0100](adr/0100-shared-diagnostics-archive-for-all-clients.md)). `KeychainCredentialStore` keeps each credential
 as one generic password in the login keychain, found by its attributes and read, changed or deleted by reference
@@ -474,27 +475,35 @@ the worker's engine ([ADR-0205](adr/0205-nested-virtualization-at-el2.md)), and 
 the GPU aligns a Windows guest's surfaces, which a Windows machine's 3D needs
 ([ADR-0193](adr/0193-accelerated-gpu-on-the-engine.md)).
 
+### `OSMatesProcess`
+
+Process holds `ChildProcess`, the one runner of a program of the Mac that host code waits for. `ChildProcess.run` holds
+no Swift concurrency thread while the program runs, writes its output and errors to files without a name, which never
+fill as a pipe would, and ends a program past its limit, or one whose caller was cancelled, with SIGTERM and then
+SIGKILL 2 seconds later. It has no target dependencies. Platform, Storage, Images, Clients and Remote depend on it;
+[Where code goes](development/conventions.md#where-code-goes) has the rule.
+
 ### `OSMatesStorage`
 
 Storage implements persistent stores, led by `FileMachineStore`, plus audit, permission, job-output and recording
-storage. It depends on Application and Domain. It creates and updates machine bundles, manages clones and snapshots, and
-applies storage rules without making clients understand directory layouts. Runtime state remains with the supervisor and
-worker; a stored configuration is the input to a launch, not evidence that the machine is running
+storage. It depends on Application, Domain and Process. It creates and updates machine bundles, manages clones and
+snapshots, and applies storage rules without making clients understand directory layouts. Runtime state remains with
+the supervisor and worker; a stored configuration is the input to a launch, not evidence that the machine is running
 ([ADR-0014](adr/0014-machine-bundles.md), [ADR-0053](adr/0053-disk-image-cloning-and-compaction.md),
 [ADR-0098](adr/0098-persistent-audit-trail-with-hash-chains.md)).
 
 ### `OSMatesImages`
 
 Images provides `ImageCache`, `ImageUnpacker` and `RestoreImages` for acquiring and preparing installation media. It
-depends on Application and Domain, and on swift-asn1 and swift-certificates for a Linux loader's signatures. Downloads,
-signature checks, image conversion and bounded image parsers live here, `Authenticode` among them, which names the db
-certificates a loader's signatures reach ([ADR-0167](adr/0167-secure-boot-for-signed-linux-loaders.md)); the daemon
-composes the child-process boundaries. Cache entries can be shared by multiple creations, while each resulting machine
-gets its own disk. The cache asks for its folder at each use that begins while nothing else uses it: the folder the
-person chose, which Application's `ImageCacheLocation` finds again on its own volume and moves as a job, with
-Storage's `FileImageCacheFiles` copying its items. Imported images remain untrusted throughout inspection and conversion
-([ADR-0015](adr/0015-linux-machines-from-cloud-images.md), [ADR-0068](adr/0068-restore-image-lookup-process.md),
-[ADR-0090](adr/0090-linux-machines-from-arm-disk-images.md),
+depends on Application, Domain and Process, and on swift-asn1 and swift-certificates for a Linux loader's signatures.
+Downloads, signature checks, image conversion and bounded image parsers live here, `Authenticode` among them, which
+names the db certificates a loader's signatures reach ([ADR-0167](adr/0167-secure-boot-for-signed-linux-loaders.md));
+the daemon composes the child-process boundaries. Cache entries can be shared by multiple creations, while each
+resulting machine gets its own disk. The cache asks for its folder at each use that begins while nothing else uses
+it: the folder the person chose, which Application's `ImageCacheLocation` finds again on its own volume and moves as a
+job, with Storage's `FileImageCacheFiles` copying its items. Imported images remain untrusted throughout inspection and
+conversion ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md),
+[ADR-0068](adr/0068-restore-image-lookup-process.md), [ADR-0090](adr/0090-linux-machines-from-arm-disk-images.md),
 [ADR-0147](adr/0147-importing-machines-and-exporting-disks.md)). `OCIRegistries` speaks the OCI distribution spec
 over URLSession for template pushes and pulls, with Docker's token and Basic sign-in, and plain HTTP only to a
 registry on this Mac ([ADR-0186](adr/0186-templates-through-oci-registries.md)).
@@ -623,11 +632,11 @@ daemon independently checks permission and machine leases for every protected op
 
 Clients contains `ClientRegistrar`, `ClientListing` and `SSHConfigEditor` for integrating OSMates with other local
 tools, and `AccountCommandLine`, the account's commands over the `AccountService` port. It depends on API, Application,
-Contracts, for the app's sign-in link, and Domain. `SchemaContext.commandLine` names the command line's error object for
-its schemas. It edits client configuration and the person's SSH include without putting those formats into the daemon's
-service contract. The app and command line share these adapters. Configuration changes must preserve surrounding user
-content and use the supported format of each client ([ADR-0036](adr/0036-mcp-surface.md), [ADR-0056](adr/0056-ssh.md),
-[ADR-0121](adr/0121-agent-registration-uses-block-yaml.md)).
+Contracts, for the app's sign-in link, Domain and Process. `SchemaContext.commandLine` names the command line's error
+object for its schemas. It edits client configuration and the person's SSH include without putting those formats into
+the daemon's service contract. The app and command line share these adapters. Configuration changes must preserve
+surrounding user content and use the supported format of each client ([ADR-0036](adr/0036-mcp-surface.md),
+[ADR-0056](adr/0056-ssh.md), [ADR-0121](adr/0121-agent-registration-uses-block-yaml.md)).
 
 ### `OSMatesACP`
 
@@ -679,7 +688,7 @@ Remote implements `RemoteHTTPServer`, `DeviceListener`, `DeviceDialer`, `Keychai
 `WebEndpoint`, `TailscaleCommand`, `WebPushSender`, the Funnel's `CloudService`, `CloudWebListener`, `CloudEndpoint`
 and `CloudAuthorizer`, and `ViewRelay`, which carries a view's binary messages between the
 Device listener's `/v1/view` or the Tailnet listener's `/v1/web/view` and the worker's socket osmatesd hands over, each
-parsed before it goes on. It depends on Application and Domain plus the declared SwiftNIO,
+parsed before it goes on. It depends on Application, Domain and Process plus the declared SwiftNIO,
 certificate, ASN.1 and cryptography products. Only the remote helper links this module. It supplies HTTP, WebSocket,
 pairing, authenticated device connections and the tailnet browser's pages through application ports, leaving MCP tool
 dispatch and daemon authorization in their existing layers
@@ -733,7 +742,9 @@ library serializes bundle changes, and the job queue tracks long operations. Pac
 code; main-actor isolation is explicit where presentation or a framework requires it. Async ports and sendable values
 cross these boundaries. A new operation should respect the existing actor's state transitions instead of creating
 another mutable copy of the same machine state ([ADR-0004](adr/0004-layered-architecture.md),
-[ADR-0031](adr/0031-long-operations-run-as-jobs.md)).
+[ADR-0031](adr/0031-long-operations-run-as-jobs.md)). Work that must not interleave across a suspension takes a turn of
+Application's `TurnQueue`, or `KeyedTurnQueue` for one key, which lets callers through one at a time in the order they
+came.
 
 Virtualization.framework machines run on the main actor. The Hypervisor.framework engine uses virtual-CPU threads and
 separate device queues or threads, with locks around shared device state. Blocking disk work and real-time audio
