@@ -13,11 +13,11 @@ import Testing
             source: ImageSource(
                 image: "debian-13", digest: "sha256:ab", build: "20261020", location: location, format: .qcow2,
                 virtualSize: 3 << 30),
-            account: GuestAccount(user: "dat", authorizedKeys: ["ssh-ed25519 AAAAC3Nza secret-key"]),
-            clipboard: .both, shares: [SharedFolder(name: "src", folder: URL(filePath: "/Users/dat/src/client"))],
+            account: GuestAccount(user: "me", authorizedKeys: ["ssh-ed25519 AAAAC3Nza secret-key"]),
+            clipboard: .both, shares: [SharedFolder(name: "src", folder: URL(filePath: "/Users/me/src/client"))],
             creator: "claude-code", forwards: [PortForward(hostPort: 8080, guestPort: 80)],
             workspace: WorkspaceRecord(
-                folder: "/Users/dat/work/repo", guestPath: "/home/dat/repo", isGitWorkTree: true, files: 3, bytes: 10),
+                folder: "/Users/me/work/repo", guestPath: "/home/me/repo", isGitWorkTree: true, files: 3, bytes: 10),
             firstAgentAnswer: Date(timeIntervalSince1970: 1_793_000_000),
             lastBuild: AppBuild(version: "0.2.0", signature: "1a2b3c4d5e"), recording: .on)
         return MachineInfo(
@@ -26,7 +26,7 @@ import Testing
             agent: GuestAgentStatus(
                 identity: FakeGuestAgent.identity(),
                 guest: GuestInfo(hostname: "devbox", operatingSystem: "Debian 13", kernel: "6.12", addresses: []),
-                session: GuestSessionState(isGraphical: true, user: "dat")),
+                session: GuestSessionState(isGraphical: true, user: "me")),
             snapshots: [
                 SnapshotRecord(
                     name: "before secret upgrade", includesMemory: false, hostBuild: "26A434",
@@ -52,8 +52,8 @@ import Testing
         #expect((object["image"] as? [String: Any])?["host"] as? String == "cloud.debian.org")
         #expect(object["hasWorkspace"] as? Bool == true && object["recording"] as? String == "on")
         for leaked in [
-            "secret-key", "authorizedKeys", "/Users/dat", "/home/dat", "before secret upgrade", "images/x.qcow2",
-            "devbox", "\"dat\"", "screen",
+            "secret-key", "authorizedKeys", "/Users/me", "/home/me", "before secret upgrade", "images/x.qcow2",
+            "devbox", "\"me\"", "screen",
         ] {
             #expect(!text.contains(leaked), "\(leaked)")
         }
@@ -68,8 +68,8 @@ import Testing
     // ADR-0152: whether drive 1 holds a disc, never its name or its path.
     @Test func namesNoDiscPath() throws {
         var info = Self.info(location: "https://cloud.debian.org/images/x.qcow2")
-        info.configuration?.disc = URL(filePath: "/Users/dat/Downloads/secret-installer.iso")
-        info.discDrives = [DiscDrive(disc: URL(filePath: "/Users/dat/Downloads/secret-installer.iso"))]
+        info.configuration?.disc = URL(filePath: "/Users/me/Downloads/secret-installer.iso")
+        info.discDrives = [DiscDrive(disc: URL(filePath: "/Users/me/Downloads/secret-installer.iso"))]
         let machine = DiagnosticsMachine(info)
         #expect(machine.hasDisc == true)
         let text = try Self.json(machine)

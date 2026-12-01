@@ -160,11 +160,11 @@ extension VirtualMachineSupervisorWorkspaceTests {
 
         _ = try await supervisor.control(.resume, of: "sbx")
 
-        try await eventually { control.stopCount > 0 }
+        try await eventually(timeout: .seconds(20)) { control.stopCount > 0 }
         #expect(diffs() == 1, "the diff came first, then the worker's stop")
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         launcher.exit(7)
-        try await eventually { await isGone(machine) }
+        try await eventually(timeout: .seconds(20)) { await isGone(machine) }
     }
 
     // The worker shows the agent driving again while the stop takes the diff, so the agent's input pauses nothing.
@@ -176,7 +176,7 @@ extension VirtualMachineSupervisorWorkspaceTests {
 
         _ = try await supervisor.control(.resume, of: "sbx")
 
-        try await eventually { control.guest.spawns > before }
+        try await eventually(timeout: .seconds(20)) { control.guest.spawns > before }
         let shown = try #require(control.shownControls.last ?? nil)
         #expect(!shown.isPaused && !shown.discardsOnReturn)
         // The worker refuses an agent's input while the control it was shown is paused.
@@ -190,7 +190,7 @@ extension VirtualMachineSupervisorWorkspaceTests {
         let kinds = try await events(of: machine)
         let resumed = try #require(kinds.lastIndex(of: .controlResumed(holder: "“claude”")))
         #expect(!kinds[resumed...].contains { if case .controlPaused = $0 { true } else { false } })
-        try await eventually { control.stopCount > 0 }
+        try await eventually(timeout: .seconds(20)) { control.stopCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
     }
 
@@ -203,10 +203,10 @@ extension VirtualMachineSupervisorWorkspaceTests {
 
         try await supervisor.record(.keptCloneUnseen, for: machine.id)
 
-        try await eventually { control.powerOffCount > 0 }
+        try await eventually(timeout: .seconds(20)) { control.powerOffCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         launcher.exit(7)
-        try await eventually { await isGone(machine) }
+        try await eventually(timeout: .seconds(20)) { await isGone(machine) }
         #expect(diffs() == 0)
     }
 
@@ -222,13 +222,13 @@ extension VirtualMachineSupervisorWorkspaceTests {
 
         try await supervisor.record(.keptCloneUnseen, for: machine.id)
 
-        try await eventually { control.stopCount > 0 }
+        try await eventually(timeout: .seconds(20)) { control.stopCount > 0 }
         #expect(control.pauseCalls == ["pause", "resume"])
         #expect(diffs() == 1, "the diff came after the resume, then the worker's stop")
         #expect(try await supervisor.virtualMachines().first { $0.id == machine.id }?.state == .stopping)
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         launcher.exit(7)
-        try await eventually { await isGone(machine) }
+        try await eventually(timeout: .seconds(20)) { await isGone(machine) }
     }
 
     @Test func aKeptCloneWhoseDiffFailsStaysWithItsWorkspace() async throws {
@@ -238,9 +238,11 @@ extension VirtualMachineSupervisorWorkspaceTests {
 
         _ = try await supervisor.control(.resume, of: "sbx")
 
-        try await eventually { control.stopCount > 0 }
+        try await eventually(timeout: .seconds(20)) { control.stopCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
-        try await eventually { try await library.machine(named: "sbx").workspace?.outstanding != nil }
+        try await eventually(timeout: .seconds(20)) {
+            try await library.machine(named: "sbx").workspace?.outstanding != nil
+        }
         #expect(try await library.machine(named: "sbx").workspace?.outstanding?.contains("broken") == true)
     }
 }

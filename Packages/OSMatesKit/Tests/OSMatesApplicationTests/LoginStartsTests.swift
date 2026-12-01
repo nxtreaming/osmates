@@ -250,7 +250,7 @@ import Testing
         defer { running.cancel() }
 
         let round = await starts(retryAfter: .seconds(1)).request()
-        try await world.eventually { try await state("late") == .failed }
+        try await eventually(timeout: .seconds(20)) { try await state("late") == .failed }
         _ = try await world.supervisor.startMachine(named: "big", options: StartOptions(opensWindow: false))
         await round.value
 
@@ -415,7 +415,7 @@ import Testing
         let person = Task {
             try await supervisor.startMachine(named: "dev", options: StartOptions(opensWindow: false))
         }
-        try await world.eventually { await world.store.heldStagingCount == 1 }
+        try await eventually(timeout: .seconds(20)) { await world.store.heldStagingCount == 1 }
 
         let round = await starts().request()
         // The round's checks see no record yet, and its start waits for the machine's turn.

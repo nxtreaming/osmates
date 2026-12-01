@@ -12,7 +12,7 @@ import Testing
     static func agent(_ usable: String?) throws -> ScriptedAgent {
         let field = usable.map { #", "usableMemory": \#($0)"# } ?? ""
         let json = Data(
-            (#"{"graphical": true, "user": "dat", "loginScreen": false, "locked": null, "dialogs": []"# + field + "}")
+            (#"{"graphical": true, "user": "me", "loginScreen": false, "locked": null, "dialogs": []"# + field + "}")
                 .utf8)
         return try ScriptedAgent { id, _, _, _ in
             .send([ScriptedAgent.result(id, try! JSONSerialization.jsonObject(with: json))])
@@ -23,7 +23,7 @@ import Testing
         let client = try await Self.agent("1879048192").connect()
         #expect(
             try await client.sessionState()
-                == GuestSessionState(isGraphical: true, user: "dat", usableMemory: 1_879_048_192))
+                == GuestSessionState(isGraphical: true, user: "me", usableMemory: 1_879_048_192))
         let silent = try await Self.agent(nil).connect()
         #expect(try await silent.sessionState().usableMemory == nil)
     }

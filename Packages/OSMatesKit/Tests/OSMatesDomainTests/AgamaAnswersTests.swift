@@ -16,7 +16,7 @@ import Testing
 
     @Test func namesTheProfileTheAgentAndTheSetUp() {
         #expect(Set(answers.files.keys) == ["autoinst.json", "osmates-setup", "osmates-install"])
-        #expect(answers.files["osmates-install"] == CloudInitSeed.installScript(user: "dat"))
+        #expect(answers.files["osmates-install"] == CloudInitSeed.installScript(user: "me"))
         #expect(answers.files["osmates-setup"] == answers.setUpScript)
         let disc = InstallerAnswers.agama(answers)
         #expect(disc.installer == .openSUSELeap && disc.hostname == "srv" && disc.files == answers.files)
@@ -30,7 +30,7 @@ import Testing
         let expected: NSDictionary = [
             "product": ["id": "openSUSE_Leap"],
             "hostname": ["static": "srv"],
-            "user": ["fullName": "dat", "userName": "dat", "password": "!", "hashedPassword": true],
+            "user": ["fullName": "me", "userName": "me", "password": "!", "hashedPassword": true],
             "network": [
                 "connections": [
                     [
@@ -123,7 +123,7 @@ import Testing
         let positions = steps.map { script.range(of: $0)?.lowerBound }
         #expect(positions.allSatisfy { $0 != nil }, "\(positions)")
         #expect(positions.compactMap(\.self) == positions.compactMap(\.self).sorted(), "in order")
-        #expect(script.contains("user='dat'\nuid='501'\nkeys='ssh-ed25519 AAAA dat@mac\n'\n"))
+        #expect(script.contains("user='me'\nuid='501'\nkeys='ssh-ed25519 AAAA me@mac\n'\n"))
         #expect(!script.contains("installed"), "the installer's system never says it")
         var bare = Self.seed
         bare.uid = nil

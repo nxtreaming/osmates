@@ -49,14 +49,6 @@ import Testing
         return (StreamReader(connection.channel), connection)
     }
 
-    func eventually(within limit: Duration = .seconds(10), _ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + limit
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     static let frame = ViewMessage.frame(
         ViewFrame(
             sequence: 1, epoch: DisplayEpoch(rawValue: 7), display: ViewPixels(width: 1280, height: 800),
@@ -76,10 +68,10 @@ import Testing
                 == .ack(sequence: 1, dropped: false))
         #expect(await worker.writeAll(Self.frame.encoded))
         #expect(try ViewMessage.decode(try #require(await reader.next()), from: .toViewer) == Self.frame)
-        try await eventually { host.connections.contains { $0.1 == .view && $0.2 } }
+        try await eventually(timeout: .seconds(10)) { host.connections.contains { $0.1 == .view && $0.2 } }
 
         await connection.channel.close(nil)
-        try await eventually { host.connections.contains { $0.1 == .view && !$0.2 } }
+        try await eventually(timeout: .seconds(10)) { host.connections.contains { $0.1 == .view && !$0.2 } }
         await listener.close()
     }
 
@@ -158,7 +150,7 @@ import Testing
             await connection.channel.send(binary: item.encoded)
         }
 
-        try await eventually { host.connections.contains { $0.1 == .view && !$0.2 } }
+        try await eventually(timeout: .seconds(10)) { host.connections.contains { $0.1 == .view && !$0.2 } }
         await listener.close()
     }
 
@@ -172,7 +164,7 @@ import Testing
         let running = Task { await dialing.dial(dial) }
         // The dial goes through the system's networking, and says how it ended within its own bounds: 15 s to
         // connect, 15 s to open the WebSocket and 10 s for the host's opening. This waits out those bounds.
-        try await eventually(within: .seconds(45)) { host.dialed.count == 1 }
+        try await eventually(timeout: .seconds(45)) { host.dialed.count == 1 }
         let handed = try #require(host.dialed.first)
         #expect(handed.outcome == .connected(session: nil))
         let app = ViewSocket(try #require(handed.socket))
@@ -187,7 +179,7 @@ import Testing
 
         app.close()
         await running.value
-        try await eventually { host.connections.contains { $0.1 == .view && !$0.2 } }
+        try await eventually(timeout: .seconds(10)) { host.connections.contains { $0.1 == .view && !$0.2 } }
         await listener.close()
     }
 

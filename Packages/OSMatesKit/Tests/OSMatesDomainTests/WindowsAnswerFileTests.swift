@@ -8,7 +8,7 @@ import Testing
         imageIndex: 3, imageEditionID: "Professional", edition: "Professional", build: "26300.9457",
         language: "en-US", region: "en-US", keyboards: ["0409:00000409"], timeZone: "UTC")
     let answers = WindowsAnswerFile(
-        computerName: "DEV", user: "dat", password: "p<&>\"'word", scale: 2, setup: Self.pro)
+        computerName: "DEV", user: "me", password: "p<&>\"'word", scale: 2, setup: Self.pro)
 
     func document() throws -> XMLDocument {
         try XMLDocument(xmlString: answers.text)
@@ -41,7 +41,7 @@ import Testing
 
     func text(_ setup: WindowsSetup, productKey: String? = nil) -> String {
         WindowsAnswerFile(
-            computerName: "DEV", user: "dat", password: "secret", scale: 1, setup: setup, productKey: productKey
+            computerName: "DEV", user: "me", password: "secret", scale: 1, setup: setup, productKey: productKey
         ).text
     }
 
@@ -113,7 +113,7 @@ import Testing
 
     @Test func createsTheAccountAndShutsDownAtItsFirstLogon() throws {
         #expect(try values("//*[local-name()='ComputerName']") == ["DEV"])
-        #expect(try values("//*[local-name()='LocalAccount']/*[local-name()='Name']") == ["dat"])
+        #expect(try values("//*[local-name()='LocalAccount']/*[local-name()='Name']") == ["me"])
         #expect(try values("//*[local-name()='LocalAccount']/*[local-name()='Group']") == ["Administrators"])
         // The password comes back whole from its escaped form, for the account and for its one automatic logon.
         #expect(try values("//*[local-name()='Password']/*[local-name()='Value']") == ["p<&>\"'word", "p<&>\"'word"])
@@ -133,7 +133,7 @@ import Testing
                 Self.step("bcdedit.exe /set {default} bootstatuspolicy DisplayBootFailures", "boot-manager"),
                 Self.step("powercfg.exe /hibernate off", "power"),
                 Self.step("powercfg.exe /setdcvalueindex SCHEME_CURRENT SUB_BATTERY BATACTIONCRIT 0", "power"),
-                Self.step(Self.powerShell("Set-LocalUser -Name 'dat' -PasswordNeverExpires $true"), "password"),
+                Self.step(Self.powerShell("Set-LocalUser -Name 'me' -PasswordNeverExpires $true"), "password"),
                 Self.onItsDisc(
                     "viogpudo\\viogpudo.inf", "pnputil.exe /add-driver %d:\\viogpudo\\viogpudo.inf /install",
                     "viogpudo",
@@ -229,7 +229,7 @@ import Testing
 
     @Test func theFirstLogonDisplayCommandCarriesTheScale() throws {
         let standard = WindowsAnswerFile(
-            computerName: "DEV", user: "dat", password: "secret", scale: 1, setup: Self.pro)
+            computerName: "DEV", user: "me", password: "secret", scale: 1, setup: Self.pro)
         let commands = try XMLDocument(xmlString: standard.text)
             .nodes(forXPath: "//*[local-name()='SynchronousCommand']/*[local-name()='CommandLine']")
             .compactMap(\.stringValue)

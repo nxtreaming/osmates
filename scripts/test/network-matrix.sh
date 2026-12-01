@@ -18,7 +18,7 @@
 # only; make runs as the person.
 #
 # Usage: scripts/test/network-matrix.sh [--probe] [--row <row>] [--windows <machine>]
-#   --probe     the day-0 rows with scripts/probes/nw03 instead of the suite: stealth-on, stealth-off,
+#   --probe     the day-0 rows with scripts/probes/network-start instead of the suite: stealth-on, stealth-off,
 #               sharing-hung, sharing-killed
 #   --row       one row only
 #   --windows   a Windows machine on the engine, such as a clone of the Windows suite's base, checked beside Linux
@@ -32,7 +32,7 @@ marker="$out/marker"
 firewall=/usr/libexec/ApplicationFirewall/socketfilterfw
 cli="$repo/.build/xcode/Build/Products/Debug/OSMates.app/Contents/Helpers/osmates"
 guest="$repo/.cache/guest-images/test-guest"
-probe="$repo/.build/nw03-probe"
+probe="$repo/.build/network-start-probe"
 bed=nw-bed
 bed_address=10.97.0.10
 wg_conf="$out/wg/utun-nw.conf"
@@ -207,9 +207,9 @@ end_marker() {
 }
 
 build_probe() {
-    [ -x "$probe" ] && [ "$probe" -nt "$repo/scripts/probes/nw03/vz-network-start.swift" ] && return 0
-    swiftc -O -o "$probe" "$repo/scripts/probes/nw03/vz-network-start.swift"
-    codesign --force --sign - --entitlements "$repo/scripts/probes/nw03/ent.plist" "$probe"
+    [ -x "$probe" ] && [ "$probe" -nt "$repo/scripts/probes/network-start/vz-network-start.swift" ] && return 0
+    swiftc -O -o "$probe" "$repo/scripts/probes/network-start/vz-network-start.swift"
+    codesign --force --sign - --entitlements "$repo/scripts/probes/network-start/ent.plist" "$probe"
 }
 
 suite() {

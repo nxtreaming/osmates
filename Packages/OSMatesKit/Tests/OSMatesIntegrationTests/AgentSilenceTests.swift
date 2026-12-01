@@ -37,7 +37,7 @@ extension IntegrationTests.AgentCore {
     // The previous code's job failed at about 20 s and its release killed the counter when the agent woke.
     @Test(.timeLimit(.minutes(10))) func aJobOutlivesASilentAgent() async throws {
         let environment = try #require(environment)
-        let name = try machine("fx36-job", in: environment)
+        let name = try machine("silence-job", in: environment)
         defer { environment.remove(name) }
         let mark = try environment.lastEvent(of: name)
 
@@ -57,7 +57,7 @@ extension IntegrationTests.AgentCore {
 
     @Test(.timeLimit(.minutes(10))) func execOutlivesASilentAgent() async throws {
         let environment = try #require(environment)
-        let name = try machine("fx36-exec", in: environment)
+        let name = try machine("silence-exec", in: environment)
         defer { environment.remove(name) }
 
         _ = try detached(name, ["sh", "-c", Self.stopsTheAgent(for: 45)], in: environment)
@@ -75,7 +75,7 @@ extension IntegrationTests.AgentCore {
     // so its reason names the agent alone.
     @Test(.timeLimit(.minutes(10))) func aJobSaysTheAgentRestarted() async throws {
         let environment = try #require(environment)
-        let name = try machine("fx36-restart", in: environment)
+        let name = try machine("silence-restart", in: environment)
         defer { environment.remove(name) }
 
         let sleeping = try detached(name, ["sleep", "300"], in: environment)
@@ -101,7 +101,7 @@ extension IntegrationTests.AgentCore {
     // A guest whose agent never comes back: vm exec says why within its minute, with exit 125.
     @Test(.timeLimit(.minutes(10))) func execAnswersWhenNoAgentComes() async throws {
         let environment = try #require(environment)
-        let name = try machine("fx36-none", in: environment)
+        let name = try machine("silence-none", in: environment)
         defer { environment.remove(name) }
 
         // Not `mask`: the unit's file is in /etc/systemd/system, which systemctl will not mask.
@@ -118,7 +118,7 @@ extension IntegrationTests.AgentCore {
     // Power loss: the worker ends on SIGTERM, the machine starts again, and vm exec answers within 2 minutes.
     @Test(.timeLimit(.minutes(10))) func execAnswersAfterAPowerCut() async throws {
         let environment = try #require(environment)
-        let name = try machine("fx36-cut", in: environment)
+        let name = try machine("silence-cut", in: environment)
         defer { environment.remove(name) }
         let worker = try #require(try environment.info(of: name).status.workerProcessIdentifier)
 
@@ -154,7 +154,7 @@ extension IntegrationTests.AgentCore {
     // naming the worker, and exec exits 125. Once the worker runs again, so do the calls.
     @Test(.timeLimit(.minutes(10))) func answersWhileTheWorkerIsHeld() async throws {
         let environment = try #require(environment)
-        let name = try displayMachine("fx36-held", in: environment)
+        let name = try displayMachine("silence-held", in: environment)
         defer { environment.remove(name) }
         let worker = try #require(try environment.info(of: name).status.workerProcessIdentifier)
         let image = environment.workDirectory.appending(path: "\(name).png")
@@ -197,7 +197,7 @@ extension IntegrationTests.AgentCore {
     // A click sent a second into 2000 typed characters waits for them in the worker, and its bound counts theirs.
     @Test(.timeLimit(.minutes(10))) func aClickWaitsForTheTextAheadOfIt() async throws {
         let environment = try #require(environment)
-        let name = try displayMachine("fx36-queue", in: environment)
+        let name = try displayMachine("silence-queue", in: environment)
         defer { environment.remove(name) }
         let cli = environment.cli
         let text = String(repeating: "abcdefghij", count: 200)

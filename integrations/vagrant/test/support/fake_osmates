@@ -83,7 +83,7 @@ def details(machine)
   {
     "id" => machine["id"], "name" => machine["name"], "cpuCount" => machine.fetch("cpus", 2),
     "memorySize" => machine.fetch("memory", 2 << 30), "operatingSystem" => machine.fetch("os", "linux"),
-    "account" => { "user" => machine.fetch("user", "dat"), "authorizedKeys" => [], "enablesRemoteLogin" => false },
+    "account" => { "user" => machine.fetch("user", "me"), "authorizedKeys" => [], "enablesRemoteLogin" => false },
     "forwards" => machine.fetch("forwards", []), "shares" => machine.fetch("shares", []), "isEphemeral" => false,
     "clipboard" => "both", "createdAt" => "2026-11-11T00:00:00Z", "diskSize" => 34_359_738_368,
     "snapshotPolicy" => {}
@@ -161,7 +161,7 @@ when "vm clone"
 when "vm import"
   path = positional(2)
   fail_with("#{path} doesn't exist.", kind: "wrongInput", status: 65) unless File.exist?(path)
-  out(details(add_machine(option("--name"), "os" => "linux", "user" => option("--user") || "dat", "imported" => path)))
+  out(details(add_machine(option("--name"), "os" => "linux", "user" => option("--user") || "me", "imported" => path)))
 when "template make"
   machine = found(positional(2))
   fail_with("#{machine["name"]} is running.", kind: "wrongInput", status: 65) unless machine["state"] == "stopped"

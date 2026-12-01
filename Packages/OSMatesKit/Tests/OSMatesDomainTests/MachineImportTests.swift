@@ -30,7 +30,7 @@ import Testing
     }
 
     @Test func takesWindowsUserNamesOnly() {
-        for name in ["John Smith", "ngoqu", "dat.ngo", "a"] {
+        for name in ["John Smith", "jdoe", "jane.doe", "a"] {
             #expect(WindowsAccountName.isValid(name), "\(name)")
         }
         for name in ["a/b", String(repeating: "x", count: 21), "..", " . ", "tab\there", "", "x@y", "a\\b"] {
@@ -75,10 +75,10 @@ import Testing
 
     // POSIX's portable user name, for an imported Linux or macOS account (ADR-0147 point 3).
     @Test func takesPortableUserNamesForLinuxAndMacOS() {
-        for name in ["dat", "Dat.Ngo", "build_01", "a-b", String(repeating: "x", count: 32)] {
+        for name in ["me", "Jane.Doe", "build_01", "a-b", String(repeating: "x", count: 32)] {
             #expect(PosixAccountName.isValid(name), "\(name)")
         }
-        for name in ["", "-dat", "d at", "dät", "a/b", String(repeating: "x", count: 33), "a:b"] {
+        for name in ["", "-me", "m e", "mé", "a/b", String(repeating: "x", count: 33), "a:b"] {
             #expect(!PosixAccountName.isValid(name), "\(name)")
         }
         #expect(GuestOperatingSystem.windows.acceptsImportedAccount("John Smith"))
@@ -284,7 +284,7 @@ import Testing
         #expect(spec.guestTools == nil && spec.guestToolsDisc == nil && spec.disks.count == 1)
         let mac = MachineConfiguration(
             name: "mac", operatingSystem: .macOS, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30, network: nil,
-            display: DisplaySpec(width: 1920, height: 1080), account: GuestAccount(user: "dat"))
+            display: DisplaySpec(width: 1920, height: 1080), account: GuestAccount(user: "me"))
         #expect(mac.spec(in: Self.bundle).guestTools == true && mac.spec(in: Self.bundle).guestToolsDisc == nil)
     }
 

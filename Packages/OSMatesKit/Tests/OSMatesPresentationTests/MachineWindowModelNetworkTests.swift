@@ -9,7 +9,7 @@ import Testing
 extension MachineWindowModelTests {
     @Test func noticesAMachineWithoutANetwork() async throws {
         let (model, machine, run) = try await running()
-        try await until { model.networkNotice == .off }
+        try await eventually(timeout: .seconds(3)) { model.networkNotice == .off }
         try await stop(model, machine, run)
         #expect(model.networkNotice == nil)
     }
@@ -38,7 +38,7 @@ extension MachineWindowModelTests {
         let (model, machine, run) = try await runningOnNAT()
         #expect(model.networkNotice == nil)
         machine.emit(.networkLost("bridge removed"))
-        try await until { model.networkNotice == .noInternet }
+        try await eventually(timeout: .seconds(3)) { model.networkNotice == .noInternet }
         try await stop(model, machine, run)
     }
 
@@ -46,7 +46,7 @@ extension MachineWindowModelTests {
     @Test(arguments: [true, false]) func noticesNothingForAGuestThatDoesNotWarn(macHasNameServers: Bool) async throws {
         let servers = macHasNameServers ? [IPv4Address(0x0808_0808)] : []
         let (model, machine, run) = try await runningOnNAT(hostNetwork: FakeHostNetwork(servers))
-        try await until { model.report.network != nil }
+        try await eventually(timeout: .seconds(3)) { model.report.network != nil }
         let expected: GuestNetwork =
             macHasNameServers ? .connected : .unchecked(reason: "the Mac has no name server")
         #expect(model.report.network == expected)
@@ -60,7 +60,7 @@ extension MachineWindowModelTests {
         let hung = HostNetworkProblem(step: .createNetwork, cause: .noAnswer(afterMilliseconds: 8000))
 
         let start = Task { try await model.start(forThePerson: true) }
-        try await until { launcher.launched.count == 2 }
+        try await eventually(timeout: .seconds(3)) { launcher.launched.count == 2 }
         _ = try await supervisor.checkIn(model.spec.id, worker: 42, control: control)
         try await supervisor.report(.failed, detail: hung.description, startFailure: .network(hung), for: model.spec.id)
 
@@ -80,7 +80,7 @@ extension MachineWindowModelTests {
         try await stop(model, machine, run)
 
         let start = Task { try await model.start(forThePerson: true, withoutNetwork: true) }
-        try await until { launcher.launched.count == 2 }
+        try await eventually(timeout: .seconds(3)) { launcher.launched.count == 2 }
         let assignment = try await supervisor.checkIn(model.spec.id, worker: 42, control: control)
         try await supervisor.report(.running, detail: nil, for: model.spec.id)
 

@@ -1,7 +1,7 @@
 import OSMatesTesting
 import Testing
 
-// keyboard-wake's "fx23" and move to 700 500 on a 2880 x 1800 display, whose window's screen is 1440 x 900.
+// F, X, 2 and 3 typed and a move to 700 500 on a 2880 x 1800 display, whose window's screen is 1440 x 900.
 struct RecordedInputTests {
     static let once = [
         "hook key 46 down 00", "hook key 46 up 80", "hook key 58 down 00", "key F", "key X", "hook key 58 up 80",

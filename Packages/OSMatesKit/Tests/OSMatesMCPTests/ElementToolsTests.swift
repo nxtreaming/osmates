@@ -186,7 +186,7 @@ extension VirtualMachineToolboxTests {
         displayWidth: 1024, displayHeight: 768, scope: .focused,
         elements: [
             AccessibilityElement(
-                ref: "lxtre1", depth: 0, role: .window, native: "frame", name: "lx05 - Thunar",
+                ref: "lxtre1", depth: 0, role: .window, native: "frame", name: "folders - Thunar",
                 box: ElementBox(x: 0, y: 27, width: 650, height: 514), app: "thunar"),
             AccessibilityElement(
                 ref: "lxtre2", depth: 1, role: .table, native: "table", name: "", states: [.focused, .focusable]),

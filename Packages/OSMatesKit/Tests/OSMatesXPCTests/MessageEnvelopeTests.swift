@@ -41,7 +41,7 @@ import XPC
             snapshots: [SnapshotSpace(id: snapshot, usage: SpaceUsage(logical: 64 << 30, allocated: 3 << 30))])
         let machine = MachineConfiguration(
             name: "dev-run", cpuCount: 2, memorySize: 2 << 30, diskSize: 64 << 30,
-            network: .nat(macAddress: MACAddress.randomLocallyAdministered()), account: GuestAccount(user: "dat"),
+            network: .nat(macAddress: MACAddress.randomLocallyAdministered()), account: GuestAccount(user: "me"),
             isEphemeral: true, owner: MachineOwner(processIdentifier: 77, startedAt: .now), ownedByRun: true)
         let status = VirtualMachineStatus(id: machine.id, name: machine.name, state: .stopped)
         let listing = LibraryListing(machines: [ListedMachine(status: status, configuration: machine, space: space)])
@@ -86,7 +86,7 @@ import XPC
         )
         let assignment = MachineAssignment(
             spec: spec, sharedNetwork: NetworkLease(networkName: "lab"),
-            protectedFolders: [URL(filePath: "/Users/dat/Library/Application Support/OSMates/Machines")])
+            protectedFolders: [URL(filePath: "/Users/me/Library/Application Support/OSMates/Machines")])
         let reply = DaemonReply.assignment(assignment)
 
         let decoded = try MessageEnvelope.decode(
@@ -250,7 +250,7 @@ import XPC
     // A recording's video goes to the worker with its file, session and limits, and its summary back (ADR-0101).
     @Test func roundTripsARecordingsVideo() throws {
         let file = URL(
-            filePath: "/Users/dat/Library/Application Support/OSMates/Recordings/m/rec-0123456789ab/video-1.mp4")
+            filePath: "/Users/me/Library/Application Support/OSMates/Recordings/m/rec-0123456789ab/video-1.mp4")
         let session = AgentSessionID.process(
             MachineOwner(processIdentifier: 500, startedAt: Date(timeIntervalSince1970: 100)))
         let limits = VideoLimits(maxBytes: 1 << 30)
@@ -283,7 +283,7 @@ import XPC
 
     // Shares go as settings, and their statuses back from the worker (ADR-0043).
     @Test func roundTripsShareChangesAndStatuses() throws {
-        let share = SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work"), readOnly: true)
+        let share = SharedFolder(name: "work", folder: URL(filePath: "/Users/me/work"), readOnly: true)
         let request = try MessageEnvelope.decode(
             DaemonRequest.self, from: MessageEnvelope.encode(DaemonRequest.changeSetting(.share(share), machine: "win"))
         )
@@ -526,7 +526,7 @@ import XPC
         let endpoint = SSHEndpoint(
             name: "dev", hostName: "dev", system: .linux, home: "/home/other",
             addresses: [IPv4Address("192.168.64.5")].compactMap(\.self),
-            configuration: URL(filePath: "/Users/dat/Library/Application Support/OSMates/SSH/config"))
+            configuration: URL(filePath: "/Users/me/Library/Application Support/OSMates/SSH/config"))
         let reply = try MessageEnvelope.decode(
             DaemonReply.self, from: MessageEnvelope.encode(DaemonReply.sshEndpoint(endpoint)))
         guard case .sshEndpoint(let decoded) = reply.body else {
@@ -715,7 +715,7 @@ extension MessageEnvelopeTests {
             return HandedFile(handle: try FileHandle(forReadingFrom: url), name: "disk-\(index).vmdk")
         }
         return HandedSource(
-            folder: "/Users/dat/Windows 11", chosen: files.first?.name,
+            folder: "/Users/me/Windows 11", chosen: files.first?.name,
             entries: files.map(\.name) + ["Windows 11.vmx.lck"], files: files)
     }
 
@@ -788,7 +788,7 @@ extension MessageEnvelopeTests {
         func roundTrip<Message: Codable>(_ message: Message) throws -> Message {
             try MessageEnvelope.decode(Message.self, from: MessageEnvelope.encode(message)).body
         }
-        let change = MachineSettingChange.disc(.insert(URL(filePath: "/Users/dat/x.iso"), drive: 2, force: true))
+        let change = MachineSettingChange.disc(.insert(URL(filePath: "/Users/me/x.iso"), drive: 2, force: true))
         guard
             case .changeSetting(let decoded, let machine) = try roundTrip(
                 DaemonRequest.changeSetting(change, machine: "dev"))

@@ -45,14 +45,6 @@ import Testing
         var frames: [ViewFrame] { all.compactMap { if case .frame(let frame) = $0 { frame } else { nil } } }
     }
 
-    func eventually(_ condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(20)
-        while !(await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(await condition())
-    }
-
     @Test func aGuestsFramesReachAViewOnlyAgainstItsReservationsAndASpanAsksForAFullFrame() async throws {
         let channel = FakeCaptureChannel()
         let display = Display()
@@ -68,9 +60,9 @@ import Testing
         let picture = try await source.open(UUID()) { written.add($0) }
 
         #expect(written.all.first == .held(.agentNotUp), "nothing yet from the guest")
-        try await eventually { channel.given == [2] }
+        try await eventually(timeout: .seconds(20)) { channel.given == [2] }
         Self.send([Self.format] + Self.frame(1, full: true), on: channel)
-        try await eventually { written.frames.count == 1 }
+        try await eventually(timeout: .seconds(20)) { written.frames.count == 1 }
         #expect(written.all.contains(.resumed))
         let first = try #require(written.frames.first)
         #expect(first.isKeyFrame && first.epoch == DisplayEpoch(rawValue: 7))
@@ -78,11 +70,11 @@ import Testing
 
         // One frame out, one reservation free: the second frame needs no new credit, and none comes before an ack.
         Self.send(Self.frame(2, full: false, shade: 0x80), on: channel)
-        try await eventually { written.frames.count == 2 }
+        try await eventually(timeout: .seconds(20)) { written.frames.count == 2 }
         try await Task.sleep(for: .milliseconds(100))
         #expect(channel.given == [2] && channel.credits == 0, "both reservations taken")
         try await picture.received(.ack(sequence: first.sequence, dropped: false))
-        try await eventually { channel.given == [2, 1] }
+        try await eventually(timeout: .seconds(20)) { channel.given == [2, 1] }
 
         // A span's end asks for a full frame by token, with a credit whatever the reservations, and a frame read
         // before the guest read the request encodes nothing.
@@ -91,21 +83,21 @@ import Testing
         display.state.withLock { state in
             state = DisplayState(frame: FrameID(epoch: DisplayEpoch(rawValue: 8), number: 1), width: 1280, height: 800)
         }
-        try await eventually { channel.fullsAsked == 1 }
+        try await eventually(timeout: .seconds(20)) { channel.fullsAsked == 1 }
         let before = written.frames.count
         Self.send(Self.frame(3, full: true, token: 0), on: channel)
         try await Task.sleep(for: .milliseconds(200))
         #expect(written.frames.count == before, "read before the guest read the request")
         // The viewer's acknowledgment keeps the view's frames younger than a second, as ViewLedger needs.
         try await picture.received(.ack(sequence: written.frames[1].sequence, dropped: false))
-        try await eventually { channel.credits >= 1 }
+        try await eventually(timeout: .seconds(20)) { channel.credits >= 1 }
         Self.send(Self.frame(4, full: true, token: 1), on: channel)
-        try await eventually { written.frames.last?.epoch == DisplayEpoch(rawValue: 8) }
+        try await eventually(timeout: .seconds(20)) { written.frames.last?.epoch == DisplayEpoch(rawValue: 8) }
         #expect(written.frames.last?.isKeyFrame == true)
         #expect(opens.withLock { $0 } == 1, "one connection throughout")
 
         await picture.end()
-        try await eventually { channel.isClosed }
+        try await eventually(timeout: .seconds(20)) { channel.isClosed }
     }
 
     // A connection that closes holds the view on its last frame; the next one's full frame resumes it.
@@ -121,19 +113,19 @@ import Testing
             timing: GuestScreenSource.Timing(reconnect: .milliseconds(10), display: .milliseconds(10)))
         let written = Written()
         let picture = try await source.open(UUID()) { written.add($0) }
-        try await eventually { opened.withLock { $0.first?.given } == [2] }
+        try await eventually(timeout: .seconds(20)) { opened.withLock { $0.first?.given } == [2] }
         let first = try #require(opened.withLock { $0.first })
         Self.send([Self.format] + Self.frame(1, full: true), on: first)
-        try await eventually { written.frames.count == 1 }
+        try await eventually(timeout: .seconds(20)) { written.frames.count == 1 }
 
         first.fail()
 
-        try await eventually { written.all.contains(.held(.captureFailed)) }
+        try await eventually(timeout: .seconds(20)) { written.all.contains(.held(.captureFailed)) }
         // One reservation is the first frame's, unacknowledged, so the new connection gets one credit.
-        try await eventually { opened.withLock { $0.count == 2 ? $0[1].given : [] } == [1] }
+        try await eventually(timeout: .seconds(20)) { opened.withLock { $0.count == 2 ? $0[1].given : [] } == [1] }
         let second = try #require(opened.withLock { $0.last })
         Self.send([Self.format] + Self.frame(1, full: true), on: second)
-        try await eventually { written.all.filter { $0 == .resumed }.count == 2 }
+        try await eventually(timeout: .seconds(20)) { written.all.filter { $0 == .resumed }.count == 2 }
         #expect(written.frames.last?.isKeyFrame == true)
         await picture.end()
     }
@@ -150,8 +142,8 @@ import Testing
 
         let picture = try await source.open(UUID()) { written.add($0) }
 
-        try await eventually { written.all.contains(.held(.agentTooOld)) }
-        try await eventually { opens.withLock { $0 } >= 2 }
+        try await eventually(timeout: .seconds(20)) { written.all.contains(.held(.agentTooOld)) }
+        try await eventually(timeout: .seconds(20)) { opens.withLock { $0 } >= 2 }
         await picture.end()
     }
 
@@ -170,14 +162,14 @@ import Testing
 
         let picture = try await source.open(UUID()) { written.add($0) }
 
-        try await eventually { written.frames.count == 1 }
+        try await eventually(timeout: .seconds(20)) { written.frames.count == 1 }
         let first = try #require(written.frames.first)
         #expect(first.isKeyFrame && first.epoch == DisplayEpoch(rawValue: 3))
         #expect(first.mode == ViewPixels(width: 800, height: 600) && first.display == first.mode)
         #expect(written.all.first.map { if case .stream = $0 { true } else { false } } == true)
         try await picture.received(.ack(sequence: first.sequence, dropped: false))
         frame.withLock { $0 = FrameID(epoch: DisplayEpoch(rawValue: 4), number: 1) }
-        try await eventually { written.frames.last?.epoch == DisplayEpoch(rawValue: 4) }
+        try await eventually(timeout: .seconds(20)) { written.frames.last?.epoch == DisplayEpoch(rawValue: 4) }
         #expect(written.frames.last?.isKeyFrame == true)
         await picture.end()
     }

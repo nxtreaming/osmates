@@ -36,7 +36,6 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
         var releasedStableWaits = 0
         var screenshots = 0
         var stableWaits = 0
-        var failure: String?
         var stopped: Set<VirtualMachineID> = []
         var videoStarts: [(machine: VirtualMachineID, file: URL, session: AgentSessionID, limits: VideoLimits)] = []
         var videoStops: [(machine: VirtualMachineID, session: AgentSessionID)] = []
@@ -89,11 +88,6 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
     // Each screenshot waits while this holds, as one from a worker that does not answer, until cancelled.
     public func holdCaptures(_ holds: Bool) {
         state.withLock { $0.holdsCaptures = holds }
-    }
-
-    // Captures fail with this reason; nil lets them go.
-    public func failCaptures(_ reason: String?) {
-        state.withLock { $0.failure = reason }
     }
 
     // Waits for a still display return only at their timeout, or once released.
@@ -216,11 +210,8 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
         state.withLock { $0.leases[machine] }
     }
 
-    private func shown(_ machine: VirtualMachineID) throws -> Shown {
-        try state.withLock { state in
-            if let failure = state.failure { throw Failure(description: failure) }
-            return state.shown[machine] ?? Shown(frame: 0, png: Data())
-        }
+    private func shown(_ machine: VirtualMachineID) -> Shown {
+        state.withLock { $0.shown[machine] ?? Shown(frame: 0, png: Data()) }
     }
 
     public func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
@@ -235,12 +226,12 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
         if delay > .zero {
             try await Task.sleep(for: delay)
         }
-        let shown = try shown(id)
+        let shown = shown(id)
         return Screenshot(png: shown.png, width: 1280, height: 800, frame: shown.frame)
     }
 
     public func displayState(of id: VirtualMachineID) async throws -> DisplayState {
-        let shown = try shown(id)
+        let shown = shown(id)
         return DisplayState(frame: shown.frame, width: 1280, height: 800, undrawn: shown.undrawn)
     }
 
@@ -257,7 +248,7 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
                 try await Task.sleep(for: .milliseconds(5))
             }
         }
-        let shown = try shown(id)
+        let shown = shown(id)
         return DisplayWait(
             state: DisplayState(frame: shown.frame, width: 1280, height: 800, undrawn: shown.undrawn),
             isSatisfied: !holds)

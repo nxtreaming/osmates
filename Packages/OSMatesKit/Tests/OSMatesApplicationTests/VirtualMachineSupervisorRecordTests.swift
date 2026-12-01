@@ -142,7 +142,7 @@ extension VirtualMachineSupervisorTests {
         await images.holdRequests()
         let creation = Task { try await supervisor.createMachine(linuxRequest()) }
 
-        try await until {
+        try await eventually {
             (try? await supervisor.events(after: nil, of: "dev", waiting: .zero))?.map(\.kind) == [.creationStarted]
         }
 

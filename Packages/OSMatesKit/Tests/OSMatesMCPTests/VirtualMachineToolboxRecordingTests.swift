@@ -8,7 +8,7 @@ import Testing
     @Test func vmInfoSaysWhatTheMachineRecords() {
         var machine = MachineConfiguration(
             name: "deb", operatingSystem: .linux, cpuCount: 2, memorySize: 4 << 30, diskSize: 16 << 30, network: nil,
-            account: GuestAccount(user: "dat"))
+            account: GuestAccount(user: "me"))
         machine.recording = .video
         let info = MachineInfo(
             status: VirtualMachineStatus(id: machine.id, name: "deb", state: .stopped), configuration: machine)

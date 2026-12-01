@@ -173,7 +173,7 @@ extension IntegrationTests {
 
         @Test(.timeLimit(.minutes(60))) func xfce() async throws {
             let environment = try #require(environment)
-            let name = "lx03-xfce-\(UUID().uuidString.prefix(6).lowercased())"
+            let name = "desktop-xfce-\(UUID().uuidString.prefix(6).lowercased())"
             defer { release(name, row: "xfce", in: environment) }
             let created = try await create(
                 [
@@ -283,12 +283,12 @@ extension IntegrationTests {
         func checkTheDialog(
             on name: String, typingFirst: Bool = false, session: MCPSession, in environment: IntegrationEnvironment
         ) async throws -> Bool? {
-            let (prompt, typed, early) = ("lx03 click and type", "hello from lx03", "typed before a click")
+            let (prompt, typed, early) = ("lab3 click and type", "hello from lab3", "typed before a click")
             let started = try session.call(
                 "vm_exec",
                 [
                     "vm": name, "desktop": true, "background": true,
-                    "argv": ["zenity", "--entry", "--title", "LX03", "--text", prompt],
+                    "argv": ["zenity", "--entry", "--title", "LAB3", "--text", prompt],
                 ])
             let job = try #require(
                 (started["structuredContent"] as? [String: Any])?["job"] as? String, "\(MCPSession.text(of: started))")
@@ -356,8 +356,7 @@ extension IntegrationTests {
             try await screenLine(text, on: name, session: session, in: environment)?.box
         }
 
-        // Vision reads a sans-serif l and I alike, as it read the prompt's lx03 as Ix03; 1 and | go with them, and
-        // case is folded.
+        // Vision reads a sans-serif l and I alike; 1 and | go with them, and case is folded.
         static func ocrGlyphs(_ text: String) -> String {
             String(text.map { "Il1|".contains($0) ? "l" : $0 }).lowercased()
         }
@@ -628,7 +627,7 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(80)), arguments: WaylandRow.selected)
         func wayland(_ row: WaylandRow) async throws {
             let environment = try #require(environment)
-            let name = "lx03-\(row.rawValue)-\(UUID().uuidString.prefix(6).lowercased())"
+            let name = "desktop-\(row.rawValue)-\(UUID().uuidString.prefix(6).lowercased())"
             defer { release(name, row: row.rawValue, in: environment) }
             let created = try await create(
                 [

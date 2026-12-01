@@ -4,10 +4,10 @@ import Testing
 
 @testable import MetalProbeCore
 
-// scripts/test/benchmark-fixtures holds a guest's and a Mac's report, which test-benchmark.sh feeds benchmark.py.
+// The macOS fixture run holds a guest's and a Mac's report, which test-benchmark.sh feeds benchmark.py.
 @Suite struct ReportTests {
     static let fixtures = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().deletingLastPathComponent().appending(path: "benchmark-fixtures")
+        .deletingLastPathComponent().deletingLastPathComponent().appending(path: "benchmark-fixtures/runs/macOS")
 
     @Test(arguments: ["metal-guest.json", "metal-mac.json"])
     func benchmarkPyReadsWhatTheProbePrints(fixture: String) throws {

@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesHypervisor
@@ -51,13 +52,6 @@ import Testing
         }
     }
 
-    func eventually(_ condition: () -> Bool) async throws {
-        for _ in 0..<200 where !condition() {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(condition())
-    }
-
     @Test func countsTheMacsUTCWithoutAFile() async throws {
         let clock = clock()
         expectReads(clock, offset: 0)
@@ -82,7 +76,7 @@ import Testing
             load(clock, offset: index.isMultiple(of: 2) ? 10 : 20)
         }
         #expect(kept() == 0, "nothing before the interval")
-        try await eventually { clock.saves == 1 }
+        try await eventually(timeout: .seconds(2)) { clock.saves == 1 }
         #expect(kept().map { abs($0 - 20) <= 1 } == true, "\(String(describing: kept()))")
         try await Task.sleep(for: .milliseconds(700))
         #expect(clock.saves == 1)
@@ -168,7 +162,7 @@ import Testing
         let clock = clock(file: file)
         clock.load(25200)
         expectReads(clock, offset: 25200)
-        try await eventually { clock.saves == 1 }
+        try await eventually(timeout: .seconds(2)) { clock.saves == 1 }
         #expect(kept() == 25200)
         clock.load(25200)
         clock.flush()

@@ -185,7 +185,7 @@ import Testing
         let mac = try await macOS("mac", installedOn: "27.0 (26A100)")
         let job = try await world.jobs.startJob(
             .startMachine(name: "mac", readiness: .running, options: StartOptions()))
-        try await world.eventually { launches(of: mac) == 1 }
+        try await eventually(timeout: .seconds(20)) { launches(of: mac) == 1 }
         _ = try await world.supervisor.checkIn(mac.id, worker: 7, control: FakeMachineControl())
 
         try await world.supervisor.report(
@@ -219,7 +219,7 @@ import Testing
         #expect(failure.suggestion == "Start base on the Mac it was installed on, or make a new macOS machine here.")
         #expect(failure.actions.isEmpty)
         #expect(world.launcher.launched.isEmpty)
-        try await world.eventually {
+        try await eventually(timeout: .seconds(20)) {
             try await world.library.machines().map(\.id) == [base.id]
         }
     }

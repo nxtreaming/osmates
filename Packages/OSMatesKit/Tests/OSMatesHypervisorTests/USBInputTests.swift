@@ -133,7 +133,7 @@ import Testing
         try await Self.looksAgain(at: clock)
         #expect(input.tablet.backlog.waiting == 0, "the move waits for the keyboard")
         clock.advance(by: .milliseconds(1))
-        try await Self.until { input.tablet.backlog.waiting == 1 }
+        try await eventually(every: .milliseconds(1)) { input.tablet.backlog.waiting == 1 }
 
         #expect(
             input.tablet.transferIn(endpoint: 1, length: 8)
@@ -169,19 +169,19 @@ import Testing
         defer { first.cancel() }
 
         // A's key up waits for the guest to take its key down, for the idle timeout on the clock.
-        try await Self.until { input.keyboard.backlog.waiting == 1 }
+        try await eventually(every: .milliseconds(1)) { input.keyboard.backlog.waiting == 1 }
         try await Self.looksAgain(at: clock)
         clock.advance(by: USBInput.idleTimeout - .milliseconds(1))
         try await Self.looksAgain(at: clock)
         #expect(input.keyboard.backlog.waiting == 1, "the key up waits")
         clock.advance(by: .milliseconds(1))
-        try await Self.until { input.keyboard.backlog.waiting == 2 }
+        try await eventually(every: .milliseconds(1)) { input.keyboard.backlog.waiting == 2 }
         try await Self.value(of: first)
 
         // The clock stands still from here, so a second wait would never end.
         let second = Task { try await input.perform([.press(Keystroke(.b))], width: 800, height: 600) }
         defer { second.cancel() }
-        try await Self.until { input.keyboard.backlog.waiting == 4 }
+        try await eventually(every: .milliseconds(1)) { input.keyboard.backlog.waiting == 4 }
         try await Self.value(of: second)
     }
 
@@ -316,13 +316,13 @@ import Testing
         for index in expected.indices {
             if index > 0 {
                 // Counted from the take, the slot would be 14 ms after the last.
-                try await Self.until { clock.sleepers == 1 }
+                try await eventually(every: .milliseconds(1)) { clock.sleepers == 1 }
                 clock.advance(by: .milliseconds(5))
                 try #require(clock.sleepers == 1, "report \(index) went before its slot")
                 clock.advance(by: .milliseconds(1))
                 try #require(clock.sleepers == 0, "report \(index) waits past its slot")
             }
-            try await Self.until { input.keyboard.backlog.waiting == 1 }
+            try await eventually(every: .milliseconds(1)) { input.keyboard.backlog.waiting == 1 }
             clock.advance(by: .milliseconds(4))
             if case .completed(let report) = input.keyboard.transferIn(endpoint: 1, length: 8) {
                 taken.append(report)
@@ -380,7 +380,7 @@ import Testing
         defer { typing.cancel() }
 
         // C's key down waits for a take that never comes.
-        try await Self.until { input.keyboard.backlog == (waiting: 1, taken: 4) }
+        try await eventually(every: .milliseconds(1)) { input.keyboard.backlog == (waiting: 1, taken: 4) }
         try await Self.looksAgain(at: budgetClock)
         budgetClock.advance(by: budget - .milliseconds(1))
         try await Self.looksAgain(at: budgetClock)
@@ -389,14 +389,6 @@ import Testing
 
         await #expect(throws: InputError.keysTakenTooSlowly(pressed: 3, of: 8)) { try await Self.value(of: typing) }
         #expect(input.keyboard.backlog == (waiting: 2, taken: 4))
-    }
-
-    static func until(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !condition(), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(1))
-        }
-        try #require(condition())
     }
 
     // A task's value, which the test's time limit ends by cancelling the task, as awaiting it alone would not.
@@ -411,7 +403,7 @@ import Testing
     // A wait looked at the clock twice more, so it has seen where the clock last moved to.
     static func looksAgain(at clock: ManualClock) async throws {
         let before = clock.looks
-        try await until { clock.looks >= before + 2 }
+        try await eventually(every: .milliseconds(1)) { clock.looks >= before + 2 }
     }
 
     // A guest that takes each report 50 ms late: typing stops at the request's budget with what went, in the middle of
@@ -432,9 +424,9 @@ import Testing
         // The guest takes a report once the keyboard has waited 50 ms of the clock for it.
         var reports: [Data] = []
         while !ended.value {
-            try await Self.until { ended.value || input.keyboard.backlog.waiting > 0 }
+            try await eventually(every: .milliseconds(1)) { ended.value || input.keyboard.backlog.waiting > 0 }
             let looks = clock.looks
-            try await Self.until { ended.value || clock.looks >= looks + 2 }
+            try await eventually(every: .milliseconds(1)) { ended.value || clock.looks >= looks + 2 }
             guard !ended.value else { break }
             clock.advance(by: .milliseconds(50))
             if case .completed(let report) = input.keyboard.transferIn(endpoint: 1, length: 8) {

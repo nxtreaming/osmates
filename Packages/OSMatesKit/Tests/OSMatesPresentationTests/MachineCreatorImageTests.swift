@@ -24,9 +24,9 @@ extension MachineCreatorModelTests {
     ) async throws -> MachineCreatorModel {
         MachineCreatorModel(
             service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake, takenNames: taken,
-            defaultUser: "dat", organizationImages: images,
+            defaultUser: "me", organizationImages: images,
             logins: { repositories in
-                repositories.isEmpty ? [:] : ["registry.example.com": RegistryCredential(username: "dat", secret: "s")]
+                repositories.isEmpty ? [:] : ["registry.example.com": RegistryCredential(username: "me", secret: "s")]
             })
     }
 
@@ -46,7 +46,7 @@ extension MachineCreatorModelTests {
         await model.loadOrganizationImages()
         #expect(model.organizationImages == [Self.organizationImage()] && model.hasOrganizationSection)
         #expect(model.organizationImageProblems.map(\.repository) == ["ghcr.io/acme/x"])
-        #expect(images.credentials == [["registry.example.com": RegistryCredential(username: "dat", secret: "s")]])
+        #expect(images.credentials == [["registry.example.com": RegistryCredential(username: "me", secret: "s")]])
     }
 
     @Test func noRepositoryShowsNothingAndARefusalShowsWhy() async throws {
@@ -95,7 +95,7 @@ extension MachineCreatorModelTests {
         #expect(machine.origin?.name == "templates-1-0-2")
         let pull = try #require(await pulls.pulls.first)
         #expect(pull.reference.description == "\(Self.repository)@\(Self.imageDigest)")
-        #expect(pull.credential == RegistryCredential(username: "dat", secret: "s"))
+        #expect(pull.credential == RegistryCredential(username: "me", secret: "s"))
         #expect(model.pullProgress == nil)
     }
 

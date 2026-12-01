@@ -445,7 +445,15 @@ extension IntegrationTests {
         }
 
         // Calibration and checks use the same transfers, integrity checks and CPU accounting.
-        @Test(.timeLimit(.minutes(90))) func keepsItsThroughput() async throws {
+        // OSMATES_EGRESS_CALIBRATE_TO names a new file for the bounds a passing run writes;
+        // OSMATES_EGRESS_CALIBRATION names such a file to check against.
+        @Test(
+            .enabled(
+                if: ProcessInfo.processInfo.environment["OSMATES_EGRESS_CALIBRATE_TO"] != nil
+                    || ProcessInfo.processInfo.environment["OSMATES_EGRESS_CALIBRATION"] != nil,
+                "Set OSMATES_EGRESS_CALIBRATE_TO or OSMATES_EGRESS_CALIBRATION."),
+            .timeLimit(.minutes(90)))
+        func keepsItsThroughput() async throws {
             let environment = try #require(environment)
             let settings = ProcessInfo.processInfo.environment
             let calibrationOutput = settings["OSMATES_EGRESS_CALIBRATE_TO"]

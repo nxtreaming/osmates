@@ -10,7 +10,7 @@ import Testing
     @Test func vmInfoSaysWhetherTheMachineKeepsTheMacAwake() {
         var machine = MachineConfiguration(
             name: "runner", operatingSystem: .linux, cpuCount: 2, memorySize: 4 << 30, diskSize: 16 << 30,
-            network: nil, account: GuestAccount(user: "dat"))
+            network: nil, account: GuestAccount(user: "me"))
         let status = VirtualMachineStatus(id: machine.id, name: "runner", state: .running)
         #expect(
             VirtualMachineToolbox.describe(MachineInfo(status: status, configuration: machine)).description.contains(
@@ -26,7 +26,7 @@ import Testing
     @Test func saysWhenAMachineStartsAtLogin() {
         var machine = MachineConfiguration(
             name: "runner", operatingSystem: .linux, cpuCount: 2, memorySize: 4 << 30, diskSize: 16 << 30,
-            network: nil, account: GuestAccount(user: "dat"))
+            network: nil, account: GuestAccount(user: "me"))
         let status = VirtualMachineStatus(id: machine.id, name: "runner", state: .stopped)
         let line = "Starts without a window when the person logs in to the Mac, and resumes if it was suspended."
         #expect(
@@ -48,7 +48,7 @@ import Testing
     @Test func saysWhenAMachineHasAcceleration() {
         var machine = MachineConfiguration(
             name: "desk", operatingSystem: .linux, cpuCount: 2, memorySize: 4 << 30, diskSize: 16 << 30,
-            network: nil, display: DisplaySpec(width: 1280, height: 800), account: GuestAccount(user: "dat"))
+            network: nil, display: DisplaySpec(width: 1280, height: 800), account: GuestAccount(user: "me"))
         let status = VirtualMachineStatus(id: machine.id, name: "desk", state: .stopped)
         func info() -> String {
             VirtualMachineToolbox.describe(MachineInfo(status: status, configuration: machine)).description
@@ -71,7 +71,7 @@ import Testing
     @Test func saysAMachineThatDoesNotTakeItWontStart() {
         var base = MachineConfiguration(
             name: "winbase", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
-            network: nil, display: DisplaySpec(width: 2880, height: 1800, scale: 2), account: GuestAccount(user: "dat"))
+            network: nil, display: DisplaySpec(width: 2880, height: 1800, scale: 2), account: GuestAccount(user: "me"))
         base.acceleratedGraphics = true
         let status = VirtualMachineStatus(id: base.id, name: "winbase", state: .stopped)
         let info = VirtualMachineToolbox.describe(MachineInfo(status: status, configuration: base)).description
@@ -88,7 +88,7 @@ import Testing
             var clone = MachineConfiguration(
                 name: "gpu3d-dev", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
                 network: nil, display: DisplaySpec(width: 2880, height: 1800, scale: 2),
-                account: GuestAccount(user: "dat"), origin: MachineOrigin(machine: VirtualMachineID(), name: "winbase"))
+                account: GuestAccount(user: "me"), origin: MachineOrigin(machine: VirtualMachineID(), name: "winbase"))
             clone.acceleratedGraphics = true
             let status = VirtualMachineStatus(id: clone.id, name: "gpu3d-dev", state: .stopped)
             let info = VirtualMachineToolbox.describe(MachineInfo(status: status, configuration: clone)).description
@@ -105,7 +105,7 @@ import Testing
             var clone = MachineConfiguration(
                 name: "gpu3d-dev", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
                 network: nil, display: DisplaySpec(width: 2880, height: 1800, scale: 2),
-                account: GuestAccount(user: "dat"), origin: MachineOrigin(machine: VirtualMachineID(), name: "winbase"))
+                account: GuestAccount(user: "me"), origin: MachineOrigin(machine: VirtualMachineID(), name: "winbase"))
             clone.acceleratedGraphics = true
             let other = LinearTextureAlignment(format: "R10G10B10A2", bytes: 8)
             let refusal = AcceleratedGraphicsError.windowsSurfaceRows(other)
@@ -140,7 +140,7 @@ import Testing
     @Test func saysWhenAWatchdogRestartsTheMachine() {
         var machine = MachineConfiguration(
             name: "server", operatingSystem: .linux, cpuCount: 2, memorySize: 4 << 30, diskSize: 16 << 30,
-            network: nil, account: GuestAccount(user: "dat"))
+            network: nil, account: GuestAccount(user: "me"))
         let status = VirtualMachineStatus(id: machine.id, name: "server", state: .running)
         func info() -> String {
             VirtualMachineToolbox.describe(MachineInfo(status: status, configuration: machine)).description

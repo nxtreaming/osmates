@@ -108,10 +108,10 @@ import Testing
         let address = try #require(MACAddress("02:05:a7:de:00:02"))
         let configuration = MachineConfiguration(
             name: "base", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, network: .nat(macAddress: address),
-            account: GuestAccount(user: "dat"))
+            account: GuestAccount(user: "me"))
         let bundle = try await store.create(
             configuration, rootDiskFrom: image,
-            seed: CloudInitSeed(instanceID: "instance-1", hostname: "base", user: "dat", macAddress: address))
+            seed: CloudInitSeed(instanceID: "instance-1", hostname: "base", user: "me", macAddress: address))
         try Self.write([0], into: bundle.variableStore)
         let template = try await library.makeTemplate(configuration)
         let before = try Self.digests(of: bundle)

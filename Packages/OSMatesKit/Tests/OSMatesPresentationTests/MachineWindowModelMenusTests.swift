@@ -21,9 +21,9 @@ extension MachineWindowModelTests {
         #expect(model.shortcuts == .pc, "the answer shows at once")
 
         _ = try await supervisor.change(.egress(.mode(.blocked)), of: "dev")
-        try await until { model.egressMode == .blocked }
+        try await eventually(timeout: .seconds(3)) { model.egressMode == .blocked }
         _ = try await supervisor.change(.shortcuts(.mac), of: "dev")
-        try await until { model.shortcuts == .mac }
+        try await eventually(timeout: .seconds(3)) { model.shortcuts == .mac }
     }
 
     // osmatesd's reads do not wait for its changes: a read that began before a change from here answered does not undo
@@ -35,13 +35,13 @@ extension MachineWindowModelTests {
         service.holdReads(2)
         let waiting = Task { try await model.waitUntilReplaced() }
         defer { waiting.cancel() }
-        try await until { service.heldReads == 1 }
+        try await eventually(timeout: .seconds(3)) { service.heldReads == 1 }
 
         try await model.setShortcuts(.pc)
         #expect(model.shortcuts == .pc)
         service.releaseReads()
 
-        try await until { service.heldReads == 1 && service.calls("info") == 2 }
+        try await eventually(timeout: .seconds(3)) { service.heldReads == 1 && service.calls("info") == 2 }
         #expect(model.shortcuts == .pc, "the older read's answer is dropped")
         service.releaseReads()
     }
@@ -54,20 +54,20 @@ extension MachineWindowModelTests {
         try await stop(model, machine, run)
         let waiting = Task { try await model.waitUntilReplaced() }
         defer { waiting.cancel() }
-        try await until { service.calls("info") == 1 && service.calls("events") >= 2 }
+        try await eventually(timeout: .seconds(3)) { service.calls("info") == 1 && service.calls("events") >= 2 }
         service.holdChanges()
         service.holdReads(1)
         let change = Task { try await model.setShortcuts(.pc) }
-        try await until { service.heldChanges == 1 }
+        try await eventually(timeout: .seconds(3)) { service.heldChanges == 1 }
         let asked = service.calls("events")
         service.inject([
             VirtualMachineEvent(sequence: .max, machine: model.spec.id, name: "dev", kind: .settingsChanged)
         ])
 
-        try await until { service.calls("events") >= asked + 2 }
+        try await eventually(timeout: .seconds(3)) { service.calls("events") >= asked + 2 }
         #expect(service.calls("info") == 1, "no read while the change is under way")
         service.releaseChanges()
-        try await until { service.heldReads == 1 }
+        try await eventually(timeout: .seconds(3)) { service.heldReads == 1 }
         service.releaseReads()
         try await change.value
         #expect(model.shortcuts == .pc)
@@ -118,7 +118,7 @@ extension MachineWindowModelTests {
         let machine = try #require(engine.machines.first)
         machine.holdSuspends()
         let quit = Task { try await model.quit(.suspend, remembering: preference) }
-        try await until { machine.suspends.count == 1 }
+        try await eventually(timeout: .seconds(3)) { machine.suspends.count == 1 }
 
         let settled = Task {
             await model.quitSettled()

@@ -117,14 +117,6 @@ final class UpdateWorld: Sendable {
             Task { try? await supervisor.report(.stopped, detail: nil, for: machine.id) }
         }
     }
-
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(20)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
 }
 
 extension UpdatePlan {

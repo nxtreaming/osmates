@@ -94,14 +94,6 @@ import Testing
         lines.filter { $0.type == .screen && (cause == nil || $0.cause == cause) }
     }
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(try await condition())
-    }
-
     func event(_ kind: VirtualMachineEvent.Kind) -> VirtualMachineEvent {
         VirtualMachineEvent(sequence: 1, machine: Self.machine.id, name: "dev", kind: kind)
     }
@@ -181,7 +173,7 @@ import Testing
         await serve(recorder, call(11, "info"))
         #expect(source.lookups == 1)
         recorder.note(event(.settingsChanged))
-        try await eventually { source.lookups == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { source.lookups == 2 }
         await serve(recorder, call(12, "info"))
         #expect(source.lookups == 2)
     }
@@ -242,7 +234,7 @@ import Testing
         await recorder.served(20, .failed)
         show(5)
         recorder.note(event(.controlResumed(holder: "claude-code")))
-        try await eventually { !screens(.resumed).isEmpty }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { !screens(.resumed).isEmpty }
         #expect(screens(.resumed).first?.seq == nil && screens(.resumed).first?.frame == Self.frame(5))
     }
 
@@ -269,7 +261,7 @@ import Testing
         try await Task.sleep(for: .milliseconds(50))
         #expect(screens(.after).isEmpty, "the display is not still yet")
         source.releaseStableWaits()
-        try await eventually { !screens(.after).isEmpty }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { !screens(.after).isEmpty }
         #expect(screens(.after).first?.seq == 21 && screens(.after).first?.frame == Self.frame(2))
     }
 
@@ -281,11 +273,11 @@ import Testing
         await recorder.willServe(call(20, "perform", changes: true))
         await recorder.leaseStarted(lease, screen: true)
         await recorder.served(20, .ok)
-        try await eventually { screens(.lease).count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { screens(.lease).count == 1 }
         let other = FrameID(epoch: FakeRecordingSource.Shown.epoch.next(), number: 1)
         source.show(FakeRecordingSource.Shown(frame: other, png: Self.png(2)), on: Self.machine.id)
         await serve(recorder, call(21, "perform", changes: true))
-        try await eventually { screens(.after).count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { screens(.after).count == 1 }
         #expect(screens(.lease).first?.frame == Self.frame(1) && screens(.after).first?.frame == other)
     }
 
@@ -308,13 +300,13 @@ import Testing
         source.delayCaptures(.seconds(1))
         show(4)
         await serve(recorder, call(40, "perform", id: "9", changes: true))
-        try await eventually { source.screenshots == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { source.screenshots == 1 }
         try await Task.sleep(for: .milliseconds(100))
         // The key down's screen is being taken, for 1 s; the key up does not wait for it.
         let keyUp = ContinuousClock.now
         await serve(recorder, call(41, "perform", id: "9", changes: true))
         #expect(ContinuousClock.now - keyUp < .milliseconds(500), "a key up of the same call waits for nothing")
-        try await eventually { !screens(.after).isEmpty }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { !screens(.after).isEmpty }
     }
 
     // Before the display is still, a request of the same call moves the pending screen after itself.
@@ -326,7 +318,7 @@ import Testing
         await serve(recorder, call(42, "perform", id: "10", changes: true))
         await serve(recorder, call(43, "perform", id: "10", changes: true))
         source.releaseStableWaits()
-        try await eventually { screens(.after).map(\.seq) == [43] }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { screens(.after).map(\.seq) == [43] }
     }
 
     @Test func usesTheAgentsScreenshotAsThePendingAfterScreen() async throws {
@@ -350,7 +342,7 @@ import Testing
         await serve(recorder, call(51, "info", tool: "vm_info"))
         #expect(screens(.after).isEmpty)
         source.releaseStableWaits()
-        try await eventually { screens(.after).map(\.seq) == [50] }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { screens(.after).map(\.seq) == [50] }
     }
 
     @Test func skipsAnAfterScreenOnAnUnchangedFrame() async throws {
@@ -372,7 +364,7 @@ import Testing
         recorder.note(event(.state(.running, detail: "restarted")))
         try await Task.sleep(for: .milliseconds(50))
         await serve(recorder, call(21, "perform", changes: true))
-        try await eventually { screens(.after).count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { screens(.after).count == 1 }
         #expect(screens(.after).first?.frame == Self.frame(1), "frame 1 names another picture after the restart")
     }
 
@@ -381,7 +373,7 @@ import Testing
         hold()
         show(2, undrawn: "macOS draws no window of the machine")
         await serve(recorder, call(20, "perform", changes: true))
-        try await eventually { lines.contains { $0.type == .missed } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { lines.contains { $0.type == .missed } }
         let missed = try #require(lines.first { $0.type == .missed })
         #expect(missed.what == "screen" && missed.reason == "macOS draws no window of the machine")
         #expect(source.stableWaits == 0 && source.screenshots == 0)
@@ -407,12 +399,6 @@ import Testing
         #expect(store.files(of: id).filter { $0.hasPrefix("screens/") }.count == 1)
     }
 
-    // A wait for the recorder's own steps, which the clock of the limits does not count.
-    func until(_ condition: () -> Bool) async throws {
-        try #require(
-            try await Waiting.until(on: ContinuousClock(), timeout: .seconds(30), every: .milliseconds(5), condition))
-    }
-
     // The worker never answers the capture; the request waits for it until the limit passes on a clock only the test
     // moves, and no longer.
     @Test func boundsTheCaptureBeforeARequestTo2Seconds() async throws {
@@ -431,7 +417,7 @@ import Testing
             served.withLock { $0 = true }
         }
 
-        try await until { limitClock.sleepers == 1 }
+        try await eventually(every: .milliseconds(5)) { limitClock.sleepers == 1 }
         limitClock.advance(by: Self.limits.captureLimit - .milliseconds(1))
         #expect(limitClock.sleepers == 1, "the capture's limit has not passed")
         #expect(!served.value, "the request waits for the capture")
@@ -451,11 +437,11 @@ import Testing
         await recorder.willServe(call(20, "perform", changes: true))
         let starting = Task { await recorder.leaseStarted(lease, screen: true) }
 
-        try await until { limitClock.sleepers == 1 }
+        try await eventually(every: .milliseconds(5)) { limitClock.sleepers == 1 }
         limitClock.advance(by: Self.limits.captureLimit)
         await starting.value
         // A held screenshot ends only when its capture is cancelled.
-        try await until { source.endedScreenshots == 1 }
+        try await eventually(every: .milliseconds(5)) { source.endedScreenshots == 1 }
         let missed = lines.filter { $0.type == .missed }
         #expect(missed.count == 1 && missed.first?.reason?.hasPrefix("the capture took longer") == true, "\(missed)")
         #expect(screens(.lease).isEmpty, "the capture past its limit keeps nothing")
@@ -707,7 +693,7 @@ import Testing
         let auditStore = FakeAuditStore()
         let trail = AuditTrail(
             store: auditStore, heads: FakeAuditHeads(),
-            identity: AuditTrail.Identity(build: "b", version: "1", processIdentifier: 1, account: "dat"))
+            identity: AuditTrail.Identity(build: "b", version: "1", processIdentifier: 1, account: "me"))
         await trail.open()
         var second = Self.machine
         second.id = VirtualMachineID()
@@ -729,7 +715,7 @@ import Testing
         off.setting = .off
         source.add(off)
         recorder.note(event(.settingsChanged))
-        try await eventually { lines.last?.closeReason == .settingOff }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { lines.last?.closeReason == .settingOff }
         await serve(recorder, call(11, "info"))
         #expect(store.ids.count == 1, "nothing opens while it is off")
     }
@@ -739,7 +725,9 @@ import Testing
         await serve(recorder, call(10, "info"))
         source.remove(Self.machine.id)
         recorder.note(event(.deleted))
-        try await eventually { lines.last?.closeReason == .machineDeleted }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            lines.last?.closeReason == .machineDeleted
+        }
         #expect(store.ids.count == 1)
     }
 
@@ -872,7 +860,7 @@ import Testing
         await recorder.start()
         #expect(store.ids == [aging])
         clock.advance(minutes: 24 * 60)
-        try await eventually { store.ids.isEmpty }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { store.ids.isEmpty }
         #expect(removed.map(\.id) == [aging] && removed.map(\.reason) == ["age"])
         await recorder.closeAll(.osmatesdExit)
     }
@@ -886,7 +874,7 @@ import Testing
         #expect(store.ids == [older])
         await serve(recorder, call(5, "screenshot", tool: "screen_capture"), .screenshot(shot(5, bytes: 400)))
         await recorder.sessionEnded(Self.session)
-        try await eventually { !store.ids.contains(older) }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { !store.ids.contains(older) }
         #expect(removed.first?.id == older && removed.first?.reason == "total", "\(removed)")
     }
 }

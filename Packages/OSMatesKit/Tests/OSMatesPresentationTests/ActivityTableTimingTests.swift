@@ -220,7 +220,7 @@ struct ActivityTableTimingTests {
         let clock = clock
         trail = AuditTrail(
             store: store, heads: heads,
-            identity: AuditTrail.Identity(build: "b", version: "1", processIdentifier: 1, account: "dat"),
+            identity: AuditTrail.Identity(build: "b", version: "1", processIdentifier: 1, account: "me"),
             now: { clock.now })
     }
 
@@ -639,7 +639,7 @@ struct ActivityTableTimingTests {
         let clock = clock
         let small = AuditTrail(
             store: store, heads: heads,
-            identity: AuditTrail.Identity(build: "b", version: "1", processIdentifier: 1, account: "dat"),
+            identity: AuditTrail.Identity(build: "b", version: "1", processIdentifier: 1, account: "me"),
             retention: AuditRetention(fileSize: 16 << 10), now: { clock.now })
         await small.open()
         for index in 0..<1_500 {

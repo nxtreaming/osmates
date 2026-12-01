@@ -48,7 +48,9 @@ import Testing
             .workspaceDiffTaken(path: "/marker", changes: 0, returnPaths: 0, atStop: true), VirtualMachineID(),
             "marker")
         notices.note(marker)
-        try await eventually { changes.value.contains { $0.id == .diff(marker.sequence, startedAt: Self.start) } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            changes.value.contains { $0.id == .diff(marker.sequence, startedAt: Self.start) }
+        }
     }
 
     // What changed besides the settling markers.
@@ -62,14 +64,6 @@ import Testing
         try await notices.notices(after: nil, waiting: .zero, delivering: true).notices.filter {
             if case .diffTaken(_, "marker", _, _, _) = $0.subject { false } else { true }
         }
-    }
-
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(try await condition())
     }
 
     func creation(
@@ -248,7 +242,7 @@ import Testing
 
         let noted = ContinuousClock.now
         note(notices, .guestUnresponsive, id, "dev")
-        try await eventually { seen.contains { $0.id == .hang(id) } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.contains { $0.id == .hang(id) } }
 
         #expect(ContinuousClock.now - noted >= Self.short.hangWait)
         #expect(seen.first?.subject == .notResponding(machine: id, name: "dev", hasDisplay: true, worker: 77))
@@ -265,7 +259,7 @@ import Testing
         note(notices, .state(.running, detail: "Taking a snapshot."), id, "dev")
         note(notices, .state(.running, detail: "Its network is lost."), id, "dev")
 
-        try await eventually { seen.contains { $0.id == .hang(id) } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.contains { $0.id == .hang(id) } }
     }
 
     @Test(arguments: [
@@ -303,7 +297,7 @@ import Testing
         source.set([listed(id, "dev")])
         note(notices, .state(.running, detail: nil), id, "dev")
         note(notices, .guestUnresponsive, id, "dev")
-        try await eventually { seen.contains { $0.id == .hang(id) } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.contains { $0.id == .hang(id) } }
     }
 
     // The Mac's sleep holds a machine, but not for room, so it warns of nothing (ADR-0109).
@@ -315,7 +309,7 @@ import Testing
         defer { running.cancel() }
 
         note(notices, .state(.paused, detail: PauseReason.hostAsleep.description), id, "dev")
-        try await eventually { source.freeReads >= 3 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { source.freeReads >= 3 }
         try await settle(notices)
 
         #expect(seen.isEmpty)
@@ -330,15 +324,19 @@ import Testing
         defer { running.cancel() }
 
         note(notices, .guestUnresponsive, id, "dev")
-        try await eventually { seen.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.count == 1 }
         note(notices, .agentConnected(agent: "0.2.0"), id, "dev")
-        try await eventually { seen.last?.isWithdrawn == true }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.last?.isWithdrawn == true }
 
         note(notices, .guestUnresponsive, id, "dev")
-        try await eventually { seen.count == 3 && seen.last?.isWithdrawn == false }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            seen.count == 3 && seen.last?.isWithdrawn == false
+        }
         source.set([listed(id, "dev", state: .paused, pause: .person)])
         note(notices, .state(.paused, detail: nil), id, "dev")
-        try await eventually { seen.count == 4 && seen.last?.isWithdrawn == true }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            seen.count == 4 && seen.last?.isWithdrawn == true
+        }
     }
 
     @Test func anAgentsMachineGetsNoHangNotice() async throws {
@@ -361,9 +359,9 @@ import Testing
         defer { running.cancel() }
 
         note(notices, .guestUnresponsive, id, "dev")
-        try await eventually { seen.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.count == 1 }
         note(notices, .agentConnected(agent: "0.2.0"), id, "dev")
-        try await eventually { seen.count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.count == 2 }
         for _ in 0..<2 {
             note(notices, .guestUnresponsive, id, "dev")
             try await Task.sleep(for: Self.short.hangWait * 5)
@@ -384,11 +382,11 @@ import Testing
         defer { running.cancel() }
 
         note(notices, .guestUnresponsive, id, "dev")
-        try await eventually { seen.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.count == 1 }
         note(notices, .agentConnected(agent: "0.2.0"), id, "dev")
-        try await eventually { seen.count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.count == 2 }
         note(notices, .guestUnresponsive, id, "dev")
-        try await eventually { seen.count == 3 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.count == 3 }
 
         let (first, again) = (seen[0], seen[2])
         #expect(again.id == .hang(id) && !again.isWithdrawn)
@@ -404,7 +402,7 @@ import Testing
         defer { running.cancel() }
 
         note(notices, .guestUnresponsive, id, "dev")
-        try await eventually { seen.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.count == 1 }
         note(notices, .agentConnected(agent: "0.2.0"), id, "dev")
         note(notices, .guestUnresponsive, id, "dev")
         try await Task.sleep(for: timing.hangWait * 2)
@@ -424,18 +422,18 @@ import Testing
         let (_, running) = makeNotices()
         defer { running.cancel() }
 
-        try await eventually { seen.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.count == 1 }
         #expect(seen.first?.id == .room && seen.first?.title == "Macintosh HD is almost full")
         #expect(
             seen.first?.subject == .roomRunningLow(volume: "Macintosh HD", free: UInt64(13.9 * Double(Self.gibibyte))))
 
         source.setFree(15 * Self.gibibyte)
         let reads = source.freeReads
-        try await eventually { source.freeReads >= reads + 3 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { source.freeReads >= reads + 3 }
         #expect(seen.count == 1)
 
         source.setFree(16 * Self.gibibyte)
-        try await eventually { seen.count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.count == 2 }
         #expect(seen.last?.isWithdrawn == true)
     }
 
@@ -446,14 +444,14 @@ import Testing
         source.setFree(5 * Self.gibibyte)
         let (notices, running) = makeNotices()
         defer { running.cancel() }
-        try await eventually { seen.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.count == 1 }
 
         source.set([
             listed(dev, "dev", state: .paused, pause: .volumeLow(path: "/d/disk.img", resumesAt: mark)),
             listed(win, "win11", state: .paused, pause: .volumeLow(path: "/w/disk.img", resumesAt: mark)),
         ])
         note(notices, .state(.paused, detail: nil), dev, "dev")
-        try await eventually { seen.count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.count == 2 }
         #expect(
             seen.last?.subject
                 == .pausedForRoom(volume: "Macintosh HD", names: ["dev", "win11"], full: false, resumesAt: mark))
@@ -464,7 +462,7 @@ import Testing
         full.source.setFree(1 << 20)
         let (_, other) = full.makeNotices()
         defer { other.cancel() }
-        try await full.eventually { full.seen.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { full.seen.count == 1 }
         #expect(full.seen.first?.body.hasSuffix("once there is room.") == true)
         #expect(full.seen.first?.title == "dev paused for disk space")
     }
@@ -478,12 +476,12 @@ import Testing
         source.setFree(5 * Self.gibibyte)
         let (notices, running) = makeNotices()
         defer { running.cancel() }
-        try await eventually { seen.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.count == 1 }
         #expect(seen.first?.title == "dev paused for disk space")
 
         source.set([NoticeMachine]())
         note(notices, .state(.stopped, detail: nil), id, "dev")
-        try await eventually { seen.count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.count == 2 }
         #expect(seen.last?.id == .room && seen.last?.isWithdrawn == true)
         let reads = source.freeReads
         try await Task.sleep(for: Self.short.roomCheck * 5)
@@ -494,11 +492,11 @@ import Testing
         lifted.source.setFree(5 * Self.gibibyte)
         let (other, otherRunning) = lifted.makeNotices()
         defer { otherRunning.cancel() }
-        try await lifted.eventually { lifted.seen.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { lifted.seen.count == 1 }
         lifted.source.setFree(20 * Self.gibibyte)
         lifted.source.set([lifted.listed(id, "dev")])
         lifted.note(other, .state(.running, detail: nil), id, "dev")
-        try await lifted.eventually { lifted.seen.count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { lifted.seen.count == 2 }
         #expect(lifted.seen.last?.id == .room && lifted.seen.last?.isWithdrawn == true)
     }
 
@@ -508,13 +506,13 @@ import Testing
         source.setFree(12 * Self.gibibyte)
         let (_, running) = makeNotices()
         defer { running.cancel() }
-        try await eventually { seen.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.count == 1 }
         source.setFree(20 * Self.gibibyte)
-        try await eventually { seen.count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.count == 2 }
 
         source.setFree(12 * Self.gibibyte)
         let reads = source.freeReads
-        try await eventually { source.freeReads >= reads + 3 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { source.freeReads >= reads + 3 }
         #expect(seen.count == 2)
 
         let again = NoticesTests()
@@ -524,12 +522,12 @@ import Testing
         again.source.setFree(12 * Self.gibibyte)
         let (_, other) = again.makeNotices(timing)
         defer { other.cancel() }
-        try await again.eventually { again.seen.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { again.seen.count == 1 }
         again.source.setFree(20 * Self.gibibyte)
-        try await again.eventually { again.seen.count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { again.seen.count == 2 }
         try await Task.sleep(for: .milliseconds(60))
         again.source.setFree(12 * Self.gibibyte)
-        try await again.eventually { again.seen.count == 3 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { again.seen.count == 3 }
     }
 
     @Test func anInstallationAloneStartsTheRoomCheck() async throws {
@@ -538,13 +536,13 @@ import Testing
         let (_, running) = makeNotices()
         defer { running.cancel() }
 
-        try await eventually { source.freeReads >= 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { source.freeReads >= 2 }
     }
 
     @Test func theRoomCheckEndsWithTheRun() async throws {
         source.set([listed(VirtualMachineID(), "dev")])
         let (_, running) = makeNotices()
-        try await eventually { source.freeReads >= 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { source.freeReads >= 2 }
 
         running.cancel()
         try await Task.sleep(for: .milliseconds(100))
@@ -627,7 +625,7 @@ import Testing
         try await settle(notices)
         #expect(seen.map(\.id) == [.login(dev), .login(ci)])
         #expect(seen.first?.subject == .notStartedAtLogin(machine: dev, name: "dev", explanation: explanation))
-        try await eventually { presenter.openings.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { presenter.openings.count == 1 }
 
         note(notices, .state(.starting, detail: nil), dev, "dev")
         try await settle(notices)
@@ -690,7 +688,7 @@ import Testing
 
         note(
             notices, .workspaceDiffTaken(path: "/d", changes: 1, returnPaths: 0, atStop: true), VirtualMachineID(), "s")
-        try await eventually { presenter.openings.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { presenter.openings.count == 1 }
     }
 
     @Test func opensAtMostOncePer10Minutes() async throws {
@@ -703,7 +701,7 @@ import Testing
                 VirtualMachineID(), "s")
         }
         try await settle(notices)
-        try await eventually { presenter.openings.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { presenter.openings.count == 1 }
         try await Task.sleep(for: .milliseconds(50))
 
         #expect(presenter.openings.count == 1)
@@ -718,12 +716,12 @@ import Testing
         note(
             notices, .workspaceDiffTaken(path: "/d0", changes: 1, returnPaths: 0, atStop: true), VirtualMachineID(), "s"
         )
-        try await eventually { presenter.openings.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { presenter.openings.count == 1 }
         try await Task.sleep(for: .milliseconds(60))
         note(
             notices, .workspaceDiffTaken(path: "/d1", changes: 1, returnPaths: 0, atStop: true), VirtualMachineID(), "s"
         )
-        try await eventually { presenter.openings.count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { presenter.openings.count == 2 }
     }
 
     @Test func opensOnceTheAppStoppedFollowing() async throws {
@@ -736,7 +734,7 @@ import Testing
         try await Task.sleep(for: .milliseconds(60))
         note(
             notices, .workspaceDiffTaken(path: "/d", changes: 1, returnPaths: 0, atStop: true), VirtualMachineID(), "s")
-        try await eventually { presenter.openings.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { presenter.openings.count == 1 }
     }
 
     @Test func opensNoAppWhileOneFollowsOrNotificationsAreOff() async throws {
@@ -810,14 +808,14 @@ import Testing
         source.setFree(12 * Self.gibibyte)
         let (notices, running) = makeNotices()
         defer { running.cancel() }
-        try await eventually { seen.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.count == 1 }
         let taken = try #require(seen.first)
 
         source.set([
             listed(id, "dev", state: .paused, pause: .volumeLow(path: "/d/disk.img", resumesAt: 6 * Self.gibibyte))
         ])
         note(notices, .state(.paused, detail: nil), id, "dev")
-        try await eventually { seen.count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { seen.count == 2 }
         await notices.handleNotice(.room, sequence: taken.sequence)
 
         let room = try #require(try await current(notices).first { $0.id == .room })
@@ -833,7 +831,7 @@ import Testing
         let taken = event(
             .workspaceDiffTaken(path: "/d", changes: 1, returnPaths: 0, atStop: true), VirtualMachineID(), "s")
         notices.note(taken)
-        try await eventually { !seen.isEmpty }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { !seen.isEmpty }
 
         let sequence = try #require(seen.first?.sequence)
         await notices.handleNotice(.diff(taken.sequence, startedAt: Self.start), sequence: sequence)
@@ -852,7 +850,7 @@ import Testing
                 notices, .workspaceDiffTaken(path: "/d\(index)", changes: 1, returnPaths: 0, atStop: true),
                 VirtualMachineID(), "s")
         }
-        try await eventually { changes.value.count == Notice.kept + 5 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { changes.value.count == Notice.kept + 5 }
 
         let page = try await notices.notices(after: nil, waiting: .zero, delivering: true)
         #expect(page.notices.count == Notice.kept)

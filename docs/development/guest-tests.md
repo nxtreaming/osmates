@@ -305,7 +305,7 @@ rows go to `.cache/integration-attachments/disk-formats` as CSV. While a row run
 `scripts/test/network-matrix.sh` runs `IntegrationTests.NetworkStart` with the Mac in each state of the network matrix:
 the firewall's stealth mode on and off, InternetSharing stopped and killed as a start begins, and a WireGuard bed in
 split, split-DNS and full variants, then a full-tunnel VPN you already use, if any; `--probe` runs the diagnostic probe of
-`scripts/probes/nw03` instead, `--row` one row, such as `stealth-off-after-restart` right after a restart, and
+`scripts/probes/network-start` instead, `--row` one row, such as `stealth-off-after-restart` right after a restart, and
 `--windows <machine>` adds a Windows clone. It asks for your password once, uses root only for `socketfilterfw`,
 `kill`, `killall` and `wg-quick`, and its trap puts the firewall, InternetSharing and the tunnel back however it ends.
 In the sharing-hung row it asks you to press Start Without Network in the library. Once macOS's network sharing
@@ -475,11 +475,11 @@ The share tests of `IntegrationTests.CloudImages` and the workspace tests of `In
 their Debian guests with apt, which needs the guest's network; `sharesAFolderUnderAGitWorkload` makes a repository of
 20,000 files and 300 commits on the Mac first. For the macOS suite's agent test executable and `OSMATES_AGENT_TESTS_MACOS`, see
 [macOS share tests](guest-agent.md#macos-share-tests).
-`scripts/probes/dv02/probe.sh` is the diagnostic probe of Virtualization.framework's shares, run on a Linux and a macOS
-machine ([ADR-0082](../adr/0082-workspaces-and-shares-on-virtualization.md)).
+`scripts/probes/shared-folders/probe.sh` is the diagnostic probe of Virtualization.framework's shares, run on a Linux
+and a macOS machine ([ADR-0082](../adr/0082-workspaces-and-shares-on-virtualization.md)).
 
 `IntegrationTests.Discs` inserts, ejects and changes discs on a library Debian 13 machine it makes, and on a clone of
-the macOS base when `OSMATES_MACOS_BASE` names one; `scripts/probes/fx04-disc` is the diagnostic probe of
+the macOS base when `OSMATES_MACOS_BASE` names one; `scripts/probes/usb-disc` is the diagnostic probe of
 Virtualization.framework's USB discs and saved memory
 ([ADR-0152](../adr/0152-optical-disc-changes-while-running.md)).
 

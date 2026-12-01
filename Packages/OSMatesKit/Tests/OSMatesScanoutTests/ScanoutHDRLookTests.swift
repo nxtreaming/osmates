@@ -14,7 +14,9 @@ import Testing
 @MainActor
 @Suite(
     .serialized, .timeLimit(.minutes(5)),
-    .enabled(if: ProcessInfo.processInfo.environment["OSMATES_HDR_LOOK"] != nil))
+    .enabled(
+        if: ProcessInfo.processInfo.environment["OSMATES_HDR_LOOK"] != nil,
+        "Set OSMATES_HDR_LOOK to the seconds to show the pattern."))
 struct ScanoutHDRLookTests {
     static let (width, height) = (1280, 720)
 

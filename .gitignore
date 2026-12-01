@@ -19,3 +19,6 @@ xcuserdata/
 /osmates-agent/macos/capture/.build/
 /osmates-agent/fuzz/target/
 /osmates-agent/fuzz/artifacts/
+
+# Wrangler's local cache
+.cloudflare/

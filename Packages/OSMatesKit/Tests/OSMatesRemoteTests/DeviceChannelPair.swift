@@ -92,7 +92,3 @@ final class MemoryDeviceChannel: DeviceChannel, Sendable {
         }
     }
 }
-
-struct TestFailure: Error, CustomStringConvertible {
-    let description: String
-}

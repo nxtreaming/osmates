@@ -49,14 +49,6 @@ import Testing
         await withCheckedContinuation { continuation in gpu.afterQueuedWork { continuation.resume() } }
     }
 
-    func eventually(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !condition(), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(condition())
-    }
-
     // MARK: - Pacing
 
     @Test func presentsEachChangeOnceAndOneAtATime() {
@@ -105,7 +97,7 @@ import Testing
         let presenter = ScanoutPresenter(source: gpu, layer: layer)
         layer.drawableSize = CGSize(width: 128, height: 96)
         presenter.tick()
-        try await eventually { presenter.presented == 1 }
+        try await eventually(every: .milliseconds(5)) { presenter.presented == 1 }
         #expect(renderer.current.presents.map(\.frame) == [GPUFrame()], "black without a scanout")
         presenter.tick()
         presenter.tick()
@@ -114,16 +106,16 @@ import Testing
 
         try await show(gpu)
         presenter.tick()
-        try await eventually { presenter.presented == 2 }
+        try await eventually(every: .milliseconds(5)) { presenter.presented == 2 }
         let shown = try #require(renderer.current.presents.last)
         #expect(shown.frame.scanout?.resource == 1 && shown.width == 128 && shown.height == 96)
         try await flush(gpu)
         presenter.tick()
-        try await eventually { presenter.presented == 3 }
+        try await eventually(every: .milliseconds(5)) { presenter.presented == 3 }
 
         layer.drawableSize = CGSize(width: 256, height: 192)
         presenter.tick()
-        try await eventually { presenter.presented == 4 }
+        try await eventually(every: .milliseconds(5)) { presenter.presented == 4 }
         let resized = try #require(renderer.current.presents.last)
         #expect(resized.width == 256 && resized.height == 192)
 
@@ -134,7 +126,7 @@ import Testing
         #expect(renderer.current.presents.count == 4, "a window off screen draws nothing")
         presenter.isVisible = { true }
         presenter.tick()
-        try await eventually { presenter.presented == 5 }
+        try await eventually(every: .milliseconds(5)) { presenter.presented == 5 }
     }
 
     // An unsignalled present holds the next a second at most; a failed one waits for the display to change.
@@ -157,13 +149,13 @@ import Testing
         renderer.update { $0.holdsEvents = false }
         presenter.tick(at: start + PresentPacer.staleAfter)
         // The event's value passes both presents.
-        try await eventually { presenter.presented == 2 }
+        try await eventually(every: .milliseconds(5)) { presenter.presented == 2 }
         #expect(renderer.current.presents.count == 2)
 
         renderer.update { $0.failing = [.present] }
         try await flush(gpu)
         presenter.tick()
-        try await eventually { presenter.pacer.inFlight == nil }
+        try await eventually(every: .milliseconds(5)) { presenter.pacer.inFlight == nil }
         #expect(gpu.counters.rendererErrors == 1)
         presenter.tick()
         await settled(gpu)
@@ -171,7 +163,7 @@ import Testing
         renderer.update { $0.failing = [] }
         try await flush(gpu)
         presenter.tick()
-        try await eventually { presenter.presented == 3 }
+        try await eventually(every: .milliseconds(5)) { presenter.presented == 3 }
     }
 
     // MARK: - The frame's hand-off
@@ -186,7 +178,7 @@ import Testing
         #expect(presenter.isPresenting, "the first frame is due")
         presenter.tick()
         #expect(layer.drawables.count == 1)
-        try await eventually { presenter.presented == 1 }
+        try await eventually(every: .milliseconds(5)) { presenter.presented == 1 }
         let first = try #require(layer.drawables.first)
         #expect(first.presentCount == 1 && source.current.presents.map(\.width) == [2880])
         #expect(source.current.presents.map(\.height) == [1800])
@@ -197,7 +189,7 @@ import Testing
         source.draw()
         #expect(presenter.isPresenting)
         presenter.tick()
-        try await eventually { presenter.presented == 2 }
+        try await eventually(every: .milliseconds(5)) { presenter.presented == 2 }
         #expect(layer.drawables.map(\.presentCount) == [1, 1], "each drawable shows once")
     }
 
@@ -216,7 +208,7 @@ import Testing
         #expect(layer.drawables.count == 1, "one at a time")
         source.update { $0.holdsEvents = false }
         presenter.tick(at: start + PresentPacer.staleAfter)
-        try await eventually { presenter.presented == 2 }
+        try await eventually(every: .milliseconds(5)) { presenter.presented == 2 }
         #expect(layer.drawables.map(\.presentCount) == [1, 1], "the event's value passes both")
     }
 
@@ -228,7 +220,7 @@ import Testing
         layer.drawableSize = CGSize(width: 64, height: 48)
         let presenter = ScanoutPresenter(source: source, layer: layer)
         presenter.tick()
-        try await eventually { presenter.pacer.inFlight == nil }
+        try await eventually(every: .milliseconds(5)) { presenter.pacer.inFlight == nil }
         #expect(layer.drawables.map(\.presentCount) == [0] && presenter.presented == 0)
         #expect(!presenter.isPresenting, "not again until something changes")
         presenter.tick()
@@ -241,7 +233,7 @@ import Testing
         #expect(layer.drawables.count == 1 && presenter.isPresenting, "no drawable came")
         layer.withholdsDrawables = false
         presenter.tick()
-        try await eventually { presenter.presented == 1 }
+        try await eventually(every: .milliseconds(5)) { presenter.presented == 1 }
         #expect(layer.drawables.map(\.presentCount) == [0, 1])
     }
 
@@ -257,11 +249,11 @@ import Testing
         #expect(layer.drawables.isEmpty && !presenter.isPresenting)
         presenter.isVisible = { true }
         presenter.tick()
-        try await eventually { presenter.presented == 1 }
+        try await eventually(every: .milliseconds(5)) { presenter.presented == 1 }
         layer.drawableSize = CGSize(width: 128, height: 96)
         #expect(presenter.isPresenting, "another size")
         presenter.tick()
-        try await eventually { presenter.presented == 2 }
+        try await eventually(every: .milliseconds(5)) { presenter.presented == 2 }
         #expect(source.current.presents.map(\.width) == [64, 128])
     }
 

@@ -90,14 +90,6 @@ import Testing
         await peer.runEndings()
     }
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(2)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     @Test(arguments: Stage.allCases)
     func aSessionWhoseXPCSessionEndsWhileItOpensIsDetachedAndEnds(_ stage: Stage) async throws {
         let router = router(holding: stage)
@@ -120,7 +112,7 @@ import Testing
             return
         }
         #expect(try await remote.remoteConnections().map(\.attached) == [false])
-        try await eventually { try await remote.remoteConnections().isEmpty }
+        try await eventually(timeout: .seconds(2)) { try await remote.remoteConnections().isEmpty }
         #expect(await access.session(.remote(info.id)) == nil)
     }
 

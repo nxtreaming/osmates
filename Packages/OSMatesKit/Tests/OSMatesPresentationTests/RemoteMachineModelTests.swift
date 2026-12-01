@@ -86,14 +86,6 @@ import Testing
         return model
     }
 
-    func until(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !condition(), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(condition())
-    }
-
     static func frame(
         _ sequence: UInt64, epoch: UInt32 = 1, display: ViewPixels = display, mode: ViewPixels = display,
         key: Bool = false
@@ -110,7 +102,9 @@ import Testing
         channel.workerSends(.mark(milliseconds: 0))
         channel.workerSends(.stream(ViewStreamFormat(size: Self.display, parameterSets: Data([1]))))
         channel.workerSends(Self.frame(1, key: true))
-        try await until { model.picture != nil && model.takesInput }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            model.picture != nil && model.takesInput
+        }
     }
 
     var inputs: [ViewInputItem] {
@@ -121,7 +115,9 @@ import Testing
         let model = model()
         try await showing(model)
         #expect(model.phase == .showing)
-        try await until { channel.writtenToWorker.contains(.ack(sequence: 1, dropped: false)) }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            channel.writtenToWorker.contains(.ack(sequence: 1, dropped: false))
+        }
         #expect(model.picture == .init(epoch: DisplayEpoch(rawValue: 1), display: Self.display, mode: Self.display))
 
         clock.advance(.seconds(5))
@@ -135,7 +131,7 @@ import Testing
         model.key(.down(.a))
         #expect(!model.takesInput && inputs.isEmpty, "no input before the first mark")
         channel.workerSends(.mark(milliseconds: 250))
-        try await until { model.takesInput }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { model.takesInput }
         model.key(.down(.a))
         model.key(.up(.a))
         #expect(inputs.map(\.after) == [250, 250] && inputs.map(\.sequence) == [1, 2])
@@ -147,14 +143,14 @@ import Testing
         #expect(inputs.count == 50)
         channel.workerSends(.stream(ViewStreamFormat(size: Self.display, parameterSets: Data([1]))))
         channel.workerSends(Self.frame(1, key: true))
-        try await until { model.picture != nil }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { model.picture != nil }
         model.pointer(.move, x: 10, y: 10)
         channel.workerSends(.mark(milliseconds: 500))
         try await Task.sleep(for: .milliseconds(20))
         model.pointer(.move, x: 20, y: 20)
         #expect(inputs.count == 50)
         channel.workerSends(.inputDone(through: 50))
-        try await until { inputs.count == 51 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { inputs.count == 51 }
         let move = try #require(inputs.last)
         #expect(move.after == 500, "the replacing move takes the newer move's mark")
         #expect(move.input == .move(to: ViewPoint(epoch: DisplayEpoch(rawValue: 1), x: 38, y: 38)))
@@ -230,7 +226,7 @@ import Testing
         for _ in 0..<10 {
             model.pointer(.scroll(deltaX: 0, deltaY: 0.5), x: 500, y: 312.5)
         }
-        try await until { inputs.count == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { inputs.count == 1 }
         let epoch = DisplayEpoch(rawValue: 1)
         #expect(inputs.first?.input == .scroll(at: ViewPoint(epoch: epoch, x: 960, y: 600), deltaX: 0, deltaY: 5))
         model.pointer(.scroll(deltaX: 1, deltaY: 0), x: 500, y: 312.5)
@@ -252,9 +248,11 @@ import Testing
         let smaller = ViewPixels(width: 1280, height: 800)
         channel.workerSends(.stream(ViewStreamFormat(size: smaller, parameterSets: Data([2]))))
         channel.workerSends(Self.frame(2, epoch: 2, display: smaller, mode: smaller, key: true))
-        try await until { model.picture?.epoch == DisplayEpoch(rawValue: 2) }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            model.picture?.epoch == DisplayEpoch(rawValue: 2)
+        }
         channel.workerSends(.inputDone(through: 50))
-        try await until { inputs.count == 51 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { inputs.count == 51 }
         #expect(
             inputs.last?.input == .buttonDown(.left, at: ViewPoint(epoch: DisplayEpoch(rawValue: 1), x: 960, y: 600)))
     }
@@ -263,14 +261,16 @@ import Testing
         let model = model(system: .macOS)
         try await showing(model)
         channel.workerSends(.held(.locked))
-        try await until { model.phase == .held(.locked) }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { model.phase == .held(.locked) }
         #expect(model.heldExplanation?.problem.description.contains("locked") == true)
         #expect(model.heldOffersSignIn)
         channel.workerSends(Self.frame(2, key: true))
-        try await until { channel.writtenToWorker.contains(.ack(sequence: 2, dropped: false)) }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            channel.writtenToWorker.contains(.ack(sequence: 2, dropped: false))
+        }
         #expect(model.phase == .held(.locked), "a frame or a key frame while held keeps the reason")
         channel.workerSends(.resumed)
-        try await until { model.phase == .showing }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { model.phase == .showing }
         #expect(!model.heldOffersSignIn)
     }
 
@@ -278,7 +278,7 @@ import Testing
         let model = model()
         try await showing(model)
         channel.workerSends(.ended(.machineStopped))
-        try await until { model.phase == .ended(.machineStopped) }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { model.phase == .ended(.machineStopped) }
         #expect(channel.isClosed && !model.isOpen)
 
         let other = FakeViewChannel()
@@ -289,7 +289,7 @@ import Testing
                 control: { _ in }, sessionUndo: { nil }, undoAgentSession: { _, _ in }, power: { _ in }))
         await second.open()
         other.workerSends(.ack(sequence: 1, dropped: false))
-        try await until { second.phase == .ended(.malformed) }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { second.phase == .ended(.malformed) }
     }
 
     @Test func aRefusalSaysWhyAndOpenAgainOpensANewView() async throws {
@@ -308,10 +308,10 @@ import Testing
         try await showing(model)
         #expect(!model.canTakeControl && !model.canResumeAgent)
         channel.workerSends(.lease(ControlSummary(holder: "“codex”", name: "codex", isPaused: false)))
-        try await until { model.canTakeControl }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { model.canTakeControl }
         await model.takeControl()
         channel.workerSends(.lease(ControlSummary(holder: "“codex”", name: "codex", isPaused: true)))
-        try await until { model.canResumeAgent }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { model.canResumeAgent }
         #expect(!model.canTakeControl)
         await model.resumeAgent()
         #expect(asked.controls.withLock { $0 } == [.pause, .resume])
@@ -353,26 +353,28 @@ import Testing
         let epoch = DisplayEpoch(rawValue: 1)
         channel.workerSends(.lease(ControlSummary(holder: "“codex”", name: "codex", isPaused: false)))
         channel.workerSends(.agentPointer(ViewPoint(epoch: epoch, x: 960, y: 600)))
-        try await until { model.agentPointerPlace != nil }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { model.agentPointerPlace != nil }
         // The pixel's centre, through the video's 1000 by 625 points.
         let place = try #require(model.agentPointerPlace)
         #expect(abs(place.x - 960.5 / 1.92) < 0.001 && abs(place.y - 600.5 / 1.92) < 0.001)
 
         channel.workerSends(.agentPointer(ViewPoint(epoch: DisplayEpoch(rawValue: 2), x: 960, y: 600)))
-        try await until { model.agentPointer?.epoch == DisplayEpoch(rawValue: 2) }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            model.agentPointer?.epoch == DisplayEpoch(rawValue: 2)
+        }
         #expect(model.agentPointerPlace == nil, "another epoch than the frame shown")
 
         channel.workerSends(.agentPointer(ViewPoint(epoch: epoch, x: 0, y: 0)))
         channel.workerSends(.held(.locked))
-        try await until { model.phase == .held(.locked) }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { model.phase == .held(.locked) }
         #expect(model.agentPointerPlace == nil, "a held view shows none")
         channel.workerSends(.resumed)
-        try await until { model.agentPointerPlace != nil }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { model.agentPointerPlace != nil }
         let corner = try #require(model.agentPointerPlace)
         #expect(abs(corner.x - 0.5 / 1.92) < 0.001 && abs(corner.y - 0.5 / 1.92) < 0.001)
 
         channel.workerSends(.lease(ControlSummary(holder: "“codex”", name: "codex", isPaused: true)))
-        try await until { model.lease?.isPaused == true }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { model.lease?.isPaused == true }
         #expect(model.agentPointerPlace == nil, "the person has the machine")
     }
 
@@ -384,7 +386,9 @@ import Testing
         await model.endAgentSession()
         #expect(asked.controls.withLock { $0 }.isEmpty, "no agent, nothing to end")
         channel.workerSends(.lease(ControlSummary(holder: "“codex”", name: "codex", isPaused: true)))
-        try await until { model.canEndAgentSession && model.canUndoAgentSession }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            model.canEndAgentSession && model.canUndoAgentSession
+        }
 
         await model.undoAgentSession()
         #expect(model.actionFailure == .noSessionSnapshot)
@@ -429,14 +433,14 @@ import Testing
 
         asked.powerAnswers.withLock { $0 = false }
         let shuttingDown = Task { await model.shutDown() }
-        try await until { model.powering == .shutDown }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { model.powering == .shutDown }
         #expect(!model.canShutDown && !model.canSuspend, "one change at a time")
         asked.powerAnswers.withLock { $0 = true }
         await shuttingDown.value
         #expect(model.powering == nil && asked.powers.withLock { $0 } == [.shutDown])
 
         channel.workerSends(.ended(.machineStopped))
-        try await until { model.phase == .ended(.machineStopped) }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { model.phase == .ended(.machineStopped) }
         model.update(RemoteMachine(id: model.machine.id, name: "win", state: .suspended, system: .windows))
         #expect(model.isMachineOff && model.canStart && !model.canShutDown && model.startAction == .resume)
         model.update(RemoteMachine(id: model.machine.id, name: "win", state: .stopped, system: .windows))
@@ -460,13 +464,13 @@ import Testing
         next.workerSends(.mark(milliseconds: 0))
         next.workerSends(.stream(ViewStreamFormat(size: Self.display, parameterSets: Data([1]))))
         next.workerSends(Self.frame(1, key: true))
-        try await until { model.phase == .showing }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { model.phase == .showing }
 
         // A window closed while its start waits opens nothing.
         model.update(RemoteMachine(id: model.machine.id, name: "win", state: .stopped, system: .windows))
         asked.powerAnswers.withLock { $0 = false }
         let starting = Task { await model.start() }
-        try await until { model.powering == .start }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { model.powering == .start }
         model.close()
         asked.powerAnswers.withLock { $0 = true }
         await starting.value

@@ -19,7 +19,7 @@ import Testing
         book.grants.append(
             PermissionGrant(
                 clientKey: client.key, target: .machine(VirtualMachineID()), scopes: [.observe, .input],
-                folders: [FolderAllowance(path: "/Users/dat/Downloads")], grantedAt: now,
+                folders: [FolderAllowance(path: "/Users/me/Downloads")], grantedAt: now,
                 expiresAt: now.addingTimeInterval(86_400)))
         if sessionGrant {
             book.grants.append(

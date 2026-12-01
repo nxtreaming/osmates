@@ -545,12 +545,12 @@ import Testing
         let supervisor = makeSupervisor()
         let spec = try await runningMachine(supervisor)
 
-        _ = try await supervisor.run(GuestCommand(["id", "-u"], user: "dat"), in: spec.id, machine: spec.name)
+        _ = try await supervisor.run(GuestCommand(["id", "-u"], user: "me"), in: spec.id, machine: spec.name)
         try await supervisor.writeFile(
-            GuestFileWrite(path: "/home/dat/a", offset: 0, data: Data("abc".utf8), truncates: true), in: spec.id)
-        let chunk = try await supervisor.readFile("/home/dat/a", offset: 1, length: 1, in: spec.id)
+            GuestFileWrite(path: "/home/me/a", offset: 0, data: Data("abc".utf8), truncates: true), in: spec.id)
+        let chunk = try await supervisor.readFile("/home/me/a", offset: 1, length: 1, in: spec.id)
 
-        #expect(control.guest.commands == [GuestCommand(["id", "-u"], user: "dat")])
+        #expect(control.guest.commands == [GuestCommand(["id", "-u"], user: "me")])
         var info = try await supervisor.guestInfo(of: spec.id)
         #expect(info.time != nil)
         info.time = nil
@@ -813,7 +813,7 @@ extension VirtualMachineSupervisorTests {
         #expect(boot.restoreImage != nil)
         #expect(assignment.spec.provisioning == nil, "the installer boots no account")
         try await supervisor.reportProgress(0.5, for: id)
-        try await until {
+        try await eventually {
             try await supervisor.creations().map(\.state) == [
                 .inProgress(step: .installingMacOS(fraction: 0.5), job: nil)
             ]
@@ -838,7 +838,7 @@ extension VirtualMachineSupervisorTests {
         _ id: VirtualMachineID, in supervisor: VirtualMachineSupervisor, launches: Int = 2,
         stoppingAt last: CreationStep = .finishing
     ) async throws -> MachineAssignment {
-        try await until { launcher.launched.count == launches }
+        try await eventually(every: .milliseconds(5)) { launcher.launched.count == launches }
         let assignment = try await supervisor.checkIn(id, worker: 10, control: control)
         try await supervisor.report(.running, detail: nil, for: id)
         try await supervisor.reportStep(.installingGuestAgent, for: id)
@@ -1092,9 +1092,9 @@ extension VirtualMachineSupervisorTests {
 
         await #expect(
             throws: ServiceError.invalidSpecification(
-                MachineConfigurationError.invalidName("fx21-cA1").description)
+                MachineConfigurationError.invalidName("clone-A1").description)
         ) {
-            try await supervisor.clone(CloneRequest(source: "dev", name: "fx21-cA1"))
+            try await supervisor.clone(CloneRequest(source: "dev", name: "clone-A1"))
         }
         await #expect(throws: ServiceError.machineExists("dev")) {
             try await supervisor.clone(CloneRequest(source: "dev", name: "dev"))
@@ -1125,7 +1125,7 @@ extension VirtualMachineSupervisorTests {
         launcher.exit(8)
 
         // The record goes after the library's delete, which writes OSMates' ssh_config once the bundle is gone.
-        try await until { try await supervisor.virtualMachines().map(\.name) == ["dev"] }
+        try await eventually { try await supervisor.virtualMachines().map(\.name) == ["dev"] }
         #expect(await store.configurations[clone.id] == nil)
     }
 
@@ -1342,7 +1342,7 @@ extension VirtualMachineSupervisorTests {
         let before = control.performed.count
         Task {
             try? await Task.sleep(for: .milliseconds(50))
-            control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
+            control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
         let waits = control.displayWaits.count
 
@@ -1371,7 +1371,7 @@ extension VirtualMachineSupervisorTests {
             while !control.performed.contains(.type("secret")), ContinuousClock.now < deadline {
                 try? await Task.sleep(for: .milliseconds(10))
             }
-            control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
+            control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
         defer { signingIn.cancel() }
 
@@ -1449,12 +1449,12 @@ extension VirtualMachineSupervisorTests {
         let before = control.performed.count
         Task {
             try? await Task.sleep(for: .milliseconds(50))
-            control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
+            control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
 
         let verification = try await supervisor.signIn("win", assumingLocked: false)
 
-        #expect(verification == Verification(.verified, "dat is already signed in."))
+        #expect(verification == Verification(.verified, "me is already signed in."))
         #expect(Set(control.performed.dropFirst(before)) == [.press(Keystroke(.control))])
     }
 
@@ -1509,7 +1509,7 @@ extension VirtualMachineSupervisorTests {
         let machine = MachineConfiguration(
             name: "mac", operatingSystem: .macOS, cpuCount: 2, memorySize: 4 << 30, diskSize: 64 << 30,
             network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
-            display: DisplaySpec(width: 1920, height: 1200, scale: 2), account: GuestAccount(user: "dat"))
+            display: DisplaySpec(width: 1920, height: 1200, scale: 2), account: GuestAccount(user: "me"))
         try await store.update(machine)
         try secrets.store("secret", for: machine.id.description)
         return machine
@@ -1524,7 +1524,7 @@ extension VirtualMachineSupervisorTests {
         let before = control.performed.count
         Task {
             try? await Task.sleep(for: .milliseconds(50))
-            control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
+            control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
         let waits = control.displayWaits.count
         let frame = try await control.displayState().frame
@@ -1582,7 +1582,7 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         let machine = try await windowsMachine(supervisor)
         try await run(machine, in: supervisor, worker: 11)
-        control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: nil)
+        control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: nil)
         let before = control.performed.count
 
         let unasked = try await supervisor.signIn("win", assumingLocked: false)
@@ -1593,8 +1593,8 @@ extension VirtualMachineSupervisorTests {
         #expect(asked.status == .unverified && asked.evidence.hasPrefix("The password was typed"))
         #expect(control.performed.count == before + 4)
 
-        control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
-        #expect(try await supervisor.signIn("win", assumingLocked: true).evidence == "dat is already signed in.")
+        control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
+        #expect(try await supervisor.signIn("win", assumingLocked: true).evidence == "me is already signed in.")
         #expect(control.performed.count == before + 4)
     }
 
@@ -1619,12 +1619,12 @@ extension VirtualMachineSupervisorTests {
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
         Task {
             try? await Task.sleep(for: .milliseconds(50))
-            control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: nil)
+            control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: nil)
         }
 
         let verification = try await supervisor.signIn("win", assumingLocked: false)
 
-        #expect(verification == Verification(.verified, "The guest agent reports dat signed in at the login screen."))
+        #expect(verification == Verification(.verified, "The guest agent reports me signed in at the login screen."))
     }
 
     @Test func describesAMachine() async throws {

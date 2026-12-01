@@ -17,7 +17,7 @@ import Testing
         let clock = clock
         trail = AuditTrail(
             store: store, heads: heads,
-            identity: AuditTrail.Identity(build: "abc", version: "1.0", processIdentifier: 4242, account: "dat"),
+            identity: AuditTrail.Identity(build: "abc", version: "1.0", processIdentifier: 4242, account: "me"),
             now: { clock.now })
     }
 
@@ -33,20 +33,12 @@ import Testing
         await trail.end(ticket, .ok, detail: [:])
     }
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     // `dev` made, used by name and by identifier, then deleted; `other` beside it.
     func deletedMachine() async throws -> VirtualMachineID {
         await trail.open()
         var machine = MachineConfiguration(
             name: "dev", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, network: nil,
-            account: GuestAccount(user: "dat"))
+            account: GuestAccount(user: "me"))
         machine.isEphemeral = true
         machine.creator = "claude-key"
         machine.origin = MachineOrigin(machine: VirtualMachineID(), name: "base")
@@ -306,7 +298,7 @@ import Testing
         clock.advance(minutes: 0.2 / 60)
         let restarted = AuditTrail(
             store: store, heads: heads,
-            identity: AuditTrail.Identity(build: "abc", version: "1.0", processIdentifier: 4243, account: "dat"),
+            identity: AuditTrail.Identity(build: "abc", version: "1.0", processIdentifier: 4243, account: "me"),
             now: { [clock] in clock.now })
         await restarted.open()
         try #require(store.names.count == 2)

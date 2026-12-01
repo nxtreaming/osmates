@@ -37,7 +37,7 @@ extension IntegrationTests {
             defer { session.close() }
             _ = try session.raw(
                 "initialize",
-                ["protocolVersion": "2025-06-18", "capabilities": [String: Any](), "clientInfo": ["name": "sf11"]])
+                ["protocolVersion": "2025-06-18", "capabilities": [String: Any](), "clientInfo": ["name": "guestdata"]])
             let listed = try MCPSession.result(in: try session.raw("tools/list", [:]))
             let discovered = try session.raw("server/discover")
             var problems: [String] = []

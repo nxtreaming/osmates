@@ -50,7 +50,9 @@ import Testing
         // An HCI event on interrupt 0x81.
         #expect(device.transferIn(endpoint: 1, length: 16) == .pending)
         connection.send(.success(Data([0x0E, 0x04, 0x01, 0x03, 0x0C, 0x00])), on: 0x81)
-        #expect(try await Self.eventually { device.transferIn(endpoint: 1, length: 16) != .pending })
+        try await eventually(timeout: .seconds(5), every: .milliseconds(5)) {
+            device.transferIn(endpoint: 1, length: 16) != .pending
+        }
         #expect(device.isochronousIn(endpoint: 0x83, maximum: 17) == .failed)
         #expect(connection.isochronousTransfers.isEmpty)
     }
@@ -185,11 +187,5 @@ import Testing
         for packet in frame {
             #expect(device.isochronousIn(endpoint: 0x81, maximum: 1920) == .moved(Data(packet)))
         }
-    }
-
-    // MARK: - Helpers
-
-    static func eventually(_ condition: @escaping () -> Bool) async throws -> Bool {
-        try await Waiting.until(on: ContinuousClock(), timeout: .seconds(5), every: .milliseconds(5), condition)
     }
 }

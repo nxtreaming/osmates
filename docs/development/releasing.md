@@ -17,14 +17,10 @@ its SBOM and to WinFsp's source, which it puts beside the DMG
 ([ADR-0087](../adr/0087-open-source-notices-and-sbom.md)), then the release before it on its channel, from the
 appcast, and the guide's way back to it
 ([ADR-0094](../adr/0094-snapshots-before-machine-version-changes.md)).
+
 ## Build and publish
 
-After the merge, tag the merge commit `v<version>`, or `v<version>-beta.<n>` for Sparkle's beta channel, and push the
-tag: `.github/workflows/release.yml` checks that the commit is on `main` and has that `MARKETING_VERSION`, runs the
-targets below on it, `make release`, `make publish` and `make announce`, then moves the branch `site` to the tag through
-GitHub's refs API, which osmates.com publishes the docs from. GitHub refuses that move with the job's token when it crosses a change to `.github/workflows`: then the job
-fails and prints the `git push --force origin <tag>^{commit}:refs/heads/site` to run by hand. If a release stops
-before it publishes, delete its tag before you tag that version again. The same targets make a release on a Mac:
+After the merge, make the release on a Mac from the merge commit on `main`:
 
 ```sh
 make release VERSION=0.2.0 CHANNEL=beta      # .build/release/0.2.0: the notarized DMG, its checks, dSYMs, appcast
@@ -32,6 +28,18 @@ make publish VERSION=0.2.0                  # uploads feed/ to the bucket behind
 make announce VERSION=0.2.0                 # posts docs/releases/0.2.0.md to #osmates-releases, or skips without the webhook
 make sbom DMG=<image>                       # a disk image's SPDX document and WinFsp's source beside it, by hand
 ```
+
+Once it is published, tag the merge commit `<tag>`: `v<version>`, or `v<version>-beta.<n>` for Sparkle's beta channel.
+Push the tag and move the branch `site`, which osmates.com publishes the docs from, to it:
+
+```sh
+git tag -m "OSMates <version>" <tag> <commit>
+git push origin <tag>
+git push origin <tag>^{commit}:refs/heads/site
+```
+
+Git refuses the move when `site` has a docs fix cherry-picked since the last release. The tag's commit has that fix
+from `main`, so add `--force`.
 
 ## Channels and downloads
 
@@ -106,12 +114,15 @@ may carry a profile.
 ### First release
 
 A missing appcast can mean an unconfigured bucket, so the command stops without one. For the first release, use
-`make release VERSION=0.1.0 CHANNEL=beta FIRST_RELEASE=1`, made on a Mac: `release.yml` never sets `FIRST_RELEASE`, so
-the first release cannot come from a tag. After its `make publish`, run `make announce VERSION=0.1.0` with
-`DISCORD_RELEASES_WEBHOOK` set to the webhook URL, then tag it `v0.1.0-beta.1` and push the tag: the release job sees the
-disk image in the bucket, skips the build and the announcement, and only moves `site`. It skips only the newest version
-of the published appcast, on the tag's channel, with no tag of that version on another commit. It stops at
-a disk image the appcast doesn't list, which a publish cut off before its appcast leaves.
+`make release VERSION=0.1.0 CHANNEL=beta FIRST_RELEASE=1`. After its `make publish`, run `make announce VERSION=0.1.0`
+with `DISCORD_RELEASES_WEBHOOK` set to the webhook URL, then tag it `v0.1.0-beta.1`, push the tag and move `site` to it,
+which creates the branch:
+
+```sh
+git tag -m "OSMates 0.1.0" v0.1.0-beta.1 <commit>
+git push origin v0.1.0-beta.1
+git push origin v0.1.0-beta.1^{commit}:refs/heads/site
+```
 
 ## Signing credentials
 
@@ -149,17 +160,12 @@ without a tester's token, so `scripts/release/appcast.sh` reads the published ap
 published disk image with `head-object`, through `scripts/release/r2.sh`, and `release.sh` hands the four values to it alone,
 never to the build. `make publish` uploads what the bucket does not have, and stops at a file the bucket
 has with other bytes, since the appcast describes the local one: once a disk image is up, its version is spent, and a
-release made again needs a new `MARKETING_VERSION`. The release job takes the same credentials from repository secrets:
-`DEVELOPER_ID_P12` (one `.p12` with both identities, base64) and `DEVELOPER_ID_P12_PASSWORD`,
-`WORKER_PROVISIONING_PROFILE` (the worker's `.provisionprofile`, base64), `APP_PROVISIONING_PROFILE` (the official
-app's `.provisionprofile`, base64, which a beta without the private package doesn't need), `NOTARY_API_KEY_P8` (the
-`.p8`, base64), `NOTARY_API_KEY_ID` and `NOTARY_API_ISSUER_ID`, `SPARKLE_PRIVATE_KEY` (what
-`generate_keys --account osmates -x <file>` writes), and the four `R2_` values, which the job that reads the tag gets
-too. `make announce` posts to `#osmates-releases` on Discord through the secret `DISCORD_RELEASES_WEBHOOK`, the
-channel's webhook URL, as OSMates: a line naming the version, then one embed with `docs/releases/<version>.md`, cut before a
-heading to fit Discord's 4,096 characters, "Full notes in the update window." and a link to `https://osmates.com/beta`,
-with no mentions. Without the secret it says it skips. The URL reaches `curl` only through a config on a pipe, and a
-post Discord refuses fails the step without failing the release; run `make announce` again. `scripts/test/test-announce.sh`
+release made again needs a new `MARKETING_VERSION`. `make announce` posts to `#osmates-releases` on Discord through
+`DISCORD_RELEASES_WEBHOOK` in the environment, the channel's webhook URL, as OSMates: a line naming the version, then one
+embed with `docs/releases/<version>.md`, cut before a heading to fit Discord's 4,096 characters, "Full notes in the
+update window." and a link to `https://osmates.com/beta`, with no mentions. Without the webhook it says it skips. The
+URL reaches `curl` only through a config on a pipe. A post Discord refuses fails `make announce` and leaves the release
+published; run `make announce` again. `scripts/test/test-announce.sh`
 checks the message and the post against `scripts/test/fakes/curl`, and `scripts/test/test-release.sh` and
 `scripts/test/test-appcast.sh` check the addresses and the bucket's reads against `scripts/test/fakes/aws`, all in `make test`.
 
@@ -171,26 +177,28 @@ can build delta updates.
 Follow [Release soak](guest-tests.md#release-soak) to run the checks and commit the required record.
 Keep the cumulative update pin in `scripts/test/fetch-test-tools.sh` current for the base's Windows version.
 
-The release job moves `site` to the tag. Update osmates.com's docs pin and deploy it the same day.
+After `site` moves to the tag, update osmates.com's docs pin and deploy it the same day.
 Until that deploy, a page new in the release returns 404; the release notes include known issues in full.
 
 ## Homebrew tap
 
-The `tap` job in `release.yml` commits a default-channel release's `osmates.rb` to the Homebrew tap `osmates/homebrew-tap`
-as `Casks/osmates.rb`, after `scripts/release/cask.sh check --online` passes on it, so that `brew install --cask
-osmates/tap/osmates` installs it. It runs only once the repository variable `HOMEBREW_TAP` names the tap, and pushes
-with `TAP_DEPLOY_KEY`, a deploy key with write access to the tap alone; `GITHUB_TOKEN` reaches only this repository.
-To set up the public tap, run these commands once from a temporary folder:
+A default-channel release's `.build/release/<version>/osmates.rb` goes to the Homebrew tap `osmates/homebrew-tap` as
+`Casks/osmates.rb`, so that `brew install --cask osmates/tap/osmates` installs it. After `make publish`, check it
+against the published files, then commit it to the tap and push:
 
 ```sh
-gh repo create osmates/homebrew-tap --public --add-readme
-ssh-keygen -t ed25519 -N '' -C homebrew-tap -f tap-key
-gh repo deploy-key add tap-key.pub -R osmates/homebrew-tap --allow-write -t release
-gh secret set TAP_DEPLOY_KEY -R osmates/osmates < tap-key
-gh variable set HOMEBREW_TAP -R osmates/osmates -b osmates/homebrew-tap
+scripts/release/cask.sh check --online .build/release/<version>/osmates.rb
+tap="$(mktemp -d)/homebrew-tap"
+gh repo clone osmates/homebrew-tap "$tap"
+mkdir -p "$tap/Casks"
+cp .build/release/<version>/osmates.rb "$tap/Casks/osmates.rb"
+git -C "$tap" add Casks/osmates.rb
+git -C "$tap" commit -m "osmates <version>"
+git -C "$tap" push
 ```
 
-Then delete the folder with the key. Until then the job is skipped, and a beta never runs it. Publish the Homebrew install instructions when the first cask is available.
+Create the public tap once with `gh repo create osmates/homebrew-tap --public --add-readme`. A beta gets no cask.
+Publish the Homebrew install instructions when the first cask is available.
 
 ## Test a release
 

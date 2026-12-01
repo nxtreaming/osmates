@@ -13,8 +13,8 @@ extension IntegrationTests.MacOS {
             _ = try screen.environment.osmatesSSH(
                 screen.machine,
                 """
-                mkdir -p ~/FX30/rows && for i in $(seq -w 1 120); do : > ~/FX30/rows/"row $i"; done \
-                && mkdir -p ~/FX30/'\(Self.levels.joined(separator: "/"))' && open ~/FX30/rows
+                mkdir -p ~/Scrolling/rows && for i in $(seq -w 1 120); do : > ~/Scrolling/rows/"row $i"; done \
+                && mkdir -p ~/Scrolling/'\(Self.levels.joined(separator: "/"))' && open ~/Scrolling/rows
                 """)
             try await scrollsFinderList(screen, session)
             try await scrollsFinderColumns(screen, session)
@@ -96,7 +96,7 @@ extension IntegrationTests.MacOS {
     // Finder's column view left and right. The title names the last level, so the checks go by the smallest.
     private func scrollsFinderColumns(_ screen: MacScreen, _ session: MCPSession) async throws {
         _ = try screen.environment.osmatesSSH(
-            screen.machine, "open ~/FX30/'\(Self.levels.joined(separator: "/"))'")
+            screen.machine, "open ~/Scrolling/'\(Self.levels.joined(separator: "/"))'")
         try await screen.clickTitle("level 12")
         try await screen.key("cmd+3", to: "Finder")
         #expect(
@@ -251,7 +251,7 @@ extension IntegrationTests.MacOS {
     // Terminal back in front, for the lock screen's check, showing what the paste step echoed.
     func bringsTerminalBack(_ screen: MacScreen) async throws {
         _ = try screen.environment.osmatesSSH(
-            screen.machine, "pkill -x 'System Settings'; rm -rf ~/FX30; open -a Terminal")
+            screen.machine, "pkill -x 'System Settings'; rm -rf ~/Scrolling; open -a Terminal")
         #expect(
             try await screen.shows(timeout: .seconds(30)) { lines in
                 screen.frontmostApp(in: lines)?.hasPrefix("Terminal") == true

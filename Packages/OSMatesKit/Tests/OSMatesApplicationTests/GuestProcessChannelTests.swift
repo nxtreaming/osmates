@@ -207,13 +207,4 @@ final class Notes: Sendable {
 
         try await eventually { agent.releasedProcesses.count == 1 }
     }
-
-    // Up to 30 seconds, so that a loaded host passes too; the suite's limit ends a wait for what never comes.
-    func eventually(_ condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(await condition())
-    }
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# osmates-metal-probe on the Mac for benchmark.py's tests: prints scripts/test/benchmark-fixtures/metal-mac.json, or
+# osmates-metal-probe on the Mac for benchmark.py's tests: prints the macOS fixture run's metal-mac.json, or
 # FAKE_METAL_MAC, and notes the run in FAKE_OSMATES_FOLDER.
 
 folder="${FAKE_OSMATES_FOLDER:?set FAKE_OSMATES_FOLDER}"
@@ -11,4 +11,4 @@ fixtures="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../benchmark-fix
     exit 2
 }
 echo ran >>"$folder/metal-probe"
-cat "${FAKE_METAL_MAC:-$fixtures/metal-mac.json}"
+cat "${FAKE_METAL_MAC:-$fixtures/runs/macOS/metal-mac.json}"

@@ -17,13 +17,13 @@ import Testing
     init() {
         library = .fake(
             store: store, images: images, restoreImages: restoreImages, secrets: secrets, hostNetwork: hostNetwork,
-            defaultUser: "dat", settings: settings, hostLocale: hostLocale)
+            defaultUser: "me", settings: settings, hostLocale: hostLocale)
     }
 
     func request(_ name: String = "dev", image: String = "debian-13", user: String? = nil) -> MachineRequest {
         MachineRequest(
             name: name, image: image, cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30,
-            display: DisplaySpec(width: 1600, height: 900), user: user, authorizedKeys: ["ssh-ed25519 AAAA dat@mac"])
+            display: DisplaySpec(width: 1600, height: 900), user: user, authorizedKeys: ["ssh-ed25519 AAAA me@mac"])
     }
 
     // A Linux machine, as its creation's job makes it.
@@ -69,9 +69,9 @@ import Testing
         #expect(await images.requests == ["debian-13"])
         #expect(await store.baseImages[machine.id] == URL(filePath: "/fake/Images/debian-13.img"))
         let seed = try #require(await store.seeds[machine.id])
-        #expect(seed.hostname == "dev" && seed.user == "dat" && seed.macAddress == macAddress)
+        #expect(seed.hostname == "dev" && seed.user == "me" && seed.macAddress == macAddress)
         #expect(seed.instanceID == machine.id.description.lowercased())
-        #expect(seed.authorizedKeys == ["ssh-ed25519 AAAA dat@mac"])
+        #expect(seed.authorizedKeys == ["ssh-ed25519 AAAA me@mac"])
         #expect(seed.nameservers == [IPv4Address("192.168.50.1")!])
         #expect(try await library.machines() == [machine])
         #expect(try await library.creations().isEmpty, "the record goes when the machine joins the library")
@@ -80,7 +80,7 @@ import Testing
     @Test func usesTheRequestedAccount() async throws {
         let machine = try await create(request(user: "builder"))
         #expect(await store.seeds[machine.id]?.user == "builder")
-        #expect(machine.account == GuestAccount(user: "builder", authorizedKeys: ["ssh-ed25519 AAAA dat@mac"]))
+        #expect(machine.account == GuestAccount(user: "builder", authorizedKeys: ["ssh-ed25519 AAAA me@mac"]))
     }
 
     @Test func writesTheSameSeedAgain() async throws {
@@ -386,7 +386,7 @@ import Testing
         #expect(
             machine.source
                 == ImageSource(image: "macos", build: "26A434", version: "27.0.1", macOSLocale: try Self.macLocale()))
-        #expect(machine.account == GuestAccount(user: "dat", enablesRemoteLogin: true))
+        #expect(machine.account == GuestAccount(user: "me", enablesRemoteLogin: true))
         #expect(await store.staged[machine.id] == machine)
         guard case .macOS(let boot) = install.boot else {
             Issue.record("expected a macOS boot")
@@ -408,7 +408,7 @@ import Testing
     @Test func aMacOSCreationRecordsItsImageAndTheMacsMacOS() async throws {
         let library = MachineLibrary.fake(
             store: store, images: images, restoreImages: restoreImages, secrets: secrets, hostNetwork: hostNetwork,
-            defaultUser: "dat", hostBuild: "27.0.1 (26A434)", settings: settings, hostLocale: hostLocale)
+            defaultUser: "me", hostBuild: "27.0.1 (26A434)", settings: settings, hostLocale: hostLocale)
         let creation = try await library.beginCreation(macOSRequest(), file: nil)
 
         let (_, machine, _) = try await library.stageMacOS(creation) { _ in }
@@ -646,7 +646,7 @@ import Testing
         #expect(
             setUp.provisioning
                 == GuestProvisioning(
-                    fullName: "dat", user: "dat", password: "secret", enablesRemoteLogin: true,
+                    fullName: "me", user: "me", password: "secret", enablesRemoteLogin: true,
                     locale: try Self.macLocale()))
         #expect(setUp.network == machine.network && setUp.network != nil, "the installer had none")
         #expect(setUp.display == machine.display)
@@ -764,7 +764,7 @@ import Testing
         #expect(
             await store.answerFiles[machine.id]
                 == WindowsAnswerFile(
-                    computerName: "WIN", user: "dat", password: "secret", scale: 2, setup: Self.vietnamPro))
+                    computerName: "WIN", user: "me", password: "secret", scale: 2, setup: Self.vietnamPro))
         #expect(await store.clocks[machine.id] == RealTimeClockOffset(seconds: 25200))
         #expect(await images.requests == ["edk2-secure-boot"])
         #expect(
@@ -909,7 +909,7 @@ import Testing
         #expect(
             await store.answerFiles[small.id]
                 == WindowsAnswerFile(
-                    computerName: "SMALL", user: "dat", password: "secret", scale: 1, setup: Self.vietnamPro))
+                    computerName: "SMALL", user: "me", password: "secret", scale: 1, setup: Self.vietnamPro))
     }
 
     @Test func setsTheDisplayOfAStoppedMachine() async throws {
@@ -1121,8 +1121,8 @@ extension MachineLibraryTests {
 
     // MARK: - Discs (ADR-0152)
 
-    static let disc = URL(filePath: "/Users/dat/osmdisc1.iso")
-    static let otherDisc = URL(filePath: "/Users/dat/osmdisc2.iso")
+    static let disc = URL(filePath: "/Users/me/osmdisc1.iso")
+    static let otherDisc = URL(filePath: "/Users/me/osmdisc2.iso")
 
     func machine(withDisc disc: URL?) async throws -> MachineConfiguration {
         var source = try await create(request())
@@ -1215,7 +1215,7 @@ extension MachineLibraryTests {
     func onA() -> MachineLibrary {
         .fake(
             store: store, images: images, restoreImages: restoreImages, secrets: secrets, hostNetwork: hostNetwork,
-            defaultUser: "dat", appBuild: FakeInstalledApp.a)
+            defaultUser: "me", appBuild: FakeInstalledApp.a)
     }
 
     func machine(lastRanOn build: AppBuild?, isEphemeral: Bool = false, in library: MachineLibrary) async throws

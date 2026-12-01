@@ -5,14 +5,14 @@ set -euo pipefail
 # The interface conventions in docs/development/conventions.md that a search can check: no homemade decoration,
 # fixed geometry, dash or middle dot in a string, or status word outside OSMatesInterface in the app's, worker's and shared
 # views, and no key used in code that its String Catalog lacks. A measured exception is allowed one line in
-# scripts/check/check-interface/allow/permanent.txt; any other offender fails, and so does an allowed line whose file or
+# scripts/check/check-interface/allowed.txt; any other offender fails, and so does an allowed line whose file or
 # offender is gone. `--list` prints every offender in the allow list's form and checks nothing; `--catalog` checks only
 # that the catalog has the keys of the Swift files under <sources>.
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 INTERFACE=Packages/OSMatesKit/Sources/OSMatesInterface
-ALLOWED=scripts/check/check-interface/allow/permanent.txt
+ALLOWED=scripts/check/check-interface/allowed.txt
 VIEWS=(OSMates OSMatesWorker "$INTERFACE")
 TARGETS=(OSMates OSMatesWorker)
 

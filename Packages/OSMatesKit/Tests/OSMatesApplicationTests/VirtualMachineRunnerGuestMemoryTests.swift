@@ -25,7 +25,7 @@ extension VirtualMachineRunnerTests {
             spec,
             before: {
                 $0.identity = FakeGuestAgent.identity(system: system)
-                $0.session = GuestSessionState(isGraphical: true, user: "dat", usableMemory: usable)
+                $0.session = GuestSessionState(isGraphical: true, user: "me", usableMemory: usable)
             })
     }
 

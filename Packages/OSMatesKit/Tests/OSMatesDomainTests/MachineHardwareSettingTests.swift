@@ -19,7 +19,7 @@ import Testing
     }
 
     @Test func clipboardAndSharesApplyLive() {
-        let share = SharedFolder(name: "src", folder: URL(filePath: "/Users/dat/src"))
+        let share = SharedFolder(name: "src", folder: URL(filePath: "/Users/me/src"))
         #expect(MachineSettingChange.clipboard(.both).timing == .live)
         #expect(MachineSettingChange.share(share).timing == .live)
         #expect(MachineSettingChange.unshare(name: "src").timing == .live)
@@ -82,7 +82,7 @@ import Testing
 
     // Read Only goes on or off by replacing the share of the same name, which the worker switches live (ADR-0043).
     @Test func updateShareChangesOnlyReadOnly() throws {
-        let folder = URL(filePath: "/Users/dat/src")
+        let folder = URL(filePath: "/Users/me/src")
         let shares = [SharedFolder(name: "src", folder: folder)]
         let replaced = MachineSettingChange.share(SharedFolder(name: "src", folder: folder, readOnly: true))
             .applied(to: shares)

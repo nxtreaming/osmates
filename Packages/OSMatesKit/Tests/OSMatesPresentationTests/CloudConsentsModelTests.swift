@@ -15,14 +15,6 @@ import Testing
             profile: .operator, passkey: "iPhone", requestedAt: .now, expiresAt: .now.addingTimeInterval(300))
     }
 
-    func eventually(_ condition: () -> Bool) async {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !condition(), ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(condition())
-    }
-
     @Test func aNewClientIsAnnouncedAndOneAnsweredIsWithdrawn() async throws {
         let service = FakeCloudClientService()
         var announced: [CloudConsentID] = []
@@ -37,7 +29,7 @@ import Testing
         service.wait([claude, chatGPT])
         let following = model.follow()
         defer { following.cancel() }
-        await eventually { model.pending.count == 2 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { model.pending.count == 2 }
         #expect(announced == [claude.id, chatGPT.id] && model.current?.id == claude.id)
 
         #expect(model.open(chatGPT.id.url) && model.current?.id == chatGPT.id)
@@ -47,7 +39,7 @@ import Testing
         #expect(withdrawn == [chatGPT.id] && model.current?.id == claude.id)
 
         service.wait([])
-        await eventually { model.pending.isEmpty }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { model.pending.isEmpty }
         #expect(withdrawn == [chatGPT.id, claude.id] && model.current == nil)
     }
 }

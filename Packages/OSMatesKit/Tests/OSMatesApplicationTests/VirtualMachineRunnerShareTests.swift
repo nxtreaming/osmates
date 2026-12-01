@@ -7,8 +7,8 @@ import Testing
 
 // A machine's shares and the files dropped on its window and dragged off it, through the runner (ADR-0043).
 extension VirtualMachineRunnerTests {
-    static let work = SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work"))
-    static let docs = SharedFolder(name: "docs", folder: URL(filePath: "/Users/dat/docs"), readOnly: true)
+    static let work = SharedFolder(name: "work", folder: URL(filePath: "/Users/me/work"))
+    static let docs = SharedFolder(name: "docs", folder: URL(filePath: "/Users/me/docs"), readOnly: true)
     static let protected = [URL(filePath: "/fake/Machines"), URL(filePath: "/fake/Images")]
 
     func shareMachine(
@@ -72,8 +72,8 @@ extension VirtualMachineRunnerTests {
         #expect(await runner.shares().map(\.share) == [Self.work, Self.docs])
 
         // A folder the worker cannot open fails the change, and the guest keeps what it saw.
-        machine.unopenableFolders = [URL(filePath: "/Users/dat/secret")]
-        let secret = SharedFolder(name: "secret", folder: URL(filePath: "/Users/dat/secret"))
+        machine.unopenableFolders = [URL(filePath: "/Users/me/secret")]
+        let secret = SharedFolder(name: "secret", folder: URL(filePath: "/Users/me/secret"))
         await #expect(throws: ServiceError.shareUnavailable("the worker cannot open it")) {
             try await runner.apply(.share(secret))
         }
@@ -105,7 +105,7 @@ extension VirtualMachineRunnerTests {
     // Each change starts from the list the one before left, so two at once lose neither.
     @Test(.timeLimit(.minutes(1))) func appliesChangesOneAtATime() async throws {
         let (runner, machine, run, _) = try await shareMachine()
-        let shares = (0..<8).map { SharedFolder(name: "s\($0)", folder: URL(filePath: "/Users/dat/s\($0)")) }
+        let shares = (0..<8).map { SharedFolder(name: "s\($0)", folder: URL(filePath: "/Users/me/s\($0)")) }
 
         try await withThrowingTaskGroup(of: Void.self) { group in
             for share in shares {
@@ -123,13 +123,13 @@ extension VirtualMachineRunnerTests {
 
     @Test(.timeLimit(.minutes(1))) func dropsFilesInASharePathAndCopiesTheRest() async throws {
         let files = FakeHostFileSystem()
-        files[file: "/Users/dat/work/a/b.txt"] = Data("txt".utf8)
-        files[file: "/Users/dat/elsewhere/b.png"] = Data("png".utf8)
+        files[file: "/Users/me/work/a/b.txt"] = Data("txt".utf8)
+        files[file: "/Users/me/elsewhere/b.png"] = Data("png".utf8)
         let (runner, machine, run, _) = try await shareMachine(shares: [Self.work], files: files)
         try await eventually { await runner.agentStatus().guest != nil }
 
         let effect = try await runner.drop(
-            ["/Users/dat/work/a/b.txt", "/Users/dat/elsewhere/b.png"], at: DisplayPoint(x: 400, y: 300)
+            ["/Users/me/work/a/b.txt", "/Users/me/elsewhere/b.png"], at: DisplayPoint(x: 400, y: 300)
         ) { _ in }
 
         #expect(effect == .copy)
@@ -149,12 +149,12 @@ extension VirtualMachineRunnerTests {
     // A folder's file URL ends with a slash.
     @Test(.timeLimit(.minutes(1))) func dropsAFolderInAShareByItsPath() async throws {
         let files = FakeHostFileSystem()
-        files.addFolder("/Users/dat/work/folder")
+        files.addFolder("/Users/me/work/folder")
         let (runner, machine, run, _) = try await shareMachine(shares: [Self.work], files: files)
         try await eventually { await runner.agentStatus().guest != nil }
         let commands = machine.guest.commands.count
 
-        _ = try await runner.drop(["/Users/dat/work/folder/"], at: DisplayPoint(x: 1, y: 1)) { _ in }
+        _ = try await runner.drop(["/Users/me/work/folder/"], at: DisplayPoint(x: 1, y: 1)) { _ in }
 
         #expect(machine.guest.drops.first?.paths == ["Z:\\work\\folder"])
         #expect(machine.guest.commands.count == commands, "nothing is copied")
@@ -166,12 +166,12 @@ extension VirtualMachineRunnerTests {
     @Test(.timeLimit(.minutes(1))) func copiesWhatAShareLeftOutHolds() async throws {
         engine.unopenableFolders = [Self.docs.folder]
         let files = FakeHostFileSystem()
-        files[file: "/Users/dat/docs/c.txt"] = Data("c".utf8)
+        files[file: "/Users/me/docs/c.txt"] = Data("c".utf8)
         let (runner, machine, run, _) = try await shareMachine(shares: [Self.work, Self.docs], files: files)
         try await eventually { await runner.agentStatus().guest != nil }
         let commands = machine.guest.commands.count
 
-        _ = try await runner.drop(["/Users/dat/docs/c.txt"], at: DisplayPoint(x: 1, y: 1)) { _ in }
+        _ = try await runner.drop(["/Users/me/docs/c.txt"], at: DisplayPoint(x: 1, y: 1)) { _ in }
 
         let paths = try #require(machine.guest.drops.first?.paths)
         #expect(paths.count == 1 && paths[0] != "Z:\\docs\\c.txt" && paths[0].hasSuffix("\\c.txt"))
@@ -183,7 +183,7 @@ extension VirtualMachineRunnerTests {
     @Test(.timeLimit(.minutes(1))) func refusesADropOffTheDisplay() async throws {
         let (runner, machine, run, _) = try await shareMachine(shares: [Self.work])
         await #expect(throws: ServiceError.self) {
-            _ = try await runner.drop(["/Users/dat/work/a"], at: DisplayPoint(x: 800, y: 10)) { _ in }
+            _ = try await runner.drop(["/Users/me/work/a"], at: DisplayPoint(x: 800, y: 10)) { _ in }
         }
         #expect(machine.guest.drops.isEmpty)
         machine.finish(with: .stopped)
@@ -196,7 +196,7 @@ extension VirtualMachineRunnerTests {
         linux.guestSystem = .linux
         let (runner, machine, run, _) = try await runningMachine(linux)
         await #expect(throws: ServiceError.self) {
-            _ = try await runner.drop(["/Users/dat/a"], at: DisplayPoint(x: 1, y: 1)) { _ in }
+            _ = try await runner.drop(["/Users/me/a"], at: DisplayPoint(x: 1, y: 1)) { _ in }
         }
         machine.finish(with: .stopped)
         await run.value
@@ -206,10 +206,10 @@ extension VirtualMachineRunnerTests {
     // others to copy once dropped. Explorer gives the names of a share's folders in capitals.
     @Test(.timeLimit(.minutes(1))) func dragsAShareFileByItsPathAndTheRestAsCopies() async throws {
         let files = FakeHostFileSystem()
-        files[file: "/Users/dat/work/a/b.txt"] = Data("txt".utf8)
+        files[file: "/Users/me/work/a/b.txt"] = Data("txt".utf8)
         let (runner, machine, run, _) = try await shareMachine(shares: [Self.work], files: files)
         try await eventually { await runner.agentStatus().guest != nil }
-        let report = GuestDraggedFile(path: "C:\\Users\\dat\\Desktop\\report.pdf", isFolder: false, count: 1, bytes: 3)
+        let report = GuestDraggedFile(path: "C:\\Users\\me\\Desktop\\report.pdf", isFolder: false, count: 1, bytes: 3)
         machine.guest.dragged = [
             GuestDraggedFile(path: "z:\\WORK\\A\\b.txt", isFolder: false, count: 1, bytes: 3), report,
         ]
@@ -219,7 +219,7 @@ extension VirtualMachineRunnerTests {
         #expect(machine.guest.takes == [DisplayPoint(x: 799, y: 300)])
         #expect(
             dragged == [
-                DraggedFile(name: "b.txt", isFolder: false, source: .mac(path: "/Users/dat/work/a/b.txt")),
+                DraggedFile(name: "b.txt", isFolder: false, source: .mac(path: "/Users/me/work/a/b.txt")),
                 DraggedFile(name: "report.pdf", isFolder: false, source: .guest(report)),
             ])
         #expect(try await runner.dragOut(at: DisplayPoint(x: 799, y: 300)).isEmpty, "nothing drags files now")
@@ -230,7 +230,7 @@ extension VirtualMachineRunnerTests {
     // What would be copied stays within the clipboard's limits; a share's files are not copied.
     @Test(.timeLimit(.minutes(1))) func refusesADragPastTheClipboardsLimits() async throws {
         let files = FakeHostFileSystem()
-        files.addFolder("/Users/dat/work/big")
+        files.addFolder("/Users/me/work/big")
         let (runner, machine, run, _) = try await shareMachine(shares: [Self.work], files: files)
         try await eventually { await runner.agentStatus().guest != nil }
         let big = ClipboardLimits.maximumFileBytes + 1
@@ -252,18 +252,18 @@ extension VirtualMachineRunnerTests {
         let files = FakeHostFileSystem()
         let (runner, machine, run, _) = try await shareMachine(files: files)
         try await eventually { await runner.agentStatus().guest != nil }
-        let report = GuestDraggedFile(path: "C:\\Users\\dat\\Desktop\\report.pdf", isFolder: false, count: 1, bytes: 7)
+        let report = GuestDraggedFile(path: "C:\\Users\\me\\Desktop\\report.pdf", isFolder: false, count: 1, bytes: 7)
 
-        try await runner.copyDragged(report, to: "/Users/dat/Downloads/report.pdf") { _ in }
+        try await runner.copyDragged(report, to: "/Users/me/Downloads/report.pdf") { _ in }
 
         let command = try #require(machine.guest.commands.last)
         #expect(
-            command.arguments == ["osmates-agent", "archive", "create", "-C", "C:\\Users\\dat\\Desktop", "report.pdf"])
+            command.arguments == ["osmates-agent", "archive", "create", "-C", "C:\\Users\\me\\Desktop", "report.pdf"])
         #expect(command.runsOnDesktop)
         let moved = try #require(files.moved.first)
-        #expect(moved.to == "/Users/dat/Downloads/report.pdf")
+        #expect(moved.to == "/Users/me/Downloads/report.pdf")
         let partial = URL(filePath: moved.from).deletingLastPathComponent().path
-        #expect(partial.hasPrefix("/Users/dat/Downloads/.") && partial.hasSuffix(".partial"))
+        #expect(partial.hasPrefix("/Users/me/Downloads/.") && partial.hasSuffix(".partial"))
         #expect(files.removed == [partial], "the hidden folder goes")
         #expect(files.fromGuest.map(\.path) == [partial])
         #expect(files.fromGuest.map(\.unpacking) == [.items(["report.pdf"])])
@@ -290,15 +290,15 @@ extension VirtualMachineRunnerTests {
     // moves a step aside and back, and lets go, all in its input turn; a share's file goes by its mount point's path.
     @Test(.timeLimit(.minutes(1))) func dropsInAMacOSGuestAtTheHostsPress() async throws {
         let files = FakeHostFileSystem()
-        files[file: "/Users/dat/report.pdf"] = Data("pdf".utf8)
-        files[file: "/Users/dat/work/a.txt"] = Data("a".utf8)
+        files[file: "/Users/me/report.pdf"] = Data("pdf".utf8)
+        files[file: "/Users/me/work/a.txt"] = Data("a".utf8)
         let (runner, machine, run, _) = try await shareMachine(shares: [Self.work], files: files, system: .macOS)
         try await eventually { await runner.agentStatus().guest != nil }
         machine.guest.dropEffect = .copy
         let point = DisplayPoint(x: 500, y: 300)
         let performed = machine.performed.count
 
-        let effect = try await runner.drop(["/Users/dat/report.pdf", "/Users/dat/work/a.txt"], at: point) { _ in }
+        let effect = try await runner.drop(["/Users/me/report.pdf", "/Users/me/work/a.txt"], at: point) { _ in }
 
         #expect(effect == .copy)
         #expect(machine.guest.readies == 1)
@@ -319,13 +319,13 @@ extension VirtualMachineRunnerTests {
     // No window waits: nothing presses the guest's button, and the drop fails.
     @Test(.timeLimit(.minutes(1))) func aMacOSDropWithoutItsWindowPressesNothing() async throws {
         let files = FakeHostFileSystem()
-        files[file: "/Users/dat/report.pdf"] = Data("pdf".utf8)
+        files[file: "/Users/me/report.pdf"] = Data("pdf".utf8)
         let (runner, machine, run, _) = try await shareMachine(files: files, system: .macOS)
         try await eventually { await runner.agentStatus().guest != nil }
         machine.guest.readyFails = true
 
         await #expect(throws: ServiceError.self) {
-            _ = try await runner.drop(["/Users/dat/report.pdf"], at: DisplayPoint(x: 10, y: 10)) { _ in }
+            _ = try await runner.drop(["/Users/me/report.pdf"], at: DisplayPoint(x: 10, y: 10)) { _ in }
         }
         #expect(!machine.performed.contains { if case .buttonDown = $0 { true } else { false } })
         machine.finish(with: .stopped)
@@ -335,7 +335,7 @@ extension VirtualMachineRunnerTests {
     // The helper refuses the drop itself before any window shows: its reason reaches the person, not the wait's.
     @Test(.timeLimit(.minutes(1))) func aMacOSDropTellsWhyItsHelperRefusedIt() async throws {
         let files = FakeHostFileSystem()
-        files[file: "/Users/dat/work/a.txt"] = Data("a".utf8)
+        files[file: "/Users/me/work/a.txt"] = Data("a".utf8)
         let (runner, machine, run, _) = try await shareMachine(shares: [Self.work], files: files, system: .macOS)
         try await eventually { await runner.agentStatus().guest != nil }
         let gone = ServiceError.guestRequestFailed("\"/Volumes/osmates/work/a.txt\" does not exist in the guest")
@@ -343,7 +343,7 @@ extension VirtualMachineRunnerTests {
         machine.guest.readyFails = true
 
         await #expect(throws: gone) {
-            _ = try await runner.drop(["/Users/dat/work/a.txt"], at: DisplayPoint(x: 10, y: 10)) { _ in }
+            _ = try await runner.drop(["/Users/me/work/a.txt"], at: DisplayPoint(x: 10, y: 10)) { _ in }
         }
         #expect(!machine.performed.contains { if case .buttonDown = $0 { true } else { false } })
         machine.finish(with: .stopped)
@@ -354,11 +354,11 @@ extension VirtualMachineRunnerTests {
     @Test(.timeLimit(.minutes(1))) func aLockedMacOSGuestSaysSoForADragOut() async throws {
         let (runner, machine, run, _) = try await shareMachine(system: .macOS)
         try await eventually { await runner.agentStatus().guest != nil }
-        machine.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: true)
+        machine.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: true)
         machine.guest.readyFails = true
         let nudges = Nudges()
 
-        await #expect(throws: ServiceError.guestScreenLocked(machine: nil, user: "dat")) {
+        await #expect(throws: ServiceError.guestScreenLocked(machine: nil, user: "me")) {
             _ = try await runner.dragOut(at: DisplayPoint(x: 799, y: 300)) { nudges.count += 1 }
         }
         #expect(await nudges.count == 0)
@@ -370,10 +370,10 @@ extension VirtualMachineRunnerTests {
     // the window waits, and the files come as Windows' do.
     @Test(.timeLimit(.minutes(1))) func dragsOutOfAMacOSGuestOnceItsWindowWaits() async throws {
         let files = FakeHostFileSystem()
-        files[file: "/Users/dat/work/b.txt"] = Data("txt".utf8)
+        files[file: "/Users/me/work/b.txt"] = Data("txt".utf8)
         let (runner, machine, run, _) = try await shareMachine(shares: [Self.work], files: files, system: .macOS)
         try await eventually { await runner.agentStatus().guest != nil }
-        let report = GuestDraggedFile(path: "/Users/dat/Desktop/report.pdf", isFolder: false, count: 1, bytes: 3)
+        let report = GuestDraggedFile(path: "/Users/me/Desktop/report.pdf", isFolder: false, count: 1, bytes: 3)
         machine.guest.dragged = [
             GuestDraggedFile(path: "/Volumes/osmates/work/b.txt", isFolder: false, count: 1, bytes: 3), report,
         ]
@@ -386,7 +386,7 @@ extension VirtualMachineRunnerTests {
         #expect(machine.guest.takes == [DisplayPoint(x: 799, y: 300)])
         #expect(
             dragged == [
-                DraggedFile(name: "b.txt", isFolder: false, source: .mac(path: "/Users/dat/work/b.txt")),
+                DraggedFile(name: "b.txt", isFolder: false, source: .mac(path: "/Users/me/work/b.txt")),
                 DraggedFile(name: "report.pdf", isFolder: false, source: .guest(report)),
             ])
         machine.finish(with: .stopped)
@@ -397,14 +397,14 @@ extension VirtualMachineRunnerTests {
         let files = FakeHostFileSystem()
         let (runner, machine, run, _) = try await shareMachine(files: files, system: .macOS)
         try await eventually { await runner.agentStatus().guest != nil }
-        let report = GuestDraggedFile(path: "/Users/dat/Desktop/report.pdf", isFolder: false, count: 1, bytes: 7)
+        let report = GuestDraggedFile(path: "/Users/me/Desktop/report.pdf", isFolder: false, count: 1, bytes: 7)
 
-        try await runner.copyDragged(report, to: "/Users/dat/Downloads/report.pdf") { _ in }
+        try await runner.copyDragged(report, to: "/Users/me/Downloads/report.pdf") { _ in }
 
         let command = try #require(machine.guest.commands.last)
-        #expect(command.arguments == ["osmates-agent", "archive", "create", "-C", "/Users/dat/Desktop", "report.pdf"])
+        #expect(command.arguments == ["osmates-agent", "archive", "create", "-C", "/Users/me/Desktop", "report.pdf"])
         #expect(command.runsOnDesktop)
-        #expect(files.moved.first?.to == "/Users/dat/Downloads/report.pdf")
+        #expect(files.moved.first?.to == "/Users/me/Downloads/report.pdf")
         #expect(files.fromGuest.map(\.unpacking) == [.items(["report.pdf"])])
         machine.finish(with: .stopped)
         await run.value

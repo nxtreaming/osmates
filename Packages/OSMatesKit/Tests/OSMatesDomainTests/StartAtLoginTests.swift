@@ -12,7 +12,7 @@ import Testing
     {
         var machine = MachineConfiguration(
             name: name, cpuCount: 2, memorySize: 4 << 30, diskSize: 16 << 30, network: nil,
-            account: GuestAccount(user: "dat"))
+            account: GuestAccount(user: "me"))
         machine.startsAtLogin = on ? true : nil
         change(&machine)
         return machine

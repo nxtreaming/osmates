@@ -197,7 +197,7 @@ struct WeekSoakPlanTests {
             folder: "/tmp/week",
             host: ReleaseSoakPlan.Host(
                 chip: "Apple M4 Pro", model: "Mac16,11", cores: 14, memory: 24 << 30, macOS: "27.1", name: "mac",
-                user: "dat"),
+                user: "me"),
             machine: "it-week-abc123", base: "winbase-1", hours: hours, started: start)
     }
 

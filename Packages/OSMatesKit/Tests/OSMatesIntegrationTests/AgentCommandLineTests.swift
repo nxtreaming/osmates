@@ -180,8 +180,8 @@ extension IntegrationTests {
                     ["vm": name, "text": "osmates", "method": "keys"]
                 ),
                 (
-                    ["clipboard", "write", name, "--text", "AG-27"], "vm_write_clipboard",
-                    ["vm": name, "text": "AG-27"]
+                    ["clipboard", "write", name, "--text", "Agent text"], "vm_write_clipboard",
+                    ["vm": name, "text": "Agent text"]
                 ),
                 (["clipboard", "read", name, "--part", "text"], "vm_read_clipboard", ["vm": name, "part": "text"]),
                 (["resize", name, "1024x768"], "vm_resize", ["vm": name, "width": 1024, "height": 768]),
@@ -274,7 +274,7 @@ extension IntegrationTests {
 
             let file = "/tmp/agcli-undo.txt"
             #expect(
-                try agent("call", "vm_write_file", #"{"vm": "\#(name)", "path": "\#(file)", "content": "AG-27"}"#)
+                try agent("call", "vm_write_file", #"{"vm": "\#(name)", "path": "\#(file)", "content": "Agent text"}"#)
                     .worked)
             try environment.run(environment.cli, "vm", "undo-session", name, "--yes")
             _ = try await environment.eventually(timeout: .seconds(180)) {
@@ -357,9 +357,10 @@ extension IntegrationTests {
         }
 
         // Use a clone for element, clipboard and sign-in checks so the Windows base stays unchanged.
-        @Test(.enabled(if: windows != nil), .timeLimit(.minutes(20))) func windowsElementsClipboardAndSignIn()
-            async throws
-        {
+        @Test(
+            .enabled(if: windows != nil, "Set OSMATES_AGENT_CLI_WINDOWS to a running clone of the Windows base."),
+            .timeLimit(.minutes(20)))
+        func windowsElementsClipboardAndSignIn() async throws {
             let environment = try #require(environment)
             let name = try #require(Self.windows)
             try environment.allowAgents(on: name)
@@ -389,8 +390,8 @@ extension IntegrationTests {
             try giveBack(name)
             for (words, tool, arguments) in [
                 (
-                    ["clipboard", "write", name, "--text", "AG-27"], "vm_write_clipboard",
-                    ["vm": name, "text": "AG-27"] as [String: Any]
+                    ["clipboard", "write", name, "--text", "Agent text"], "vm_write_clipboard",
+                    ["vm": name, "text": "Agent text"] as [String: Any]
                 ),
                 (["clipboard", "read", name, "--part", "text"], "vm_read_clipboard", ["vm": name, "part": "text"]),
                 (["sign-in", name], "vm_sign_in", ["vm": name]),

@@ -82,15 +82,15 @@ import Testing
     }
 
     @Test func takesABearerTokenWithTheDockerLogin() async throws {
-        let fake = FakeOCIRegistry(access: .bearer(user: "dat", password: "s3cret"))
-        let registry = repository(fake, RegistryCredential(username: "dat", secret: "s3cret"))
+        let fake = FakeOCIRegistry(access: .bearer(user: "me", password: "s3cret"))
+        let registry = repository(fake, RegistryCredential(username: "me", secret: "s3cret"))
         let blob = Data("bytes".utf8)
 
         try await registry.upload(blob, digest: OCIDigest.of(blob))
         #expect(try await registry.blob(OCIDigest.of(blob), size: 5) == blob)
 
         let tokens = fake.requests.filter { $0.path == "/token" }
-        #expect(tokens.allSatisfy { $0.authorization == "Basic " + Data("dat:s3cret".utf8).base64EncodedString() })
+        #expect(tokens.allSatisfy { $0.authorization == "Basic " + Data("me:s3cret".utf8).base64EncodedString() })
         let registryCalls = fake.requests.filter { $0.path.hasPrefix("/v2/") && $0.authorization != nil }
         #expect(registryCalls.allSatisfy { $0.authorization?.hasPrefix("Bearer token-") == true })
         #expect(!registryCalls.isEmpty)
@@ -106,8 +106,8 @@ import Testing
     }
 
     @Test func aWrongLoginIsUnauthorized() async throws {
-        let fake = FakeOCIRegistry(access: .bearer(user: "dat", password: "s3cret"))
-        let wrong = repository(fake, RegistryCredential(username: "dat", secret: "nope"))
+        let fake = FakeOCIRegistry(access: .bearer(user: "me", password: "s3cret"))
+        let wrong = repository(fake, RegistryCredential(username: "me", secret: "nope"))
         await #expect(throws: ServiceError.imageTransfer(.unauthorized(registry: fake.host, hadCredential: true))) {
             _ = try await wrong.hasBlob(OCIDigest.of(Data()))
         }
@@ -118,8 +118,8 @@ import Testing
     }
 
     @Test func answersBasicWithTheLogin() async throws {
-        let fake = FakeOCIRegistry(access: .basic(user: "dat", password: "s3cret"))
-        let registry = repository(fake, RegistryCredential(username: "dat", secret: "s3cret"))
+        let fake = FakeOCIRegistry(access: .basic(user: "me", password: "s3cret"))
+        let registry = repository(fake, RegistryCredential(username: "me", secret: "s3cret"))
         let blob = Data("bytes".utf8)
         try await registry.upload(blob, digest: OCIDigest.of(blob))
         #expect(try await registry.hasBlob(OCIDigest.of(blob)))
@@ -161,14 +161,14 @@ import Testing
 
     // A blob server elsewhere never gets the registry's token.
     @Test func aRedirectToAnotherHostDropsTheAuthorization() async throws {
-        let fake = FakeOCIRegistry(access: .bearer(user: "dat", password: "s3cret"))
+        let fake = FakeOCIRegistry(access: .bearer(user: "me", password: "s3cret"))
         let storage = FakeOCIRegistry()
         let blob = Data("bytes".utf8)
         fake.putBlob(blob, in: "acme/base")
         storage.putBlob(blob, in: "acme/base")
         fake.redirectBlobs(to: storage.host)
 
-        let registry = repository(fake, RegistryCredential(username: "dat", secret: "s3cret"))
+        let registry = repository(fake, RegistryCredential(username: "me", secret: "s3cret"))
         #expect(try await registry.blob(OCIDigest.of(blob), size: 5) == blob)
         #expect(!storage.requests.isEmpty)
         #expect(storage.requests.allSatisfy { $0.authorization == nil })

@@ -67,7 +67,7 @@ extension MachineSettingsModelTests {
 
         control.reportedSoundStatus = SoundStatus(settings: .quiet, thisRun: run, microphone: .untilStop)
         await model.setMicrophone(false)
-        try await until { model.sound?.microphone == .untilStop }
+        try await eventually(timeout: .seconds(3)) { model.sound?.microphone == .untilStop }
 
         let changed = try #require(model.sound)
         #expect(changed.thisRun == run && changed.settings == .quiet)

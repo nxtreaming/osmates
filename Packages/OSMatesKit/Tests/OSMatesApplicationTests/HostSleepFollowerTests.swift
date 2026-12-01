@@ -10,10 +10,6 @@ import Testing
 @Suite(.timeLimit(.minutes(1))) struct HostSleepFollowerTests {
     let world = HostSleepWorld()
 
-    func eventually(_ condition: () async -> Bool) async throws {
-        try await HostSleepWorld.eventually(condition)
-    }
-
     @Test func holdsTheMachineBeforeMacOSIsAnswered() async throws {
         let (machine, run) = try await world.run()
         let follower = world.follow()

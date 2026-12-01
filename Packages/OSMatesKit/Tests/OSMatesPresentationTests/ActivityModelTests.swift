@@ -123,7 +123,7 @@ import Testing
         let clock = clock
         trail = AuditTrail(
             store: store, heads: heads,
-            identity: AuditTrail.Identity(build: "b", version: "1", processIdentifier: 1, account: "dat"),
+            identity: AuditTrail.Identity(build: "b", version: "1", processIdentifier: 1, account: "me"),
             now: { clock.now })
         let trail = trail
         spy = Spy(

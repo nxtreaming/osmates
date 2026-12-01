@@ -54,13 +54,6 @@ import Testing
             timing: NoticeModel.Timing(poll: .milliseconds(50), retry: .milliseconds(20)))
     }
 
-    func until(_ condition: @MainActor () async -> Bool) async throws {
-        for _ in 0..<500 where !(await condition()) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(await condition())
-    }
-
     static func notice(
         _ sequence: UInt64, _ subject: NoticeSubject, id: NoticeID? = nil, handled: Bool = false,
         withdrawn: Bool = false
@@ -88,11 +81,11 @@ import Testing
         defer { running.cancel() }
 
         await service.add([Self.ready, Self.stopped, Self.hang, Self.room, Self.diff])
-        try await until { center.posted.count == 5 }
+        try await eventually(timeout: .seconds(5)) { center.posted.count == 5 }
 
         #expect(
             center.posted == [.ready(Self.machine), .creation(Self.machine), .hang(Self.machine), .room, Self.diffID])
-        try await until { await service.handled.count == 5 }
+        try await eventually(timeout: .seconds(5)) { await service.handled.count == 5 }
         #expect(center.skipped.isEmpty)
     }
 
@@ -103,10 +96,12 @@ import Testing
         defer { running.cancel() }
 
         await service.add([Self.ready, Self.stopped])
-        try await until { center.skipped.count == 2 }
+        try await eventually(timeout: .seconds(5)) { center.skipped.count == 2 }
 
         #expect(center.posted.isEmpty)
-        try await until { await service.handled == [.ready(Self.machine), .creation(Self.machine)] }
+        try await eventually(timeout: .seconds(5)) {
+            await service.handled == [.ready(Self.machine), .creation(Self.machine)]
+        }
     }
 
     @Test func skipsReadyOfAMachineTheLibraryStartsItself() async throws {
@@ -116,7 +111,7 @@ import Testing
         defer { running.cancel() }
 
         await service.add([Self.ready])
-        try await until { center.skipped == [.ready(Self.machine)] }
+        try await eventually(timeout: .seconds(5)) { center.skipped == [.ready(Self.machine)] }
         #expect(center.posted.isEmpty)
     }
 
@@ -127,13 +122,13 @@ import Testing
         defer { running.cancel() }
 
         await service.add([Self.hang])
-        try await until { center.skipped == [.hang(Self.machine)] }
+        try await eventually(timeout: .seconds(5)) { center.skipped == [.hang(Self.machine)] }
         looks.frontmost = 78
         let other = Self.notice(
             6, .notResponding(machine: VirtualMachineID(), name: "web", hasDisplay: true, worker: 79),
             id: .hang(VirtualMachineID()))
         await service.add([other])
-        try await until { center.posted == [other.id] }
+        try await eventually(timeout: .seconds(5)) { center.posted == [other.id] }
     }
 
     // No window says them: a banner even with OSMates in front, and for a machine left out at login (ADR-0123
@@ -153,7 +148,7 @@ import Testing
             id: .watchdog(Self.machine))
 
         await service.add([Self.room, Self.diff, login, watchdog])
-        try await until {
+        try await eventually(timeout: .seconds(5)) {
             center.posted == [.room, Self.diffID, .login(Self.machine), .watchdog(Self.machine)]
         }
     }
@@ -177,7 +172,7 @@ import Testing
             id: .memory(Self.machine))
 
         await service.add([memory])
-        try await until { center.posted == [.memory(Self.machine)] }
+        try await eventually(timeout: .seconds(5)) { center.posted == [.memory(Self.machine)] }
         #expect(center.skipped.isEmpty)
     }
 
@@ -188,14 +183,14 @@ import Testing
         defer { running.cancel() }
 
         await service.add([Self.ready])
-        try await until { center.skipped == [.ready(Self.machine)] }
+        try await eventually(timeout: .seconds(5)) { center.skipped == [.ready(Self.machine)] }
         looks.appIsActive = false
         // The same page again before osmatesd marked it, then as osmatesd has it.
         await service.add([Self.ready])
         var handled = Self.ready
         handled.isHandled = true
         await service.add([handled])
-        try await until { await service.polls.count >= 4 }
+        try await eventually(timeout: .seconds(5)) { await service.polls.count >= 4 }
 
         #expect(center.posted.isEmpty)
     }
@@ -206,13 +201,13 @@ import Testing
         defer { running.cancel() }
 
         await service.add([Self.hang])
-        try await until { center.posted == [.hang(Self.machine)] }
+        try await eventually(timeout: .seconds(5)) { center.posted == [.hang(Self.machine)] }
         var withdrawn = Self.hang
         withdrawn.sequence = 7
         withdrawn.isWithdrawn = true
         await service.add([withdrawn])
 
-        try await until { center.withdrawn == [.hang(Self.machine)] }
+        try await eventually(timeout: .seconds(5)) { center.withdrawn == [.hang(Self.machine)] }
         #expect(center.posted == [.hang(Self.machine)])
     }
 
@@ -222,7 +217,7 @@ import Testing
         let running = Task { await model.run() }
         defer { running.cancel() }
         await service.add([Self.ready])
-        try await until { center.posted == [.ready(Self.machine)] }
+        try await eventually(timeout: .seconds(5)) { center.posted == [.ready(Self.machine)] }
 
         let kept = Self.notice(1, .roomRunningLow(volume: "Macintosh HD", free: 1), id: .room)
         center.delivered = [.ready(Self.machine), .hang(Self.machine), .room, Self.diffID]
@@ -232,8 +227,10 @@ import Testing
             NoticePage(startedAt: restarted, notices: []), NoticePage(startedAt: restarted, notices: [kept]),
         ])
 
-        try await until { Set(center.withdrawn) == [.ready(Self.machine), .hang(Self.machine)] }
-        try await until { center.posted == [.ready(Self.machine), .room] }
+        try await eventually(timeout: .seconds(5)) {
+            Set(center.withdrawn) == [.ready(Self.machine), .hang(Self.machine)]
+        }
+        try await eventually(timeout: .seconds(5)) { center.posted == [.ready(Self.machine), .room] }
         let polls = await service.polls
         #expect(polls.dropFirst().contains { $0.after == nil })
     }
@@ -248,8 +245,10 @@ import Testing
         let running = Task { await model.run() }
         defer { running.cancel() }
 
-        try await until { Set(center.withdrawn) == [.hang(Self.machine), .ready(Self.machine)] }
-        try await until { await service.polls.count >= 2 }
+        try await eventually(timeout: .seconds(5)) {
+            Set(center.withdrawn) == [.hang(Self.machine), .ready(Self.machine)]
+        }
+        try await eventually(timeout: .seconds(5)) { await service.polls.count >= 2 }
         #expect(center.posted.isEmpty)
         #expect(Set(center.withdrawn) == [.hang(Self.machine), .ready(Self.machine)], "the room stands, diffs stay")
     }
@@ -262,18 +261,18 @@ import Testing
         defer { running.cancel() }
 
         await service.add([Self.hang, Self.room])
-        try await until { await service.handled == [.hang(Self.machine), .room] }
+        try await eventually(timeout: .seconds(5)) { await service.handled == [.hang(Self.machine), .room] }
         var withdrawn = Self.hang
         withdrawn.sequence = 7
         withdrawn.isWithdrawn = true
         await service.add([withdrawn])
-        try await until { center.withdrawn == [.hang(Self.machine)] }
+        try await eventually(timeout: .seconds(5)) { center.withdrawn == [.hang(Self.machine)] }
         let polls = await service.polls.count
-        try await until { await service.polls.count > polls + 1 }
+        try await eventually(timeout: .seconds(5)) { await service.polls.count > polls + 1 }
         #expect(center.posted.isEmpty)
 
         center.holdsPosts = false
-        try await until { center.posted == [.room] }
+        try await eventually(timeout: .seconds(5)) { center.posted == [.room] }
         try await Task.sleep(for: .milliseconds(50))
         #expect(center.posted == [.room])
     }
@@ -286,7 +285,7 @@ import Testing
         var handled = Self.room
         handled.isHandled = true
         await service.add([handled])
-        try await until { await service.polls.count >= 2 }
+        try await eventually(timeout: .seconds(5)) { await service.polls.count >= 2 }
 
         #expect(center.posted.isEmpty && center.skipped.isEmpty)
         #expect(await service.handled.isEmpty)
@@ -298,11 +297,11 @@ import Testing
         let running = Task { await model.run() }
         defer { running.cancel() }
 
-        try await until { await service.polls.count >= 2 }
+        try await eventually(timeout: .seconds(5)) { await service.polls.count >= 2 }
         #expect(await service.polls.allSatisfy { !$0.delivering })
         center.isDelivering = true
         let count = await service.polls.count
-        try await until { await service.polls.count > count + 1 }
+        try await eventually(timeout: .seconds(5)) { await service.polls.count > count + 1 }
         #expect(await service.polls.last?.delivering == true)
     }
 }

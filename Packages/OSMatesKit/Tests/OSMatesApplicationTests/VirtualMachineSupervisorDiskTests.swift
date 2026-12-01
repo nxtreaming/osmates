@@ -10,15 +10,6 @@ extension VirtualMachineSupervisorTests {
     static let windevDisk = DiskUsage(size: 64 << 30, allocated: 49_896 << 20)
     static let windevLayout = DiskLayout(extents: 295_835, compactedSize: 48 << 30)
 
-    // Up to 30 seconds, so that a loaded host passes too; the suite's limit ends a wait for what never comes.
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     // A compaction of `dev` that waits until the store's compactions are released.
     func compacting(_ supervisor: VirtualMachineSupervisor, job: JobID = JobID()) async throws
         -> (MachineConfiguration, Task<DiskCompaction, any Error>)

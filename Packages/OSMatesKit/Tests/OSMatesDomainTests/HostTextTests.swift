@@ -6,10 +6,10 @@ import Testing
 // OSMates' words with the guest's apart, which each surface marks its way (ADR-0102).
 @Suite struct HostTextTests {
     @Test func keepsEachSideAPiece() {
-        let host = "Dat"
+        let host = "Jane"
         let guest = "debian"
         let text: HostText = "\(host: host) asked \(guest: guest) for \(3) files"
-        #expect(text.pieces == [.host("Dat asked "), .guest("debian"), .host(" for 3 files")])
+        #expect(text.pieces == [.host("Jane asked "), .guest("debian"), .host(" for 3 files")])
         #expect(text.quotesGuest)
         #expect(!HostText("no guest here").quotesGuest)
         let joined: HostText = "a" + "\(guest: "b")" + "\(guest: "c")" + "d"

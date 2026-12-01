@@ -70,7 +70,7 @@ import Testing
     @Test func vmInfoHasASoundLineForMachinesWithSound() {
         let windows = MachineConfiguration(
             name: "win", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
-            network: nil, account: GuestAccount(user: "dat"))
+            network: nil, account: GuestAccount(user: "me"))
         let info = MachineInfo(
             status: VirtualMachineStatus(id: windows.id, name: "win", state: .running), configuration: windows,
             sound: Self.playing)

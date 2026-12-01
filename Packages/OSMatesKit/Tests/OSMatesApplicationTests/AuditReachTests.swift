@@ -7,8 +7,8 @@ import Testing
 // OSMates' own folders, the audit trail's among them, are out of reach of shares, workspaces and every agent's path on
 // the Mac (ADR-0098 point 12).
 extension AgentGateTests {
-    static let supportFolder = URL(filePath: "/Users/dat/Library/Application Support/OSMates")
-    static let cachesFolder = URL(filePath: "/Users/dat/Library/Caches/OSMates")
+    static let supportFolder = URL(filePath: "/Users/me/Library/Application Support/OSMates")
+    static let cachesFolder = URL(filePath: "/Users/me/Library/Caches/OSMates")
 
     @Test func refusesAgentsPathsInOSMatesFolders() async throws {
         let machine = try await world.machine()
@@ -41,7 +41,7 @@ extension AgentGateTests {
                     machine: "dev", direction: .toMac,
                     paths: [Self.supportFolder.path(percentEncoded: false) + "/Workspaces"])),
             .transfer(
-                FileTransfer(machine: "dev", direction: .push, paths: FileCopy(host: "/Users/dat", guest: "/tmp/home"))),
+                FileTransfer(machine: "dev", direction: .push, paths: FileCopy(host: "/Users/me", guest: "/tmp/home"))),
         ]
         for request in requests {
             await #expect("\(request.kind)") {
@@ -108,20 +108,20 @@ extension AgentAccessTests {
 
 extension MachineLibraryTests {
     @Test func refusesAShareOfOSMatesOwnFolders() throws {
-        let support = URL(filePath: "/Users/dat/Library/Application Support/OSMates")
-        let caches = URL(filePath: "/Users/dat/Library/Caches/OSMates")
+        let support = URL(filePath: "/Users/me/Library/Application Support/OSMates")
+        let caches = URL(filePath: "/Users/me/Library/Caches/OSMates")
         let library = MachineLibrary.fake(store: store, protecting: [support, caches])
         #expect(library.protectedFolders.suffix(2) == [support, caches])
         for folder in [
             support.appending(path: "Workspaces"), support.appending(path: "Audit"), caches,
-            URL(filePath: "/Users/dat/Library"),
+            URL(filePath: "/Users/me/Library"),
         ] {
             #expect(throws: ServiceError.self, "\(folder.path)") {
                 try library.checkShares([SharedFolder(name: "x", folder: folder, readOnly: true)])
             }
         }
         try library.checkShares([
-            SharedFolder(name: "x", folder: URL(filePath: "/Users/dat/Library/Application Support/Other"))
+            SharedFolder(name: "x", folder: URL(filePath: "/Users/me/Library/Application Support/Other"))
         ])
     }
 }

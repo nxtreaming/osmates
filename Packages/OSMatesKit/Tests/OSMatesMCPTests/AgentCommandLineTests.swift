@@ -419,7 +419,7 @@ struct Machine {
                     saved.append(suffix)
                     return saved.count
                 }
-                return "/Users/dat/Library/Caches/com.osmates.OSMates/agent/700-\(count).\(suffix)"
+                return "/Users/me/Library/Caches/com.osmates.OSMates/agent/700-\(count).\(suffix)"
             })
         var spec = VirtualMachineSpec(
             name: "alpine", cpuCount: 1, memorySize: 512 << 20,
@@ -479,7 +479,7 @@ extension GatedHarness {
         let output = await machine.run.run("screen_capture", arguments: ["vm": "alpine", "format": "png"], json: false)
 
         #expect(machine.images.value == ["png"])
-        #expect(output.standardError == ["image: /Users/dat/Library/Caches/com.osmates.OSMates/agent/700-1.png"])
+        #expect(output.standardError == ["image: /Users/me/Library/Caches/com.osmates.OSMates/agent/700-1.png"])
         #expect(output.standardOutput?.hasPrefix("Screenshot of alpine, frame_id 5e0c9b21-1") == true)
     }
 

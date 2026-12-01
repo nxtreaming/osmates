@@ -1,8 +1,8 @@
 // A 100 ms timer writes what the hooks queue: Windows removes a hook that takes longer than LowLevelHooksTimeout.
 public enum WindowsInputRecorder {
-    public static let log = "C:\\Users\\Public\\osmates-fx23-input.txt"
-    public static let path = "C:\\Users\\Public\\osmates-fx23-input.ps1"
-    public static let title = "FX-23"
+    public static let log = "C:\\Users\\Public\\osmates-input.txt"
+    public static let path = "C:\\Users\\Public\\osmates-input.ps1"
+    public static let title = "Input recorder"
     public static let script = """
         param([string]$Log)
         Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -IgnoreWarnings -TypeDefinition @'
@@ -76,7 +76,7 @@ public enum WindowsInputRecorder {
             {
                 this.log = log;
                 File.WriteAllText(log, "");
-                Text = "FX-23";
+                Text = "Input recorder";
                 TopMost = true;
                 WindowState = FormWindowState.Maximized;
                 KeyPreview = true;

@@ -630,7 +630,7 @@ struct WindowsSuitePlanTests {
                 + "install: the last run of a change installs from the ISO.")
         #expect(
             Report.header(
-                mode: .machine, machine: "qa-qa08", iso: nil, base: base, cloneSeconds: nil, running: 1, of: 29,
+                mode: .machine, machine: "my-clone", iso: nil, base: base, cloneSeconds: nil, running: 1, of: 29,
                 isoChecked: false
             ).hasSuffix("installs from the ISO. The base's ISO was not checked."))
 
@@ -668,7 +668,7 @@ struct WindowsSuitePlanTests {
                 == "Windows: 4 passed, 2 failed, 2 skipped, 1 not selected, 1 not run; disk.img holds 31.2 GB.")
         #expect(!report.passed && !report.fresh)
         let clone = Report(
-            mode: .machine, machine: "qa-qa08", base: base.name, iso: nil, tree: "5ffc4b9",
+            mode: .machine, machine: "my-clone", base: base.name, iso: nil, tree: "5ffc4b9",
             allocatedBytes: 19_056_443_392, unsharedBytes: 2_097_152_000)
         #expect(clone.summary == "Windows: no steps; disk.img holds 19.1 GB, 2.1 GB of it shared with no other file.")
         #expect(

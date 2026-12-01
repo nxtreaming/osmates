@@ -22,13 +22,6 @@ import Testing
             timing: VirtualMachineSupervisor.Timing(workerExit: .milliseconds(500)))
     }
 
-    func until(_ condition: @MainActor () async throws -> Bool) async throws {
-        for _ in 0..<300 where !(try await condition()) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     func macOS(_ name: String) async throws -> MachineConfiguration {
         let machine = MachineConfiguration(
             name: name, operatingSystem: .macOS, cpuCount: 2, memorySize: 4 << 30, diskSize: 64 << 30,
@@ -67,7 +60,7 @@ import Testing
             timing: MachineWindowModel.Timing(eventWait: .milliseconds(100), startWait: .seconds(40)))
         Task { await model.follow() }
         let running = Task { await runner.run(MachineAssignment(spec: spec)) }
-        try await until { model.report.state == .running }
+        try await eventually(timeout: .seconds(3)) { model.report.state == .running }
         try #require(engine.machines.first).finish(with: .stopped)
         await running.value
         try await supervisor.report(.stopped, detail: nil, for: mac3.id)
@@ -85,12 +78,12 @@ import Testing
         let start = Task {
             try await model.perform(.start(machine: "mac3", withoutNetwork: false, queue: true), forThePerson: true)
         }
-        try await until { model.startWait != nil }
+        try await eventually(timeout: .seconds(3)) { model.startWait != nil }
         #expect(model.startWait?.running == ["mac1", "mac2"])
         #expect(launches(of: mac3) == 1, "no launch while it waits")
 
         try await supervisor.report(.stopped, detail: nil, for: mac1.id)
-        try await until { launches(of: mac3) == 2 }
+        try await eventually(timeout: .seconds(3)) { launches(of: mac3) == 2 }
         _ = try await supervisor.checkIn(mac3.id, worker: 42, control: control)
         try await supervisor.report(.running, detail: nil, for: mac3.id)
 
@@ -102,7 +95,7 @@ import Testing
     @Test func cancelStartEndsTheWaitWithoutALaunch() async throws {
         let (model, mac3, _) = try await stoppedWindow()
         let start = Task { try await model.start(forThePerson: true, queue: true) }
-        try await until { model.startWait != nil }
+        try await eventually(timeout: .seconds(3)) { model.startWait != nil }
 
         try await model.cancelStart()
 
@@ -114,7 +107,7 @@ import Testing
     @Test func aTurnThatFailsSaysWhyInTheWindow() async throws {
         let (model, mac3, mac1) = try await stoppedWindow()
         let start = Task { try await model.start(forThePerson: true, queue: true) }
-        try await until { model.startWait != nil }
+        try await eventually(timeout: .seconds(3)) { model.startWait != nil }
         await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 1 << 30, free: 1 << 30))
 
         try await supervisor.report(.stopped, detail: nil, for: mac1.id)
@@ -134,7 +127,7 @@ import Testing
             mac3.id, Suspension(savedAt: .now, hostBuild: nil, bytes: 1 << 30, flushed: true, networkPath: .direct))
 
         let start = Task { try await model.perform(.startFromDisk(machine: "mac3"), forThePerson: true) }
-        try await until { launches(of: mac3) == 2 }
+        try await eventually(timeout: .seconds(3)) { launches(of: mac3) == 2 }
         #expect(await store.suspensions[mac3.id] == nil)
         _ = try await supervisor.checkIn(mac3.id, worker: 42, control: control)
         try await supervisor.report(.running, detail: nil, for: mac3.id)

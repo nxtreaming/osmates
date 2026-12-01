@@ -15,7 +15,7 @@ import Testing
     let control: FakeMachineControl
     let library: MachineLibrary
     let supervisor: VirtualMachineSupervisor
-    static let diffs = URL(filePath: "/Users/dat/Library/Application Support/OSMates/Workspaces")
+    static let diffs = URL(filePath: "/Users/me/Library/Application Support/OSMates/Workspaces")
     // OSMates' own folder, away from the folders the tests share and push.
     static let support = URL(filePath: "/fake/Application Support/OSMates")
 
@@ -54,9 +54,9 @@ import Testing
         return machine
     }
 
-    // A work tree at /Users/dat/app: two tracked files, an untracked one git lists, and a git folder with what goes
+    // A work tree at /Users/me/app: two tracked files, an untracked one git lists, and a git folder with what goes
     // in and what never does.
-    func repository(_ top: String = "/Users/dat/app", gitDir: String? = nil) -> GitWorkTree {
+    func repository(_ top: String = "/Users/me/app", gitDir: String? = nil) -> GitWorkTree {
         let gitDir = gitDir ?? top + "/.git"
         host[file: top + "/src/a.c"] = Data("int a;\n".utf8)
         host[file: top + "/README.md"] = Data("read me\n".utf8)
@@ -75,14 +75,14 @@ import Testing
         git.addTree(tree, files: ["README.md", "notes.txt", "src/a.c"])
         git.setConfig(
             [
-                GitConfigTemplate.Entry(key: "remote.origin.url", value: "https://dat:token@example.com/a.git"),
+                GitConfigTemplate.Entry(key: "remote.origin.url", value: "https://me:token@example.com/a.git"),
                 GitConfigTemplate.Entry(key: "credential.helper", value: "store"),
             ], of: gitDir)
         return tree
     }
 
     func push(
-        _ folder: String = "/Users/dat/app", to machine: String = "dev", guestPath: String? = nil,
+        _ folder: String = "/Users/me/app", to machine: String = "dev", guestPath: String? = nil,
         replace: Bool = false
     ) async throws -> WorkspaceRecord {
         try await supervisor.pushWorkspace(
@@ -102,13 +102,13 @@ import Testing
         let record = try await push()
 
         #expect(record.isGitWorkTree && record.files == 3 && record.commit == "1234")
-        #expect(record.guestPath == "/home/dat/app")
+        #expect(record.guestPath == "/home/me/app")
         let baseline = baseline(of: machine)
         #expect(host[file: baseline + "/src/a.c"] == Data("int a;\n".utf8))
         #expect(host[file: baseline + "/notes.txt"] != nil)
         #expect(host[file: baseline + "/build/out.o"] == nil, "what git ignores stays out")
         let built = try #require(host.gitFolders.first?.plan)
-        #expect(built.items.allSatisfy { $0.gitDir == "/Users/dat/app/.git" })
+        #expect(built.items.allSatisfy { $0.gitDir == "/Users/me/app/.git" })
         #expect(
             Set(built.items.map(\.name)) == [
                 "HEAD", "index", "packed-refs", "refs", "objects", "info/exclude", "hooks",
@@ -121,26 +121,26 @@ import Testing
         #expect(String(decoding: host[file: baseline + "/.git/config"] ?? Data(), as: UTF8.self) == config)
 
         let unpack = try #require(guest.given.withLock { $0.last })
-        #expect(unpack.arguments.prefix(3) == ["tar", "-x", "-f"] && unpack.user == "dat")
-        #expect(unpack.arguments.contains(["-C", "/home/dat"]))
+        #expect(unpack.arguments.prefix(3) == ["tar", "-x", "-f"] && unpack.user == "me")
+        #expect(unpack.arguments.contains(["-C", "/home/me"]))
         #expect(String(decoding: unpack.standardInput ?? Data(), as: UTF8.self) == "tar of \(baseline) as app")
         #expect(try await library.machine(named: "dev").workspace == record)
     }
 
     @Test func aLinkedWorkTreeTakesItsCommonFolderOnceItIsNamedBack() async throws {
         _ = try await runningMachine()
-        let common = "/Users/dat/main/.git"
+        let common = "/Users/me/main/.git"
         let gitDir = common + "/worktrees/feature"
-        _ = repository("/Users/dat/main")
+        _ = repository("/Users/me/main")
         host[file: gitDir + "/HEAD"] = Data("ref: refs/heads/feature\n".utf8)
         host[file: gitDir + "/index"] = Data("DIRC".utf8)
-        host[file: gitDir + "/gitdir"] = Data("/Users/dat/other/.git\n".utf8)
-        host[file: "/Users/dat/feature/a.c"] = Data("a\n".utf8)
-        git.addTree(GitWorkTree(top: "/Users/dat/feature", gitDir: gitDir, commonDir: common), files: ["a.c"])
+        host[file: gitDir + "/gitdir"] = Data("/Users/me/other/.git\n".utf8)
+        host[file: "/Users/me/feature/a.c"] = Data("a\n".utf8)
+        git.addTree(GitWorkTree(top: "/Users/me/feature", gitDir: gitDir, commonDir: common), files: ["a.c"])
 
-        await #expect(throws: ServiceError.self) { _ = try await push("/Users/dat/feature") }
-        host[file: gitDir + "/gitdir"] = Data("/Users/dat/feature/.git\n".utf8)
-        _ = try await push("/Users/dat/feature")
+        await #expect(throws: ServiceError.self) { _ = try await push("/Users/me/feature") }
+        host[file: gitDir + "/gitdir"] = Data("/Users/me/feature/.git\n".utf8)
+        _ = try await push("/Users/me/feature")
         let items = try #require(host.gitFolders.last?.plan.items)
         #expect(items.contains(GitFolderPlan.Item(gitDir: gitDir, name: "HEAD", destination: ".git/HEAD")))
         #expect(items.contains(GitFolderPlan.Item(gitDir: common, name: "objects", destination: ".git/objects")))
@@ -150,7 +150,7 @@ import Testing
     @Test func aSubmodulesGitFolderGoesUnderModulesWithItsWorkTree() async throws {
         _ = try await runningMachine()
         var tree = repository()
-        let module = "/Users/dat/app/.git/modules/vendor/lib"
+        let module = "/Users/me/app/.git/modules/vendor/lib"
         host[file: module + "/HEAD"] = Data("1234\n".utf8)
         host[file: module + "/objects/12/34"] = Data("blob".utf8)
         tree.submodules = [GitSubmodule(path: "vendor/lib", gitDir: module)]
@@ -182,13 +182,13 @@ import Testing
     @Test func aSplitIndexTakesItsSharedPart() async throws {
         _ = try await runningMachine()
         _ = repository()
-        host[file: "/Users/dat/app/.git/sharedindex.0123abcd"] = Data("DIRC".utf8)
+        host[file: "/Users/me/app/.git/sharedindex.0123abcd"] = Data("DIRC".utf8)
         _ = try await push()
         let plan = try #require(host.gitFolders.last?.plan)
         #expect(
             plan.items.contains(
                 GitFolderPlan.Item(
-                    gitDir: "/Users/dat/app/.git", name: "sharedindex.0123abcd",
+                    gitDir: "/Users/me/app/.git", name: "sharedindex.0123abcd",
                     destination: ".git/sharedindex.0123abcd")))
     }
 
@@ -197,22 +197,22 @@ import Testing
         let other = try await supervisor.createMachine(
             MachineRequest(name: "other", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
         _ = repository()
-        for share in ["/Users/dat/app", "/Users/dat", "/Users/dat/app/src"] {
+        for share in ["/Users/me/app", "/Users/me", "/Users/me/app/src"] {
             _ = try await supervisor.change(
                 .share(SharedFolder(name: "work", folder: URL(filePath: share))), of: other.name)
             await #expect(throws: ServiceError.self, "\(share)") { _ = try await push() }
         }
         _ = try await supervisor.change(
-            .share(SharedFolder(name: "work", folder: URL(filePath: "/Users/dat"), readOnly: true)), of: other.name)
+            .share(SharedFolder(name: "work", folder: URL(filePath: "/Users/me"), readOnly: true)), of: other.name)
         _ = try await push()
         #expect(try await library.machine(named: "dev").workspace != nil, "a read-only share is no way back")
 
         // A git folder elsewhere that a guest can write could run anything on the Mac.
         _ = try await supervisor.change(
-            .share(SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/repos"))), of: other.name)
-        _ = repository("/Users/dat/elsewhere", gitDir: "/Users/dat/repos/elsewhere.git")
+            .share(SharedFolder(name: "work", folder: URL(filePath: "/Users/me/repos"))), of: other.name)
+        _ = repository("/Users/me/elsewhere", gitDir: "/Users/me/repos/elsewhere.git")
         await #expect {
-            _ = try await push("/Users/dat/elsewhere", replace: true)
+            _ = try await push("/Users/me/elsewhere", replace: true)
         } throws: { error in
             "\(error)".contains("git folder") && "\(error)".contains("other")
         }
@@ -248,9 +248,9 @@ import Testing
         _ = try await runningMachine()
         _ = repository()
         await #expect {
-            _ = try await push("/Users/dat/app/src")
+            _ = try await push("/Users/me/app/src")
         } throws: { error in
-            "\(error)".contains("/Users/dat/app")
+            "\(error)".contains("/Users/me/app")
         }
 
         let busy = FakeMachineControl(
@@ -275,11 +275,11 @@ import Testing
 
     @Test func pushesAPlainFolderWhole() async throws {
         let machine = try await runningMachine()
-        host[file: "/Users/dat/notes/a.txt"] = Data("a".utf8)
-        host[file: "/Users/dat/notes/sub/b.txt"] = Data("b".utf8)
-        host.addLink("/Users/dat/notes/link", to: "a.txt")
-        host.addSpecialFile("/Users/dat/notes/fifo")
-        let record = try await push("/Users/dat/notes")
+        host[file: "/Users/me/notes/a.txt"] = Data("a".utf8)
+        host[file: "/Users/me/notes/sub/b.txt"] = Data("b".utf8)
+        host.addLink("/Users/me/notes/link", to: "a.txt")
+        host.addSpecialFile("/Users/me/notes/fifo")
+        let record = try await push("/Users/me/notes")
         #expect(!record.isGitWorkTree && record.files == 3 && host.gitFolders.isEmpty)
         #expect(record.leftOut.map(\.path) == ["fifo"])
         #expect(host[file: baseline(of: machine) + "/sub/b.txt"] == Data("b".utf8))
@@ -305,24 +305,24 @@ import Testing
         _ = try await supervisor.startMachine(named: "locked")
         _ = try await supervisor.checkIn(machine.id, worker: 9, control: failing)
         try await supervisor.report(.running, detail: nil, for: machine.id)
-        host[file: "/Users/dat/notes/a.txt"] = Data("a".utf8)
+        host[file: "/Users/me/notes/a.txt"] = Data("a".utf8)
         await #expect(
             throws: ServiceError.guestRequestFailed(
                 "Could not look at C:\\srv\\notes in locked: Get-Item : Access is denied.")
         ) {
-            _ = try await push("/Users/dat/notes", to: "locked", guestPath: "C:\\srv\\notes")
+            _ = try await push("/Users/me/notes", to: "locked", guestPath: "C:\\srv\\notes")
         }
     }
 
     @Test func windowsUnpacksWithTheAgentLinksAsFilesOwnedByTheAccount() async throws {
         _ = try await runningMachine("win", system: .windows)
-        host[file: "/Users/dat/notes/a.txt"] = Data("a".utf8)
-        let record = try await push("/Users/dat/notes", to: "win")
-        #expect(record.guestPath == "C:\\Users\\dat\\notes")
+        host[file: "/Users/me/notes/a.txt"] = Data("a".utf8)
+        let record = try await push("/Users/me/notes", to: "win")
+        #expect(record.guestPath == "C:\\Users\\me\\notes")
         let unpack = try #require(guest.given.withLock { $0.last })
         #expect(
             unpack.arguments == [
-                "osmates-agent", "archive", "extract", "--links-as-files", "--owner", "dat", "C:\\Users\\dat",
+                "osmates-agent", "archive", "extract", "--links-as-files", "--owner", "me", "C:\\Users\\me",
             ])
     }
 
@@ -332,13 +332,13 @@ import Testing
         var machine = try await runningMachine("win", system: .windows)
         machine.account.user = ""
         try await store.update(machine)
-        host[file: "/Users/dat/notes/a.txt"] = Data("a".utf8)
+        host[file: "/Users/me/notes/a.txt"] = Data("a".utf8)
         await #expect(
             throws: ServiceError.invalidInput("Name the folder in Windows: the machine has no account name yet.")
         ) {
-            _ = try await push("/Users/dat/notes", to: "win")
+            _ = try await push("/Users/me/notes", to: "win")
         }
-        _ = try await push("/Users/dat/notes", to: "win", guestPath: "C:\\Work\\notes")
+        _ = try await push("/Users/me/notes", to: "win", guestPath: "C:\\Work\\notes")
         let unpack = try #require(guest.given.withLock { $0.last })
         #expect(unpack.arguments == ["osmates-agent", "archive", "extract", "--links-as-files", "C:\\Work"])
     }
@@ -375,13 +375,13 @@ import Testing
                     + Self.record(["leftOut": "node_modules", "reason": "a repository of its own"])
                     + Self.record(["end": true, "scanned": 7]))
         }
-        let output = "/Users/dat/out/app.patch"
+        let output = "/Users/me/out/app.patch"
         git.excludes = "*.log\n"
         let result = try await supervisor.diffWorkspace(of: "dev", output: output) { _ in }
 
-        #expect(git.calls.contains("excludes /Users/dat/app"), "git resolves the excludes in the tree")
+        #expect(git.calls.contains("excludes /Users/me/app"), "git resolves the excludes in the tree")
         let program = try #require(guest.given.withLock { $0.last })
-        #expect(program.arguments == ["/usr/local/bin/osmates-agent", "workspace", "changes", "/home/dat/app"])
+        #expect(program.arguments == ["/usr/local/bin/osmates-agent", "workspace", "changes", "/home/me/app"])
         let input = String(decoding: program.standardInput ?? Data(), as: UTF8.self).split(separator: "\n")
         #expect(input.count == 4 && input[0].contains("\"ignores\":true"), "the settings, then the manifest")
 
@@ -392,7 +392,7 @@ import Testing
         #expect(patch.contains("diff --git a/README.md b/README.md\ndeleted file mode 100644\n"))
         let blob = FakeHostGit.blobName(of: Array("int a = 1;\n".utf8), format: .sha1)
         #expect(patch.contains("..\(blob) 100644\n"))
-        #expect(result.reportPath == "/Users/dat/out/app.json" && host[file: result.reportPath] != nil)
+        #expect(result.reportPath == "/Users/me/out/app.json" && host[file: result.reportPath] != nil)
         #expect(host.fromGuest.isEmpty, "the patch and the report are OSMates' own files (ADR-0129)")
         #expect(result.report.returnPaths.map(\.path) == [".mcp.json"])
         #expect(result.report.leftOut.map(\.path) == ["node_modules"] && result.report.scanned == 7)
@@ -418,7 +418,7 @@ import Testing
                     + Self.record(["path": ".gitmodules", "change": "added", "kind": "link", "size": 1, "target": "a"])
                     + Self.file("ok.txt", "added", "z\n") + Self.record(["end": true, "scanned": 4]))
         }
-        let result = try await supervisor.diffWorkspace(of: "dev", output: "/Users/dat/out/r.patch") { _ in }
+        let result = try await supervisor.diffWorkspace(of: "dev", output: "/Users/me/out/r.patch") { _ in }
         #expect(result.report.files.map(\.path) == ["ok.txt"])
         #expect(Set(result.report.leftOut.map(\.path)) == ["git~1", "src/.git ", ".gitmodules"])
         let patch = String(decoding: try #require(host[file: result.patchPath]), as: UTF8.self)
@@ -439,9 +439,9 @@ import Testing
                 ]) + body + Self.record(["end": true, "scanned": 1]))
         }
         await #expect(throws: ServiceError.self) {
-            _ = try await supervisor.diffWorkspace(of: "dev", output: "/Users/dat/out/a.patch") { _ in }
+            _ = try await supervisor.diffWorkspace(of: "dev", output: "/Users/me/out/a.patch") { _ in }
         }
-        #expect(host[file: "/Users/dat/out/a.patch"] == nil)
+        #expect(host[file: "/Users/me/out/a.patch"] == nil)
     }
 
     @Test func aMissingGuestCopyFailsWithItsReason() async throws {
@@ -449,14 +449,14 @@ import Testing
         _ = repository()
         _ = try await push()
         guest.changes.withLock {
-            $0 = GuestCommandResult(exitCode: 1, standardError: Data("the workspace at /home/dat/app is gone".utf8))
+            $0 = GuestCommandResult(exitCode: 1, standardError: Data("the workspace at /home/me/app is gone".utf8))
         }
         await #expect {
-            _ = try await supervisor.diffWorkspace(of: "dev", output: "/Users/dat/out/a.patch") { _ in }
+            _ = try await supervisor.diffWorkspace(of: "dev", output: "/Users/me/out/a.patch") { _ in }
         } throws: { error in
             "\(error)".contains("is gone")
         }
-        #expect(host[file: "/Users/dat/out/a.patch"] == nil)
+        #expect(host[file: "/Users/me/out/a.patch"] == nil)
     }
 
     @Test func aCancelledDiffWritesNothing() async throws {
@@ -464,7 +464,7 @@ import Testing
         _ = repository()
         _ = try await push()
         control.guest.endless = ["/usr/local/bin/osmates-agent"]
-        let diff = Task { try await supervisor.diffWorkspace(of: "dev", output: "/Users/dat/out/c.patch") { _ in } }
+        let diff = Task { try await supervisor.diffWorkspace(of: "dev", output: "/Users/me/out/c.patch") { _ in } }
         let deadline = ContinuousClock.now + .seconds(10)
         while !guest.given.withLock({ $0.contains { $0.arguments.contains("workspace") } }),
             control.guest.startedProcesses.count < 3, ContinuousClock.now < deadline
@@ -473,7 +473,7 @@ import Testing
         }
         diff.cancel()
         _ = await diff.result
-        #expect(host[file: "/Users/dat/out/c.patch"] == nil)
+        #expect(host[file: "/Users/me/out/c.patch"] == nil)
         #expect(try await library.machine(named: "dev").workspace?.lastDiff == nil, "the workspace stays")
     }
 

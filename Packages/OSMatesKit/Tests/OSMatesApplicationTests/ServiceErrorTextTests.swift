@@ -18,8 +18,8 @@ import Testing
         ),
         (.guestFeatureUnavailable("r"), "r", "The guest cannot do that: r"),
         (
-            .guestNotSignedIn(machine: nil, atScreen: "dat", reason: "r"), "dat",
-            "Another account than the one the program names is signed in at the guest's screen: dat. Name the "
+            .guestNotSignedIn(machine: nil, atScreen: "me", reason: "r"), "me",
+            "Another account than the one the program names is signed in at the guest's screen: me. Name the "
                 + "account signed in, or sign in as the program's at the machine's window."
         ),
         (
@@ -27,14 +27,14 @@ import Testing
             "Nobody is signed in at win's screen (the guest agent said r). Sign in first."
         ),
         (
-            .guestScreenLocked(machine: nil, user: "dat"), "dat",
-            "The guest's screen is locked with dat signed in, and the guest refuses the request until it is "
+            .guestScreenLocked(machine: nil, user: "me"), "me",
+            "The guest's screen is locked with me signed in, and the guest refuses the request until it is "
                 + "unlocked. Sign in to unlock it."
         ),
         (
-            .guestPromptShows(machine: nil, user: "dat"), "dat",
+            .guestPromptShows(machine: nil, user: "me"), "me",
             "A User Account Control prompt shows at the guest's screen, which no program of the signed-in "
-                + "account, dat, can read. Answer it at the machine's window, or with keys."
+                + "account, me, can read. Answer it at the machine's window, or with keys."
         ),
         (
             .staleElement(ref: "kqzxw3", reason: "r"), "r",
@@ -63,7 +63,7 @@ import Testing
             #expect(guests == [.guest(reason)], "\(error)")
             #expect(error.description == golden, "\(error)")
         }
-        let remedy = ServiceError.guestScreenLocked(machine: nil, user: "dat").text.pieces.last
+        let remedy = ServiceError.guestScreenLocked(machine: nil, user: "me").text.pieces.last
         #expect(
             remedy
                 == .host(" signed in, and the guest refuses the request until it is unlocked. Sign in to unlock it."))
@@ -94,14 +94,14 @@ import Testing
     }
 
     @Test func aLockedLinuxDesktopSaysToUnlockAtTheWindow() {
-        let locked = ServiceError.guestScreenLocked(machine: "deb", user: "dat", system: .linux).explanation
+        let locked = ServiceError.guestScreenLocked(machine: "deb", user: "me", system: .linux).explanation
         #expect(
             locked.problem
-                == "deb's screen is locked with \(guest: "dat") signed in, and the guest refuses the request until it "
+                == "deb's screen is locked with \(guest: "me") signed in, and the guest refuses the request until it "
                 + "is unlocked.")
         #expect(locked.suggestion == "Unlock it at the machine's window.")
         #expect(locked.actions.isEmpty)
-        let mac = ServiceError.guestScreenLocked(machine: "mac", user: "dat", system: .macOS).explanation
+        let mac = ServiceError.guestScreenLocked(machine: "mac", user: "me", system: .macOS).explanation
         #expect(mac.suggestion == "Sign in to unlock it.")
         #expect(mac.actions == [.signIn(machine: "mac", locked: true)])
     }
@@ -123,7 +123,7 @@ import Testing
             (AccessibilityError.invalidRequest("a limit"), nil),
             (WorkspaceError.invalidPath("osmcanary"), "osmcanary"),
             (WorkspaceError.brokenStream("osmcanary"), "osmcanary"),
-            (WorkspaceError.invalidFolder("/Users/dat/work"), nil),
+            (WorkspaceError.invalidFolder("/Users/me/work"), nil),
             (WorkspaceError.invalidGuestPath("work"), nil),
         ]
         for (error, guest) in cases {

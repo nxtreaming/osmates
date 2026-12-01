@@ -35,7 +35,7 @@ import Testing
     func transition(identityWait: Duration = .seconds(5), registerWithin: Duration = .seconds(30)) -> UpdateTransition {
         UpdateTransition(
             service: service, app: app, agent: agent, loginJob: loginJob, remoteHelper: remoteHelper, lock: lock,
-            lockFile: URL(filePath: "/Users/dat/Library/Application Support/OSMates/finish-update.lock"),
+            lockFile: URL(filePath: "/Users/me/Library/Application Support/OSMates/finish-update.lock"),
             processIdentifier: 300, isIdle: { [idle] in idle.withLock { $0 } },
             timing: UpdateTransition.Timing(
                 poll: .milliseconds(10), registerRetry: (.milliseconds(10), registerWithin),
@@ -243,13 +243,13 @@ import Testing
     }
 
     @Test func leavesTheDaemonOfAnotherCopyAlone() async throws {
-        service.set(identity: Self.identity(Self.a, phase: .serving, at: "/Users/dat/Downloads/OSMates.app"))
+        service.set(identity: Self.identity(Self.a, phase: .serving, at: "/Users/me/Downloads/OSMates.app"))
 
         guard case .otherCopy(let identity) = await transition().check() else {
             Issue.record("it took on another copy's osmatesd")
             return
         }
-        #expect(identity.application == "/Users/dat/Downloads/OSMates.app")
+        #expect(identity.application == "/Users/me/Downloads/OSMates.app")
         await #expect(throws: UpdateTransitionError.self) { try await transition().finish(choices: [:]) { _ in } }
         #expect(service.drains.isEmpty && agent.calls.isEmpty)
     }
@@ -404,7 +404,7 @@ import Testing
     }
 
     @Test func oneFinishAtATime() async throws {
-        let file = URL(filePath: "/Users/dat/Library/Application Support/OSMates/finish-update.lock")
+        let file = URL(filePath: "/Users/me/Library/Application Support/OSMates/finish-update.lock")
         lock.setHolder(WorkerLock(pid: 4242), at: file)
 
         await #expect(

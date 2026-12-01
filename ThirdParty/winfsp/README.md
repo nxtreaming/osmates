@@ -7,7 +7,8 @@ virtio-win's `virtiofs.exe`, which shows a Windows machine's shares as a drive, 
 unchanged, puts it on a Windows machine's answer disc, and the first logon installs it with `msiexec /qn`.
 
 - Taken from: <https://github.com/winfsp/winfsp/releases/download/v2.1/winfsp-2.1.25156.msi>; the release lists the
-  SHA-256 `component.json` has
+  SHA-256 `component.json` has under `source`. The repository keeps only the license:
+  `scripts/build/build-guest-agent.sh` downloads the installer into `.build/winfsp` and stops when its SHA-256 differs.
 - Source of this release: the tag `v2.1`, whose commit `component.json` names under `sourceArchive`. Every release of
   OSMates puts GitHub's archive of it, checked by the SHA-256 and the commit there, beside its disk image as
   `winfsp-2.1-source.tar.gz`, as GPLv3 section 6(d) asks for the installer it hands on
@@ -24,5 +25,5 @@ unchanged, puts it on a Windows machine's answer disc, and the first logon insta
   Arm64 driver carries Microsoft's attestation signature, as virtio-win's drivers do
   ([ADR-0043](../../docs/adr/0043-shared-folders.md)).
 
-To take a newer release, replace both files, and the digests and the source archive in `component.json` and in
+To take a newer release, update `source`, `sourceArchive` and the license in `component.json`, `License.txt`, and
 `WindowsInstaller.winFsp`.

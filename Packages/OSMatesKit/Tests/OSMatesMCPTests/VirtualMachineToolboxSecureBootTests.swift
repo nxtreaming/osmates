@@ -18,7 +18,7 @@ import Testing
     func machine(_ system: GuestOperatingSystem, secureBoot: Bool? = nil) -> MachineConfiguration {
         var machine = MachineConfiguration(
             name: "dev", operatingSystem: system, cpuCount: 2, memorySize: 4 << 30, diskSize: 16 << 30, network: nil,
-            account: GuestAccount(user: "dat"))
+            account: GuestAccount(user: "me"))
         machine.secureBoot = secureBoot
         return machine
     }

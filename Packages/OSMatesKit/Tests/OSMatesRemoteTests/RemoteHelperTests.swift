@@ -66,7 +66,7 @@ import Testing
             return self.listener
         }
         async let running = helper.run()
-        try await eventually { listens.value == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { listens.value == 1 }
         service.change { $0.settings.local = false }
         #expect(await running == .nothingOn)
         #expect(listener.closed == 1 && listens.value == 1)
@@ -126,7 +126,7 @@ import Testing
             return self.listener
         }
         async let running = helper.run()
-        try await eventually { listens.value == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { listens.value == 1 }
         try await modernRequest(endpoint)
         await helper.drain()
         #expect(await running == .drained)
@@ -155,10 +155,10 @@ import Testing
             returned.withLock { $0 = exit }
             return exit
         }()
-        try await eventually { listens.value == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { listens.value == 1 }
         service.holdHandOffs()
         async let draining: Void = helper.drain()
-        try await eventually { service.handOffsWaiting == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { service.handOffsWaiting == 1 }
         try await Task.sleep(for: .milliseconds(200))
         #expect(returned.value == nil, "run waits for the hand-over")
         service.releaseHandOffs()
@@ -180,17 +180,11 @@ import Testing
         let helper = RemoteHelper(
             daemon: off, endpoint: endpoint(), listen: { self.listener }, cloud: cloud, timing: timing)
         async let running = helper.run()
-        try await eventually { funnel.steps == [.remove(record)] && clients.calls.records == [nil] }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            funnel.steps == [.remove(record)] && clients.calls.records == [nil]
+        }
         off.change { $0.cloud = CloudHelperState() }
         #expect(await running == .nothingOn)
-    }
-
-    func eventually(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !condition(), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(condition())
     }
 }
 

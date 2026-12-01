@@ -153,10 +153,10 @@ public enum HostileGuest {
     public static func configuration(name: String = "vm") -> MachineConfiguration {
         var machine = MachineConfiguration(
             name: name, cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, network: nil,
-            account: GuestAccount(user: "dat"))
+            account: GuestAccount(user: "me"))
         machine.partitionGrowth = PartitionGrowth(diskSize: 16 << 30, problem: hostile)
         machine.workspace = WorkspaceRecord(
-            folder: "/Users/dat/work", guestPath: "/root/work", isGitWorkTree: true, files: 1, bytes: 1,
+            folder: "/Users/me/work", guestPath: "/root/work", isGitWorkTree: true, files: 1, bytes: 1,
             outstanding: "its workspace's diff could not be taken: " + hostile)
         return machine
     }

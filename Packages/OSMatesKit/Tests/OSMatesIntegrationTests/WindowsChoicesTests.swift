@@ -118,7 +118,7 @@ extension IntegrationTests.Windows {
         let environment = run.environment
         let iso = try #require(run.iso, "install-choices needs OSMATES_WINDOWS_ISO")
         try await run.stops()
-        let name = "wg05-choices"
+        let name = "win-choices"
         // a, q, z, w, m and 1 sit elsewhere on AZERTY than on US.
         let password = "Aqzwm1-osm"
         defer { environment.remove(name) }

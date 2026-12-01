@@ -55,13 +55,13 @@ extension LibraryModelTests {
         let running = try await run(model)
 
         model.selection = dev.id
-        try await until { model.selectedInfo?.space == space }
+        try await eventually(timeout: .seconds(3)) { model.selectedInfo?.space == space }
         let counted = service.calls("infoWithSpace")
         #expect(counted >= 1)
         let asked = service.calls("info")
 
         model.isActive = true
-        try await until { service.calls("info") >= asked + 3 }
+        try await eventually(timeout: .seconds(3)) { service.calls("info") >= asked + 3 }
 
         #expect(service.calls("infoWithSpace") == counted)
         #expect(model.selectedInfo?.space == space)
@@ -83,7 +83,7 @@ extension LibraryModelTests {
         defer { service.releaseSpaceRequests() }
 
         model.selection = dev.id
-        try await until { service.heldSpaceRequests == 1 }
+        try await eventually(timeout: .seconds(3)) { service.heldSpaceRequests == 1 }
         let asked = service.calls("info")
         model.isActive = true
         try await Task.sleep(for: Self.modelTiming.thumbnailPoll * 10)
@@ -91,8 +91,8 @@ extension LibraryModelTests {
 
         service.releaseSpaceRequests()
 
-        try await until { model.selectedInfo?.space == space }
-        try await until { service.calls("info") >= asked + 3 }
+        try await eventually(timeout: .seconds(3)) { model.selectedInfo?.space == space }
+        try await eventually(timeout: .seconds(3)) { service.calls("info") >= asked + 3 }
         #expect(model.selectedInfo?.space == space, "the poll keeps it")
         running.cancel()
     }

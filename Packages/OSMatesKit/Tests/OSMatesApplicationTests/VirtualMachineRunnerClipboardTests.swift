@@ -46,7 +46,7 @@ extension VirtualMachineRunnerTests {
 
     @Test func pastesFromTheMacThroughTheWindow() async throws {
         let (runner, machine, run, _) = try await clipboardMachine()
-        try await eventually { await runner.clipboardStatus().channel == .ready(user: "dat") }
+        try await eventually { await runner.clipboardStatus().channel == .ready(user: "me") }
 
         await runner.paste(PastedContent(content: ClipboardContent(text: "a\nb"), isConcealed: false, changeCount: 3))
 
@@ -60,13 +60,13 @@ extension VirtualMachineRunnerTests {
     // What the heartbeat sees of the screen: Windows keeps the clipboard from the agent while it is locked.
     @Test func reportsALockedScreen() async throws {
         let (runner, machine, run, _) = try await clipboardMachine()
-        try await eventually { await runner.clipboardStatus().channel == .ready(user: "dat") }
+        try await eventually { await runner.clipboardStatus().channel == .ready(user: "me") }
 
-        machine.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: true)
+        machine.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: true)
 
-        try await eventually { await runner.clipboardStatus().channel == .locked(user: "dat") }
-        machine.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
-        try await eventually { await runner.clipboardStatus().channel == .ready(user: "dat") }
+        try await eventually { await runner.clipboardStatus().channel == .locked(user: "me") }
+        machine.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
+        try await eventually { await runner.clipboardStatus().channel == .ready(user: "me") }
         machine.finish(with: .stopped)
         await run.value
     }
@@ -74,15 +74,15 @@ extension VirtualMachineRunnerTests {
     // From its look at the guest's clipboard to its shortcut, as a paste of the host's tools does (ADR-0035).
     @Test func aPasteFromTheMacHoldsTheInputTurn() async throws {
         let files = FakeHostFileSystem()
-        files[file: "/Users/dat/a.txt"] = Data("a".utf8)
+        files[file: "/Users/me/a.txt"] = Data("a".utf8)
         let (runner, machine, run, _) = try await clipboardMachine(files: files)
-        try await eventually { await runner.clipboardStatus().channel == .ready(user: "dat") }
+        try await eventually { await runner.clipboardStatus().channel == .ready(user: "me") }
         machine.guest.endless = ["osmates-agent"]
 
         let paste = Task {
             await runner.paste(
                 PastedContent(
-                    content: ClipboardContent(files: ["/Users/dat/a.txt"]), isConcealed: false, changeCount: 3))
+                    content: ClipboardContent(files: ["/Users/me/a.txt"]), isConcealed: false, changeCount: 3))
         }
         try await eventually { machine.guest.clipboardSets.count == 1 }
         let agent = Task { try await runner.perform([.paste("typed")], by: .agent) }

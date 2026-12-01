@@ -4,9 +4,9 @@ import Testing
 
 @Suite struct AgentOperationTests {
     let dev = MachineFacts(
-        id: VirtualMachineID(), name: "dev", account: "Dat", accountIsAdministrator: true, snapshotCount: 2)
+        id: VirtualMachineID(), name: "dev", account: "Ana", accountIsAdministrator: true, snapshotCount: 2)
     let spec = MachineFacts(id: VirtualMachineID(), name: "lab", isInLibrary: false)
-    let diffs = "/Users/dat/Library/Application Support/OSMates/Workspaces"
+    let diffs = "/Users/me/Library/Application Support/OSMates/Workspaces"
 
     func process(_ user: String? = nil, desktop: Bool = false) -> GuestProcessRequest {
         GuestProcessRequest(["whoami"], user: user, runsOnDesktop: desktop)
@@ -55,12 +55,12 @@ import Testing
     // The provisioned account by name, in any case, or the desktop of a machine whose account is one, runs as an
     // administrator; another named account does not.
     @Test func aSudoerIsAnAdministrator() {
-        #expect(AgentOperation.execution(of: process("dat"), on: dev) == .execAdmin)
+        #expect(AgentOperation.execution(of: process("ana"), on: dev) == .execAdmin)
         #expect(AgentOperation.execution(of: process(desktop: true), on: dev) == .execAdmin)
         #expect(AgentOperation.execution(of: process("LocalSystem"), on: dev) == .execAdmin)
         #expect(AgentOperation.execution(of: process(), on: dev) == .execAdmin)
         #expect(AgentOperation.execution(of: process("guest"), on: dev) == .execUser)
-        #expect(AgentOperation.execution(of: process("dat"), on: spec) == .execUser)
+        #expect(AgentOperation.execution(of: process("ana"), on: spec) == .execUser)
         #expect(AgentOperation.execution(of: process(desktop: true), on: spec) == .execUser)
     }
 
@@ -80,9 +80,9 @@ import Testing
         let create = try AgentOperation.classify(
             .createMachine(
                 MachineRequest(name: "win", image: "windows-11", cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30)),
-            by: "me", media: "/Users/dat/Downloads/win.iso", diffs: diffs, machine: lookUp)
+            by: "me", media: "/Users/me/Downloads/win.iso", diffs: diffs, machine: lookUp)
         #expect(create.map(\.kind) == [.create, .create])
-        #expect(create[1].question == .hostFile(path: "/Users/dat/Downloads/win.iso", purpose: "installs win"))
+        #expect(create[1].question == .hostFile(path: "/Users/me/Downloads/win.iso", purpose: "installs win"))
 
         let clone = try AgentOperation.classify(
             .cloneMachine(CloneRequest(source: "dev", name: "copy")), by: "me", media: nil, diffs: diffs,
@@ -134,9 +134,9 @@ import Testing
 
     @Test func sharesNeedHostTransferForRunningTypingAndFiles() {
         var shared = dev
-        shared.shares = [SharedFolder(name: "Projects", folder: URL(filePath: "/Users/dat/Projects"), readOnly: true)]
+        shared.shares = [SharedFolder(name: "Projects", folder: URL(filePath: "/Users/me/Projects"), readOnly: true)]
         #expect(
-            shared.shares.map(FolderAllowance.init) == [FolderAllowance(path: "/Users/dat/Projects", readOnly: true)])
+            shared.shares.map(FolderAllowance.init) == [FolderAllowance(path: "/Users/me/Projects", readOnly: true)])
         for operation in [
             AgentOperation.input(shared), .execute(process(), on: shared), .readFiles(shared), .writeFiles(shared),
         ] {

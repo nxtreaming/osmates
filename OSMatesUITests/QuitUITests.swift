@@ -113,14 +113,14 @@ final class EngineQuitUITests: EngineWindowUITestCase {
         XCTAssertEqual(status?.state, .running)
         XCTAssertNil(QuitChoiceDefaults.read(), "Cancel stores nothing")
         capture()
-        display.typeText("echo ui11-kept\n")
-        expectConsole("\nui11-kept")
+        display.typeText("echo quit-kept\n")
+        expectConsole("\nquit-kept")
     }
 
     func testReturnSuspendsAndStartResumesTheShell() throws {
         capture()
-        display.typeText("echo ui11-before\n")
-        expectConsole("\nui11-before")
+        display.typeText("echo quit-before\n")
+        expectConsole("\nquit-before")
         releaseWithTheChord()
 
         quitFromTheKeyboard()
@@ -139,8 +139,8 @@ final class EngineQuitUITests: EngineWindowUITestCase {
         worker = XCUIApplication(url: Self.workerApp)
         XCTAssertTrue(window.waitForExistence(timeout: 30))
         capture()
-        display.typeText("echo ui11-after\n")
-        expectConsole("\nui11-after")
+        display.typeText("echo quit-after\n")
+        expectConsole("\nquit-after")
     }
 
     // The firmware ignores the power button, so the stop turns it off after the guest's 30 seconds.

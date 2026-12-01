@@ -23,7 +23,6 @@ public final class FakeCredentialProxy: CredentialProxy {
         var stops: [VirtualMachineID] = []
         var admissions: [Admission] = []
         var nextPort: UInt16 = 40_000
-        var failure: ServiceError?
     }
 
     public static let authority = CredentialAuthority(
@@ -45,8 +44,7 @@ public final class FakeCredentialProxy: CredentialProxy {
 
     public func serve(_ plan: CredentialPlan) async throws -> CredentialListener {
         let date = now()
-        return try state.withLock { state in
-            if let failure = state.failure { throw failure }
+        return state.withLock { state in
             state.plans.append(plan)
             if let kept = state.listening[plan.machine], kept.listener.hosts == plan.hosts,
                 kept.gateway == plan.gateway,
@@ -94,11 +92,6 @@ public final class FakeCredentialProxy: CredentialProxy {
 
     public func listener(of machine: VirtualMachineID) -> CredentialListener? {
         state.withLock { $0.listening[machine]?.listener }
-    }
-
-    // The next serves fail with `failure` until it is set to nil.
-    public func failServes(with failure: ServiceError?) {
-        state.withLock { $0.failure = failure }
     }
 
     public func send(_ exchange: CredentialExchange) {

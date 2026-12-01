@@ -133,7 +133,7 @@ import Testing
     }
 
     // The fuzzed parsers belong in the coverage table (ADR-0103).
-    @Test func notYetFuzzedHasNoSF10() {
+    @Test func notYetFuzzedListsNoFuzzedParser() {
         #expect(
             !section("Not yet fuzzed").contains { line in
                 targetNames.contains { name in line.contains("`\(name)`") }

@@ -104,7 +104,7 @@ extension VirtualMachineSupervisorTests {
         _ = try await supervisor.startMachine(named: "web", options: StartOptions())
         networks.holdNextAcquire()
         let checkIn = Task { try await supervisor.checkIn(web.id, worker: 4242, control: FakeMachineControl()) }
-        try await until { networks.heldAcquires == 1 }
+        try await eventually(every: .milliseconds(5)) { networks.heldAcquires == 1 }
 
         let refusal = ServiceError.fixedAddressRefused(.networkRuns(network: "lab", machines: ["web"]))
         await #expect(throws: refusal) {
@@ -133,7 +133,7 @@ extension VirtualMachineSupervisorTests {
         async let web = Result {
             try await supervisor.change(.network(.hostOnly(name: "lab"), address: address), of: "web")
         }
-        try await until { await store.waitingListings >= 2 }
+        try await eventually { await store.waitingListings >= 2 }
         await store.releaseListings()
         let results = [("dev", await dev), ("web", await web)]
 
@@ -199,7 +199,7 @@ extension VirtualMachineSupervisorTests {
         let web = try await library.machine(named: "web")
         let lease = try #require(networks.held.first)
         try await supervisor.report(WorkerReport(.stopped, worker: 4242), for: web.id)
-        try await until { networks.released.contains(lease) }
+        try await eventually(every: .milliseconds(5)) { networks.released.contains(lease) }
 
         try await runs("web", in: supervisor, worker: 4243)
 

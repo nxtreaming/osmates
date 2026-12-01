@@ -117,7 +117,7 @@ extension IntegrationTests {
             while runs.filter({ $0.outcome != .short && $0.outcome != .skipped }).count < Self.runs {
                 let left = ends - ContinuousClock.now - Self.longestRun
                 guard left > .zero else {
-                    endedEarly = "the VM lane's 3 hours"
+                    endedEarly = "the run's 3 hours"
                     break
                 }
                 guard

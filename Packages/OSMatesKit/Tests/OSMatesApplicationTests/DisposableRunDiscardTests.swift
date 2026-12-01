@@ -47,14 +47,6 @@ import Testing
         return (job, id)
     }
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     @Test func aRunEndsOnceItsCloneIsDeleted() async throws {
         let (supervisor, jobs) = queue()
         let (job, clone) = try await run(on: supervisor, in: jobs)

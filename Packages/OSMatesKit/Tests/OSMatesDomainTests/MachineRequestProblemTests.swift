@@ -73,9 +73,9 @@ struct MachineRequestProblemTests {
     @Test func anImportsAccountAndIdentityFollowItsSystem() {
         var linux = MachineRequest(template: .linuxImport, name: "deb")
         linux.importIdentity = .keep
-        linux.user = "Dat.Ngo"
+        linux.user = "Jane.Doe"
         #expect(problems(linux, template: .linuxImport).isEmpty)
-        linux.user = "-dat"
+        linux.user = "-me"
         #expect(problems(linux, template: .linuxImport) == [MachineRequestProblem(.user, .invalidUser)])
         linux.user = nil
         linux.importIdentity = .systemUUID(UUID())
@@ -86,7 +86,7 @@ struct MachineRequestProblemTests {
         #expect(problems(mac, template: .macOSImport).isEmpty)
         var windows = MachineRequest(template: .windowsImport, name: "win")
         windows.importIdentity = .keep
-        windows.user = "dat"
+        windows.user = "me"
         #expect(problems(windows, template: .windowsImport) == [MachineRequestProblem(.user, .notForImport)])
         var other = MachineRequest(template: .linuxImage, name: "deb")
         other.installationFileName = "debian.qcow2"

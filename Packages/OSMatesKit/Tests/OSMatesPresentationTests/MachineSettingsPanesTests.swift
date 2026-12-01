@@ -51,7 +51,7 @@ extension MachineSettingsModelTests {
         #expect(model.egress.policy.mode == .allowlist && model.egress.restartNeeded)
 
         let restart = Task { await model.limitNetwork(restarting: true) }
-        try await until { control.stopCount > 0 }
+        try await eventually(timeout: .seconds(3)) { control.stopCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         launcher.exit(9)
         await restart.value
@@ -155,11 +155,15 @@ extension MachineSettingsModelTests {
 
         await model.addShare(folder: URL(filePath: "/Users/alex/src"))
         await model.addShare(folder: URL(filePath: "/Users/alex/notes"))
-        try await until { model.shares.count == 2 && !model.shares.contains(where: \.isApplying) }
+        try await eventually(timeout: .seconds(3)) {
+            model.shares.count == 2 && !model.shares.contains(where: \.isApplying)
+        }
         #expect(model.shares.map(\.holdsRepository) == [true, false])
 
         await model.setReadOnly(true, of: "src")
-        try await until { model.shares.first?.share.readOnly == true && model.shares.first?.isApplying == false }
+        try await eventually(timeout: .seconds(3)) {
+            model.shares.first?.share.readOnly == true && model.shares.first?.isApplying == false
+        }
         #expect(model.shares.map(\.holdsRepository) == [false, false])
     }
 

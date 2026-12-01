@@ -46,7 +46,7 @@ extension VirtualMachineSupervisorTests {
         firstLogonRecord(holding: [])
 
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: id)
-        try await until { recordReads() >= 2 }
+        try await eventually(every: .milliseconds(5)) { recordReads() >= 2 }
         #expect(try await state(of: "win", in: supervisor) == .inProgress(step: .installingWindows, job: nil))
         firstLogonRecord(holding: ["keyboards"])
 
@@ -64,7 +64,7 @@ extension VirtualMachineSupervisorTests {
 
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: id)
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: id)
-        try await until { recordReads() >= 3 }
+        try await eventually(every: .milliseconds(5)) { recordReads() >= 3 }
         try await supervisor.report(.stopped, detail: nil, for: id)
         launcher.exit(9)
 
@@ -111,7 +111,7 @@ extension VirtualMachineSupervisorTests {
         _ = try await restarted.rejoin(assignment, state: .running, worker: 9, control: control)
 
         let failure = ServiceError.installationFailed(HostText(host: Self.failedFirstLogon("install the guest agent")))
-        try await until { try await state(of: "win", in: restarted) == .interrupted(.failed(failure.explanation)) }
+        try await eventually { try await state(of: "win", in: restarted) == .interrupted(.failed(failure.explanation)) }
         #expect(await store.configurations[id] == nil)
     }
 }

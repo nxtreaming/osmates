@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 import Virtualization
 
@@ -113,5 +114,3 @@ import Virtualization
         #expect(RestoreImageProblem(frameworkCode: VZError.Code.restore.rawValue) == nil)
     }
 }
-
-struct TestFailure: Error {}

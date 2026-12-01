@@ -6,8 +6,8 @@ import Testing
 // What FreeBSD's nuageinit reads from the cidata disc at the image's first boot (nuageinit(7), ADR-0207).
 @Suite struct NuageinitSeedTests {
     let seed = NuageinitSeed(
-        instanceID: "6f9619ff-8b86-d011-b42d-00c04fc964ff", hostname: "bsd", user: "dat",
-        authorizedKeys: ["ssh-ed25519 AAAAC3Nza dat@mac", "ssh-ed25519 AAAAC3Nzb work"],
+        instanceID: "6f9619ff-8b86-d011-b42d-00c04fc964ff", hostname: "bsd", user: "me",
+        authorizedKeys: ["ssh-ed25519 AAAAC3Nza me@mac", "ssh-ed25519 AAAAC3Nzb work"],
         nameservers: [IPv4Address("192.168.50.1")!, IPv4Address("1.1.1.1")!])
 
     // NoCloud's two files; no network-config, so the image's own DHCP on every interface stays, and nothing of the
@@ -36,11 +36,11 @@ import Testing
             seed.userData == """
                 #cloud-config
                 users:
-                  - name: "dat"
+                  - name: "me"
                     shell: "/bin/sh"
                     groups: ["wheel"]
                     passwd: "*"
-                    ssh_authorized_keys: ["ssh-ed25519 AAAAC3Nza dat@mac", "ssh-ed25519 AAAAC3Nzb work"]
+                    ssh_authorized_keys: ["ssh-ed25519 AAAAC3Nza me@mac", "ssh-ed25519 AAAAC3Nzb work"]
                 ssh_pwauth: false
                 write_files:
                   - path: "/etc/resolvconf.conf"
@@ -53,7 +53,7 @@ import Testing
     }
 
     @Test func leavesOutWhatItHasNone() {
-        let bare = NuageinitSeed(instanceID: "i", hostname: "bsd", user: "dat")
+        let bare = NuageinitSeed(instanceID: "i", hostname: "bsd", user: "me")
         #expect(!bare.userData.contains("ssh_authorized_keys") && !bare.userData.contains("write_files"))
         #expect(bare.userData.hasSuffix("    passwd: \"*\"\nssh_pwauth: false\n"))
     }
@@ -61,7 +61,7 @@ import Testing
     // Every value is a double-quoted scalar, so a name or key cannot add a key of its own.
     @Test func quotesWhatItIsGiven() {
         let odd = NuageinitSeed(
-            instanceID: "i", hostname: "bsd", user: "dat", authorizedKeys: ["ssh-ed25519 AAAA x\"\nsudo: ALL"])
+            instanceID: "i", hostname: "bsd", user: "me", authorizedKeys: ["ssh-ed25519 AAAA x\"\nsudo: ALL"])
         #expect(odd.userData.contains(#"["ssh-ed25519 AAAA x\"\nsudo: ALL"]"#))
         #expect(!odd.userData.contains("\nsudo: ALL"))
     }

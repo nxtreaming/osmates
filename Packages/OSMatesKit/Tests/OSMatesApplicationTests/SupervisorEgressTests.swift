@@ -144,14 +144,6 @@ import Testing
         }
     }
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     // The person's restart stops the machine as `vm stop` does, then starts it with the run's window choice, which
     // applies a waiting allowlist (ADR-0086 decision 5).
     @Test func restartsAMachineForThePerson() async throws {
@@ -163,7 +155,7 @@ import Testing
         try await supervisor.report(.running, detail: nil, for: machine.id)
 
         let restart = Task { try await supervisor.restart(named: "dev") }
-        try await eventually { control.stopCount > 0 }
+        try await eventually(timeout: .seconds(10)) { control.stopCount > 0 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         launcher.exit(worker)
         _ = try await restart.value
@@ -177,7 +169,7 @@ import Testing
         let supervisor = makeSupervisor()
         let machine = try await running(supervisor)
         let restart = Task { try await supervisor.restart(named: "dev") }
-        try await eventually { control.stopCount > 0 }
+        try await eventually(timeout: .seconds(10)) { control.stopCount > 0 }
         _ = try? await supervisor.stop(machine.id, force: true, workspace: .take, discardingMemory: false)
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         launcher.exit(4242)
@@ -223,7 +215,7 @@ import Testing
             log.setWritten(file, at: .now.addingTimeInterval(-15 * 24 * 3600))
         }
         await supervisor.keepEgressLogs(log, in: Self.folder, every: .seconds(3600))
-        try await eventually { log.files.count == 1 }
+        try await eventually(timeout: .seconds(10)) { log.files.count == 1 }
         #expect(log.files.map(\.lastPathComponent) == ["\(running.id).jsonl"])
     }
 
@@ -280,7 +272,7 @@ import Testing
         let before = library.spec(for: machine)
         control.hang("applyEgress")
         let change = Task { try await supervisor.change(.egress(.mode(.blocked)), of: "dev") }
-        try await eventually { control.held("applyEgress") == 1 }
+        try await eventually(timeout: .seconds(10)) { control.held("applyEgress") == 1 }
         let rejoin = Task {
             try await supervisor.rejoin(
                 MachineAssignment(spec: before), state: .running, worker: 4242, control: control)
@@ -300,7 +292,7 @@ import Testing
         control.hang("applyEgress")
         control.lostEgressAnswer = .workerNotReady(machine.id)
         let change = Task { try await supervisor.change(.egress(.mode(.blocked)), of: "dev") }
-        try await eventually { control.held("applyEgress") == 1 }
+        try await eventually(timeout: .seconds(10)) { control.held("applyEgress") == 1 }
         let rejoin = Task {
             try await supervisor.rejoin(
                 MachineAssignment(spec: before), state: .running, worker: 4242, control: control)
@@ -362,7 +354,7 @@ import Testing
             MachineConfiguration(
                 name: "win", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
                 network: .nat(macAddress: .randomLocallyAdministered()), display: DisplaySpec(width: 1600, height: 900),
-                account: GuestAccount(user: "dat")))
+                account: GuestAccount(user: "me")))
         let engine = try await supervisor.info(of: "win", includingSpace: false)
         #expect(engine.egress?.policy == .open)
         #expect(engine.egress?.pathFollowsPolicy == false, "a Windows machine on OSMates' engine")

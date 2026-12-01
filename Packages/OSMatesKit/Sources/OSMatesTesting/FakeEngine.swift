@@ -301,7 +301,6 @@ public final class FakeMachine: RunningMachine {
         var suspendHold = Hold()
         var soundSettings: [SoundSettings] = []
         var agentDrives: [Bool] = []
-        var soundStatus: SoundStatus?
         var builtSound: FrameworkSound?
         var cameraSettings: [CameraSettings] = []
         // Passthrough USB devices (ADR-0191): why the run takes none, what an attach throws, what is in, in order.
@@ -336,7 +335,6 @@ public final class FakeMachine: RunningMachine {
         var viewInput: [InputAction] = []
         var viewInputRefused: [InputAction] = []
         var viewFrames: [FrameID?] = []
-        var viewSourceRefusal: (any Error)?
     }
 
     // Calls that wait while it is on, until it is released.
@@ -1206,17 +1204,12 @@ public final class FakeMachine: RunningMachine {
 
     public func viewSource() async throws -> any ViewSource {
         guard spec.display != nil else { throw FakeMachineError.noDisplay }
-        if let refusal = state.withLock({ $0.viewSourceRefusal }) { throw refusal }
         return views
     }
 
     public var viewInput: [InputAction] { state.withLock { $0.viewInput } }
     public var viewInputRefused: [InputAction] { state.withLock { $0.viewInputRefused } }
     public var viewFrames: [FrameID?] { state.withLock { $0.viewFrames } }
-
-    public func refuseViewSource(with error: (any Error)?) {
-        state.withLock { $0.viewSourceRefusal = error }
-    }
 
     // As the engine: the relative mouse's motion leaves the tablet's point unknown.
     public func perform(_ pointer: WindowPointer) async throws {
@@ -1321,11 +1314,6 @@ extension FakeMachine {
         state.withLock { $0.agentDrives }
     }
 
-    // What `soundStatus` answers; the last settings without counters otherwise.
-    public func setSoundStatus(_ status: SoundStatus?) {
-        state.withLock { $0.soundStatus = status }
-    }
-
     public func setSound(_ settings: SoundSettings) async throws {
         guard spec.takesSound else { throw SoundError.notOnThisMachine }
         state.withLock { $0.soundSettings.append(settings) }
@@ -1348,7 +1336,6 @@ extension FakeMachine {
     public func soundStatus() async -> SoundStatus? {
         guard spec.takesSound else { return nil }
         return state.withLock { state in
-            if let status = state.soundStatus { return status }
             let settings = state.soundSettings.last ?? spec.sound ?? .quiet
             guard let thisRun = state.builtSound else { return SoundStatus(settings: settings) }
             let microphone = thisRun.microphone(

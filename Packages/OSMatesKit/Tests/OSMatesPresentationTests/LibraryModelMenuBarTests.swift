@@ -37,13 +37,13 @@ extension LibraryModelTests {
         #expect(await MenuBarContent.perform(.pause, on: try #require(item(model, "desk")), in: model) == nil)
         #expect(control.pauseCalls == ["pause"])
         try await supervisor.report(.paused, detail: nil, pauseReason: .person, for: desk.id)
-        try await until { item(model, "desk")?.canResumeMachine == true }
+        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.canResumeMachine == true }
         #expect(menu(model).running.first?.actions.contains(.resume) == true)
 
         #expect(await MenuBarContent.perform(.resume, on: try #require(item(model, "desk")), in: model) == nil)
         #expect(control.pauseCalls == ["pause", "resume"])
         try await supervisor.report(.running, detail: nil, for: desk.id)
-        try await until { item(model, "desk")?.canPause == true }
+        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.canPause == true }
         running.cancel()
     }
 
@@ -53,17 +53,17 @@ extension LibraryModelTests {
         try await supervisor.record(.suspendable(true), for: desk.id)
         let model = makeModel()
         let running = try await run(model)
-        try await until { item(model, "desk")?.canSuspend == true }
+        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.canSuspend == true }
 
         let suspension = Suspension(
             savedAt: .now, hostBuild: nil, bytes: 2 << 30, flushed: true, networkPath: .direct, discController: true)
         let suspend = Task { await model.suspend(try #require(item(model, "desk"))) }
-        try await until { control.suspendCount == 1 }
+        try await eventually(timeout: .seconds(3)) { control.suspendCount == 1 }
         await store.suspend(desk.id, suspension)
         try await supervisor.report(WorkerReport(.suspended, worker: 7, suspension: suspension), for: desk.id)
         launcher.exit(7)
         try await suspend.value
-        try await until { item(model, "desk")?.isSuspended == true }
+        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.isSuspended == true }
         #expect(model.failure == nil)
         #expect(menu(model).startable.map(\.name) == ["desk"])
 
@@ -81,7 +81,7 @@ extension LibraryModelTests {
         control.onSuspend = { throw refusal }
         let model = makeModel()
         let running = try await run(model)
-        try await until { item(model, "desk")?.canSuspend == true }
+        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.canSuspend == true }
 
         let entry = try #require(item(model, "desk"))
         let failure = try #require(await MenuBarContent.perform(.suspend, on: entry, in: model))
@@ -99,10 +99,10 @@ extension LibraryModelTests {
         #expect(item(model, "desk")?.canSuspend == false)
 
         try await supervisor.record(.suspendable(true), for: desk.id)
-        try await until { item(model, "desk")?.canSuspend == true }
+        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.canSuspend == true }
 
         try await supervisor.report(.stopped, detail: nil, for: desk.id)
-        try await until { item(model, "desk")?.state == .stopped }
+        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.state == .stopped }
         #expect(item(model, "desk")?.workerCanSuspend == false)
         running.cancel()
     }
@@ -133,13 +133,13 @@ extension LibraryModelTests {
         let caller = Task { await model.follow().value }
         #expect(model.follow() == following)
 
-        try await until { model.isLoaded && service.calls("events") >= 2 }
+        try await eventually(timeout: .seconds(3)) { model.isLoaded && service.calls("events") >= 2 }
         try await Task.sleep(for: .milliseconds(100))
         // The load's request, then one wait; a second stream would have asked twice more.
         #expect(service.calls("events") == 2)
         caller.cancel()
         _ = try await machine("dev")
-        try await until { item(model, "dev")?.state == .stopped }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.state == .stopped }
         #expect(item(model, "dev")?.state == .stopped && !following.isCancelled)
         following.cancel()
     }
@@ -166,14 +166,14 @@ extension LibraryModelTests {
         let running = try await run(model)
 
         try await supervisor.record(.microphone(.live), for: win.id)
-        try await until { item(model, "win")?.microphone == .live }
+        try await eventually(timeout: .seconds(3)) { item(model, "win")?.microphone == .live }
         #expect(menu(model).running.first?.usesMicrophone == true)
         try await supervisor.record(.microphone(.heldForAgent), for: win.id)
-        try await until { item(model, "win")?.microphone == .heldForAgent }
+        try await eventually(timeout: .seconds(3)) { item(model, "win")?.microphone == .heldForAgent }
         #expect(menu(model).running.first?.usesMicrophone == false)
 
         try await supervisor.report(.stopped, detail: nil, for: win.id)
-        try await until { item(model, "win")?.state == .stopped }
+        try await eventually(timeout: .seconds(3)) { item(model, "win")?.state == .stopped }
         #expect(item(model, "win")?.microphone == nil)
         running.cancel()
     }
@@ -189,7 +189,7 @@ extension LibraryModelTests {
         let model = makeModel()
         let running = try await run(model)
 
-        try await until { item(model, "win")?.microphone == .live }
+        try await eventually(timeout: .seconds(3)) { item(model, "win")?.microphone == .live }
         try await supervisor.record(.snapshotsChanged, for: other.id)
         try await Task.sleep(for: .milliseconds(300))
 
@@ -214,7 +214,7 @@ extension LibraryModelTests {
         let model = makeModel()
         let running = try await run(model)
 
-        try await until { item(model, "mac")?.microphone == .untilStop }
+        try await eventually(timeout: .seconds(3)) { item(model, "mac")?.microphone == .untilStop }
 
         #expect(service.calls("info") == 1)
         #expect(menu(model).running.first?.usesMicrophone == true)
@@ -247,7 +247,7 @@ extension LibraryModelTests {
         service.holdWindowShows()
 
         let show = Task { await model.showWindow(of: try #require(item(model, "desk"))) }
-        try await until { service.heldWindowShows == 1 }
+        try await eventually(timeout: .seconds(3)) { service.heldWindowShows == 1 }
         activation.isActive = false
         service.releaseWindowShows()
         try await show.value
@@ -306,7 +306,7 @@ extension LibraryModelTests {
         _ = try await lease(on: desk)
         let model = makeModel()
         let running = try await run(model)
-        try await until { item(model, "desk")?.canTakeControl == true }
+        try await eventually(timeout: .seconds(3)) { item(model, "desk")?.canTakeControl == true }
 
         #expect(await MenuBarContent.perform(.takeControl, on: try #require(item(model, "desk")), in: model) == nil)
         #expect(try await supervisor.info(of: "desk").control?.isPaused == true)
@@ -377,12 +377,16 @@ extension LibraryModelTests {
         _ = try await lease(on: desk)
         let model = makeModel()
         let running = try await run(model)
-        try await until { menu(model).running.first?.actions.contains(.endAgentSession) == true }
+        try await eventually(timeout: .seconds(3)) {
+            menu(model).running.first?.actions.contains(.endAgentSession) == true
+        }
 
         #expect(await MenuBarContent.perform(.endAgentSession, on: try #require(item(model, "desk")), in: model) == nil)
 
         #expect(try await supervisor.info(of: "desk").control == nil)
-        try await until { menu(model).running.first?.actions.contains(.endAgentSession) == false }
+        try await eventually(timeout: .seconds(3)) {
+            menu(model).running.first?.actions.contains(.endAgentSession) == false
+        }
         running.cancel()
     }
 
@@ -463,7 +467,7 @@ extension LibraryModelTests {
         #expect(service.calls("info") == 0 && model.selectedInfo == nil)
 
         model.isShown = true
-        try await until { model.selectedInfo?.status.id == dev.id }
+        try await eventually(timeout: .seconds(3)) { model.selectedInfo?.status.id == dev.id }
         #expect(service.calls("info") == 1)
         running.cancel()
     }

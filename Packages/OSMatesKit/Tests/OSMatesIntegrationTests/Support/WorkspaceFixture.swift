@@ -59,7 +59,7 @@ struct WorkspaceFixture {
             try git(["add", "-f", "keep.log"], in: repository)
         }
         try git(["commit", "-q", "-m", "app"], in: repository)
-        try git(["remote", "add", "origin", "https://dat:\(Self.token)@example.com/app.git"], in: repository)
+        try git(["remote", "add", "origin", "https://me:\(Self.token)@example.com/app.git"], in: repository)
         try git(["config", "credential.helper", "store"], in: repository)
         try git(
             ["config", "http.https://example.com/.extraheader", "AUTHORIZATION: bearer \(Self.token)"], in: repository)

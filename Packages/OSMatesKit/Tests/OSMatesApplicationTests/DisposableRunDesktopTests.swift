@@ -12,7 +12,7 @@ extension JobQueueTests {
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
         let autologin = Task {
             try? await Task.sleep(for: .milliseconds(700))
-            control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
+            control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
         defer { autologin.cancel() }
 
@@ -35,7 +35,7 @@ extension JobQueueTests {
             try? await Task.sleep(for: .milliseconds(700))
             control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
             try? await Task.sleep(for: .milliseconds(700))
-            control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
+            control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
         defer { autologin.cancel() }
 

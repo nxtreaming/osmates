@@ -8,7 +8,7 @@ import Testing
 // Text and shortcuts on a macOS guest's layout, through this Mac's copy of it (ADR-0125).
 extension VirtualMachineRunnerTests {
     static func session(
-        _ layout: String, kind: GuestLocaleState.InputSourceKind = .layout, source: String? = nil, user: String? = "dat"
+        _ layout: String, kind: GuestLocaleState.InputSourceKind = .layout, source: String? = nil, user: String? = "me"
     ) -> GuestLocaleState {
         GuestLocaleState(
             timeZone: "Europe/London", user: user, languages: ["en-US", "en-GB"], locale: "en_GB",
@@ -161,7 +161,7 @@ extension VirtualMachineRunnerTests {
 
     // The agent names the account but could not read its part: that is no login window.
     @Test func anAccountWhoseLayoutWasNotReadIsNoLoginWindow() async throws {
-        let unread = GuestLocaleState(timeZone: "Europe/London", user: "dat")
+        let unread = GuestLocaleState(timeZone: "Europe/London", user: "me")
         let (runner, machine, run, _) = try await macMachine(answering: unread)
         await #expect(throws: ServiceError.notTypeable(.unknownLayout(installed: .macOS("com.apple.keylayout.Dvorak"))))
         {
@@ -297,7 +297,7 @@ extension VirtualMachineRunnerTests {
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
         try await eventually { coordinator.reportedStates == [.running] }
         let machine = try #require(engine.machines.first)
-        try await eventually { await runner.clipboardStatus().channel == .ready(user: "dat") }
+        try await eventually { await runner.clipboardStatus().channel == .ready(user: "me") }
         return (runner, machine, run)
     }
 

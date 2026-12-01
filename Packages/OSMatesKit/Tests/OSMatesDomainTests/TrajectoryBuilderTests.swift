@@ -392,7 +392,7 @@ import Testing
     @Test func writesAbsolutePathsForShow() {
         var trail = Trail()
         let capture = trail.call("screen_capture", "1", "screenshot")
-        let folder = URL(filePath: "/Users/dat/Library/Application Support/OSMates/Recordings/x/rec-0123456789ab")
+        let folder = URL(filePath: "/Users/me/Library/Application Support/OSMates/Recordings/x/rec-0123456789ab")
         let document = build(
             trail, [Self.open(seq: capture), Self.screen(capture, .agent, sha: "aa", frame: 3)],
             path: { folder.appending(path: $0).path(percentEncoded: false) }

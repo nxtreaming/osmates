@@ -36,7 +36,7 @@ extension VirtualMachineSupervisorTests {
         _ = try await supervisor.change(.clipboard(.toGuest), of: machine.name)
         let running = try await supervisor.info(of: machine.name)
 
-        #expect(running.clipboard == ClipboardStatus(sharing: .toGuest, channel: .ready(user: "dat")))
+        #expect(running.clipboard == ClipboardStatus(sharing: .toGuest, channel: .ready(user: "me")))
     }
 
     // By name or id, without a worker, and recorded for its next start.

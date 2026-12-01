@@ -81,10 +81,10 @@ import Testing
         presenter.tick()
         #expect(layer.presentations == [.of(format: 94, highDynamicRange: Self.range)])
         #expect(layer.drawables.first?.texture.pixelFormat == .rgba16Float)
-        try await eventually { presenter.presented == 1 }
+        try await eventually(every: .milliseconds(5)) { presenter.presented == 1 }
         source.draw()
         presenter.tick()
-        try await eventually { presenter.presented == 2 }
+        try await eventually(every: .milliseconds(5)) { presenter.presented == 2 }
         #expect(layer.presentations.count == 1, "the same format")
         source.update { $0.format = 1 }
         source.draw()
@@ -99,15 +99,7 @@ import Testing
         layer.drawableSize = CGSize(width: 64, height: 48)
         let presenter = ScanoutPresenter(source: source, layer: layer)
         presenter.tick()
-        try await eventually { presenter.presented == 1 }
+        try await eventually(every: .milliseconds(5)) { presenter.presented == 1 }
         #expect(layer.presentations.isEmpty && presenter.presentation == .standard)
-    }
-
-    func eventually(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !condition(), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(condition())
     }
 }

@@ -93,7 +93,7 @@ import Testing
         return model
     }
 
-    // inv-c: an app whose settings can't be read is neither on this Mac nor not found.
+    // An app whose settings can't be read is neither on this Mac nor not found.
     @Test func groupsAppsByWhetherTheyAreOnThisMac() async {
         clients.state.withLock {
             $0.apps = [
@@ -133,7 +133,7 @@ import Testing
         #expect(AgentApp.state(of: AgentApp.Entry(program: nil, profile: nil), osmates: osmates) == .connectedToAnother)
     }
 
-    // inv-c: Xcode's two files, one connected, are each listed, and Change… starts from the connected one's tools.
+    // Xcode's two files, one connected, are each listed, and Change… starts from the connected one's tools.
     @Test func filesThatDisagreeAreMixed() {
         let xcode = AgentApp(
             id: "xcode", name: "Xcode", installed: .yes,
@@ -165,7 +165,7 @@ import Testing
         #expect(clients.state.withLock { $0.listings } == 2)
     }
 
-    // inv-c: a second apply of the same app is announced too.
+    // A second apply of the same app is announced too.
     @Test func eachApplyIsItsOwn() async throws {
         clients.state.withLock { $0.apps = [Self.app("cursor")] }
         let model = await model()

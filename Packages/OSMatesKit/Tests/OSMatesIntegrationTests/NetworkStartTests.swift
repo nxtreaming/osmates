@@ -16,8 +16,8 @@ extension IntegrationTests {
         static let tunnel = IntegrationEnvironment.setting("OSMATES_NETWORK_TUNNEL")
         static let marker = IntegrationEnvironment.setting("OSMATES_NETWORK_MARKER").map { URL(filePath: $0) }
         static let timesStarts = IntegrationEnvironment.setting("OSMATES_NETWORK_TIMING") != nil
-        // Seed osmatesd's LastNetworkedSystem with another macOS first, so the failure names that system
-        // (ADR-0104).
+        // Set once osmatesd's LastNetworkedSystem holds macOS 27.0 (26A428) and the Mac runs another: the refused start
+        // then names that change (ADR-0104).
         static let seededSystem = IntegrationEnvironment.setting("OSMATES_NETWORK_SEEDED_SYSTEM") != nil
         static let startBound = Duration.seconds(30)
         // From the service's resume: up to 60 s until a call tries again after one that did not answer, and a start.
@@ -163,6 +163,8 @@ extension IntegrationTests {
             #expect(status?.detail?.hasPrefix("The network could not start") == true)
             if Self.seededSystem {
                 #expect(failure.problem.description.contains("macOS changed from 27.0 (26A428) to"), "\(failure)")
+            } else {
+                print("No OSMATES_NETWORK_SEEDED_SYSTEM: the failure's macOS change is not checked.")
             }
         }
 

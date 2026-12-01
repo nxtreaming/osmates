@@ -70,7 +70,7 @@ extension MachineSettingsModelTests {
         let machine = try await machine()
         await store.holdCompactions()
         let job = try await jobs.startJob(.compactDisk(machine: "dev"))
-        try await until { try await supervisor.info(of: "dev").compaction == job.id }
+        try await eventually(timeout: .seconds(3)) { try await supervisor.info(of: "dev").compaction == job.id }
         #expect(try await model(machine).storage.availability == .busy(job.id))
         await store.releaseCompactions()
     }
@@ -135,13 +135,13 @@ extension MachineSettingsModelTests {
         defer { running.cancel() }
 
         _ = try await jobs.startJob(.growDisk(machine: "dev", size: 72 * Self.gibibyte))
-        try await until { model.storage.currentSize == 72 * Self.gibibyte }
+        try await eventually(timeout: .seconds(3)) { model.storage.currentSize == 72 * Self.gibibyte }
         #expect(model.storage.guestStep == .atNextStart)
 
         try await run(machine)
         try await supervisor.record(
             .partitionGrown(volume: "/", size: 70 * Self.gibibyte, free: 60 * Self.gibibyte), for: machine.id)
-        try await until { model.storage.guestStep == .none }
+        try await eventually(timeout: .seconds(3)) { model.storage.guestStep == .none }
     }
 
     @Test func remembersTheStoragePane() async throws {

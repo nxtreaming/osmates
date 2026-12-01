@@ -68,7 +68,7 @@ import Testing
     @Test func theListingsOfflineMachineIsAnOfflineEntry() throws {
         let configuration = MachineConfiguration(
             name: "dev", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30,
-            network: .nat(macAddress: MACAddress("02:05:a7:de:00:01")!), account: GuestAccount(user: "dat"))
+            network: .nat(macAddress: MACAddress("02:05:a7:de:00:01")!), account: GuestAccount(user: "me"))
         let listing = LibraryListing(machines: [
             ListedMachine(
                 status: VirtualMachineStatus(id: configuration.id, name: "dev", state: .offline),
@@ -77,8 +77,8 @@ import Testing
                 status: VirtualMachineStatus(id: VirtualMachineID(), name: "web", state: .stopped),
                 configuration: MachineConfiguration(
                     name: "web", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30,
-                    network: .nat(macAddress: MACAddress("02:05:a7:de:00:02")!), account: GuestAccount(user: "dat")),
-                bundle: "/Users/dat/Library/Application Support/OSMates/Machines/web.osmate"),
+                    network: .nat(macAddress: MACAddress("02:05:a7:de:00:02")!), account: GuestAccount(user: "me")),
+                bundle: "/Users/me/Library/Application Support/OSMates/Machines/web.osmate"),
         ])
 
         let entries = LibraryEntry.items(from: listing, templates: [])
@@ -120,7 +120,7 @@ extension MachineCreatorModelTests {
         model.volume = MachineVolumeActionsTests.drive.id
 
         #expect(model.request?.volume == MachineVolumeActionsTests.drive.id)
-        try await until { model.estimate?.volumeName == "Samsung T7" }
+        try await eventually(timeout: .seconds(3)) { model.estimate?.volumeName == "Samsung T7" }
     }
 
     @Test func aMacOSMachineOnADriveSaysWhatICloudDoes() async throws {

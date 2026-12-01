@@ -76,7 +76,7 @@ import Testing
         let given = LinuxLocale(locale: "de_DE.UTF-8", timeZone: "Europe/Berlin", keyboards: ["de", "us"])
         let machine = MachineConfiguration(
             name: "dev", cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30, network: nil,
-            source: ImageSource(image: "debian-13", linuxLocale: given), account: GuestAccount(user: "dat"))
+            source: ImageSource(image: "debian-13", linuxLocale: given), account: GuestAccount(user: "me"))
         func info(_ layout: String) -> HostText {
             let locale = GuestLocaleState(timeZone: "Europe/Berlin", locale: "de_DE.UTF-8", layout: layout)
             return VirtualMachineToolbox.describe(

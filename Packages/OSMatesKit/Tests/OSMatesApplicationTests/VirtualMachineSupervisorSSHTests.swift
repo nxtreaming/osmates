@@ -33,7 +33,7 @@ extension VirtualMachineSupervisorTests {
         let endpoint = try await supervisor.sshEndpoint(of: "dev", user: nil, renewHostKey: false)
 
         #expect(endpoint.name == "dev" && endpoint.hostName == "dev")
-        #expect(endpoint.system == .linux && endpoint.home == "/home/dat")
+        #expect(endpoint.system == .linux && endpoint.home == "/home/me")
         #expect(endpoint.addresses == [IPv4Address("192.168.64.2")].compactMap(\.self))
         #expect(endpoint.configuration == store.sshConfiguration)
         let pin = try #require(await store.pins[machine.id])
@@ -41,7 +41,7 @@ extension VirtualMachineSupervisorTests {
         #expect(pin.alias == machine.id.description.lowercased() && pin.keys == [hostKey])
         let authorize = try #require(authorizations.last)
         let key = try #require(await store.sshKeys[machine.id])
-        #expect(authorize.user == "dat")
+        #expect(authorize.user == "me")
         #expect(authorize.standardInput == Data("\(key.line) osmates dev\n".utf8))
         #expect(cloudInitWaits == 1, "cloud-init has replaced a clone's host keys before they are pinned")
         #expect(await store.writtenSSHConfigurations.last?.contains("Host dev dev.osmates\n") == true)

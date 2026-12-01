@@ -206,6 +206,18 @@ import Testing
         }
     }
 
+    @Test func buildGuestAgentFetchesWinFspByItsManifest() throws {
+        let script = try Self.text("scripts/build/build-guest-agent.sh")
+        guard case .fixed(let version) = try Self.manifest("winfsp").version else {
+            Issue.record("winfsp's manifest pins no version")
+            return
+        }
+
+        #expect(script.contains("source.url") && script.contains("source.sha256"))
+        #expect(!script.contains(/[0-9a-f]{64}/))
+        #expect(!script.contains(version))
+    }
+
     // What comes with Rust's targets or llvm-mingw is checked again at every update of either pin.
     @Test func toolchainFactsFollowTheToolchainPins() throws {
         let rust = try #require(

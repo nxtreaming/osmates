@@ -114,9 +114,9 @@ import Testing
         .revokeCredential(name: "gh", from: .machine("dev")),
         .trustCredentialAuthority(machine: "dev", remove: true), .edition, .managedPolicy,
         .ciRunners, .addCIRunner(runnerPool), .removeCIRunner(name: "linux-ci"),
-        .auditExportSchedule, .changeAuditExportSchedule(AuditExportChange(folder: "/Users/dat/Audit", keep: 7)),
+        .auditExportSchedule, .changeAuditExportSchedule(AuditExportChange(folder: "/Users/me/Audit", keep: 7)),
         .imageRepositories, .setImageRepositories([RegistryReference(registry: "ghcr.io", repository: "acme/base")]),
-        .organizationImages(credentials: ["ghcr.io": RegistryCredential(username: "dat", secret: secret)]),
+        .organizationImages(credentials: ["ghcr.io": RegistryCredential(username: "me", secret: secret)]),
         .reportTailnet(.serving(site)), .invitePasskey,
         .registerPasskey(
             PasskeyRegistration(
@@ -340,7 +340,7 @@ import Testing
     @Test func recordsAChangeOfTheDailyExport() throws {
         let change = try #require(Self.samples.first { $0.caseName == "changeAuditExportSchedule" })
         let call = try #require(change.auditCall(by: .person))
-        #expect(call.machine == nil && call.detail == ["folder": AuditValue("/Users/dat/Audit"), "keep": 7])
+        #expect(call.machine == nil && call.detail == ["folder": AuditValue("/Users/me/Audit"), "keep": 7])
         let off = DaemonRequest.changeAuditExportSchedule(AuditExportChange(off: true))
         #expect(off.auditCall(by: .app)?.detail == ["off": true])
         for name in ["auditExportSchedule", "changeAuditExportSchedule"] {
@@ -595,7 +595,7 @@ import Testing
     @Test func describesADiscChangeByName() throws {
         let insert = try #require(
             DaemonRequest.changeSetting(
-                .disc(.insert(URL(filePath: "/Users/dat/Downloads/osmdisc1.iso"), drive: 1, force: false)),
+                .disc(.insert(URL(filePath: "/Users/me/Downloads/osmdisc1.iso"), drive: 1, force: false)),
                 machine: "dev"
             ).auditCall(by: .person))
         #expect(insert.op == "changeSetting")

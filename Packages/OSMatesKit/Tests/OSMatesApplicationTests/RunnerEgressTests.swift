@@ -34,14 +34,6 @@ import Testing
             guestAgents: .success(FakeGuestAgent.packages), egress: filter, egressLog: log)
     }
 
-    func eventually(_ condition: () async -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !(await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(await condition())
-    }
-
     func running(_ spec: VirtualMachineSpec) async throws
         -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator)
     {

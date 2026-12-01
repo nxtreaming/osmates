@@ -53,7 +53,7 @@ extension IntegrationTests {
         func startsALinuxMachineAtLogin() async throws {
             let environment = try #require(environment)
             let unique = UUID().uuidString.prefix(6).lowercased()
-            let (on, off) = ("dv12-on-\(unique)", "dv12-off-\(unique)")
+            let (on, off) = ("login-on-\(unique)", "login-off-\(unique)")
             defer {
                 _ = try? environment.run(environment.cli, "vm", "set", on, "--no-start-at-login")
                 environment.remove(on)
@@ -158,7 +158,7 @@ extension IntegrationTests {
                     _ = try? environment.run(environment.cli, "vm", "stop", name, "--discard")
                 }
             }
-            let key = "HKLM:\\SOFTWARE\\OSMatesDV12"
+            let key = "HKLM:\\SOFTWARE\\OSMatesStartAtLogin"
             let powerShell = ["powershell.exe", "-NoProfile", "-Command"]
             try environment.run(environment.cli, "vm", "set", name, "--start-at-login")
             if try environment.info(of: name).status.state.isFinal {
@@ -167,7 +167,7 @@ extension IntegrationTests {
             _ = try environment.guestOutput(
                 name,
                 powerShell + [
-                    "[Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SOFTWARE\\OSMatesDV12', $true, "
+                    "[Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SOFTWARE\\OSMatesStartAtLogin', $true, "
                         + "[Microsoft.Win32.RegistryOptions]::Volatile).Close()"
                 ])
             #expect(try environment.guestOutput(name, powerShell + ["Test-Path \(key)"]) == "True")
@@ -202,7 +202,7 @@ extension IntegrationTests {
             let ipsw = try #require(settings.ipsw, "OSMATES_MACOS_BASE needs OSMATES_MACOS_IPSW")
             let baseRun = try await MacOSBase.run(ipsw, in: environment)
             let (base, _) = try MacOSBase.resolve(try #require(settings.base), for: baseRun, in: environment)
-            let name = "dv12-mac-\(UUID().uuidString.prefix(6).lowercased())"
+            let name = "login-mac-\(UUID().uuidString.prefix(6).lowercased())"
             defer {
                 _ = try? environment.run(environment.cli, "vm", "set", name, "--no-start-at-login")
                 environment.remove(name)

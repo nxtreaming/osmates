@@ -164,10 +164,10 @@ extension VirtualMachineRunnerTests {
 
     // Sign-in evidence names the machine's account, never another the guest reports.
     @Test func signInEvidenceNamesTheMachinesAccount() {
-        #expect(VirtualMachineSupervisor.who("DAT", account: "dat") == "dat")
-        #expect(VirtualMachineSupervisor.who(nil, account: "dat") == "dat")
+        #expect(VirtualMachineSupervisor.who("ME", account: "me") == "me")
+        #expect(VirtualMachineSupervisor.who(nil, account: "me") == "me")
         #expect(
-            VirtualMachineSupervisor.who(HostileGuest.hostile, account: "dat")
+            VirtualMachineSupervisor.who(HostileGuest.hostile, account: "me")
                 == "another account (the machine's info names it)")
     }
 }

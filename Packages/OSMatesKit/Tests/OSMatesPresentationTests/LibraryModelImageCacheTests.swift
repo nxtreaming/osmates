@@ -57,7 +57,9 @@ extension LibraryModelTests {
 
         await model.moveImageCache(to: world.drive)
 
-        try await until { model.imageCache?.isDefault == false && model.imageCacheMove == nil }
+        try await eventually(timeout: .seconds(3)) {
+            model.imageCache?.isDefault == false && model.imageCacheMove == nil
+        }
         #expect(model.imageCache?.folder == world.drive.standardizedFileURL.path)
         #expect(model.imageCacheFailure == nil)
         running.cancel()
@@ -71,20 +73,20 @@ extension LibraryModelTests {
         world.files.holdCopies()
         let job = try await world.jobs.startJob(
             .moveImageCache(ImageCacheMoveRequest(folder: world.drive.standardizedFileURL.path)))
-        try await until { world.files.isCopying }
+        try await eventually(timeout: .seconds(3)) { world.files.isCopying }
 
         await model.refreshStatus()
 
         #expect(model.imageCacheMove?.job == job.id)
         await model.cancelImageCacheMove()
         world.files.releaseCopies()
-        try await until { model.imageCacheMove == nil }
+        try await eventually(timeout: .seconds(3)) { model.imageCacheMove == nil }
         #expect(model.imageCache?.unfinishedMove == world.drive.standardizedFileURL.path)
         #expect(model.imageCacheFailure == nil, "a move started elsewhere reports nothing here")
 
         world.files.put([:], in: world.drive, holdsOtherFiles: true)
         await model.moveImageCache(to: world.drive)
-        try await until { model.imageCacheFailure != nil }
+        try await eventually(timeout: .seconds(3)) { model.imageCacheFailure != nil }
         running.cancel()
     }
 }

@@ -81,13 +81,6 @@ import Testing
         }
     }
 
-    func until(_ condition: @MainActor () -> Bool) async throws {
-        for _ in 0..<500 where !condition() {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(condition())
-    }
-
     // A first read that failed, as when osmatesd was not registered yet, leaves Sparkle's checks waiting; the next one
     // reads again and runs once it is read.
     @Test func aFailedFirstReadIsReadAgainAtSparklesNextCheck() async throws {
@@ -102,7 +95,7 @@ import Testing
 
         source.set(.pro(updateWindows: Self.year))
         #expect(!updater.mayCheck(inBackground: true))
-        try await until { sparkle.resets == 1 }
+        try await eventually(timeout: .seconds(5)) { sparkle.resets == 1 }
         #expect(source.reads == 2 && model.entitlement == .pro(updateWindows: Self.year))
         #expect(updater.coverage == .within(Self.year) && updater.mayCheck(inBackground: true))
     }

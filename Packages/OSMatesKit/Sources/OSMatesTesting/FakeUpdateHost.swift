@@ -10,7 +10,6 @@ public final class FakeUpdateHost: UpdateHost {
         var identity: ServiceIdentity
         var plan = UpdatePlan(phase: .serving, room: 1 << 40, items: [])
         var otherBuilds: [String] = []
-        var restartsOnOtherBuild = false
         var announcements: [ForeignWorker] = []
         var controls: [any ForeignControl] = []
         var drains: [(choices: [String: UpdateChoice], application: String, caller: String)] = []
@@ -34,11 +33,6 @@ public final class FakeUpdateHost: UpdateHost {
 
     public var drains: [(choices: [String: UpdateChoice], application: String, caller: String)] {
         state.withLock { $0.drains }
-    }
-
-    // A message of another build makes it answer restarting, as an outdated osmatesd that holds nothing does.
-    public func restartOnOtherBuild() {
-        state.withLock { $0.restartsOnOtherBuild = true }
     }
 
     public func set(plan: UpdatePlan) {
@@ -69,11 +63,7 @@ public final class FakeUpdateHost: UpdateHost {
     public func noteOtherBuild(_ build: String) async -> ServiceIdentity {
         state.withLock { state in
             state.otherBuilds.append(build)
-            var identity = state.identity
-            if state.restartsOnOtherBuild {
-                identity.phase = .restarting
-            }
-            return identity
+            return state.identity
         }
     }
 

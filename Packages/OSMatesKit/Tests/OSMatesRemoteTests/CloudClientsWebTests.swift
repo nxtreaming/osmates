@@ -468,14 +468,6 @@ import Testing
         TailnetSelf(name: site, addresses: [IPAddress("100.1.2.3")!], issuesCertificates: true)
     }
 
-    func eventually(_ condition: () async -> Bool) async {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !(await condition()), ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(await condition())
-    }
-
     static let identity = try? TailnetIdentity(pem: TailnetWebTests.pem(), name: site)
 
     @Test func onAddsTheFunnelAfterTheListenerAndOsmatesdsRecord() async throws {
@@ -484,10 +476,12 @@ import Testing
         let listens = Listens()
         let cloud = service(funnel, clients, listens: listens)
         await cloud.follow(Self.state(on: true))
-        await eventually { clients.calls.reports.last == .starting }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { clients.calls.reports.last == .starting }
         let identity = try #require(Self.identity)
         await cloud.tailnet(Self.found(), identity)
-        await eventually { clients.calls.reports.last == .serving(Self.site) }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            clients.calls.reports.last == .serving(Self.site)
+        }
         let record = FunnelRecord(name: Self.site)
         #expect(listens.count.withLock { $0 } == 1 && clients.calls.records == [record])
         #expect(funnel.steps == [.add(record)])
@@ -502,7 +496,9 @@ import Testing
         let identity = try #require(Self.identity)
         await cloud.follow(Self.state(on: true))
         await cloud.tailnet(Self.found(), identity)
-        await eventually { clients.calls.reports.last == .failed(.portInUse("a web server")) }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            clients.calls.reports.last == .failed(.portInUse("a web server"))
+        }
         #expect(funnel.steps.isEmpty && clients.calls.records.isEmpty)
         await cloud.follow(Self.state(on: false))
 
@@ -511,11 +507,15 @@ import Testing
         let off = service(other, refused)
         await off.follow(Self.state(on: true))
         await off.tailnet(Self.found(), identity)
-        await eventually { refused.calls.reports.last == .failed(.funnelOff) }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            refused.calls.reports.last == .failed(.funnelOff)
+        }
         #expect(other.steps.isEmpty)
         // The person allows Funnel in the policy while the tailnet page keeps serving: the next try adds it.
         other.allow(true)
-        await eventually { refused.calls.reports.last == .serving(Self.site) }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            refused.calls.reports.last == .serving(Self.site)
+        }
         #expect(other.steps == [.add(FunnelRecord(name: Self.site))])
         await off.follow(Self.state(on: false))
     }
@@ -526,13 +526,13 @@ import Testing
         let clients = FakeCloudClients()
         let cloud = service(funnel, clients)
         await cloud.follow(Self.state(on: false, funnel: record))
-        await eventually { clients.calls.records == [nil] }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { clients.calls.records == [nil] }
         #expect(funnel.steps == [.remove(record)])
 
         let changed = FakeFunnel(port: FunnelPort(forward: "127.0.0.1:9000", funnel: true))
         let kept = FakeCloudClients()
         await service(changed, kept).follow(Self.state(on: false, funnel: record))
-        await eventually { kept.calls.records == [nil] }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { kept.calls.records == [nil] }
         #expect(changed.steps.isEmpty && changed.port?.forward == "127.0.0.1:9000")
 
         let failing = FakeFunnel(port: FunnelPort(forward: record.forward, funnel: true))
@@ -553,13 +553,13 @@ import Testing
         let identity = try #require(Self.identity)
         await cloud.follow(Self.state(on: true))
         await cloud.tailnet(Self.found(), identity)
-        await eventually { funnel.adding == 1 }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { funnel.adding == 1 }
         await cloud.follow(Self.state(on: false))
         await cloud.follow(Self.state(on: false, funnel: record))
         try await Task.sleep(for: .milliseconds(50))
         #expect(funnel.steps.isEmpty && clients.calls.records == [record])
         funnel.release()
-        await eventually { clients.calls.records == [record, nil] }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { clients.calls.records == [record, nil] }
         #expect(funnel.steps == [.add(record), .remove(record)] && funnel.port == nil)
         #expect(await cloud.name == nil && clients.calls.reports.last == .off)
     }

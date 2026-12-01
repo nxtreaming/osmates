@@ -15,7 +15,7 @@ import Testing
     @Test func describesTheProcessor() throws {
         var machine = MachineConfiguration(
             name: "windev", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
-            network: nil, account: GuestAccount(user: "dat"))
+            network: nil, account: GuestAccount(user: "me"))
         machine.origin = MachineOrigin(machine: VirtualMachineID(), name: "winbase")
 
         let lines = VirtualMachineToolbox.describe(Self.info(machine)).description.split(separator: "\n").map(
@@ -35,7 +35,7 @@ import Testing
     @Test func aMachineOnVirtualizationHasNone() {
         let machine = MachineConfiguration(
             name: "dev", cpuCount: 2, memorySize: 2 << 30, diskSize: 16 << 30, network: nil,
-            account: GuestAccount(user: "dat"))
+            account: GuestAccount(user: "me"))
 
         #expect(!VirtualMachineToolbox.describe(Self.info(machine)).description.contains("Processor:"))
     }

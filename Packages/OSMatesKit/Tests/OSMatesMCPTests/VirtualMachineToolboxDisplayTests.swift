@@ -18,7 +18,7 @@ import Testing
     func windows(displays: Int?) -> MachineConfiguration {
         var machine = MachineConfiguration(
             name: "win", operatingSystem: .windows, cpuCount: 2, memorySize: 4 << 30, diskSize: 64 << 30,
-            network: nil, display: DisplaySpec(width: 1920, height: 1200), account: GuestAccount(user: "dat"))
+            network: nil, display: DisplaySpec(width: 1920, height: 1200), account: GuestAccount(user: "me"))
         machine.displayCount = displays
         return machine
     }

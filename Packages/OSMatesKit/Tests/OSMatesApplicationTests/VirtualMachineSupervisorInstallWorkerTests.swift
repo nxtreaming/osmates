@@ -85,7 +85,7 @@ extension VirtualMachineSupervisorTests {
 
         try await supervisor.report(.stopped, detail: nil, for: id)
 
-        try await until { try await state(of: "win", in: supervisor) == .inProgress(step: .finishing, job: nil) }
+        try await eventually { try await state(of: "win", in: supervisor) == .inProgress(step: .finishing, job: nil) }
         try await Task.sleep(for: .milliseconds(200))
         #expect(await store.configurations[id] == nil, "the worker still runs")
         launcher.exit(9)
@@ -203,7 +203,7 @@ extension VirtualMachineSupervisorTests {
         launcher.outlastForceQuit(9)
 
         creation.cancel()
-        try await until { launcher.forceTerminated == [9] }
+        try await eventually(every: .milliseconds(5)) { launcher.forceTerminated == [9] }
         launcher.exit(9)
         _ = try await supervisor.library()
 
@@ -261,7 +261,7 @@ extension VirtualMachineSupervisorTests {
 
         creation.cancel()
 
-        try await until { try await state(of: "win", in: supervisor) == .inProgress(step: .stopping, job: job) }
+        try await eventually { try await state(of: "win", in: supervisor) == .inProgress(step: .stopping, job: job) }
         #expect(progress.value.last?.message == "Stopping the installation")
         await #expect(throws: ServiceError.creationExists("win", interrupted: false)) {
             try await supervisor.resumeCreation(named: "win")
@@ -291,7 +291,7 @@ extension VirtualMachineSupervisorTests {
         store.setConsole(
             Self.startsSetup + "BdsDxe: failed to start Boot0080 \"Windows Setup\" \(Self.setupPath): Not Found\r\n",
             of: id)
-        try await until { control.powerOffCount == 1 }
+        try await eventually(every: .milliseconds(5)) { control.powerOffCount == 1 }
 
         let deletion = Task { try await supervisor.deleteMachine(named: "win") }
         try await Task.sleep(for: .milliseconds(200))
@@ -313,7 +313,7 @@ extension VirtualMachineSupervisorTests {
         store.setConsole(
             Self.startsSetup + "BdsDxe: failed to start Boot0080 \"Windows Setup\" \(Self.setupPath): Not Found\r\n",
             of: id)
-        try await until { await store.creationUpdatesHeld == 1 }
+        try await eventually { await store.creationUpdatesHeld == 1 }
 
         let deletion = Task { try await supervisor.deleteMachine(named: "win") }
         try await Task.sleep(for: .milliseconds(100))
@@ -330,7 +330,7 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         let (creation, id) = try await installingWindows(supervisor)
         try await supervisor.report(.stopped, detail: nil, for: id)
-        try await until { try await state(of: "win", in: supervisor) == .inProgress(step: .finishing, job: nil) }
+        try await eventually { try await state(of: "win", in: supervisor) == .inProgress(step: .finishing, job: nil) }
 
         creation.cancel()
         try await Task.sleep(for: .milliseconds(100))
@@ -369,7 +369,7 @@ extension VirtualMachineSupervisorTests {
         await store.holdDiscards()
 
         let deletion = Task { try await supervisor.deleteMachine(named: "dev") }
-        try await until { await store.discardsHeld == 1 }
+        try await eventually { await store.discardsHeld == 1 }
 
         #expect(await supervisor.resumableCreations().isEmpty)
         let resume = Task { try await supervisor.resumeCreation(named: "dev") }
@@ -444,7 +444,7 @@ extension VirtualMachineSupervisorTests {
             Self.startsSetup + "BdsDxe: failed to start Boot0080 \"Windows Setup\" \(Self.setupPath): Not Found\r\n",
             of: id)
 
-        try await until { control.powerOffCount == 1 }
+        try await eventually(every: .milliseconds(5)) { control.powerOffCount == 1 }
         #expect(try await state(of: "win", in: supervisor) == .inProgress(step: .stopping, job: nil))
         await #expect(throws: ServiceError.creationExists("win", interrupted: false)) {
             try await supervisor.resumeCreation(named: "win")
@@ -499,7 +499,7 @@ extension VirtualMachineSupervisorTests {
         await images.holdSizes()
         launcher.nextWorker = 10
         let resume = Task { try await restarted.resumeCreation(named: "mac") }
-        try await until { await images.sizeQuestionsHeld == 1 }
+        try await eventually { await images.sizeQuestionsHeld == 1 }
         var spec = Fixtures.spec(name: "mac")
         spec.id = creation.id
         let assignment = MachineAssignment(
@@ -521,10 +521,10 @@ extension VirtualMachineSupervisorTests {
         await restarted.resume()
         bundleLock.holdQuestions()
         let rejoin = Task { try await restarted.rejoin(assignment, state: .running, worker: 9, control: control) }
-        try await until { bundleLock.questionsHeld == 1 }
+        try await eventually(every: .milliseconds(5)) { bundleLock.questionsHeld == 1 }
 
         let deletion = Task { try await restarted.deleteMachine(named: "win") }
-        try await until { try await state(of: "win", in: restarted) == .inProgress(step: .stopping, job: nil) }
+        try await eventually { try await state(of: "win", in: restarted) == .inProgress(step: .stopping, job: nil) }
         bundleLock.releaseQuestions()
 
         await #expect(throws: ServiceError.installationEnded("win's creation is being deleted")) {
@@ -550,7 +550,7 @@ extension VirtualMachineSupervisorTests {
         let renewed = try await second.rejoin(first, state: .running, worker: 9, control: control)
         #expect(renewed.installation == installation)
         gone.exit(9)
-        try await until {
+        try await eventually {
             guard case .interrupted? = try await state(of: "win", in: second) else { return false }
             return true
         }
@@ -639,7 +639,7 @@ extension VirtualMachineSupervisorTests {
 
         await supervisor.resume()
 
-        try await until { try await state(of: "win", in: supervisor) == .interrupted(.installerStopped) }
+        try await eventually { try await state(of: "win", in: supervisor) == .interrupted(.installerStopped) }
         #expect(Set(launcher.forceTerminated) == [21, 22])
         #expect(
             try await forceQuits(pending.id, in: supervisor) == [
@@ -658,7 +658,7 @@ extension VirtualMachineSupervisorTests {
         bundleLock.holdQuestions()
         let supervisor = makeSupervisor(rejoinGrace: .milliseconds(50))
         await supervisor.resume()
-        try await until { bundleLock.questionsHeld == 1 }
+        try await eventually(every: .milliseconds(5)) { bundleLock.questionsHeld == 1 }
         var spec = Fixtures.spec(name: "win")
         spec.id = pending.id
         let assignment = MachineAssignment(spec: spec, lock: lock, installation: MachineAssignment.Installation())
@@ -668,7 +668,7 @@ extension VirtualMachineSupervisorTests {
         bundleLock.releaseQuestions()
 
         await #expect(throws: ServiceError.installationEnded("win's creation ended")) { try await rejoin.value }
-        try await until { try await state(of: "win", in: supervisor) == .interrupted(.installerStopped) }
+        try await eventually { try await state(of: "win", in: supervisor) == .interrupted(.installerStopped) }
         #expect(launcher.forceTerminated == [21])
     }
 
@@ -681,14 +681,14 @@ extension VirtualMachineSupervisorTests {
         bundleLock.holdQuestions()
         let supervisor = makeSupervisor(rejoinGrace: .milliseconds(50))
         await supervisor.resume()
-        try await until { bundleLock.questionsHeld == 1 }
+        try await eventually(every: .milliseconds(5)) { bundleLock.questionsHeld == 1 }
 
         let resume = Task { try await supervisor.resumeCreation(named: "win") }
         try await Task.sleep(for: .milliseconds(100))
         bundleLock.releaseQuestions()
 
         await #expect(throws: ServiceError.creationExists("win", interrupted: false)) { try await resume.value }
-        try await until { launcher.forceTerminated == [22] }
+        try await eventually(every: .milliseconds(5)) { launcher.forceTerminated == [22] }
         #expect(
             try await forceQuits(failed.id, in: supervisor) == [
                 "osmatesd force-quit a worker that still held win's staged files."

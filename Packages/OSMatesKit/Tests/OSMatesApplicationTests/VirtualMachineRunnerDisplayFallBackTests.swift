@@ -67,8 +67,8 @@ extension VirtualMachineRunnerDisplayTests {
         try machine.displaySource = .firmware
         try await eventually { fellBack(coordinator) == [VirtualMachineRunner.gpuDidNotStart] }
         try await Task.sleep(for: .milliseconds(200))
-        try machine.guest.signIn("dat")
-        try await eventually { coordinator.events.contains(.signedIn(user: "dat")) }
+        try machine.guest.signIn("me")
+        try await eventually { coordinator.events.contains(.signedIn(user: "me")) }
         try await Task.sleep(for: .milliseconds(200))
 
         #expect(fellBack(coordinator).count == 1, "once a boot")

@@ -16,7 +16,7 @@ extension LibraryModelTests {
         #expect(model.startsItself(VirtualMachineID(), named: "dev"))
         await model.creationStarted(try await jobs.startJob(.createMachine(request("dev"))))
 
-        try await until { launcher.launched.count == 1 }
+        try await eventually(timeout: .seconds(3)) { launcher.launched.count == 1 }
         let dev = try #require(item(model, "dev"))
         #expect(launcher.launched == [dev.id])
         #expect(!model.startsWhenCreated("dev"))
@@ -39,12 +39,12 @@ extension LibraryModelTests {
         #expect(model.startsWhenCreated("dev"))
         await model.creationStarted(try await jobs.startJob(.createMachine(request("dev"))))
 
-        try await until { !model.startsWhenCreated("dev") }
+        try await eventually(timeout: .seconds(3)) { !model.startsWhenCreated("dev") }
         // The interrupted creation goes, and a machine of that name joins stopped.
         try await supervisor.deleteMachine(named: "dev")
         await images.setFailure(nil)
         _ = try await supervisor.createMachine(request("dev"))
-        try await until { item(model, "dev")?.state == .stopped }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.state == .stopped }
         try await Task.sleep(for: .milliseconds(200))
         #expect(launcher.launched.isEmpty)
         running.cancel()
@@ -58,7 +58,7 @@ extension LibraryModelTests {
 
         model.startWhenCreated("dev")
         let job = try await jobs.startJob(.createMachine(request("dev")))
-        try await until { try await jobs.job(job.id, waiting: .zero).state.isFinal }
+        try await eventually(timeout: .seconds(3)) { try await jobs.job(job.id, waiting: .zero).state.isFinal }
         try await model.reloadListing()
 
         #expect(item(model, "dev")?.canResume == true)
@@ -72,14 +72,14 @@ extension LibraryModelTests {
 
         model.startWhenCreated("dev")
         await model.creationStarted(try await jobs.startJob(.createMachine(request("dev"))))
-        try await until { item(model, "dev")?.canCancel == true }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.canCancel == true }
         await model.cancel(try #require(item(model, "dev")))
         await images.release()
-        try await until { item(model, "dev") == nil }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev") == nil }
 
         #expect(!model.startsWhenCreated("dev"))
         _ = try await machine("dev")
-        try await until { item(model, "dev")?.state == .stopped }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.state == .stopped }
         try await Task.sleep(for: .milliseconds(100))
         #expect(launcher.launched.isEmpty, "another client's machine of that name stays stopped")
         running.cancel()
@@ -110,7 +110,7 @@ extension LibraryModelTests {
 
         #expect(await model.load())
 
-        try await until { model.failure != nil }
+        try await eventually(timeout: .seconds(3)) { model.failure != nil }
         #expect(model.failure?.action == .start && model.failure?.machine == "dev")
         #expect(launcher.launched.isEmpty && !model.startsWhenCreated("dev"))
     }
@@ -124,14 +124,14 @@ extension LibraryModelTests {
 
         model.startWhenCreated("dev")
         await model.creationStarted(try await jobs.startJob(.createMachine(request("dev"))))
-        try await until { launcher.launched.count == 1 }
+        try await eventually(timeout: .seconds(3)) { launcher.launched.count == 1 }
         let dev = try #require(item(model, "dev"))
         _ = try await supervisor.checkIn(dev.id, worker: 8, control: control)
         try await supervisor.report(
             .failed, detail: Self.hung.description, startFailure: .network(Self.hung), for: dev.id)
         launcher.exit(8)
 
-        try await until { item(model, "dev")?.failure?.code == "networkUnavailable" }
+        try await eventually(timeout: .seconds(3)) { item(model, "dev")?.failure?.code == "networkUnavailable" }
         #expect(
             item(model, "dev")?.failureActions == [.start(machine: "dev", withoutNetwork: true, queue: false)])
         try await Task.sleep(for: .milliseconds(100))
@@ -146,7 +146,7 @@ extension LibraryModelTests {
 
         await images.holdRequests()
         _ = try await jobs.startJob(.createMachine(request("dev")))
-        try await until {
+        try await eventually(timeout: .seconds(3)) {
             try await model.reloadListing()
             return !model.isEmpty
         }

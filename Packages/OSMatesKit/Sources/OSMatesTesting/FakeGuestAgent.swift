@@ -161,7 +161,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var desktopRefusals = 0
         var displayScale = 1
         var sessionScale = 1
-        var session = GuestSessionState(isGraphical: true, user: "dat")
+        var session = GuestSessionState(isGraphical: true, user: "me")
         var holdsSessionState = false
         var endless: Set<String> = []
         var nextProcess = 0
@@ -1470,7 +1470,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         return sequence
     }
 
-    public static let clipboardFolder = "C:\\Users\\dat\\AppData\\Local\\Temp\\OSMates Clipboard"
+    public static let clipboardFolder = "C:\\Users\\me\\AppData\\Local\\Temp\\OSMates Clipboard"
 
     // Windows keeps the clipboard from the agent while nobody is signed in or the screen is locked.
     private static func clipboardUser(of session: GuestSessionState) throws -> String {

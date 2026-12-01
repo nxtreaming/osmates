@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Checks appcast.sh fetch and published against a fake bucket, which scripts/test/fakes/aws serves from a folder as R2's S3
-# API would (ADR-0083, ADR-0092, ADR-0154), and earlier on a fetched feed (ADR-0094).
+# Checks appcast.sh fetch against a fake bucket, which scripts/test/fakes/aws serves from a folder as R2's S3 API would
+# (ADR-0083, ADR-0154), and earlier on a fetched feed (ADR-0094).
 
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APPCAST="$SCRIPTS/../release/appcast.sh"
@@ -84,39 +84,6 @@ refuses 0.10.1 "could not read beta/OSMates-0.10.1.dmg in osmates-downloads" FAK
 grep -q "^head-object osmates-downloads beta/OSMates-0.10.0.dmg$" "$BUCKET/.calls" ||
     { echo "FAIL: fetch did not ask the bucket for the DMG: $(cat "$BUCKET/.calls")"; failures=$((failures + 1)); }
 
-# answers <true or false> <version> [beta]
-answers() {
-    local expected="$1" output
-    shift
-    if ! output="$("$APPCAST" published "$WORK/published" "$@" 2>"$WORK/published.err")" ||
-        [[ "$output" != "$expected" ]]; then
-        echo "FAIL: published $* answered $output, not $expected: $(cat "$WORK/published.err")"
-        failures=$((failures + 1))
-    fi
-}
-
-# stops <part of the error> <version> [beta]
-stops() {
-    local reason="$1" output
-    shift
-    if output="$("$APPCAST" published "$WORK/published" "$@" 2>&1)"; then
-        echo "FAIL: published $* answered $output"
-        failures=$((failures + 1))
-    elif [[ "$output" != *"$reason"* ]]; then
-        echo "FAIL: published $* stopped for another reason: $output"
-        failures=$((failures + 1))
-    fi
-}
-
-touch "$BUCKET/beta/OSMates-0.9.0.dmg" "$BUCKET/beta/OSMates-0.2.0.dmg"
-answers false 0.9.1
-answers true 0.9.0
-stops "is published on the channel '', not 'beta'" 0.9.0 beta
-stops "the appcast's newest version is 0.9.0" 0.2.0 beta
-stops "the appcast has no single item for 0.10.0" 0.10.0
-rm "$BUCKET/beta/appcast.xml"
-stops "osmates-downloads has OSMates-0.9.0.dmg, and no appcast.xml" 0.9.0
-
 # finds <version or nothing> [beta]
 finds() {
     local expected="$1" output
@@ -176,4 +143,4 @@ done
 if [[ $failures -gt 0 ]]; then
     exit 1
 fi
-echo "appcast.sh fetch, published, earlier and write's downloads and date: all cases passed."
+echo "appcast.sh fetch, earlier and write's downloads and date: all cases passed."

@@ -119,7 +119,7 @@ extension FileMachineStoreTests {
         let creation = creation()
         let machine = MachineConfiguration(
             id: creation.id, name: "win", cpuCount: 2, memorySize: 4 << 30, diskSize: 8 << 30, network: nil,
-            account: GuestAccount(user: "dat"))
+            account: GuestAccount(user: "me"))
         try await store.beginCreation(creation)
         _ = try await store.stage(machine)
         try FileManager.default.createDirectory(
@@ -135,7 +135,7 @@ extension FileMachineStoreTests {
         let creation = creation()
         let machine = MachineConfiguration(
             id: creation.id, name: "win", cpuCount: 2, memorySize: 4 << 30, diskSize: 8 << 30, network: nil,
-            account: GuestAccount(user: "dat"))
+            account: GuestAccount(user: "me"))
         try await store.beginCreation(creation)
         _ = try await store.stage(machine)
         let missing = VirtualMachineID()
@@ -154,7 +154,7 @@ extension FileMachineStoreTests {
         let creation = creation("mac")
         var machine = MachineConfiguration(
             id: creation.id, name: "mac", operatingSystem: .macOS, cpuCount: 2, memorySize: 4 << 30,
-            diskSize: 8 << 30, network: nil, account: GuestAccount(user: "dat"))
+            diskSize: 8 << 30, network: nil, account: GuestAccount(user: "me"))
         try await store.beginCreation(creation)
         _ = try await store.stage(machine)
 

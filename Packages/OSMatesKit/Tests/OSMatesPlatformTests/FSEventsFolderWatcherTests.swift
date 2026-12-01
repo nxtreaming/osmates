@@ -94,15 +94,15 @@ import Testing
     @Test func leavesOutPathsOutsideTheFolderAndTellsWhatMustBeScanned() async throws {
         let played = Played()
         var batches = FSEventsFolderWatcher(source: played.source).watch(
-            ["/Users/dat/work", "/Users/dat/docs"], latency: .milliseconds(250), ignoringSelf: false
+            ["/Users/me/work", "/Users/me/docs"], latency: .milliseconds(250), ignoringSelf: false
         ).makeAsyncIterator()
 
-        played.play([("/Users/dat/workshop/a.txt", Self.modified), ("/Users/dat/other.txt", Self.modified)])
+        played.play([("/Users/me/workshop/a.txt", Self.modified), ("/Users/me/other.txt", Self.modified)])
         played.play([
-            ("/Users/dat/work", kFSEventStreamEventFlagRootChanged),
-            ("/Users/dat/docs/deep", kFSEventStreamEventFlagMustScanSubDirs),
-            ("/Users/dat/work/b.txt", Self.modified),
-            ("/Users/dat/work/b.txt", Self.modified | kFSEventStreamEventFlagItemInodeMetaMod),
+            ("/Users/me/work", kFSEventStreamEventFlagRootChanged),
+            ("/Users/me/docs/deep", kFSEventStreamEventFlagMustScanSubDirs),
+            ("/Users/me/work/b.txt", Self.modified),
+            ("/Users/me/work/b.txt", Self.modified | kFSEventStreamEventFlagItemInodeMetaMod),
         ])
 
         let batch = await batches.next()
@@ -110,10 +110,10 @@ import Testing
         #expect(played.asked.first?.latency == 0.25)
         #expect(
             batch == [
-                FolderChange(path: "/Users/dat/work", mustScan: true),
-                FolderChange(path: "/Users/dat/docs/deep", mustScan: true),
-                FolderChange(path: "/Users/dat/work/b.txt"),
-                FolderChange(path: "/Users/dat/work/b.txt"),
+                FolderChange(path: "/Users/me/work", mustScan: true),
+                FolderChange(path: "/Users/me/docs/deep", mustScan: true),
+                FolderChange(path: "/Users/me/work/b.txt"),
+                FolderChange(path: "/Users/me/work/b.txt"),
             ])
     }
 

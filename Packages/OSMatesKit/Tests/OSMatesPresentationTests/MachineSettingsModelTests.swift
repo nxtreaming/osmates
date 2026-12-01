@@ -67,13 +67,6 @@ import Testing
         return model
     }
 
-    func until(_ condition: @MainActor () async throws -> Bool) async throws {
-        for _ in 0..<300 where !(try await condition()) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     @Test func hardwareIsEditableOnlyWhileStopped() async throws {
         let machine = try await machine()
         #expect(try await model(machine).isHardwareEditable)
@@ -215,12 +208,12 @@ import Testing
         #expect(model.forwards.isEmpty)
 
         _ = try await supervisor.changeForwards(of: "dev", adding: [web], removing: [])
-        try await until { model.forwards == [ForwardStatus(forward: web, state: .stopped)] }
+        try await eventually(timeout: .seconds(3)) { model.forwards == [ForwardStatus(forward: web, state: .stopped)] }
 
         let served = [ForwardStatus(forward: web, state: .listening, connections: 2)]
         control.forwardStatuses = served
         try await run(machine)
-        try await until { model.forwards == served }
+        try await eventually(timeout: .seconds(3)) { model.forwards == served }
     }
 
     @Test func clipboardForWindowsAndLinux() async throws {
@@ -249,7 +242,7 @@ import Testing
     @Test func sharesOnEveryLibraryMachine() async throws {
         let model = try await model(try await machine())
         #expect(model.offersShares && model.shares.isEmpty)
-        #expect(model.shareName(for: URL(filePath: "/Users/dat/src")) == "src")
+        #expect(model.shareName(for: URL(filePath: "/Users/me/src")) == "src")
         #expect(try await self.model(try await windows("win")).offersShares)
     }
 
@@ -259,8 +252,8 @@ import Testing
         control.sharesUnmounted = "its agent has not answered yet"
         let model = try await model(machine)
 
-        await model.addShare(folder: URL(filePath: "/Users/dat/src"))
-        try await until { model.shares.first?.unmounted != nil }
+        await model.addShare(folder: URL(filePath: "/Users/me/src"))
+        try await eventually(timeout: .seconds(3)) { model.shares.first?.unmounted != nil }
         #expect(model.shares.map(\.unmounted) == ["its agent has not answered yet"])
         #expect(model.shares.first?.problem == nil)
     }
@@ -311,15 +304,15 @@ import Testing
         let model = try await model(machine)
         control.settingDelay = .milliseconds(300)
 
-        let adding = Task { await model.addShare(folder: URL(filePath: "/Users/dat/Documents")) }
-        try await until { model.shares.first?.isApplying == true }
+        let adding = Task { await model.addShare(folder: URL(filePath: "/Users/me/Documents")) }
+        try await eventually(timeout: .seconds(3)) { model.shares.first?.isApplying == true }
         #expect(model.shares.map(\.share.name) == ["Documents"])
         await adding.value
         #expect(model.shares.first?.isApplying == false)
 
         control.settingDelay = .zero
-        control.settingRefusal = .shareUnavailable("The worker cannot open /Users/dat/Desktop: not permitted")
-        await model.addShare(folder: URL(filePath: "/Users/dat/Desktop"))
+        control.settingRefusal = .shareUnavailable("The worker cannot open /Users/me/Desktop: not permitted")
+        await model.addShare(folder: URL(filePath: "/Users/me/Desktop"))
         #expect(model.error(of: .newShare) != nil)
         #expect(!model.shares.contains { $0.share.name == "Desktop" })
     }
@@ -469,9 +462,9 @@ import Testing
         try await run(machine)
         let following = Task { await model.run() }
         defer { following.cancel() }
-        try await until { model.isKeepingMacAwake }
+        try await eventually(timeout: .seconds(3)) { model.isKeepingMacAwake }
         try await supervisor.report(.paused, detail: nil, for: machine.id)
-        try await until { !model.isKeepingMacAwake }
+        try await eventually(timeout: .seconds(3)) { !model.isKeepingMacAwake }
         await model.setKeepsMacAwake(false)
         #expect(control.appliedChanges.last == .keepsMacAwake(false), "the worker takes it at once")
         #expect(try await library.machine(named: machine.name).keepsMacAwake == nil)
@@ -700,7 +693,7 @@ import Testing
 
         _ = try await supervisor.change(.cpuCount(5), of: "dev")
 
-        try await until { model.configuration?.cpuCount == 5 }
+        try await eventually(timeout: .seconds(3)) { model.configuration?.cpuCount == 5 }
     }
 
     @Test func aDeletedMachineEndsTheRunWithoutAnAlert() async throws {
@@ -708,7 +701,7 @@ import Testing
         let model = try await model(machine)
         let asked = service.calls("events")
         let running = Task { await model.run() }
-        try await until { service.calls("events") >= asked + 2 }
+        try await eventually(timeout: .seconds(3)) { service.calls("events") >= asked + 2 }
 
         try await supervisor.deleteMachine(named: "dev")
 
@@ -735,17 +728,19 @@ import Testing
         let asked = service.calls("events")
         let running = Task { await model.run() }
         defer { running.cancel() }
-        try await until { service.calls("events") >= asked + 2 }
+        try await eventually(timeout: .seconds(3)) { service.calls("events") >= asked + 2 }
 
         service.interrupt(with: TestFailure())
-        try await until { model.connectionProblem != nil }
+        try await eventually(timeout: .seconds(3)) { model.connectionProblem != nil }
         let tries = service.calls("status")
-        try await until { service.calls("status") >= tries + 3 }
+        try await eventually(timeout: .seconds(3)) { service.calls("status") >= tries + 3 }
         #expect(model.failure == nil && model.isLoaded && !model.isGone)
         _ = try await supervisor.change(.cpuCount(3), of: "dev")
         service.restart(as: supervisor)
 
-        try await until { model.connectionProblem == nil && model.configuration?.cpuCount == 3 }
+        try await eventually(timeout: .seconds(3)) {
+            model.connectionProblem == nil && model.configuration?.cpuCount == 3
+        }
         #expect(model.failure == nil)
     }
 

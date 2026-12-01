@@ -17,7 +17,7 @@ import Testing
     static func machine(_ name: String, startsAtLogin: Bool) -> MachineConfiguration {
         var machine = MachineConfiguration(
             name: name, cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, network: nil,
-            account: GuestAccount(user: "dat"))
+            account: GuestAccount(user: "me"))
         machine.startsAtLogin = startsAtLogin ? true : nil
         return machine
     }

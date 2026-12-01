@@ -73,7 +73,6 @@ final class MachineOverviewUITests: UITestCase {
         let system = MachineOverviewUITestSupport.inspectorSystem(in: app)
         let inspectorButton = app.buttons["toolbar.inspector"]
         XCTAssertTrue(UITestSupport.text(of: system).hasPrefix("Debian"), UITestSupport.text(of: system))
-        XCTAssertFalse(app.links["library.startAtLogin"].exists, "Start at Login is in Machine Settings > Power")
 
         app.typeKey("i", modifierFlags: [.command, .control])
         XCTAssertTrue(system.waitForNonExistence(timeout: 5))

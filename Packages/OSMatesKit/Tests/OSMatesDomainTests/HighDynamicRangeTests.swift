@@ -11,7 +11,7 @@ import Testing
     {
         var configuration = MachineConfiguration(
             name: "m", operatingSystem: system, cpuCount: 2, memorySize: 4 << 30, diskSize: 64 << 30, network: nil,
-            display: DisplaySpec(width: 2880, height: 1800, scale: 2), account: GuestAccount(user: "dat"))
+            display: DisplaySpec(width: 2880, height: 1800, scale: 2), account: GuestAccount(user: "me"))
         if let engine {
             configuration.chosenEngine = engine == .standard(for: system) ? nil : engine
         }

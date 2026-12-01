@@ -12,8 +12,8 @@ import Testing
     static func machine() -> MachineConfiguration {
         var machine = MachineConfiguration(
             name: "base", cpuCount: 2, memorySize: 2 << 30, diskSize: size,
-            network: .nat(macAddress: .randomLocallyAdministered()), account: GuestAccount(user: "dat"),
-            shares: [SharedFolder(name: "projects", folder: URL(filePath: "/Users/dat/Projects"))], forwards: [],
+            network: .nat(macAddress: .randomLocallyAdministered()), account: GuestAccount(user: "me"),
+            shares: [SharedFolder(name: "projects", folder: URL(filePath: "/Users/me/Projects"))], forwards: [],
             startsAtLogin: true, templateSince: Date(timeIntervalSince1970: 1_790_000_000))
         machine.keepsMacAwake = true
         return machine

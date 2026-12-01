@@ -55,13 +55,6 @@ import Testing
         try await supervisor.report(.running, detail: nil, for: machine.id)
     }
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        for _ in 0..<300 where !(try await condition()) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     func startJobs() async throws -> Int {
         try await jobs.jobs().filter { $0.kind == .startMachine }.count
     }
@@ -112,7 +105,7 @@ import Testing
         let starting = Task {
             try await shortcuts.start(dev.id, opensWindow: false, until: .running, asking: asker)
         }
-        try await eventually { launcher.launched == [dev.id] }
+        try await eventually(timeout: .seconds(3)) { launcher.launched == [dev.id] }
         let assignment = try await supervisor.checkIn(dev.id, worker: 7, control: control)
         #expect(assignment.opensWindow == false)
         try await supervisor.report(.running, detail: nil, for: dev.id)
@@ -129,7 +122,7 @@ import Testing
         let asker = asker.asker
 
         let starting = Task { try await shortcuts.start(dev.id, opensWindow: true, until: .running, asking: asker) }
-        try await eventually { launcher.launched == [dev.id] }
+        try await eventually(timeout: .seconds(3)) { launcher.launched == [dev.id] }
         _ = try await supervisor.checkIn(dev.id, worker: 7, control: control)
         try await supervisor.report(.running, detail: nil, for: dev.id)
 
@@ -188,13 +181,13 @@ import Testing
         let asker = asker.asker
 
         let starting = Task { try await shortcuts.start(dev.id, opensWindow: true, until: .running, asking: asker) }
-        try await eventually { launcher.launched == [dev.id] }
+        try await eventually(timeout: .seconds(3)) { launcher.launched == [dev.id] }
         _ = try await supervisor.checkIn(dev.id, worker: 7, control: control)
         let hung = HostNetworkProblem(step: .createNetwork, cause: .noAnswer(afterMilliseconds: 8000))
         launcher.nextWorker = 8
         try await supervisor.report(.failed, detail: hung.description, startFailure: .network(hung), for: dev.id)
         launcher.exit(7)
-        try await eventually { launcher.launched.count == 2 }
+        try await eventually(timeout: .seconds(3)) { launcher.launched.count == 2 }
         let assignment = try await supervisor.checkIn(dev.id, worker: 8, control: control)
         #expect(assignment.spec.network == nil)
         try await supervisor.report(.running, detail: nil, for: dev.id)
@@ -228,7 +221,7 @@ import Testing
         let asker = asker.asker
 
         let stopping = Task { try await shortcuts.shutDown(dev.id, asking: asker) }
-        try await eventually { control.stopCount == 1 }
+        try await eventually(timeout: .seconds(3)) { control.stopCount == 1 }
         try await supervisor.report(.stopped, detail: nil, for: dev.id)
 
         #expect(try await stopping.value.outcome == .shutDown)
@@ -264,7 +257,7 @@ import Testing
         asker.confirmsForceStop()
         let asker = asker.asker
         let forcing = Task { try await shortcuts.shutDown(dev.id, asking: asker) }
-        try await eventually { service.calls("forceStop") == 1 }
+        try await eventually(timeout: .seconds(3)) { service.calls("forceStop") == 1 }
         try await supervisor.report(.stopped, detail: nil, for: dev.id)
         #expect(try await forcing.value.outcome == .forcedOff)
     }
@@ -316,7 +309,7 @@ import Testing
         try await supervisor.record(.suspendable(true), for: dev.id)
         let asker = asker.asker
         let suspending = Task { try await shortcuts.suspend(dev.id, asking: asker) }
-        try await eventually { control.suspendCount == 1 }
+        try await eventually(timeout: .seconds(3)) { control.suspendCount == 1 }
         await store.suspend(dev.id, Self.suspension)
         try await supervisor.report(WorkerReport(.suspended, worker: 7, suspension: Self.suspension), for: dev.id)
 
@@ -524,14 +517,14 @@ import Testing
         let asker = asker.asker
 
         let starting = Task { try await shortcuts.start(third.id, opensWindow: true, until: .running, asking: asker) }
-        try await eventually { self.asker.offered.count == 1 }
+        try await eventually(timeout: .seconds(3)) { self.asker.offered.count == 1 }
         #expect(
             self.asker.offered == [[.start(machine: "dev3", withoutNetwork: false, queue: true), .openPage(.plans)]])
-        try await eventually { try await supervisor.info(of: "dev3").status.startWait != nil }
+        try await eventually(timeout: .seconds(3)) { try await supervisor.info(of: "dev3").status.startWait != nil }
         #expect(!launcher.launched.contains(third.id))
 
         try await supervisor.report(.stopped, detail: nil, for: first.id)
-        try await eventually { launcher.launched.contains(third.id) }
+        try await eventually(timeout: .seconds(3)) { launcher.launched.contains(third.id) }
         _ = try await supervisor.checkIn(third.id, worker: 10, control: control)
         try await supervisor.report(.running, detail: nil, for: third.id)
 
@@ -551,13 +544,6 @@ import Testing
             #expect(explanation.code == "editionMachineLimit")
         }
         #expect(!launcher.launched.contains(third.id))
-    }
-
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        for _ in 0..<300 where !(try await condition()) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
     }
 }
 

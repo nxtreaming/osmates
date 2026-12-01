@@ -11,7 +11,7 @@ extension IntegrationTests.Windows {
         Add-Type -Namespace OSMates -Name Ghosting -MemberDefinition \
         '[DllImport("user32.dll")] public static extern void DisableProcessWindowsGhosting();'; \
         [OSMates.Ghosting]::DisableProcessWindowsGhosting(); $f = New-Object Windows.Forms.Form; \
-        $f.Text = 'WG-08 hung form'; $f.Add_Shown({ [Threading.Thread]::Sleep(30000) }); [Windows.Forms.Application]::Run($f)
+        $f.Text = 'Hung form'; $f.Add_Shown({ [Threading.Thread]::Sleep(30000) }); [Windows.Forms.Application]::Run($f)
         """
 
     func checksTheElements(_ name: String, in environment: IntegrationEnvironment) async throws {
@@ -122,7 +122,7 @@ extension IntegrationTests.Windows {
             "\(stale ?? "it acted")")
 
         // A hung window is listed unresponsive in time, and the clipboard answers meanwhile.
-        try IntegrationEnvironment.run(environment.cli, ["vm", "clipboard", "write", name], input: "WG-08 clipboard")
+        try IntegrationEnvironment.run(environment.cli, ["vm", "clipboard", "write", name], input: "Hung clipboard")
         let form = try detach(
             name, ["--desktop"], ["powershell.exe", "-NoProfile", "-STA", "-Command", Self.hungForm], in: environment)
         defer { _ = try? environment.run(environment.cli, "job", "cancel", form) }
@@ -130,7 +130,7 @@ extension IntegrationTests.Windows {
             try await environment.eventually(timeout: .seconds(30)) {
                 try environment.guestOutput(
                     name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command",
-                    "@(Get-Process powershell | ? MainWindowTitle -eq 'WG-08 hung form').Count") == "1"
+                    "@(Get-Process powershell | ? MainWindowTitle -eq 'Hung form').Count") == "1"
             }, "the form")
         try await Task.sleep(for: .seconds(2))
         // The tree goes first, and the clipboard is read while the guest walks it.
@@ -146,9 +146,9 @@ extension IntegrationTests.Windows {
         print(hung.summary("The screen with a hung window"))
         print("The clipboard answered after \(clipboardAnswered - started), the tree after \(treeAnswered - started).")
         #expect(hung.roundTrip < .seconds(8), "\(hung.roundTrip)")
-        let root = try #require(hung.tree.elements.first { $0.depth == 0 && $0.name == "WG-08 hung form" })
+        let root = try #require(hung.tree.elements.first { $0.depth == 0 && $0.name == "Hung form" })
         #expect(root.states.contains(.unresponsive) && root.isCut, "\(root)")
-        #expect(clipboard == "WG-08 clipboard")
+        #expect(clipboard == "Hung clipboard")
         #expect(clipboardAnswered < treeAnswered, "the clipboard waited for the tree")
         try environment.run(environment.cli, "job", "cancel", form)
 

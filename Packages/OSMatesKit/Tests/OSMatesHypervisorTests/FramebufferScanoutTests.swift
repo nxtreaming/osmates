@@ -54,14 +54,6 @@ import Testing
         shown.take(.flushed, on: 0)
     }
 
-    func eventually(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !condition(), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(condition())
-    }
-
     @Test func theRamfbIsAnImageAndTheScanoutIsPresented() async throws {
         setRamfbMode()
         view.refresh()
@@ -78,7 +70,7 @@ import Testing
         // An off-screen test window is never visible, which the presenter would wait for.
         scanout.presenter.isVisible = { true }
         view.refresh()
-        try await eventually { scanout.presenter.presented == 1 }
+        try await eventually(every: .milliseconds(5)) { scanout.presenter.presented == 1 }
         let present = try #require(source.current.presents.first)
         #expect(present.width == Int(640 * scale) && present.height == Int(400 * scale))
         #expect(view.hitTest(NSPoint(x: 100, y: 100)) === view, "the pointer goes to the window's view")
@@ -86,7 +78,7 @@ import Testing
         source.draw()
         shown.take(.flushed, on: 0)
         view.refresh()
-        try await eventually { scanout.presenter.presented == 2 }
+        try await eventually(every: .milliseconds(5)) { scanout.presenter.presented == 2 }
         view.refresh()
         #expect(source.current.presents.count == 2, "only what is new")
     }

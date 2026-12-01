@@ -88,14 +88,6 @@ import Testing
         request(id, "tools/call", #"{"name":"held","arguments":{}}"#)
     }
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(try await condition())
-    }
-
     func resuming(_ id: RemoteSessionID) -> DeviceMCPHello {
         var again = Self.hello
         again.resuming = id
@@ -110,7 +102,7 @@ import Testing
         await sessions.attach(attachment, peer: lines.peer)
         await sessions.receive(Self.initialize, on: attachment)
         await sessions.receive(Self.request(2, "tools/list"), on: attachment)
-        try await eventually { Set(lines.ids) == [1, 2] }
+        try await eventually(timeout: .seconds(10)) { Set(lines.ids) == [1, 2] }
         #expect(opener.opened.first?.session.profile == .operator && opener.opened.first?.hello.era == .stdio)
         #expect(counted.withLock { $0 } == 2, "each line keeps the Mac awake (ADR-0150 point 10)")
 
@@ -146,10 +138,10 @@ import Testing
         let id = attachment.session
         await sessions.attach(attachment, peer: first.peer)
         await sessions.receive(Self.initialize, on: attachment)
-        try await eventually { first.ids == [1] }
+        try await eventually(timeout: .seconds(10)) { first.ids == [1] }
         await sessions.cut(attachment)
         await sessions.receive(Self.request(2, "tools/list"), on: attachment)
-        try await eventually { await sessions.keptCount(of: id) == 1 }
+        try await eventually(timeout: .seconds(10)) { await sessions.keptCount(of: id) == 1 }
 
         let other = AgentClient(key: "cdhash:cd", kind: .adHoc, name: "other")
         await #expect(throws: ServiceError.self) {
@@ -160,15 +152,15 @@ import Testing
         #expect(again.session == id && again.number > attachment.number)
         let second = Lines()
         await sessions.attach(again, peer: second.peer)
-        try await eventually { second.ids == [2] }
+        try await eventually(timeout: .seconds(10)) { second.ids == [2] }
         #expect(opener.opened.count == 1 && opener.ended.isEmpty)
 
         await sessions.cut(again)
-        try await eventually { clock.sleepers == 1 }
+        try await eventually(timeout: .seconds(10)) { clock.sleepers == 1 }
         clock.advance(by: limits.cut - .milliseconds(1))
         #expect(clock.sleepers == 1 && opener.ended.isEmpty)
         clock.advance(by: .milliseconds(1))
-        try await eventually { opener.ended == [id] }
+        try await eventually(timeout: .seconds(10)) { opener.ended == [id] }
         await #expect(throws: ServiceError.self) {
             _ = try await sessions.open(resuming(id), device: Self.device, address: "c")
         }
@@ -181,7 +173,7 @@ import Testing
         let id = attachment.session
         await sessions.attach(attachment, peer: first.peer)
         await sessions.receive(Self.initialize, on: attachment)
-        try await eventually { first.ids == [1] }
+        try await eventually(timeout: .seconds(10)) { first.ids == [1] }
 
         let again = try await sessions.open(resuming(id), device: Self.device, address: "b")
         #expect(first.ended.withLock { $0.map { $0?.code } } == ["remoteUnavailable"], "the old connection goes")
@@ -191,7 +183,7 @@ import Testing
         await sessions.cut(attachment)
         await sessions.receive(Self.request(9, "tools/list"), on: attachment)
         await sessions.receive(Self.request(2, "tools/list"), on: again)
-        try await eventually { second.ids == [2] }
+        try await eventually(timeout: .seconds(10)) { second.ids == [2] }
         #expect(await sessions.count == 1 && opener.ended.isEmpty && opener.closed.isEmpty)
         #expect(!first.ids.contains(9) && !second.ids.contains(9), "the old connection's lines don't reach the server")
 
@@ -205,7 +197,7 @@ import Testing
         await sessions.attach(later, peer: latest.peer)
         #expect(stale.ended.withLock { $0.count } == 1)
         await sessions.receive(Self.request(3, "tools/list"), on: later)
-        try await eventually { latest.ids == [3] }
+        try await eventually(timeout: .seconds(10)) { latest.ids == [3] }
         #expect(opener.opened.count == 1, "both took this helper's session")
     }
 
@@ -227,13 +219,13 @@ import Testing
         let attachment = try await sessions.open(Self.hello, device: Self.device, address: "a")
         await sessions.attach(attachment, peer: lines.peer)
         await sessions.receive(Self.initialize, on: attachment)
-        try await eventually { lines.ids == [1] }
+        try await eventually(timeout: .seconds(10)) { lines.ids == [1] }
         await sessions.receive(Self.held(2), on: attachment)
-        try await eventually { toolbox.calls == 1 }
+        try await eventually(timeout: .seconds(10)) { toolbox.calls == 1 }
         await sessions.cut(attachment)
         await sessions.receive(Self.request(3, "tools/list"), on: attachment)
-        try await eventually { opener.ended == [attachment.session] }
-        try await eventually { toolbox.endings == ["cancelled"] }
+        try await eventually(timeout: .seconds(10)) { opener.ended == [attachment.session] }
+        try await eventually(timeout: .seconds(10)) { toolbox.endings == ["cancelled"] }
         #expect(await sessions.count == 0)
     }
 
@@ -248,11 +240,13 @@ import Testing
         await sessions.attach(attachment, peer: lines.peer)
         await sessions.receive(Self.initialize, on: attachment)
         await sessions.receive(Self.held(2), on: attachment)
-        try await eventually { toolbox.calls == 1 }
+        try await eventually(timeout: .seconds(10)) { toolbox.calls == 1 }
         await sessions.cut(attachment)
-        try await eventually { clock.sleepers == 1 }
+        try await eventually(timeout: .seconds(10)) { clock.sleepers == 1 }
         clock.advance(by: limits.cut)
-        try await eventually { opener.ended == [attachment.session] && toolbox.endings == ["cancelled"] }
+        try await eventually(timeout: .seconds(10)) {
+            opener.ended == [attachment.session] && toolbox.endings == ["cancelled"]
+        }
     }
 
     @Test func drainHandsMCPStateOverAndTheNextHelperResumes() async throws {
@@ -262,7 +256,7 @@ import Testing
         let id = attachment.session
         await before.attach(attachment, peer: lines.peer)
         await before.receive(Self.initialize, on: attachment)
-        try await eventually { lines.ids == [1] }
+        try await eventually(timeout: .seconds(10)) { lines.ids == [1] }
         let handed = await before.drain()
         #expect(handed.map(\.id) == [id] && handed.first?.era == .stdio && handed.first?.handoff != nil)
         #expect(handed.first?.credential == .device(Self.device, client: Self.hello.client.key))
@@ -278,7 +272,7 @@ import Testing
         let after = Lines()
         await next.attach(again, peer: after.peer)
         await next.receive(Self.request(2, "tools/list"), on: again)
-        try await eventually { after.ids == [2] }
+        try await eventually(timeout: .seconds(10)) { after.ids == [2] }
     }
 
     @Test func drainSettlesCallsAndHandsOnAnswersTheCommandHasNotHad() async throws {
@@ -289,11 +283,11 @@ import Testing
         let id = attachment.session
         await before.attach(attachment, peer: lines.peer)
         await before.receive(Self.initialize, on: attachment)
-        try await eventually { lines.ids == [1] }
+        try await eventually(timeout: .seconds(10)) { lines.ids == [1] }
         await before.cut(attachment)
         await before.receive(Self.request(2, "tools/list"), on: attachment)
         await before.receive(Self.held(3), on: attachment)
-        try await eventually { toolbox.calls == 1 }
+        try await eventually(timeout: .seconds(10)) { toolbox.calls == 1 }
         let handed = await before.drain()
         let handoff = try MCPHandoff.decode(try #require(handed.first?.handoff))
         let replied = handoff.replies.compactMap {
@@ -302,7 +296,7 @@ import Testing
         #expect(replied.compactMap { $0["id"] as? Int } == [2, 3])
         #expect(replied.last?["error"] != nil, "the held call was answered with why")
         // The drain cancels the held call without waiting for it to end.
-        try await eventually { toolbox.endings == ["cancelled"] }
+        try await eventually(timeout: .seconds(10)) { toolbox.endings == ["cancelled"] }
 
         let next = sessions(toolbox: toolbox)
         await next.keep(open: [id], detached: handed, sequence: 1)
@@ -311,7 +305,7 @@ import Testing
         await next.attach(again, peer: after.peer)
         #expect(after.ids == [2, 3] && after.errors(3), "the answers it hadn't had come first")
         await next.receive(Self.request(4, "tools/list"), on: again)
-        try await eventually { after.ids == [2, 3, 4] }
+        try await eventually(timeout: .seconds(10)) { after.ids == [2, 3, 4] }
     }
 
     @Test func aSessionOfAHelperThatWentAtOnceResumesInitialized() async throws {
@@ -322,13 +316,13 @@ import Testing
         let id = attachment.session
         await before.attach(attachment, peer: lines.peer)
         await before.receive(Self.initialize, on: attachment)
-        try await eventually { lines.ids == [1] }
+        try await eventually(timeout: .seconds(10)) { lines.ids == [1] }
         #expect(lines.checkpointsSeen.withLock { $0 } == [1], "osmatesd kept the lines before the answer went")
         let kept = try #require(checkpoints.kept.last)
         #expect(kept.id == id && kept.credential == .device(Self.device, client: Self.hello.client.key))
         #expect(try MCPHandoff.decode(try #require(kept.handoff)).lines.count == 1)
         await before.receive(Self.request(2, "tools/list"), on: attachment)
-        try await eventually { lines.ids == [1, 2] }
+        try await eventually(timeout: .seconds(10)) { lines.ids == [1, 2] }
         #expect(checkpoints.kept.count == 1, "lines that didn't change aren't sent again")
 
         let next = sessions(checkpoints: checkpoints)
@@ -337,7 +331,7 @@ import Testing
         let after = Lines()
         await next.attach(again, peer: after.peer)
         await next.receive(Self.request(3, "tools/list"), on: again)
-        try await eventually { after.ids == [3] }
+        try await eventually(timeout: .seconds(10)) { after.ids == [3] }
         #expect(!after.errors(3), "not refused as uninitialized")
     }
 

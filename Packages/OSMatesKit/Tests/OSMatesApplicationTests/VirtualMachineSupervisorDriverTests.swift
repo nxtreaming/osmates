@@ -17,7 +17,7 @@ import Testing
         var machine = MachineConfiguration(
             name: name, operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
             network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
-            display: DisplaySpec(width: 1600, height: 900), account: GuestAccount(user: "dat"),
+            display: DisplaySpec(width: 1600, height: 900), account: GuestAccount(user: "me"),
             lastBuild: FakeInstalledApp.a, windowsDrivers: record)
         change(&machine)
         try await world.store.update(machine)
@@ -92,7 +92,7 @@ import Testing
         await world.store.holdStaging()
         let supervisor = world.supervisor
         let starting = Task { try await supervisor.startMachine(named: "win", options: StartOptions()) }
-        try await world.eventually { await world.store.heldStagingCount == 1 }
+        try await eventually(timeout: .seconds(20)) { await world.store.heldStagingCount == 1 }
 
         _ = try await world.supervisor.revert("win", to: "clean")
         await world.store.releaseStaging()

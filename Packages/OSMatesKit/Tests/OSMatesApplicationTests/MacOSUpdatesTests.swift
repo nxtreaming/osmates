@@ -118,14 +118,6 @@ import Testing
         try await supervisor.events(after: nil, of: machine.name, waiting: .zero).map(\.kind)
     }
 
-    func eventually(_ condition: () async throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(20)
-        while !(try await condition()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(try await condition())
-    }
-
     // MARK: - The watch
 
     @Test func listsTwoMinutesIntoAStartAndSavesWhileAnUpdateIsOffered() async throws {
@@ -336,7 +328,7 @@ import Testing
                     if stream == .standardOutput { output.withLock { $0.append(data) } }
                 })
         }
-        try await eventually { installs().count == 1 }
+        try await eventually(timeout: .seconds(20), every: .milliseconds(5)) { installs().count == 1 }
         agent.operatingSystem = "macOS 27.2"
         try await supervisor.record(.agentLost, for: mac.id)
         try await supervisor.record(.agentConnected(agent: "0.2.0"), for: mac.id)
@@ -489,9 +481,9 @@ import Testing
         agent.endless = [Self.program]
 
         let job = Task { try await updates.update(machine: "mac", label: nil, install: true) }
-        try await eventually { agent.startedProcesses.count == 1 }
+        try await eventually(timeout: .seconds(20), every: .milliseconds(5)) { agent.startedProcesses.count == 1 }
         agent.end(agent.startedProcesses[0], exitCode: 0, output: Data(Self.offered.utf8))
-        try await eventually { agent.startedProcesses.count == 2 }
+        try await eventually(timeout: .seconds(20), every: .milliseconds(5)) { agent.startedProcesses.count == 2 }
         agent.operatingSystem = "macOS 27.2"
         agent.restartAgent()
         agent.reconnect()
@@ -510,7 +502,7 @@ import Testing
         agent.endless = [Self.program]
 
         let job = Task { try await updates.update(machine: "mac", label: nil, install: true) }
-        try await eventually { agent.startedProcesses.count == 1 }
+        try await eventually(timeout: .seconds(20), every: .milliseconds(5)) { agent.startedProcesses.count == 1 }
         await #expect(throws: ServiceError.macOSUpdate(machine: "mac", .updating)) {
             try await updates.update(machine: "mac", label: nil, install: false)
         }
@@ -518,7 +510,7 @@ import Testing
         #expect(agent.startedProcesses.count == 1, "the watch did not list")
         // The listing ends; the install runs, and its restart is no hang for the watchdog.
         agent.end(agent.startedProcesses[0], exitCode: 0, output: Data(Self.offered.utf8))
-        try await eventually { agent.startedProcesses.count == 2 }
+        try await eventually(timeout: .seconds(20), every: .milliseconds(5)) { agent.startedProcesses.count == 2 }
         await #expect(throws: ServiceError.macOSUpdate(machine: "mac", .updating)) {
             try await supervisor.restartForWatchdog(mac) {}
         }

@@ -64,7 +64,7 @@ extension SessionRecorderTests {
         hold()
         show(2)
         await serve(recorder, call(21, "perform", changes: true))
-        try await eventually { lines.contains { $0.type == .tree } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { lines.contains { $0.type == .tree } }
         let tree = try #require(lines.first { $0.type == .tree })
         #expect(tree.seq == 21 && tree.file == "trees/21.json")
         #expect(try JSONDecoder().decode(AccessibilityTree.self, from: try file("trees/21.json")) == Self.tree)
@@ -79,7 +79,7 @@ extension SessionRecorderTests {
         hold()
         show(2)
         await serve(recorder, call(21, "perform", changes: true))
-        try await eventually { !screens(.after).isEmpty }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { !screens(.after).isEmpty }
         #expect(source.treeReads.isEmpty)
         await recorder.sessionEnded(Self.session)
     }
@@ -91,7 +91,9 @@ extension SessionRecorderTests {
         hold()
         show(2)
         await serve(recorder, call(21, "perform", changes: true))
-        try await eventually { lines.contains { $0.type == .missed && $0.what == "tree" } }
+        try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
+            lines.contains { $0.type == .missed && $0.what == "tree" }
+        }
         #expect(lines.first { $0.type == .missed && $0.what == "tree" }?.seq == 21)
         await recorder.sessionEnded(Self.session)
     }
