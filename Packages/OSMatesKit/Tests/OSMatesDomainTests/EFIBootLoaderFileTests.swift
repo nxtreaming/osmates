@@ -33,6 +33,22 @@ import Testing
             } == found.boot)
     }
 
+    @Test func aReadOutsideTheDiskIsRefusedBeforeTheDiskIsAsked() throws {
+        var asked = false
+        let reader = DiskReader(size: 1024) { _, count in
+            asked = true
+            return Data(count: count)
+        }
+        #expect(throws: DiskImageProblem.self) { try reader.read(1000, 100) }
+        #expect(throws: DiskImageProblem.self) { try reader.read(UInt64.max - 10, 100) }
+        #expect(!asked)
+    }
+
+    @Test func aShortReadIsTruncated() throws {
+        let reader = DiskReader(size: 1024) { _, count in Data(count: count / 2) }
+        #expect(throws: DiskImageProblem.truncated) { try reader.read(0, 512) }
+    }
+
     @Test func aLoaderOverItsBoundIsNotRead() throws {
         let volume = SyntheticDisk.fat(
             sectors: 2048, kind: .fat12, files: [SyntheticDisk.File("EFI/BOOT/BOOTAA64.EFI", Self.program)],

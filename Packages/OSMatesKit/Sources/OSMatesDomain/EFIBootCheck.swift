@@ -358,14 +358,20 @@ public enum EFIBootCheck {
 // Reads of the disk, refused outside it.
 struct DiskReader {
     let size: UInt64
-    let read: EFIBootCheck.Read
+    // Not named `read`: a call `reader.read(offset, count)` would pick the closure over the method and skip its checks.
+    private let source: EFIBootCheck.Read
+
+    init(size: UInt64, read: @escaping EFIBootCheck.Read) {
+        self.size = size
+        self.source = read
+    }
 
     func read(_ offset: UInt64, _ count: Int) throws -> Data {
         let (end, overflow) = offset.addingReportingOverflow(UInt64(count))
         guard !overflow, end <= size else {
             throw DiskImageProblem.malformed("a structure at byte \(offset) lies outside the disk")
         }
-        let data = try read(offset, count)
+        let data = try source(offset, count)
         guard data.count == count else { throw DiskImageProblem.truncated }
         return data
     }
