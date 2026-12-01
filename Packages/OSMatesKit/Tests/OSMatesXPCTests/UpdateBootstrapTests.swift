@@ -225,7 +225,7 @@ import XPC
     // The names and keys the bundle's files and the MCP handoff have in the code that writes and reads them.
     @Test func theFilesMatchTheFixture() throws {
         let files = Self.section("files")
-        let bundle = MachineBundle(url: URL(filePath: "/Users/dat/OSMates/Machines/dev.osmate"))
+        let bundle = MachineBundle(url: URL(filePath: "/Users/me/OSMates/Machines/dev.osmate"))
         #expect(Set(files.keys) == [bundle.workerLock.lastPathComponent, bundle.afterUpdate.lastPathComponent])
 
         let lock = WorkerLock(pid: 900, build: "0.1.0 (cccc3333)", machine: Self.worker.machine, name: "windows")

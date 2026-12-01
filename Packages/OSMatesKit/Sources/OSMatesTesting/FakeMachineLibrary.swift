@@ -1922,7 +1922,7 @@ extension MachineLibrary {
         secrets: FakeSecretStore = FakeSecretStore(),
         hostNetwork: FakeHostNetwork = FakeHostNetwork(),
         host: HostCapacity = .fake,
-        defaultUser: String = "dat",
+        defaultUser: String = "me",
         personSSH: FakePersonSSHConfiguration = FakePersonSSHConfiguration(),
         macName: String = "dats-mac", bundleLock: FakeBundleLock = FakeBundleLock(), appBuild: AppBuild? = nil,
         hostBuild: String? = nil, gate: UpdateGate = UpdateGate(), protecting: [URL] = [],

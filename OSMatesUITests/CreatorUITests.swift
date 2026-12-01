@@ -497,7 +497,7 @@ final class CreatorUITests: UITestCase {
         XCTAssertFalse(app.textFields["creator.import.pastedUUID"].exists)
         XCTAssertFalse(app.secureTextFields["creator.password"].exists, "a Linux machine keeps its own sign-in")
         try UITestSupport.audit(app)
-        CreatorUITestSupport.type("dat", into: app.textFields["creator.user"], in: app)
+        CreatorUITestSupport.type("me", into: app.textFields["creator.user"], in: app)
         CreatorUITestSupport.name(machine, in: app)
         CreatorUITestSupport.create(machine, in: app, timeout: 10)
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 120) { UITestSupport.status(of: machine) != nil })

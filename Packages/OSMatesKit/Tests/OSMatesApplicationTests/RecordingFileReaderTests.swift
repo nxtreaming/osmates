@@ -157,7 +157,7 @@ import Testing
 
     @Test func refusesAVideoBehindALink() async throws {
         let video = Data(repeating: 9, count: 1024)
-        files.addLink(folder.appending(path: "video-1.mp4").path(percentEncoded: false), to: "/Users/dat/movie.mp4")
+        files.addLink(folder.appending(path: "video-1.mp4").path(percentEncoded: false), to: "/Users/me/movie.mp4")
         await #expect(throws: RecordingFileProblem.notPlain("video-1.mp4")) {
             try await RecordingFileReader(files: files).video(
                 "video-1.mp4", sha256: AuditDigest.sha256Hex(video), in: folder)

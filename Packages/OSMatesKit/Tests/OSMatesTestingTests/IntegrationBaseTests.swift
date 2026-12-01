@@ -13,7 +13,7 @@ struct IntegrationBaseTests {
         origin: String? = nil, isRunning: Bool = false, hasManifest: Bool = true
     ) -> Machine {
         Machine(
-            id: id, name: name, system: system ?? kind.system, user: user ?? kind.account ?? "ngoquocdat",
+            id: id, name: name, system: system ?? kind.system, user: user ?? kind.account ?? "me",
             origin: origin, isRunning: isRunning, hasManifest: hasManifest)
     }
 
@@ -65,7 +65,7 @@ struct IntegrationBaseTests {
                 Self.machine("10", base("0000005"), kind, origin: "1"),
                 Self.machine("11", base("0000006"), kind, user: "someone"),
                 Self.machine("12", base("0000007"), kind, system: .linux),
-                Self.machine("13", "windev", kind, user: "ngoquocdat", hasManifest: false),
+                Self.machine("13", "windev", kind, user: "me", hasManifest: false),
             ]
 
             let retention = IntegrationBase.retention(of: machines, current: base("3f2a9c1"), kind: kind)
@@ -89,12 +89,12 @@ struct IntegrationBaseTests {
     @Test func keepsEachSystemsBasesApart() {
         let machines = [
             Machine(id: "1", name: "winbase-0000001", system: .windows, user: "osmates"),
-            Machine(id: "2", name: "macbase-0000001", system: .macOS, user: "ngoquocdat", origin: "9"),
+            Machine(id: "2", name: "macbase-0000001", system: .macOS, user: "me", origin: "9"),
             Machine(id: "3", name: "macbase-0000002", system: .windows, user: "osmates"),
-            Machine(id: "4", name: "macbase-0000003", system: .macOS, user: "ngoquocdat"),
-            Machine(id: "5", name: "winbase-0000002", system: .macOS, user: "ngoquocdat"),
-            Machine(id: "6", name: "macbase-office", system: .macOS, user: "ngoquocdat"),
-            Machine(id: "9", name: "macbase-0000009", system: .macOS, user: "ngoquocdat"),
+            Machine(id: "4", name: "macbase-0000003", system: .macOS, user: "me"),
+            Machine(id: "5", name: "winbase-0000002", system: .macOS, user: "me"),
+            Machine(id: "6", name: "macbase-office", system: .macOS, user: "me"),
+            Machine(id: "9", name: "macbase-0000009", system: .macOS, user: "me"),
         ]
 
         let macOS = IntegrationBase.retention(of: machines, current: "macbase-0000009", kind: .macOS)
@@ -111,7 +111,7 @@ struct IntegrationBaseTests {
 
     @Test func keepsAMacOSMachineWithoutAManifest() {
         let machines = [
-            Machine(id: "1", name: "macbase-1234567", system: .macOS, user: "ngoquocdat", hasManifest: false),
+            Machine(id: "1", name: "macbase-1234567", system: .macOS, user: "me", hasManifest: false),
             Machine(id: "2", name: "winbase-1234567", system: .windows, user: "osmates", hasManifest: false),
         ]
 

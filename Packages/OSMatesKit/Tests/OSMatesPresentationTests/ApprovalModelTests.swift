@@ -123,13 +123,13 @@ import Testing
             subject: .copy(
                 CopyQuestion(
                     direction: .toMac, machine: VirtualMachineID(), machineName: "dev", guestPath: "/a",
-                    hostPath: "/Users/dat/Downloads/a", folder: "/Users/dat/Downloads")),
+                    hostPath: "/Users/me/Downloads/a", folder: "/Users/me/Downloads")),
             createdAt: .now)
         var choices = ApprovalChoices(for: copy)
         #expect(choices.answer(to: copy) == .allow(duration: nil))
-        choices.folder = "/Users/dat/Downloads"
+        choices.folder = "/Users/me/Downloads"
         choices.duration = .day
-        #expect(choices.answer(to: copy) == .allow(duration: .day, folder: "/Users/dat/Downloads"))
+        #expect(choices.answer(to: copy) == .allow(duration: .day, folder: "/Users/me/Downloads"))
     }
 
     // Allow grants only what is ticked, so nothing ticked allows nothing.

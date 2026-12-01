@@ -20,7 +20,7 @@ extension VirtualMachineSupervisorTests {
     // A worker of the Xcode boot whose agent answers each step with `respond`, with the share mounted and the account
     // at its desktop.
     static func xcodeControl(
-        signedIn user: String? = "dat",
+        signedIn user: String? = "me",
         respond: @escaping FakeGuestAgent.Responder = { _ in GuestCommandResult(exitCode: 0) }
     ) -> FakeMachineControl {
         let control = FakeMachineControl(
@@ -93,7 +93,7 @@ extension VirtualMachineSupervisorTests {
         try await stopXcodeBoot(id, control: xcode, in: supervisor)
         let template = try await creation.value
 
-        let steps = try XcodeSetUp.steps(user: "dat", source: Self.xcodeInGuest)
+        let steps = try XcodeSetUp.steps(user: "me", source: Self.xcodeInGuest)
         #expect(xcode.guest.commands.map(\.arguments) == steps.map(\.command.arguments))
         #expect(xcode.guest.commands.map(\.timeout) == steps.map(\.command.timeout))
         #expect(template.isTemplate && template.templateSince != nil)
@@ -184,7 +184,7 @@ extension VirtualMachineSupervisorTests {
         await #expect {
             _ = try await creation.value
         } throws: { error in
-            String(describing: error).contains("macOS did not sign dat in by itself")
+            String(describing: error).contains("macOS did not sign me in by itself")
         }
         #expect(xcode.guest.commands.isEmpty, "no step runs before the account is at its desktop")
     }
@@ -201,11 +201,11 @@ extension VirtualMachineSupervisorTests {
             try await supervisor.createMachine(Self.xcodeRequest)
         }
         var unsigned = Self.xcodeRequest
-        unsigned.xcode = XcodeRequest(app: URL(filePath: "/Users/dat/Xcode.app"), agreesToLicense: true)
-        none.refuse("/Users/dat/Xcode.app", with: .xcodeNotApple("/Users/dat/Xcode.app"))
+        unsigned.xcode = XcodeRequest(app: URL(filePath: "/Users/me/Xcode.app"), agreesToLicense: true)
+        none.refuse("/Users/me/Xcode.app", with: .xcodeNotApple("/Users/me/Xcode.app"))
         await #expect(
             throws: ServiceError.machineRequestRefused(
-                MachineRequestProblem(.xcode, .xcodeNotApple("/Users/dat/Xcode.app")))
+                MachineRequestProblem(.xcode, .xcodeNotApple("/Users/me/Xcode.app")))
         ) {
             try await supervisor.createMachine(unsigned)
         }

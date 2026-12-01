@@ -431,7 +431,7 @@ import Testing
         try await eventually(timeout: .seconds(20)) {
             await world.store.configurations[machine.id]?.account.user == "John Smith"
         }
-        try await world.supervisor.record(.signedIn(user: "ngoqu"), for: machine.id)
+        try await world.supervisor.record(.signedIn(user: "jdoe"), for: machine.id)
         try await world.supervisor.record(.agentConnected(agent: "osmates-agent 0.2.0"), for: machine.id)
         try await eventually(timeout: .seconds(20)) {
             await world.store.configurations[machine.id]?.agentAnsweredInLastRun == true
@@ -547,16 +547,16 @@ import Testing
         try await world.supervisor.report(.running, detail: nil, for: machine.id)
 
         try await world.supervisor.record(.signedIn(user: "John Smith"), for: machine.id)
-        try await world.supervisor.record(.signedIn(user: "dat"), for: machine.id)
+        try await world.supervisor.record(.signedIn(user: "me"), for: machine.id)
         try await eventually(timeout: .seconds(20)) {
-            await world.store.configurations[machine.id]?.account.user == "dat"
+            await world.store.configurations[machine.id]?.account.user == "me"
         }
         try await world.supervisor.record(.signedIn(user: "other"), for: machine.id)
         try await world.supervisor.record(.agentConnected(agent: "osmates-agent 0.2.0"), for: machine.id)
         try await eventually(timeout: .seconds(20)) {
             await world.store.configurations[machine.id]?.agentAnsweredInLastRun == true
         }
-        #expect(await world.store.configurations[machine.id]?.account.user == "dat", "once")
+        #expect(await world.store.configurations[machine.id]?.account.user == "me", "once")
     }
 
     // A clone takes no import record and no disc, and one made before the first sign-in fills its account as the
@@ -570,9 +570,9 @@ import Testing
         let run = try await world.supervisor.checkIn(clone.id, worker: 7, control: FakeMachineControl())
         #expect(discs(run.spec).isEmpty && run.spec.guestToolsDisc == nil)
         try await world.supervisor.report(.running, detail: nil, for: clone.id)
-        try await world.supervisor.record(.signedIn(user: "dat"), for: clone.id)
+        try await world.supervisor.record(.signedIn(user: "me"), for: clone.id)
         try await eventually(timeout: .seconds(20)) {
-            await world.store.configurations[clone.id]?.account.user == "dat"
+            await world.store.configurations[clone.id]?.account.user == "me"
         }
         #expect(await world.store.configurations[machine.id]?.account.user == "")
     }

@@ -105,21 +105,21 @@ import Testing
     @Test func quotesThePatchForTheShell() {
         let text = VirtualMachineToolbox.describe(
             WorkspaceDiffResult(
-                patchPath: "/Users/dat/Library/Application Support/OSMates/Workspaces/it's/a.patch", patchBytes: 1,
-                reportPath: "/Users/dat/a.json", report: WorkspaceReport())
+                patchPath: "/Users/me/Library/Application Support/OSMates/Workspaces/it's/a.patch", patchBytes: 1,
+                reportPath: "/Users/me/a.json", report: WorkspaceReport())
         ).description
 
         #expect(
             text.hasSuffix(
-                "git apply '/Users/dat/Library/Application Support/OSMates/Workspaces/it'\\''s/a.patch'"))
+                "git apply '/Users/me/Library/Application Support/OSMates/Workspaces/it'\\''s/a.patch'"))
     }
 
     @Test func saysWhenTheGuestHasNotMountedASharesOrHearsNoEvents() {
-        let work = SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work"))
-        let docs = SharedFolder(name: "docs", folder: URL(filePath: "/Users/dat/docs"))
+        let work = SharedFolder(name: "work", folder: URL(filePath: "/Users/me/work"))
+        let docs = SharedFolder(name: "docs", folder: URL(filePath: "/Users/me/docs"))
         let machine = MachineConfiguration(
             name: "deb", operatingSystem: .linux, cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, network: nil,
-            account: GuestAccount(user: "dat"), shares: [work, docs])
+            account: GuestAccount(user: "me"), shares: [work, docs])
         let info = MachineInfo(
             status: VirtualMachineStatus(id: machine.id, name: "deb", state: .running), configuration: machine,
             shares: [
@@ -129,7 +129,7 @@ import Testing
             ])
         #expect(
             VirtualMachineToolbox.describeShares(info).description
-                == "Shares: work (/Users/dat/work), docs (/Users/dat/docs); the guest has not mounted docs (cannot "
+                == "Shares: work (/Users/me/work), docs (/Users/me/docs); the guest has not mounted docs (cannot "
                 + "mount the shares again while something uses /mnt/osmates); the Mac's changes no longer reach the "
                 + "guest's watchers (the guest reads the Mac's times late).")
     }

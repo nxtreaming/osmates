@@ -17,7 +17,7 @@ import Testing
         var machine = MachineConfiguration(
             name: name, operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
             network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
-            display: DisplaySpec(width: 1600, height: 900), account: GuestAccount(user: "dat"),
+            display: DisplaySpec(width: 1600, height: 900), account: GuestAccount(user: "me"),
             lastBuild: FakeInstalledApp.a, windowsDrivers: record)
         change(&machine)
         try await world.store.update(machine)

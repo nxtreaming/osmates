@@ -17,7 +17,7 @@ import Testing
     static func template(pulledFrom reference: String?, signedBy: String? = nil) -> MachineConfiguration {
         var template = MachineConfiguration(
             name: "base", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30,
-            network: .nat(macAddress: .randomLocallyAdministered()), account: GuestAccount(user: "dat"),
+            network: .nat(macAddress: .randomLocallyAdministered()), account: GuestAccount(user: "me"),
             templateSince: Date(timeIntervalSince1970: 1_790_000_000))
         template.pulledFrom = reference.map {
             PulledImage(
@@ -159,7 +159,7 @@ import Testing
     }
 
     @Test func aPublisherIsOneShortLine() {
-        #expect(ImagePushRequest.checkedPublisher("  Dat Ngo ") == "Dat Ngo")
+        #expect(ImagePushRequest.checkedPublisher("  Jane Doe ") == "Jane Doe")
         #expect(ImagePushRequest.checkedPublisher("a\nb") == nil)
         #expect(ImagePushRequest.checkedPublisher(String(repeating: "x", count: 257)) == nil)
         #expect(ImagePushRequest.checkedPublisher("") == nil)

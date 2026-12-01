@@ -133,7 +133,7 @@ import Testing
         try await store.update(
             MachineConfiguration(
                 name: "dev", operatingSystem: .linux, cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, network: nil,
-                account: GuestAccount(user: "dat")))
+                account: GuestAccount(user: "me")))
         await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 40 << 30, free: 4 << 30))
 
         let result = try await harness.callTool("vm_start", ["name": "dev"])
@@ -510,13 +510,13 @@ import Testing
         try await startMachine()
 
         let result = try await harness.callTool(
-            "vm_exec", ["vm": "alpine", "argv": ["false", "x"], "user": "dat", "timeout_seconds": 5])
+            "vm_exec", ["vm": "alpine", "argv": ["false", "x"], "user": "me", "timeout_seconds": 5])
 
         #expect(result["isError"] == nil)
         #expect(result["structuredContent"]?["exitCode"] == 2)
         #expect(result["structuredContent"]?["stdout"]?["guestData"] == "false x")
         #expect(result["structuredContent"]?["stdout"]?["shown"] == 7)
-        #expect(result["structuredContent"]?["stderr"]?["guestData"] == "dat")
+        #expect(result["structuredContent"]?["stderr"]?["guestData"] == "me")
         #expect(
             text(result).contains("\n<guest-data source=\"stdout\" bytes=\"7\" shown=\"7\">\nfalse x\n</guest-data>"))
         #expect(result["structuredContent"]?["verification"]?["status"] == "verified")
@@ -754,7 +754,7 @@ import Testing
             GuestInfo(hostname: "mac", operatingSystem: system, kernel: "Darwin", addresses: [])
         }
         func session(allowed: Bool) -> GuestSessionState {
-            GuestSessionState(isGraphical: true, user: "dat", isAccessibilityAllowed: allowed)
+            GuestSessionState(isGraphical: true, user: "me", isAccessibilityAllowed: allowed)
         }
 
         control.reportedAgentStatus = GuestAgentStatus(guest: guest("macOS 27.2"), session: session(allowed: false))
@@ -766,7 +766,7 @@ import Testing
         control.reportedAgentStatus = GuestAgentStatus(guest: guest("macOS 27.2"), session: session(allowed: true))
         let allowed = try await info()
         control.reportedAgentStatus = GuestAgentStatus(
-            session: GuestSessionState(isGraphical: true, user: "dat", isLocked: false))
+            session: GuestSessionState(isGraphical: true, user: "me", isLocked: false))
         let windows = try await info()
 
         #expect(
@@ -781,7 +781,7 @@ import Testing
                     + "before macOS 27)."), "\(unknown)")
         #expect(allowed.contains("Accessibility: allowed."), "\(allowed)")
         #expect(!windows.contains("Accessibility"), "\(windows)")
-        #expect(notAllowed.contains("Screen: <guest-data>dat</guest-data> is signed in"))
+        #expect(notAllowed.contains("Screen: <guest-data>me</guest-data> is signed in"))
     }
 
     // ADR-0076: whole percents and watts to a tenth, after the screen; no line without activity.

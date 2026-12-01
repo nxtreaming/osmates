@@ -81,7 +81,7 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         _ = try await libraryMachine(supervisor)
         let sandbox = try await sandbox(in: supervisor)
-        let share = SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work"))
+        let share = SharedFolder(name: "work", folder: URL(filePath: "/Users/me/work"))
         let refused: [(MachineSettingChange, SandboxRefusal)] = [
             (.clipboard(.both), .clipboard), (.share(share), .share), (.egress(.mode(.open)), .openNetwork),
             (.egress(.replace(.open)), .openNetwork),
@@ -124,18 +124,18 @@ extension VirtualMachineSupervisorTests {
 
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: sandbox.id)
         try await eventually { try await events(of: sandbox.id, in: supervisor).contains(.screenKeptOn(account: nil)) }
-        control.guest.signIn("dat")
-        try await supervisor.record(.signedIn(user: "dat"), for: sandbox.id)
+        control.guest.signIn("me")
+        try await supervisor.record(.signedIn(user: "me"), for: sandbox.id)
         try await eventually {
-            try await events(of: sandbox.id, in: supervisor).contains(.screenKeptOn(account: "dat"))
+            try await events(of: sandbox.id, in: supervisor).contains(.screenKeptOn(account: "me"))
         }
         let expected =
             try
-            (SandboxScreen.machineCommands(for: .windows) + SandboxScreen.accountCommands(for: .windows, user: "dat"))
+            (SandboxScreen.machineCommands(for: .windows) + SandboxScreen.accountCommands(for: .windows, user: "me"))
             .map(Self.started)
         #expect(screenStarts() == expected)
         let account = try #require(control.guest.commands.last)
-        #expect(account.runsOnDesktop && account.user == "dat")
+        #expect(account.runsOnDesktop && account.user == "me")
 
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: sandbox.id)
         try await Task.sleep(for: .milliseconds(100))
@@ -157,13 +157,13 @@ extension VirtualMachineSupervisorTests {
                 ? GuestCommandResult(exitCode: 1, standardError: Data(policy.utf8))
                 : GuestCommandResult(exitCode: SandboxScreen.restartCode, standardError: Data(limit.utf8))
         }
-        control.guest.signIn("dat")
+        control.guest.signIn("me")
         let machine = try #require(SandboxScreen.machineCommands(for: .windows).first.map(Self.started))
         let account = try #require(
-            try SandboxScreen.accountCommands(for: .windows, user: "dat").first.map(Self.started))
+            try SandboxScreen.accountCommands(for: .windows, user: "me").first.map(Self.started))
 
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: sandbox.id)
-        try await supervisor.record(.signedIn(user: "dat"), for: sandbox.id)
+        try await supervisor.record(.signedIn(user: "me"), for: sandbox.id)
         try await eventually { try await screenNotKeptOn(sandbox.id, in: supervisor).count == 2 }
         #expect(
             Set(try await screenNotKeptOn(sandbox.id, in: supervisor)) == [
@@ -178,10 +178,10 @@ extension VirtualMachineSupervisorTests {
         control.guest.responder = nil
         try await supervisor.record(.restarted(inARow: nil), for: sandbox.id)
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: sandbox.id)
-        try await supervisor.record(.signedIn(user: "dat"), for: sandbox.id)
+        try await supervisor.record(.signedIn(user: "me"), for: sandbox.id)
         try await eventually {
             let kinds = try await events(of: sandbox.id, in: supervisor)
-            return kinds.contains(.screenKeptOn(account: nil)) && kinds.contains(.screenKeptOn(account: "dat"))
+            return kinds.contains(.screenKeptOn(account: nil)) && kinds.contains(.screenKeptOn(account: "me"))
         }
         #expect(screenStarts().filter { $0 == machine }.count == 2)
     }
@@ -198,12 +198,12 @@ extension VirtualMachineSupervisorTests {
             command.runsOnDesktop
                 ? GuestCommandResult(exitCode: 1, standardError: Data(policy.utf8)) : GuestCommandResult(exitCode: 0)
         }
-        control.guest.signIn("dat")
+        control.guest.signIn("me")
         let account = try #require(
-            try SandboxScreen.accountCommands(for: .windows, user: "dat").first.map(Self.started))
+            try SandboxScreen.accountCommands(for: .windows, user: "me").first.map(Self.started))
 
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: sandbox.id)
-        try await supervisor.record(.signedIn(user: "dat"), for: sandbox.id)
+        try await supervisor.record(.signedIn(user: "me"), for: sandbox.id)
         try await eventually { try await screenNotKeptOn(sandbox.id, in: supervisor).count == 1 }
         control.guest.responder = nil
         try await supervisor.record(.restarted(inARow: nil), for: sandbox.id)
@@ -213,9 +213,9 @@ extension VirtualMachineSupervisorTests {
 
         #expect(screenStarts().filter { $0 == account }.count == 1, "nothing on the login screen")
         #expect(try await screenNotKeptOn(sandbox.id, in: supervisor) == ["powershell.exe exited with 1: \(policy)"])
-        try await supervisor.record(.signedIn(user: "dat"), for: sandbox.id)
+        try await supervisor.record(.signedIn(user: "me"), for: sandbox.id)
         try await eventually {
-            try await events(of: sandbox.id, in: supervisor).contains(.screenKeptOn(account: "dat"))
+            try await events(of: sandbox.id, in: supervisor).contains(.screenKeptOn(account: "me"))
         }
         #expect(screenStarts().filter { $0 == account }.count == 2)
     }
@@ -230,12 +230,12 @@ extension VirtualMachineSupervisorTests {
 
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: machine.id)
         try await eventually { try await events(of: machine.id, in: supervisor).contains(.screenKeptOn(account: nil)) }
-        try await supervisor.record(.signedIn(user: "dat"), for: machine.id)
+        try await supervisor.record(.signedIn(user: "me"), for: machine.id)
         try await eventually {
-            try await events(of: machine.id, in: supervisor).contains(.screenKeptOn(account: "dat"))
+            try await events(of: machine.id, in: supervisor).contains(.screenKeptOn(account: "me"))
         }
 
-        let account = try #require(try SandboxScreen.accountCommands(for: .macOS, user: "dat").first)
+        let account = try #require(try SandboxScreen.accountCommands(for: .macOS, user: "me").first)
         #expect(
             screenStarts() == [
                 "start /usr/bin/pmset -a displaysleep 0 sleep 0", "start " + account.arguments.joined(separator: " "),
@@ -257,14 +257,14 @@ extension VirtualMachineSupervisorTests {
         }
 
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: machine.id)
-        try await supervisor.record(.signedIn(user: "dat"), for: machine.id)
+        try await supervisor.record(.signedIn(user: "me"), for: machine.id)
         try await eventually {
             try await screenNotKeptOn(machine.id, in: supervisor) == ["sh exited with 1: Could not write domain"]
         }
         control.guest.responder = nil
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: machine.id)
         try await eventually {
-            try await events(of: machine.id, in: supervisor).contains(.screenKeptOn(account: "dat"))
+            try await events(of: machine.id, in: supervisor).contains(.screenKeptOn(account: "me"))
         }
 
         #expect(screenStarts().filter { $0.hasPrefix("start /bin/sh") }.count == 2)
@@ -282,7 +282,7 @@ extension VirtualMachineSupervisorTests {
             GuestCommandResult(exitCode: command.arguments.first == "/bin/sh" ? 1 : 0)
         }
 
-        try await supervisor.record(.signedIn(user: "dat"), for: machine.id)
+        try await supervisor.record(.signedIn(user: "me"), for: machine.id)
         try await eventually { try await screenNotKeptOn(machine.id, in: supervisor).count == 1 }
         try await supervisor.record(.loginScreen, for: machine.id)
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: machine.id)
@@ -300,7 +300,7 @@ extension VirtualMachineSupervisorTests {
         try await store.update(machine)
         try await run(machine, in: supervisor, worker: 11)
 
-        try await supervisor.record(.signedIn(user: "Dat Ngo"), for: machine.id)
+        try await supervisor.record(.signedIn(user: "Jane Doe"), for: machine.id)
 
         let notKept = try await events(of: machine.id, in: supervisor).contains {
             if case .screenNotKeptOn = $0 { true } else { false }
@@ -317,7 +317,7 @@ extension VirtualMachineSupervisorTests {
         try await run(sandbox, in: supervisor)
 
         try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: sandbox.id)
-        try await supervisor.record(.signedIn(user: "dat"), for: sandbox.id)
+        try await supervisor.record(.signedIn(user: "me"), for: sandbox.id)
         try await Task.sleep(for: .milliseconds(100))
 
         #expect(screenStarts().isEmpty)

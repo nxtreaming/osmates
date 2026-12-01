@@ -111,7 +111,7 @@ struct DiskGrowthTests {
     @Test func aPendingGrowthReachesTheSpecWhileItRetries() {
         var machine = MachineConfiguration(
             name: "dev", cpuCount: 2, memorySize: 2 << 30, diskSize: 72 << 30, network: nil,
-            account: GuestAccount(user: "dat"))
+            account: GuestAccount(user: "me"))
         let bundle = MachineBundle(library: URL(filePath: "/tmp"), id: machine.id)
         #expect(machine.spec(in: bundle).partitionGrowth == nil)
         machine.partitionGrowth = .pending(72 << 30)
@@ -123,7 +123,7 @@ struct DiskGrowthTests {
     @Test func keepsTheGrowthInConfigAndSnapshots() throws {
         var machine = MachineConfiguration(
             name: "dev", cpuCount: 2, memorySize: 2 << 30, diskSize: 72 << 30, network: nil,
-            account: GuestAccount(user: "dat"))
+            account: GuestAccount(user: "me"))
         machine.partitionGrowth = PartitionGrowth(diskSize: 72 << 30, problem: "not yet", retries: true, failures: 1)
         #expect(try MachineConfiguration.decode(machine.encoded()) == machine)
         let snapshot = SnapshotRecord(

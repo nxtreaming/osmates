@@ -50,18 +50,18 @@ extension MachineLibraryTests {
         }
         let seed = try #require(await store.seeds[machine.id])
         #expect(answers.seed == seed && answers.disk == "/dev/vda" && disc.installer == .openSUSELeap)
-        #expect(seed.hostname == "srv" && seed.user == "dat" && disc.volumeName == "OEMDRV")
+        #expect(seed.hostname == "srv" && seed.user == "me" && disc.volumeName == "OEMDRV")
         #expect(install.consoleInput == nil && install.display == nil)
         #expect(machine.source?.image == MachineTemplate.openSUSELeapISOID && machine.secureBoot == nil)
     }
 
     // MARK: - Linux from an ISO
 
-    static let iso = URL(filePath: "/Users/dat/Downloads/fedora-kde-aarch64.iso")
+    static let iso = URL(filePath: "/Users/me/Downloads/fedora-kde-aarch64.iso")
 
     func anyISORequest(_ name: String = "kde") -> MachineRequest {
         var request = MachineRequest(template: .linuxISO, name: name)
-        request.authorizedKeys = ["ssh-ed25519 AAAA dat@mac"]
+        request.authorizedKeys = ["ssh-ed25519 AAAA me@mac"]
         request.disc = Self.iso
         return request
     }
@@ -103,7 +103,7 @@ extension MachineLibraryTests {
 
         #expect(!clone.takesAgentFromDisc && clone.source?.image == MachineTemplate.linuxISOID)
         let seed = try #require(await store.seeds[clone.id])
-        #expect(seed.hostname == "kde-2" && seed.user == "dat")
+        #expect(seed.hostname == "kde-2" && seed.user == "me")
         let bundle = store.bundle(for: clone.id)
         let spec = clone.spec(in: bundle)
         #expect(spec.disks.map(\.image) == [bundle.rootDisk, bundle.seed] && spec.guestToolsDisc == nil)

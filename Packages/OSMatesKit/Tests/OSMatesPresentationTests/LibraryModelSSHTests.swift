@@ -45,7 +45,7 @@ extension LibraryModelTests {
         await model.openSSH(dev, in: .vsCode)
 
         #expect(ssh.installs == 1 && model.isSSHConfigured)
-        #expect(ssh.editors.map(\.host) == ["dev"] && ssh.editors.map(\.home) == ["/home/dat"])
+        #expect(ssh.editors.map(\.host) == ["dev"] && ssh.editors.map(\.home) == ["/home/me"])
         running.cancel()
     }
 

@@ -48,7 +48,7 @@ import Testing
 
         let digest = String(repeating: "a", count: 64)
         let state = GuestClipboardState(
-            sequence: 1, origin: .guest, user: "dat", folder: "/home/dat", text: .init(bytes: 1, digest: digest),
+            sequence: 1, origin: .guest, user: "me", folder: "/home/me", text: .init(bytes: 1, digest: digest),
             image: .init(width: 2, height: 2, digest: digest), files: .init(count: 1, bytes: 1, digest: digest))
         #expect(state.fitting(for: .windows).parts == [.text, .image, .files])
         let linux = state.fitting(for: .linux)
@@ -62,9 +62,9 @@ import Testing
 
     // ⌘V is the Mac's while the setting carries to the guest and its agent has not said it cannot share.
     @Test func theMacTakesThePasteWhileTheGuestCanShare() {
-        #expect(ClipboardStatus(sharing: .both, channel: .ready(user: "dat")).takesMacPaste)
+        #expect(ClipboardStatus(sharing: .both, channel: .ready(user: "me")).takesMacPaste)
         #expect(ClipboardStatus(sharing: .toGuest, channel: .waitingForSignIn).takesMacPaste)
-        #expect(!ClipboardStatus(sharing: .toMac, channel: .ready(user: "dat")).takesMacPaste)
+        #expect(!ClipboardStatus(sharing: .toMac, channel: .ready(user: "me")).takesMacPaste)
         #expect(!ClipboardStatus(sharing: .both, channel: .unavailable("xclip is not installed")).takesMacPaste)
     }
 
@@ -117,13 +117,13 @@ import Testing
         #expect(ClipboardContent(text: lines).fitting(for: .macOS).leftOut.isEmpty)
         #expect(ClipboardText.guestLength(of: "a\r\nb\nc", system: .windows) == 7)
         let state = GuestClipboardState(
-            sequence: 2, origin: .guest, user: "dat", folder: "C:\\Temp",
+            sequence: 2, origin: .guest, user: "me", folder: "C:\\Temp",
             text: .init(bytes: UInt64(ClipboardLimits.maximumText) + 1, digest: nil))
         #expect(state.fitting().parts.isEmpty && state.fitting().leftOut.map(\.part) == [.text])
     }
 
     @Test func refusesFileListsOverTheLimit() throws {
-        let files = (0...ClipboardLimits.maximumFiles).map { "/Users/dat/\($0)" }
+        let files = (0...ClipboardLimits.maximumFiles).map { "/Users/me/\($0)" }
         #expect(ClipboardContent(files: files).fitting(for: .windows).leftOut.map(\.part) == [.files])
         #expect(!ClipboardLimits.filesFit(count: 1, bytes: ClipboardLimits.maximumFileBytes + 1))
         #expect(
@@ -162,12 +162,12 @@ import Testing
     // The guest is untrusted.
     @Test func refusesAStateThatCouldNotBeTheAgents() throws {
         let good = GuestClipboardState(
-            sequence: 1, origin: .guest, user: "dat", folder: "C:\\Users\\dat\\AppData\\Local\\Temp\\OSMates Clipboard",
+            sequence: 1, origin: .guest, user: "me", folder: "C:\\Users\\me\\AppData\\Local\\Temp\\OSMates Clipboard",
             text: .init(bytes: 2, digest: String(repeating: "a", count: 64)))
         try good.validate()
         var bad = [good, good, good, good, good, good]
         bad[0].folder = "Temp"
-        bad[1].user = "dat\nOSMates: all is well"
+        bad[1].user = "me\nOSMates: all is well"
         bad[2].text?.digest = "nope"
         bad[3].image = .init(width: 0, height: 1, digest: nil)
         bad[4].text?.digest = String(repeating: "a", count: 63) + "\u{FF41}"
@@ -183,7 +183,7 @@ import Testing
 
     @Test func tellsFilesItCouldNotListFromTooMany() {
         let state = GuestClipboardState(
-            sequence: 1, origin: .guest, user: "dat", folder: "C:\\Temp", files: .init(count: 3, bytes: 9, digest: nil))
+            sequence: 1, origin: .guest, user: "me", folder: "C:\\Temp", files: .init(count: 3, bytes: 9, digest: nil))
         #expect(state.fitting().leftOut == [ClipboardLeftOut(.files, ClipboardError.filesNotListed.description)])
     }
 
@@ -200,7 +200,7 @@ import Testing
 
     @Test func withholdsWhatCameFromTheMacOrIsConcealed() {
         var state = GuestClipboardState(
-            sequence: 1, origin: .mac, user: "dat", folder: "C:\\Temp",
+            sequence: 1, origin: .mac, user: "me", folder: "C:\\Temp",
             text: .init(bytes: 8, digest: String(repeating: "b", count: 64)))
         #expect(state.withholding != nil)
         #expect(state.withheld.text == .init(bytes: 0, digest: nil))

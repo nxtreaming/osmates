@@ -62,7 +62,7 @@
 <UserAccounts>
 <LocalAccounts>
 <LocalAccount wcm:action="add">
-<Name>dat</Name>
+<Name>me</Name>
 <Group>Administrators</Group>
 <Password><Value>p&lt;&amp;&gt;&quot;&apos;word</Value><PlainText>true</PlainText></Password>
 </LocalAccount>
@@ -70,7 +70,7 @@
 </UserAccounts>
 <AutoLogon>
 <Enabled>true</Enabled>
-<Username>dat</Username>
+<Username>me</Username>
 <Password><Value>p&lt;&amp;&gt;&quot;&apos;word</Value><PlainText>true</PlainText></Password>
 <LogonCount>1</LogonCount>
 </AutoLogon>
@@ -93,7 +93,7 @@
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>5</Order>
-<CommandLine>cmd.exe /v:on /c (powershell.exe -NoProfile -NonInteractive -Command &quot;$ErrorActionPreference = &apos;Stop&apos;; Set-LocalUser -Name &apos;dat&apos; -PasswordNeverExpires $true&quot;) &amp; if !errorlevel! neq 0 (echo password)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
+<CommandLine>cmd.exe /v:on /c (powershell.exe -NoProfile -NonInteractive -Command &quot;$ErrorActionPreference = &apos;Stop&apos;; Set-LocalUser -Name &apos;me&apos; -PasswordNeverExpires $true&quot;) &amp; if !errorlevel! neq 0 (echo password)&gt;&gt;&quot;C:\Windows\Setup\osmates-first-logon.txt&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>6</Order>

@@ -7,7 +7,7 @@ import Testing
 // ADR-0152 decision 4: osmatesd decides at a cold start whether a Linux run on Virtualization.framework has the xHCI
 // controller for discs, and saved memory restores with the controller its run had, whatever the drive holds now.
 @Suite(.timeLimit(.minutes(1))) struct VirtualMachineSupervisorDiscControllerTests {
-    static let disc = URL(filePath: "/Users/dat/Downloads/osmdisc1.iso")
+    static let disc = URL(filePath: "/Users/me/Downloads/osmdisc1.iso")
     let world = UpdateWorld()
 
     func headless(_ name: String = "dev") async throws -> MachineConfiguration {

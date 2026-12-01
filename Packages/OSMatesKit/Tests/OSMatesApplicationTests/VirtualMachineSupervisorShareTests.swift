@@ -8,7 +8,7 @@ import Testing
 // Shares change through the path of every live setting: osmatesd checks, the worker applies, osmatesd records
 // (ADR-0043, ADR-0045).
 extension VirtualMachineSupervisorTests {
-    static let work = SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work"))
+    static let work = SharedFolder(name: "work", folder: URL(filePath: "/Users/me/work"))
 
     @Test func addsAndRemovesSharesOfAStoppedMachine() async throws {
         let supervisor = makeSupervisor()
@@ -31,8 +31,8 @@ extension VirtualMachineSupervisorTests {
         let machine = try await windowsMachine(supervisor)
         try await run(machine, in: supervisor)
 
-        control.settingRefusal = .shareUnavailable("the worker cannot open /Users/dat/work")
-        await #expect(throws: ServiceError.shareUnavailable("the worker cannot open /Users/dat/work")) {
+        control.settingRefusal = .shareUnavailable("the worker cannot open /Users/me/work")
+        await #expect(throws: ServiceError.shareUnavailable("the worker cannot open /Users/me/work")) {
             _ = try await supervisor.change(.share(Self.work), of: machine.name)
         }
         #expect(try await library.machine(named: machine.name).shares.isEmpty, "the record is as it was")
@@ -69,7 +69,7 @@ extension VirtualMachineSupervisorTests {
         let machine = try await windowsMachine(supervisor)
         try await run(machine, in: supervisor)
         control.settingDelay = .milliseconds(200)
-        let inner = SharedFolder(name: "inner", folder: URL(filePath: "/Users/dat/work/inner"))
+        let inner = SharedFolder(name: "inner", folder: URL(filePath: "/Users/me/work/inner"))
 
         let first = Task { try await supervisor.change(.share(Self.work), of: machine.name) }
         for _ in 0..<1000 where control.requestedChanges.isEmpty {
@@ -96,12 +96,12 @@ extension VirtualMachineSupervisorTests {
     @Test func refusesSharesThatTheMachineCannotHave() async throws {
         let supervisor = makeSupervisor()
         let windows = try await windowsMachine(supervisor)
-        let invalid = SharedFolder(name: "CON", folder: URL(filePath: "/Users/dat/con"))
+        let invalid = SharedFolder(name: "CON", folder: URL(filePath: "/Users/me/con"))
         await #expect(throws: ServiceError.invalidShare(SharedFolderError.invalidName("CON").description)) {
             _ = try await supervisor.change(.share(invalid), of: windows.name)
         }
         _ = try await supervisor.change(.share(Self.work), of: windows.name)
-        let inner = SharedFolder(name: "inner", folder: URL(filePath: "/Users/dat/work/inner"))
+        let inner = SharedFolder(name: "inner", folder: URL(filePath: "/Users/me/work/inner"))
         await #expect(throws: ServiceError.invalidShare(SharedFolderError.overlapping("work", "inner").description)) {
             _ = try await supervisor.change(.share(inner), of: windows.name)
         }

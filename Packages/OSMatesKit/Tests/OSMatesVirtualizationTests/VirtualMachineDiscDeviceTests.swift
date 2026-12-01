@@ -23,7 +23,7 @@ import Virtualization
         var spec = VirtualMachineConfigurationBuilderTests.linuxSpec()
         spec.guestSystem = .linux
         spec.display = display ? DisplaySpec(width: 1280, height: 800) : nil
-        spec.discDrives = [DiscDrive(disc: disc ? URL(filePath: "/Users/dat/x.iso") : nil)]
+        spec.discDrives = [DiscDrive(disc: disc ? URL(filePath: "/Users/me/x.iso") : nil)]
         return spec
     }
 
@@ -113,8 +113,8 @@ import Virtualization
 // its drive empty. A restore that cannot attach a required disc again fails (ADR-0152).
 @MainActor
 @Suite struct FrameworkDrivesTests {
-    static let personal = URL(filePath: "/Users/dat/a.iso")
-    static let own = URL(filePath: "/Users/dat/b.iso")
+    static let personal = URL(filePath: "/Users/me/a.iso")
+    static let own = URL(filePath: "/Users/me/b.iso")
 
     let folder: URL
     let images = FakeDiscImages()
@@ -161,7 +161,7 @@ import Virtualization
         try Data().write(to: leftover)
         let drives = try await drives()
         let inserted = try await drives.prepare(
-            try images.open(URL(filePath: "/Users/dat/c.iso"), outside: []), for: 0, within: .seconds(10))
+            try images.open(URL(filePath: "/Users/me/c.iso"), outside: []), for: 0, within: .seconds(10))
         defer { inserted.discard() }
 
         let inFolder = { (clone: URL) in

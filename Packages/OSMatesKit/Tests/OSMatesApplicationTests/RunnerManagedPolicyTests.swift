@@ -11,25 +11,25 @@ extension VirtualMachineRunnerTests {
     @Test(.timeLimit(.minutes(1))) func dragAndDropOffRefusesDropsAndDragsByItsKey() async throws {
         let source = FakeManagedPolicySource()
         let files = FakeHostFileSystem()
-        files.addFolder("/Users/dat/work/folder")
+        files.addFolder("/Users/me/work/folder")
         let (runner, machine, run, _) = try await shareMachine(
             shares: [Self.work], files: files, policy: .over(source))
         try await eventually { await runner.agentStatus().guest != nil }
         machine.guest.dragged = [GuestDraggedFile(path: "C:\\report.pdf", isFolder: false, count: 1, bytes: 3)]
-        _ = try await runner.drop(["/Users/dat/work/folder/"], at: DisplayPoint(x: 1, y: 1)) { _ in }
+        _ = try await runner.drop(["/Users/me/work/folder/"], at: DisplayPoint(x: 1, y: 1)) { _ in }
         #expect(machine.guest.drops.count == 1, "absent, the key changes nothing")
 
         let policy = ManagedPolicy(dragAndDrop: false)
         source.set(policy)
 
         await #expect(throws: ServiceError.managed(.allowDragAndDrop, policy)) {
-            _ = try await runner.drop(["/Users/dat/work/folder/"], at: DisplayPoint(x: 1, y: 1)) { _ in }
+            _ = try await runner.drop(["/Users/me/work/folder/"], at: DisplayPoint(x: 1, y: 1)) { _ in }
         }
         await #expect(throws: ServiceError.managed(.allowDragAndDrop, policy)) {
             _ = try await runner.dragOut(at: DisplayPoint(x: 1, y: 1))
         }
         await #expect(throws: ServiceError.managed(.allowDragAndDrop, policy)) {
-            try await runner.copyDragged(machine.guest.dragged[0], to: "/Users/dat/Desktop/report.pdf") { _ in }
+            try await runner.copyDragged(machine.guest.dragged[0], to: "/Users/me/Desktop/report.pdf") { _ in }
         }
         #expect(machine.guest.drops.count == 1)
         #expect(machine.guest.takes.isEmpty)

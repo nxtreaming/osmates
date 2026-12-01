@@ -14,7 +14,7 @@ import Testing
     func windows() -> MachineConfiguration {
         MachineConfiguration(
             name: "win", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
-            network: nil, display: DisplaySpec(width: 2880, height: 1800, scale: 2), account: GuestAccount(user: "dat"))
+            network: nil, display: DisplaySpec(width: 2880, height: 1800, scale: 2), account: GuestAccount(user: "me"))
     }
 
     func describe(_ machine: MachineConfiguration, state: VirtualMachineState = .stopped) -> String {

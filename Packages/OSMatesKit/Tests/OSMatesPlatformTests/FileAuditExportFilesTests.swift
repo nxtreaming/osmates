@@ -91,7 +91,7 @@ import Testing
         defer { defaults.removePersistentDomain(forName: suite) }
         let settings = DefaultsLibrarySettings(suite: suite)
         #expect(settings.auditExport == nil && settings.auditExportProgress == AuditExportProgress())
-        let setting = AuditExportSetting(folder: "/Users/dat/Audit", keep: 7)
+        let setting = AuditExportSetting(folder: "/Users/me/Audit", keep: 7)
         let progress = AuditExportProgress(
             last: AuditExportRun(time: Date(timeIntervalSince1970: 1_790_100_000), outcome: .exported, folder: "/a"),
             folder: "/a", exported: AuditChainPoint(seq: 4, hash: AuditLine.genesis))

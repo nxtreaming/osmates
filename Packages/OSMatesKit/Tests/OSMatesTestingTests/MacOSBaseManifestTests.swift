@@ -11,7 +11,7 @@ struct MacOSBaseManifestTests {
             ($1, String(format: "%02x", $0) + String(repeating: "0", count: 62))
         })
 
-    static let setUp = Manifest.SetUp(user: "ngoquocdat", password: "osmates-test").digest
+    static let setUp = Manifest.SetUp(user: "me", password: "osmates-test").digest
 
     static let run = Manifest.Run(
         image: .known(build: "26B123", version: "27.2.0", source: "latest"), setUp: setUp, installCode: installCode,
@@ -74,12 +74,12 @@ struct MacOSBaseManifestTests {
     }
 
     @Test func fingerprintsTheSetUp() {
-        let setUp = Manifest.SetUp(user: "ngoquocdat", password: "osmates-test")
+        let setUp = Manifest.SetUp(user: "me", password: "osmates-test")
         #expect(setUp.digest == Self.setUp && setUp.digest.count == 64)
         #expect(!setUp.enablesRemoteLogin && setUp.command == MacGuestTools.setUpCommand)
         #expect(setUp.installArguments == MacGuestTools.installArguments && setUp.package == MacGuestTools.package)
         let changes: [(inout Manifest.SetUp) -> Void] = [
-            { $0.user = "dat" }, { $0.password = "another" }, { $0.enablesRemoteLogin = true },
+            { $0.user = "ana" }, { $0.password = "another" }, { $0.enablesRemoteLogin = true },
             { $0.command = "'/Volumes/My Shared Files/osmates-agent' setup\n" },
             { $0.installArguments = Array($0.installArguments.dropFirst(5)) }, { $0.package = "/tmp/Agent.pkg" },
         ]
@@ -93,7 +93,7 @@ struct MacOSBaseManifestTests {
     // The base pins each value other than the Mac's that runs the suite; a change of one makes the base stale
     // (ADR-0125).
     @Test func fingerprintsTheLocale() {
-        let setUp = Manifest.SetUp(user: "ngoquocdat", password: "osmates-test")
+        let setUp = Manifest.SetUp(user: "me", password: "osmates-test")
         #expect(
             setUp.locale
                 == LocaleChoices(

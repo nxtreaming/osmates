@@ -65,7 +65,7 @@ final class CommandLineRecorder: Sendable {
     var setup: CommandLineSetup {
         CommandLineSetup(
             personalLink: "~/.local/bin/osmates", folder: "~/.local/bin",
-            display: { $0.hasPrefix("/Users/dat/") ? "~" + $0.dropFirst("/Users/dat".count) : $0 },
+            display: { $0.hasPrefix("/Users/me/") ? "~" + $0.dropFirst("/Users/me".count) : $0 },
             state: { elsewhere in
                 // Read before the hold, as a slow volume answers with what was there when it was asked.
                 let (read, hold) = self.state.withLock { state in

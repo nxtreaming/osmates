@@ -8,7 +8,7 @@ struct CommandLineCopyTests {
     let daemon = ServiceIdentity(
         build: AppBuild(version: "0.4.0", signature: "bb"), application: "/Applications/OSMates.app",
         processIdentifier: 512, phase: .serving)
-    let own = (version: "0.3.0", app: "/Users/dat/Downloads/OSMates.app")
+    let own = (version: "0.3.0", app: "/Users/me/Downloads/OSMates.app")
 
     // What the command prints, through the renderer every failure takes.
     func printed(_ use: CommandLineCopy.Use) -> [String] {
@@ -19,7 +19,7 @@ struct CommandLineCopyTests {
     @Test func namesBothCopiesAndVersions() {
         #expect(
             printed(.command(arguments: ["vm", "list"], link: nil)) == [
-                "osmates: This osmates is OSMates 0.3.0 at /Users/dat/Downloads/OSMates.app, and OSMates 0.4.0 at "
+                "osmates: This osmates is OSMates 0.3.0 at /Users/me/Downloads/OSMates.app, and OSMates 0.4.0 at "
                     + "/Applications/OSMates.app runs the service.",
                 "Use the osmates of the copy that runs the service.",
                 "To run this command with it: '/Applications/OSMates.app/Contents/Helpers/osmates' vm list",
@@ -35,14 +35,14 @@ struct CommandLineCopyTests {
     }
 
     @Test func addsTheLinkLineOnlyForALinkInLocalBin() throws {
-        let home = "/Users/dat"
+        let home = "/Users/me"
         let link = try #require(
-            CommandLineCopy.link(startedThrough: "/Users/dat/.local/bin/osmates", isLink: true, home: home))
+            CommandLineCopy.link(startedThrough: "/Users/me/.local/bin/osmates", isLink: true, home: home))
         #expect(link == "~/.local/bin/osmates")
-        #expect(CommandLineCopy.link(startedThrough: "/Users/dat/.local/bin/osmates", isLink: false, home: home) == nil)
+        #expect(CommandLineCopy.link(startedThrough: "/Users/me/.local/bin/osmates", isLink: false, home: home) == nil)
         #expect(CommandLineCopy.link(startedThrough: "/usr/local/bin/osmates", isLink: true, home: home) == nil)
         #expect(
-            CommandLineCopy.link(startedThrough: "/Users/dat/.local/bin/../bin/osmates", isLink: true, home: home + "/")
+            CommandLineCopy.link(startedThrough: "/Users/me/.local/bin/../bin/osmates", isLink: true, home: home + "/")
                 == link)
 
         let lines = printed(.command(arguments: ["status"], link: link))

@@ -32,12 +32,12 @@ import Testing
         #expect(pasted.changeCount == named.changeCount && !pasted.isConcealed)
 
         named.clearContents()
-        named.writeObjects([NSURL(fileURLWithPath: "/Users/dat/a.txt"), NSURL(fileURLWithPath: "/Users/dat/b")])
+        named.writeObjects([NSURL(fileURLWithPath: "/Users/me/a.txt"), NSURL(fileURLWithPath: "/Users/me/b")])
         named.addTypes([.string], owner: nil)
         named.setString("a.txt", forType: .string)
         #expect(
             await pasteboard.readForPaste().pasted().content
-                == ClipboardContent(files: ["/Users/dat/a.txt", "/Users/dat/b"]))
+                == ClipboardContent(files: ["/Users/me/a.txt", "/Users/me/b"]))
         named.releaseGlobally()
     }
 
@@ -79,16 +79,16 @@ import Testing
         #expect(pasteboard.readForPaste().content.isConcealed)
         #expect(named.changeCount == text, "one write")
 
-        let files = ClipboardContent(files: ["/Users/dat/a.txt", "/Users/dat/b.txt"])
+        let files = ClipboardContent(files: ["/Users/me/a.txt", "/Users/me/b.txt"])
         let concealedFiles = await pasteboard.write(files, concealed: true)
         #expect(named.pasteboardItems?.first?.types.contains(SystemPasteboard.concealedType) == true)
         let pasted = pasteboard.readForPaste().content
         #expect(pasted.isConcealed && pasted.content == files)
         #expect(named.changeCount == concealedFiles)
 
-        _ = await pasteboard.write(ClipboardContent(files: ["/Users/dat/a.txt"]), concealed: false)
+        _ = await pasteboard.write(ClipboardContent(files: ["/Users/me/a.txt"]), concealed: false)
         #expect(named.types?.contains(SystemPasteboard.concealedType) == false)
-        #expect(pasteboard.readForPaste().content.content == ClipboardContent(files: ["/Users/dat/a.txt"]))
+        #expect(pasteboard.readForPaste().content.content == ClipboardContent(files: ["/Users/me/a.txt"]))
         named.releaseGlobally()
     }
 

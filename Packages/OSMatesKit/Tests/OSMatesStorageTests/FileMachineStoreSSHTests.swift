@@ -112,7 +112,7 @@ extension FileMachineStoreTests {
         let configuration = configuration()
         let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
         let entry = SSHHostEntry(
-            names: SSHNames(machine: "dev"), id: configuration.id, user: "dat", identity: bundle.sshIdentity,
+            names: SSHNames(machine: "dev"), id: configuration.id, user: "me", identity: bundle.sshIdentity,
             knownHosts: bundle.sshKnownHosts)
         let command = URL(filePath: "/Applications/OSMates.app/Contents/Helpers/osmates")
         try await store.writeSSHConfiguration(SSHConfiguration.text(for: [entry], command: command))
@@ -140,7 +140,7 @@ extension FileMachineStoreTests {
                 return (String(parts[0]), parts.count > 1 ? String(parts[1]) : "")
             }, uniquingKeysWith: { first, _ in first })
 
-        #expect(options["user"] == "dat")
+        #expect(options["user"] == "me")
         #expect(options["port"] == "22")
         #expect(options["hostkeyalias"] == configuration.id.description.lowercased())
         #expect(options["userknownhostsfile"]?.contains(bundle.sshKnownHosts.path) == true)

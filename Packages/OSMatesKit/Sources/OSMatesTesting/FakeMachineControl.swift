@@ -842,7 +842,7 @@ public final class FakeMachineControl: MachineControl {
             appliedChanges.reversed().lazy.compactMap { change in
                 if case .clipboard(let sharing) = change { sharing } else { nil }
             }.first ?? .off
-        return ClipboardStatus(sharing: sharing, channel: sharing == .off ? .off : .ready(user: "dat"))
+        return ClipboardStatus(sharing: sharing, channel: sharing == .off ? .off : .ready(user: "me"))
     }
 
     // What `soundStatus()` answers, as a worker whose microphone settled; without it, what the changes leave.

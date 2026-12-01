@@ -276,7 +276,7 @@ extension VirtualMachineSupervisorTests {
             for _ in 0..<300 where !control.performed.contains(.type("secret")) {
                 try? await Task.sleep(for: .milliseconds(10))
             }
-            control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
+            control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
         defer { signingIn.cancel() }
 

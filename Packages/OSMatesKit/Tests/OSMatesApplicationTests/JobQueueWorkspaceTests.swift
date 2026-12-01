@@ -32,9 +32,9 @@ import Testing
             timing: VirtualMachineSupervisor.Timing(
                 rejoinGrace: .milliseconds(10), stopTimeout: .seconds(5), workspaceAgentWait: .milliseconds(500)),
             workspaceTools: WorkspaceSync.Tools(
-                git: git, host: host, diffs: URL(filePath: "/Users/dat/Diffs"), silence: .seconds(2)))
+                git: git, host: host, diffs: URL(filePath: "/Users/me/Diffs"), silence: .seconds(2)))
         jobs = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: host, startTimeout: .seconds(5))
-        host[file: "/Users/dat/app/a.txt"] = Data("a\n".utf8)
+        host[file: "/Users/me/app/a.txt"] = Data("a\n".utf8)
         guest.changes.withLock {
             $0 = GuestCommandResult(
                 exitCode: 0,
@@ -55,14 +55,14 @@ import Testing
         try await supervisor.report(.running, detail: nil, for: machine.id)
 
         let push = try await jobs.startJob(
-            .workspacePush(machine: "dev", request: WorkspaceRequest(folder: "/Users/dat/app"), replace: false))
+            .workspacePush(machine: "dev", request: WorkspaceRequest(folder: "/Users/me/app"), replace: false))
         #expect(push.kind == .workspacePush)
         let pushed = try await jobs.job(push.id, waiting: .seconds(10))
         guard case .workspace(let record) = pushed.result else {
             Issue.record("\(pushed)")
             return
         }
-        #expect(record.folder == "/Users/dat/app" && record.files == 1)
+        #expect(record.folder == "/Users/me/app" && record.files == 1)
 
         let diff = try await jobs.startJob(.workspaceDiff(machine: "dev", output: nil))
         #expect(diff.kind == .workspaceDiff)
@@ -71,7 +71,7 @@ import Testing
             Issue.record("\(taken)")
             return
         }
-        #expect(result.patchPath.hasPrefix("/Users/dat/Diffs/dev/dev-") && result.report.modified == 1)
+        #expect(result.patchPath.hasPrefix("/Users/me/Diffs/dev/dev-") && result.report.modified == 1)
         #expect(try await library.machine(named: "dev").workspace?.lastDiff?.patchPath == result.patchPath)
     }
 
@@ -102,13 +102,13 @@ import Testing
         let (status, clone) = try await run(
             RunRequest(
                 source: "base", process: GuestProcessRequest(["make"]),
-                workspace: WorkspaceRequest(folder: "/Users/dat/app"), diffOutput: "/Users/dat/out/run.patch"))
+                workspace: WorkspaceRequest(folder: "/Users/me/app"), diffOutput: "/Users/me/out/run.patch"))
         guard case .run(let result) = status.result else {
             Issue.record("\(status)")
             return
         }
         #expect(
-            result.workspace?.patchPath == "/Users/dat/out/run.patch" && host[file: "/Users/dat/out/run.patch"] != nil)
+            result.workspace?.patchPath == "/Users/me/out/run.patch" && host[file: "/Users/me/out/run.patch"] != nil)
         #expect(diffs() == 1, "the stop took no second diff")
         #expect(control.powerOffCount == 1 && control.stopCount == 0, "the run took its diff: turned off at once")
         try await eventually(timeout: .seconds(20)) { await store.configurations[clone] == nil }
@@ -120,7 +120,7 @@ import Testing
         let (status, clone) = try await run(
             RunRequest(
                 source: "base", process: GuestProcessRequest(["make"]),
-                workspace: WorkspaceRequest(folder: "/Users/dat/app")))
+                workspace: WorkspaceRequest(folder: "/Users/me/app")))
         #expect(status.state == .failed)
         let name = try #require(await store.configurations[clone]?.name)
         #expect(status.failure?.description.contains(name) == true, "the error names the clone")
@@ -136,7 +136,7 @@ import Testing
         let (status, clone) = try await run(
             RunRequest(
                 source: "base", process: GuestProcessRequest(["make"]),
-                workspace: WorkspaceRequest(folder: "/Users/dat/app")))
+                workspace: WorkspaceRequest(folder: "/Users/me/app")))
         #expect(status.state == .failed && diffs() == 2)
         #expect(control.stopCount == 1 && control.powerOffCount == 0, "the guest ran until its stop took the diff")
         try await eventually(timeout: .seconds(20)) { await store.configurations[clone] == nil }
@@ -153,7 +153,7 @@ import Testing
             .run(
                 RunRequest(
                     source: "base", process: GuestProcessRequest(["make"]),
-                    workspace: WorkspaceRequest(folder: "/Users/dat/app"))))
+                    workspace: WorkspaceRequest(folder: "/Users/me/app"))))
         try await eventually(timeout: .seconds(20)) { !launcher.launched.isEmpty }
         let clone = try #require(launcher.launched.last)
         _ = try await supervisor.checkIn(clone, worker: 21, control: control)
@@ -162,7 +162,7 @@ import Testing
         func program() -> String? { agent.startedProcesses.first { agent.request(of: $0)?.arguments == ["make"] } }
         try await eventually(timeout: .seconds(20)) { program() != nil }
         let make = try #require(program())
-        let hold = PauseReason.volumeLow(path: "/Users/dat/Library", resumesAt: 6 << 30)
+        let hold = PauseReason.volumeLow(path: "/Users/me/Library", resumesAt: 6 << 30)
         try await supervisor.report(.paused, detail: hold.description, pauseReason: hold, for: clone)
         control.guest.end(make, exitCode: 0)
         let status = try await jobs.job(job.id, waiting: .seconds(10))
@@ -188,7 +188,7 @@ import Testing
         let (status, clone) = try await run(
             RunRequest(
                 source: "base", process: GuestProcessRequest(["make"]),
-                workspace: WorkspaceRequest(folder: "/Users/dat/app")),
+                workspace: WorkspaceRequest(folder: "/Users/me/app")),
             cancelling: true)
         #expect(status.state == .cancelled)
         #expect(diffs() == 0)
@@ -204,7 +204,7 @@ import Testing
             .run(
                 RunRequest(
                     source: "base", process: GuestProcessRequest(["make"]),
-                    workspace: WorkspaceRequest(folder: "/Users/dat/app"))))
+                    workspace: WorkspaceRequest(folder: "/Users/me/app"))))
         let status = try await jobs.job(job.id, waiting: .seconds(10))
         #expect(status.state == .failed && launcher.launched.isEmpty)
         try await eventually(timeout: .seconds(20)) { await store.configurations.count == 1 }

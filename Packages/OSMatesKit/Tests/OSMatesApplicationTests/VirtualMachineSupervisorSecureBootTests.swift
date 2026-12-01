@@ -43,7 +43,7 @@ import Testing
     @Test func aWindowsMachineRefusesIt() async throws {
         let machine = MachineConfiguration(
             name: "win", operatingSystem: .windows, cpuCount: 4, memorySize: 4 << 30, diskSize: 64 << 30,
-            network: .nat(macAddress: MACAddress.randomLocallyAdministered()), account: GuestAccount(user: "dat"))
+            network: .nat(macAddress: MACAddress.randomLocallyAdministered()), account: GuestAccount(user: "me"))
         try await world.store.update(machine)
         await #expect(throws: ServiceError.settingOutOfRange(SecureBootError.notOnThisMachine.description)) {
             _ = try await world.supervisor.change(.secureBoot(true), of: "win")
@@ -56,7 +56,7 @@ import Testing
         @Test func aDebugBuildTurnsItOffOnAWindowsClone() async throws {
             let clone = MachineConfiguration(
                 name: "gpu3d-dev", operatingSystem: .windows, cpuCount: 4, memorySize: 4 << 30, diskSize: 64 << 30,
-                network: .nat(macAddress: MACAddress.randomLocallyAdministered()), account: GuestAccount(user: "dat"),
+                network: .nat(macAddress: MACAddress.randomLocallyAdministered()), account: GuestAccount(user: "me"),
                 origin: MachineOrigin(machine: VirtualMachineID(), name: "winbase"))
             try await world.store.update(clone)
             let info = try await world.supervisor.change(.secureBoot(false), of: "gpu3d-dev")

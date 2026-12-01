@@ -71,10 +71,10 @@ import Testing
     @Test func importsLinuxWithItsUserAndWithoutItsOtherDisks() async throws {
         importer.setSurvey(.linuxSample())
         let result = try await harness.callTool(
-            "vm_import", ["path": .string(disk.path), "user": "dat", "other_disks": false, "wait_seconds": 10])
+            "vm_import", ["path": .string(disk.path), "user": "me", "other_disks": false, "wait_seconds": 10])
         #expect(result["isError"] != true, "\(text(result))")
         let machine = try #require(await store.configurations.values.first)
-        #expect(machine.operatingSystem == .linux && machine.account.user == "dat" && machine.dataDisks == nil)
+        #expect(machine.operatingSystem == .linux && machine.account.user == "me" && machine.dataDisks == nil)
         #expect(importer.conversions.last?.options.otherDisks == false)
     }
 

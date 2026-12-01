@@ -25,7 +25,7 @@ import Testing
     func machine(_ name: String = "dev", watchdog: Bool? = true, ephemeral: Bool = false) -> MachineConfiguration {
         var machine = MachineConfiguration(
             name: name, cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30,
-            network: .nat(macAddress: MACAddress.randomLocallyAdministered()), account: GuestAccount(user: "dat"),
+            network: .nat(macAddress: MACAddress.randomLocallyAdministered()), account: GuestAccount(user: "me"),
             isEphemeral: ephemeral)
         machine.watchdog = watchdog
         target.set(machine)

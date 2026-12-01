@@ -85,7 +85,7 @@ The box holds the disk as qcow2, Vagrant's key for it, and this `metadata.json`:
   "provider": "osmates",
   "architecture": "arm64",
   "disk": "disk.qcow2",
-  "user": "dat"
+  "user": "me"
 }
 ```
 

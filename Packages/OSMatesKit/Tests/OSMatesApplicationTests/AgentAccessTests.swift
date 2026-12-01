@@ -34,7 +34,7 @@ import Testing
             Issue.record("A grant is asked.")
             return
         }
-        #expect(grant.needed == [.observe, .input] && grant.administrator == "dat")
+        #expect(grant.needed == [.observe, .input] && grant.administrator == "me")
         #expect(grant.offered == AgentProfile.full.scopes)
     }
 
@@ -192,7 +192,7 @@ import Testing
         }
         _ = try await world.ticket {
             try await access.authorize(
-                .copy(.toMac, on: facts, host: "/Users/dat/Downloads/a.txt", guest: "/tmp/a.txt"), for: session,
+                .copy(.toMac, on: facts, host: "/Users/me/Downloads/a.txt", guest: "/tmp/a.txt"), for: session,
                 on: facts)
         }
     }
@@ -248,21 +248,21 @@ import Testing
         let dev = try await world.facts(world.machine())
         try await world.grant(
             [.observe, .hostTransfer], on: .machine("dev"), for: .always,
-            folders: [FolderAllowance(path: "/Users/dat/Downloads", readOnly: false)])
+            folders: [FolderAllowance(path: "/Users/me/Downloads", readOnly: false)])
 
         _ = try await world.person.revoke(
             RevokeRequest(client: "claude-code", target: .machine("dev"), scopes: [.hostTransfer]))
         #expect(try await access.permissions().grants.map(\.folders) == [[]])
         try await world.grant(
             [.hostTransfer], on: .machine("dev"),
-            folders: [FolderAllowance(path: "/Users/dat/Documents", readOnly: false)])
+            folders: [FolderAllowance(path: "/Users/me/Documents", readOnly: false)])
 
         try await access.authorize(.observe(dev), for: session, on: dev)
         try await access.authorize(
-            .copy(.toMac, on: dev, host: "/Users/dat/Documents/a.txt", guest: "/tmp/a"), for: session, on: dev)
+            .copy(.toMac, on: dev, host: "/Users/me/Documents/a.txt", guest: "/tmp/a"), for: session, on: dev)
         _ = try await world.ticket {
             try await access.authorize(
-                .copy(.toMac, on: dev, host: "/Users/dat/Downloads/b.txt", guest: "/tmp/b"), for: session, on: dev)
+                .copy(.toMac, on: dev, host: "/Users/me/Downloads/b.txt", guest: "/tmp/b"), for: session, on: dev)
         }
     }
 
@@ -270,7 +270,7 @@ import Testing
         let session = try await world.session()
         let dev = try await world.facts(world.machine())
         try await world.grant([.hostTransfer], on: .machine("dev"))
-        let pull = AgentOperation.copy(.toMac, on: dev, host: "/Users/dat/Downloads/new.txt", guest: "/tmp/a")
+        let pull = AgentOperation.copy(.toMac, on: dev, host: "/Users/me/Downloads/new.txt", guest: "/tmp/a")
 
         let ticket = try await world.ticket { try await access.authorize(pull, for: session, on: dev) }
 
@@ -278,14 +278,14 @@ import Testing
             Issue.record("The copy is asked.")
             return
         }
-        #expect(copy.folder == "/Users/dat/Downloads" && copy.hostPath == "/Users/dat/Downloads/new.txt")
+        #expect(copy.folder == "/Users/me/Downloads" && copy.hostPath == "/Users/me/Downloads/new.txt")
     }
 
     @Test func thisCopyOnlyIsUsedOnce() async throws {
         let session = try await world.session()
         let dev = try await world.facts(world.machine())
         try await world.grant([.hostTransfer], on: .machine("dev"))
-        let pull = AgentOperation.copy(.toMac, on: dev, host: "/Users/dat/Downloads/new.txt", guest: "/tmp/a")
+        let pull = AgentOperation.copy(.toMac, on: dev, host: "/Users/me/Downloads/new.txt", guest: "/tmp/a")
         let ticket = try await world.ticket { try await access.authorize(pull, for: session, on: dev) }
 
         try await access.answer(ticket.id, with: .allow(duration: nil))
@@ -298,32 +298,32 @@ import Testing
     @Test func anAllowedFolderCoversCopiesInsideOnly() async throws {
         let session = try await world.session()
         let dev = try await world.facts(world.machine())
-        let pull = AgentOperation.copy(.toMac, on: dev, host: "/Users/dat/Downloads/new.txt", guest: "/tmp/a")
+        let pull = AgentOperation.copy(.toMac, on: dev, host: "/Users/me/Downloads/new.txt", guest: "/tmp/a")
         let ticket = try await world.ticket { try await access.authorize(pull, for: session, on: dev) }
 
-        try await access.answer(ticket.id, with: .allow(duration: .day, folder: "/Users/dat/Downloads"))
+        try await access.answer(ticket.id, with: .allow(duration: .day, folder: "/Users/me/Downloads"))
 
         try await access.authorize(
-            .copy(.toMac, on: dev, host: "/Users/dat/Downloads/later/other.txt", guest: "/tmp/b"), for: session,
+            .copy(.toMac, on: dev, host: "/Users/me/Downloads/later/other.txt", guest: "/tmp/b"), for: session,
             on: dev)
         _ = try await world.ticket {
             try await access.authorize(
-                .copy(.toMac, on: dev, host: "/Users/dat/Documents/x.txt", guest: "/tmp/c"), for: session, on: dev)
+                .copy(.toMac, on: dev, host: "/Users/me/Documents/x.txt", guest: "/tmp/c"), for: session, on: dev)
         }
         // A folder allowed from the guest's side only lets copies leave the Mac.
         try await world.grant(
             [.hostTransfer], on: .machine("dev"),
-            folders: [FolderAllowance(path: "/Users/dat/Documents", readOnly: true)])
+            folders: [FolderAllowance(path: "/Users/me/Documents", readOnly: true)])
         _ = try await world.ticket {
             try await access.authorize(
-                .copy(.toMac, on: dev, host: "/Users/dat/Documents/y.txt", guest: "/tmp/d"), for: session, on: dev)
+                .copy(.toMac, on: dev, host: "/Users/me/Documents/y.txt", guest: "/tmp/d"), for: session, on: dev)
         }
     }
 
     @Test func sharesJoinTheGrantQuestion() async throws {
         let session = try await world.session()
         var dev = try await world.facts(world.machine())
-        dev.shares = [SharedFolder(name: "Projects", folder: URL(filePath: "/Users/dat/Projects"))]
+        dev.shares = [SharedFolder(name: "Projects", folder: URL(filePath: "/Users/me/Projects"))]
         try await world.grant([.input], on: .machine("dev"))
 
         let ticket = try await world.ticket { try await access.authorize(.input(dev), for: session, on: dev) }
@@ -413,34 +413,34 @@ import Testing
         let dev = try await world.facts(world.machine())
         let pull = { (host: String) in AgentOperation.copy(.toMac, on: dev, host: host, guest: "/tmp/a") }
         let inside = try await world.ticket {
-            try await access.authorize(pull("/Users/dat/Downloads/new.txt"), for: session, on: dev)
+            try await access.authorize(pull("/Users/me/Downloads/new.txt"), for: session, on: dev)
         }
         let outside = try await world.ticket {
-            try await access.authorize(pull("/Users/dat/Documents/x.txt"), for: session, on: dev)
+            try await access.authorize(pull("/Users/me/Documents/x.txt"), for: session, on: dev)
         }
 
         try await world.grant(
             [.hostTransfer], on: .machine("dev"),
-            folders: [FolderAllowance(path: "/Users/dat/Downloads", readOnly: false)])
+            folders: [FolderAllowance(path: "/Users/me/Downloads", readOnly: false)])
 
         #expect(try await access.waitForApproval(inside.id, for: session, waiting: .zero) == .allowed)
         #expect(try await access.waitForApproval(outside.id, for: session, waiting: .zero) == .pending(outside))
-        try await access.authorize(pull("/Users/dat/Downloads/new.txt"), for: session, on: dev)
+        try await access.authorize(pull("/Users/me/Downloads/new.txt"), for: session, on: dev)
     }
 
     @Test func aReadOnlyFolderAnswersOnlyTheCopiesOutOfIt() async throws {
         let session = try await world.session()
         let dev = try await world.facts(world.machine())
-        world.files[file: "/Users/dat/Documents/notes.txt"] = Data("notes".utf8)
-        let pull = AgentOperation.copy(.toMac, on: dev, host: "/Users/dat/Documents/y.txt", guest: "/tmp/y.txt")
+        world.files[file: "/Users/me/Documents/notes.txt"] = Data("notes".utf8)
+        let pull = AgentOperation.copy(.toMac, on: dev, host: "/Users/me/Documents/y.txt", guest: "/tmp/y.txt")
         let push = AgentOperation.copy(
-            .toGuest, on: dev, host: "/Users/dat/Documents/notes.txt", guest: "/tmp/notes.txt")
+            .toGuest, on: dev, host: "/Users/me/Documents/notes.txt", guest: "/tmp/notes.txt")
         let into = try await world.ticket { try await access.authorize(pull, for: session, on: dev) }
         let outOf = try await world.ticket { try await access.authorize(push, for: session, on: dev) }
 
         try await world.grant(
             [.hostTransfer], on: .machine("dev"),
-            folders: [FolderAllowance(path: "/Users/dat/Documents", readOnly: true)])
+            folders: [FolderAllowance(path: "/Users/me/Documents", readOnly: true)])
 
         #expect(try await access.waitForApproval(into.id, for: session, waiting: .zero) == .pending(into))
         #expect(try await access.waitForApproval(outOf.id, for: session, waiting: .zero) == .allowed)
@@ -463,7 +463,7 @@ import Testing
     @Test func aSharesQuestionIsAnsweredOnlyWithItsFolder() async throws {
         let session = try await world.session()
         var dev = try await world.facts(world.machine())
-        dev.shares = [SharedFolder(name: "Projects", folder: URL(filePath: "/Users/dat/Projects"))]
+        dev.shares = [SharedFolder(name: "Projects", folder: URL(filePath: "/Users/me/Projects"))]
         try await world.grant([.input], on: .machine("dev"))
         let ticket = try await world.ticket { try await access.authorize(.input(dev), for: session, on: dev) }
 
@@ -471,7 +471,7 @@ import Testing
         #expect(try await access.waitForApproval(ticket.id, for: session, waiting: .zero) == .pending(ticket))
         try await world.grant(
             [.hostTransfer], on: .machine("dev"),
-            folders: [FolderAllowance(path: "/Users/dat/Projects", readOnly: false)])
+            folders: [FolderAllowance(path: "/Users/me/Projects", readOnly: false)])
 
         #expect(try await access.waitForApproval(ticket.id, for: session, waiting: .zero) == .allowed)
         try await access.authorize(.input(dev), for: session, on: dev)
@@ -576,7 +576,7 @@ import Testing
     @Test func aRefusedShareHoldsForTenMinutes() async throws {
         let session = try await world.session()
         var dev = try await world.facts(world.machine())
-        dev.shares = [SharedFolder(name: "Projects", folder: URL(filePath: "/Users/dat/Projects"))]
+        dev.shares = [SharedFolder(name: "Projects", folder: URL(filePath: "/Users/me/Projects"))]
         let ticket = try await world.ticket { try await access.authorize(.input(dev), for: session, on: dev) }
 
         try await access.answer(ticket.id, with: .allow(duration: .day, scopes: [.input]))
@@ -597,7 +597,7 @@ import Testing
         let dev = try await world.facts(world.machine())
         try await world.grant([.hostTransfer], on: .machine("dev"))
         let pull = { (name: String) in
-            AgentOperation.copy(.toMac, on: dev, host: "/Users/dat/Downloads/\(name)", guest: "/tmp/\(name)")
+            AgentOperation.copy(.toMac, on: dev, host: "/Users/me/Downloads/\(name)", guest: "/tmp/\(name)")
         }
         let first = try await world.ticket { try await access.authorize(pull("a.txt"), for: session, on: dev) }
         let second = try await world.ticket { try await access.authorize(pull("b.txt"), for: session, on: dev) }
@@ -675,11 +675,11 @@ import Testing
     @Test func allowingAheadKeepsEachSharesMode() async throws {
         let session = try await world.session()
         var dev = try await world.facts(world.machine())
-        world.files.addFolder("/Users/dat/Code")
-        world.files.addFolder("/Users/dat/Out")
+        world.files.addFolder("/Users/me/Code")
+        world.files.addFolder("/Users/me/Out")
         dev.shares = [
-            SharedFolder(name: "Code", folder: URL(filePath: "/Users/dat/Code"), readOnly: true),
-            SharedFolder(name: "Out", folder: URL(filePath: "/Users/dat/Out")),
+            SharedFolder(name: "Code", folder: URL(filePath: "/Users/me/Code"), readOnly: true),
+            SharedFolder(name: "Out", folder: URL(filePath: "/Users/me/Out")),
         ]
         let ticket = try await world.ticket { try await access.authorize(.input(dev), for: session, on: dev) }
 
@@ -690,16 +690,16 @@ import Testing
         #expect(try await access.waitForApproval(ticket.id, for: session, waiting: .zero) == .allowed)
         try await access.authorize(.input(dev), for: session, on: dev)
         try await access.authorize(
-            .copy(.toMac, on: dev, host: "/Users/dat/Out/a.txt", guest: "/tmp/a"), for: session, on: dev)
+            .copy(.toMac, on: dev, host: "/Users/me/Out/a.txt", guest: "/tmp/a"), for: session, on: dev)
         let into = try await world.ticket {
             try await access.authorize(
-                .copy(.toMac, on: dev, host: "/Users/dat/Code/a.txt", guest: "/tmp/a"), for: session, on: dev)
+                .copy(.toMac, on: dev, host: "/Users/me/Code/a.txt", guest: "/tmp/a"), for: session, on: dev)
         }
         guard case .copy(let copy) = try await world.question(into).subject else {
             Issue.record("A copy into the read-only share is asked.")
             return
         }
-        #expect(copy.folder == "/Users/dat/Code")
+        #expect(copy.folder == "/Users/me/Code")
     }
 
     // The command-line tool's service holds the sender to the tool, and osmatesd holds the hello's process to it too

@@ -25,9 +25,9 @@ extension VirtualMachineRunnerTests {
     }
 
     func signIn(_ machine: FakeMachine, _ coordinator: FakeWorkerCoordinator) async throws {
-        let before = coordinator.events.filter { $0 == .signedIn(user: "dat") }.count
-        machine.guest.session = GuestSessionState(isGraphical: true, user: "dat")
-        try await eventually { coordinator.events.filter { $0 == .signedIn(user: "dat") }.count == before + 1 }
+        let before = coordinator.events.filter { $0 == .signedIn(user: "me") }.count
+        machine.guest.session = GuestSessionState(isGraphical: true, user: "me")
+        try await eventually { coordinator.events.filter { $0 == .signedIn(user: "me") }.count == before + 1 }
     }
 
     @Test func asksOnceTheClockIsSet() async throws {
@@ -154,7 +154,7 @@ extension VirtualMachineRunnerTests {
 
     @Test func asksNothingWithoutAPendingGrowth() async throws {
         let (_, machine, run, coordinator) = try await runningMachine()
-        try await eventually { coordinator.events.contains(.signedIn(user: "dat")) }
+        try await eventually { coordinator.events.contains(.signedIn(user: "me")) }
         try await Task.sleep(for: .milliseconds(100))
         #expect(machine.guest.diskGrowths.isEmpty)
         machine.finish(with: .stopped)

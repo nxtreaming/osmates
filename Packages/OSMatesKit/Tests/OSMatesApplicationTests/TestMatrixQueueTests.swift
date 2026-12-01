@@ -67,7 +67,7 @@ import Testing
 
     @Test func aRunLogsItsSteps() async throws {
         _ = try await source("base")
-        host[file: "/Users/dat/in.txt"] = Data("in".utf8)
+        host[file: "/Users/me/in.txt"] = Data("in".utf8)
         let pilot = workers { _ in 0 }
         defer { pilot.cancel() }
 
@@ -75,7 +75,7 @@ import Testing
             .run(
                 RunRequest(
                     source: "base", process: GuestProcessRequest(["make", "test"]),
-                    copiesIn: [FileCopy(host: "/Users/dat/in.txt", guest: "/tmp/in.txt")])))
+                    copiesIn: [FileCopy(host: "/Users/me/in.txt", guest: "/tmp/in.txt")])))
         let status = try await jobs.job(job.id, waiting: .seconds(20))
 
         #expect(status.state == .succeeded, "\(String(describing: status.failure))")
@@ -94,7 +94,7 @@ import Testing
             .run(
                 RunRequest(
                     source: "base", process: GuestProcessRequest(["make", "test"]),
-                    copiesIn: [FileCopy(host: "/Users/dat/missing.txt", guest: "/tmp/in.txt")])))
+                    copiesIn: [FileCopy(host: "/Users/me/missing.txt", guest: "/tmp/in.txt")])))
         let status = try await jobs.job(job.id, waiting: .seconds(20))
 
         #expect(status.state == .failed)
@@ -116,7 +116,7 @@ import Testing
             try await matrix.plan(
                 MatrixRequest(
                     machines: ["ubuntu", "fedora"], process: GuestProcessRequest(["make", "test"]),
-                    folder: "/Users/dat/matrix"))
+                    folder: "/Users/me/matrix"))
         ) { _ in
         } output: { machine, stream, data in
             written.withLock { $0["\(machine)/\(stream.rawValue)", default: Data()].append(data) }

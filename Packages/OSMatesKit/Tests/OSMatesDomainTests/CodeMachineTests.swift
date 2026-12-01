@@ -5,7 +5,7 @@ import Testing
 
 // `osmates code`: which machine an open takes or makes, what it does to it, and what `--undo` returns to (ADR-0163).
 @Suite struct CodeMachineTests {
-    static let folder = "/Users/dat/Projects/web shop"
+    static let folder = "/Users/me/Projects/web shop"
     static let since = Date(timeIntervalSince1970: 1_800_000_000)
     static let sandbox = MachinePreset.agentSandbox.egress(from: .open).policy
 
@@ -17,10 +17,10 @@ import Testing
     ) -> MachineConfiguration {
         MachineConfiguration(
             name: name, operatingSystem: system, cpuCount: cpuCount, memorySize: memorySize, diskSize: diskSize,
-            network: nil, source: image.map { ImageSource(image: $0) }, account: GuestAccount(user: "dat"),
+            network: nil, source: image.map { ImageSource(image: $0) }, account: GuestAccount(user: "me"),
             isEphemeral: isEphemeral, owner: owner,
             workspace: folder.map {
-                WorkspaceRecord(folder: $0, guestPath: "/home/dat/web shop", isGitWorkTree: true, files: 3, bytes: 9)
+                WorkspaceRecord(folder: $0, guestPath: "/home/me/web shop", isGitWorkTree: true, files: 3, bytes: 9)
             },
             egress: egress, templateSince: templateSince)
     }
@@ -117,7 +117,7 @@ import Testing
         let taken = Self.listed(Self.configuration("web-shop-code"))
         let opening = try Self.plan(CodeRequest(folder: Self.folder), [taken], creations: ["web-shop-code-2"])
         #expect(opening.machine == "web-shop-code-3")
-        #expect(CodeMachine.name(for: "/Users/dat/Ünïcode/ My_App!", avoiding: []) == "my-app-code")
+        #expect(CodeMachine.name(for: "/Users/me/Ünïcode/ My_App!", avoiding: []) == "my-app-code")
         #expect(CodeMachine.name(for: "/", avoiding: []) == "linux-code")
         #expect(CodeMachine.name(for: "/x/" + String(repeating: "a", count: 80), avoiding: []).count == 59)
     }
@@ -201,7 +201,7 @@ import Testing
         let windows = Self.configuration("win", system: .windows, workspace: Self.folder, image: nil)
         let owned = Self.configuration(
             "owned", workspace: Self.folder, owner: MachineOwner(processIdentifier: 42, startedAt: Self.since))
-        let other = Self.configuration("other-code", workspace: "/Users/dat/elsewhere")
+        let other = Self.configuration("other-code", workspace: "/Users/me/elsewhere")
         let opening = try Self.plan(
             CodeRequest(folder: Self.folder), [template, sandbox, windows, owned, other].map { Self.listed($0) })
         #expect(opening.makesMachine && opening.machine == "web-shop-code")
@@ -219,8 +219,8 @@ import Testing
                 .owned("owned")
             ),
             (
-                Self.configuration("dev", workspace: "/Users/dat/elsewhere"),
-                .otherFolder(machine: "dev", folder: "/Users/dat/elsewhere")
+                Self.configuration("dev", workspace: "/Users/me/elsewhere"),
+                .otherFolder(machine: "dev", folder: "/Users/me/elsewhere")
             ),
         ]
         for (machine, refusal) in cases {
@@ -585,7 +585,7 @@ import Testing
     }
 
     @Test func undoWithVMTakesThatMachineWhateverItsWorkspace() throws {
-        let dev = Self.listed(Self.configuration("dev", workspace: "/Users/dat/elsewhere"))
+        let dev = Self.listed(Self.configuration("dev", workspace: "/Users/me/elsewhere"))
         let found = try CodeMachine.sessionMachine(for: CodeRequest(folder: "", machine: "dev"), in: [dev])
         #expect(found?.status.name == "dev")
     }
@@ -615,11 +615,11 @@ import Testing
     // MARK: - The terminal
 
     @Test func theTerminalRunsTheHarnessInTheWorkspaceThroughALoginShell() {
-        let arguments = CodeTerminal.sshArguments(agent: .claude, guestPath: "/home/dat/web", arguments: [])
+        let arguments = CodeTerminal.sshArguments(agent: .claude, guestPath: "/home/me/web", arguments: [])
         #expect(arguments.first == "-t" && arguments.count == 2)
         #expect(
             arguments[1]
-                == "exec \"$SHELL\" -l -c 'export PATH=\"$HOME/.local/bin:$PATH\"; cd '\\''/home/dat/web'\\'' && "
+                == "exec \"$SHELL\" -l -c 'export PATH=\"$HOME/.local/bin:$PATH\"; cd '\\''/home/me/web'\\'' && "
                 + "exec claude'")
         #expect(
             CodeTerminal.command(machine: "web-code", sshArguments: ["-t", "a b"])
@@ -638,12 +638,12 @@ import Testing
                 "NODE_EXTRA_CA_CERTS", "OPENAI_API_KEY",
             ])
         let arguments = CodeTerminal.sshArguments(
-            agent: .claude, guestPath: "/home/dat/web", arguments: [], environment: environment)
+            agent: .claude, guestPath: "/home/me/web", arguments: [], environment: environment)
         #expect(
             arguments[1]
                 == "exec \"$SHELL\" -l -c 'export PATH=\"$HOME/.local/bin:$PATH\"; export ANTHROPIC_API_KEY='\\''"
                 + placeholder
-                + "'\\'' NODE_EXTRA_CA_CERTS='\\''/etc/osmates/authority.pem'\\''; cd '\\''/home/dat/web'\\'' "
+                + "'\\'' NODE_EXTRA_CA_CERTS='\\''/etc/osmates/authority.pem'\\''; cd '\\''/home/me/web'\\'' "
                 + "&& exec claude'")
     }
 

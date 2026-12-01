@@ -336,7 +336,7 @@ extension VirtualMachineRunnerTests {
     // The text is on the guest's clipboard, and no shortcut pastes it.
     @Test func aPasteInFlightPressesNoShortcutAfterATakeover() async throws {
         let (runner, machine, run, _) = try await clipboardMachine()
-        try await eventually { await runner.clipboardStatus().channel == .ready(user: "dat") }
+        try await eventually { await runner.clipboardStatus().channel == .ready(user: "me") }
         _ = try await runner.beginControl(ControlState(Self.lease))
         machine.guest.holdClipboardSets()
         let paste = Task { try await runner.perform([.paste("hello")], by: .agent, origin: .agent) }

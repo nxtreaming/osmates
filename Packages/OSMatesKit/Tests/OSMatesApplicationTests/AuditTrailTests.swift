@@ -24,7 +24,7 @@ import Testing
         let clock = clock
         return AuditTrail(
             store: store, heads: heads,
-            identity: AuditTrail.Identity(build: "abc", version: "1.0", processIdentifier: pid, account: "dat"),
+            identity: AuditTrail.Identity(build: "abc", version: "1.0", processIdentifier: pid, account: "me"),
             retention: retention, timing: timing, now: { clock.now })
     }
 
@@ -375,7 +375,7 @@ import Testing
         let source = VirtualMachineID()
         var clone = MachineConfiguration(
             name: "dev-run-1", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, network: nil,
-            account: GuestAccount(user: "dat"))
+            account: GuestAccount(user: "me"))
         clone.isEphemeral = true
         clone.creator = "claude-key"
         clone.origin = MachineOrigin(machine: source, name: "dev", snapshot: "clean")
@@ -394,7 +394,7 @@ import Testing
         await trail.open()
         let id = VirtualMachineID()
         let changes = [".git/config", ".git/hooks/pre-commit", ".vscode/tasks.json"].map {
-            ReturnPathChange(share: "repo", folder: "/Users/dat/repo", path: $0, kind: .changed, groups: [.hooks])
+            ReturnPathChange(share: "repo", folder: "/Users/me/repo", path: $0, kind: .changed, groups: [.hooks])
         }
         let report = ReturnPathReport(moment: .stop, changes: changes)
         trail.note(
@@ -403,7 +403,7 @@ import Testing
         let lines = store.records.suffix(3)
         #expect(lines.allSatisfy { $0.type == .event && $0.op == "returnPathChanged" && $0.machine?.id == id })
         #expect(lines.map(\.detail["path"]) == [".git/config", ".git/hooks/pre-commit", ".vscode/tasks.json"])
-        #expect(lines.first?.detail["folder"] == "/Users/dat/repo" && lines.first?.detail["at"] == "stop")
+        #expect(lines.first?.detail["folder"] == "/Users/me/repo" && lines.first?.detail["at"] == "stop")
     }
 
     @Test func publishesHeadsAtFilesSessionEndsEachMinute1000RecordsAndClose() async throws {

@@ -60,7 +60,7 @@ enum UserDataFuzz {
     }
 
     static var seeds: [FuzzSeed] {
-        let config = Array("#cloud-config\nhostname: dev\nusers:\n  - name: dat\n".utf8)
+        let config = Array("#cloud-config\nhostname: dev\nusers:\n  - name: ana\n".utf8)
         let script = Array("#!/bin/sh\necho hello > /tmp/hello\n".utf8)
         let mime = Array(
             """

@@ -21,7 +21,7 @@ import Testing
     func source() throws -> HandedSource {
         let files = try ["Windows 11.vmx", "Windows 11-000001.vmdk"].map { try FakeHandedFiles.make(Data(), named: $0) }
         return HandedSource(
-            folder: "/Users/dat/Machines/Windows 11", chosen: nil,
+            folder: "/Users/me/Machines/Windows 11", chosen: nil,
             entries: files.map(\.name) + ["Windows 11.nvram"], files: files)
     }
 
@@ -316,7 +316,7 @@ import Testing
 
     @Test func aLinuxImportHasNoSeedAndCarriesTheDisc() async throws {
         importer.setSurvey(.linuxSample())
-        let machine = try await importAny(importRequest(user: "dat"))
+        let machine = try await importAny(importRequest(user: "me"))
         #expect(await store.seeds[machine.id] == nil)
         #expect(await store.importStagings[machine.id]?.agentDisc == true)
         #expect(await store.importStagings[machine.id]?.boot == nil)
@@ -326,7 +326,7 @@ import Testing
             spec.guestTools == true
                 && spec.disks.last == DiskSpec(image: store.bundle(for: machine.id).agentDisc, readOnly: true))
         #expect(spec.disks.first?.bus == .nvme && spec.disks[1].bus == .nvme)
-        #expect(machine.account.user == "dat")
+        #expect(machine.account.user == "me")
     }
 
     @Test func aLinuxImportKeepsItsSettingsMAC() async throws {
@@ -342,7 +342,7 @@ import Testing
     @Test func aLinuxMACAnotherMachineHasIsReplaced() async throws {
         var other = MachineConfiguration(
             name: "other", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30,
-            network: .nat(macAddress: MACAddress("00:0c:29:3e:4f:51")!), account: GuestAccount(user: "dat"))
+            network: .nat(macAddress: MACAddress("00:0c:29:3e:4f:51")!), account: GuestAccount(user: "me"))
         other.createdAt = .now
         try await store.update(other)
         importer.setSurvey(.linuxSample())
@@ -364,9 +364,9 @@ import Testing
 
     @Test func aMacOSImportKeepsItsIdentifier() async throws {
         importer.setSurvey(.macOSSample())
-        let machine = try await importAny(importRequest(user: "Dat"))
+        let machine = try await importAny(importRequest(user: "Jane"))
         #expect(importer.conversions.last?.options == ImportConversion(otherDisks: true, macIdentifier: true))
-        #expect(machine.imported?.identity == .kept && machine.account.user == "Dat")
+        #expect(machine.imported?.identity == .kept && machine.account.user == "Jane")
         #expect(machine.imported?.identityWarning == ImportSurvey.macIdentityText(kept: true))
         #expect(machine.id.rawValue != Self.uuid && machine.requirements == nil)
         #expect(await store.importStagings[machine.id]?.agentDisc == false)
@@ -466,7 +466,7 @@ import Testing
 
     @Test func refreshSeedSkipsAnImport() async throws {
         importer.setSurvey(.linuxSample())
-        let machine = try await importAny(importRequest(user: "dat"))
+        let machine = try await importAny(importRequest(user: "me"))
         try await library.refreshSeed(of: machine)
         #expect(await store.rewrittenSeeds[machine.id] == nil)
     }
@@ -478,9 +478,9 @@ import Testing
         let clone = try await library.clone(
             machine, files: nil, snapshot: nil, as: "clone", isEphemeral: false, owner: nil)
         #expect(clone.imported == nil && clone.network?.macAddress != machine.network?.macAddress)
-        #expect(clone.account.user == "dat" && clone.dataDisks == machine.dataDisks)
+        #expect(clone.account.user == "me" && clone.dataDisks == machine.dataDisks)
         let seed = try #require(await store.seeds[clone.id])
-        #expect(seed.user == "dat" && seed.macAddress == clone.network?.macAddress)
+        #expect(seed.user == "me" && seed.macAddress == clone.network?.macAddress)
         #expect(
             !clone.spec(in: store.bundle(for: clone.id)).disks.contains {
                 $0.image == store.bundle(for: clone.id).agentDisc
@@ -489,7 +489,7 @@ import Testing
 
     @Test func aUserIsRefusedForAWindowsImport() async throws {
         await #expect(throws: ServiceError.machineRequestRefused(MachineRequestProblem(.user, .notForImport))) {
-            _ = try await library.beginCreation(importRequest(user: "dat"), source: try source())
+            _ = try await library.beginCreation(importRequest(user: "me"), source: try source())
         }
     }
 

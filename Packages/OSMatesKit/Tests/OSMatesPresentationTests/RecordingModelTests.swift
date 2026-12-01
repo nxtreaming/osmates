@@ -38,7 +38,7 @@ import Testing
         }
         trail = AuditTrail(
             store: auditStore, heads: FakeAuditHeads(),
-            identity: AuditTrail.Identity(build: "b", version: "1", processIdentifier: 1, account: "dat"), now: now)
+            identity: AuditTrail.Identity(build: "b", version: "1", processIdentifier: 1, account: "me"), now: now)
         recorder = SessionRecorder(store: store, source: source, audit: trail, now: now)
         source.add(Self.machine)
     }

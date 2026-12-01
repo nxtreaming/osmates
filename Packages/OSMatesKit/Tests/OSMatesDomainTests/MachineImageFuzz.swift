@@ -40,7 +40,7 @@ enum MachineImageFuzz {
             id: VirtualMachineID(UUID(uuid: (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16))),
             name: "base", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30,
             network: .nat(macAddress: MACAddress.randomLocallyAdministered(using: &generator)),
-            account: GuestAccount(user: "dat"), createdAt: Date(timeIntervalSince1970: 1_790_000_000),
+            account: GuestAccount(user: "ana"), createdAt: Date(timeIntervalSince1970: 1_790_000_000),
             templateSince: Date(timeIntervalSince1970: 1_790_000_000))
         let files = [
             MachineImageFile(path: "disk.img", size: 8 << 30), MachineImageFile(path: "nvram.bin", size: 3 << 20),

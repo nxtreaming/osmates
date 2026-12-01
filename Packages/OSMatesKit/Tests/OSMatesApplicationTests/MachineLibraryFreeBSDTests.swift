@@ -23,7 +23,7 @@ import Testing
     }
 
     @Test func stagesTheEnginesFirmwareAndNuageinitsSeed() async throws {
-        let machine = try await create(name: "bsd", user: "dat", keys: ["ssh-ed25519 AAAAC3Nza dat@mac"])
+        let machine = try await create(name: "bsd", user: "me", keys: ["ssh-ed25519 AAAAC3Nza me@mac"])
         #expect(machine.operatingSystem == .freeBSD && machine.engine == .hypervisor && machine.chosenEngine == nil)
         #expect(machine.processor == .standard && machine.secureBoot == nil && machine.rosetta == nil)
         #expect(machine.display == DisplaySpec(width: 1280, height: 800) && machine.clipboard == .off)
@@ -31,8 +31,8 @@ import Testing
         #expect(await store.stagedFirmware[machine.id] == FakeImageProvider.firmware(.edk2, version: "1"))
         #expect(await store.seeds[machine.id] == nil)
         let seed = try #require(await store.nuageinitSeeds[machine.id])
-        #expect(seed.hostname == "bsd" && seed.user == "dat")
-        #expect(seed.authorizedKeys == ["ssh-ed25519 AAAAC3Nza dat@mac"])
+        #expect(seed.hostname == "bsd" && seed.user == "me")
+        #expect(seed.authorizedKeys == ["ssh-ed25519 AAAAC3Nza me@mac"])
         #expect(seed.instanceID == machine.id.description.lowercased())
 
         let spec = machine.spec(in: store.bundle(for: machine.id))

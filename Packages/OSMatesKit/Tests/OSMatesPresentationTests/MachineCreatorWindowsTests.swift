@@ -69,7 +69,7 @@ extension MachineCreatorModelTests {
         let model = MachineCreatorModel(
             service: ForwardingService(mars),
             jobs: JobQueue(service: mars, output: FakeJobOutputStore(), host: FakeHostFileSystem()),
-            templates: try await mars.templates(), host: .fake, takenNames: [], defaultUser: "dat", availableKeys: [],
+            templates: try await mars.templates(), host: .fake, takenNames: [], defaultUser: "me", availableKeys: [],
             timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(10)))
         try choose("windows", in: model)
         await model.chooseFile(try FakeHandedFiles.make(Data("ISO".utf8), named: "Win11_Arm64.iso"))

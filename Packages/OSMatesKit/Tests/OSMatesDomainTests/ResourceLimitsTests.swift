@@ -57,7 +57,7 @@ import Testing
         let created = ResourceLimits(of: debian, host: Self.host)
         let machine = MachineConfiguration(
             name: "dev", cpuCount: 2, memorySize: 4 << 30, diskSize: 32 << 30, network: nil,
-            account: GuestAccount(user: "dat"))
+            account: GuestAccount(user: "me"))
         #expect(created == ResourceLimits(of: machine, host: Self.host))
         #expect(created.memorySizes.lowerBound == 512 << 20)
         let image = RestoreImage(

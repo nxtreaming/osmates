@@ -58,8 +58,8 @@ extension MachineLibraryTests {
             return
         }
 
-        #expect(answers.hostname == "arch" && answers.user == "dat" && answers.diskSize == 64 << 30)
-        #expect(answers.authorizedKeys == ["ssh-ed25519 AAAA dat@mac"])
+        #expect(answers.hostname == "arch" && answers.user == "me" && answers.diskSize == 64 << 30)
+        #expect(answers.authorizedKeys == ["ssh-ed25519 AAAA me@mac"])
         #expect(answers.rootPasswordHash.hasPrefix("$6$") && answers.userPasswordHash.hasPrefix("$6$"))
         #expect(answers.rootPasswordHash != answers.userPasswordHash)
         let signIn = try #require(install.signIn)
@@ -111,7 +111,7 @@ extension MachineLibraryTests {
         }
         let seed = try #require(await store.seeds[machine.id])
         #expect(answers.seed == seed, "one set of values for the installer and the machine's seed")
-        #expect(seed.hostname == "srv" && seed.user == "dat" && seed.authorizedKeys == ["ssh-ed25519 AAAA dat@mac"])
+        #expect(seed.hostname == "srv" && seed.user == "me" && seed.authorizedKeys == ["ssh-ed25519 AAAA me@mac"])
         #expect(seed.locale == given && answers.disk == "/dev/vda")
         #expect(machine.spec(in: bundle).disks.map(\.image) == [bundle.rootDisk, bundle.seed])
     }
@@ -156,7 +156,7 @@ extension MachineLibraryTests {
         }
         let seed = try #require(await store.seeds[machine.id])
         #expect(answers.seed == seed, "one set of values for the installer and the machine's seed")
-        #expect(seed.hostname == "srv" && seed.user == "dat" && seed.locale == given && answers.disk == "vda")
+        #expect(seed.hostname == "srv" && seed.user == "me" && seed.locale == given && answers.disk == "vda")
         #expect(machine.spec(in: bundle).disks.map(\.image) == [bundle.rootDisk, bundle.seed])
     }
 

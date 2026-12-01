@@ -693,7 +693,7 @@ import Testing
         let auditStore = FakeAuditStore()
         let trail = AuditTrail(
             store: auditStore, heads: FakeAuditHeads(),
-            identity: AuditTrail.Identity(build: "b", version: "1", processIdentifier: 1, account: "dat"))
+            identity: AuditTrail.Identity(build: "b", version: "1", processIdentifier: 1, account: "me"))
         await trail.open()
         var second = Self.machine
         second.id = VirtualMachineID()

@@ -354,7 +354,7 @@ import Testing
             MachineConfiguration(
                 name: "win", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
                 network: .nat(macAddress: .randomLocallyAdministered()), display: DisplaySpec(width: 1600, height: 900),
-                account: GuestAccount(user: "dat")))
+                account: GuestAccount(user: "me")))
         let engine = try await supervisor.info(of: "win", includingSpace: false)
         #expect(engine.egress?.policy == .open)
         #expect(engine.egress?.pathFollowsPolicy == false, "a Windows machine on OSMates' engine")

@@ -65,12 +65,12 @@ import Testing
     }
 
     @Test func readsAuthsByHost() async throws {
-        let auth = Data("dat:s3cret:with:colons".utf8).base64EncodedString()
+        let auth = Data("me:s3cret:with:colons".utf8).base64EncodedString()
         try write(
             #"{"auths":{"https://ghcr.io/v2/":{"auth":"\#(auth)"},"localhost:5000":{"identitytoken":"refresh"}}}"#)
         #expect(
             try await credentials.credential(for: reference("ghcr.io/acme/base"))
-                == RegistryCredential(username: "dat", secret: "s3cret:with:colons"))
+                == RegistryCredential(username: "me", secret: "s3cret:with:colons"))
         #expect(
             try await credentials.credential(for: reference("localhost:5000/base"))
                 == RegistryCredential(username: RegistryCredential.identityTokenUser, secret: "refresh"))
@@ -79,7 +79,7 @@ import Testing
 
     @Test func aRegistrysHelperComesFirst() async throws {
         try helper("pass", answer: #"{"ServerURL":"ghcr.io","Username":"helper","Secret":"from-helper"}"#)
-        let auth = Data("dat:s3cret".utf8).base64EncodedString()
+        let auth = Data("me:s3cret".utf8).base64EncodedString()
         try write(
             #"{"auths":{"ghcr.io":{"auth":"\#(auth)"}},"credsStore":"missing","credHelpers":{"ghcr.io":"pass"}}"#)
         #expect(
@@ -89,11 +89,11 @@ import Testing
     }
 
     @Test func dockerHubIsAskedForByItsIndexURL() async throws {
-        try helper("store", answer: #"{"ServerURL":"https://index.docker.io/v1/","Username":"dat","Secret":"hub"}"#)
+        try helper("store", answer: #"{"ServerURL":"https://index.docker.io/v1/","Username":"me","Secret":"hub"}"#)
         try write(#"{"credsStore":"store"}"#)
         #expect(
             try await credentials.credential(for: reference("acme/base"))
-                == RegistryCredential(username: "dat", secret: "hub"))
+                == RegistryCredential(username: "me", secret: "hub"))
         #expect(try asked("store") == "https://index.docker.io/v1/")
     }
 
@@ -149,7 +149,7 @@ import Testing
     }
 
     @Test func theSecretIsNeverInItsText() {
-        let credential = RegistryCredential(username: "dat", secret: "s3cret")
+        let credential = RegistryCredential(username: "me", secret: "s3cret")
         #expect(!"\(credential)".contains("s3cret"))
         #expect(!String(reflecting: credential).contains("s3cret"))
         #expect(

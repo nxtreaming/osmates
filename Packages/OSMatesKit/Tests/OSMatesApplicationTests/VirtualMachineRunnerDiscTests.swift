@@ -7,8 +7,8 @@ import Testing
 
 // The discs in a running machine's drives, through the runner (ADR-0152).
 extension VirtualMachineRunnerTests {
-    static let firstDisc = URL(filePath: "/Users/dat/osmdisc1.iso")
-    static let secondDisc = URL(filePath: "/Users/dat/osmdisc2.iso")
+    static let firstDisc = URL(filePath: "/Users/me/osmdisc1.iso")
+    static let secondDisc = URL(filePath: "/Users/me/osmdisc2.iso")
 
     func discMachine(
         drives: [DiscDrive] = [DiscDrive()], images: FakeDiscImages = FakeDiscImages(),
@@ -237,7 +237,7 @@ extension VirtualMachineRunnerTests {
         images.holdsOpens = true
 
         await #expect(
-            throws: ServiceError.discUnavailable(disc: "osmdisc1.iso", reason: .askingPermission(folder: "dat"))
+            throws: ServiceError.discUnavailable(disc: "osmdisc1.iso", reason: .askingPermission(folder: "me"))
         ) {
             try await runner.apply(.disc(.insert(Self.firstDisc, drive: 1, force: false)))
         }

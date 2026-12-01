@@ -8,7 +8,7 @@ import Testing
     let processes = FakeProcessMonitor()
     let identities = FakeCodeIdentity()
     let claude = FakeCodeIdentity.team(
-        "/Users/dat/.local/share/claude/versions/2.1.296", identifier: "com.anthropic.claude-code", team: "Q6L2SF6YDW",
+        "/Users/me/.local/share/claude/versions/2.1.296", identifier: "com.anthropic.claude-code", team: "Q6L2SF6YDW",
         organization: "Anthropic PBC")
 
     func owner(_ process: Int32) throws -> MachineOwner {

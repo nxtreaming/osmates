@@ -9,22 +9,22 @@ extension MachineCreatorModelTests {
     @Test func aKeyIsOneRowHoweverOftenItIsAdded() async throws {
         let model = MachineCreatorModel(
             service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake, takenNames: [],
-            defaultUser: "dat",
-            availableKeys: ["ssh-ed25519 AAAA dat@mac", "ssh-ed25519 AAAA dat@mac", "not a key at all\nreally"])
+            defaultUser: "me",
+            availableKeys: ["ssh-ed25519 AAAA me@mac", "ssh-ed25519 AAAA me@mac", "not a key at all\nreally"])
         try choose("debian-13", in: model)
-        #expect(model.keyChoices.map(\.label) == ["dat@mac"])
-        #expect(model.authorizedKeys == ["ssh-ed25519 AAAA dat@mac"])
+        #expect(model.keyChoices.map(\.label) == ["me@mac"])
+        #expect(model.authorizedKeys == ["ssh-ed25519 AAAA me@mac"])
 
-        let added = try #require(model.addKey("ssh-ed25519 BBBB dat@laptop\n"))
-        model.addKey("ssh-ed25519 BBBB dat@laptop")
+        let added = try #require(model.addKey("ssh-ed25519 BBBB me@laptop\n"))
+        model.addKey("ssh-ed25519 BBBB me@laptop")
         model.addKey("ssh-ed25519 AAAA the same key, another comment")
-        #expect(model.keyChoices.map(\.label) == ["dat@mac", "dat@laptop"])
-        #expect(model.authorizedKeys == ["ssh-ed25519 AAAA dat@mac", "ssh-ed25519 BBBB dat@laptop"])
+        #expect(model.keyChoices.map(\.label) == ["me@mac", "me@laptop"])
+        #expect(model.authorizedKeys == ["ssh-ed25519 AAAA me@mac", "ssh-ed25519 BBBB me@laptop"])
         #expect(model.addKey("") == nil && model.addKey("ssh-ed25519") == nil)
 
         model.choose(key: added.id, false)
-        #expect(model.request?.authorizedKeys == ["ssh-ed25519 AAAA dat@mac"])
-        model.addKey("ssh-ed25519 BBBB dat@laptop")
+        #expect(model.request?.authorizedKeys == ["ssh-ed25519 AAAA me@mac"])
+        model.addKey("ssh-ed25519 BBBB me@laptop")
         #expect(model.chosenKeys.contains(added.id) && model.keyChoices.count == 2)
         try choose("macos", in: model)
         #expect(model.authorizedKeys.isEmpty && model.request?.authorizedKeys == [])
@@ -34,21 +34,21 @@ extension MachineCreatorModelTests {
     @Test func optionsAndTabsReadAsSSHDReadsThem() async throws {
         let model = MachineCreatorModel(
             service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake, takenNames: [],
-            defaultUser: "dat")
+            defaultUser: "me")
         try choose("debian-13", in: model)
         let one = try #require(FakeSSHKeys.line(1).split(separator: " ").dropFirst().first)
         let two = try #require(FakeSSHKeys.line(2).split(separator: " ").dropFirst().first)
 
         let lines = [
-            "no-port-forwarding ssh-ed25519 \(one) dat@mac", "no-port-forwarding ssh-ed25519 \(two) dat@laptop",
-            "ssh-ed25519 \(one) dat@mac", "from=\"10.0.0.0/8\" ssh-ed25519 \(one) dat@mac",
-            "command=\"echo \\\"a b\\\"\",no-pty\tssh-ed25519 \(two) dat@laptop", "ssh-ed25519\t\(two)",
+            "no-port-forwarding ssh-ed25519 \(one) me@mac", "no-port-forwarding ssh-ed25519 \(two) me@laptop",
+            "ssh-ed25519 \(one) me@mac", "from=\"10.0.0.0/8\" ssh-ed25519 \(one) me@mac",
+            "command=\"echo \\\"a b\\\"\",no-pty\tssh-ed25519 \(two) me@laptop", "ssh-ed25519\t\(two)",
         ]
         for line in lines {
             try #require(model.addKey(line) != nil, "\(line)")
         }
         for duplicate in [
-            "ssh-ed25519\t\(one) \t dat@mac", "ssh-ed25519 \(one)\tanother comment", "ssh-ed25519 \(two) dat@laptop",
+            "ssh-ed25519\t\(one) \t me@mac", "ssh-ed25519 \(one)\tanother comment", "ssh-ed25519 \(two) me@laptop",
             "no-port-forwarding\tssh-ed25519 \(two)",
         ] {
             model.addKey(duplicate)
@@ -56,7 +56,7 @@ extension MachineCreatorModelTests {
 
         #expect(
             model.keyChoices.map(\.label) == [
-                "dat@mac", "dat@laptop", "dat@mac", "dat@mac", "dat@laptop", "ssh-ed25519",
+                "me@mac", "me@laptop", "me@mac", "me@mac", "me@laptop", "ssh-ed25519",
             ])
         #expect(
             model.keyChoices.map(\.options) == [
@@ -65,7 +65,7 @@ extension MachineCreatorModelTests {
             ])
         #expect(model.request?.authorizedKeys == lines)
         for refused in [
-            "command=\"echo ssh-ed25519 \(one)", "no-pty ssh-ed25519", "no-pty", "ssh-ed25519 not-base64 dat@mac",
+            "command=\"echo ssh-ed25519 \(one)", "no-pty ssh-ed25519", "no-pty", "ssh-ed25519 not-base64 me@mac",
         ] {
             #expect(model.addKey(refused) == nil, "\(refused)")
         }
@@ -75,11 +75,11 @@ extension MachineCreatorModelTests {
     @Test func anotherImportSourceClearsThePassword() async throws {
         let (model, _) = try await importModel(.sample())
         try choose(MachineTemplate.importID, in: model)
-        await model.chooseImport(try source(), at: URL(filePath: "/Users/dat/VMs/Windows 11"))
+        await model.chooseImport(try source(), at: URL(filePath: "/Users/me/VMs/Windows 11"))
         model.password = "for the first"
         model.passwordConfirmation = "for the first"
 
-        await model.chooseImport(try source(), at: URL(filePath: "/Users/dat/VMs/Windows 11 copy"))
+        await model.chooseImport(try source(), at: URL(filePath: "/Users/me/VMs/Windows 11 copy"))
 
         #expect(model.password.isEmpty && model.passwordConfirmation.isEmpty)
         #expect(model.request?.password == nil && model.importSurvey != nil)
@@ -90,7 +90,7 @@ extension MachineCreatorModelTests {
         let starts = HeldJobStarts(jobs)
         let model = MachineCreatorModel(
             service: service, jobs: starts, templates: try await supervisor.templates(), host: .fake, takenNames: [],
-            defaultUser: "dat", timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(10)))
+            defaultUser: "me", timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(10)))
         try choose("debian-13", in: model)
         try await eventually(timeout: .seconds(3)) { model.canCreate }
 

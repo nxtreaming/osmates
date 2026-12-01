@@ -22,7 +22,7 @@ import Testing
     let service: ForwardingService
     let library: LibraryModel
     let suite = "com.osmates.tests.welcome.\(UUID().uuidString)"
-    let keys = ["ssh-ed25519 AAAA dat@mac"]
+    let keys = ["ssh-ed25519 AAAA me@mac"]
 
     init() {
         self.init(host: .fake)
@@ -60,7 +60,7 @@ import Testing
     ) -> WelcomeModel {
         WelcomeModel(
             library: library, registration: registration ?? self.registration(),
-            preference: WelcomePreference(suite: suite), defaultUser: "dat", availableKeys: { [keys] in keys },
+            preference: WelcomePreference(suite: suite), defaultUser: "me", availableKeys: { [keys] in keys },
             updates: updates)
     }
 
@@ -206,7 +206,7 @@ import Testing
         let request = try #require(library.items.first { $0.name == "debian" }?.creation?.request)
         #expect(request.image == "debian-13" && request.display == nil)
         #expect(request.cpuCount == 4 && request.memorySize == 4 << 30 && request.diskSize == 32 << 30)
-        #expect(request.user == "dat" && request.authorizedKeys == keys)
+        #expect(request.user == "me" && request.authorizedKeys == keys)
         #expect(library.selectedItem?.name == "debian")
         await images.release()
         running.cancel()

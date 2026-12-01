@@ -41,17 +41,17 @@ extension VirtualMachineToolboxTests {
         #expect(image["content"]?.arrayValue?.contains { $0["type"] == "image" } == true)
         #expect(self.text(image).contains("An image of 64 x 32 pixels"))
 
-        control.guest.copyInGuest(ClipboardContent(files: ["C:\\Users\\dat\\a.txt"]))
+        control.guest.copyInGuest(ClipboardContent(files: ["C:\\Users\\me\\a.txt"]))
         #expect(
             self.text(try await harness.callTool("vm_read_clipboard", ["vm": "alpine"])).contains(
-                "C:\\Users\\dat\\a.txt"))
+                "C:\\Users\\me\\a.txt"))
 
         // Text that takes the whole budget leaves the paths to a read of their own.
-        control.guest.copyInGuest(ClipboardContent(text: long, files: ["C:\\Users\\dat\\a.txt"]))
+        control.guest.copyInGuest(ClipboardContent(text: long, files: ["C:\\Users\\me\\a.txt"]))
         let both = self.text(try await harness.callTool("vm_read_clipboard", ["vm": "alpine"]))
         #expect(both.contains("0 of them shown; read them with part: files."), "\(both.suffix(300))")
         let files = self.text(try await harness.callTool("vm_read_clipboard", ["vm": "alpine", "part": "files"]))
-        #expect(files.contains("C:\\Users\\dat\\a.txt") && !files.contains("read them with part"))
+        #expect(files.contains("C:\\Users\\me\\a.txt") && !files.contains("read them with part"))
     }
 
     @Test func refusesWithheldContent() async throws {
@@ -97,7 +97,7 @@ extension VirtualMachineToolboxTests {
 
     @Test func namesTheLockOfTheGuestsScreen() async throws {
         try await startMachine()
-        control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: true)
+        control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: true)
 
         let read = try await harness.callTool("vm_read_clipboard", ["vm": "alpine"])
         let write = try await harness.callTool("vm_write_clipboard", ["vm": "alpine", "text": "x"])
@@ -106,7 +106,7 @@ extension VirtualMachineToolboxTests {
             #expect(result["isError"] == true)
             // ADR-0104: osmatesd names the machine; the user the agent named stays the guest's, marked (ADR-0102).
             #expect(
-                text(result).contains("alpine's screen is locked with <guest-data>dat</guest-data> signed in"),
+                text(result).contains("alpine's screen is locked with <guest-data>me</guest-data> signed in"),
                 "\(text(result))")
             #expect(text(result).contains(#"call vm_sign_in with {"locked":true,"vm":"alpine"}"#), "\(text(result))")
         }
@@ -154,7 +154,7 @@ extension VirtualMachineToolboxTests {
         let info = text(try await harness.callTool("vm_info", ["vm": "alpine"]))
 
         #expect(
-            info.contains("Clipboard: shared both ways with the Mac; ready for <guest-data>dat</guest-data>."),
+            info.contains("Clipboard: shared both ways with the Mac; ready for <guest-data>me</guest-data>."),
             "\(info)")
     }
 
@@ -163,10 +163,10 @@ extension VirtualMachineToolboxTests {
         #expect(
             VirtualMachineToolbox.describe(stopped).description
                 == "Clipboard: shared both ways with the Mac; not available: The machine is not running.")
-        let locked = ClipboardStatus(sharing: .both, channel: .locked(user: "dat"))
+        let locked = ClipboardStatus(sharing: .both, channel: .locked(user: "me"))
         #expect(
             VirtualMachineToolbox.describe(locked).description
-                == "Clipboard: shared both ways with the Mac; waiting for dat to unlock the screen.")
+                == "Clipboard: shared both ways with the Mac; waiting for me to unlock the screen.")
 
         let carry = ClipboardTransfer(
             direction: .toMac, parts: [.text], bytes: 5, leftOut: [ClipboardLeftOut(.image, "It is too large.")],

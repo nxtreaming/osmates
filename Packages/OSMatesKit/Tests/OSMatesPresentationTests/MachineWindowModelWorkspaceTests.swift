@@ -32,7 +32,7 @@ import Testing
         if sandbox {
             configuration.isEphemeral = true
             configuration.workspace = WorkspaceRecord(
-                folder: "/Users/dat/app", guestPath: "/home/dat/app", isGitWorkTree: false, files: 1, bytes: 1)
+                folder: "/Users/me/app", guestPath: "/home/me/app", isGitWorkTree: false, files: 1, bytes: 1)
             try await store.update(configuration)
         }
         _ = try await supervisor.startMachine(named: "sbx")

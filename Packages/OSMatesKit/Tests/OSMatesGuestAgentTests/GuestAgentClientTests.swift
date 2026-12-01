@@ -16,7 +16,7 @@ import Testing
                 #expect(params["again"] as? Bool == false)
                 #expect(params["argv"] as? [String] == ["sh", "-c", "cat"])
                 #expect(params["env"] as? [String: String] == ["X": "1"])
-                #expect(params["user"] as? String == "dat")
+                #expect(params["user"] as? String == "me")
                 #expect(params["stdin"] as? Bool == true)
                 #expect(params["timeoutMs"] as? Int == 1500)
                 #expect(params["desktop"] as? Bool == true)
@@ -49,7 +49,7 @@ import Testing
 
         let started = try await client.startProcess(
             GuestProcessRequest(
-                ["sh", "-c", "cat"], environment: ["X": "1"], user: "dat", takesInput: true,
+                ["sh", "-c", "cat"], environment: ["X": "1"], user: "me", takesInput: true,
                 timeout: .milliseconds(1500), runsOnDesktop: true, architecture: .x64),
             id: "9f86d081884c7d65", again: false)
         let process = started.process
@@ -157,7 +157,7 @@ import Testing
                 #expect(data == Data("hello".utf8))
                 #expect(params["truncate"] as? Bool == true)
                 #expect(params["mode"] as? Int == 0o600)
-                #expect(params["owner"] as? String == "dat")
+                #expect(params["owner"] as? String == "me")
                 return .send([ScriptedAgent.result(id, [String: Any]())])
             case "file/stat":
                 return .send([ScriptedAgent.result(id, ["kind": "directory", "size": 64])])
@@ -181,7 +181,7 @@ import Testing
                 == GuestFileChunk(data: Data("name\n".utf8), isEnd: true))
         try await client.write(
             GuestFileWrite(
-                path: "/tmp/x", offset: 0, data: Data("hello".utf8), truncates: true, mode: 0o600, owner: "dat"))
+                path: "/tmp/x", offset: 0, data: Data("hello".utf8), truncates: true, mode: 0o600, owner: "me"))
         #expect(try await client.status(ofFile: "/tmp") == GuestFileStatus(kind: .directory, size: 64))
         #expect(try await client.digest(ofFile: "/tmp/x").size == 5)
         try await client.setClock(to: Date(timeIntervalSince1970: 1_800_000_000.25))
@@ -229,7 +229,7 @@ import Testing
                 ScriptedAgent.result(
                     id,
                     [
-                        "graphical": true, "user": "dat", "loginScreen": false, "locked": NSNull(),
+                        "graphical": true, "user": "me", "loginScreen": false, "locked": NSNull(),
                         "dialogs": ["elevation", "something-new"],
                     ])
             ])
@@ -238,7 +238,7 @@ import Testing
 
         #expect(
             try await client.sessionState()
-                == GuestSessionState(isGraphical: true, user: "dat", isLocked: nil, dialogs: [.elevation]))
+                == GuestSessionState(isGraphical: true, user: "me", isLocked: nil, dialogs: [.elevation]))
     }
 
     // Windows says how far its local time is from UTC (ADR-0065).
@@ -286,7 +286,7 @@ import Testing
         }
         await #expect(throws: ServiceError.guestNotSignedIn(machine: nil, atScreen: "bob", reason: "signed out")) {
             try await client.startProcess(
-                GuestProcessRequest(["whoami.exe"], user: "dat", runsOnDesktop: true), id: "00000000000000aa",
+                GuestProcessRequest(["whoami.exe"], user: "me", runsOnDesktop: true), id: "00000000000000aa",
                 again: false)
         }
         // osmatesd names the machine, which the sign-in needs (ADR-0104).
@@ -318,7 +318,7 @@ import Testing
         }
         await #expect {
             _ = try await client.startProcess(
-                GuestProcessRequest(["xfce4-terminal"], user: "dat", runsOnDesktop: true), id: "00000000000000aa",
+                GuestProcessRequest(["xfce4-terminal"], user: "me", runsOnDesktop: true), id: "00000000000000aa",
                 again: false)
         } throws: { error in
             if case .guestAgentUnavailable = error as? ServiceError { true } else { false }
@@ -336,7 +336,7 @@ import Testing
 
         await #expect {
             _ = try await client.startProcess(
-                GuestProcessRequest(["whoami.exe"], user: "dat", runsOnDesktop: true), id: "00000000000000aa",
+                GuestProcessRequest(["whoami.exe"], user: "me", runsOnDesktop: true), id: "00000000000000aa",
                 again: false)
         } throws: { error in
             if case .guestAgentUnavailable = error as? ServiceError { true } else { false }

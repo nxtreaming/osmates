@@ -251,19 +251,19 @@ import Testing
     static let day: TimeInterval = 24 * 60 * 60
 
     @Test func takesAbsoluteFoldersAndTheHomeFolder() {
-        #expect(AuditExportSetting.folder("~/Audit/", home: "/Users/dat") == "/Users/dat/Audit")
-        #expect(AuditExportSetting.folder("/Volumes/Share/./audit", home: "/Users/dat") == "/Volumes/Share/audit")
-        #expect(AuditExportSetting.folder("Audit", home: "/Users/dat") == nil)
-        #expect(AuditExportSetting.folder("/Users/dat/../root", home: "/Users/dat") == nil)
-        #expect(AuditExportSetting.folder("~other/x", home: "/Users/dat") == nil)
+        #expect(AuditExportSetting.folder("~/Audit/", home: "/Users/me") == "/Users/me/Audit")
+        #expect(AuditExportSetting.folder("/Volumes/Share/./audit", home: "/Users/me") == "/Volumes/Share/audit")
+        #expect(AuditExportSetting.folder("Audit", home: "/Users/me") == nil)
+        #expect(AuditExportSetting.folder("/Users/me/../root", home: "/Users/me") == nil)
+        #expect(AuditExportSetting.folder("~other/x", home: "/Users/me") == nil)
     }
 
     @Test func theOrganizationsKeysWinEachOnItsOwn() {
-        let person = AuditExportSetting(folder: "/Users/dat/Audit", keep: 7)
+        let person = AuditExportSetting(folder: "/Users/me/Audit", keep: 7)
         #expect(AuditExportSetting.effective(person: person, managed: ManagedAuditExport()) == person)
         #expect(
             AuditExportSetting.effective(person: person, managed: ManagedAuditExport(keep: 90))
-                == AuditExportSetting(folder: "/Users/dat/Audit", keep: 90))
+                == AuditExportSetting(folder: "/Users/me/Audit", keep: 90))
         #expect(
             AuditExportSetting.effective(person: nil, managed: ManagedAuditExport(folder: "/Library/Audit"))
                 == AuditExportSetting(folder: "/Library/Audit", keep: AuditExportSetting.defaultKeep))
@@ -276,8 +276,8 @@ import Testing
             "AuditExportFolder": .string("~/Library/Audit"), "AuditExportKeep": .integer(14),
         ])
         #expect(policy.problems.isEmpty, "\(policy.problems)")
-        let managed = ManagedAuditExport(policy, home: "/Users/dat")
-        #expect(managed == ManagedAuditExport(folder: "/Users/dat/Library/Audit", keep: 14))
+        let managed = ManagedAuditExport(policy, home: "/Users/me")
+        #expect(managed == ManagedAuditExport(folder: "/Users/me/Library/Audit", keep: 14))
         #expect(policy.managedKeys == [.auditExportFolder, .auditExportKeep])
         #expect(policy.entries.map(\.folder) == ["~/Library/Audit", nil] && policy.entries.last?.count == 14)
         #expect(policy.summary == nil)

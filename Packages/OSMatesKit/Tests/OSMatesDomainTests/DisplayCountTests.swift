@@ -94,7 +94,7 @@ import Testing
 
         var windows = MachineConfiguration(
             name: "win", operatingSystem: .windows, cpuCount: 2, memorySize: 4 << 30, diskSize: 64 << 30,
-            network: nil, display: DisplaySpec(width: 1920, height: 1200), account: GuestAccount(user: "dat"))
+            network: nil, display: DisplaySpec(width: 1920, height: 1200), account: GuestAccount(user: "me"))
         let bundle = MachineBundle(library: URL(filePath: "/tmp"), id: windows.id)
         #expect(!windows.offersDisplayCount && windows.spec(in: bundle).takesDisplayCount)
         try MachineSettingChange.displayCount(2).validate(for: windows.spec(in: bundle))
@@ -127,7 +127,7 @@ import Testing
     @Test func theConfigurationKeepsMoreThanOne() throws {
         var configuration = MachineConfiguration(
             name: "win", operatingSystem: .windows, cpuCount: 2, memorySize: 4 << 30, diskSize: 64 << 30,
-            network: nil, display: DisplaySpec(width: 1920, height: 1200), account: GuestAccount(user: "dat"))
+            network: nil, display: DisplaySpec(width: 1920, height: 1200), account: GuestAccount(user: "me"))
         MachineSettingChange.displayCount(2).apply(to: &configuration)
         #expect(configuration.displayCount == 2 && MachineDetails(configuration).displayCount == 2)
         let bundle = MachineBundle(library: URL(filePath: "/tmp"), id: configuration.id)

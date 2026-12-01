@@ -21,10 +21,10 @@ extension ClipboardSyncTests {
 
     // Nothing of the Mac's is left on the guest's clipboard to paste instead, and no archive runs.
     @Test func linuxEmptiesItsClipboardForFiles() async throws {
-        files[file: "/Users/dat/a.txt"] = Data("a".utf8)
+        files[file: "/Users/me/a.txt"] = Data("a".utf8)
         let sync = await makeSync(system: .linux)
 
-        await sync.paste(pasted(ClipboardContent(text: "a.txt", files: ["/Users/dat/a.txt"])))
+        await sync.paste(pasted(ClipboardContent(text: "a.txt", files: ["/Users/me/a.txt"])))
 
         #expect(guest.clipboardSets.map(\.content) == [ClipboardContent()])
         #expect(guest.commands.isEmpty && pressed.isEmpty)
@@ -54,7 +54,7 @@ extension ClipboardSyncTests {
         #expect(pasteboard.writes.first?.content == ClipboardContent(text: "caption"))
         #expect(await sync.status.lastCarry?.leftOut.map(\.part) == [.image])
 
-        guest.copyInGuest(ClipboardContent(files: ["/home/dat/a.txt"]), fileBytes: 1)
+        guest.copyInGuest(ClipboardContent(files: ["/home/me/a.txt"]), fileBytes: 1)
         try await eventually(timeout: .seconds(1), every: .milliseconds(5)) { pasteboard.clears.count == 1 }
         await sync.windowResignedKey()
         try await settle()

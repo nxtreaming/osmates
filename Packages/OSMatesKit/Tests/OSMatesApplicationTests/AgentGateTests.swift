@@ -139,27 +139,27 @@ import Testing
                 .transfer(
                     FileTransfer(
                         machine: machine.name, direction: .push,
-                        paths: FileCopy(host: "/Users/dat/Downloads/a.txt", guest: "/tmp/a.txt"))),
+                        paths: FileCopy(host: "/Users/me/Downloads/a.txt", guest: "/tmp/a.txt"))),
                 media: nil)
         },
         Call(name: "workspace push", asked: .copy(.toGuest), leases: true) { gate, machine in
             _ = try await gate.startJob(
                 .workspacePush(
-                    machine: machine.name, request: WorkspaceRequest(folder: "/Users/dat/Documents/app"),
+                    machine: machine.name, request: WorkspaceRequest(folder: "/Users/me/Documents/app"),
                     replace: false),
                 media: nil)
         },
         // The machine is stopped, so the diff starts and stops it.
         Call(name: "workspace diff", asked: .copy(.toMac), leases: true) { gate, machine in
             _ = try await gate.startJob(
-                .workspaceDiff(machine: machine.name, output: "/Users/dat/Downloads/app.patch"), media: nil)
+                .workspaceDiff(machine: machine.name, output: "/Users/me/Downloads/app.patch"), media: nil)
         },
         Call(name: "pull", asked: .copy(.toMac), leases: false) { gate, machine in
             _ = try await gate.startJob(
                 .transfer(
                     FileTransfer(
                         machine: machine.name, direction: .pull,
-                        paths: FileCopy(host: "/Users/dat/Downloads/a.txt", guest: "/tmp/a.txt"))),
+                        paths: FileCopy(host: "/Users/me/Downloads/a.txt", guest: "/tmp/a.txt"))),
                 media: nil)
         },
     ]
@@ -277,12 +277,12 @@ import Testing
     @Test func anAllowedFolderCoversAWorkspace() async throws {
         let machine = try await world.machine()
         try await world.grant(
-            [.hostTransfer, .lifecycle], on: .machine("dev"), folders: [FolderAllowance(path: "/Users/dat/Documents")])
+            [.hostTransfer, .lifecycle], on: .machine("dev"), folders: [FolderAllowance(path: "/Users/me/Documents")])
         let gate = world.gate(try await world.session())
         do {
             _ = try await gate.startJob(
                 .workspacePush(
-                    machine: machine.name, request: WorkspaceRequest(folder: "/Users/dat/Documents/app"),
+                    machine: machine.name, request: WorkspaceRequest(folder: "/Users/me/Documents/app"),
                     replace: false),
                 media: nil)
         } catch ServiceError.approvalPending {
@@ -291,7 +291,7 @@ import Testing
         let ticket = try await world.ticket {
             _ = try await gate.startJob(
                 .workspacePush(
-                    machine: machine.name, request: WorkspaceRequest(folder: "/Users/dat/Downloads/app"),
+                    machine: machine.name, request: WorkspaceRequest(folder: "/Users/me/Downloads/app"),
                     replace: false),
                 media: nil)
         }
@@ -299,13 +299,13 @@ import Testing
             Issue.record("A folder outside is asked about.")
             return
         }
-        #expect(copy.direction == .toGuest && copy.hostPath == "/Users/dat/Downloads/app")
+        #expect(copy.direction == .toGuest && copy.hostPath == "/Users/me/Downloads/app")
     }
 
     // ADR-0147 point 8: an export writes a file of the Mac's, whose path comes from the descriptor, asked each time.
     @Test func anExportAsksAboutItsFile() async throws {
         let machine = try await world.machine()
-        world.files.hand("dev.qcow2", from: "/Users/dat/Exports/dev.qcow2")
+        world.files.hand("dev.qcow2", from: "/Users/me/Exports/dev.qcow2")
         try await world.grant([.hostTransfer, .lifecycle], on: .machine("dev"))
         let gate = world.gate(try await world.session())
         let file = HandedSource(HandedFile(handle: FileHandle.nullDevice, name: "dev.qcow2"))
@@ -318,7 +318,7 @@ import Testing
             Issue.record("The file is asked about.")
             return
         }
-        #expect(copy.direction == .toMac && copy.hostPath == "/Users/dat/Exports/dev.qcow2")
+        #expect(copy.direction == .toMac && copy.hostPath == "/Users/me/Exports/dev.qcow2")
         #expect(copy.guestPath == "disk 1" && copy.machineName == "dev")
     }
 
@@ -327,7 +327,7 @@ import Testing
         var machine = try await world.machine()
         machine.isEphemeral = true
         machine.workspace = WorkspaceRecord(
-            folder: "/Users/dat/app", guestPath: "/home/dat/app", isGitWorkTree: false, files: 1, bytes: 1)
+            folder: "/Users/me/app", guestPath: "/home/me/app", isGitWorkTree: false, files: 1, bytes: 1)
         try await world.store.update(machine)
         try await world.run(machine)
         try await world.grant([.lifecycle], on: .machine("dev"), for: .always)
@@ -342,10 +342,10 @@ import Testing
     @Test func anAgentsDiffOfAStoppedMachineNeedsTheLifecycle() async throws {
         let machine = try await world.machine()
         try await world.grant(
-            [.hostTransfer], on: .machine("dev"), for: .always, folders: [FolderAllowance(path: "/Users/dat/Downloads")]
+            [.hostTransfer], on: .machine("dev"), for: .always, folders: [FolderAllowance(path: "/Users/me/Downloads")]
         )
         let gate = world.gate(try await world.session())
-        let diff = JobRequest.workspaceDiff(machine: machine.name, output: "/Users/dat/Downloads/a.patch")
+        let diff = JobRequest.workspaceDiff(machine: machine.name, output: "/Users/me/Downloads/a.patch")
 
         let ticket = try await world.ticket { _ = try await gate.startJob(diff, media: nil) }
         guard case .grant(let grant) = try await world.question(ticket).subject else {
@@ -378,7 +378,7 @@ import Testing
 
     // Installation media handed to a creation is a file of the Mac's, asked about each time.
     @Test func handedMediaIsAskedAbout() async throws {
-        world.files.hand("win.iso", from: "/Users/dat/Downloads/win.iso")
+        world.files.hand("win.iso", from: "/Users/me/Downloads/win.iso")
         try await world.grant([.lifecycle], on: .newMachines)
         let gate = world.gate(try await world.session())
         let creation = MachineRequest(
@@ -391,13 +391,13 @@ import Testing
 
         #expect(
             try await world.question(ticket).subject
-                == .hostFile(path: "/Users/dat/Downloads/win.iso", purpose: "installs win"))
+                == .hostFile(path: "/Users/me/Downloads/win.iso", purpose: "installs win"))
     }
 
     // A disk image by path is a file of the Mac's, asked about each time; one by URL, and user-data, ask nothing beyond
     // creating machines (ADR-0090).
     @Test func aDiskImagesPathIsAskedAboutAndItsURLIsNot() async throws {
-        world.files.hand("alpine.qcow2", from: "/Users/dat/Downloads/alpine.qcow2")
+        world.files.hand("alpine.qcow2", from: "/Users/me/Downloads/alpine.qcow2")
         try await world.grant([.lifecycle], on: .newMachines)
         let gate = world.gate(try await world.session())
         var byPath = MachineRequest(template: .linuxImage, name: "alpine")
@@ -408,7 +408,7 @@ import Testing
         }
         #expect(
             try await world.question(ticket).subject
-                == .hostFile(path: "/Users/dat/Downloads/alpine.qcow2", purpose: "becomes the disk of alpine"))
+                == .hostFile(path: "/Users/me/Downloads/alpine.qcow2", purpose: "becomes the disk of alpine"))
 
         var byURL = MachineRequest(template: .linuxImage, name: "web")
         byURL.imageURL = URL(string: "https://dl.example/os.qcow2")
@@ -420,9 +420,9 @@ import Testing
     // Another app's machine is its folder on the Mac, asked about each time; a handed file elsewhere refuses the job
     // (ADR-0117).
     @Test func anImportAsksAboutItsFolder() async throws {
-        world.files.hand("Windows 11.vmx", from: "/Users/dat/VMs/Windows 11/Windows 11.vmx")
-        world.files.hand("Windows 11.vmdk", from: "/Users/dat/VMs/Windows 11/Windows 11.vmdk")
-        world.files.hand("other.vmdk", from: "/Users/dat/Elsewhere/other.vmdk")
+        world.files.hand("Windows 11.vmx", from: "/Users/me/VMs/Windows 11/Windows 11.vmx")
+        world.files.hand("Windows 11.vmdk", from: "/Users/me/VMs/Windows 11/Windows 11.vmdk")
+        world.files.hand("other.vmdk", from: "/Users/me/Elsewhere/other.vmdk")
         try await world.grant([.lifecycle], on: .newMachines)
         let gate = world.gate(try await world.session())
         var request = MachineRequest(template: .windowsImport, name: "win")
@@ -438,7 +438,7 @@ import Testing
         }
         #expect(
             try await world.question(ticket).subject
-                == .hostFile(path: "/Users/dat/VMs/Windows 11", purpose: "is imported as win"))
+                == .hostFile(path: "/Users/me/VMs/Windows 11", purpose: "is imported as win"))
 
         await #expect(throws: ServiceError.invalidInput("The handed files do not lie in one folder.")) {
             _ = try await gate.startJob(.createMachine(request), media: source(["Windows 11.vmx", "other.vmdk"]))
@@ -448,12 +448,12 @@ import Testing
     // An import without a name, and a resume, say what the file is for without a name they do not have yet.
     func importSource() -> HandedSource {
         HandedSource(
-            folder: "/Users/dat/VMs/Windows 11", chosen: "Windows 11.vmdk", entries: ["Windows 11.vmdk"],
+            folder: "/Users/me/VMs/Windows 11", chosen: "Windows 11.vmdk", entries: ["Windows 11.vmdk"],
             files: [HandedFile(handle: FileHandle.nullDevice, name: "Windows 11.vmdk")])
     }
 
     @Test func anUnnamedImportAsksInAWholeSentence() async throws {
-        world.files.hand("Windows 11.vmdk", from: "/Users/dat/VMs/Windows 11/Windows 11.vmdk")
+        world.files.hand("Windows 11.vmdk", from: "/Users/me/VMs/Windows 11/Windows 11.vmdk")
         try await world.grant([.lifecycle], on: .newMachines)
         let gate = world.gate(try await world.session())
         var request = MachineRequest(template: .windowsImport, name: "")
@@ -463,12 +463,12 @@ import Testing
         }
         #expect(
             try await world.question(ticket).subject
-                == .hostFile(path: "/Users/dat/VMs/Windows 11/Windows 11.vmdk", purpose: "is imported as a new machine")
+                == .hostFile(path: "/Users/me/VMs/Windows 11/Windows 11.vmdk", purpose: "is imported as a new machine")
         )
     }
 
     @Test func aResumeSaysItResumesTheCreation() async throws {
-        world.files.hand("Windows 11.vmdk", from: "/Users/dat/VMs/Windows 11/Windows 11.vmdk")
+        world.files.hand("Windows 11.vmdk", from: "/Users/me/VMs/Windows 11/Windows 11.vmdk")
         try await world.grant([.lifecycle], on: .newMachines)
         let gate = world.gate(try await world.session())
         let ticket = try await world.ticket {
@@ -477,12 +477,12 @@ import Testing
         #expect(
             try await world.question(ticket).subject
                 == .hostFile(
-                    path: "/Users/dat/VMs/Windows 11/Windows 11.vmdk", purpose: "resumes the creation of windows-11"))
+                    path: "/Users/me/VMs/Windows 11/Windows 11.vmdk", purpose: "resumes the creation of windows-11"))
     }
 
     // An ISO named through a link is the file it leads to, which the person approves (ADR-0047).
     @Test func anISOThroughALinkAsksAboutItsFile() async throws {
-        world.files.hand("win.iso", from: "/Users/dat/Downloads/Win11_25H2_English_Arm64.iso")
+        world.files.hand("win.iso", from: "/Users/me/Downloads/Win11_25H2_English_Arm64.iso")
         try await world.grant([.lifecycle], on: .newMachines)
         let gate = world.gate(try await world.session())
         let creation = MachineRequest(
@@ -493,11 +493,11 @@ import Testing
         }
         #expect(
             try await world.question(ticket).subject
-                == .hostFile(path: "/Users/dat/Downloads/Win11_25H2_English_Arm64.iso", purpose: "installs win"))
+                == .hostFile(path: "/Users/me/Downloads/Win11_25H2_English_Arm64.iso", purpose: "installs win"))
     }
 
     @Test func theSurveyAsksAsTheImportDoesAndTheDiscIsThePersons() async throws {
-        world.files.hand("disk.vmdk", from: "/Users/dat/VMs/disk.vmdk")
+        world.files.hand("disk.vmdk", from: "/Users/me/VMs/disk.vmdk")
         try await world.grant([.lifecycle], on: .newMachines)
         let gate = world.gate(try await world.session())
         let ticket = try await world.ticket {
@@ -505,7 +505,7 @@ import Testing
         }
         #expect(
             try await world.question(ticket).subject
-                == .hostFile(path: "/Users/dat/VMs/disk.vmdk", purpose: "is read to import a machine"))
+                == .hostFile(path: "/Users/me/VMs/disk.vmdk", purpose: "is read to import a machine"))
         await #expect(
             throws: ServiceError.notPermitted(
                 PermissionDenial(operation: "Saving the preparation disc", reason: .personOnly))
@@ -647,7 +647,7 @@ import Testing
             { _ = try await gate.change(.clipboard(.both), of: machine.name) },
             {
                 _ = try await gate.change(
-                    .share(SharedFolder(name: "home", folder: URL(filePath: "/Users/dat"))), of: machine.name)
+                    .share(SharedFolder(name: "home", folder: URL(filePath: "/Users/me"))), of: machine.name)
             },
             { _ = try await gate.sshEndpoint(of: machine.name, user: nil, renewHostKey: false) },
             { _ = try await gate.openGuestStream(of: machine.name, port: 22) },
@@ -698,7 +698,7 @@ import Testing
         let gate = world.gate(try await world.session())
 
         for change: DiscChange in [
-            .insert(URL(filePath: "/Users/dat/osmdisc1.iso"), drive: 1, force: false), .eject(drive: 1, force: true),
+            .insert(URL(filePath: "/Users/me/osmdisc1.iso"), drive: 1, force: false), .eject(drive: 1, force: true),
         ] {
             do {
                 _ = try await gate.change(.disc(change), of: machine.name)
@@ -1004,7 +1004,7 @@ import Testing
         let clone = try await world.gate(session).cloneMachine(
             CloneRequest(
                 source: "dev", name: "copy", clipboard: .both,
-                shares: [SharedFolder(name: "home", folder: URL(filePath: "/Users/dat"))], creator: "someone else"))
+                shares: [SharedFolder(name: "home", folder: URL(filePath: "/Users/me"))], creator: "someone else"))
 
         #expect(clone.creator == session.client.key)
         #expect(clone.shares.isEmpty && clone.clipboard == .off)
@@ -1012,7 +1012,7 @@ import Testing
 
     @Test func anAgentsCloneGetsNoShares() async throws {
         var machine = try await world.machine()
-        machine.shares = [SharedFolder(name: "home", folder: URL(filePath: "/Users/dat"))]
+        machine.shares = [SharedFolder(name: "home", folder: URL(filePath: "/Users/me"))]
         try await world.store.update(machine)
         try await world.grant([.lifecycle], on: .machine("dev"))
         try await world.grant([.lifecycle], on: .newMachines)

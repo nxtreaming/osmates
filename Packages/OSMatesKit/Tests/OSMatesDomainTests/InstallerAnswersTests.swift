@@ -6,7 +6,7 @@ import Testing
 // The CIDATA drive Omarchy's ISO installs from with no questions, and OSMates' set-up beside it (ADR-0156).
 @Suite struct InstallerAnswersTests {
     let answers = OmarchyAnswers(
-        hostname: "arch", user: "dat", uid: 501, authorizedKeys: ["ssh-ed25519 AAAAC3Nza dat@mac"], diskSize: 64 << 30,
+        hostname: "arch", user: "me", uid: 501, authorizedKeys: ["ssh-ed25519 AAAAC3Nza me@mac"], diskSize: 64 << 30,
         rootPasswordHash: "$6$saltstring$root", userPasswordHash: "$6$saltstring$user")
 
     static func object(_ text: String?) throws -> [String: Any] {
@@ -21,8 +21,8 @@ import Testing
                 "osmates-setup", "osmates-install",
             ])
         #expect(answers.files["user_encrypt_installation.txt"] == "false\n")
-        #expect(answers.files["authorized_keys"] == "ssh-ed25519 AAAAC3Nza dat@mac\n")
-        #expect(answers.files["osmates-install"] == CloudInitSeed.installScript(user: "dat"))
+        #expect(answers.files["authorized_keys"] == "ssh-ed25519 AAAAC3Nza me@mac\n")
+        #expect(answers.files["osmates-install"] == CloudInitSeed.installScript(user: "me"))
         #expect(InstallerAnswers.omarchy(answers).volumeName == "cidata")
         #expect(InstallerAnswers.agentFileName == "osmates-agent")
     }
@@ -92,7 +92,7 @@ import Testing
         let credentials = try Self.object(answers.files["user_credentials.json"])
         #expect(credentials["root_enc_password"] as? String == "$6$saltstring$root")
         let user = try #require((credentials["users"] as? [[String: Any]])?.first)
-        #expect(user["username"] as? String == "dat")
+        #expect(user["username"] as? String == "me")
         #expect(user["enc_password"] as? String == "$6$saltstring$user")
         #expect(user["sudo"] as? Bool == true && (user["groups"] as? [String])?.isEmpty == true)
         #expect(!(answers.files["user_credentials.json"] ?? "").contains("\\/"), "no escaped slashes")
@@ -160,7 +160,7 @@ import Testing
 
     @Test func setUpSignsTheAccountInToOmarchysSession() {
         let script = answers.setUpScript
-        #expect(script.contains("user='dat'\n") && script.contains("autologin=/etc/sddm.conf.d/autologin.conf\n"))
+        #expect(script.contains("user='me'\n") && script.contains("autologin=/etc/sddm.conf.d/autologin.conf\n"))
         #expect(script.contains("/usr/local/share/wayland-sessions/omarchy.desktop"))
         // SDDM signs the account in again after a sign-out, as the account has no password to sign in with.
         #expect(

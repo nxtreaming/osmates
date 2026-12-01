@@ -37,7 +37,7 @@ import Testing
         var configuration = MachineConfiguration(
             name: "win", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
             network: .nat(macAddress: .randomLocallyAdministered()), display: DisplaySpec(width: 1600, height: 900),
-            account: GuestAccount(user: "dat"), egress: egress)
+            account: GuestAccount(user: "me"), egress: egress)
         configuration.credentials = grants.isEmpty ? nil : grants
         return configuration
     }

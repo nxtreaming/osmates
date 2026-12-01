@@ -92,7 +92,7 @@ extension VirtualMachineToolboxTests {
         func described(_ system: GuestOperatingSystem, _ shortcuts: ShortcutProfile?) -> String {
             var machine = MachineConfiguration(
                 name: "vm", operatingSystem: system, cpuCount: 2, memorySize: 4 << 30, diskSize: 64 << 30,
-                network: nil, account: GuestAccount(user: "dat"))
+                network: nil, account: GuestAccount(user: "me"))
             machine.shortcuts = shortcuts
             let status = VirtualMachineStatus(id: machine.id, name: machine.name, state: .stopped)
             return VirtualMachineToolbox.describe(MachineInfo(status: status, configuration: machine)).description

@@ -12,7 +12,7 @@ import Testing
     let target = FakeShareWatchTarget()
     let store = FakeShareWatchStore()
     let id = VirtualMachineID()
-    static let root = "/Users/dat/repo"
+    static let root = "/Users/me/repo"
     static let share = SharedFolder(name: "repo", folder: URL(filePath: root))
 
     // A repository's read waits on a clock that stands still, so a wait ends once the reads do.
@@ -126,7 +126,7 @@ import Testing
 
     // A hooks folder the walk passed before it reached the repository that names it.
     @Test func countsAHooksFolderThatSortsBeforeItsRepository() async throws {
-        let root = "/Users/dat/work"
+        let root = "/Users/me/work"
         let work = SharedFolder(name: "work", folder: URL(filePath: root))
         files.write("hooks/pre-commit", "#!/bin/sh\n", in: root, executable: true)
         files.write("repo/.git/HEAD", "ref: refs/heads/main\n", in: root)
@@ -148,14 +148,14 @@ import Testing
 
     @Test func leavesReadOnlySharesUnread() async throws {
         repository()
-        repository(at: "/Users/dat/docs")
+        repository(at: "/Users/me/docs")
         let watch = makeWatch()
-        let docs = SharedFolder(name: "docs", folder: URL(filePath: "/Users/dat/docs"), readOnly: true)
+        let docs = SharedFolder(name: "docs", folder: URL(filePath: "/Users/me/docs"), readOnly: true)
         await run(watch, [Self.share, docs])
-        files.write(".git/hooks/pre-commit", "changed", in: "/Users/dat/docs")
+        files.write(".git/hooks/pre-commit", "changed", in: "/Users/me/docs")
         await stop(watch)
         #expect(changes().isEmpty)
-        #expect(files.listings(in: "/Users/dat/docs").isEmpty && !files.listings(in: Self.root).isEmpty)
+        #expect(files.listings(in: "/Users/me/docs").isEmpty && !files.listings(in: Self.root).isEmpty)
         #expect(target.announced(of: id).isEmpty)
     }
 
@@ -163,19 +163,19 @@ import Testing
     // nowhere.
     @Test func followsNoLink() async throws {
         repository()
-        files.put(".git/hooks/post-merge", .link("/Users/dat/.ssh/run.sh"), in: Self.root)
-        files.put(".vscode", .link("/Users/dat/elsewhere"), in: Self.root)
-        files.put("src", .link("/Users/dat"), in: Self.root)
+        files.put(".git/hooks/post-merge", .link("/Users/me/.ssh/run.sh"), in: Self.root)
+        files.put(".vscode", .link("/Users/me/elsewhere"), in: Self.root)
+        files.put("src", .link("/Users/me"), in: Self.root)
         let watch = makeWatch()
         await run(watch)
         let scan = try #require(store.stored[id]?.shares.first?.scan)
-        #expect(scan.items[".git/hooks/post-merge"]?.mark == .link(target: "/Users/dat/.ssh/run.sh"))
+        #expect(scan.items[".git/hooks/post-merge"]?.mark == .link(target: "/Users/me/.ssh/run.sh"))
         #expect(scan.items[".vscode"]?.groups == [.agents, .editorAndShell])
         #expect(scan.items["src"] == nil)
 
         files.put(".git/hooks/post-merge", .link("/tmp/other.sh"), in: Self.root)
         files.remove(".git/hooks", in: Self.root)
-        files.put(".git/hooks", .link("/Users/dat/hooks"), in: Self.root)
+        files.put(".git/hooks", .link("/Users/me/hooks"), in: Self.root)
         await stop(watch)
         // The folder listed at the start is a link at the stop, and is not listed again.
         let listed = files.listings(in: Self.root)
@@ -272,15 +272,15 @@ import Testing
     // A share added or made writable while the machine runs joins the baseline at once.
     @Test func takesAShareAddedWhileItRuns() async throws {
         repository()
-        repository(at: "/Users/dat/web")
+        repository(at: "/Users/me/web")
         let watch = makeWatch()
         await run(watch)
-        let web = SharedFolder(name: "web", folder: URL(filePath: "/Users/dat/web"))
+        let web = SharedFolder(name: "web", folder: URL(filePath: "/Users/me/web"))
         target.set(WatchedMachine(name: "deb", shares: [Self.share, web]), for: id)
         await take(watch, .settingsChanged)
         #expect(store.stored[id]?.shares.map(\.share.name) == ["repo", "web"])
 
-        files.write(".git/hooks/pre-commit", "x", in: "/Users/dat/web", executable: true)
+        files.write(".git/hooks/pre-commit", "x", in: "/Users/me/web", executable: true)
         // Removed meanwhile, it is still compared: the guest could write it until then.
         target.set(WatchedMachine(name: "deb", shares: [Self.share]), for: id)
         await take(watch, .settingsChanged)
@@ -319,26 +319,26 @@ import Testing
 
     @Test func namesTheWritableSharesThatHoldARepository() async throws {
         repository()
-        files.write("app/.git/HEAD", "ref: refs/heads/main\n", in: "/Users/dat/projects")
-        files.write("notes.txt", "x", in: "/Users/dat/notes")
-        repository(at: "/Users/dat/docs")
+        files.write("app/.git/HEAD", "ref: refs/heads/main\n", in: "/Users/me/projects")
+        files.write("notes.txt", "x", in: "/Users/me/notes")
+        repository(at: "/Users/me/docs")
         let watch = makeWatch()
         let shares = [
-            Self.share, SharedFolder(name: "projects", folder: URL(filePath: "/Users/dat/projects")),
-            SharedFolder(name: "notes", folder: URL(filePath: "/Users/dat/notes")),
-            SharedFolder(name: "docs", folder: URL(filePath: "/Users/dat/docs"), readOnly: true),
+            Self.share, SharedFolder(name: "projects", folder: URL(filePath: "/Users/me/projects")),
+            SharedFolder(name: "notes", folder: URL(filePath: "/Users/me/notes")),
+            SharedFolder(name: "docs", folder: URL(filePath: "/Users/me/docs"), readOnly: true),
         ]
         let first = await watch.repositoryShares(among: shares, waiting: .seconds(5))
         #expect(first == ["repo", "projects"])
         // Kept: an answer that does not wait has it, and reads nothing again.
-        let listed = files.listings(in: "/Users/dat/notes").count
+        let listed = files.listings(in: "/Users/me/notes").count
         let kept = await watch.repositoryShares(among: shares)
-        #expect(kept == ["repo", "projects"] && files.listings(in: "/Users/dat/notes").count == listed)
-        files.write(".git/HEAD", "x", in: "/Users/dat/notes")
+        #expect(kept == ["repo", "projects"] && files.listings(in: "/Users/me/notes").count == listed)
+        files.write(".git/HEAD", "x", in: "/Users/me/notes")
         let stale = await watch.repositoryShares(among: shares)
         #expect(stale == ["repo", "projects"])
         let fresh = await watch.repositoryShares(among: shares, waiting: .seconds(5), fresh: true)
         #expect(fresh == ["repo", "projects", "notes"])
-        #expect(files.listings(in: "/Users/dat/docs").isEmpty)
+        #expect(files.listings(in: "/Users/me/docs").isEmpty)
     }
 }

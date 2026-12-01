@@ -17,7 +17,7 @@ import Testing
     let control: FakeMachineControl
     let library: MachineLibrary
     let supervisor: VirtualMachineSupervisor
-    static let diffs = URL(filePath: "/Users/dat/Library/Application Support/OSMates/Workspaces")
+    static let diffs = URL(filePath: "/Users/me/Library/Application Support/OSMates/Workspaces")
     static let end = WorkspaceSyncTests.record(["end": true, "scanned": 1])
 
     init() {
@@ -70,8 +70,8 @@ import Testing
         machine.isEphemeral = ephemeral
         try await store.update(machine)
         try await run(machine, worker: worker, on: supervisor)
-        host[file: "/Users/dat/app/a.txt"] = Data("a\n".utf8)
-        _ = try await supervisor.pushWorkspace(WorkspaceRequest(folder: "/Users/dat/app"), to: "sbx", replace: false) {
+        host[file: "/Users/me/app/a.txt"] = Data("a\n".utf8)
+        _ = try await supervisor.pushWorkspace(WorkspaceRequest(folder: "/Users/me/app"), to: "sbx", replace: false) {
             _ in
         }
         return try await library.machine(named: "sbx")
@@ -123,8 +123,8 @@ import Testing
         let machine = try await supervisor.clone(
             CloneRequest(source: "dev", name: "sbx", isEphemeral: true, ownerProcess: 4242))
         try await run(machine)
-        host[file: "/Users/dat/app/a.txt"] = Data("a\n".utf8)
-        _ = try await supervisor.pushWorkspace(WorkspaceRequest(folder: "/Users/dat/app"), to: "sbx", replace: false) {
+        host[file: "/Users/me/app/a.txt"] = Data("a\n".utf8)
+        _ = try await supervisor.pushWorkspace(WorkspaceRequest(folder: "/Users/me/app"), to: "sbx", replace: false) {
             _ in
         }
 
@@ -216,7 +216,7 @@ import Testing
     // A hold of the host's stays, and the stop names no diff: the machine is kept with the hold as the reason.
     @Test func aStopOfASandboxTheHostHoldsKeepsItAndSaysWhy() async throws {
         let machine = try await sandbox()
-        let hold = PauseReason.volumeLow(path: "/Users/dat/Library", resumesAt: 6 << 30)
+        let hold = PauseReason.volumeLow(path: "/Users/me/Library", resumesAt: 6 << 30)
         try await supervisor.report(.paused, detail: hold.description, pauseReason: hold, for: machine.id)
 
         #expect(try await supervisor.stop(machine.id, force: false, workspace: .take) == nil)
@@ -229,7 +229,7 @@ import Testing
         }
         #expect(
             try await library.machine(named: "sbx").workspace?.outstanding
-                == "it was paused because the volume holding /Users/dat/Library is nearly full")
+                == "it was paused because the volume holding /Users/me/Library is nearly full")
         #expect(await !isGone(machine))
     }
 
@@ -290,14 +290,14 @@ import Testing
         let machine = try await sandbox()
         control.guest.endless = [Self.agent]
         let before = control.guest.spawns
-        let first = Task { try await supervisor.diffWorkspace(of: "sbx", output: "/Users/dat/out/1.patch") { _ in } }
+        let first = Task { try await supervisor.diffWorkspace(of: "sbx", output: "/Users/me/out/1.patch") { _ in } }
         try await eventually(timeout: .seconds(20)) { control.guest.spawns > before }
         await #expect(throws: ServiceError.self) {
-            _ = try await supervisor.diffWorkspace(of: "sbx", output: "/Users/dat/out/2.patch") { _ in }
+            _ = try await supervisor.diffWorkspace(of: "sbx", output: "/Users/me/out/2.patch") { _ in }
         }
         await #expect(throws: ServiceError.self) {
             _ = try await supervisor.pushWorkspace(
-                WorkspaceRequest(folder: "/Users/dat/app"), to: "sbx", replace: true
+                WorkspaceRequest(folder: "/Users/me/app"), to: "sbx", replace: true
             ) { _ in }
         }
 
@@ -320,7 +320,7 @@ import Testing
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         launcher.exit(7)
 
-        let diff = Task { try await supervisor.diffWorkspace(of: "sbx", output: "/Users/dat/out/p.patch") { _ in } }
+        let diff = Task { try await supervisor.diffWorkspace(of: "sbx", output: "/Users/me/out/p.patch") { _ in } }
         try await eventually(timeout: .seconds(20)) { launcher.launched.count == 2 }
         _ = try await supervisor.checkIn(machine.id, worker: 8, control: control)
         try await supervisor.report(.running, detail: nil, for: machine.id)
@@ -388,7 +388,7 @@ import Testing
             try await library.machine(named: "sbx").workspace?.outstanding != nil
         }
 
-        let diff = Task { try await supervisor.diffWorkspace(of: "sbx", output: "/Users/dat/out/sbx.patch") { _ in } }
+        let diff = Task { try await supervisor.diffWorkspace(of: "sbx", output: "/Users/me/out/sbx.patch") { _ in } }
         try await eventually(timeout: .seconds(20)) { launcher.launched.count == 2 }
         let assignment = try await supervisor.checkIn(machine.id, worker: 8, control: control)
         #expect(!assignment.opensWindow)
@@ -397,7 +397,7 @@ import Testing
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         launcher.exit(8)
         let result = try await diff.value
-        #expect(result.patchPath == "/Users/dat/out/sbx.patch" && host[file: result.patchPath] != nil)
+        #expect(result.patchPath == "/Users/me/out/sbx.patch" && host[file: result.patchPath] != nil)
         try await eventually(timeout: .seconds(20)) { await isGone(machine) }
     }
 
@@ -409,11 +409,11 @@ import Testing
         try await eventually(timeout: .seconds(20)) {
             try await library.machine(named: "sbx").workspace?.outstanding != nil
         }
-        let hold = PauseReason.volumeLow(path: "/Users/dat/Library", resumesAt: 6 << 30)
+        let hold = PauseReason.volumeLow(path: "/Users/me/Library", resumesAt: 6 << 30)
         let paused = ServiceError.machinePaused(machine.id, hold.description)
         control.agentWaitRefusal = paused
 
-        let diff = Task { try await supervisor.diffWorkspace(of: "sbx", output: "/Users/dat/out/sbx.patch") { _ in } }
+        let diff = Task { try await supervisor.diffWorkspace(of: "sbx", output: "/Users/me/out/sbx.patch") { _ in } }
         try await eventually(timeout: .seconds(20)) { launcher.launched.count == 2 }
         _ = try await supervisor.checkIn(machine.id, worker: 8, control: control)
         let asked = ContinuousClock.now

@@ -110,8 +110,8 @@ class DriverTest < Minitest::Test
   def test_exec_decodes_the_programs_output
     @library.add("dev", "state" => "running")
     @library.update { |state| state["exec"] = { "exitCode" => 2, "stdout" => "out", "stderr" => "bad key" } }
-    result = @driver.exec("dev", ["/bin/sh", "-c", "exit 2"], user: "dat")
-    assert_equal ["vm", "exec", "dev", "--user", "dat", "--json", "--", "/bin/sh", "-c", "exit 2"], @library.calls.last
+    result = @driver.exec("dev", ["/bin/sh", "-c", "exit 2"], user: "me")
+    assert_equal ["vm", "exec", "dev", "--user", "me", "--json", "--", "/bin/sh", "-c", "exit 2"], @library.calls.last
     assert_equal 2, result.exit_code
     assert_equal "out", result.stdout
     assert_equal "bad key", result.stderr

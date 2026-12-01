@@ -19,7 +19,7 @@ import Testing
         let reads = Mutex<[String]>([])
         let interceptRun = Mutex<(@Sendable (GuestCommand, FakeGuestAgent) throws -> Void)?>(nil)
 
-        init(stdout: String = "/home/dat", stderr: String = "", exitCode: Int32 = 0) {
+        init(stdout: String = "/home/me", stderr: String = "", exitCode: Int32 = 0) {
             agent = FakeGuestAgent { _ in
                 GuestCommandResult(
                     exitCode: exitCode, standardOutput: Data(stdout.utf8), standardError: Data(stderr.utf8))
@@ -65,13 +65,13 @@ import Testing
 
     @Test func authorizesTheKeyAsTheAccount() async throws {
         let guest = Guest()
-        let home = try await guest.access(.linux).authorize(Self.line, as: "dat")
+        let home = try await guest.access(.linux).authorize(Self.line, as: "me")
 
-        #expect(home == "/home/dat")
+        #expect(home == "/home/me")
         let command = try #require(guest.agent.commands.first)
         #expect(Array(command.arguments.prefix(2)) == ["/bin/sh", "-c"])
         #expect(command.arguments.last?.contains("authorized_keys") == true)
-        #expect(command.user == "dat")
+        #expect(command.user == "me")
         #expect(command.standardInput == Data((Self.line + "\n").utf8))
         #expect(guest.agent.commands.count == 1, "no restorecon without SELinux")
     }
@@ -79,10 +79,10 @@ import Testing
     @Test func labelsTheKeyForSELinuxWhereItRuns() async throws {
         let guest = Guest()
         guest.agent[file: "/usr/sbin/restorecon"] = Data()
-        _ = try await guest.access(.linux).authorize(Self.line, as: "dat")
+        _ = try await guest.access(.linux).authorize(Self.line, as: "me")
 
         let restorecon = try #require(guest.agent.commands.last)
-        #expect(restorecon.arguments == ["/usr/sbin/restorecon", "-R", "/home/dat/.ssh"])
+        #expect(restorecon.arguments == ["/usr/sbin/restorecon", "-R", "/home/me/.ssh"])
         #expect(restorecon.user == nil, "as root")
     }
 
@@ -103,7 +103,7 @@ import Testing
     @Test func aFailedScriptSaysWhat() async throws {
         let guest = Guest(stdout: "", exitCode: 1)
         await #expect {
-            _ = try await guest.access(.linux).authorize(Self.line, as: "dat")
+            _ = try await guest.access(.linux).authorize(Self.line, as: "me")
         } throws: { error in
             guard case ServiceError.sshUnavailable(let reason) = error else { return false }
             return reason.contains("authorized_keys") && reason.contains("exited with 1")
@@ -191,13 +191,13 @@ import Testing
         let keys = home.appending(path: ".ssh/authorized_keys")
 
         for _ in 1...3 {
-            #expect(try await access.authorize(Self.line, as: "dat") == home.path)
+            #expect(try await access.authorize(Self.line, as: "me") == home.path)
         }
         #expect(try String(contentsOf: keys, encoding: .utf8) == Self.line + "\n")
 
         try Data("ssh-rsa AAAA x".utf8).write(to: keys)
         for _ in 1...3 {
-            _ = try await access.authorize(Self.line, as: "dat")
+            _ = try await access.authorize(Self.line, as: "me")
         }
         #expect(try String(contentsOf: keys, encoding: .utf8) == "ssh-rsa AAAA x\n\(Self.line)\n")
     }
@@ -229,7 +229,7 @@ import Testing
         ] {
             let guest = Guest(stdout: "", exitCode: exitCode)
             await #expect {
-                _ = try await guest.access(.windows).authorize(Self.line, as: "dat")
+                _ = try await guest.access(.windows).authorize(Self.line, as: "me")
             } throws: { error in
                 guard case ServiceError.sshUnavailable(let reason) = error else { return false }
                 return reason.contains("in an administrator PowerShell in dev, run: ") && reason.contains(command)
@@ -250,15 +250,15 @@ import Testing
                 "The guest agent could not add OSMates' key to administrators_authorized_keys in dev: the command "
                     + "exited with 1: Add-Content : Access is denied.")
         ) {
-            _ = try await guest.access(.windows).authorize(Self.line, as: "dat")
+            _ = try await guest.access(.windows).authorize(Self.line, as: "me")
         }
     }
 
     @Test func authorizesAWindowsAdministratorAsLocalSystem() async throws {
         let guest = Guest(stdout: "")
-        let home = try await guest.access(.windows).authorize(Self.line, as: "dat")
+        let home = try await guest.access(.windows).authorize(Self.line, as: "me")
 
-        #expect(home == "/C:/Users/dat")
+        #expect(home == "/C:/Users/me")
         let command = try #require(guest.agent.commands.first)
         #expect(
             Array(command.arguments.prefix(4)) == [
@@ -274,8 +274,8 @@ import Testing
 
     @Test(arguments: ["relative/home", "/home/d\u{1B}at", ""])
     func fallsBackToTheConventionalHome(_ printed: String) async throws {
-        #expect(try await Guest(stdout: printed).access(.linux).authorize(Self.line, as: "dat") == "/home/dat")
-        #expect(try await Guest(stdout: printed).access(.macOS).authorize(Self.line, as: "dat") == "/Users/dat")
+        #expect(try await Guest(stdout: printed).access(.linux).authorize(Self.line, as: "me") == "/home/me")
+        #expect(try await Guest(stdout: printed).access(.macOS).authorize(Self.line, as: "me") == "/Users/me")
     }
 }
 

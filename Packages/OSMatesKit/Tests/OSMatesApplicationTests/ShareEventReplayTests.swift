@@ -8,8 +8,8 @@ import Testing
 
 // The Mac's changes to a share replayed at their paths in the guest (ADR-0082 point 4).
 @Suite(.timeLimit(.minutes(1))) struct ShareEventReplayTests {
-    static let work = SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work"))
-    static let docs = SharedFolder(name: "docs", folder: URL(filePath: "/Users/dat/docs"), readOnly: true)
+    static let work = SharedFolder(name: "work", folder: URL(filePath: "/Users/me/work"))
+    static let docs = SharedFolder(name: "docs", folder: URL(filePath: "/Users/me/docs"), readOnly: true)
     static let root = SharePaths.linuxRoot
 
     let watcher = FakeFolderWatcher()
@@ -55,8 +55,8 @@ import Testing
         let replay = replay()
         await replay.serve([Self.work], root: Self.root)
         #expect(watcher.openWatches.map(\.latency) == [.milliseconds(100)])
-        file("/Users/dat/work/a.c", nanoseconds: 7)
-        watcher.send([FolderChange(path: "/Users/dat/work/a.c"), FolderChange(path: "/Users/dat/work/a.c")])
+        file("/Users/me/work/a.c", nanoseconds: 7)
+        watcher.send([FolderChange(path: "/Users/me/work/a.c"), FolderChange(path: "/Users/me/work/a.c")])
         try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { batches.count == 1 }
         #expect(batches == [[ShareReplay(path: "/mnt/osmates/work/a.c", seconds: 1_800_000_000, nanoseconds: 7)]])
     }
@@ -64,9 +64,9 @@ import Testing
     @Test func aGonePathReplaysItsFolder() async throws {
         let replay = replay()
         await replay.serve([Self.work], root: Self.root)
-        files.addFolder("/Users/dat/work/src")
-        files.setModified("/Users/dat/work/src", seconds: 1_800_000_100)
-        watcher.send([FolderChange(path: "/Users/dat/work/src/gone.c")])
+        files.addFolder("/Users/me/work/src")
+        files.setModified("/Users/me/work/src", seconds: 1_800_000_100)
+        watcher.send([FolderChange(path: "/Users/me/work/src/gone.c")])
         try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { batches.count == 1 }
         #expect(batches.first?.map(\.path) == ["/mnt/osmates/work/src"])
     }
@@ -77,10 +77,10 @@ import Testing
     func aDeletionInAShareRootReplaysTheRootOnTheEngineOnly(engine: VirtualMachineEngineKind) async throws {
         let replay = replay(engine: engine)
         await replay.serve([Self.work], root: Self.root)
-        files.addFolder("/Users/dat/work")
-        files.setModified("/Users/dat/work", seconds: 1_800_000_100)
-        file("/Users/dat/work/kept.c")
-        watcher.send([FolderChange(path: "/Users/dat/work/gone.c"), FolderChange(path: "/Users/dat/work/kept.c")])
+        files.addFolder("/Users/me/work")
+        files.setModified("/Users/me/work", seconds: 1_800_000_100)
+        file("/Users/me/work/kept.c")
+        watcher.send([FolderChange(path: "/Users/me/work/gone.c"), FolderChange(path: "/Users/me/work/kept.c")])
         try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { batches.count == 1 }
         let expected =
             engine == .virtualization
@@ -91,25 +91,25 @@ import Testing
     @Test func dropsItsOwnEchoAndTakesALaterChange() async throws {
         let replay = replay()
         await replay.serve([Self.work], root: Self.root)
-        file("/Users/dat/work/a.c")
-        watcher.send([FolderChange(path: "/Users/dat/work/a.c")])
+        file("/Users/me/work/a.c")
+        watcher.send([FolderChange(path: "/Users/me/work/a.c")])
         try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { batches.count == 1 }
-        watcher.send([FolderChange(path: "/Users/dat/work/a.c")])
+        watcher.send([FolderChange(path: "/Users/me/work/a.c")])
         try await settle()
         #expect(batches.count == 1, "the same time and size again is the replay's own")
-        file("/Users/dat/work/a.c", seconds: 1_800_000_001)
-        watcher.send([FolderChange(path: "/Users/dat/work/a.c")])
+        file("/Users/me/work/a.c", seconds: 1_800_000_001)
+        watcher.send([FolderChange(path: "/Users/me/work/a.c")])
         try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { batches.count == 2 }
     }
 
     @Test func manyPathsReplayTheirFolders() async throws {
         let replay = replay()
         await replay.serve([Self.work], root: Self.root)
-        let paths = (0...ShareReplay.maximumItems).map { "/Users/dat/work/many/f\($0)" }
+        let paths = (0...ShareReplay.maximumItems).map { "/Users/me/work/many/f\($0)" }
         for path in paths {
             file(path)
         }
-        files.addFolder("/Users/dat/work/many")
+        files.addFolder("/Users/me/work/many")
         watcher.send(paths.map { FolderChange(path: $0) })
         try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { batches.count == 1 }
         #expect(batches.first?.map(\.path) == ["/mnt/osmates/work/many"])
@@ -119,8 +119,8 @@ import Testing
     @Test func aFolderToScanAgainIsReplayed() async throws {
         let replay = replay()
         await replay.serve([Self.work], root: Self.root)
-        files.addFolder("/Users/dat/work/src")
-        watcher.send([FolderChange(path: "/Users/dat/work/src", mustScan: true)])
+        files.addFolder("/Users/me/work/src")
+        watcher.send([FolderChange(path: "/Users/me/work/src", mustScan: true)])
         try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { batches.count == 1 }
         #expect(batches.first?.map(\.path) == ["/mnt/osmates/work/src"])
     }
@@ -130,8 +130,8 @@ import Testing
         let replay = replay(system: system)
         let root = system == .windows ? "Z:\\" : Self.root
         await replay.serve([Self.docs], root: root)
-        file("/Users/dat/docs/a.txt")
-        watcher.send([FolderChange(path: "/Users/dat/docs/a.txt")])
+        file("/Users/me/docs/a.txt")
+        watcher.send([FolderChange(path: "/Users/me/docs/a.txt")])
         if system == .linux {
             try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { batches.count == 1 }
             #expect(batches.first?.allSatisfy(\.readOnly) == true)
@@ -143,12 +143,12 @@ import Testing
 
     @Test func aShareWithoutEventsAndARemovedShareAreNotWatched() async throws {
         let replay = replay()
-        let quiet = SharedFolder(name: "quiet", folder: URL(filePath: "/Users/dat/quiet"), events: false)
+        let quiet = SharedFolder(name: "quiet", folder: URL(filePath: "/Users/me/quiet"), events: false)
         await replay.serve([Self.work, Self.docs, quiet], root: Self.root)
-        #expect(watcher.openWatches.map { Set($0.folders) } == [["/Users/dat/work", "/Users/dat/docs"]])
+        #expect(watcher.openWatches.map { Set($0.folders) } == [["/Users/me/work", "/Users/me/docs"]])
         await replay.serve([Self.docs], root: Self.root)
         try await eventually(timeout: .seconds(10), every: .milliseconds(5)) {
-            watcher.openWatches.map(\.folders) == [["/Users/dat/docs"]]
+            watcher.openWatches.map(\.folders) == [["/Users/me/docs"]]
         }
         await replay.stop()
         try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { watcher.openWatches.isEmpty }
@@ -168,8 +168,8 @@ import Testing
         await replay.serve([Self.work], root: SharePaths.macOSRoot)
         for index in 1...ShareEventReplay.staleBatches {
             #expect(sent.events.withLock { $0.isEmpty }, "still on after \(index - 1) stale batches")
-            file("/Users/dat/work/a\(index).c")
-            watcher.send([FolderChange(path: "/Users/dat/work/a\(index).c")])
+            file("/Users/me/work/a\(index).c")
+            watcher.send([FolderChange(path: "/Users/me/work/a\(index).c")])
             try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { batches.count == index }
         }
         try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { sent.events.withLock { !$0.isEmpty } }
@@ -190,10 +190,10 @@ import Testing
         let replay = replay(system: .macOS)
         await replay.serve([Self.work], root: SharePaths.macOSRoot)
         for index in 1...(ShareEventReplay.staleBatches + 1) {
-            file("/Users/dat/work/a\(index).c")
-            file("/Users/dat/work/b\(index).c")
+            file("/Users/me/work/a\(index).c")
+            file("/Users/me/work/b\(index).c")
             watcher.send([
-                FolderChange(path: "/Users/dat/work/a\(index).c"), FolderChange(path: "/Users/dat/work/b\(index).c"),
+                FolderChange(path: "/Users/me/work/a\(index).c"), FolderChange(path: "/Users/me/work/b\(index).c"),
             ])
             try await eventually(timeout: .seconds(10), every: .milliseconds(5)) { batches.count == index }
         }

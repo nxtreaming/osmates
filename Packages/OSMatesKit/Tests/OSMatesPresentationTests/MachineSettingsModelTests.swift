@@ -242,7 +242,7 @@ import Testing
     @Test func sharesOnEveryLibraryMachine() async throws {
         let model = try await model(try await machine())
         #expect(model.offersShares && model.shares.isEmpty)
-        #expect(model.shareName(for: URL(filePath: "/Users/dat/src")) == "src")
+        #expect(model.shareName(for: URL(filePath: "/Users/me/src")) == "src")
         #expect(try await self.model(try await windows("win")).offersShares)
     }
 
@@ -252,7 +252,7 @@ import Testing
         control.sharesUnmounted = "its agent has not answered yet"
         let model = try await model(machine)
 
-        await model.addShare(folder: URL(filePath: "/Users/dat/src"))
+        await model.addShare(folder: URL(filePath: "/Users/me/src"))
         try await eventually(timeout: .seconds(3)) { model.shares.first?.unmounted != nil }
         #expect(model.shares.map(\.unmounted) == ["its agent has not answered yet"])
         #expect(model.shares.first?.problem == nil)
@@ -304,15 +304,15 @@ import Testing
         let model = try await model(machine)
         control.settingDelay = .milliseconds(300)
 
-        let adding = Task { await model.addShare(folder: URL(filePath: "/Users/dat/Documents")) }
+        let adding = Task { await model.addShare(folder: URL(filePath: "/Users/me/Documents")) }
         try await eventually(timeout: .seconds(3)) { model.shares.first?.isApplying == true }
         #expect(model.shares.map(\.share.name) == ["Documents"])
         await adding.value
         #expect(model.shares.first?.isApplying == false)
 
         control.settingDelay = .zero
-        control.settingRefusal = .shareUnavailable("The worker cannot open /Users/dat/Desktop: not permitted")
-        await model.addShare(folder: URL(filePath: "/Users/dat/Desktop"))
+        control.settingRefusal = .shareUnavailable("The worker cannot open /Users/me/Desktop: not permitted")
+        await model.addShare(folder: URL(filePath: "/Users/me/Desktop"))
         #expect(model.error(of: .newShare) != nil)
         #expect(!model.shares.contains { $0.share.name == "Desktop" })
     }

@@ -18,7 +18,7 @@ import Testing
     @Test func roundTripsByMachine() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let id = VirtualMachineID()
-        let share = SharedFolder(name: "repo", folder: URL(filePath: "/Users/dat/repo"))
+        let share = SharedFolder(name: "repo", folder: URL(filePath: "/Users/me/repo"))
         let scan = ShareScan(
             items: [
                 ".git/hooks/pre-commit": ShareScan.Item(mark: .file(sha256: "ab", executable: true), groups: [.hooks]),

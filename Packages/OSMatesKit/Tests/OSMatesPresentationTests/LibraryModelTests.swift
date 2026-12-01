@@ -163,7 +163,7 @@ import Testing
         // A machine osmatesd tells no one of, as when a restarted one finds it.
         let quiet = MachineConfiguration(
             name: "quiet", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, network: nil,
-            account: GuestAccount(user: "dat"))
+            account: GuestAccount(user: "me"))
         try await store.update(quiet)
 
         reconnect.yield()
@@ -177,7 +177,7 @@ import Testing
         let running = try await run(model)
         let quiet = MachineConfiguration(
             name: "quiet", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, network: nil,
-            account: GuestAccount(user: "dat"))
+            account: GuestAccount(user: "me"))
         try await store.update(quiet)
 
         service.restart(
@@ -566,7 +566,7 @@ import Testing
         try await eventually(timeout: .seconds(3)) { item(model, "win")?.needsInstallationFile == true }
         let win = try #require(item(model, "win"))
         #expect(win.neededFileKind == .machine)
-        let location = URL(filePath: "/Users/dat/VMs/Windows 11")
+        let location = URL(filePath: "/Users/me/VMs/Windows 11")
 
         await model.creationStarted(
             JobStatus(id: JobID(), kind: .createMachine, summary: "", machine: "win"), importedFrom: location)
@@ -618,8 +618,8 @@ import Testing
     @Test func aGoneCreationForgetsItsSource() async throws {
         let creation = try await waitingImport()
         let sources = FakeImportSources()
-        sources.keep(URL(filePath: "/Users/dat/VMs/Windows 11"), for: creation.id)
-        sources.keep(URL(filePath: "/Users/dat/VMs/Old"), for: VirtualMachineID())
+        sources.keep(URL(filePath: "/Users/me/VMs/Windows 11"), for: creation.id)
+        sources.keep(URL(filePath: "/Users/me/VMs/Old"), for: VirtualMachineID())
         let model = makeModel(importSources: sources)
         let running = try await run(model)
         try await eventually(timeout: .seconds(3)) { item(model, "win") != nil }
@@ -1128,7 +1128,7 @@ extension LibraryModelTests {
     @Test func showsASuspendedMachineThatStartsByResuming() throws {
         let configuration = MachineConfiguration(
             name: "dev", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, network: nil,
-            account: GuestAccount(user: "dat"))
+            account: GuestAccount(user: "me"))
         let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 1 << 30, flushed: true, networkPath: .direct)
         let status = VirtualMachineStatus(
             id: configuration.id, name: "dev", state: .suspended, suspension: suspension)
@@ -1148,7 +1148,7 @@ extension LibraryModelTests {
     @Test func offersOnlyTheEndOfItsAgentsSession() throws {
         let configuration = MachineConfiguration(
             name: "dev", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, network: nil,
-            account: GuestAccount(user: "dat"))
+            account: GuestAccount(user: "me"))
         let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 1 << 30, flushed: true, networkPath: .direct)
         for isPaused in [false, true] {
             var status = VirtualMachineStatus(

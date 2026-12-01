@@ -405,7 +405,7 @@ import Testing
                 caller: FakeInstalledApp.a.signature)
         }
         await #expect(throws: ServiceError.self) {
-            try await host.drain([:], application: "/Users/dat/Downloads/OSMates.app", caller: "bbbb2222")
+            try await host.drain([:], application: "/Users/me/Downloads/OSMates.app", caller: "bbbb2222")
         }
         #expect(!world.gate.isDraining)
     }

@@ -11,7 +11,7 @@ extension VirtualMachineRunnerTests {
 
     @Test(.timeLimit(.minutes(1))) func refusesThePersonsPasteWhilePaused() async throws {
         let (runner, machine, run, _) = try await clipboardMachine()
-        try await eventually { await runner.clipboardStatus().channel == .ready(user: "dat") }
+        try await eventually { await runner.clipboardStatus().channel == .ready(user: "me") }
         machine.emit(.paused(Self.volumeFull))
         try await eventually { await runner.clipboardStatus().channel == Self.pausedChannel }
 
@@ -19,7 +19,7 @@ extension VirtualMachineRunnerTests {
 
         #expect(machine.guest.clipboardSets.isEmpty && machine.performed.isEmpty)
         machine.emit(.resumed)
-        try await eventually { await runner.clipboardStatus().channel == .ready(user: "dat") }
+        try await eventually { await runner.clipboardStatus().channel == .ready(user: "me") }
         await runner.paste(PastedContent(content: ClipboardContent(text: "b"), isConcealed: false, changeCount: 4))
         #expect(machine.guest.clipboardSets.map(\.content.text) == ["b"])
         machine.finish(with: .stopped)
@@ -30,7 +30,7 @@ extension VirtualMachineRunnerTests {
     @Test(.timeLimit(.minutes(1))) func stopsWatchingTheGuestsClipboardWhilePaused() async throws {
         let pasteboard = FakeHostPasteboard()
         let (runner, machine, run, _) = try await clipboardMachine(sharing: .toMac, pasteboard: pasteboard)
-        try await eventually { await runner.clipboardStatus().channel == .ready(user: "dat") }
+        try await eventually { await runner.clipboardStatus().channel == .ready(user: "me") }
         await runner.windowBecameKey()
         try await eventually { machine.guest.clipboardWatches > 0 }
 
@@ -106,7 +106,7 @@ extension VirtualMachineRunnerTests {
     // the guest took no part in it.
     @Test(.timeLimit(.minutes(1))) func refusesDropsAndDragsWhilePaused() async throws {
         let files = FakeHostFileSystem()
-        files[file: "/Users/dat/a.txt"] = Data("a".utf8)
+        files[file: "/Users/me/a.txt"] = Data("a".utf8)
         let (runner, machine, run, coordinator) = try await shareMachine(shares: [Self.work], files: files)
         try await eventually { await runner.agentStatus().guest != nil }
         machine.emit(.paused(Self.volumeFull))
@@ -116,10 +116,10 @@ extension VirtualMachineRunnerTests {
         machine.guest.dragged = [report]
 
         await #expect(throws: paused) {
-            _ = try await runner.drop(["/Users/dat/a.txt"], at: DisplayPoint(x: 1, y: 1)) { _ in }
+            _ = try await runner.drop(["/Users/me/a.txt"], at: DisplayPoint(x: 1, y: 1)) { _ in }
         }
         #expect(try await runner.dragOut(at: DisplayPoint(x: 799, y: 300)).isEmpty)
-        await #expect(throws: paused) { try await runner.copyDragged(report, to: "/Users/dat/report.pdf") { _ in } }
+        await #expect(throws: paused) { try await runner.copyDragged(report, to: "/Users/me/report.pdf") { _ in } }
         #expect(machine.guest.drops.isEmpty && machine.guest.takes.isEmpty && machine.performed.isEmpty)
         machine.finish(with: .stopped)
         await run.value
@@ -128,9 +128,9 @@ extension VirtualMachineRunnerTests {
     // A paste, a drop and an input queued behind another caller's turn find the pause once they get it.
     @Test(.timeLimit(.minutes(1))) func refusesInputThatWaitedForItsTurnThroughAPause() async throws {
         let files = FakeHostFileSystem()
-        files[file: "/Users/dat/a.txt"] = Data("a".utf8)
+        files[file: "/Users/me/a.txt"] = Data("a".utf8)
         let (runner, machine, run, _) = try await clipboardMachine(files: files)
-        try await eventually { await runner.clipboardStatus().channel == .ready(user: "dat") }
+        try await eventually { await runner.clipboardStatus().channel == .ready(user: "me") }
         let (taken, take) = AsyncStream.makeStream(of: Void.self)
         let (released, release) = AsyncStream.makeStream(of: Void.self)
         let holding = Task {
@@ -140,7 +140,7 @@ extension VirtualMachineRunnerTests {
             }
         }
         for await _ in taken {}
-        let drop = Task { try await runner.drop(["/Users/dat/a.txt"], at: DisplayPoint(x: 1, y: 1)) { _ in } }
+        let drop = Task { try await runner.drop(["/Users/me/a.txt"], at: DisplayPoint(x: 1, y: 1)) { _ in } }
         let paste = Task {
             await runner.paste(PastedContent(content: ClipboardContent(text: "a"), isConcealed: false, changeCount: 3))
         }
@@ -164,12 +164,12 @@ extension VirtualMachineRunnerTests {
     // The agent already had it: it lands once the guest runs, and the pointer goes to its point.
     @Test(.timeLimit(.minutes(1))) func finishesADropTheGuestTookBeforeThePause() async throws {
         let files = FakeHostFileSystem()
-        files[file: "/Users/dat/work/a.txt"] = Data("a".utf8)
+        files[file: "/Users/me/work/a.txt"] = Data("a".utf8)
         let (runner, machine, run, coordinator) = try await shareMachine(shares: [Self.work], files: files)
         try await eventually { await runner.agentStatus().guest != nil }
         machine.guest.holdsDrops = true
         let point = DisplayPoint(x: 100, y: 200)
-        let drop = Task { try await runner.drop(["/Users/dat/work/a.txt"], at: point) { _ in } }
+        let drop = Task { try await runner.drop(["/Users/me/work/a.txt"], at: point) { _ in } }
         try await eventually { machine.guest.heldDrops == 1 }
 
         machine.emit(.paused(Self.volumeFull))

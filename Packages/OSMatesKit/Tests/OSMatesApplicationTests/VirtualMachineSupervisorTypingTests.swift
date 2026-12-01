@@ -53,7 +53,7 @@ extension VirtualMachineSupervisorTests {
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
         Task {
             try? await Task.sleep(for: .milliseconds(50))
-            control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
+            control.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
         }
         #expect(try await supervisor.signIn("win", assumingLocked: false).status == .verified)
         #expect(Array(control.performed.suffix(2)) == [.type("mật khẩu"), .press(Keystroke(.return))])

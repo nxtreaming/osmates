@@ -95,7 +95,7 @@ import Testing
     @Test func vmInfoShowsTheLineAndTheJSONCarriesIt() throws {
         let machine = MachineConfiguration(
             name: "dev", operatingSystem: .linux, cpuCount: 2, memorySize: 4 << 30, diskSize: 16 << 30,
-            network: nil, account: GuestAccount(user: "dat"), rosetta: true)
+            network: nil, account: GuestAccount(user: "me"), rosetta: true)
         let status = VirtualMachineStatus(id: machine.id, name: "dev", state: .stopped)
         let on = MachineInfo(
             status: status, configuration: machine, rosetta: RosettaStatus(on: true, availability: .installed))

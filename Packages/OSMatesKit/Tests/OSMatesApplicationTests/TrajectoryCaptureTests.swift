@@ -26,7 +26,7 @@ import Testing
         let clock = clock
         trail = AuditTrail(
             store: auditStore, heads: FakeAuditHeads(),
-            identity: AuditTrail.Identity(build: "b", version: "1", processIdentifier: 1, account: "dat"),
+            identity: AuditTrail.Identity(build: "b", version: "1", processIdentifier: 1, account: "me"),
             now: { clock.now })
         recorder = SessionRecorder(store: store, source: source, audit: trail, now: { clock.now })
         source.add(Self.machine)

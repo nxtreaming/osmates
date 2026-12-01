@@ -521,9 +521,9 @@ import Testing
     @Test func reportsWhatTheGuestShows() async throws {
         let (_, machine, run, coordinator) = try await runningMachine()
 
-        try await eventually { coordinator.events.contains(.signedIn(user: "dat")) }
+        try await eventually { coordinator.events.contains(.signedIn(user: "me")) }
         #expect(coordinator.events.first == .agentConnected(agent: "0.2.0 (aaaaaaaa)"))
-        machine.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: true, dialogs: [.elevation])
+        machine.guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: true, dialogs: [.elevation])
         try await eventually { coordinator.events.contains(.dialogShown(.elevation)) }
         #expect(coordinator.events.contains(.locked))
         machine.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
@@ -589,12 +589,12 @@ import Testing
     }
 
     @Test func turnsSessionChangesIntoEvents() {
-        let signedIn = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
+        let signedIn = GuestSessionState(isGraphical: true, user: "me", isLocked: false)
 
         #expect(
             VirtualMachineRunner.changes(from: nil, to: GuestSessionState(isGraphical: true, showsLoginScreen: true))
                 == [.loginScreen])
-        #expect(VirtualMachineRunner.changes(from: nil, to: signedIn) == [.signedIn(user: "dat")])
+        #expect(VirtualMachineRunner.changes(from: nil, to: signedIn) == [.signedIn(user: "me")])
         #expect(VirtualMachineRunner.changes(from: signedIn, to: signedIn).isEmpty)
         #expect(VirtualMachineRunner.changes(from: nil, to: GuestSessionState(isGraphical: false)).isEmpty)
     }
@@ -602,12 +602,12 @@ import Testing
     // An automatic sign-in can end between two heartbeats, so no login screen comes between.
     @Test func saysTheSameAccountSignedInAgainAfterARestart() async throws {
         let (_, machine, run, coordinator) = try await runningMachine()
-        try await eventually { coordinator.events.contains(.signedIn(user: "dat")) }
+        try await eventually { coordinator.events.contains(.signedIn(user: "me")) }
 
         machine.emit(.restarted(lastScreen: nil))
 
         try await eventually { coordinator.events.contains(.restarted(inARow: nil)) }
-        try await eventually { coordinator.events.filter { $0 == .signedIn(user: "dat") }.count == 2 }
+        try await eventually { coordinator.events.filter { $0 == .signedIn(user: "me") }.count == 2 }
         #expect(!coordinator.events.contains(.loginScreen))
         machine.finish(with: .stopped)
         await run.value

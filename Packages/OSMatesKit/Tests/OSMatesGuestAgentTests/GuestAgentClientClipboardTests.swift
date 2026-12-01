@@ -15,11 +15,11 @@ import Testing
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
-    static let folder = "C:\\Users\\dat\\AppData\\Local\\Temp\\OSMates Clipboard"
+    static let folder = "C:\\Users\\me\\AppData\\Local\\Temp\\OSMates Clipboard"
 
     static func state(sequence: Int = 4, text: Data? = nil, extra: [String: Any] = [:]) -> [String: Any] {
         var state: [String: Any] = [
-            "sequence": sequence, "origin": "guest", "concealed": false, "user": "dat", "folder": folder,
+            "sequence": sequence, "origin": "guest", "concealed": false, "user": "me", "folder": folder,
         ]
         if let text {
             state["text"] = ["bytes": text.count, "sha256": sha256(text)]
@@ -81,7 +81,7 @@ import Testing
         let state = try await client.watchClipboard(after: 3, waiting: .seconds(2))
 
         #expect(requests.all.first?.params == ["after": "3", "waitMs": "2000"])
-        #expect(state.sequence == 4 && state.origin == .guest && state.isConcealed && state.user == "dat")
+        #expect(state.sequence == 4 && state.origin == .guest && state.isConcealed && state.user == "me")
         #expect(state.folder == Self.folder)
         #expect(state.text == GuestClipboardState.Text(bytes: 2, digest: Self.sha256(Data("hi".utf8))))
         #expect(state.files == GuestClipboardState.Files(count: 1001, bytes: 5, digest: nil))
@@ -103,7 +103,7 @@ import Testing
         }
         let client = try await agent.connect()
         let state = GuestClipboardState(
-            sequence: 4, origin: .guest, user: "dat", folder: Self.folder,
+            sequence: 4, origin: .guest, user: "me", folder: Self.folder,
             text: .init(bytes: UInt64(text.count), digest: Self.sha256(text)))
         try state.validate()
 
@@ -159,7 +159,7 @@ import Testing
             await #expect(throws: ServiceError.self) { _ = try await client.readClipboard(.image, of: state) }
         } else {
             let state = GuestClipboardState(
-                sequence: 4, origin: .guest, user: "dat", folder: Self.folder,
+                sequence: 4, origin: .guest, user: "me", folder: Self.folder,
                 text: .init(bytes: 3, digest: Self.sha256(text)))
             await #expect(throws: ServiceError.self) { _ = try await client.readClipboard(.text, of: state) }
         }
@@ -182,7 +182,7 @@ import Testing
         }
         let client = try await agent.connect()
         let state = GuestClipboardState(
-            sequence: 4, origin: .guest, user: "dat", folder: Self.folder,
+            sequence: 4, origin: .guest, user: "me", folder: Self.folder,
             text: .init(bytes: 3, digest: Self.sha256(Data("abc".utf8))))
 
         await #expect(throws: ServiceError.clipboardChanged) { _ = try await client.readClipboard(.text, of: state) }
@@ -194,19 +194,19 @@ import Testing
         let agent = try ScriptedAgent { id, _, _, _ in
             .send([
                 ScriptedAgent.error(
-                    id, code: -32008, message: "dat's screen is locked", details: ["user": "dat", "locked": true])
+                    id, code: -32008, message: "me's screen is locked", details: ["user": "me", "locked": true])
             ])
         }
         let client = try await agent.connect()
 
-        await #expect(throws: ServiceError.guestScreenLocked(machine: nil, user: "dat")) {
+        await #expect(throws: ServiceError.guestScreenLocked(machine: nil, user: "me")) {
             _ = try await client.watchClipboard(after: nil, waiting: .zero)
         }
-        await #expect(throws: ServiceError.guestScreenLocked(machine: nil, user: "dat")) {
+        await #expect(throws: ServiceError.guestScreenLocked(machine: nil, user: "me")) {
             _ = try await client.setClipboard(ClipboardContent(text: "x"), origin: .host, concealed: false)
         }
         #expect(
-            ServiceError.guestScreenLocked(machine: nil, user: "dat").naming("win").explanation.actions == [
+            ServiceError.guestScreenLocked(machine: nil, user: "me").naming("win").explanation.actions == [
                 .signIn(machine: "win", locked: true)
             ])
         #expect(client.isConnected)
