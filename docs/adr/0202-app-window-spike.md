@@ -143,5 +143,13 @@ date: 2026-11-13
   and the answer carries the alpha. `through` says the keyed window's pixel there is clear; it is not a measured
   click through. The context's line on AppKit's hit testing stands until the next `app-window` run prints the
   desktop's alpha: at 0, it does not hold for this query.
+- Point 1 is amended on 2026-12-01: a Release build compiles none of the spike's host-side support either. `#if DEBUG`
+  holds `InputLatency`, `KeyColour`, `FrameDifference`, `WindowPixel`, `DisplayCut`, `ShownFrame`,
+  `DisplayCompanionView` and `HypervisorDisplayView.companion(_:)`; a companion's cut, key, timing and wakes in
+  `FramebufferView` and `MachineDisplay`; `DisplayMapping.crop`; `AppWindowList` and `AppWindowApp`; and
+  `GuestAgentClient.watchWindows`. `DisplayRect` stays in every build, as the machine window's mapping uses it. The
+  tests of that code and the `windows/watch` call of `agent-replies` sit behind the same condition, and
+  `AppWindowSpikeSwitchTests` checks that these names appear only on Debug lines. The agent's `windows/watch`
+  (point 2) stays in every build.
 
 Tests: `AppWindowListTests`, `AppWindowWatchTests`, `FramebufferCropTests`, `KeyColourTests`, `WindowPixelTests`, `FrameDifferenceTests`, `InputLatencyTests`, `MachineDisplayTests.twoObserversEachWakeOnce`, `MachineDisplayTests.sharesOneImagePerFrame`, `AppWindowSpikeSwitchTests`, `GuestAgentFuzzTests`, `WindowsSuitePlanTests.runsTheAppWindowSpikeOnlyWhenNamed`, `app_windows::tests`, `app_windows::list::tests`, `IntegrationTests.Windows`, `app-window`.
