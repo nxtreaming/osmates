@@ -1,8 +1,7 @@
 name: Homebrew cask
 
 # The cask through brew style, brew audit --strict and livecheck against a fixture appcast, when its files change
-# (ADR-0127). Homebrew changes its rules on its own schedule, so this fails a pull request or the tap job, never a
-# release's disk image.
+# (ADR-0127). Homebrew changes its rules on its own schedule, so this fails a pull request, never a release's disk image.
 on:
   push:
     branches: [main]
