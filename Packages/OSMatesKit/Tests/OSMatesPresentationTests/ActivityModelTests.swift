@@ -437,7 +437,9 @@ import Testing
         let tail = Task { await model.tail() }
         defer { tail.cancel() }
         try await waitUntil { spy.queries.withLock { $0.contains { $0.wait > .zero } } }
-        _ = try await recorded.createMachine(request("second"))
+        let second = try await recorded.createMachine(request("second"))
+        // The picker can count the library's read before the tail took the record, which would read again below.
+        try await waitUntil { model.rows.contains { $0.op == "created" && $0.machine?.id == second.id } }
         try await waitUntil { model.machines.choices.count == 3 }
         #expect(spy.machinesAsked.withLock { $0 } == 0)
 

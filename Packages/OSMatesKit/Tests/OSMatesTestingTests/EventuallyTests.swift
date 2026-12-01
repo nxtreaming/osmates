@@ -11,7 +11,7 @@ import Testing
             } >= 3
         }
 
-        #expect(checks.value == 4, "three looks, then the one it requires")
+        #expect(checks.value == 3, "no look after the one that held")
     }
 
     @Test func failsAtTheCallersLineAndStopsThere() async throws {

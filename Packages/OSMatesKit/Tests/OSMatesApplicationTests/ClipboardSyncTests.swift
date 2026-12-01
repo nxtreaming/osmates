@@ -116,7 +116,7 @@ final class Hook: Sendable {
         await sync.windowBecameKey()
         try await settle()
         guest.copyInGuest(ClipboardContent(text: "from the guest"))
-        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) { pasteboard.writes.count == 1 }
+        try await eventually(every: .milliseconds(5)) { pasteboard.writes.count == 1 }
 
         await sync.paste(
             pasted(ClipboardContent(text: "from the guest"), changeCount: pasteboard.writes[0].changeCount))
@@ -170,7 +170,7 @@ final class Hook: Sendable {
         guest.copyInGuest(ClipboardContent(files: ["Z:\\work\\b.txt"]), fileBytes: 1)
         try await settle()
         await sync.windowResignedKey()
-        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) { pasteboard.writes.count == 1 }
+        try await eventually(every: .milliseconds(5)) { pasteboard.writes.count == 1 }
         #expect(pasteboard.writes.first?.content.files == ["/Users/me/work/b.txt"])
         #expect(guest.commands.isEmpty, "nothing is packed")
     }
@@ -212,7 +212,7 @@ final class Hook: Sendable {
         await sync.windowBecameKey()
         try await settle()
         guest.copyInGuest(ClipboardContent(text: "huge"), textBytes: UInt64(ClipboardLimits.maximumText) + 1)
-        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) { pasteboard.clears.count == 1 }
+        try await eventually(every: .milliseconds(5)) { pasteboard.clears.count == 1 }
         #expect(pasteboard.writes.isEmpty)
     }
 
@@ -226,7 +226,7 @@ final class Hook: Sendable {
         #expect(pasteboard.writes.isEmpty, "what the guest held when the window became key does not cross")
 
         guest.copyInGuest(ClipboardContent(text: "one\r\ntwo"))
-        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) { pasteboard.writes.count == 1 }
+        try await eventually(every: .milliseconds(5)) { pasteboard.writes.count == 1 }
         #expect(pasteboard.writes.first?.content == ClipboardContent(text: "one\ntwo"))
         #expect(await sync.status.lastCarry?.direction == .toMac)
 
@@ -249,7 +249,7 @@ final class Hook: Sendable {
         await sync.observeAgent(drives: false)
         try await settle()
         guest.copyInGuest(ClipboardContent(text: "the person's"))
-        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) { pasteboard.writes.count == 1 }
+        try await eventually(every: .milliseconds(5)) { pasteboard.writes.count == 1 }
         #expect(pasteboard.writes.first?.content == ClipboardContent(text: "the person's"))
     }
 
@@ -265,7 +265,7 @@ final class Hook: Sendable {
         #expect(pasteboard.writes.isEmpty)
         await sync.windowResignedKey()
 
-        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) { pasteboard.writes.count == 1 }
+        try await eventually(every: .milliseconds(5)) { pasteboard.writes.count == 1 }
         let paths = try #require(pasteboard.writes.first?.content.files)
         #expect(paths.count == 1 && paths[0].hasPrefix(folder + "/") && paths[0].hasSuffix("/Báo cáo.docx"))
         #expect(pasteboard.clears.count == 1, "the pasteboard is empty while the files copy")
@@ -286,7 +286,7 @@ final class Hook: Sendable {
 
         await sync.windowResignedKey()
 
-        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) { pasteboard.writes.count == 1 }
+        try await eventually(every: .milliseconds(5)) { pasteboard.writes.count == 1 }
         let copy = try #require(files.fromGuest.first)
         #expect(files.fromGuest.count == 1)
         #expect(copy.path.hasPrefix(folder + "/") && copy.unpacking == .items(["a.txt"]))
@@ -311,12 +311,12 @@ final class Hook: Sendable {
         await sync.windowBecameKey()
         try await settle()
         guest.copyInGuest(ClipboardContent(text: "same"))
-        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) { pasteboard.writes.count == 1 }
+        try await eventually(every: .milliseconds(5)) { pasteboard.writes.count == 1 }
 
         _ = pasteboard.copyOnTheMac()
         guest.copyInGuest(ClipboardContent(text: "same"))
 
-        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) { pasteboard.writes.count == 2 }
+        try await eventually(every: .milliseconds(5)) { pasteboard.writes.count == 2 }
         #expect(pasteboard.writes.last?.content == ClipboardContent(text: "same"))
     }
 
@@ -331,7 +331,7 @@ final class Hook: Sendable {
 
         await sync.windowResignedKey()
 
-        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) {
+        try await eventually(every: .milliseconds(5)) {
             if case .failed = await sync.status.channel { true } else { false }
         }
         #expect(pasteboard.writes.isEmpty)
@@ -354,7 +354,7 @@ final class Hook: Sendable {
             guest.copyInGuest(ClipboardContent(files: ["C:\\Users\\me\\a.txt"]), fileBytes: 1)
             try await settle()
             await sync.windowResignedKey()
-            try await eventually(timeout: .seconds(1), every: .milliseconds(5)) { guest.commands.count == before + 1 }
+            try await eventually(every: .milliseconds(5)) { guest.commands.count == before + 1 }
             try await settle()
         }
 
@@ -390,7 +390,7 @@ final class Hook: Sendable {
         #expect(await sync.status.channel == .unavailable("the machine is paused: \(Self.fullVolume)"))
 
         await sync.observePause(nil)
-        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) { pasteboard.writes.count == 1 }
+        try await eventually(every: .milliseconds(5)) { pasteboard.writes.count == 1 }
         try await settle()
         #expect(guest.commands.count == 1, "one copy")
         #expect(await sync.status.channel == .ready(user: "me"))
@@ -415,7 +415,7 @@ final class Hook: Sendable {
 
         await sync.windowResignedKey()
 
-        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) { pasteboard.writes.count == 1 }
+        try await eventually(every: .milliseconds(5)) { pasteboard.writes.count == 1 }
         #expect(guest.commands.count == 1)
         #expect(await sync.status.channel == .unavailable("the machine is paused: \(Self.fullVolume)"))
     }
@@ -442,7 +442,7 @@ final class Hook: Sendable {
         try await settle()
 
         guest.copyInGuest(ClipboardContent(text: "same"))
-        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) { pasteboard.writes.count == 1 }
+        try await eventually(every: .milliseconds(5)) { pasteboard.writes.count == 1 }
         guest.renderInGuest()
         try await settle()
 
@@ -481,7 +481,7 @@ final class Hook: Sendable {
         await sync.windowBecameKey()
         try await settle()
         guest.copyInGuest(ClipboardContent(text: "a token"), concealed: true)
-        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) { pasteboard.writes.count == 1 }
+        try await eventually(every: .milliseconds(5)) { pasteboard.writes.count == 1 }
         #expect(pasteboard.writes.first?.concealed == true)
     }
 
@@ -515,7 +515,7 @@ final class Hook: Sendable {
 
         guest.clipboardRefusal = .guestFeatureUnavailable("the agent cannot read the clipboard in these guests")
         await sync.windowBecameKey()
-        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) {
+        try await eventually(every: .milliseconds(5)) {
             await sync.status.channel == .unavailable("the agent cannot read the clipboard in these guests")
         }
     }
@@ -528,7 +528,7 @@ final class Hook: Sendable {
 
         guest.session = GuestSessionState(isGraphical: true, user: nil, showsLoginScreen: true)
 
-        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) {
+        try await eventually(every: .milliseconds(5)) {
             await sync.status.channel == .waitingForSignIn
         }
     }
@@ -540,7 +540,7 @@ final class Hook: Sendable {
         try await settle()
 
         guest.session = GuestSessionState(isGraphical: true, user: "me", isLocked: true)
-        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) {
+        try await eventually(every: .milliseconds(5)) {
             await sync.status.channel == .locked(user: "me")
         }
         let watches = guest.clipboardWatches
@@ -552,7 +552,7 @@ final class Hook: Sendable {
         #expect(await sync.status.channel == .ready(user: "me"))
         try await settle()
         guest.copyInGuest(ClipboardContent(text: "carried"))
-        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) { pasteboard.writes.count == 1 }
+        try await eventually(every: .milliseconds(5)) { pasteboard.writes.count == 1 }
         #expect(pasteboard.writes.first?.content == ClipboardContent(text: "carried"))
 
         await sync.observe(agentIsReady: true, user: "me", isLocked: true)
@@ -575,7 +575,7 @@ final class Hook: Sendable {
 
         guest.copyInGuest(ClipboardContent(text: "after the reconnection"))
 
-        try await eventually(timeout: .seconds(1), every: .milliseconds(5)) { pasteboard.writes.count == 1 }
+        try await eventually(every: .milliseconds(5)) { pasteboard.writes.count == 1 }
         #expect(pasteboard.writes.first?.content == ClipboardContent(text: "after the reconnection"))
     }
 }
