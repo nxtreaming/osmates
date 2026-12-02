@@ -1,4 +1,5 @@
 import Darwin
+import OSMatesExpectations
 import OSMatesPlatform
 import OSMatesTesting
 import Synchronization

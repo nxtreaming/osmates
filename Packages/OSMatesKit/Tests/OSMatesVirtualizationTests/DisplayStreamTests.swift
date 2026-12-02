@@ -2,6 +2,7 @@ import AppKit
 import CoreMedia
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 @preconcurrency import ScreenCaptureKit
 import Synchronization

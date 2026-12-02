@@ -65,7 +65,7 @@ source dependencies explicit ([ADR-0004](adr/0004-layered-architecture.md)).
 | Sound and video | `OSMatesAudio`, `OSMatesAudioRealtime`, `OSMatesVideo` |
 | Remote access and reports | `OSMatesRemote`, `OSMatesReports` |
 | Notices and build metadata | `OSMatesSBOM`, `OSMatesThirdParty` |
-| Test support | `OSMatesTesting` |
+| Test support | `OSMatesTesting`, `OSMatesExpectations` |
 
 The [layers](#layers) section describes each module and its permitted package dependencies. The package also contains
 the `CLibTPMS` and `CVirgl` binary targets and three small test executables. A second local package,
@@ -725,6 +725,12 @@ decisions without launching a VM, while integration tests compose real adapters.
 guest strings stay bounded and marked through the same results a client receives
 ([ADR-0004](adr/0004-layered-architecture.md), [ADR-0038](adr/0038-xcode-test-plan.md),
 [ADR-0102](adr/0102-guest-content-is-marked-and-bounded.md)).
+
+### `OSMatesExpectations`
+
+Expectations holds the package tests' helpers built on Swift Testing, such as `eventually`. It depends on no other
+module. `OSMatesTesting` does not import Swift Testing, since the UI tests link it and Xcode makes Swift Testing
+unavailable in a UI test bundle.
 
 ### Test executables
 

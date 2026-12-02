@@ -160,6 +160,8 @@ let package = Package(
         .target(
             name: "OSMatesTesting",
             dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain", "OSMatesGPU", "OSMatesScanout"]),
+        // Helpers on Swift Testing, apart from OSMatesTesting: Xcode makes Testing unavailable to UI test bundles.
+        .target(name: "OSMatesExpectations"),
         // Saves and restores a small machine's vCPUs and GIC across two processes with the engine's code (ADR-0064).
         // It imports OSMatesHypervisor for testing, so it builds in Debug; `make integration` signs it.
         .executableTarget(
@@ -173,28 +175,40 @@ let package = Package(
         .testTarget(
             name: "OSMatesDomainTests", dependencies: ["OSMatesDomain", "OSMatesTesting"],
             resources: [.copy("Fixtures")]),
-        .testTarget(name: "OSMatesApplicationTests", dependencies: ["OSMatesApplication", "OSMatesTesting"]),
+        .testTarget(
+            name: "OSMatesApplicationTests",
+            dependencies: ["OSMatesApplication", "OSMatesExpectations", "OSMatesTesting"]),
         .testTarget(
             name: "OSMatesXPCTests",
-            dependencies: ["OSMatesXPC", "OSMatesContracts", "OSMatesApplication", "OSMatesMCP", "OSMatesTesting"],
+            dependencies: [
+                "OSMatesXPC", "OSMatesContracts", "OSMatesApplication", "OSMatesExpectations", "OSMatesMCP",
+                "OSMatesTesting",
+            ],
             resources: [.copy("Fixtures")]),
         .testTarget(
-            name: "OSMatesMCPTests", dependencies: ["OSMatesMCP", "OSMatesApplication", "OSMatesTesting"],
+            name: "OSMatesMCPTests",
+            dependencies: ["OSMatesMCP", "OSMatesApplication", "OSMatesExpectations", "OSMatesTesting"],
             resources: [.copy("Fixtures")]),
         .testTarget(
             name: "OSMatesClientsTests",
-            dependencies: ["OSMatesClients", "OSMatesAPI", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
+            dependencies: [
+                "OSMatesClients", "OSMatesAPI", "OSMatesApplication", "OSMatesDomain", "OSMatesExpectations",
+                "OSMatesTesting",
+            ]),
         .testTarget(
             name: "OSMatesACPTests",
-            dependencies: ["OSMatesACP", "OSMatesApplication", "OSMatesDomain", "OSMatesMCP", "OSMatesTesting"]),
+            dependencies: [
+                "OSMatesACP", "OSMatesApplication", "OSMatesDomain", "OSMatesExpectations", "OSMatesMCP",
+                "OSMatesTesting",
+            ]),
         .testTarget(
             name: "OSMatesStorageTests",
             dependencies: ["OSMatesStorage", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(
             name: "OSMatesPlatformTests",
             dependencies: [
-                "OSMatesPlatform", "OSMatesApplication", "OSMatesClients", "OSMatesDomain", "OSMatesMCP",
-                "OSMatesProcess", "OSMatesSignatureProbe", "OSMatesTesting",
+                "OSMatesPlatform", "OSMatesApplication", "OSMatesClients", "OSMatesDomain", "OSMatesExpectations",
+                "OSMatesMCP", "OSMatesProcess", "OSMatesSignatureProbe", "OSMatesTesting",
             ],
             resources: [.copy("Fixtures")]),
         .testTarget(name: "OSMatesProcessTests", dependencies: ["OSMatesProcess"]),
@@ -206,7 +220,9 @@ let package = Package(
             resources: [.copy("Fixtures")]),
         .testTarget(
             name: "OSMatesHypervisorTests",
-            dependencies: ["OSMatesHypervisor", "OSMatesGPU", "OSMatesScanout", "OSMatesTesting"]),
+            dependencies: [
+                "OSMatesHypervisor", "OSMatesExpectations", "OSMatesGPU", "OSMatesScanout", "OSMatesTesting",
+            ]),
         .testTarget(name: "OSMatesAccessoriesTests", dependencies: ["OSMatesAccessories", "OSMatesApplication"]),
         // The renderer's tests load ANGLE from Frameworks.
         .testTarget(
@@ -214,16 +230,18 @@ let package = Package(
         .testTarget(
             name: "OSMatesVirtualizationTests",
             dependencies: [
-                "OSMatesVirtualization", "OSMatesApplication", "OSMatesDomain", "OSMatesGPU", "OSMatesScanout",
-                "OSMatesTesting",
+                "OSMatesVirtualization", "OSMatesApplication", "OSMatesDomain", "OSMatesExpectations", "OSMatesGPU",
+                "OSMatesScanout", "OSMatesTesting",
             ]),
         .testTarget(
             name: "OSMatesScanoutTests",
-            dependencies: ["OSMatesScanout", "OSMatesGPU", "OSMatesVirgl", "OSMatesTesting"]),
+            dependencies: ["OSMatesScanout", "OSMatesExpectations", "OSMatesGPU", "OSMatesVirgl", "OSMatesTesting"]),
         .testTarget(name: "OSMatesVmnetTests", dependencies: ["OSMatesVmnet", "OSMatesDomain"]),
         .testTarget(
             name: "OSMatesEgressTests",
-            dependencies: ["OSMatesEgress", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
+            dependencies: [
+                "OSMatesEgress", "OSMatesApplication", "OSMatesDomain", "OSMatesExpectations", "OSMatesTesting",
+            ]),
         .testTarget(
             name: "OSMatesCredentialProxyTests",
             dependencies: [
@@ -232,10 +250,12 @@ let package = Package(
                 .product(name: "SwiftASN1", package: "swift-asn1"),
             ]),
         .testTarget(name: "OSMatesFUSETests", dependencies: ["OSMatesFUSE", "OSMatesDomain", "OSMatesTesting"]),
-        .testTarget(name: "OSMatesTPMTests", dependencies: ["OSMatesTPM", "OSMatesTesting"]),
+        .testTarget(name: "OSMatesTPMTests", dependencies: ["OSMatesTPM", "OSMatesExpectations", "OSMatesTesting"]),
         .testTarget(
             name: "OSMatesSecurityKeyTests",
-            dependencies: ["OSMatesSecurityKey", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
+            dependencies: [
+                "OSMatesSecurityKey", "OSMatesApplication", "OSMatesDomain", "OSMatesExpectations", "OSMatesTesting",
+            ]),
         .testTarget(name: "OSMatesVisionTests", dependencies: ["OSMatesVision", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(
             name: "OSMatesLanguageModelTests",
@@ -244,16 +264,19 @@ let package = Package(
             name: "OSMatesPresentationTests",
             dependencies: [
                 "OSMatesPresentation", "OSMatesApplication", "OSMatesClients", "OSMatesContracts", "OSMatesDomain",
-                "OSMatesInterface", "OSMatesMCP", "OSMatesSBOM", "OSMatesTesting",
+                "OSMatesExpectations", "OSMatesInterface", "OSMatesMCP", "OSMatesSBOM", "OSMatesTesting",
             ]),
         // Its screenshot suites write PNGs only when OSMATES_SCREENSHOTS names a folder, as `make screenshots` does.
         .testTarget(
             name: "OSMatesInterfaceTests",
-            dependencies: ["OSMatesInterface", "OSMatesDomain", "OSMatesPresentation", "OSMatesSBOM", "OSMatesTesting"]),
+            dependencies: [
+                "OSMatesInterface", "OSMatesDomain", "OSMatesExpectations", "OSMatesPresentation", "OSMatesSBOM",
+                "OSMatesTesting",
+            ]),
         .testTarget(
             name: "OSMatesGuestAgentTests",
             dependencies: ["OSMatesGuestAgent", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
-        .testTarget(name: "OSMatesTestingTests", dependencies: ["OSMatesTesting"]),
+        .testTarget(name: "OSMatesTestingTests", dependencies: ["OSMatesTesting", "OSMatesExpectations"]),
         .testTarget(
             name: "OSMatesAPITests",
             dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesClients", "OSMatesTesting"],
@@ -262,7 +285,9 @@ let package = Package(
             name: "OSMatesAudioTests", dependencies: ["OSMatesAudio", "OSMatesAudioRealtime", "OSMatesDomain"]),
         .testTarget(
             name: "OSMatesVideoTests",
-            dependencies: ["OSMatesVideo", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
+            dependencies: [
+                "OSMatesVideo", "OSMatesApplication", "OSMatesDomain", "OSMatesExpectations", "OSMatesTesting",
+            ]),
         .testTarget(name: "OSMatesSSHTests", dependencies: ["OSMatesSSH", "OSMatesDomain"]),
         .testTarget(
             name: "OSMatesSBOMTests", dependencies: ["OSMatesSBOM", "OSMatesDomain"], resources: [.copy("Fixtures")]),
@@ -270,8 +295,8 @@ let package = Package(
             name: "OSMatesRemoteTests",
             dependencies: [
                 // The page's keys, commands and words are checked against the app's own.
-                "OSMatesRemote", "OSMatesApplication", "OSMatesDomain", "OSMatesInterface", "OSMatesMCP",
-                "OSMatesPlatform", "OSMatesPresentation", "OSMatesTesting",
+                "OSMatesRemote", "OSMatesApplication", "OSMatesDomain", "OSMatesExpectations", "OSMatesInterface",
+                "OSMatesMCP", "OSMatesPlatform", "OSMatesPresentation", "OSMatesTesting",
                 .product(name: "NIOEmbedded", package: "swift-nio"),
                 .product(name: "X509", package: "swift-certificates"),
                 .product(name: "SwiftASN1", package: "swift-asn1"),

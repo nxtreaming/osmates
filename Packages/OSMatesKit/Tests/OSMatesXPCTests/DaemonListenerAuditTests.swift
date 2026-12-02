@@ -2,6 +2,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesContracts
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesTesting
 import Synchronization
 import Testing

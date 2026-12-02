@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesExpectations
 import OSMatesGPU
 import OSMatesTesting
 import Synchronization

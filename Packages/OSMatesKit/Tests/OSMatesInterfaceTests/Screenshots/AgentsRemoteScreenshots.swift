@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesInterface
 import OSMatesPresentation
 import OSMatesTesting

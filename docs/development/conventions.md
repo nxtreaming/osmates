@@ -198,6 +198,8 @@ arguments and structured content, and the error codes are one API, versioned by 
 - **Tests.**
   - Use Swift Testing, except in `OSMatesUITests`, which uses XCTest and XCUIAutomation as Apple advises for UI
     tests.
+  - Keep `import Testing` out of `OSMatesTesting`: the UI tests link it, and Xcode makes Swift Testing unavailable in
+    a UI test bundle. Helpers built on Swift Testing, such as `eventually`, go in `OSMatesExpectations`.
   - Test new use cases and domain rules with fakes in `Packages/OSMatesKit/Tests`.
   - Add a new unit test target to `UnitTests.xctestplan` in Xcode.
   - Cover behavior that needs a signed build or a VM in `OSMatesIntegrationTests`.
