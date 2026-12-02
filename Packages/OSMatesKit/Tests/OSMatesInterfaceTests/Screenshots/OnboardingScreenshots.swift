@@ -11,12 +11,12 @@ import Testing
 import UniformTypeIdentifiers
 
 // The welcome, Finish Updating with the library's pending view, and Collect Diagnostics, over fakes. The sheets'
-// presentation, the library's toolbar and the save panel do not draw here; the welcome's service buttons and beta
-// connection are the app's views, drawn here as the same controls.
+// presentation, the library's toolbar and the save panel do not draw here; the welcome's service buttons are the app's
+// view, drawn here as the same control.
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(5)))
 struct OnboardingScreenshots {
-    typealias Welcome = WelcomeView<Button<Text>, BetaStandIn>
+    typealias Welcome = WelcomeView<Button<Text>>
 
     let screenshots = Screenshots()
 
@@ -226,7 +226,7 @@ enum OnboardingFixtures {
         let registration: ServiceRegistration
         let welcome: WelcomeModel
         let reports: ReportsModel
-        let beta: BetaModel?
+        let updater: SoftwareUpdater
 
         init(machines: [String] = [], beta: Bool = false, service: LaunchAgentStatus = .enabled) async throws {
             let store = FakeMachineStore()
@@ -255,18 +255,7 @@ enum OnboardingFixtures {
                 updates: WelcomeModel.UpdateChecks(
                     isOn: { checks.isOn }, set: { checks.isOn = $0 }, isUnchosen: { false }))
             reports = ReportsModel(switches: FakeReportSwitches(), reporter: Self.reporter())
-            if beta {
-                let account = BetaAccount(
-                    site: URL(filePath: "/"),
-                    service: FakeBetaService(
-                        token: .failure(.invalidRequest), membership: .failure(.invalidRequest)),
-                    web: FakeWebAuthentication(.code("code")), secrets: FakeSecretStore())
-                let model = BetaModel(account: account, updater: SoftwareUpdater(sparkle: nil, channel: "beta"))
-                await model.refresh()
-                self.beta = model
-            } else {
-                self.beta = nil
-            }
+            updater = SoftwareUpdater(sparkle: nil, channel: beta ? "beta" : nil)
         }
 
         static func reporter() -> Reporter {
@@ -286,14 +275,12 @@ enum OnboardingFixtures {
                 } label: {
                     Text(verbatim: RecoveryAction.openLoginItems.title())
                 }
-            } betaConnection: { _ in
-                BetaStandIn()
             }
             .environment(welcome)
             .environment(registration)
             .environment(library)
             .environment(reports)
-            .environment(beta)
+            .environment(updater)
         }
     }
 
@@ -468,21 +455,6 @@ enum OnboardingFixtures {
 
         func view(_ model: DiagnosticsModel) -> some View {
             DiagnosticsView(model: model)
-        }
-    }
-}
-
-// Settings > Updates' BetaConnectionView is the app's: the welcome's slot shows its words and button for a Mac not
-// connected yet.
-struct BetaStandIn: View {
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(verbatim: "Beta updates come to a Mac connected with your Discord account.")
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button {
-            } label: {
-                Text(verbatim: "Connect…")
-            }
         }
     }
 }

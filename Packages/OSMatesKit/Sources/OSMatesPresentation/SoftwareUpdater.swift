@@ -12,7 +12,7 @@ public final class SoftwareUpdater {
     public static let automaticChecksKey = "SUEnableAutomaticChecks"
 
     public let isAvailable: Bool
-    // `make release CHANNEL=beta` built it: it takes betas without Include beta versions.
+    // `make release CHANNEL=beta` built it: Include beta versions is on until the person turns it off (ADR-0216).
     public let isBeta: Bool
     // Sparkle's reason, in a release built wrong.
     public private(set) var startFailure: String?
@@ -31,7 +31,6 @@ public final class SoftwareUpdater {
     @ObservationIgnored public var readsEdition: (@MainActor () async -> Void)?
 
     @ObservationIgnored private let sparkle: (any SparkleUpdater)?
-    @ObservationIgnored private let channel: String?
     // nil is the app's own defaults, as `UserDefaults.standard`.
     @ObservationIgnored private let suite: String?
     @ObservationIgnored private var isStarted = false
@@ -44,17 +43,15 @@ public final class SoftwareUpdater {
     // `channel` is the build's OSMatesReleaseChannel.
     public init(sparkle: (any SparkleUpdater)?, channel: String?, suite: String? = nil) {
         self.sparkle = sparkle
-        self.channel = channel
         self.suite = suite
         isAvailable = sparkle != nil
         isBeta = channel == UpdateChannels.beta
-        includesBetaVersions = UserDefaults(suiteName: suite)?.bool(forKey: Self.includesBetaVersionsKey) ?? false
+        includesBetaVersions = Self.includesBetaVersions(suite: suite, isBeta: isBeta)
     }
 
-    // Not in init: a `--register-daemon` run schedules no check. The header goes on first, so the first check has it.
-    public func start(betaToken: String?) {
+    // Not in init: a `--register-daemon` run schedules no check.
+    public func start() {
         guard let sparkle, !isStarted else { return }
-        sparkle.httpHeaders = Self.headers(betaToken)
         do {
             try sparkle.start()
         } catch {
@@ -66,19 +63,9 @@ public final class SoftwareUpdater {
         refresh()
     }
 
-    // Also covers a launch that couldn't read the keychain and started without the header (ADR-0154).
-    public func carry(betaToken: String?) {
-        let headers = Self.headers(betaToken)
-        guard let sparkle, sparkle.httpHeaders != headers else { return }
-        sparkle.httpHeaders = headers
-        resetUpdateCycle()
-    }
-
-    // Sparkle's delegate asks before each check.
+    // Sparkle's delegate asks before each check, so a value a profile or `defaults` wrote counts at the next one.
     public var allowedChannels: Set<String> {
-        UpdateChannels.allowed(
-            includesBetaVersions: UserDefaults(suiteName: suite)?.bool(forKey: Self.includesBetaVersionsKey) ?? false,
-            runningChannel: channel)
+        UpdateChannels.allowed(includesBetaVersions: Self.includesBetaVersions(suite: suite, isBeta: isBeta))
     }
 
     // A check the person asks for before osmatesd told the edition reads it first, so Sparkle never picks a release
@@ -172,6 +159,7 @@ public final class SoftwareUpdater {
     }
 
     public func refresh() {
+        includesBetaVersions = Self.includesBetaVersions(suite: suite, isBeta: isBeta)
         guard let sparkle else { return }
         canCheckForUpdates = sparkle.canCheckForUpdates
         allowsAutomaticUpdates = sparkle.allowsAutomaticUpdates
@@ -195,22 +183,26 @@ public final class SoftwareUpdater {
         reading = nil
     }
 
-    // Sparkle refuses a reset before its start, which reads the header and the channels anyway.
+    // Sparkle refuses a reset before its start, which reads the channels anyway.
     private func resetUpdateCycle() {
         guard isStarted else { return }
         sparkle?.resetUpdateCycleAfterShortDelay()
     }
 
-    private static func headers(_ betaToken: String?) -> [String: String]? {
-        betaToken.map { [BetaToken.header: $0] }
+    // The person's choice, else on in a beta build. Read, never written for them, so a tester who never chose reads off
+    // once a release is installed (ADR-0216).
+    private static func includesBetaVersions(suite: String?, isBeta: Bool) -> Bool {
+        guard let defaults = UserDefaults(suiteName: suite), defaults.object(forKey: includesBetaVersionsKey) != nil
+        else { return isBeta }
+        return defaults.bool(forKey: includesBetaVersionsKey)
     }
 }
 
-// A beta build takes betas without Include beta versions (ADR-0083 point 5, ADR-0154).
+// The default channel always, and beta while Include beta versions is on (ADR-0083 point 5, ADR-0216).
 public enum UpdateChannels {
     public static let beta = "beta"
 
-    public static func allowed(includesBetaVersions: Bool, runningChannel: String?) -> Set<String> {
-        includesBetaVersions || runningChannel == beta ? [beta] : []
+    public static func allowed(includesBetaVersions: Bool) -> Set<String> {
+        includesBetaVersions ? [beta] : []
     }
 }

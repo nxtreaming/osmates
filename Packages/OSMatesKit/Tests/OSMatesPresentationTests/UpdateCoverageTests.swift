@@ -183,7 +183,7 @@ import Testing
     @Test func sparklesOwnCheckWaitsForTheEditionThenRunsAtOnce() {
         let sparkle = FakeSparkleUpdater()
         let updater = updater(sparkle)
-        updater.start(betaToken: nil)
+        updater.start()
 
         #expect(!updater.mayCheck(inBackground: false), "nor does one the person asked for")
         #expect(!updater.mayCheck(inBackground: true))
@@ -199,7 +199,7 @@ import Testing
     @Test func aCheckThePersonAsksForReadsTheEditionFirst() async throws {
         let sparkle = FakeSparkleUpdater()
         let updater = updater(sparkle)
-        updater.start(betaToken: nil)
+        updater.start()
         let source = FakeEditionSource(.pro(updateWindows: Self.year))
         let account = AccountModel(source: source, updater: updater)
 
@@ -218,7 +218,7 @@ import Testing
     @Test func aCheckThePersonAsksForThatTheReadCantTellIsRefused() async throws {
         let sparkle = FakeSparkleUpdater()
         let updater = updater(sparkle)
-        updater.start(betaToken: nil)
+        updater.start()
         let source = FakeEditionSource()
         source.fail(with: ServiceError.launchFailed("osmatesd"))
         let account = AccountModel(source: source, updater: updater)
@@ -259,7 +259,7 @@ import Testing
     @Test func installAnywayChecksOnceForTheNewest() {
         let sparkle = FakeSparkleUpdater()
         let updater = updater(sparkle)
-        updater.start(betaToken: nil)
+        updater.start()
         updater.cover(.pro(updateWindows: Self.year))
 
         updater.installAnyway()
@@ -283,7 +283,7 @@ import Testing
     @Test func aNewYearChecksAgainAndAnUnknownOneKeepsTheLast() {
         let sparkle = FakeSparkleUpdater()
         let updater = updater(sparkle)
-        updater.start(betaToken: nil)
+        updater.start()
         updater.cover(.pro(updateWindows: Self.year))
         let resets = sparkle.resets
 

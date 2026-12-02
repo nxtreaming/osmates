@@ -73,48 +73,4 @@ enum SettingsWords {
         case .virtualization: String(localized: "a machine’s Virtualization service", bundle: .module)
         }
     }
-
-    static func beta(_ failure: BetaLinkFailure) -> String? {
-        switch failure {
-        case .accessDenied:
-            String(
-                localized: "This Discord account isn’t a beta tester, or hasn’t accepted the server’s rules yet.",
-                bundle: .module)
-        case .temporarilyUnavailable:
-            String(localized: "osmates.com can’t reach Discord right now. Try again later.", bundle: .module)
-        case .expired:
-            String(localized: "The sign-in took too long. Try again.", bundle: .module)
-        case .slowDown:
-            String(localized: "Too many tries. Wait a minute, then try again.", bundle: .module)
-        case .stateMismatch, .unexpectedAnswer, .refused:
-            String(localized: "osmates.com’s answer doesn’t match this sign-in. Try again.", bundle: .module)
-        case .unreachable:
-            String(
-                localized: "Can’t reach osmates.com. Check your internet connection, then try again.", bundle: .module)
-        case .browser(let reason):
-            String(localized: "The browser couldn’t sign in: \(reason)", bundle: .module)
-        case .keychain(let reason):
-            String(localized: "The keychain refused the connection: \(reason)", bundle: .module)
-        case .cancelled:
-            nil
-        }
-    }
-
-    // What a membership's access asks of the person, nil while it gets beta updates.
-    static func access(_ status: BetaModel.Status) -> String? {
-        switch status {
-        case .connected(let membership):
-            switch membership.access {
-            case .active: nil
-            case .rules:
-                String(
-                    localized: "Accept the Discord server’s rules to get beta updates.", bundle: .module)
-            case .ended: String(localized: "Your beta access ended.", bundle: .module)
-            case .unavailable: String(localized: "Can’t check your beta access right now.", bundle: .module)
-            }
-        case .ended: String(localized: "Your beta access ended.", bundle: .module)
-        case .unchecked: String(localized: "Can’t check your beta access right now.", bundle: .module)
-        case .checking, .notConnected: nil
-        }
-    }
 }

@@ -263,7 +263,6 @@ final class OnboardingUITests: UITestCase {
         XCTAssertEqual(UITestSupport.text(of: element("welcome.noUpdates")), "This build never checks for updates.")
         XCTAssertFalse(element("welcome.updates").exists)
         XCTAssertFalse(element("welcome.crashReports").exists, "a Debug build has no OSMatesReportsURL")
-        XCTAssertFalse(element("welcome.beta").exists, "a build of another channel has no beta connection")
         let frame = app.sheets.firstMatch.frame
         XCTAssertTrue(frame.contains(element("welcome.create").frame))
         try UITestSupport.audit(app)
@@ -271,7 +270,8 @@ final class OnboardingUITests: UITestCase {
     }
 
     // With osmates.com in a folder the welcome has both report switches, off; nothing is written until one is turned
-    // on. The switches are in TestReports' suite for the folder (ADR-0126).
+    // on. The switches are in TestReports' suite for the folder (ADR-0126). A Debug build is no beta, so it doesn't ask
+    // testers for crash reports (ADR-0216).
     @MainActor
     func testReportSwitchesStartOff() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "welcome-reports-\(UUID().uuidString)")
@@ -286,42 +286,12 @@ final class OnboardingUITests: UITestCase {
         XCTAssertEqual(revealed("welcome.crashReports").value as? Int, 0)
         XCTAssertEqual(revealed("welcome.usageStatistics").value as? Int, 0)
         XCTAssertFalse(element("welcome.noReports").exists)
+        XCTAssertFalse(element("welcome.betaCrashReports").exists)
         closeTheWelcome()
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appending(path: "Reports").path))
         for key in ["SendsCrashReports", "SendsUsageStatistics"] {
             XCTAssertNil(try? UITestSupport.run(Self.defaults, ["read", suite, key]), key)
         }
-    }
-
-    // With osmates.com in a folder a Debug build is a beta (ADR-0154): its connection is in the updates part, its
-    // request for crash reports in the privacy part.
-    @MainActor
-    func testABetaConnectsFromTheWelcome() throws {
-        let beta = FileManager.default.temporaryDirectory.appending(path: "welcome-beta-\(UUID().uuidString)")
-        let reports = FileManager.default.temporaryDirectory.appending(path: "welcome-reports-\(UUID().uuidString)")
-        let suite = "com.osmates.tests.\(reports.lastPathComponent)"
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: beta)
-            try? FileManager.default.removeItem(at: reports)
-            _ = try? UITestSupport.run(Self.defaults, ["delete", suite])
-        }
-        try FileManager.default.createDirectory(at: beta, withIntermediateDirectories: true)
-        app.launchArguments += ["-TestBetaFolder", beta.path, "-TestReportsFolder", reports.path]
-        app.launch()
-        XCTAssertTrue(sheet.waitForExistence(timeout: 10))
-        XCTAssertTrue(revealed("welcome.betaCrashReports").exists)
-        XCTAssertEqual(revealed("welcome.crashReports").value as? Int, 0)
-        let connect = element("welcome.beta.connect")
-        XCTAssertTrue(connect.waitForExistence(timeout: 10))
-        UITestSupport.reveal(connect, in: app.sheets.firstMatch)
-        try UITestSupport.audit(app)
-
-        try Data(#"{"name":"tester","access":"active"}"#.utf8).write(to: beta.appending(path: "me.json"))
-        connect.click()
-        XCTAssertTrue(element("welcome.beta.disconnect").waitForExistence(timeout: 10))
-        XCTAssertEqual(UITestSupport.text(of: element("welcome.beta.status")), "Connected as tester")
-        XCTAssertTrue(FileManager.default.fileExists(atPath: beta.appending(path: "token").path))
-        closeTheWelcome()
     }
 
     private func info(of name: String) throws -> MachineInfo {

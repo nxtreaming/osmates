@@ -4,7 +4,7 @@ import OSMatesApplication
 import OSMatesDomain
 import Synchronization
 
-// macOS hands the callback to this session alone, also when another app registers the scheme (ADR-0154).
+// macOS hands the callback to this session alone, also when another app registers the scheme (ADR-0212).
 @MainActor
 public final class SystemWebAuthentication: NSObject, WebAuthentication, ASWebAuthenticationPresentationContextProviding
 {

@@ -96,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "launch: default \(String(describing: isDefault), privacy: .public) active \(NSApp.isActive, privacy: .public)"
         )
         if !OSMatesApp.endsBeforeWindows {
-            OSMatesApp.updater.start(betaToken: OSMatesApp.beta?.token)
+            OSMatesApp.updater.start()
             AppLifetime.current?.start()
         }
     }

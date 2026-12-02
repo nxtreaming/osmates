@@ -6,8 +6,9 @@ import SwiftUI
 
 // The first launch's one sheet on the library window: a first machine, agents, updates and what OSMates sends, and the
 // background service only when it needs the person. Nothing to accept; the first machine goes online only at Create
-// Debian Machine (ADR-0106), and reports go only once the person turns their switches on (ADR-0126, ADR-0154).
-public struct WelcomeView<ServiceActions: View, BetaConnection: View>: View {
+// Debian Machine (ADR-0106), and reports go only once the person turns their switches on (ADR-0126). A beta asks its
+// testers for crash reports (ADR-0216).
+public struct WelcomeView<ServiceActions: View>: View {
     // The content scrolls in a smaller sheet.
     public static var minimumSize: CGSize { CGSize(width: 480, height: 420) }
     public static var idealSize: CGSize { CGSize(width: 540, height: 760) }
@@ -15,27 +16,23 @@ public struct WelcomeView<ServiceActions: View, BetaConnection: View>: View {
     @Environment(WelcomeModel.self) private var welcome
     @Environment(ServiceRegistration.self) private var registration
     @Environment(ReportsModel.self) private var reports
-    @Environment(BetaModel.self) private var beta: BetaModel?
+    @Environment(SoftwareUpdater.self) private var updater
     private let icon: NSImage
     private let links: WelcomeLinks
     private let chooseAnotherSystem: () -> Void
     private let connectAgent: () -> Void
     private let serviceActions: () -> ServiceActions
-    private let betaConnection: (BetaModel) -> BetaConnection
 
-    // `icon` at the size the system gives it; the service's buttons, the beta's connection and Settings > Agents are the
-    // app's.
+    // `icon` at the size the system gives it; the service's buttons and Settings > Agents are the app's.
     public init(
         icon: NSImage, links: WelcomeLinks, chooseAnotherSystem: @escaping () -> Void,
-        connectAgent: @escaping () -> Void, @ViewBuilder serviceActions: @escaping () -> ServiceActions,
-        @ViewBuilder betaConnection: @escaping (BetaModel) -> BetaConnection
+        connectAgent: @escaping () -> Void, @ViewBuilder serviceActions: @escaping () -> ServiceActions
     ) {
         self.icon = icon
         self.links = links
         self.chooseAnotherSystem = chooseAnotherSystem
         self.connectAgent = connectAgent
         self.serviceActions = serviceActions
-        self.betaConnection = betaConnection
     }
 
     public var body: some View {
@@ -206,10 +203,6 @@ public struct WelcomeView<ServiceActions: View, BetaConnection: View>: View {
                 Text("This build never checks for updates.", bundle: .module)
                     .accessibilityIdentifier("welcome.noUpdates")
             }
-            if let beta {
-                betaConnection(beta)
-                    .task { await beta.refresh() }
-            }
         } header: {
             Text("Updates", bundle: .module)
         }
@@ -224,7 +217,7 @@ public struct WelcomeView<ServiceActions: View, BetaConnection: View>: View {
                 Text("Your organization turned reports off for this Mac.", bundle: .module)
                     .accessibilityIdentifier("welcome.reportsManaged")
             } else {
-                if beta != nil {
+                if updater.isBeta {
                     Text(
                         "Beta testers: please turn on Send crash reports, so every crash you hit reaches us.",
                         bundle: .module

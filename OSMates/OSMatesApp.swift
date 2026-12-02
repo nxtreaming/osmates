@@ -37,8 +37,6 @@ struct OSMatesApp: App {
     static let endsBeforeWindows = runsCommand || mustMove
     // The app delegate starts it once a launch with windows finishes (ADR-0083).
     static let updater = SoftwareUpdater.sparkle()
-    // A beta's link to osmates.com, nil on any other channel (ADR-0154).
-    static let beta = betaAccount()
 
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @State private var library: LibraryModel
@@ -63,7 +61,6 @@ struct OSMatesApp: App {
     @State private var remoteMacs: RemoteMacsModel
     @State private var viewers: RemoteViewersModel
     @State private var cloudConsents: CloudConsentsModel
-    @State private var betaConnection: BetaModel?
     @State private var account: AccountModel
     @State private var managedPolicy: ManagedPolicyModel
     private let daemon: DaemonServices
@@ -208,7 +205,6 @@ struct OSMatesApp: App {
             viewers.follow()
             cloudConsents.follow()
         }
-        _betaConnection = State(initialValue: Self.beta.map { BetaModel(account: $0, updater: Self.updater) })
         // Its first round a minute after a launch with windows, then a round a day (ADR-0126 point 10).
         if !Self.endsBeforeWindows, let reporter {
             Task { await reporter.run() }
@@ -288,23 +284,6 @@ struct OSMatesApp: App {
                 appIsActive: { NSApp.isActive },
                 frontmostProcess: { NSWorkspace.shared.frontmostApplication?.processIdentifier },
                 startsItself: { library.startsItself($0, named: $1) }))
-    }
-
-    // A Debug build takes TestBeta's folder, so a UI test never reaches the keychain or osmates.com (ADR-0154).
-    private static func betaAccount() -> BetaAccount? {
-        #if DEBUG
-            if let test = TestBeta.account() {
-                return test
-            }
-        #endif
-        let info = Bundle.main.infoDictionary ?? [:]
-        guard info["OSMatesReleaseChannel"] as? String == UpdateChannels.beta,
-            let site = URL(string: "https://osmates.com")
-        else { return nil }
-        return BetaAccount(
-            site: site,
-            service: URLSessionBetaService(site: site, version: Bundle.main.releaseVersion),
-            web: SystemWebAuthentication(), secrets: KeychainSecretStore(service: "com.osmates.OSMates.beta"))
     }
 
     // Sparkle's setting, as Settings > Updates writes it; nil in a build without Sparkle (ADR-0106).
@@ -437,7 +416,7 @@ struct OSMatesApp: App {
                     .environment(update)
                     .environment(reports)
                     .environment(remoteMacs)
-                    .environment(betaConnection)
+                    .environment(Self.updater)
                     .environment(permissions)
                     .environment(credentials)
                     .environment(activity)
@@ -575,7 +554,6 @@ struct OSMatesApp: App {
                 .environment(pairing)
                 .environment(nearbyMacs)
                 .environment(agentApps)
-                .environment(betaConnection)
                 .environment(account)
                 .environment(managedPolicy)
         }

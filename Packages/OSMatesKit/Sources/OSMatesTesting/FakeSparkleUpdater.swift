@@ -5,7 +5,6 @@ import OSMatesApplication
 @MainActor
 public final class FakeSparkleUpdater: SparkleUpdater {
     public enum Event: Hashable, Sendable {
-        case headers([String: String]?)
         case started
         case checked
         case reset
@@ -20,10 +19,6 @@ public final class FakeSparkleUpdater: SparkleUpdater {
     public private(set) var events: [Event] = []
     public var refusesToStart = false
     public private(set) var isObserved = false
-
-    public var httpHeaders: [String: String]? {
-        didSet { events.append(.headers(httpHeaders)) }
-    }
 
     public var canCheckForUpdates = false
     public var allowsAutomaticUpdates = false

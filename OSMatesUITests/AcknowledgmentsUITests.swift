@@ -15,17 +15,20 @@ final class AcknowledgmentsUITests: UITestCase {
     }
 
     @MainActor
-    func testHelpMenuOffersHelpWelcomeKnownIssuesDiagnosticsAndAcknowledgments() {
+    func testHelpMenuOffersHelpWelcomeKnownIssuesReportDiagnosticsAndAcknowledgments() {
         let help = app.menuBars.menuBarItems["Help"]
         help.click()
         let items = help.menus.firstMatch.children(matching: .menuItem)
         let titles = (0..<items.count).map { items.element(boundBy: $0).title }
 
-        // A separator is a menu item without a title; Collect Diagnostics… follows Known Issues (ADR-0100), Welcome to
-        // OSMates follows OSMates Help (ADR-0106).
+        // A separator is a menu item without a title; Report a Problem… follows Known Issues (ADR-0216), then Collect
+        // Diagnostics… (ADR-0100); Welcome to OSMates follows OSMates Help (ADR-0106).
         XCTAssertEqual(
-            Array(titles.suffix(7)),
-            ["OSMates Help", "Welcome to OSMates", "", "Known Issues", "Collect Diagnostics…", "", "Acknowledgments"])
+            Array(titles.suffix(8)),
+            [
+                "OSMates Help", "Welcome to OSMates", "", "Known Issues", "Report a Problem…", "Collect Diagnostics…",
+                "", "Acknowledgments",
+            ])
         app.typeKey(.escape, modifierFlags: [])
     }
 

@@ -46,26 +46,14 @@ struct AppSettingsScreenshots {
         }
     }
 
+    // Include beta versions is always there, on by default in a beta build (ADR-0216).
     @Test func updates() async throws {
         let stable = SettingsFixtures.Updates(channel: nil)
         try await shoot(stable.view(), "settings-updates", "stable")
+        let beta = SettingsFixtures.Updates(channel: "beta")
+        try await shoot(beta.view(), "settings-updates", "beta")
         let unavailable = SettingsFixtures.Updates(channel: nil, sparkle: false)
         try await shoot(unavailable.view(), "settings-updates", "unavailable")
-
-        let notConnected = SettingsFixtures.Updates(channel: "beta")
-        await notConnected.beta?.refresh()
-        try await shoot(notConnected.view(), "settings-updates", "beta-not-connected")
-
-        for (state, access) in [("beta-connected", BetaAccess.active), ("beta-rules", .rules)] {
-            let connected = SettingsFixtures.Updates(channel: "beta", access: access)
-            await connected.beta?.refresh()
-            try await shoot(connected.view(), "settings-updates", state)
-        }
-
-        let refused = SettingsFixtures.Updates(channel: "beta", web: .refusal("access_denied"))
-        await refused.beta?.refresh()
-        await refused.beta?.connect()
-        try await shoot(refused.view(), "settings-updates", "beta-failure")
     }
 
     // A build without the private package, which signs nothing in (ADR-0164 point 18).
@@ -365,12 +353,8 @@ struct SettingsFixtures {
     @MainActor
     struct Updates {
         let updater: SoftwareUpdater
-        let beta: BetaModel?
 
-        init(
-            channel: String?, sparkle: Bool = true, access: BetaAccess? = nil,
-            web: FakeWebAuthentication.Answer = .code("Y29kZS1vZi10aGUtbGluay0wMTIzNDU2Nzg5YWJjZGVmZ2g")
-        ) {
+        init(channel: String?, sparkle: Bool = true) {
             let fake = FakeSparkleUpdater()
             fake.automaticallyChecksForUpdates = true
             fake.allowsAutomaticUpdates = true
@@ -378,29 +362,12 @@ struct SettingsFixtures {
             updater = SoftwareUpdater(
                 sparkle: sparkle ? fake : nil, channel: channel,
                 suite: "com.osmates.tests.screenshots.\(UUID().uuidString)")
-            guard channel == "beta" else {
-                beta = nil
-                updater.start(betaToken: nil)
-                return
-            }
-            let secrets = FakeSecretStore()
-            if access != nil {
-                try? secrets.store("dG9rZW4tb2YtdGhlLW1hYy0wMTIzNDU2Nzg5YWJjZGVmZ2g", for: BetaAccount.tokenKey)
-            }
-            let account = BetaAccount(
-                site: URL(string: "https://osmates.com") ?? URL(filePath: "/"),
-                service: FakeBetaService(
-                    token: .failure(.invalidRequest),
-                    membership: .success(BetaMembership(name: "alex", access: access ?? .active))),
-                web: FakeWebAuthentication(web), secrets: secrets)
-            updater.start(betaToken: account.token)
-            beta = BetaModel(account: account, updater: updater)
+            updater.start()
         }
 
         func view() -> some View {
             UpdatesSettingsView()
                 .environment(updater)
-                .environment(beta)
         }
     }
 

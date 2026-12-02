@@ -6,9 +6,6 @@ import Testing
 
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct SoftwareUpdaterTests {
-    nonisolated static let token = "dG9rZW4tb2YtdGhlLW1hYy0wMTIzNDU2Nzg5YWJjZGVmZ2g"
-    nonisolated static let another = "dG9rZW4tb2YtYW5vdGhlci1saW5rLTAxMjM0NTY3ODlhYmNk"
-
     let suite = "com.osmates.tests.updater.\(UUID().uuidString)"
     let sparkle = FakeSparkleUpdater()
 
@@ -23,75 +20,23 @@ import Testing
         UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
     }
 
-    @Test func theHeaderGoesOnBeforeSparkleStarts() {
-        let updater = make()
-
-        updater.start(betaToken: Self.token)
-
-        #expect(sparkle.events == [.headers(["OSMates-Beta-Token": Self.token]), .started])
-        #expect(sparkle.isObserved && updater.canCheckForUpdates && updater.startFailure == nil)
-    }
-
-    @Test func aMacWithoutATokenStartsSparkleWithoutTheHeader() {
-        make().start(betaToken: nil)
-
-        #expect(sparkle.events == [.headers(nil), .started])
-    }
-
     @Test func sparkleStartsOnce() {
         let updater = make()
 
-        updater.start(betaToken: Self.token)
-        updater.start(betaToken: Self.another)
+        updater.start()
+        updater.start()
 
-        #expect(sparkle.events == [.headers(["OSMates-Beta-Token": Self.token]), .started])
-    }
-
-    @Test func aNewTokenReplacesTheHeaderAndResetsTheCycle() {
-        let updater = make()
-        updater.start(betaToken: Self.token)
-
-        updater.carry(betaToken: Self.another)
-
-        #expect(sparkle.httpHeaders == ["OSMates-Beta-Token": Self.another])
-        #expect(sparkle.events.suffix(2) == [.headers(["OSMates-Beta-Token": Self.another]), .reset])
-    }
-
-    @Test func noTokenClearsTheHeaderAndResetsTheCycle() {
-        let updater = make()
-        updater.start(betaToken: Self.token)
-
-        updater.carry(betaToken: nil)
-
-        #expect(sparkle.httpHeaders == nil)
-        #expect(sparkle.events.suffix(2) == [.headers(nil), .reset])
-    }
-
-    @Test func theSameTokenChangesNothing() {
-        let updater = make()
-        updater.start(betaToken: Self.token)
-
-        updater.carry(betaToken: Self.token)
-
-        #expect(sparkle.events == [.headers(["OSMates-Beta-Token": Self.token]), .started])
-    }
-
-    @Test func aTokenBeforeTheStartIsTheStartsHeaderWithoutAReset() {
-        let updater = make()
-
-        updater.carry(betaToken: Self.token)
-        updater.start(betaToken: Self.token)
-
-        #expect(sparkle.resets == 0)
-        #expect(sparkle.events.last == .started && sparkle.httpHeaders == ["OSMates-Beta-Token": Self.token])
+        #expect(sparkle.events == [.started])
+        #expect(sparkle.isObserved && updater.canCheckForUpdates && updater.startFailure == nil)
     }
 
     @Test func aStartSparkleRefusesSaysWhy() {
+        defer { clean() }
         sparkle.refusesToStart = true
         let updater = make()
 
-        updater.start(betaToken: Self.token)
-        updater.carry(betaToken: Self.another)
+        updater.start()
+        updater.setIncludesBetaVersions(false)
 
         #expect(updater.startFailure == "the EdDSA key could not be decoded")
         #expect(!sparkle.isObserved && !updater.canCheckForUpdates && sparkle.resets == 0)
@@ -100,8 +45,7 @@ import Testing
     @Test func aBuildWithoutSparkleHasNoUpdater() {
         let updater = SoftwareUpdater(sparkle: nil, channel: "beta", suite: suite)
 
-        updater.start(betaToken: Self.token)
-        updater.carry(betaToken: Self.another)
+        updater.start()
         updater.checkForUpdates()
 
         #expect(!updater.isAvailable && !updater.canCheckForUpdates && updater.startFailure == nil)
@@ -110,7 +54,7 @@ import Testing
 
     @Test func theSettingsFollowSparkle() {
         let updater = make()
-        updater.start(betaToken: nil)
+        updater.start()
         let checked = Date(timeIntervalSince1970: 1_793_500_000)
 
         sparkle.change {
@@ -126,7 +70,7 @@ import Testing
 
     @Test func theSwitchesSetSparkle() {
         let updater = make()
-        updater.start(betaToken: nil)
+        updater.start()
 
         updater.setAutomaticallyChecksForUpdates(true)
         updater.setAutomaticallyDownloadsUpdates(true)
@@ -140,8 +84,8 @@ import Testing
     @Test func includeBetaVersionsAddsTheChannelAndResetsTheCycle() {
         defer { clean() }
         let updater = make(channel: nil)
-        updater.start(betaToken: nil)
-        #expect(updater.allowedChannels == [])
+        updater.start()
+        #expect(!updater.includesBetaVersions && updater.allowedChannels == [])
 
         updater.setIncludesBetaVersions(true)
 
@@ -151,12 +95,40 @@ import Testing
         #expect(make(channel: nil).includesBetaVersions, "a launch reads the switch")
     }
 
-    @Test func aBetaBuildTakesBetasWithoutTheSwitch() {
+    // A beta build's switch is on until the person turns it off; nothing is written for them.
+    @Test func aBetaBuildIncludesBetasUntilThePersonTurnsThemOff() {
+        defer { clean() }
         let updater = make(channel: "beta")
+        updater.start()
+        #expect(updater.isBeta && updater.includesBetaVersions && updater.allowedChannels == ["beta"])
+        #expect(UserDefaults(suiteName: suite)?.object(forKey: SoftwareUpdater.includesBetaVersionsKey) == nil)
 
-        #expect(updater.isBeta && !updater.includesBetaVersions)
+        updater.setIncludesBetaVersions(false)
+
+        #expect(!updater.includesBetaVersions && updater.allowedChannels == [])
+        #expect(sparkle.resets == 1)
+        #expect(!make(channel: "beta").includesBetaVersions, "a launch keeps the person's choice")
+    }
+
+    // The default is read, not stored: a release installed over a beta reads off unless the person chose.
+    @Test func aReleaseReadsTheSwitchOffUnlessThePersonTurnedItOn() {
+        defer { clean() }
+        #expect(make(channel: "beta").includesBetaVersions)
+        #expect(!make(channel: nil).includesBetaVersions && !make(channel: "").includesBetaVersions)
+        #expect(!make(channel: "Beta").isBeta && !make(channel: "nightly").includesBetaVersions)
+    }
+
+    // A value written while OSMates runs, by a profile or `defaults`, counts at Sparkle's next check and in the pane.
+    @Test func sparkleReadsTheSwitchAtEachCheck() {
+        defer { clean() }
+        let updater = make(channel: nil)
+        updater.start()
+
+        UserDefaults(suiteName: suite)?.set(true, forKey: SoftwareUpdater.includesBetaVersionsKey)
+
         #expect(updater.allowedChannels == ["beta"])
-        #expect(make(channel: "").allowedChannels == [] && !make(channel: nil).isBeta)
+        updater.refresh()
+        #expect(updater.includesBetaVersions)
     }
 
     @Test func automaticChecksAreChosenOnceSparkleWritesTheKey() {
@@ -170,21 +142,10 @@ import Testing
     }
 }
 
-// The default channel always, beta with Include beta versions or on a beta build (ADR-0154).
+// The default channel always, and beta while Include beta versions is on (ADR-0216).
 @Suite struct UpdateChannelsTests {
-    @Test func aReleaseTakesBetasOnlyWhenThePersonIncludesThem() {
-        #expect(UpdateChannels.allowed(includesBetaVersions: false, runningChannel: nil) == [])
-        #expect(UpdateChannels.allowed(includesBetaVersions: false, runningChannel: "") == [])
-        #expect(UpdateChannels.allowed(includesBetaVersions: true, runningChannel: "") == ["beta"])
-    }
-
-    @Test func aBetaBuildTakesBetasWithoutTheSwitch() {
-        #expect(UpdateChannels.allowed(includesBetaVersions: false, runningChannel: "beta") == ["beta"])
-        #expect(UpdateChannels.allowed(includesBetaVersions: true, runningChannel: "beta") == ["beta"])
-    }
-
-    @Test func anotherChannelNameIsNoBeta() {
-        #expect(UpdateChannels.allowed(includesBetaVersions: false, runningChannel: "Beta") == [])
-        #expect(UpdateChannels.allowed(includesBetaVersions: false, runningChannel: "nightly") == [])
+    @Test func betasOnlyWhileTheSwitchIsOn() {
+        #expect(UpdateChannels.allowed(includesBetaVersions: false) == [])
+        #expect(UpdateChannels.allowed(includesBetaVersions: true) == ["beta"])
     }
 }
