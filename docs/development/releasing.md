@@ -199,22 +199,26 @@ On a Mac, configure:
 `make release` and `make publish` need the AWS CLI (`brew install awscli`), which speaks R2's S3 API, and
 `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET` (`osmates-downloads`) in the environment,
 from an R2 API token with Object Read & Write on that bucket. `scripts/release/appcast.sh` reads the published appcast
-with `get-object` and looks for a published disk image with `head-object` in the bucket itself, not at its public
-address, through `scripts/release/r2.sh`, and `release.sh` hands the four values to it alone, never to the build. `make publish` uploads what the bucket does not have, and stops at a file the bucket
-has with other bytes, since the appcast describes the local one: once a disk image is up, its version is spent, and a
-release made again needs a new `MARKETING_VERSION`. `make announce` posts to `#osmates-releases` on Discord through
-`DISCORD_RELEASES_WEBHOOK` in the environment, the channel's webhook URL, as OSMates: a line naming the version, then one
-embed with `docs/releases/<version>.md`, cut before a heading to fit Discord's 4,096 characters, "Full notes in the
-update window." and a link to `https://osmates.com/beta`, the private beta's page, with no mentions; that link changes
-when osmates.com's beta layer goes. Without the webhook it says it skips. The URL reaches `curl` only through a config
-on a pipe. A post Discord refuses fails `make announce` and leaves the release
-published; run `make announce` again. `scripts/test/test-announce.sh`
-checks the message and the post against `scripts/test/fakes/curl`, and `scripts/test/test-release.sh` and
-`scripts/test/test-appcast.sh` check the addresses and the bucket's reads against `scripts/test/fakes/aws`, and a
-release of either channel added to a feed of the other with `scripts/test/fakes/sparkle`, all in `make test`.
+with `get-object` and looks for a published disk image with `head-object`, through `scripts/release/r2.sh`, in the
+bucket itself rather than at its public address. `release.sh` hands the four values to it alone, never to the build.
+`make publish` uploads what the bucket does not have, and stops at a file the bucket has with other bytes, since the
+appcast describes the local one: once a disk image is up, its version is spent, and a release made again needs a new
+`MARKETING_VERSION`.
 
-A release needs the network for timestamps and notarization. It downloads the appcast's disk images so Sparkle
-can build delta updates.
+`make announce` posts to `#osmates-releases` on Discord as OSMates, through `DISCORD_RELEASES_WEBHOOK` in the
+environment, the channel's webhook URL: a line naming the version, then one embed with `docs/releases/<version>.md`,
+cut before a heading to fit Discord's 4,096 characters, "Full notes in the update window." and a link to
+`https://osmates.com/beta`, the private beta's page, with no mentions. That link changes when osmates.com's beta layer
+goes. Without the webhook it says it skips. The URL reaches `curl` only through a config on a pipe. A post Discord
+refuses fails `make announce` and leaves the release published; run `make announce` again.
+
+`make test` runs these without the network: `scripts/test/test-announce.sh` checks the message and the post against
+`scripts/test/fakes/curl`; `scripts/test/test-release.sh` and `scripts/test/test-appcast.sh` check the addresses and the
+bucket's reads against `scripts/test/fakes/aws`; and `test-appcast.sh` adds a release of either channel to a feed of the
+other with `scripts/test/fakes/sparkle`.
+
+A release needs the network for timestamps and notarization. It downloads the appcast's disk images so Sparkle can
+build delta updates.
 
 ## Release soak and publication
 
