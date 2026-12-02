@@ -16,17 +16,14 @@ public struct SettingsSearch: Sendable {
         self.locale = locale
     }
 
-    // Each word of the query begins a word of the item's title, its keywords or its pane's title. A query that names a
-    // pane lists the pane's sections, its outline, beside the items found by their own words.
+    // Each word of the query begins a word of the item's title, its keywords or its pane's title, so a pane's name lists
+    // everything the pane holds.
     public func results(for query: String) -> [SettingsResults] {
         let words = Self.words(query)
         guard !words.isEmpty else { return [] }
         let found = SettingsItem.allCases.filter { item in
             let own = itemWords(item)
             let pane = Self.words(item.pane.title)
-            if words.allSatisfy({ begins($0, any: pane) }) {
-                return item.kind == .section || words.allSatisfy { begins($0, any: own) }
-            }
             return words.allSatisfy { begins($0, any: own) || begins($0, any: pane) }
         }
         return SettingsPane.allCases.compactMap { pane in

@@ -72,8 +72,7 @@ date: 2026-12-03
    - The Account section's entry is `signIn`, since `account` names the pane.
 5. **The search.** `.searchable(text:placement: .sidebar, prompt: "Search")` on the sidebar's list.
    - Each word of the query begins a word of the entry's title, its keywords or its pane's title, ignoring case and
-     diacritics in the current locale. A query that names a pane lists the pane's sections beside the entries found
-     by their own words.
+     diacritics in the current locale. A pane's name alone lists every entry of the pane; another word narrows it.
    - Results replace the panes while the field has text, live as people type, under their panes' names; panes and
      entries keep their order. With none, `ContentUnavailableView.search(text:)` covers the sidebar.
    - Escape clears the field and shows the panes, the current one selected. ⌘F shows a hidden sidebar and focuses the

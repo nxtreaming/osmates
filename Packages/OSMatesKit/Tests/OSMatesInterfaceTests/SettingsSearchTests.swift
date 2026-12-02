@@ -28,15 +28,19 @@ import Testing
         #expect(found("downloaded") == [.downloadedImages])
     }
 
-    @Test func aPaneNameListsItsSections() {
+    @Test func aPaneNameListsAllItHolds() {
         #expect(
             found("remote") == [
                 .remoteThisMac, .remoteThisNetwork, .pairedMacs, .tailnetBrowser, .cloudClients, .remoteTokens,
             ])
-        #expect(found("general") == [.backgroundService])
+        #expect(found("general") == [.menuBarExtra, .quitChoice, .backgroundService])
+        #expect(found("privacy") == [.crashReports, .usageStatistics, .sentReports])
+        #expect(
+            search.results(for: "updates").first { $0.pane == .updates }?.items == [
+                .automaticChecks, .automaticDownloads, .betaVersions, .newerRelease, .checkNow,
+            ])
     }
 
-    // A row needs a word of its own besides its pane's name.
     @Test func aPaneNameNarrowsWithAnotherWord() {
         #expect(found("updates beta") == [.betaVersions])
         #expect(found("privacy usage") == [.usageStatistics])
