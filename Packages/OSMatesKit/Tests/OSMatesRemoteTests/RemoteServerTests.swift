@@ -215,7 +215,7 @@ import Testing
         defer { Task { await server.close() } }
         let (called, _) = try await post(
             url,
-            Self.modern(1, "tools/call", ["name": "vm_import", "arguments": ["path": "/Users/Shared/dev.vmwarevm"]]),
+            Self.modern(1, "tools/call", ["name": "vm_import", "arguments": ["path": "/Users/Shared/dev"]]),
             token: daemon.secret.text, fields: Self.modernFields("tools/call", name: "vm_import"))
         #expect(called?["result"]?["isError"] == true)
         let text = called?["result"]?["content"]?.arrayValue?.first?["text"]?.stringValue ?? ""

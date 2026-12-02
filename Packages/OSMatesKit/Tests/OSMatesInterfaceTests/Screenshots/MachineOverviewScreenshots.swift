@@ -392,7 +392,7 @@ extension OverviewFixtures {
         let overviews = Dictionary(uniqueKeysWithValues: overviews())
         var imported = configuration("fedora", .linux, display: nil, source: ImageSource(image: "linux"))
         imported.imported = ImportRecord(
-            from: "Fedora.vmwarevm", system: .linux, format: .vmdkSparse, identity: .kept,
+            from: "Fedora", system: .linux, format: .vmdkSparse, identity: .kept,
             leftBehind: [.snapshots(2), .appSettings], bitLocker: false)
         imported.dataDisks = [DataDisk(file: "disk-2.img", size: 32 * gib, from: "Fedora-1.vmdk")]
         let importedEntry = entry(imported, state: .stopped)
