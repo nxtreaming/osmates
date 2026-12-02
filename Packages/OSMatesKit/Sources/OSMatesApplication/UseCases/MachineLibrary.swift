@@ -555,6 +555,23 @@ public actor MachineLibrary {
         }
     }
 
+    // Virtualization.framework reads a clone of the disc in the machine's bundle, which another volume cannot hold, so
+    // the next start would leave the drive empty (ADR-0152).
+    func checkDiscVolume(_ disc: URL, engine: VirtualMachineEngineKind, machineOn volume: String?) async throws {
+        guard engine == .virtualization, await !store.isOnLibraryVolume(disc, on: volume) else { return }
+        throw ServiceError.discUnavailable(disc: DiscFile.name(of: disc), reason: .otherVolume)
+    }
+
+    public func checkDiscVolume(_ disc: URL, for machine: MachineConfiguration) async throws {
+        let volume = await store.volume(of: machine.id)
+        try await checkDiscVolume(disc, engine: machine.engine, machineOn: volume?.isStartup == false ? volume?.id : nil)
+    }
+
+    // A machine whose disk was never written has nothing to boot but its disc (ADR-0204).
+    public func startsFromDisc(_ machine: MachineConfiguration) async -> Bool {
+        await store.diskUsage(of: machine.id)?.allocated == 0
+    }
+
     // Not beside the disc, where a share of its volume lets the guest swap the clone before Virtualization.framework
     // opens it: the bundle's `discs`, else a spec file's machine's own folder in OSMates' caches (ADR-0152).
     public nonisolated func discClones(of id: VirtualMachineID, lock: URL?) -> URL {

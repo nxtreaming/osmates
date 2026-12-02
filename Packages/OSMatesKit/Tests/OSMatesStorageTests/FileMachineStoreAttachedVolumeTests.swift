@@ -140,14 +140,31 @@ extension FileMachineStoreTests {
             defer { #expect(throws: Never.self) { try attached.detach() } }
             let iso = "Images/omarchy/disk.raw"
 
-            #expect(await fixture.store.isOnLibraryVolume(fixture.root.appending(path: iso)), "not made yet")
-            #expect(await !fixture.store.isOnLibraryVolume(attached.mountPoint.appending(path: iso)))
+            #expect(await fixture.store.isOnLibraryVolume(fixture.root.appending(path: iso), on: nil), "not made yet")
+            #expect(await !fixture.store.isOnLibraryVolume(attached.mountPoint.appending(path: iso), on: nil))
             let link = fixture.root.appending(path: "Linked")
             try FileManager.default.createSymbolicLink(at: link, withDestinationURL: attached.mountPoint)
-            #expect(await !fixture.store.isOnLibraryVolume(link.appending(path: iso)), "the link's target")
+            #expect(await !fixture.store.isOnLibraryVolume(link.appending(path: iso), on: nil), "the link's target")
             let onAttached = libraryStore(on: attached)
-            #expect(await onAttached.isOnLibraryVolume(attached.mountPoint.appending(path: iso)))
-            #expect(await !onAttached.isOnLibraryVolume(fixture.baseImage))
+            #expect(await onAttached.isOnLibraryVolume(attached.mountPoint.appending(path: iso), on: nil))
+            #expect(await !onAttached.isOnLibraryVolume(fixture.baseImage, on: nil))
+        }
+
+        // A machine made on another volume clones its disc from that volume only (ADR-0152, ADR-0204).
+        @Test func tellsWhetherAFileIsOnTheVolumeOfAnotherLibrary() async throws {
+            let attached = try AttachedVolume(in: fixture.root)
+            defer { #expect(throws: Never.self) { try attached.detach() } }
+            let volumes = FakeHostVolumes(startup: fixture.root)
+            volumes.add(HostVolume(url: attached.mountPoint, id: "T7", name: AttachedVolume.name))
+            let store = FileMachineStore(
+                library: fixture.root.appending(path: "Machines", directoryHint: .isDirectory),
+                sshConfiguration: fixture.root.appending(path: "SSH/config"), volumes: volumes)
+            let iso = attached.mountPoint.appending(path: "ubuntu.iso")
+
+            #expect(await store.isOnLibraryVolume(iso, on: "T7"), "its library is not made yet")
+            #expect(await !store.isOnLibraryVolume(iso, on: nil))
+            #expect(await !store.isOnLibraryVolume(fixture.root.appending(path: "ubuntu.iso"), on: "T7"))
+            #expect(await !store.isOnLibraryVolume(iso, on: "not attached"))
         }
 
         func libraryStore(on volume: AttachedVolume) -> FileMachineStore {

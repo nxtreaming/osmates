@@ -88,6 +88,29 @@ extension VirtualMachineRunnerTests {
         #expect(await runner.assignment?.spec.discDrives == spec.discDrives)
     }
 
+    // A machine whose disk was never written has nothing else to boot: the disc fails the start, and its record stays
+    // for the next one (ADR-0204).
+    @Test(.timeLimit(.minutes(1))) func aDiscTheStartNeedsThatDoesNotOpenFailsTheStart() async throws {
+        let images = FakeDiscImages()
+        images.refuse(Self.firstDisc, .otherVolume)
+        var spec = spec
+        spec.discDrives = [DiscDrive(disc: Self.firstDisc)]
+        let assignment = MachineAssignment(spec: spec, startsFromDisc: true)
+        let coordinator = FakeWorkerCoordinator(assignment: assignment)
+        let runner = VirtualMachineRunner(
+            id: spec.id, worker: 77, coordinator: coordinator, engine: engine, hostNetwork: FakeHostNetwork(),
+            retryDelays: [.milliseconds(1)], guestAgents: .success(FakeGuestAgent.packages), discImages: images)
+        let made = engine.machines.count
+        await runner.run(assignment)
+        #expect(coordinator.reportedStates.last == .failed)
+        #expect(
+            coordinator.reports.last?.detail
+                == ServiceError.discUnavailable(disc: "osmdisc1.iso", reason: .otherVolume).description)
+        #expect(engine.machines.count == made, "no machine was made")
+        #expect(await runner.assignment?.spec.discDrives == spec.discDrives)
+        #expect(!coordinator.events.contains { if case .discUnavailable = $0 { true } else { false } })
+    }
+
     // A window kept after the stop keeps its runner: the run's discs close, and the drives keep their paths.
     @Test(.timeLimit(.minutes(1))) func aStoppedRunLetsItsDiscsGo() async throws {
         let images = FakeDiscImages()

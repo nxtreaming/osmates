@@ -26,10 +26,13 @@ extension VirtualMachineEngine {
 public struct MachineDiscs: Sendable {
     public var discs: [OpenedDisc?]
     public var clones: URL?
+    // The machine has nothing else to boot: a disc the engine cannot take fails the start.
+    public var startsFromThem: Bool
 
-    public init(discs: [OpenedDisc?] = [], clones: URL? = nil) {
+    public init(discs: [OpenedDisc?] = [], clones: URL? = nil, startsFromThem: Bool = false) {
         self.discs = discs
         self.clones = clones
+        self.startsFromThem = startsFromThem
     }
 
     public func disc(inDrive index: Int) -> OpenedDisc? {

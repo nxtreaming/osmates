@@ -511,7 +511,7 @@ public actor FakeMachineStore: MachineStore {
         otherVolumes.append(folder)
     }
 
-    public func isOnLibraryVolume(_ url: URL) async -> Bool {
+    public func isOnLibraryVolume(_ url: URL, on volume: String?) async -> Bool {
         !otherVolumes.contains { url.standardizedFileURL.path.hasPrefix($0.standardizedFileURL.path) }
     }
 

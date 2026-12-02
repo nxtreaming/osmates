@@ -464,6 +464,9 @@ extension VirtualMachineSupervisor {
         if reverting.contains(configuration.id) {
             throw ServiceError.machineBeingReverted(configuration.name)
         }
+        if let disc = change.disc {
+            try await library.checkDiscVolume(disc, for: configuration)
+        }
         let before = configuration.disc
         try await library.record(.disc(change), for: configuration)
         if let before, change.drive == 1 {

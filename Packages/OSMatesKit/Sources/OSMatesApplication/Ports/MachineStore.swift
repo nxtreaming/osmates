@@ -107,9 +107,9 @@ public protocol MachineStore: Sendable {
         async throws
     // The startup volume's library's.
     func libraryVolume() async throws -> LibraryVolume
-    // Whether a file at `url`, or the folder that would hold it, is on the library's volume, where a bundle clones it
-    // without taking space; false when either cannot be read.
-    func isOnLibraryVolume(_ url: URL) async -> Bool
+    // Whether a file at `url`, or the folder that would hold it, is on the volume of the library on `volume`, the
+    // startup volume's for nil, where a bundle clones it without taking space; false when either cannot be read.
+    func isOnLibraryVolume(_ url: URL, on volume: String?) async -> Bool
     // Without the capacity for important use, which macOS works out slowly: read every 15 seconds (ADR-0110).
     func libraryFreeSpace() async throws -> VolumeSpace
     // Deletes give their space back in the background (ADR-0053): waits up to `limit` for those under way, and is

@@ -75,6 +75,8 @@ public actor VirtualMachineSupervisor {
         var rosettaGuest: RosettaGuest?
         // The guest programs a caller on the Mac follows in this run (ADR-0131 point 10).
         var followedPrograms: Set<String> = []
+        // Its disk was never written, so the run boots only from its disc (ADR-0204).
+        var startsFromDisc = false
 
         // The pid it reported, or the one osmatesd launched.
         func isWorker(_ worker: Int32) -> Bool {
@@ -1000,7 +1002,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     func launch(
         _ spec: VirtualMachineSpec, installation: MachineAssignment.Installation?, lock: URL? = nil,
         opensWindow: Bool = true, startNote: String? = nil, afterUpdate: AfterUpdate? = nil, savedFirst: String? = nil,
-        savedSound: FrameworkSound? = nil, firmwareUpdate: JobID? = nil
+        savedSound: FrameworkSound? = nil, firmwareUpdate: JobID? = nil, startsFromDisc: Bool = false
     ) async throws -> VirtualMachineStatus {
         var spec = spec
         var startNote = startNote
@@ -1059,7 +1061,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let status = VirtualMachineStatus(id: spec.id, name: spec.name, state: .starting, display: spec.display)
         records[spec.id] = Record(
             spec: spec, status: status, lock: lock, installation: installation, opensWindow: opensWindow,
-            startNote: startNote, savedFirst: savedFirst, afterUpdate: afterUpdate, rosettaAtStart: rosettaAtStart)
+            startNote: startNote, savedFirst: savedFirst, afterUpdate: afterUpdate, rosettaAtStart: rosettaAtStart,
+            startsFromDisc: startsFromDisc)
         append(.state(.starting, detail: nil), for: spec.id, name: spec.name)
         if let rosettaAtStart, rosettaAtStart != .installed {
             append(.rosettaUnavailable(rosettaAtStart), for: spec.id, name: spec.name)
