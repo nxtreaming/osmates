@@ -1,0 +1,93 @@
+#!/usr/bin/env -S python3 -I
+
+# Sparkle's generate_appcast as appcast.sh runs it, without a key or an archive's Info.plist. It adds an item for each
+# OSMates-<version>.dmg of the folder that the feed lacks, dated by the file's modification time, and names the folder's
+# archives under --download-url-prefix. FAKE_SPARKLE_DROPS leaves that version out, as Sparkle's own pruning could.
+
+import os
+import re
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+SPARKLE = "http://www.andymatuschak.org/xml-namespaces/sparkle"
+ET.register_namespace("sparkle", SPARKLE)
+
+
+def sparkle(name):
+    return "{%s}%s" % (SPARKLE, name)
+
+
+def fail(message):
+    print("fake generate_appcast: " + message, file=sys.stderr)
+    sys.exit(2)
+
+
+arguments = sys.argv[1:]
+prefix = channel = folder = None
+while arguments:
+    option = arguments.pop(0)
+    if option == "--ed-key-file":
+        if arguments.pop(0) == "-":
+            sys.stdin.read()
+    elif option == "--account":
+        arguments.pop(0)
+    elif option == "--download-url-prefix":
+        prefix = arguments.pop(0)
+    elif option == "--channel":
+        channel = arguments.pop(0)
+    elif option == "--embed-release-notes":
+        pass
+    elif option.startswith("-"):
+        fail("unknown option " + option)
+    else:
+        folder = option
+if not prefix or not folder:
+    fail("needs --download-url-prefix and a folder")
+
+feed = os.path.join(folder, "appcast.xml")
+if os.path.exists(feed):
+    tree = ET.parse(feed)
+    rss = tree.getroot()
+else:
+    rss = ET.Element("rss", {"version": "2.0"})
+    ET.SubElement(ET.SubElement(rss, "channel"), "title").text = "OSMates"
+    tree = ET.ElementTree(rss)
+items = rss.find("channel")
+listed = {}
+for item in items.findall("item"):
+    listed[item.findtext(sparkle("version"))] = item
+
+for name in sorted(os.listdir(folder)):
+    match = re.fullmatch(r"OSMates-(\d+\.\d+\.\d+)\.dmg", name)
+    if not match:
+        continue
+    version, path = match.group(1), os.path.join(folder, name)
+    url = prefix + name
+    if version in listed:
+        listed[version].find("enclosure").set("url", url)
+        continue
+    item = ET.Element("item")
+    ET.SubElement(item, "title").text = version
+    ET.SubElement(item, "pubDate").text = time.strftime(
+        "%a, %d %b %Y %H:%M:%S +0000", time.gmtime(os.stat(path).st_mtime))
+    ET.SubElement(item, sparkle("version")).text = version
+    ET.SubElement(item, sparkle("shortVersionString")).text = version
+    if channel:
+        ET.SubElement(item, sparkle("channel")).text = channel
+    ET.SubElement(item, sparkle("minimumSystemVersion")).text = "27.0"
+    notes = os.path.join(folder, "OSMates-%s.md" % version)
+    if os.path.exists(notes):
+        with open(notes, encoding="utf-8") as text:
+            ET.SubElement(item, "description", {sparkle("format"): "markdown"}).text = text.read()
+    ET.SubElement(item, "enclosure", {
+        "url": url, "length": str(os.stat(path).st_size), "type": "application/octet-stream",
+        sparkle("edSignature"): "fake-signature",
+    })
+    items.insert(next((at for at, child in enumerate(items) if child.tag == "item"), len(items)), item)
+
+dropped = os.environ.get("FAKE_SPARKLE_DROPS")
+for item in items.findall("item"):
+    if item.findtext(sparkle("version")) == dropped:
+        items.remove(item)
+tree.write(feed, encoding="utf-8", xml_declaration=True)

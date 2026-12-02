@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Checks cask.sh write without Homebrew: a render of a small fake disk image has its version and checksum and no
 # placeholder, Ruby takes it, its URLs are the appcast and the disk image under the downloads release.sh passes, and
-# its zap never names Application Support (ADR-0127 point 11, ADR-0154).
+# its zap never names Application Support (ADR-0127 point 11, ADR-0216).
 
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CASK="$SCRIPTS/../release/cask.sh"
@@ -33,12 +33,14 @@ if [[ -x /usr/bin/ruby ]]; then
     /usr/bin/ruby -c "$RENDERED" >/dev/null || fail "Ruby refuses the cask"
 fi
 
-# The disk image and the feed under the downloads release.sh passes. A release of the default channel has its feed,
-# the app's SUFeedURL, at <downloads>appcast.xml, which test-release.sh checks (ADR-0154).
+# The disk image and the feed under the downloads release.sh passes. Every release has its feed, the app's SUFeedURL, at
+# <downloads>appcast.xml, which test-release.sh checks, and cask.sh alone defaults to make release's (ADR-0216).
 grep -qF 'OSMATES_DOWNLOADS="$DOWNLOADS" "$CASK" write' "$SCRIPTS/../release/release.sh" ||
     fail "release.sh does not write the cask with its downloads"
 downloads="$(sed -n 's/^DOWNLOADS="\${OSMATES_DOWNLOADS:-\(.*\)}"$/\1/p' "$CASK")"
 [[ -n "$downloads" ]] || fail "cask.sh has no DOWNLOADS default"
+[[ "$downloads" == "$(sed -n 's/^OSMATES_DOWNLOADS *?= *//p' "$SCRIPTS/../../Makefile")" ]] ||
+    fail "cask.sh's default downloads, $downloads, are not make release's"
 grep -qx "    url \"${downloads}appcast.xml\"" "$RENDERED" ||
     fail "livecheck does not read ${downloads}appcast.xml: $(grep -A1 'livecheck do' "$RENDERED")"
 grep -qxF "  url \"${downloads}OSMates-#{version}.dmg\"" "$RENDERED" ||

@@ -782,11 +782,10 @@ German, Japanese and English; `OSMATES_RELEASE_DMG`, the notarized disk image, a
 dragged to Applications in Finder, offline too, Register, a machine's worker launched from that copy, and a second
 account that registers its own `osmatesd`. `OSMATES_RELEASE_PREVIOUS_DMG`, a release older than the feed's newest beta,
 runs `updatesThroughSparkle` and `anUpdateGoesOnWithADownload`, each on a machine of its own: that release installed,
-then updated through Sparkle from its feed, idle or with a creation's download going at 1 MB/s. A beta's guest Mac
-reads the gated feed only once a tester connects it: with `OSMATES_RELEASE_BETA_SIGN_IN=1` the suite clicks Connect…
-in the guest's Settings > Updates and waits 15 minutes while you open the machine's window from the library and sign
-in with Discord in the guest's browser; without it the suite stops before Check for Updates…
-([ADR-0154](../adr/0154-beta-updates-and-release-announcements.md)).
+then updated through Sparkle from its feed, idle or with a creation's download going at 1 MB/s. With
+`OSMATES_RELEASE_PREVIOUS_DMG=OSMates-0.1.0.dmg`, whose feed is osmates.com's old address, the update comes through
+that address's 301 to the public appcast
+([ADR-0216](../adr/0216-one-public-appcast-for-both-channels.md)).
 With `OSMATES_RELEASE_DMG` too, `updatesByDraggingOverTheOldCopy` drags the later release over the earlier one while it
 runs, and `copiesElsewhereLeaveTheDaemonAlone` opens a copy of the earlier one from another folder. With
 `OSMATES_RELEASE_DMG` and `OSMATES_MACOS_BASE`, `putsOsmatesOnThePath` installs the disk image on a clone of the macOS

@@ -5,10 +5,10 @@ set -euo pipefail
 #        appcast.sh write <dmg> <folder> [beta]
 #        appcast.sh earlier <folder> [beta]
 # Fetches the published appcast, then adds a signed DMG and its deltas to it (ADR-0083). earlier prints the release
-# before on the channel, from the fetched appcast, which the notes link (ADR-0094). fetch and write read the bucket
-# through R2's S3 API, never the downloads' URLs, which answer 401 while the beta is private; write names the files
-# under OSMATES_DOWNLOADS (ADR-0154). write dates the item OSMATES_RELEASE_DATE, the release commit's UTC date the app
-# carries, which Pro's year of updates is checked against (ADR-0164 point 19).
+# before on the channel, from the fetched appcast, which the notes link (ADR-0094). fetch and write read the bucket's
+# root through R2's S3 API, not the downloads' URLs; write names the files under OSMATES_DOWNLOADS, where both channels'
+# items are (ADR-0216). write dates the item OSMATES_RELEASE_DATE, the release commit's UTC date the app carries, which
+# Pro's year of updates is checked against (ADR-0164 point 19).
 
 DOWNLOADS="${OSMATES_DOWNLOADS:-}"
 RELEASE_DATE="${OSMATES_RELEASE_DATE:-}"

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Sparkle's sign_update --verify as appcast.sh runs it: every file verifies, and no key or keychain is read.
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+    --ed-key-file)
+        [[ "$2" != - ]] || cat >/dev/null
+        shift 2
+        ;;
+    --account) shift 2 ;;
+    --verify) exit 0 ;;
+    *)
+        echo "fake sign_update: only --verify" >&2
+        exit 2
+        ;;
+    esac
+done
+echo "fake sign_update: only --verify" >&2
+exit 2

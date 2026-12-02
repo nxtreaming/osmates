@@ -15,8 +15,6 @@ OSMATES_RELEASE_CHANNEL =
 // The release commit's date in UTC, empty for no build but a release's: Pro's year of updates covers a release by it
 // (ADR-0164).
 OSMATES_RELEASE_DATE =
-// Sparkle's feed, empty for no build but a release's, so no other build reaches the network (ADR-0154).
-OSMATES_FEED_URL =
 // Where the app sends the reports the person turns on, empty for no build but a release's: `make release` sets it.
 // Without it the app's switches stay off (ADR-0126).
 OSMATES_REPORTS_URL =
