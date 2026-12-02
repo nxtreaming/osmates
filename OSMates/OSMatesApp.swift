@@ -26,12 +26,15 @@ struct OSMatesApp: App {
     static let openedFiles = "file:"
     // This app's build, which every message to osmatesd carries (ADR-0093).
     static let installed = AppSignature(launchPath: Bundle.main.bundleURL)
-    // `--finish-update` opens no window (ADR-0093 point 16).
-    static let isHeadless = ProcessInfo.processInfo.arguments.contains(FinishUpdateCommand.argument)
-    // The launches AppDelegate ends before any window, which follow neither notices nor questions and show neither the
-    // updater nor the menu bar extra (ADR-0111).
+    // `--finish-update` opens no window (ADR-0093 point 16), nor a copy that has to move (ADR-0213).
+    static let isHeadless = ProcessInfo.processInfo.arguments.contains(FinishUpdateCommand.argument) || mustMove
     static let runsCommand = ["--register-daemon", "--unregister-daemon", FinishUpdateCommand.argument].contains(
         where: ProcessInfo.processInfo.arguments.contains)
+    // A copy on a disk image or translocated only asks to be moved to Applications, then quits (ADR-0213).
+    static let mustMove = !runsCommand && installed.location.mustMove
+    // The launches AppDelegate ends before any window, which follow neither notices nor questions and show neither the
+    // updater nor the menu bar extra (ADR-0111).
+    static let endsBeforeWindows = runsCommand || mustMove
     // The app delegate starts it once a launch with windows finishes (ADR-0083).
     static let updater = SoftwareUpdater.sparkle()
     // A beta's link to osmates.com, nil on any other channel (ADR-0154).
@@ -110,7 +113,7 @@ struct OSMatesApp: App {
         _account = State(initialValue: account)
         // The organization's keys as osmatesd reads them, for the controls they manage (ADR-0195).
         _managedPolicy = State(initialValue: ManagedPolicyModel(source: service))
-        if !Self.runsCommand {
+        if !Self.endsBeforeWindows {
             Task { await account.refresh() }
         }
         let registration = ServiceRegistration(
@@ -134,7 +137,7 @@ struct OSMatesApp: App {
         _approvals = State(initialValue: approvals)
         let notices = Self.notices(service: service, notifications: notifications, library: library)
         // From the start, not from a window, which a hidden launch may never show (ADR-0110 point 13).
-        if !Self.runsCommand {
+        if !Self.endsBeforeWindows {
             Task { await notices.run() }
         }
         _agentApps = State(
@@ -200,14 +203,14 @@ struct OSMatesApp: App {
         notifications.approvals.isInFront = { NSApp.isActive && questions.isOnScreen }
         let viewers = RemoteViewersModel(service: service)
         _viewers = State(initialValue: viewers)
-        if !Self.runsCommand {
+        if !Self.endsBeforeWindows {
             remoteMacs.follow()
             viewers.follow()
             cloudConsents.follow()
         }
         _betaConnection = State(initialValue: Self.beta.map { BetaModel(account: $0, updater: Self.updater) })
         // Its first round a minute after a launch with windows, then a round a day (ADR-0126 point 10).
-        if !Self.runsCommand, let reporter {
+        if !Self.endsBeforeWindows, let reporter {
             Task { await reporter.run() }
         }
         AppLifetime.current = AppLifetime(
@@ -217,9 +220,9 @@ struct OSMatesApp: App {
 
     private var menuBarExtraShown: Binding<Bool> {
         Binding(
-            get: { showsMenuBarExtra && !Self.runsCommand },
+            get: { showsMenuBarExtra && !Self.endsBeforeWindows },
             set: { shown in
-                if !Self.runsCommand {
+                if !Self.endsBeforeWindows {
                     showsMenuBarExtra = shown
                 }
             })

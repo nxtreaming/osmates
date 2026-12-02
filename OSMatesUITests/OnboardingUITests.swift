@@ -4,7 +4,8 @@ import OSMatesPresentation
 import XCTest
 
 // The first launch: osmatesd registered without a click, one welcome sheet whose background service part shows only a
-// problem, a Debian machine in one click, and a copy on a disk image that registers nothing (ADR-0106).
+// problem, a Debian machine in one click (ADR-0106), and a copy on a disk image that asks to be moved and registers
+// nothing (ADR-0213).
 // Each test puts the person's WelcomeShown back, and the build `make uitest` registered.
 final class OnboardingUITests: UITestCase {
     private var app: XCUIApplication!
@@ -154,10 +155,10 @@ final class OnboardingUITests: UITestCase {
         print("The first machine's agent answered \(Int(Date.now.timeIntervalSince(clicked))) seconds after the click.")
     }
 
-    // A copy on a read-only disk image, on an account where nothing registered osmatesd: it says to move, registers
-    // nothing, offers no machine and leaves the key unset.
+    // A copy on a read-only disk image, on an account where nothing registered osmatesd: before any window it asks to
+    // be moved, registers nothing, and quits from its alert, leaving the key unset (ADR-0213).
     @MainActor
-    func testRefusesToRegisterFromADiskImage() throws {
+    func testAsksToMoveFromADiskImage() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "onboarding-\(UUID().uuidString)")
         let mount = folder.appending(path: "mount")
         defer {
@@ -186,19 +187,18 @@ final class OnboardingUITests: UITestCase {
         copy.launch()
         defer { copy.terminate() }
 
-        let words = copy.staticTexts.containing(
-            UITestSupport.texts("CONTAINS", "Move OSMates to the Applications folder")
-        ).firstMatch
-        XCTAssertTrue(copy.descendants(matching: .any)["welcome.sheet"].firstMatch.waitForExistence(timeout: 10))
-        XCTAssertTrue(copy.descendants(matching: .any)["welcome.service"].firstMatch.exists)
-        XCTAssertTrue(words.waitForExistence(timeout: 10))
-        let create = copy.descendants(matching: .any)["welcome.create"].firstMatch
-        XCTAssertTrue(!create.exists || !create.isEnabled)
+        let alert = copy.dialogs.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        XCTAssertTrue(
+            alert.staticTexts.containing(UITestSupport.texts("CONTAINS", "Move OSMates to the Applications folder"))
+                .firstMatch.exists)
+        XCTAssertTrue(alert.buttons["Show in Finder"].exists && alert.buttons["Quit"].exists)
+        XCTAssertFalse(copy.descendants(matching: .any)["welcome.sheet"].firstMatch.exists)
         XCTAssertFalse(UITestSupport.waitUntil(timeout: 5) { self.hasTheJob() }, "the copy registered osmatesd")
         XCTAssertNil(recordedBuild(), "the copy recorded a registration")
 
-        copy.descendants(matching: .any)["welcome.notNow"].firstMatch.click()
-        copy.terminate()
+        alert.buttons["Quit"].click()
+        XCTAssertTrue(copy.wait(for: .notRunning, timeout: 10), "the copy did not quit")
         XCTAssertNil(try? UITestSupport.run(Self.defaults, ["read", "com.osmates.OSMates", WelcomePreference.key]))
     }
 

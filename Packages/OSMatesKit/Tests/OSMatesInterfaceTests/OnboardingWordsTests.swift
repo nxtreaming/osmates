@@ -94,4 +94,14 @@ import Testing
         #expect(unknown.contains("Machine names couldn’t be read") && unknown.contains("may stay in the archive"))
         #expect(!unknown.contains("background service"))
     }
+
+    // Return shows the copy in Finder and Escape quits; the words name the place the release test reads (ADR-0213).
+    @Test func theMoveAlertShowsTheCopyByDefaultAndEscapeQuits() {
+        let alert = MoveToApplicationsAlert.make()
+
+        #expect(alert.buttons.map(\.title) == ["Show in Finder", "Quit"])
+        #expect(alert.buttons.map(\.keyEquivalent) == ["\r", "\u{1b}"])
+        #expect(alert.messageText.hasPrefix("Move OSMates to the Applications folder"))
+        #expect(alert.informativeText.contains("drag it to the Applications folder in Finder"))
+    }
 }

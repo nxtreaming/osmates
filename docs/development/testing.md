@@ -176,7 +176,8 @@ through `UITestSupport.texts(_:_:)`: macOS puts its string in value, not label.
 UI tests launch the app through `UITestSupport.application()`, which passes `-WelcomeShown YES` so that no test meets
 the welcome sheet and none writes your defaults. `OnboardingUITests` launches without it: it deletes your
 `WelcomeShown` and `RegisteredDaemonBuild` and puts them back, unregisters `osmatesd` and lets the first run register
-it, copies the app onto a read-only disk image of its own and ejects it, and downloads Debian 13 again (about 300 MB)
+it, copies the app onto a read-only disk image of its own, where it asks to be moved and quits
+([ADR-0213](../adr/0213-drag-to-install-disk-image.md)), and ejects it, and downloads Debian 13 again (about 300 MB)
 for a machine of 4 CPUs, 4 GiB and 32 GiB that it starts and deletes, so run it with no other machine running
 ([ADR-0106](../adr/0106-first-launch-setup-and-machine-creation.md)).
 

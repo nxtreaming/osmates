@@ -61,6 +61,10 @@ public struct AppSignature: InstalledApp {
         (try? launchPath.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) ?? false
     }
 
+    public var location: AppLocation {
+        AppLocation(path: launchPath.path(percentEncoded: false), isOnReadOnlyVolume: isOnReadOnlyVolume)
+    }
+
     // From the signed Info.plist, so that the version and the engine revision are the signature's; an app without a
     // signature is the build `unsigned`.
     public static func build(ofApp url: URL) -> AppBuild? {

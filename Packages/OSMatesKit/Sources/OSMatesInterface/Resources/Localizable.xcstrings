@@ -3587,6 +3587,9 @@
     "Move Here" : {
 
     },
+    "Move OSMates to the Applications folder" : {
+
+    },
     "Move Them to “%@”" : {
 
     },
@@ -4165,6 +4168,9 @@
     "OSMates is open from a disk image or a temporary copy, so it can’t link osmates. Move OSMates to the Applications folder and open it from there." : {
 
     },
+    "OSMates is open from a disk image or a temporary copy, so it can’t run its background service or install updates. Quit OSMates, drag it to the Applications folder in Finder, and open it from there." : {
+
+    },
     "OSMates isn’t running, so these settings are the last it gave, and they can’t change until it answers again." : {
 
     },
@@ -4663,6 +4669,9 @@
 
     },
     "Quick Look" : {
+
+    },
+    "Quit" : {
 
     },
     "Quit Agent" : {
