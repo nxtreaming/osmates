@@ -101,9 +101,15 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         source == .installerDisc
     }
 
-    // Only Windows and macOS accounts have a password; Linux and FreeBSD machines sign in with SSH keys.
+    // Windows' and macOS's accounts, and a Linux account OSMates sets up from a catalog image, a disk image or an
+    // installer's answers. A template for agents, Linux installed by hand or imported, and FreeBSD take none: they sign
+    // in with SSH keys or keep their own (ADR-0215).
     public var takesPassword: Bool {
-        system == .windows || system == .macOS
+        switch system {
+        case .windows, .macOS: true
+        case .linux: [.cloudImage, .diskImage].contains(source) && !becomesTemplate
+        case .freeBSD: false
+        }
     }
 
     // The person's SSH keys go to the account its seed makes (ADR-0090, ADR-0207); a system installed by hand has no
@@ -112,9 +118,25 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         (system == .linux || system == .freeBSD) && source != .installerDisc
     }
 
-    // An imported machine keeps its account, whose password OSMates may know for signing in.
+    // An imported machine keeps its account, whose password OSMates may know for signing in. A Linux desktop's screen
+    // locks and asks for it, as its login screen and admin prompts do (ADR-0215).
     public var needsPassword: Bool {
-        system == .windows && source != .otherApp
+        switch system {
+        case .windows: source != .otherApp
+        case .linux: takesPassword && isDesktop
+        case .macOS, .freeBSD: false
+        }
+    }
+
+    // The group that makes the account an administrator to polkit, which it joins with a password; nil where the
+    // image's system is not known, or does not have one, as openSUSE's polkit asks for root (ADR-0215).
+    public var adminGroup: String? {
+        switch image {
+        case GuestImage.defaultID, "ubuntu-26.04", Self.ubuntuServerISOID: "sudo"
+        case "fedora-44", "omarchy", Self.fedoraServerISOID, Self.fedoraWorkstationISOID, Self.centOSStreamISOID:
+            "wheel"
+        default: nil
+        }
     }
 
     // cloud-init's user-data, which every Linux machine's seed can carry (ADR-0090); an imported one has no seed

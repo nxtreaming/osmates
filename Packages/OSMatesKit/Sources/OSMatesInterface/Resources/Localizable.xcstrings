@@ -3243,6 +3243,9 @@
     "Later" : {
 
     },
+    "Leave it empty to sign in with SSH keys only. OSMates doesn’t keep it." : {
+
+    },
     "Left Out" : {
 
     },
@@ -5203,6 +5206,9 @@
     "SSH Command" : {
 
     },
+    "SSH takes these keys, and the password when the account has one. OSMates gives the machine a key of its own too, for Open in Terminal and the command line." : {
+
+    },
     "Save" : {
 
     },
@@ -5671,9 +5677,6 @@
     "Signing Out" : {
 
     },
-    "Signs in by itself at the screen; the account has no password. OSMates also gives the machine a key of its own, for Open in Terminal and the command line." : {
-
-    },
     "Since %@" : {
 
     },
@@ -6050,9 +6053,6 @@
     "The account has no Pro or Team plan, so this Mac runs Free." : {
 
     },
-    "The account signs in with these SSH keys; it has no password. OSMates also gives the machine a key of its own, for Open in Terminal and the command line." : {
-
-    },
     "The account’s Macs are all in use: %@. This Mac runs Free until one of them is removed from the account, and machines that run keep running." : {
 
     },
@@ -6135,6 +6135,9 @@
 
     },
     "The credential’s grant to the machine ended" : {
+
+    },
+    "The desktop signs in by itself at each start. The password unlocks its screen and answers admin prompts, and OSMates doesn’t keep it." : {
 
     },
     "The device key couldn’t be read." : {
@@ -7131,6 +7134,12 @@
 
     },
     "Use a password without a line break." : {
+
+    },
+    "Use a password without tabs or line breaks." : {
+
+    },
+    "Use a shorter password, of at most %lld bytes." : {
 
     },
     "Use a version of the agent that speaks version 1." : {

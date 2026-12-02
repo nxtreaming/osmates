@@ -19,6 +19,8 @@ extension IntegrationTests {
         static let fixtures = URL(filePath: #filePath).deletingLastPathComponent().appending(
             path: "Fixtures", directoryHint: .isDirectory)
         static let account = "osmates"
+        // A desktop's account takes one, which unlocks its screen (ADR-0215).
+        static let password = "osmates-desktop"
         static let activeSession = "loginctl show-session \"$(loginctl show-seat seat0 -p ActiveSession --value)\""
 
         static var decoder: JSONDecoder {
@@ -46,16 +48,19 @@ extension IntegrationTests {
 
         // `vm create` in a task of its own while the library's listing gives the creation's steps and the install
         // worker's windows on the Mac's screen. A failed creation deletes its staging bundle, so its console is
-        // copied every 10 s and attached when the creation fails.
-        func create(_ arguments: [String], name: String, timeout: Duration, in environment: IntegrationEnvironment)
-            async throws -> Created
-        {
+        // copied every 10 s and attached when the creation fails. A password goes on standard input.
+        func create(
+            _ arguments: [String], name: String, password: String? = nil, timeout: Duration,
+            in environment: IntegrationEnvironment
+        ) async throws -> Created {
             let started = ContinuousClock.now
             let finished = Finished()
             let creating = Task.detached {
                 defer { finished.set() }
                 return try IntegrationEnvironment.run(
-                    environment.cli, ["vm", "create", name, "--json"] + arguments, timeout: timeout)
+                    environment.cli,
+                    ["vm", "create", name, "--json"] + arguments + (password == nil ? [] : ["--password-stdin"]),
+                    input: password.map { $0 + "\n" }, timeout: timeout)
             }
             var steps: [CreationStep] = []
             var setUpWorkerFound = false
@@ -165,6 +170,16 @@ extension IntegrationTests {
             try environment.guestOutput(name, "sh", "-c", script)
         }
 
+        // The creation's password, which the screen and SSH take (ADR-0215).
+        func checkThePassword(of name: String, in environment: IntegrationEnvironment) throws {
+            #expect(try guest(name, "passwd -S \(Self.account) | cut -d' ' -f2", in: environment) == "P")
+            let hash = "getent shadow \(Self.account) | cut -d: -f2 | cut -d'$' -f1-3"
+            #expect(try guest(name, hash, in: environment) == "$6$rounds=\(LinuxPassword.rounds)")
+            let ssh = "sshd -T 2> /dev/null | grep '^passwordauthentication '"
+            #expect(
+                try guest(name, ssh, in: environment) == "passwordauthentication yes")
+        }
+
         func desktop(_ name: String, _ script: String, in environment: IntegrationEnvironment) throws -> String {
             try environment.guestOutput(name, options: ["--desktop"], "sh", "-c", script)
         }
@@ -179,7 +194,7 @@ extension IntegrationTests {
                 [
                     "--image", "debian-13-desktop", "--user", Self.account, "--memory", "4G", "--user-data",
                     Self.fixtures.appending(path: "desktop-zenity.yaml").path,
-                ], name: name, timeout: .seconds(2700), in: environment)
+                ], name: name, password: Self.password, timeout: .seconds(2700), in: environment)
             print("Linux desktop Xfce creation: \(created.seconds) s, steps \(created.steps.map(\.description))")
             let machine = created.machine
             #expect(machine.source?.image == "debian-13-desktop")
@@ -206,6 +221,9 @@ extension IntegrationTests {
                 "Linux desktop Xfce start to the account's session: \((ContinuousClock.now - started).components.seconds) s"
             )
             try checkTheSession(of: name, in: environment)
+            try checkThePassword(of: name, in: environment)
+            #expect(
+                try guest(name, "dpkg-query -W -f='${Status}' light-locker", in: environment) == "install ok installed")
             try await checkSound(of: name, in: environment)
             try await checkTheAgentAtTheScreen(of: name, in: environment)
             try await checkTheAccessibilityBus(of: name, in: environment)
@@ -536,7 +554,7 @@ extension IntegrationTests {
             defer { release(name, row: "omarchy", in: environment) }
             let created = try await create(
                 ["--image", "omarchy", "--user", Self.account, "--memory", "4G", "--disk", "32G"],
-                name: name, timeout: .seconds(3600), in: environment)
+                name: name, password: Self.password, timeout: .seconds(3600), in: environment)
             print("Linux desktop Omarchy creation: \(created.seconds) s, steps \(created.steps.map(\.description))")
             let machine = created.machine
             #expect(machine.source?.image == "omarchy")
@@ -562,6 +580,7 @@ extension IntegrationTests {
             #expect(try desktop(name, "hyprctl version >/dev/null && echo Hyprland", in: environment) == "Hyprland")
             try await checkSound(of: name, in: environment)
             #expect(try guest(name, "passwd -S root | cut -d' ' -f2", in: environment) == "L")
+            try checkThePassword(of: name, in: environment)
             #expect(try guest(name, "systemctl is-enabled sleep.target || true", in: environment) == "masked")
             // Screenshots are in the guest's pixels: the template's display at scale 2.
             let shot = try screenshot(of: name, in: environment)

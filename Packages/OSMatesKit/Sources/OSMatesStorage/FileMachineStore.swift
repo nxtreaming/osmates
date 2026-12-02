@@ -763,6 +763,30 @@ public struct FileMachineStore: MachineStore {
         }
     }
 
+    // Theirs alone to read too, and only while the machine is made (ADR-0215).
+    public func writePasswordHash(_ hash: String, for id: VirtualMachineID) async throws {
+        let file = stagingBundle(for: id).passwordHash
+        let descriptor = open(file.path, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
+        guard descriptor >= 0 else { throw StorageError.writeFailed(file.path, String(cString: strerror(errno))) }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        do {
+            try handle.write(contentsOf: Data(hash.utf8))
+            try handle.synchronize()
+        } catch {
+            throw StorageError.writeFailed(file.path, error.localizedDescription)
+        }
+    }
+
+    public func passwordHash(of id: VirtualMachineID) async throws -> String? {
+        let file = stagingBundle(for: id).passwordHash
+        guard exists(file) else { return nil }
+        do {
+            return try String(contentsOf: file, encoding: .utf8)
+        } catch {
+            throw StorageError.readFailed(file.path, error.localizedDescription)
+        }
+    }
+
     // The record, the configuration and the files the creation was handed stay.
     public func restageInstall(_ id: VirtualMachineID) async throws {
         let staging = stagingBundle(for: id)
@@ -789,11 +813,12 @@ public struct FileMachineStore: MachineStore {
         } catch {
             throw StorageError.writeFailed(bundle.url.path, error.localizedDescription)
         }
-        // The answer file's password and the install worker's lock stay out of the library (ADR-0063).
+        // The answer file's password, a Linux password's hash and the install worker's lock stay out of the library
+        // (ADR-0063, ADR-0215).
         discard(
             [
                 bundle.installationMedia, bundle.answerFile, bundle.restoreImage, bundle.creationRecord,
-                bundle.workerLock,
+                bundle.workerLock, bundle.passwordHash,
             ],
             of: bundle)
     }

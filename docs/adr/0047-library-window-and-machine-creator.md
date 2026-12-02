@@ -477,3 +477,6 @@ The Human Interface Guidelines ask for:
   `creationSteps`, the steps in order with one that only moves its fraction kept once at its newest, at most 64, and
   its last step stays its progress until it ends. `vm create`, `vm_create` and the tests that read jobs show each
   step, also those that came and went between two reads a second apart, as the desktop's last steps do.
+- Point 10 is amended by [ADR-0215](0215-linux-account-passwords.md) on 2026-12-02: the account is a password typed
+  twice, for Windows and a Linux desktop, and, optionally, for macOS and a Linux server that OSMates sets up. A Linux
+  account has SSH keys besides, and its password field says Required or Optional.

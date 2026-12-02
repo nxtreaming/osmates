@@ -2,8 +2,8 @@ import Foundation
 
 // A library machine as osmatesd reports it to clients and the API publishes it: its settings and what describes it,
 // without what osmatesd keeps only for itself in config.json: the file's version, the VM Generation ID, whether the
-// agent answered in the last run, a notice the agent has yet to hear and a host name the guest has yet to take
-// (ADR-0169).
+// agent answered in the last run, a notice the agent has yet to hear, a host name the guest has yet to take (ADR-0169)
+// and whether a server's first seed holds its password's hash (ADR-0215).
 public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, ConfiguredMachine {
     public var id: VirtualMachineID
     public var name: String

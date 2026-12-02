@@ -15,11 +15,14 @@ extension IntegrationTests.LinuxInstaller {
         _ name: String, image: String, _ extra: [String], display: DisplaySpec?, label: String,
         in environment: IntegrationEnvironment
     ) async throws {
+        let template = try #require(MachineTemplate.named(image))
         let created = try await IntegrationTests.LinuxDesktop().create(
             [
                 "--image", image, "--user", Self.account, "--language", "de", "--region", "DE", "--time-zone",
                 "Europe/Berlin", "--keyboard", "de",
-            ] + extra, name: name, timeout: .seconds(5400), in: environment)
+            ] + extra, name: name,
+            password: template.needsPassword ? IntegrationTests.LinuxDesktop.password : nil, timeout: .seconds(5400),
+            in: environment)
         print("Linux installer \(label) creation: \(created.seconds) s, steps \(created.steps.map(\.description))")
         let installer = try #require(MachineTemplate.named(image)?.installer)
         #expect(created.machine.source?.image == image)
@@ -64,7 +67,7 @@ extension IntegrationTests.LinuxInstaller {
         try await create(
             name, image: MachineTemplate.fedoraWorkstationISOID, ["--memory", "4G", "--disk", "20G"],
             display: DisplaySpec(width: 1280, height: 800), label: "Fedora Workstation", in: environment)
-        try checkTheInstalledFedora(name, in: environment)
+        try checkTheInstalledFedora(name, password: true, in: environment)
         #expect(try guest(name, "systemctl get-default", in: environment) == "graphical.target")
         #expect(try guest(name, "rpm -q gnome-initial-setup > /dev/null || echo none", in: environment) == "none")
         let settings =

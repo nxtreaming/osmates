@@ -10,7 +10,7 @@ import Testing
 extension VirtualMachineSupervisorTests {
     static let omarchyRequest = MachineRequest(
         name: "arch", image: "omarchy", cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
-        display: DisplaySpec(width: 1920, height: 1080))
+        display: DisplaySpec(width: 1920, height: 1080), password: "arch-secret")
 
     func installingOmarchy(_ supervisor: VirtualMachineSupervisor) async throws
         -> (Task<MachineConfiguration, any Error>, VirtualMachineID, MachineAssignment)

@@ -303,7 +303,8 @@ public actor MachineLibrary {
     public func setPassword(_ password: String, of machine: MachineConfiguration) throws {
         guard machine.operatingSystem != .linux, machine.operatingSystem != .freeBSD else {
             throw ServiceError.invalidSpecification(
-                "\(machine.operatingSystem.spoken) machines from the library sign in with SSH keys.")
+                "OSMates signs in to no \(machine.operatingSystem.spoken) machine, so it keeps no password for one. "
+                    + "Change the account's password in the guest with passwd.")
         }
         guard !password.isEmpty else { throw ServiceError.invalidSpecification("The password is empty.") }
         try mapStorageErrors { try secrets.store(password, for: machine.id.description) }
@@ -371,21 +372,34 @@ public actor MachineLibrary {
     }
 
     // Writes the seed of a Linux machine again before a boot, with the current guest agent and name servers, and the
-    // person's user-data the machine keeps.
+    // person's user-data the machine keeps. No seed written again carries a password's hash: a server's first seed,
+    // which does, stays as its creation wrote it until its guest has taken the password (ADR-0215).
     public func refreshSeed(of machine: MachineConfiguration) async throws {
         // Imported or installed by hand, it has none: a new instance would change the person's system (ADR-0204).
-        guard machine.operatingSystem == .linux, !machine.takesAgentFromDisc else { return }
+        guard machine.operatingSystem == .linux, !machine.takesAgentFromDisc, machine.seedHoldsPassword != true else {
+            return
+        }
         let userData = try await storing { try await store.userData(of: machine.id) }
         guard let seed = seed(for: machine, userData: userData) else { return }
         try await storing { try await store.writeSeed(seed, for: machine.id) }
     }
 
+    // A set-up boot or an installation gave the guest its password, so a seed that carried the hash is written again
+    // without it; a running machine keeps reading the seed it started with (ADR-0215).
+    func dropPasswordHash(of machine: MachineConfiguration) async {
+        guard machine.operatingSystem == .linux, machine.account.hasPassword == true else { return }
+        try? await refreshSeed(of: machine)
+    }
+
     // The desktop is the one of the template the machine's image names, so a seed written again keeps it (ADR-0136).
     // Only a template's creation seals, so a seed written again never does (ADR-0162). A clone is a new instance, whose
     // cloud-init would set the locale again over what its guest has now, so only the machine made has it (ADR-0165).
-    func seed(for machine: MachineConfiguration, userData: GuestUserData?, sealing: Bool = false)
-        -> CloudInitSeed?
-    {
+    // The creation's seed alone takes the password's hash; every seed written again keeps an account given a password
+    // unlocked, without it (ADR-0215).
+    func seed(
+        for machine: MachineConfiguration, userData: GuestUserData?, passwordHash: String? = nil,
+        sealing: Bool = false
+    ) -> CloudInitSeed? {
         guard machine.operatingSystem == .linux, let macAddress = machine.network?.macAddress else { return nil }
         let template = machine.source.flatMap { MachineTemplate.named($0.image, in: templates) }
         // The instance stays the same, so cloud-init does not set the machine up again.
@@ -403,7 +417,9 @@ public actor MachineLibrary {
             locale: machine.origin == nil ? machine.source?.linuxLocale : nil,
             // An image with a fixed list of locales holds them in packages, as Fedora Cloud does (ADR-0165).
             generatesLocale: template?.localeLanguages == nil,
-            console: LinuxCreationPlan(engine: machine.engine).console
+            console: LinuxCreationPlan(engine: machine.engine).console,
+            password: passwordHash.map(LinuxPassword.hash) ?? (machine.account.hasPassword == true ? .kept : nil),
+            adminGroup: template?.adminGroup
         )
     }
 
@@ -430,7 +446,13 @@ public actor MachineLibrary {
             return false
         }
         current.firstAgentAnswer = date
+        // The guest's first boot has taken the password its first seed carried (ADR-0215).
+        let tookPassword = current.seedHoldsPassword == true
+        current.seedHoldsPassword = nil
         try await storing { [current] in try await store.update(current) }
+        if tookPassword {
+            await dropPasswordHash(of: current)
+        }
         return true
     }
 
@@ -564,7 +586,8 @@ public actor MachineLibrary {
 
     public func checkDiscVolume(_ disc: URL, for machine: MachineConfiguration) async throws {
         let volume = await store.volume(of: machine.id)
-        try await checkDiscVolume(disc, engine: machine.engine, machineOn: volume?.isStartup == false ? volume?.id : nil)
+        try await checkDiscVolume(
+            disc, engine: machine.engine, machineOn: volume?.isStartup == false ? volume?.id : nil)
     }
 
     // A machine whose disk was never written has nothing to boot but its disc (ADR-0204).
@@ -757,6 +780,12 @@ public actor MachineLibrary {
             clone.account.user = defaultUser
         }
         clone.imported = nil
+        // A source whose guest never took its password has none to give: the hash stays in its seed, as the user-data
+        // stays behind, and a clone's seed never carries one (ADR-0215).
+        if source.seedHoldsPassword == true {
+            clone.account.hasPassword = nil
+        }
+        clone.seedHoldsPassword = nil
         clone.id = VirtualMachineID()
         clone.name = name
         // A guest without cloud-init keeps its source's host name until its agent sets the clone's (ADR-0156).

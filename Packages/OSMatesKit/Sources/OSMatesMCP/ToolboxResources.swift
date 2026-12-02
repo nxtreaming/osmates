@@ -171,10 +171,11 @@ extension VirtualMachineToolbox {
         - `vm_create` also makes a Linux machine from an arm64 disk image by https URL with `checksum`, which the Mac \
         fetches, or by absolute path, which asks the person; `user_data` is cloud-init's, applied with the account and \
         agent OSMates sets up.
-        - For desktop apps on Linux, `vm_create` with image `debian-13-desktop`: Xfce on X11 with Firefox ESR, set up \
-        in a few minutes, signed in by itself, never locked or asleep; a clone of one takes seconds. Image `omarchy` \
-        is Arch Linux with Hyprland on Wayland, installed from its 6 GB ISO in a minute or two after the download, \
-        signed in and never locked or asleep the same way; its controls have no screen positions.
+        - For desktop apps on Linux, `vm_create` with image `debian-13-desktop` and a `password`: Xfce on X11 with \
+        Firefox ESR, set up in a few minutes, signed in by itself at each start, never asleep and locked only by the \
+        person; a clone of one takes seconds. Image `omarchy` is Arch Linux with Hyprland on Wayland, installed from \
+        its 6 GB ISO in a minute or two after the download, signed in the same way; its controls have no screen \
+        positions.
         - Image `freebsd-15.1` is FreeBSD on the OSMates engine, without a guest agent: `vm_exec`, files and the \
         clipboard refuse it, so drive its console with the screen and input tools.
         - A creation that was interrupted goes on with `vm_create` and `resume`, or goes with `vm_delete`.

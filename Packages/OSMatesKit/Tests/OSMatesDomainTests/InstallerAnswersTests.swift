@@ -141,17 +141,15 @@ import Testing
         #expect(answers.setUpScript.contains("\nuid=\(uid.map(String.init) ?? "")\n"))
     }
 
-    // The steps in order: the agent, the account, the sign-in and SDDM's hang-up, the lock screen and sleep, sshd and
-    // sudo, then the passwords.
+    // The steps in order: the agent, the account, the sign-in and SDDM's hang-up, the idle lock and sleep, SSH's
+    // settings, sshd and sudo, then root's password; the account keeps the person's (ADR-0215).
     @Test func setUpTakesItsStepsInOrder() throws {
         let script = answers.setUpScript
         let steps = [
             "[ ! -d /run/archiso ] || fail live 1", #"sh "$here/osmates-install""#, #"usermod -u "$uid" "$user""#,
             #"usermod -a -G render "$user""#, "Session=%s", "osmates-hangup.conf", "touch \"$stay\"",
-            OmarchyAnswers.shellSettingsProgram,
-            OmarchyAnswers.lockKeyOff, OmarchyAnswers.lockRowOff, "omarchy-sleep-disabled.conf",
-            "systemctl mask sleep.target",
-            "systemctl enable sshd.service", "NOPASSWD: ALL", #"usermod -p '*' "$user""#, "passwd -l root",
+            OmarchyAnswers.shellSettingsProgram, "omarchy-sleep-disabled.conf", "systemctl mask sleep.target",
+            LinuxPassword.sshdSettingsPath, "systemctl enable sshd.service", "NOPASSWD: ALL", "passwd -l root",
             "touch \"$marker\"", "say \"progress 100\"", "say installed", "systemctl --no-block poweroff",
         ]
         let positions = try steps.map { try #require(script.range(of: $0), "\($0)").lowerBound }
@@ -162,7 +160,7 @@ import Testing
         let script = answers.setUpScript
         #expect(script.contains("user='me'\n") && script.contains("autologin=/etc/sddm.conf.d/autologin.conf\n"))
         #expect(script.contains("/usr/local/share/wayland-sessions/omarchy.desktop"))
-        // SDDM signs the account in again after a sign-out, as the account has no password to sign in with.
+        // SDDM signs the account in again after a sign-out, as at a start, for agents.
         #expect(
             script.contains(
                 #"printf '[Autologin]\nUser=%s\nSession=%s\nRelogin=true\n\n[Wayland]\nSessionCommand=%s\n' \"#
@@ -276,18 +274,15 @@ import Testing
         #expect(plain.output.isEmpty, "without nohup the helper ends with SIGHUP, status \(plain.status)")
     }
 
-    // Omarchy's own switches, as its manual and shipped files have them: no lock screen, idle lock, lock key, Lock row
-    // or sleep.
-    @Test func setUpLeavesNothingThatLocksTheScreen() {
+    // Omarchy's own switches, as its manual and shipped files have them: the person's lock screen, lock key and Lock
+    // row stay, and nothing locks when idle or sleeps (ADR-0215).
+    @Test func setUpLeavesNothingThatLocksTheScreenByItself() {
         let script = answers.setUpScript
         #expect(script.contains(#"as_user sh -c 'jq "$2" "$1" > "$1.new" && mv "$1.new" "$1"' sh"#))
         #expect(script.contains(#" sh "$home/.config/omarchy/shell.json" \"#))
-        #expect(script.contains("'\(OmarchyAnswers.shellSettingsProgram)' > \"$console\" 2>&1 || fail lock $?"))
-        #expect(script.contains(#"bindings="$home/.config/hypr/bindings.lua""#))
-        #expect(script.contains(#"'printf "\n%s\n" "$2" >> "$1"' sh "$bindings" 'hl.unbind("SUPER + CTRL + L")'"#))
-        #expect(script.contains(#"menu="$home/.config/omarchy/extensions/omarchy-menu.jsonc""#))
-        #expect(script.contains(#"'  "system.lock": {"when": "false"},'"#))
-        #expect(script.contains(#"grep -q '"system.lock"' "$menu" || fail menu 1"#))
+        #expect(script.contains("'\(OmarchyAnswers.shellSettingsProgram)' > \"$console\" 2>&1 || fail idle $?"))
+        #expect(!script.contains("bindings.lua") && !script.contains("omarchy-menu.jsonc"))
+        #expect(!script.contains("disabledPlugins") && !script.contains("usermod -p"))
         #expect(script.contains("sleep_off=/etc/systemd/sleep.conf.d/omarchy-sleep-disabled.conf\n"))
         #expect(
             script.contains(
@@ -308,15 +303,14 @@ import Testing
 
         """
 
-    // The lock screen plugin goes into `disabledPlugins` once, beside what is there, and the rest of the file stays.
+    // The idle lock goes to 0, and the rest of the file stays, the plugins the person turned off too.
     @Test(
         .timeLimit(.minutes(1)),
         arguments: [
-            (shippedSettings, ["omarchy.lock"]),
-            (#"{"idle": {"lock": 300}, "disabledPlugins": ["omarchy.weather"]}"#, ["omarchy.weather", "omarchy.lock"]),
-            (#"{"idle": {"lock": 0}, "disabledPlugins": ["omarchy.lock"]}"#, ["omarchy.lock"]),
+            (shippedSettings, nil),
+            (#"{"idle": {"lock": 300}, "disabledPlugins": ["omarchy.weather"]}"#, ["omarchy.weather"]),
         ])
-    func theShellSettingsTurnTheLockScreenOff(_ settings: String, disabled: [String]) throws {
+    func theShellSettingsTurnTheIdleLockOff(_ settings: String, disabled: [String]?) throws {
         let jq = Process()
         let input = Pipe()
         let output = Pipe()
@@ -336,44 +330,8 @@ import Testing
         #expect(after["disabledPlugins"] as? [String] == disabled)
         let idle = try #require(after["idle"] as? [String: Int])
         #expect(idle["lock"] == 0 && idle["screensaver"] == (before["idle"] as? [String: Int])?["screensaver"])
-        #expect(Set(after.keys) == Set(before.keys).union(["disabledPlugins"]))
+        #expect(Set(after.keys) == Set(before.keys))
         #expect((after["bar"] as? [String: String]) == (before["bar"] as? [String: String]))
-    }
-
-    static let shippedMenu = """
-        {
-          // Extend the Quickshell Omarchy menu with JSONC.
-          // "about": {"icon":"","label":"About","action":"omarchy-launch-or-focus-tui fastfetch"},
-        }
-
-        """
-
-    // The row's entry goes after the opening brace of Omarchy's sample, which holds only comments, or of a file of its
-    // own, and Omarchy's parser still reads the file: whole-line comments and a comma before a brace go first.
-    @Test(.timeLimit(.minutes(1)), arguments: [shippedMenu, "{\n}\n"])
-    func theLockRowEntryKeepsTheMenuReadable(_ menu: String) throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-menu-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let file = folder.appending(path: "omarchy-menu.jsonc")
-        try Data(menu.utf8).write(to: file)
-        let awk = Process()
-        let output = Pipe()
-        awk.executableURL = URL(filePath: "/usr/bin/awk")
-        awk.arguments = ["-v", "entry=\(OmarchyAnswers.lockRowOff)", OmarchyAnswers.menuEntryProgram, file.path]
-        awk.standardOutput = output
-        try awk.run()
-        let written = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        awk.waitUntilExit()
-        #expect(awk.terminationStatus == 0)
-
-        var stripped = written
-        for (pattern, template) in [(#"(?m)^\s*//[^\n]*(\n|$)"#, ""), (#",(\s*[}\]])"#, "$1")] {
-            stripped = stripped.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
-        }
-        let entries = try Self.object(stripped)
-        #expect(entries.count == 1)
-        #expect((entries["system.lock"] as? [String: String]) == ["when": "false"])
     }
 
     // The desktop's console protocol, so the supervisor reads it as it reads Debian's (ADR-0136).

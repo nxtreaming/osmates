@@ -235,3 +235,7 @@ What the platform gives:
   not known yet, and the worker's log now notes each reset and stop of the accelerated GPU. The set-up runs `sync`
   after the marker, before the line, so the power-off keeps the marker and dpkg's state. Omarchy's set-up, which
   reports with the same lines and syncs before its line already, has the same grace.
+- Points 3, 4 and 7 are amended by [ADR-0215](0215-linux-account-passwords.md) on 2026-12-02: the account has the
+  password its creation needs and is in `sudo`. The pin keeps out the lockers after light-locker, which locks through
+  LightDM's greeter on Lock Screen alone, as the session script keeps the X screensaver off. The greeter and the lock
+  screen take the password. `vm sign-in` refuses Linux, as OSMates keeps no Linux password.

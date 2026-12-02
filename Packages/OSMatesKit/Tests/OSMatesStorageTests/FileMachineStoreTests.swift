@@ -814,6 +814,23 @@ extension FileMachineStoreTests {
         await #expect(throws: StorageError.self) { _ = try await store.userData(of: machine.id) }
     }
 
+    // A Linux password's hash is the person's alone to read while the machine is made, and stays out of the library
+    // (ADR-0215).
+    @Test func keepsAPasswordHashOnlyWhileTheMachineIsMade() async throws {
+        let machine = configuration()
+        try await store.beginCreation(
+            MachineCreation(id: machine.id, request: MachineRequest(template: .linuxImage, name: "dev")))
+        #expect(try await store.passwordHash(of: machine.id) == nil)
+        let hash = "$6$rounds=500000$0123456789abcdef$hash"
+        try await store.writePasswordHash(hash, for: machine.id)
+        let staged = store.stagingBundle(for: machine.id).passwordHash
+        #expect(try FileManager.default.attributesOfItem(atPath: staged.path)[.posixPermissions] as? Int == 0o600)
+        #expect(try await store.passwordHash(of: machine.id) == hash)
+        let bundle = try await store.create(machine, rootDiskFrom: baseImage, seed: seed)
+        #expect(!FileManager.default.fileExists(atPath: bundle.passwordHash.path))
+        #expect(try await store.passwordHash(of: machine.id) == nil)
+    }
+
     // ADR-0093 point 14: what says a worker runs the machine, and what the next osmatesd does with it, stay its own.
     @Test func cloneAndSnapshotLeaveTheLockAndAfterUpdateOut() async throws {
         let source = configuration()

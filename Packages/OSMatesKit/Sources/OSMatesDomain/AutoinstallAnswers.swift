@@ -59,7 +59,7 @@ public struct AutoinstallAnswers: Hashable, Sendable {
                     ("swap", .map([("size", .integer(0))])),
                 ])
             ),
-            ("ssh", .map([("install-server", .bool(true)), ("allow-pw", .bool(false))])),
+            ("ssh", .map([("install-server", .bool(true)), ("allow-pw", .bool(seed.password != nil))])),
             ("user-data", .map(installedSystem)),
             ("late-commands", .list([.string(InstallerAnswers.setUpCommand)])),
             ("error-commands", .list([.string(InstallerAnswers.errorCommand)])),

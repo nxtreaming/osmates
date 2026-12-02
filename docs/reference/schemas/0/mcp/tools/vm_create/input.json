@@ -113,7 +113,7 @@
       "type": "string"
     },
     "password": {
-      "description": "macos and windows: the account's password, kept in the Keychain for vm_sign_in. Required for windows, and for macos unless an IPSW older than macOS 27 is handed, which runs Setup Assistant on the screen without it.",
+      "description": "The account's password. macos and windows: kept in the Keychain for vm_sign_in; required for windows, and for macos unless an IPSW older than macOS 27 is handed. linux: hashed, never kept; required for a desktop, optional for a server, which then takes SSH keys only.",
       "type": "string"
     },
     "product_key": {

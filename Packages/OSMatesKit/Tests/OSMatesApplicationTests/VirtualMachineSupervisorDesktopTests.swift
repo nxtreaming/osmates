@@ -10,7 +10,7 @@ import Testing
 extension VirtualMachineSupervisorTests {
     static let desktopRequest = MachineRequest(
         name: "desk", image: "debian-13-desktop", cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30,
-        display: DisplaySpec(width: 1280, height: 800))
+        display: DisplaySpec(width: 1280, height: 800), password: "desk-secret")
 
     static func desktopConsole(_ lines: String...) -> String {
         "[    3.100] systemd[1]: Started cloud-final.service.\r\n"

@@ -121,13 +121,21 @@ public struct KickstartAnswers: Hashable, Sendable {
         return "network " + (options + ["--hostname=" + Self.word(seed.hostname)]).joined(separator: " ")
     }
 
-    // The seed's account, with no password to sign in with, as every Linux machine of OSMates has.
+    // The seed's account, with the person's password as its hash and the admin group, or locked without one
+    // (ADR-0215).
     var account: String {
         var options = ["--name=" + Self.word(seed.user)]
         if let uid = seed.uid {
             options.append("--uid=\(uid)")
         }
-        return "user " + (options + ["--shell=/bin/bash", "--lock"]).joined(separator: " ")
+        options.append("--shell=/bin/bash")
+        guard let hash = seed.password?.cryptHash else {
+            return "user " + (options + ["--lock"]).joined(separator: " ")
+        }
+        if let group = seed.adminGroup {
+            options.append("--groups=" + Self.word(group))
+        }
+        return "user " + (options + ["--iscrypted", "--password=" + Self.word(hash)]).joined(separator: " ")
     }
 
     // One `sshkey` for each line of the keys; pykickstart warns at a user's second, and Anaconda installs each.
@@ -207,16 +215,21 @@ public struct KickstartAnswers: Hashable, Sendable {
             || fail sudo $?
         chroot "$target" restorecon -F \#(CloudInitSeed.agentPath) \#(CloudInitSeed.agentUnitPath) \
             \#(CloudInitSeed.rosettaUnitPath) "$sudoers" > "$console" 2>&1 || fail selinux $?
-        \#(product.isDesktop ? Self.desktopSetUp : "")say "progress 90"
+        \#(seed.password == nil ? "" : Self.sshdSetUp)\#(product.isDesktop ? Self.desktopSetUp : "")say "progress 90"
 
         """#
     }
 
+    static let sshdSetUp =
+        InstallerAnswers.sshdSetUp
+        + #"chroot "$target" restorecon -F "$sshd_settings" > "$console" 2>&1 || fail selinux $?"# + "\n"
+
     static let gdmPath = "/etc/gdm/custom.conf"
     static let dconfPath = "/etc/dconf/db/local.d/00-osmates"
 
-    // The account has no password, so GDM signs it in by itself and GNOME never locks the screen or sleeps; toolkits
-    // turn their accessibility on for the agent's element tree, as on the other desktops (ADR-0136).
+    // GDM signs the account in by itself, and GNOME locks only when the person locks it, never when idle, and never
+    // sleeps; toolkits turn their accessibility on for the agent's element tree, as on the other desktops (ADR-0136,
+    // ADR-0215).
     static let dconfSettings = """
         [org/gnome/desktop/screensaver]
         lock-enabled=false

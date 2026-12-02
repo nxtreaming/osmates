@@ -163,6 +163,10 @@ public enum CreatorWords {
             String(localized: "Use a password without a line break.", bundle: .module)
         case .passwordsDiffer:
             String(localized: "The passwords differ.", bundle: .module)
+        case .passwordHasControlCharacter:
+            String(localized: "Use a password without tabs or line breaks.", bundle: .module)
+        case .passwordTooLong(let maximum):
+            String(localized: "Use a shorter password, of at most \(maximum) bytes.", bundle: .module)
         case .tooFewCPUs(let minimum):
             String(localized: "This system needs at least \(minimum) CPUs.", bundle: .module)
         case .tooManyCPUs(let maximum):

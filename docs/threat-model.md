@@ -1159,6 +1159,10 @@ These input surfaces have no fuzz target. The list includes features not yet imp
 
 ## Residual risks
 
+- A Linux account's password reaches the guest as a SHA-512-crypt hash at 500,000 rounds, and OSMates keeps the
+  password nowhere. The hash is in the creation's staging bundle (0600) and in the setup media until the guest has
+  taken it: a server's first seed keeps it until its guest agent first answers. Any process of the person's user reads
+  it there, as it reads the person's user-data ([ADR-0215](adr/0215-linux-account-passwords.md)).
 - The worker runs without App Sandbox. A memory fault in a device model, in the parsing of the agent's replies or in
   ImageIO runs as the person, with the hypervisor entitlement. This is the main residual risk.
 - virglrenderer, libepoxy and ANGLE are C and C++ in the worker, and read what an accelerated Linux guest sends: its

@@ -339,6 +339,19 @@ public actor FakeMachineStore: MachineStore {
         return userData[id]
     }
 
+    // The password hashes a creation writes, which its commit leaves out of the library.
+    public private(set) var passwordHashes: [VirtualMachineID: String] = [:]
+
+    public func writePasswordHash(_ hash: String, for id: VirtualMachineID) async throws {
+        if let failure { throw failure }
+        passwordHashes[id] = hash
+    }
+
+    public func passwordHash(of id: VirtualMachineID) async throws -> String? {
+        if let failure { throw failure }
+        return passwordHashes[id]
+    }
+
     public func restageInstall(_ id: VirtualMachineID) async throws {
         discarding(id)
         restaged.append(id)
@@ -362,6 +375,7 @@ public actor FakeMachineStore: MachineStore {
         if let failure { throw failure }
         configurations[id] = staged.removeValue(forKey: id)
         records[id] = nil
+        passwordHashes[id] = nil
         let bundle = stagingBundle(for: id)
         received[bundle.installationMedia] = nil
         received[bundle.restoreImage] = nil
@@ -392,6 +406,7 @@ public actor FakeMachineStore: MachineStore {
         importStagings[id] = nil
         if configurations[id] == nil {
             userData[id] = nil
+            passwordHashes[id] = nil
         }
         let hadRecord = records.removeValue(forKey: id) != nil
         let bundle = stagingBundle(for: id)

@@ -552,7 +552,7 @@ import Testing
             desktopSeed.userData.contains(YAML.render(.string(desktop.lightDMConfiguration(user: "me"))).dropLast()))
         #expect(
             desktop.aptPin
-                == "Package: light-locker xfce4-screensaver xscreensaver mate-screensaver\nPin: version *\n"
+                == "Package: xfce4-screensaver xscreensaver mate-screensaver\nPin: version *\n"
                 + "Pin-Priority: -1\n")
         #expect(LinuxDesktop.setUpUnit.contains("Wants=network-online.target\n"))
         #expect(LinuxDesktop.setUpUnit.contains("ConditionPathExists=!/var/lib/osmates/desktop-installed\n"))

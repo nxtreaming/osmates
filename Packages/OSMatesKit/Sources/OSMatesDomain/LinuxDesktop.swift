@@ -1,7 +1,7 @@
 import Foundation
 
 // A desktop OSMates installs on a cloud image in the machine's creation, signed in by itself, for computer use
-// (ADR-0136).
+// (ADR-0136); its screen locks when the person locks it, never when idle (ADR-0215).
 public struct LinuxDesktop: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     public var title: String
@@ -9,7 +9,7 @@ public struct LinuxDesktop: Codable, Hashable, Sendable, Identifiable {
     public var session: String
     // Installed with the distribution's recommends.
     public var packages: [String]
-    // Pinned out at priority -1: the lockers the session recommends.
+    // Pinned out at priority -1: the lockers the session recommends after the one it takes.
     public var withoutPackages: [String]
     // What the packages downloaded when measured; the distribution's point releases move it.
     public var packagesDownload: UInt64
@@ -26,11 +26,12 @@ public struct LinuxDesktop: Codable, Hashable, Sendable, Identifiable {
         self.packagesDownload = packagesDownload
     }
 
-    // Xfce 4.20 on X11 under LightDM, with Firefox ESR for the web.
+    // Xfce 4.20 on X11 under LightDM, with Firefox ESR for the web, and light-locker, the first locker xfce4-session
+    // recommends, which locks through LightDM's greeter.
     public static let xfce = LinuxDesktop(
         id: "xfce", title: "Xfce", session: "xfce",
         packages: ["xfce4", "xfce4-terminal", "lightdm", "at-spi2-core", "dbus-user-session", "firefox-esr", "xclip"],
-        withoutPackages: ["light-locker", "xfce4-screensaver", "xscreensaver", "mate-screensaver"],
+        withoutPackages: ["xfce4-screensaver", "xscreensaver", "mate-screensaver"],
         packagesDownload: 331_225_732)
 
     public static let marker = "/var/lib/osmates/desktop-installed"
@@ -90,7 +91,7 @@ public struct LinuxDesktop: Codable, Hashable, Sendable, Identifiable {
     // At each login: toolkits read IsEnabled when an app starts, and D-Bus starts at-spi2-core's bus launcher by name.
     static let sessionScript = """
         #!/bin/sh
-        # The X server blanks the screen after 10 minutes by default.
+        # The X server blanks the screen after 10 minutes by default, and light-locker locks when it does.
         if [ "${XDG_SESSION_TYPE:-x11}" = x11 ] && [ -n "${DISPLAY:-}" ]; then
             xset s off -dpms
         fi
