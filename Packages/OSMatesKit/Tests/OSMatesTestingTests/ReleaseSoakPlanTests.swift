@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesTesting
 import Testing
@@ -276,6 +277,11 @@ struct ReleaseSoakPlanTests {
         #expect(Plan.judgeWorker(kind: .coldBoots, before: 100, after: nil)?.check == .worker)
     }
 
+    // OSMates records a Windows restart once its read of the last frame lands, or that read's wait after the restart.
+    @Test func waitsOutTheRunnersReadOfTheLastFrame() {
+        #expect(Plan.Bounds.restartedEvent >= VirtualMachineRunner.Timing().restartReadWait * 2)
+    }
+
     // Once a worker: later cycles say nothing more, also after one without a reading (ADR-0149 point 7).
     @Test func judgesMemory() throws {
         let spec = VirtualMachineSpec(
@@ -522,6 +528,40 @@ struct ReleaseSoakPlanTests {
         for code in ["1058", "1084"] {
             let judged = Plan.judgeEvents([start(code, "wuauserv")], during: .restarts, endedASession: true)
             #expect(judged.findings.map(\.check) == [.events], "\(code)")
+        }
+    }
+
+    // Service Control Manager 7024 gives the service's own code as `%%` and the code, which the message spells out.
+    @Test func knowsBITSRefusingToStartDuringAShutdown() {
+        func ended(_ service: String, _ error: String) -> Probe.EventGroup {
+            Self.group(
+                "Service Control Manager", 7024, level: 2,
+                message: "The \(service) service terminated with the following service-specific error: \r\n"
+                    + "A system shutdown is in progress.",
+                properties: [service, error])
+        }
+        func failed(_ error: String) -> Probe.EventGroup {
+            let hex = String(UInt32(error) ?? 0, radix: 16, uppercase: true)
+            return Self.group(
+                "Microsoft-Windows-Bits-Client", 16392, level: 2,
+                message: "The BITS service failed to start.  Error 0x\(hex).", properties: [error])
+        }
+        let bits = "Background Intelligent Transfer Service"
+        for kind in [Plan.Kind.restarts, .coldBoots] {
+            for session in [true, false] {
+                let judged = Plan.judgeEvents(
+                    [ended(bits, "%%1115"), failed("2147943515")], during: kind, endedASession: session)
+                #expect(judged.findings.isEmpty && judged.known.count == 2, "\(judged)")
+            }
+        }
+        // Another service's end at a shutdown, BITS's end with another code or none, and BITS failing to start
+        // disabled (0x80070422) or not installed (0x80070424).
+        for other in [
+            ended("Windows Search", "%%1115"), ended(bits, "%%-2147023143"),
+            Self.group("Service Control Manager", 7024, level: 2, properties: [bits]),
+            failed("2147943458"), failed("2147943460"),
+        ] {
+            #expect(Plan.judgeEvents([other], during: .restarts).findings.map(\.check) == [.events], "\(other)")
         }
     }
 

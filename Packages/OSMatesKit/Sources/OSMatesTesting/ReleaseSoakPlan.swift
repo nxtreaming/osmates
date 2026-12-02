@@ -80,6 +80,8 @@ public enum ReleaseSoakPlan {
         public static let bootManager = Duration.seconds(120)
         public static let agent = Duration.seconds(300)
         public static let loginScreen = Duration.seconds(300)
+        // A Windows restart's event waits for the runner's read of the last frame, up to 30 s after the restart.
+        public static let restartedEvent = Duration.seconds(60)
         public static let stop = Duration.seconds(28)
         public static let workerExit = Duration.seconds(30)
         public static let clock = 2.0
@@ -724,6 +726,19 @@ public enum ReleaseSoakPlan {
                 + "and got 1115, which Microsoft's system error codes give as ERROR_SHUTDOWN_IN_PROGRESS, a system "
                 + "shutdown is in progress; the service control manager answers with it as the system shuts down "
                 + "(Microsoft's ControlService)"),
+        // 7024's second property is the service's own exit code, `%%` and the code.
+        KnownError(
+            provider: "Service Control Manager", id: 7024,
+            subjects: [.named("Background Intelligent Transfer Service")], second: "%%1115",
+            reason: "BITS ended with the service-specific error 1115, which Microsoft's system error codes give as "
+                + "ERROR_SHUTDOWN_IN_PROGRESS, a system shutdown is in progress, as a restart or stop shut Windows "
+                + "down while BITS started (Microsoft's Event ID 7024, EVENT_SERVICE_EXIT_FAILED_SPECIFIC)"),
+        // 0x8007045B as the probe prints the UInt32.
+        KnownError(
+            provider: "Bits-Client", id: 16392, subjects: [.named("2147943515")],
+            reason: "BITS failed to start with 0x8007045B, HRESULT_FROM_WIN32 of 1115, which Microsoft's system error "
+                + "codes give as ERROR_SHUTDOWN_IN_PROGRESS, as a restart or stop shut Windows down (Microsoft's "
+                + "Event ID 16392, BITS_EV_FAILED_TO_START)"),
         KnownError(
             provider: "Service Control Manager", id: 7023, subjects: [.named("SysMain")], second: "%%6",
             reason: "SysMain ended with ERROR_INVALID_HANDLE, which no Microsoft page explains for it, once: at the "
