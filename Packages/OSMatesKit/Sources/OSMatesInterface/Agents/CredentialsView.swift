@@ -9,6 +9,7 @@ public struct CredentialsView: View {
     @Environment(AccountModel.self) private var account: AccountModel?
     @Environment(\.openURL) private var openURL
     @Environment(\.openSettings) private var openSettings
+    @Environment(SettingsNavigation.self) private var settings: SettingsNavigation?
     private let model: CredentialsModel
     private let machines: [(id: VirtualMachineID, name: String)]
     @State private var selection: CredentialsModel.Selection?
@@ -304,8 +305,17 @@ public struct CredentialsView: View {
     private func perform(_ action: RecoveryAction) {
         switch action {
         case .openPage(let link): openURL(link.url)
-        case .accountSettings: SettingsPane.show(.account, with: openSettings)
+        case .accountSettings: showAccount()
         default: break
+        }
+    }
+
+    // Every window that shows this has the app's navigation; a view drawn alone opens Settings where it was.
+    private func showAccount() {
+        if let settings {
+            settings.show(.account, with: openSettings)
+        } else {
+            openSettings()
         }
     }
 }

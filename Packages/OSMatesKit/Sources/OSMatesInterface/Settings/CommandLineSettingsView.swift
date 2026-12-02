@@ -35,26 +35,29 @@ public struct CommandLineSettingsView: View {
         switch model.shape {
         case .homebrew(let link):
             ValueRow(link.path, identifier: "settings.commandLine.link") {
-                Text("osmates in Terminal", bundle: .module)
+                Text(SettingsItem.commandLineLink.title)
                 Text("From Homebrew, which removes it with OSMates:", bundle: .module)
                     .foregroundStyle(.primary)
             }
+            .settingsItem(.commandLineLink)
             CommandBlock(lines: "brew uninstall --cask osmates", identifier: "settings.commandLine.homebrew")
         case .byHand(let link):
             ValueRow(link.path, identifier: "settings.commandLine.link") {
-                Text("osmates in Terminal", bundle: .module)
+                Text(SettingsItem.commandLineLink.title)
                 Text("You made this link, so remove it yourself:", bundle: .module)
                     .foregroundStyle(.primary)
             }
+            .settingsItem(.commandLineLink)
             CommandBlock(lines: "sudo rm \(link.path)", identifier: "settings.commandLine.byHand")
         case .switches:
             Toggle(isOn: Binding(get: { model.isLinked }, set: { on in Task { await model.setLinked(on) } })) {
-                Text("osmates in Terminal", bundle: .module)
+                Text(SettingsItem.commandLineLink.title)
                 Text(linkWords)
                     .foregroundStyle(.primary)
             }
             .disabled(!model.canChangeLink)
             .accessibilityIdentifier("settings.commandLine")
+            .settingsItem(.commandLineLink)
         }
         if model.showsPathSwitch {
             Toggle(isOn: Binding(get: { model.isPathOn }, set: { on in Task { await model.setPathOn(on) } })) {
@@ -64,6 +67,7 @@ public struct CommandLineSettingsView: View {
             }
             .disabled(!model.canChangePath)
             .accessibilityIdentifier("settings.commandLinePath")
+            .settingsItem(.commandLinePath)
         } else if let shell = model.unsupportedShell, case .switches = model.shape {
             Text(
                 "Your login shell, \(shell), is not one OSMates edits. Add \(model.folder) to its PATH yourself.",
@@ -148,12 +152,13 @@ private struct SSHByNameSection: View {
                 isOn: Binding(
                     get: { library.isSSHConfigured }, set: { on in Task { await library.setSSHConfigured(on) } })
             ) {
-                Text("ssh by Name", bundle: .module)
+                Text(SettingsItem.sshByName.title)
                 Text(writes)
                     .foregroundStyle(.primary)
             }
             .disabled(isUnreadable || library.sshIncludeStatus == .installedByHand)
             .accessibilityIdentifier("settings.ssh")
+            .settingsItem(.sshByName)
             if library.sshIncludeStatus == .installedByHand {
                 Text(
                     "You added the Include to ~/.ssh/config yourself, so remove it there to turn this off.",
@@ -192,11 +197,12 @@ private struct SSHByNameSection: View {
                     .accessibilityIdentifier("settings.ssh.qualified")
                 }
             } header: {
-                Text("Reached with .osmates", bundle: .module)
+                Text(SettingsItem.sshQualifiedNames.title)
             } footer: {
                 Text("Your ssh configuration or this Mac already uses these machines’ names.", bundle: .module)
                     .foregroundStyle(.primary)
             }
+            .settingsItem(.sshQualifiedNames)
         }
     }
 

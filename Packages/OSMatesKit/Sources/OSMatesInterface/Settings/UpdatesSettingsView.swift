@@ -17,27 +17,30 @@ public struct UpdatesSettingsView: View {
                         get: { updater.automaticallyChecksForUpdates },
                         set: { updater.setAutomaticallyChecksForUpdates($0) })
                 ) {
-                    Text("Check for updates automatically", bundle: .module)
+                    Text(SettingsItem.automaticChecks.title)
                 }
                 .accessibilityIdentifier("settings.updates.automaticChecks")
+                .settingsItem(.automaticChecks)
                 Toggle(
                     isOn: Binding(
                         get: { updater.automaticallyDownloadsUpdates },
                         set: { updater.setAutomaticallyDownloadsUpdates($0) })
                 ) {
-                    Text("Download and install updates automatically", bundle: .module)
+                    Text(SettingsItem.automaticDownloads.title)
                 }
                 .disabled(!updater.allowsAutomaticUpdates)
                 .accessibilityIdentifier("settings.updates.automaticDownloads")
+                .settingsItem(.automaticDownloads)
                 Toggle(
                     isOn: Binding(
                         get: { updater.includesBetaVersions }, set: { updater.setIncludesBetaVersions($0) })
                 ) {
-                    Text("Include beta versions", bundle: .module)
+                    Text(SettingsItem.betaVersions.title)
                     Text("Betas come before a release, to try what it changes.", bundle: .module)
                         .foregroundStyle(.primary)
                 }
                 .accessibilityIdentifier("settings.updates.betaVersions")
+                .settingsItem(.betaVersions)
             }
             .disabled(!updater.isAvailable)
             if let uncovered = updater.uncovered, let lapse = updater.coverage.lapse(released: uncovered.released) {
@@ -72,6 +75,7 @@ public struct UpdatesSettingsView: View {
                         .accessibilityIdentifier("settings.updates.startFailure")
                 }
             }
+            .settingsItem(.checkNow)
         }
         .formStyle(.grouped)
         .onAppear { updater.refresh() }
@@ -112,8 +116,9 @@ public struct UpdatesSettingsView: View {
                 .accessibilityIdentifier("settings.updates.installAnyway")
             }
         } header: {
-            Text("Newer Release", bundle: .module)
+            Text(SettingsItem.newerRelease.title)
         }
+        .settingsItem(.newerRelease)
         .confirmationDialog(
             Text("Install OSMates \(release.version) anyway?", bundle: .module), isPresented: $asksToInstall
         ) {

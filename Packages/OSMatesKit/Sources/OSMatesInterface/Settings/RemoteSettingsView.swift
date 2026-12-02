@@ -169,7 +169,7 @@ public struct RemoteSettingsView: View {
     private var thisMac: some View {
         Section {
             Toggle(isOn: Binding(get: { model.isLocalOn }, set: { on in Task { await model.setLocal(on) } })) {
-                Text("Serve MCP over HTTP on this Mac", bundle: .module)
+                Text(SettingsItem.remoteThisMac.title)
                 Text(
                     "MCP clients on this Mac connect with a token you make. Nothing listens on another address, so your machines and other computers can’t reach it.",
                     bundle: .module
@@ -203,12 +203,13 @@ public struct RemoteSettingsView: View {
             )
             .foregroundStyle(.primary)
         }
+        .settingsItem(.remoteThisMac)
     }
 
     private var thisNetwork: some View {
         Section {
             Toggle(isOn: Binding(get: { model.isNetworkOn }, set: { on in Task { await model.setNetwork(on) } })) {
-                Text("Let your other Macs connect", bundle: .module)
+                Text(SettingsItem.remoteThisNetwork.title)
                 Text(
                     "Macs you pair with this one see its machines and answer its questions, on the same network or through your own VPN. Your machines can’t reach it.",
                     bundle: .module
@@ -272,6 +273,7 @@ public struct RemoteSettingsView: View {
             Text("macOS asks once whether OSMates may use the local network.", bundle: .module)
                 .foregroundStyle(.primary)
         }
+        .settingsItem(.remoteThisNetwork)
     }
 
     private var pairedMacs: some View {
@@ -311,7 +313,7 @@ public struct RemoteSettingsView: View {
                 .accessibilityIdentifier("settings.remote.pair")
             }
         } header: {
-            Text("Paired Macs", bundle: .module)
+            Text(SettingsItem.pairedMacs.title)
         } footer: {
             Text(
                 "To pair, choose Pair a Mac… here. On the other Mac, choose Connect to a Mac… in Settings > Remote and pick this Mac, then type here the code it shows. Pair a Mac… needs This Network on.",
@@ -320,12 +322,13 @@ public struct RemoteSettingsView: View {
             .foregroundStyle(.primary)
             .accessibilityIdentifier("settings.remote.pairingHelp")
         }
+        .settingsItem(.pairedMacs)
     }
 
     private var tailnetBrowser: some View {
         Section {
             Toggle(isOn: Binding(get: { model.isTailnetOn }, set: { on in Task { await model.setTailnet(on) } })) {
-                Text("Let browsers in your tailnet sign in", bundle: .module)
+                Text(SettingsItem.tailnetBrowser.title)
                 Text(
                     "A phone or computer in your Tailscale tailnet opens this Mac’s tailnet name, signs in with a passkey, views and drives the machines and answers questions. The tailnet must issue HTTPS certificates.",
                     bundle: .module
@@ -385,12 +388,13 @@ public struct RemoteSettingsView: View {
             )
             .foregroundStyle(.primary)
         }
+        .settingsItem(.tailnetBrowser)
     }
 
     private var cloudClients: some View {
         Section {
             Toggle(isOn: Binding(get: { model.isCloudOn }, set: { on in Task { await model.setCloudClients(on) } })) {
-                Text("Let cloud clients connect", bundle: .module)
+                Text(SettingsItem.cloudClients.title)
                 Text(
                     "MCP clients on the web reach this Mac through your Tailscale Funnel. Each one asks you to sign in with a passkey on the tailnet page, then to allow it here.",
                     bundle: .module
@@ -438,6 +442,7 @@ public struct RemoteSettingsView: View {
             )
             .foregroundStyle(.primary)
         }
+        .settingsItem(.cloudClients)
     }
 
     private var tokens: some View {
@@ -472,8 +477,9 @@ public struct RemoteSettingsView: View {
                 .accessibilityIdentifier("settings.remote.newToken")
             }
         } header: {
-            Text("Tokens", bundle: .module)
+            Text(SettingsItem.remoteTokens.title)
         }
+        .settingsItem(.remoteTokens)
     }
 
     // A machine set to keep the Mac awake runs (ADR-0150 point 10).

@@ -9,8 +9,8 @@ import OSMatesTesting
 import SwiftUI
 import Testing
 
-// Settings > Agents and Settings > Remote with their sheets, over fakes. The Settings window's toolbar tabs, a sheet's
-// presentation, the context menus and the confirmation dialogs do not draw here.
+// Settings > Agents and Settings > Remote with their sheets, over fakes. A sheet's presentation, the context menus and
+// the confirmation dialogs do not draw here.
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(5)))
 struct AgentsRemoteScreenshots {
@@ -186,13 +186,12 @@ struct AgentsRemoteScreenshots {
 
     // MARK: - Shots
 
-    // A Settings pane at the window's ideal and smallest widths, as tall as its form.
+    // A Settings pane at its width in the window, as tall as its form.
     private func shootPane(_ view: some View, _ surface: String, _ state: String) async throws {
-        for (width, small) in [(SettingsPane.idealWidth, false), (SettingsPane.minimumWidth, true)] {
-            let height = NSHostingView(rootView: view.frame(width: width)).fittingSize.height
-            let size = CGSize(width: width, height: max(height, 200))
-            try expectDrawn(await screenshots.shoot(view, surface: surface, state: state, size: size, small: small))
-        }
+        let width = SettingsWindowSize.pane
+        let height = NSHostingView(rootView: view.frame(width: width)).fittingSize.height
+        let size = CGSize(width: width, height: max(height, 200))
+        try expectDrawn(await screenshots.shoot(view, surface: surface, state: state, size: size))
     }
 
     // A sheet at its ideal and smallest widths, as tall as it asks to be.

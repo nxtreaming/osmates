@@ -6,7 +6,7 @@ import OSMatesPresentation
 import OSMatesTesting
 import Testing
 
-// Settings > General > Downloaded Images moves the cache as a job osmatesd runs, and follows one started elsewhere
+// Settings > Storage > Downloaded Images moves the cache as a job osmatesd runs, and follows one started elsewhere
 // (ADR-0068).
 extension LibraryModelTests {
     struct ImageCacheWorld {

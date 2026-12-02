@@ -1,7 +1,7 @@
 import Foundation
 import OSMatesDomain
 
-// What Settings > General > Command Line needs of the Mac, which the app composes over OSMatesClients (ADR-0127).
+// What Settings > Command Line needs of the Mac, which the app composes over OSMatesClients (ADR-0127).
 public struct CommandLineSetup: Sendable {
     public struct Shell: Hashable, Sendable {
         public enum Kind: Hashable, Sendable {

@@ -21,6 +21,7 @@ public struct AgentsSettingsView: View {
                     )
                     .accessibilityIdentifier("agents.apps.readOnly")
                 }
+                .settingsItem(member: .agentApps)
             }
             Section {
                 rows(model.apps(.yes))
@@ -31,6 +32,7 @@ public struct AgentsSettingsView: View {
             } header: {
                 Text("On This Mac", bundle: .module)
             }
+            .settingsItem(.agentApps)
             if !model.apps(.unknown).isEmpty {
                 Section {
                     rows(model.apps(.unknown))
@@ -43,6 +45,7 @@ public struct AgentsSettingsView: View {
                     )
                     .foregroundStyle(.primary)
                 }
+                .settingsItem(member: .agentApps)
             }
             if !model.apps(.no).isEmpty {
                 Section {
@@ -50,6 +53,7 @@ public struct AgentsSettingsView: View {
                 } header: {
                     Text("Not Found", bundle: .module)
                 }
+                .settingsItem(member: .agentApps)
             }
         }
         .formStyle(.grouped)

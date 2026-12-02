@@ -12,6 +12,7 @@ struct LibraryMachineOverview: View {
     @Environment(LibraryNavigation.self) private var navigation
     @Environment(\.openURL) private var openURL
     @Environment(\.openSettings) private var openSettings
+    @Environment(SettingsNavigation.self) private var settings
     let entry: LibraryEntry
 
     var body: some View {
@@ -28,26 +29,21 @@ struct LibraryMachineOverview: View {
 
     private var handlers: OverviewHandlers {
         OverviewHandlers(
-            recover: { LibraryActions.perform($0, in: model, openURL: openURL, openSettings: openSettings) },
+            recover: {
+                LibraryActions.perform(
+                    $0, in: model, openURL: openURL, settings: settings, openSettings: openSettings)
+            },
             cancelCompaction: { entry in Task { await model.cancelCompaction(entry) } },
             cancelMove: { entry in Task { await model.cancelMove(entry) } },
             cancelExport: { entry in Task { await model.cancelExport(entry) } },
             insertDisc: { file, entry in Task { await model.insertDisc(file, into: entry) } },
-            turnOnSSHByName: { SSHByName.show(with: openSettings) },
+            turnOnSSHByName: { settings.show(.sshByName, with: openSettings) },
             refreshInfo: { model.refreshInfo() },
             tookDrop: { urls, target in
                 #if DEBUG
                     DropLog.took(urls, at: target)
                 #endif
             })
-    }
-}
-
-// Settings > Command Line keeps ssh by Name, with what it writes to ~/.ssh/config (ADR-0056).
-@MainActor
-enum SSHByName {
-    static func show(with openSettings: OpenSettingsAction) {
-        SettingsPane.show(.commandLine, with: openSettings)
     }
 }
 

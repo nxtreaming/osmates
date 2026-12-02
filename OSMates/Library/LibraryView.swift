@@ -24,6 +24,7 @@ struct LibraryView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openURL) private var openURL
     @Environment(\.openSettings) private var openSettings
+    @Environment(SettingsNavigation.self) private var settings
     @Environment(\.diagnostics) private var diagnosticsFactory
     @Environment(\.daemon) private var daemon
     @Environment(\.scenePhase) private var scenePhase
@@ -283,7 +284,7 @@ struct LibraryView: View {
             return
         }
         if let link = AccountLink(url) {
-            SettingsPane.show(.account, with: openSettings)
+            settings.showAccount(signingIn: link == .signIn, with: openSettings)
             if link == .signIn, let account {
                 Task { await account.signIn() }
             }
@@ -431,7 +432,8 @@ struct LibraryView: View {
     }
 
     private func perform(_ action: RecoveryAction, for failure: LibraryModel.Failure?) {
-        LibraryActions.perform(action, for: failure, in: model, openURL: openURL, openSettings: openSettings)
+        LibraryActions.perform(
+            action, for: failure, in: model, openURL: openURL, settings: settings, openSettings: openSettings)
     }
 
     private func title(of failure: LibraryModel.Failure) -> String {

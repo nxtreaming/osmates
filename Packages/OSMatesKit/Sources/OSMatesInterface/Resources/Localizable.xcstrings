@@ -531,6 +531,9 @@
     "(what the guest said is left out)" : {
 
     },
+    ".osmates" : {
+
+    },
     "1 Hour" : {
 
     },
@@ -809,6 +812,9 @@
     "Add a token or password, which stays in your Keychain" : {
 
     },
+    "Add to the PATH" : {
+
+    },
     "Added: %@" : {
 
     },
@@ -850,6 +856,9 @@
 
     },
     "Agent" : {
+
+    },
+    "Agent Apps" : {
 
     },
     "Agent Sandbox" : {
@@ -1193,6 +1202,9 @@
     "Audit trail exported" : {
 
     },
+    "Authorization" : {
+
+    },
     "Automatic" : {
 
     },
@@ -1311,6 +1323,9 @@
 
     },
     "CI runners" : {
+
+    },
+    "CLI" : {
 
     },
     "CPU time this machine takes on the Mac, as Activity Monitor counts it: a whole core is 100 percent." : {
@@ -2135,6 +2150,9 @@
     "Displays" : {
 
     },
+    "Dock" : {
+
+    },
     "Done" : {
 
     },
@@ -2440,6 +2458,9 @@
     "Found “%@” beside the image" : {
 
     },
+    "Free" : {
+
+    },
     "Free its place for another Mac" : {
 
     },
@@ -2495,6 +2516,9 @@
 
     },
     "Full" : {
+
+    },
+    "Funnel" : {
 
     },
     "GB" : {
@@ -2622,6 +2646,9 @@
     "Guest logs" : {
 
     },
+    "HTTP" : {
+
+    },
     "Hardware" : {
 
     },
@@ -2664,6 +2691,9 @@
     "Holds none of the account’s places." : {
 
     },
+    "Homebrew" : {
+
+    },
     "Host" : {
 
     },
@@ -2677,6 +2707,12 @@
 
     },
     "Hourly snapshot" : {
+
+    },
+    "IPSW" : {
+
+    },
+    "ISO" : {
 
     },
     "Identifier" : {
@@ -2752,6 +2788,9 @@
       }
     },
     "In the notice" : {
+
+    },
+    "Include" : {
 
     },
     "Include Memory" : {
@@ -3383,6 +3422,9 @@
     "Lock Screen" : {
 
     },
+    "Login Items" : {
+
+    },
     "Logs from" : {
 
     },
@@ -3408,6 +3450,9 @@
 
     },
     "MAC Address" : {
+
+    },
+    "MCP" : {
 
     },
     "MCP clients on the web reach this Mac through your Tailscale Funnel. Each one asks you to sign in with a passkey on the tailnet page, then to allow it here." : {
@@ -3459,6 +3504,9 @@
 
     },
     "Machines on “%@”" : {
+
+    },
+    "Macs" : {
 
     },
     "Macs you pair with this one see its machines and answer its questions, on the same network or through your own VPN. Your machines can’t reach it." : {
@@ -4414,6 +4462,9 @@
     "Overview" : {
 
     },
+    "PATH" : {
+
+    },
     "Package Registries" : {
 
     },
@@ -4573,6 +4624,9 @@
 
     },
     "Privacy Policy" : {
+
+    },
+    "Pro" : {
 
     },
     "Pro stays, for good, on every release dated up to the end of your first year of updates and within each later one. A later release runs as Free unless you renew before it comes out." : {
@@ -5320,6 +5374,9 @@
         }
       }
     },
+    "Search" : {
+
+    },
     "Search Activity" : {
 
     },
@@ -5471,6 +5528,9 @@
 
     },
     "Show Recordings" : {
+
+    },
+    "Show Reports" : {
 
     },
     "Show Reports…" : {
@@ -5848,6 +5908,9 @@
     "Tailnet Browser" : {
 
     },
+    "Tailscale" : {
+
+    },
     "Tailscale didn’t add the funnel: %@" : {
 
     },
@@ -5921,6 +5984,9 @@
     "Target of “%@”" : {
 
     },
+    "Team" : {
+
+    },
     "Template" : {
 
     },
@@ -5931,6 +5997,9 @@
 
     },
     "Temporary" : {
+
+    },
+    "Terminal" : {
 
     },
     "Terms of Service" : {
@@ -7166,6 +7235,9 @@
     "Using the microphone" : {
 
     },
+    "VPN" : {
+
+    },
     "VS Code reaches the machine by name: turn on ssh by name first." : {
 
     },
@@ -7589,7 +7661,13 @@
     "a security key" : {
 
     },
+    "activate" : {
+
+    },
     "an unidentified program" : {
+
+    },
+    "analytics" : {
 
     },
     "attach USB devices" : {
@@ -7598,7 +7676,28 @@
     "attached" : {
 
     },
+    "automatic" : {
+
+    },
     "back and forward mouse buttons" : {
+
+    },
+    "bash" : {
+
+    },
+    "bearer" : {
+
+    },
+    "betas" : {
+
+    },
+    "certificates" : {
+
+    },
+    "channel" : {
+
+    },
+    "check for updates" : {
 
     },
     "cloud-init applies it at the first start with OSMates’ account and agent, before the desktop is installed. Where both set a value, yours wins." : {
@@ -7610,7 +7709,31 @@
     "cloud-init would ignore this file: it is no MIME document and starts with none of #cloud-config, #!, #include and the other types cloud-init reads." : {
 
     },
+    "codes" : {
+
+    },
+    "command line" : {
+
+    },
+    "config" : {
+
+    },
+    "confirmed through" : {
+
+    },
+    "connect" : {
+
+    },
+    "connect to a Mac" : {
+
+    },
+    "connectors" : {
+
+    },
     "copy files with this Mac" : {
+
+    },
+    "crashes" : {
 
     },
     "create a passkey for %@ on the security key of “%@”" : {
@@ -7624,22 +7747,85 @@
         }
       }
     },
+    "device key" : {
+
+    },
+    "downloads" : {
+
+    },
+    "drives" : {
+
+    },
+    "email" : {
+
+    },
     "erase the security key of “%@”" : {
       "comment" : "Follows “OSMates is trying to”"
     },
     "example.com, *.example.com, 10.0.0.0/8 or tcp host:8080" : {
 
     },
+    "exclude" : {
+
+    },
+    "extra" : {
+
+    },
+    "features" : {
+
+    },
     "files" : {
       "comment" : "A clipboard part inside a list"
     },
+    "fingerprint" : {
+
+    },
+    "fish" : {
+
+    },
+    "folder" : {
+
+    },
     "forward ports" : {
+
+    },
+    "hangs" : {
+
+    },
+    "host names" : {
 
     },
     "image" : {
       "comment" : "A clipboard part inside a list"
     },
+    "image cache" : {
+
+    },
+    "install" : {
+
+    },
+    "install anyway" : {
+
+    },
+    "installers" : {
+
+    },
     "keyboard %@" : {
+
+    },
+    "keys" : {
+
+    },
+    "last checked" : {
+
+    },
+    "license" : {
+
+    },
+    "link" : {
+
+    },
+    "localhost" : {
 
     },
     "localhost:%@ (UDP)" : {
@@ -7654,6 +7840,12 @@
           }
         }
       }
+    },
+    "location" : {
+
+    },
+    "log out" : {
+
     },
     "login window language %@" : {
 
@@ -7712,13 +7904,28 @@
     "macOS version changed" : {
 
     },
+    "machines at once" : {
+
+    },
+    "manage" : {
+
+    },
     "manage its lifecycle" : {
+
+    },
+    "menu bar" : {
 
     },
     "nested virtualization" : {
 
     },
+    "new token" : {
+
+    },
     "no" : {
+
+    },
+    "offline" : {
 
     },
     "osmates in Terminal" : {
@@ -7727,10 +7934,58 @@
     "osmates-remoted isn’t running yet." : {
 
     },
+    "osmatesd" : {
+
+    },
+    "pair" : {
+
+    },
+    "passkeys" : {
+
+    },
+    "phones" : {
+
+    },
+    "plans" : {
+
+    },
+    "prerelease" : {
+
+    },
+    "process" : {
+
+    },
+    "quit" : {
+
+    },
     "read and write files" : {
 
     },
+    "register" : {
+
+    },
     "remembered" : {
+
+    },
+    "renew" : {
+
+    },
+    "renewal" : {
+
+    },
+    "renewed late" : {
+
+    },
+    "reports" : {
+
+    },
+    "restart" : {
+
+    },
+    "restore images" : {
+
+    },
+    "revoke" : {
 
     },
     "run programs" : {
@@ -7739,10 +7994,25 @@
     "run programs as an administrator" : {
 
     },
+    "scp" : {
+
+    },
     "see the screen" : {
 
     },
+    "sent" : {
+
+    },
+    "service" : {
+
+    },
     "sha256:… or the URL of the checksum file" : {
+
+    },
+    "shell" : {
+
+    },
+    "sign in" : {
 
     },
     "sign in to %@ with the security key of “%@”" : {
@@ -7756,16 +8026,25 @@
         }
       }
     },
+    "sign out" : {
+
+    },
     "snapshots with memory and suspend" : {
 
     },
     "sound" : {
 
     },
+    "ssh" : {
+
+    },
     "ssh by Name" : {
 
     },
     "ssh, scp and editors then reach it as %@." : {
+
+    },
+    "status" : {
 
     },
     "take and revert snapshots" : {
@@ -7792,10 +8071,31 @@
     "type and click" : {
 
     },
+    "unpair" : {
+
+    },
+    "unregister" : {
+
+    },
+    "updates through" : {
+
+    },
     "use the security key of “%@”" : {
       "comment" : "Follows “OSMates is trying to”"
     },
+    "version" : {
+
+    },
+    "waiting" : {
+
+    },
+    "web" : {
+
+    },
     "yes" : {
+
+    },
+    "zsh" : {
 
     },
     "“%@”" : {

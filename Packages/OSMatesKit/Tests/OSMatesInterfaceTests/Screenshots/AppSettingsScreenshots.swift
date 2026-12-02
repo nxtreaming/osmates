@@ -9,7 +9,8 @@ import Testing
 
 @testable import OSMatesInterface
 
-// Each pane and sheet at its ideal and smallest widths; toolbar tabs, dialogs and the browser page do not draw here.
+// Each pane's states at the pane's width in the window, as tall as its form, and each sheet at its ideal and smallest
+// widths; the window is SettingsWindowScreenshots'. Dialogs and the browser page do not draw here.
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(5)))
 struct AppSettingsScreenshots {
@@ -26,8 +27,12 @@ struct AppSettingsScreenshots {
         let fixture = try await SettingsFixtures()
         try await shoot(fixture.general(showsDetails: true), "settings-general", "details")
         try await shoot(fixture.general(notificationsAreOff: true), "settings-general", "notifications-off")
+    }
+
+    @Test func storage() async throws {
+        try await shoot(try await SettingsFixtures().storage(), "settings-storage", "image-cache-attached")
         let away = try await SettingsFixtures(imageCacheAttached: false)
-        try await shoot(away.general(), "settings-general", "image-cache-away")
+        try await shoot(away.storage(), "settings-storage", "image-cache-away")
     }
 
     @Test func commandLine() async throws {
@@ -135,19 +140,7 @@ struct AppSettingsScreenshots {
 
     // A Pro Mac whose year of updates ended before the newest release: Sparkle offers it only through Install Anyway.
     @Test func updatesPastTheYear() async throws {
-        let end = Date(timeIntervalSince1970: 1_800_000_000)
-        let year = UpdateWindow(from: end.addingTimeInterval(-365 * 86_400), until: end)
-        let updates = SettingsFixtures.Updates(channel: nil)
-        var pro = Entitlement.pro(updateWindows: [year])
-        pro.renewalPrice = RenewalPrice(amount: 10, currency: "USD")
-        let account = AccountModel(source: FakeEditionSource(pro), updater: updates.updater)
-        await account.refresh()
-        _ = updates.updater.mayCheck(inBackground: true)
-        _ = updates.updater.offer(
-            [end.addingTimeInterval(40 * 86_400)], released: { $0 }, version: { _ in "1.3.0" }, isNewer: { $0 > $1 })
-        updates.updater.checkEnded()
-        try #require(updates.updater.uncovered != nil)
-        try await shoot(updates.view().environment(account), "settings-updates", "past-the-year")
+        try await shoot(try await SettingsFixtures.Updates.pastTheYear(), "settings-updates", "past-the-year")
     }
 
     // A renewal paid 60 days after the year ended: the newest release, dated in between, runs Free renewed or not.
@@ -205,13 +198,11 @@ struct AppSettingsScreenshots {
         try await shootSheet(failed.sheet(), "failed")
     }
 
-    // A Settings pane is as tall as its form at each width.
     private func shoot(_ view: some View, _ surface: String, _ state: String) async throws {
-        for (width, small) in [(SettingsPane.idealWidth, false), (SettingsPane.minimumWidth, true)] {
-            let height = NSHostingView(rootView: view.frame(width: width)).fittingSize.height
-            let size = CGSize(width: width, height: max(height, 200))
-            try expectDrawn(await screenshots.shoot(view, surface: surface, state: state, size: size, small: small))
-        }
+        let width = SettingsWindowSize.pane
+        let height = NSHostingView(rootView: view.frame(width: width)).fittingSize.height
+        let size = CGSize(width: width, height: max(height, 200))
+        try expectDrawn(await screenshots.shoot(view, surface: surface, state: state, size: size))
     }
 
     // A List fills its rows on later turns, which LibraryShots waits for.
@@ -303,6 +294,11 @@ struct SettingsFixtures {
         .environment(library)
     }
 
+    func storage() -> some View {
+        StorageSettingsView()
+            .environment(library)
+    }
+
     func commandLineView() -> some View {
         CommandLineSettingsView()
             .environment(library)
@@ -368,6 +364,23 @@ struct SettingsFixtures {
         func view() -> some View {
             UpdatesSettingsView()
                 .environment(updater)
+        }
+
+        static func pastTheYear() async throws -> some View {
+            let end = Date(timeIntervalSince1970: 1_800_000_000)
+            let year = UpdateWindow(from: end.addingTimeInterval(-365 * 86_400), until: end)
+            let updates = Updates(channel: nil)
+            var pro = Entitlement.pro(updateWindows: [year])
+            pro.renewalPrice = RenewalPrice(amount: 10, currency: "USD")
+            let account = AccountModel(source: FakeEditionSource(pro), updater: updates.updater)
+            await account.refresh()
+            _ = updates.updater.mayCheck(inBackground: true)
+            _ = updates.updater.offer(
+                [end.addingTimeInterval(40 * 86_400)], released: { $0 }, version: { _ in "1.3.0" },
+                isNewer: { $0 > $1 })
+            updates.updater.checkEnded()
+            try #require(updates.updater.uncovered != nil)
+            return updates.view().environment(account)
         }
     }
 
