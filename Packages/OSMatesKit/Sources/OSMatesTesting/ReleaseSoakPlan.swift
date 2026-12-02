@@ -661,21 +661,21 @@ public enum ReleaseSoakPlan {
         public var id: Int
         // nil: any first property.
         public var subjects: [Subject]?
-        // The whole second property, nil for any: Service Control Manager's error, `%%` and the Win32 code.
-        public var second: String?
+        // What the whole second property may be, nil for any: Service Control Manager's error, `%%` and the code.
+        public var seconds: [String]?
         public var witness: Witness?
         // Only after a restart or stop that ended a signed-in session (Expectation.endedASession).
         public var atASessionsEnd: Bool
         public var reason: String
 
         public init(
-            provider: String, id: Int, subjects: [Subject]? = nil, second: String? = nil, witness: Witness? = nil,
+            provider: String, id: Int, subjects: [Subject]? = nil, seconds: [String]? = nil, witness: Witness? = nil,
             atASessionsEnd: Bool = false, reason: String
         ) {
             self.provider = provider
             self.id = id
             self.subjects = subjects
-            self.second = second
+            self.seconds = seconds
             self.witness = witness
             self.atASessionsEnd = atASessionsEnd
             self.reason = reason
@@ -726,10 +726,12 @@ public enum ReleaseSoakPlan {
                 + "and got 1115, which Microsoft's system error codes give as ERROR_SHUTDOWN_IN_PROGRESS, a system "
                 + "shutdown is in progress; the service control manager answers with it as the system shuts down "
                 + "(Microsoft's ControlService)"),
-        // 7024's second property is the service's own exit code, `%%` and the code.
+        // 7024's second property is the service's own exit code, `%%` and the code: 1115, or its HRESULT 0x8007045B,
+        // which the log writes signed.
         KnownError(
             provider: "Service Control Manager", id: 7024,
-            subjects: [.named("Background Intelligent Transfer Service")], second: "%%1115",
+            subjects: [.named("Background Intelligent Transfer Service")],
+            seconds: ["%%1115", "%%-2147023781", "%%2147943515"],
             reason: "BITS ended with the service-specific error 1115, which Microsoft's system error codes give as "
                 + "ERROR_SHUTDOWN_IN_PROGRESS, a system shutdown is in progress, as a restart or stop shut Windows "
                 + "down while BITS started (Microsoft's Event ID 7024, EVENT_SERVICE_EXIT_FAILED_SPECIFIC)"),
@@ -740,7 +742,7 @@ public enum ReleaseSoakPlan {
                 + "codes give as ERROR_SHUTDOWN_IN_PROGRESS, as a restart or stop shut Windows down (Microsoft's "
                 + "Event ID 16392, BITS_EV_FAILED_TO_START)"),
         KnownError(
-            provider: "Service Control Manager", id: 7023, subjects: [.named("SysMain")], second: "%%6",
+            provider: "Service Control Manager", id: 7023, subjects: [.named("SysMain")], seconds: ["%%6"],
             reason: "SysMain ended with ERROR_INVALID_HANDLE, which no Microsoft page explains for it, once: at the "
                 + "second restart of a fresh clone, which ended no signed-in session; earlier clones' runs, about 200 "
                 + "restarts and cold boots, never logged it, nor has the base's clone with the engine idle"),
@@ -810,7 +812,9 @@ public enum ReleaseSoakPlan {
 
     static func line(_ group: Probe.EventGroup) -> String {
         let times = group.count == 1 ? "" : " x\(group.count)"
-        let subject = group.properties.first.map { $0.isEmpty ? "" : " (\($0))" } ?? ""
+        // A `%%` code names the error a known entry matches on, so a miss shows it.
+        let code = group.properties.dropFirst().first.flatMap { $0.hasPrefix("%%") ? ", \($0)" : nil } ?? ""
+        let subject = group.properties.first.map { $0.isEmpty ? "" : " (\($0)\(code))" } ?? ""
         return "\(group.log) \(group.provider) \(group.id) level \(group.level)\(subject)\(times): "
             + String(group.message.prefix(160))
     }
@@ -860,7 +864,7 @@ public enum ReleaseSoakPlan {
         if let subjects = known.subjects, !subjects.contains(where: { matches($0, first) }) {
             return false
         }
-        if let second = known.second, group.properties.dropFirst().first != second {
+        if let seconds = known.seconds, !seconds.contains(group.properties.dropFirst().first ?? "") {
             return false
         }
         guard let witness = known.witness else { return true }

@@ -323,3 +323,8 @@ engine's guests.
     read's wait, before it fails.
   - The feature update's stornvme 129, a reset of the disk after host transfers of 5 to 10 s at a load of 74 with
     9.5 GB of swap, stays a finding, as the first list of point 7 has it: the Mac was overloaded.
+- Point 7 is amended a sixth time on 2026-12-02. The sixth run passed every cycle but cold boot 10 of the second cold
+  phase, on BITS's 7024 with the same message: its second property was not `%%1115`, and the report did not show it.
+  The entry now takes the code as 1115 or as its HRESULT 0x8007045B, which the log may write signed or unsigned
+  (`%%-2147023781`, `%%2147943515`), and a finding's line adds a second property that starts with `%%`, so a code no
+  entry knows shows in the report. Any other code stays a finding.

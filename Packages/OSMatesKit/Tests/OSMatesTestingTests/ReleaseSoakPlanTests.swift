@@ -547,13 +547,19 @@ struct ReleaseSoakPlanTests {
                 message: "The BITS service failed to start.  Error 0x\(hex).", properties: [error])
         }
         let bits = "Background Intelligent Transfer Service"
-        for kind in [Plan.Kind.restarts, .coldBoots] {
-            for session in [true, false] {
-                let judged = Plan.judgeEvents(
-                    [ended(bits, "%%1115"), failed("2147943515")], during: kind, endedASession: session)
-                #expect(judged.findings.isEmpty && judged.known.count == 2, "\(judged)")
+        // The exit code as 1115 or as its HRESULT, signed or not.
+        for code in ["%%1115", "%%-2147023781", "%%2147943515"] {
+            for kind in [Plan.Kind.restarts, .coldBoots] {
+                for session in [true, false] {
+                    let judged = Plan.judgeEvents(
+                        [ended(bits, code), failed("2147943515")], during: kind, endedASession: session)
+                    #expect(judged.findings.isEmpty && judged.known.count == 2, "\(code) \(judged)")
+                }
             }
         }
+        // A finding names the code, so a code no entry knows shows in the report.
+        let missed = Plan.judgeEvents([ended(bits, "%%-2147023143")], during: .restarts)
+        #expect(missed.findings.first?.detail.contains("(\(bits), %%-2147023143)") == true, "\(missed)")
         // Another service's end at a shutdown, BITS's end with another code or none, and BITS failing to start
         // disabled (0x80070422) or not installed (0x80070424).
         for other in [
