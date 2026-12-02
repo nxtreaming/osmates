@@ -80,6 +80,8 @@ public enum ReleaseSoakPlan {
         public static let bootManager = Duration.seconds(120)
         public static let agent = Duration.seconds(300)
         public static let loginScreen = Duration.seconds(300)
+        // A Windows restart's event waits for the runner's read of the last frame, up to 30 s after the restart.
+        public static let restartedEvent = Duration.seconds(60)
         public static let stop = Duration.seconds(28)
         public static let workerExit = Duration.seconds(30)
         public static let clock = 2.0

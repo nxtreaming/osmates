@@ -315,5 +315,11 @@ engine's guests.
     `ERROR_SHUTDOWN_IN_PROGRESS`, the cause DistributedCOM 10005's entry names. The 7024 entry names BITS and `%%1115`
     as its second property only, the 16392 entry that error only; another service's 7024, BITS's with another code,
     and a 16392 with another error, such as a disabled service's 0x80070422, stay findings.
+  - The `restarted` event of point 4 comes once OSMates' read of the guest's last frame before the restart lands, or
+    30 s after the restart unread. On a quiet Mac it comes within a second of the restart, before the agent stops
+    answering. At restarts 46 to 48, at a load of 26 to 30, the read took 19 to 30 s, so the event came 5 to 15 s
+    after the login screen, and the check, which read the events once at the login screen, found none. After a
+    restart the check now reads them every 2 s for up to 60 s (`ReleaseSoakPlan.Bounds.restartedEvent`), twice the
+    read's wait, before it fails.
   - The feature update's stornvme 129, a reset of the disk after host transfers of 5 to 10 s at a load of 74 with
     9.5 GB of swap, stays a finding, as the first list of point 7 has it: the Mac was overloaded.

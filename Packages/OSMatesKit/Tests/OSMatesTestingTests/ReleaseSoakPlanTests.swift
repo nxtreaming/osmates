@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesTesting
 import Testing
@@ -274,6 +275,11 @@ struct ReleaseSoakPlanTests {
         #expect(Plan.judgeWorker(kind: .coldBoots, before: 100, after: 100)?.check == .worker)
         #expect(Plan.judgeWorker(kind: .coldBoots, before: 100, after: 200) == nil)
         #expect(Plan.judgeWorker(kind: .coldBoots, before: 100, after: nil)?.check == .worker)
+    }
+
+    // OSMates records a Windows restart once its read of the last frame lands, or that read's wait after the restart.
+    @Test func waitsOutTheRunnersReadOfTheLastFrame() {
+        #expect(Plan.Bounds.restartedEvent >= VirtualMachineRunner.Timing().restartReadWait * 2)
     }
 
     // Once a worker: later cycles say nothing more, also after one without a reading (ADR-0149 point 7).

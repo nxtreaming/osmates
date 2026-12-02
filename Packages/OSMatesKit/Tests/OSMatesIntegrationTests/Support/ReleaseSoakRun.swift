@@ -685,11 +685,19 @@ final class ReleaseSoakRun {
     }
 
     func afterTheBoot(kind: Plan.Kind, mark: UInt64) async throws {
-        let events = (try? environment.events(of: name, after: mark)) ?? []
-        let restarts = events.count { $0.contains("the guest restarted") }
+        let restarted = "the guest restarted"
+        var events = (try? environment.events(of: name, after: mark)) ?? []
+        // On a loaded Mac the event can come after the login screen.
+        if kind == .restarts, !events.contains(where: { $0.contains(restarted) }) {
+            _ = try await environment.eventually(timeout: Plan.Bounds.restartedEvent, every: .seconds(2)) {
+                events = (try? environment.events(of: name, after: mark)) ?? events
+                return events.contains { $0.contains(restarted) }
+            }
+        }
+        let restarts = events.count { $0.contains(restarted) }
         checkpoint.restartsCounted += restarts
         if kind == .restarts, restarts == 0 {
-            fail(.restarted, "no restarted event")
+            fail(.restarted, "no restarted event within \(Int(Plan.Bounds.restartedEvent.seconds)) s")
         }
         for line in events where line.contains("Windows' screen showed") {
             fail(.bugcheck, line)
