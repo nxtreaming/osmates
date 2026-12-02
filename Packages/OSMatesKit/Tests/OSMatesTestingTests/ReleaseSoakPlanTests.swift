@@ -479,6 +479,29 @@ struct ReleaseSoakPlanTests {
         }
     }
 
+    @Test func knowsTheUpdateStacksPreshutdownTimeOuts() {
+        func stopped(_ service: String) -> Probe.EventGroup {
+            Self.group(
+                "Service Control Manager", 7043, level: 2,
+                message: "The \(service) service did not shut down properly after receiving a preshutdown control.",
+                properties: [service])
+        }
+        for service in [
+            "Windows Update", "Update Orchestrator Service", "Delivery Optimization",
+            "Background Intelligent Transfer Service", "Windows Modules Installer",
+        ] {
+            for kind in [Plan.Kind.restarts, .coldBoots] {
+                let judged = Plan.judgeEvents([stopped(service)], during: kind)
+                #expect(judged.findings.isEmpty && judged.known.count == 1, "\(service): \(judged)")
+            }
+        }
+        // OSMates' services, a service no Microsoft page ties to Windows Update, and another of Windows'.
+        for service in ["OSMates Agent", "VirtioFsSvc", "Windows Update Medic Service", "Print Spooler"] {
+            let judged = Plan.judgeEvents([stopped(service)], during: .restarts)
+            #expect(judged.findings.map(\.check) == [.events], "\(service)")
+        }
+    }
+
     @Test func knowsAServiceStartAShutdownRefused() {
         func start(_ code: String, _ service: String) -> Probe.EventGroup {
             let server = "{E60687F7-01A1-40AA-86AC-DB1CBF673334}"
