@@ -112,12 +112,14 @@ FUZZ_ASAN_OPTIONS := handle_sigtrap=1:strip_env=0:max_allocation_size_mb=512:all
 # The disk image `make sbom` writes a release's SPDX document for, and the folder it goes in (ADR-0087).
 DMG           ?=
 SBOM_OUTPUT   ?= $(dir $(DMG))
+# The disk image `make dmg` lays out APP in, the tree's build unless APP names another (ADR-0213).
+OUT           ?= .build/dmg/OSMates.dmg
 
 .PHONY: help all build edition build-tests agent agent-variant update-variant libtpms virgl test fuzz fuzz-names fuzz-swift \
 	fuzz-agent integration windows-base macos-base screenshots \
 	uitest contract soak soak-week benchmark mcp-conformance format lint check clean integration-locked \
 	windows-base-locked macos-base-locked uitest-locked contract-locked soak-locked soak-week-locked benchmark-locked \
-	mcp-conformance-locked release publish \
+	mcp-conformance-locked release dmg publish \
 	announce sbom docs-reference api-baseline cask-check shell-check
 
 all: build ## Build the app.
@@ -459,6 +461,11 @@ release: $(LIBTPMS) $(VIRGL) ## Create a signed, notarized release and appcast.
 	@test -n "$(VERSION)" || { echo "Set VERSION to MARKETING_VERSION, such as make release VERSION=0.2.0." >&2; exit 64; }
 	OSMATES_FEED_URL="$(OSMATES_FEED_URL)" OSMATES_DOWNLOADS="$(OSMATES_DOWNLOADS)" R2_FOLDER="$(R2_FOLDER)" \
 		scripts/release/release.sh $(VERSION) $(CHANNEL)
+
+## APP in the release's disk image at OUT, laid out as `make release` lays it out, neither signed nor notarized: the
+## window, its background and the volume's icon can be checked without a release (ADR-0213).
+dmg: ## Lay out a disk image of APP at OUT.
+	scripts/release/dmg.sh make "$(APP)" "$(OUT)"
 
 ## A disk image's SPDX document and the source archives beside it, as `make release` writes them (ADR-0087).
 sbom: $(LIBTPMS) $(VIRGL) ## Write a disk image’s SPDX document and sources.
