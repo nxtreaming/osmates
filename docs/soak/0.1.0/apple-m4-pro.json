@@ -1,0 +1,147 @@
+{
+  "activation" : {
+    "path" : "~/.osmates-secrets/soak-offline.jwt",
+    "sha256" : "438f25f4567fa3f7517e733eb256ec0094bb9109d5fac75fcebe3edf61db8ced"
+  },
+  "awakeHours" : 1.7808215729508334,
+  "base" : "winbase-0178177",
+  "build" : "release",
+  "chip" : "Apple M4 Pro",
+  "chipSlug" : "apple-m4-pro",
+  "clean" : true,
+  "commit" : "97f278bd57e39e4c691042949ff604074be0ffcb",
+  "cores" : 12,
+  "cumulativeUpdate" : {
+    "buildAfter" : "26300.9711",
+    "buildBefore" : "26300.9457",
+    "minutes" : 1.342076482375463,
+    "outcome" : "installed",
+    "restarts" : 1
+  },
+  "daemonRestarts" : {
+    "planned" : 4,
+    "unplanned" : 0
+  },
+  "ended" : "2026-12-02T12:00:30Z",
+  "featureUpdate" : {
+    "buildAfter" : "26300.9457",
+    "buildBefore" : "26300.9457",
+    "editionAfter" : "Professional",
+    "editionBefore" : "Professional",
+    "growth" : 23484616704,
+    "guestUsed" : 22534406144,
+    "minutes" : 15.129198749860128,
+    "outcome" : "upgraded",
+    "restarts" : 2
+  },
+  "findings" : [
+
+  ],
+  "guestMemory" : 6442450944,
+  "hypervisorLimits" : "Hypervisor.framework on this Mac: 64 vCPUs, guest addresses of 36 to 40 bits, a 32 MiB redistributor region",
+  "iso" : {
+    "name" : "win11-26300.iso",
+    "sha256" : "8992f2d2cfd2fa647e579e9eb31fc21f34da8333c29b6170fde17d2ed6623e9c",
+    "windows" : {
+      "build" : "26300.9457",
+      "edition" : "Professional",
+      "imageEditionID" : "Professional",
+      "imageIndex" : 3,
+      "keyboardSource" : "chosen",
+      "keyboards" : [
+        "0409:00000409"
+      ],
+      "language" : "en-US",
+      "region" : "en-US",
+      "regionSource" : "chosen",
+      "timeZone" : "UTC",
+      "timeZoneSource" : "chosen",
+      "usesProductKey" : false
+    }
+  },
+  "macOS" : "27.0.1 (26A434)",
+  "memory" : 25769803776,
+  "memoryBudget" : 7247757312,
+  "model" : "Mac16,11",
+  "partial" : false,
+  "peakLoad" : 52.69091796875,
+  "phases" : [
+    {
+      "agent" : {
+        "max" : 30.776321167,
+        "p50" : 14.6812415,
+        "p95" : 28.3433095
+      },
+      "cycles" : 50,
+      "failures" : 0,
+      "footprintPeak" : 6968847448,
+      "id" : "restarts-1",
+      "slept" : 0,
+      "workerGrowth" : 30851264
+    },
+    {
+      "agent" : {
+        "max" : 22.773581458,
+        "p50" : 19.166124459,
+        "p95" : 22.773581458
+      },
+      "cycles" : 10,
+      "failures" : 0,
+      "footprintPeak" : 6654811744,
+      "id" : "cold-boots-1",
+      "slept" : 0
+    },
+    {
+      "cycles" : 1,
+      "failures" : 0,
+      "id" : "feature-update",
+      "slept" : 0
+    },
+    {
+      "agent" : {
+        "max" : 21.140132375,
+        "p50" : 15.234626125,
+        "p95" : 18.713999625
+      },
+      "cycles" : 50,
+      "failures" : 0,
+      "footprintPeak" : 6922087344,
+      "id" : "restarts-2",
+      "slept" : 0,
+      "workerGrowth" : 12910664
+    },
+    {
+      "cycles" : 1,
+      "failures" : 0,
+      "id" : "cumulative-update",
+      "slept" : 0
+    },
+    {
+      "agent" : {
+        "max" : 22.207371125,
+        "p50" : 19.455917,
+        "p95" : 22.207371125
+      },
+      "cycles" : 10,
+      "failures" : 0,
+      "footprintPeak" : 6640328216,
+      "id" : "cold-boots-2",
+      "slept" : 0
+    },
+    {
+      "cycles" : 1,
+      "failures" : 0,
+      "id" : "end",
+      "slept" : 0
+    }
+  ],
+  "result" : "passed",
+  "resumes" : [
+
+  ],
+  "sleptMinutes" : 0,
+  "started" : "2026-12-02T10:10:58Z",
+  "version" : "0.1.0",
+  "windowsAfter" : "26300.9711",
+  "windowsBefore" : "26300.9457"
+}
