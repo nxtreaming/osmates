@@ -335,7 +335,9 @@ public actor Notices: MachineEventSink, NoticeService {
         }
     }
 
+    // A wait cancelled after its sleep ended is stale, and a newer one may stand in pressureWait.
     private func pressureDue() async {
+        guard !Task.isCancelled else { return }
         pressureWait = nil
         await readMachines()
         judgeMemory()
