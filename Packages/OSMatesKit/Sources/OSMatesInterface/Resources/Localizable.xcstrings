@@ -336,6 +336,9 @@
     "%@, from gzip" : {
 
     },
+    "%@, not copied: the machine reads it where it is." : {
+
+    },
     "%@, on the command line" : {
 
     },
@@ -2821,6 +2824,9 @@
 
     },
     "Install an agent that speaks the Agent Client Protocol, such as Claude Code’s ACP adapter or Codex’s, then look again." : {
+
+    },
+    "Install the system in the machine’s window. Its installer makes the account and its password." : {
 
     },
     "Installation File" : {

@@ -317,6 +317,7 @@ struct MachineTemplateTests {
         #expect(linux.needsDisc && !linux.needsInstallationFile && linux.installer == nil && !linux.isDesktop)
         #expect(!linux.takesUserData && !linux.takesLocale && !linux.takesSecureBoot && !linux.takesEngineChoice)
         #expect(!linux.takesPassword && !linux.acceleratedGraphics && !linux.sound)
+        #expect(!linux.takesAuthorizedKeys && MachineTemplate.linuxImage.takesAuthorizedKeys, "its installer's account")
         #expect(linux.display == DisplaySpec(width: 1280, height: 800), "a window to install in")
         #expect(linux.defaults == MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30))
         #expect(linux.downloadSize == 0 && linux.unpackedSize == 0)

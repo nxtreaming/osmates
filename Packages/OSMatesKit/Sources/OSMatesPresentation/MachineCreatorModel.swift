@@ -647,6 +647,11 @@ public final class MachineCreatorModel {
         return choice?.takesFile == true && !isImport ? choice?.fileKind : nil
     }
 
+    // Linux from an ISO takes an ISO too, but none from Microsoft.
+    public var offersWindowsDownload: Bool {
+        formFileKind == .iso && template?.system == .windows
+    }
+
     public var isImport: Bool {
         template?.source == .otherApp
     }
