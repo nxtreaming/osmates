@@ -246,3 +246,7 @@ date: 2026-10-31
 - Points 9, 10 and 11 are amended on 2026-12-01: no workflow makes releases, so there is no `tap` job,
   `TAP_DEPLOY_KEY` or `HOMEBREW_TAP`. After `make publish`, `scripts/release/cask.sh check --online` checks a
   default-channel release's `osmates.rb` against the published files, and it is committed to the tap by hand.
+- Points 8, 9 and 11 are amended by [ADR-0216](0216-one-public-appcast-for-both-channels.md) on 2026-12-03: every release's feed, a beta's too, is the app's
+  `SUFeedURL`, `https://downloads.osmates.com/appcast.xml`, which is `<downloads>appcast.xml`. A beta still gets no
+  cask, since one would hand out the disk image past osmates.com's gated beta page; if betas go public, Homebrew's
+  convention is `osmates@beta` in the tap, with a livecheck for the `beta` channel.

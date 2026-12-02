@@ -370,3 +370,5 @@ Tools on this platform:
 - Point 7 is amended by [ADR-0208](0208-isochronous-usb-devices-on-the-engine.md): `usb-passthrough` sends
   isochronous TDs to every declared endpoint and any address, completes the Mac's isochronous transfers with results
   and failures at frames the input sets, and has a Bluetooth adapter's and a camera's configurations.
+- Point 7 is amended by [ADR-0216](0216-one-public-appcast-for-both-channels.md) on 2026-12-03: `app-links` no longer reads a beta callback, since the app has no
+  beta link.

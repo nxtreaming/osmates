@@ -184,3 +184,5 @@ date: 2026-10-28
   Origin column says Update and whose inspector says "Saved before OSMates 0.3.0 first started it".
 - Point 2 is amended by [ADR-0172](0172-firmware-updates-between-bitlocker-suspend-and-resume.md) (2026-11-10): every snapshot of a Windows machine holds its
   `firmware.fd`, a firmware update takes its own snapshot first, and that update's starts take none of this ADR's.
+- Point 8 is amended by [ADR-0216](0216-one-public-appcast-for-both-channels.md) on 2026-12-03: the earlier version's link is under `https://downloads.osmates.com/`,
+  which anyone opens.

@@ -473,3 +473,5 @@ Note of 2026-11-08 (accessibility and keyboard):
   Machine… is not cut" are amended on 2026-11-12 by [ADR-0107](0107-agent-window-and-machine-access-settings.md)
   point 7's amendment of that day: the picker lists the library's machines and those of the loaded rows, and Other
   Machine… reads the trail's others only once asked.
+- Amended by [ADR-0216](0216-one-public-appcast-for-both-channels.md) on 2026-12-03: Settings > Updates has no Beta Updates section and always shows Include beta
+  versions, on by default in a beta build; the welcome's Updates has no Beta Updates.

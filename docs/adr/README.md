@@ -163,7 +163,7 @@ and 0137 to 0140 were never used.
 | 0151 | [The person's Macs pair on this network, and an agent on one drives another's machines with `osmates mcp --mac`](0151-mac-pairing-and-remote-machine-control.md) | accepted |
 | 0152 | [A disc goes in and out while the machine runs](0152-optical-disc-changes-while-running.md) | accepted |
 | 0153 | [A guest never reaches the Mac's loopback, and host is the Mac at any other address](0153-guest-isolation-from-host-loopback.md) | accepted |
-| 0154 | [A beta's Mac links to osmates.com for its gated updates, and each release is announced in Discord](0154-beta-updates-and-release-announcements.md) | accepted |
+| 0154 | [A beta's Mac links to osmates.com for its gated updates, and each release is announced in Discord](0154-beta-updates-and-release-announcements.md) | superseded by ADR-0216 |
 | 0155 | [The library is the one window for machines and agents, and every surface takes its actions and words from one engine](0155-library-window-and-shared-engine.md) | accepted |
 | 0156 | [Omarchy installs from its signed ISO with a CIDATA drive, and the worker signs in on its console once](0156-omarchy-installs-from-its-signed-iso.md) | accepted |
 | 0157 | [A Linux machine with 3D acceleration draws OpenGL ES 3.0 through virglrenderer on ANGLE and Metal](0157-accelerated-linux-graphics.md) | accepted |
@@ -225,3 +225,4 @@ and 0137 to 0140 were never used.
 | 0213 | [The disk image shows the drag to Applications, and a copy opened elsewhere asks to be moved there first](0213-drag-to-install-disk-image.md) | accepted |
 | 0214 | [The user guide lives in osmates/docs, which checks it against the reference this repository generates](0214-user-guide-in-its-own-repository.md) | accepted |
 | 0215 | [A Linux account takes a password at its creation, which a desktop needs, and the guest gets only its SHA-512-crypt hash](0215-linux-account-passwords.md) | accepted |
+| 0216 | [Releases of both channels come from one public appcast at downloads.osmates.com, and the private beta is gated on the website alone](0216-one-public-appcast-for-both-channels.md) | accepted |

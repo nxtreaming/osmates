@@ -245,3 +245,5 @@ date: 2026-10-29
   image, which dmgbuild lays out, and replaces point 1's welcome on a read-only volume: a copy there or translocated
   asks to be moved in an alert before any window, and quits. Point 3's explanation stays for App Intents and
   `--register-daemon`.
+- Amended by [ADR-0216](0216-one-public-appcast-for-both-channels.md) on 2026-12-03: the welcome's Updates has no Beta Updates part, and its request that testers
+  turn on Send crash reports shows in a beta build that can send reports.
