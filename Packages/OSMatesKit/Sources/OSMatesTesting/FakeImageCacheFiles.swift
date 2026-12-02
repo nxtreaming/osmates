@@ -20,7 +20,6 @@ public final class FakeImageCacheFiles: ImageCacheFiles {
         var copied: UInt64 = 0
         var cutAfter: Int?
         var failure: (any Error & Sendable)?
-        var calls: [String] = []
         var holdsCopies = false
         var waiting: [CheckedContinuation<Void, Never>] = []
         var copying = false
@@ -89,10 +88,6 @@ public final class FakeImageCacheFiles: ImageCacheFiles {
         state.withLock { $0.copied }
     }
 
-    public var calls: [String] {
-        state.withLock { $0.calls }
-    }
-
     public func survey(_ folder: URL) throws -> ImageCacheSurvey? {
         var isFolder: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder), isFolder.boolValue else {
@@ -135,7 +130,6 @@ public final class FakeImageCacheFiles: ImageCacheFiles {
                 }
                 state.folders[Self.key(target), default: Folder()].copies.insert(name)
                 state.copied += size
-                state.calls.append("copy \(name)")
                 return nil
             }
             if let failure { throw failure }
@@ -159,15 +153,11 @@ public final class FakeImageCacheFiles: ImageCacheFiles {
             }
             state.folders[Self.key(source)] = left
             state.folders[Self.key(target)] = to
-            state.calls.append("commit \(source.lastPathComponent)")
         }
     }
 
     public func discardCopies(in folder: URL) {
-        state.withLock {
-            $0.folders[Self.key(folder)]?.copies = []
-            $0.calls.append("discard \(folder.lastPathComponent)")
-        }
+        state.withLock { $0.folders[Self.key(folder)]?.copies = [] }
     }
 
     public func makeFolder(_ folder: URL) throws {

@@ -32,24 +32,11 @@ public final class FakeGuestInputChannel: GuestInputChannel, Sendable {
         continuation.finish()
     }
 
-    public var isClosed: Bool { state.withLock { $0.closed } }
-
     public var sent: [Sent] { state.withLock { $0.sent } }
-
-    public var events: [LinuxInputEvent] { sent.flatMap(\.events) }
 
     // Each group without its SYN_REPORT, which every group of the devices' ends with.
     public var groups: [[LinuxInputEvent]] {
         sent.map { $0.events.last == .report ? Array($0.events.dropLast()) : $0.events }
-    }
-
-    public func report(_ lit: Set<UInt16>) {
-        continuation.yield(lit)
-    }
-
-    public func fail(_ error: any Error) {
-        state.withLock { $0.closed = true }
-        continuation.finish(throwing: error)
     }
 
     public func forget() {

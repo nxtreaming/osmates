@@ -8,7 +8,6 @@ public struct ZipReader {
         public var name: String
         public var flags: UInt16
         public var method: UInt16
-        public var crc: UInt32
         // Deflated or stored, and whole.
         public var stored: Int
         public var size: Int
@@ -39,7 +38,7 @@ public struct ZipReader {
             }
             entries.append(
                 Entry(
-                    name: name, flags: flags, method: method, crc: crc, stored: stored, size: size,
+                    name: name, flags: flags, method: method, stored: stored, size: size,
                     text: String(decoding: content, as: UTF8.self)))
             at += 46 + nameLength + u16(at + 30) + u16(at + 32)
         }

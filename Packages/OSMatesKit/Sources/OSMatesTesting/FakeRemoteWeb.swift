@@ -17,7 +17,6 @@ public final class FakePasskeyHelper: RemotePasskeyHelperService, RemoteDeviceRe
         var answers: [(ApprovalID, ApprovalAnswer, RemoteDeviceID)] = []
         var reads: [RemoteDeviceID] = []
         var refusal: ServiceError?
-        var registered: DeviceReference?
         var machineSignIns: [(String, Bool, RemoteDeviceID)] = []
         var controls: [(PersonControl, String, RemoteDeviceID)] = []
         var undoReads: [(String, RemoteDeviceID)] = []
@@ -116,7 +115,6 @@ public final class FakePasskeyHelper: RemotePasskeyHelperService, RemoteDeviceRe
             state.registrations.append(registration)
             let reference = DeviceReference(
                 id: .passkey(), name: registration.name, fingerprint: DeviceFingerprint(spki: registration.publicKey))
-            state.registered = reference
             return reference
         }
     }

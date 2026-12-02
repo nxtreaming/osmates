@@ -9,11 +9,8 @@ public final class FakeUpdateHost: UpdateHost {
     private struct State {
         var identity: ServiceIdentity
         var plan = UpdatePlan(phase: .serving, room: 1 << 40, items: [])
-        var otherBuilds: [String] = []
         var announcements: [ForeignWorker] = []
-        var controls: [any ForeignControl] = []
         var drains: [(choices: [String: UpdateChoice], application: String, caller: String)] = []
-        var appRequests = 0
     }
 
     private let state: Mutex<State>
@@ -26,17 +23,10 @@ public final class FakeUpdateHost: UpdateHost {
         state = Mutex(State(identity: identity))
     }
 
-    public var otherBuilds: [String] { state.withLock { $0.otherBuilds } }
     public var announcements: [ForeignWorker] { state.withLock { $0.announcements } }
-    public var controls: [any ForeignControl] { state.withLock { $0.controls } }
-    public var appRequests: Int { state.withLock { $0.appRequests } }
 
     public var drains: [(choices: [String: UpdateChoice], application: String, caller: String)] {
         state.withLock { $0.drains }
-    }
-
-    public func set(plan: UpdatePlan) {
-        state.withLock { $0.plan = plan }
     }
 
     public func identity() async -> ServiceIdentity {
@@ -61,20 +51,12 @@ public final class FakeUpdateHost: UpdateHost {
     }
 
     public func noteOtherBuild(_ build: String) async -> ServiceIdentity {
-        state.withLock { state in
-            state.otherBuilds.append(build)
-            return state.identity
-        }
+        state.withLock { $0.identity }
     }
 
     public func announce(_ worker: ForeignWorker, control: any ForeignControl) async {
-        state.withLock { state in
-            state.announcements.append(worker)
-            state.controls.append(control)
-        }
+        state.withLock { $0.announcements.append(worker) }
     }
 
-    public func noteAppRequest() async {
-        state.withLock { $0.appRequests += 1 }
-    }
+    public func noteAppRequest() async {}
 }

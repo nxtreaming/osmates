@@ -2,7 +2,6 @@ import CryptoKit
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
-import OSMatesImages
 import OSMatesPlatform
 import OSMatesTesting
 import Synchronization

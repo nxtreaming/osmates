@@ -570,7 +570,6 @@ public struct ViewMessageReader: Sendable {
     }
 
     public var isEmpty: Bool { buffer.isEmpty }
-    public var waitingBytes: Int { buffer.count }
 
     public mutating func append(_ data: Data) {
         buffer.append(data)

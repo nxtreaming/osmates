@@ -344,7 +344,6 @@ final class FakeLink: @unchecked Sendable {
     private let lock = NSLock()
     private var sent: [[UInt8]] = []
     private var waiting: [[UInt8]] = []
-    private var handler: (@Sendable () -> Void)?
     private(set) var stopped = false
 
     var link: FrameLink {
@@ -362,7 +361,7 @@ final class FakeLink: @unchecked Sendable {
                     return lengths
                 }
             },
-            onReadable: { [self] handler in lock.withLock { self.handler = handler } },
+            onReadable: { _ in },
             stop: { [self] in lock.withLock { stopped = true } })
     }
 

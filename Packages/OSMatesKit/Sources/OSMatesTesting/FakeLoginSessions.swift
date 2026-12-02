@@ -29,11 +29,6 @@ public final class FakeLoginSessions: LoginSessions {
         state.withLock { $0.recorded }
     }
 
-    // A new login, or a restart.
-    public func begin(_ session: LoginSession) {
-        state.withLock { $0.current = session }
-    }
-
     public func failCurrent(with error: ServiceError) {
         state.withLock { $0.currentFailure = error }
     }

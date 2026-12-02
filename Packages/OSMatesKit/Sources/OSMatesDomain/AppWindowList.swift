@@ -113,14 +113,6 @@
             public var app: String
             public var frame: Frame
             public var z: Int
-
-            public init(handle: UInt64, process: UInt32, app: String, frame: Frame, z: Int) {
-                self.handle = handle
-                self.process = process
-                self.app = app
-                self.frame = frame
-                self.z = z
-            }
         }
 
         public var generation: UInt64

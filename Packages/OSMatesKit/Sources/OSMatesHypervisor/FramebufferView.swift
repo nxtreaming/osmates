@@ -262,7 +262,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
             guard let onShown, let image else { return }
             onShown(
                 ShownFrame(
-                    frame: frame, image: image, shownAt: .now + target, imageTime: started.duration(to: made),
+                    image: image, shownAt: .now + target, imageTime: started.duration(to: made),
                     keyingTime: keying, isVisible: window?.occlusionState.contains(.visible) == true))
         #else
             layer?.contents = display.image()

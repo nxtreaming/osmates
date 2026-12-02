@@ -34,10 +34,6 @@ public final class FakeDiskExporter: DiskExporter, Sendable {
         state.withLock { $0.volume = volume }
     }
 
-    public func setSize(_ size: UInt64) {
-        state.withLock { $0.size = size }
-    }
-
     public func fillVolume(_ fills: Bool) {
         state.withLock { $0.fills = fills }
     }

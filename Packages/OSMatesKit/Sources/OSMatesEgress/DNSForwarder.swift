@@ -85,7 +85,7 @@ struct DNSForwarder: Sendable {
             return .answer(DNSMessage.answer(to: message, code: code).encoded(limit: Self.size(offeredBy: message)))
         }
         let question = message.questions[0]
-        if case .name(let name) = asked, let local = Self.local(message, name: name, policy: policy) {
+        if case .name(let name) = asked, let local = Self.local(message, name: name) {
             records.append(
                 .dns(
                     name.text, type: Self.typeName(question.type), decision: local.decision, reason: local.reason,
@@ -407,7 +407,7 @@ struct DNSForwarder: Sendable {
 
     // `.local` and link-local reverse zones NXDOMAIN, `resolver.arpa` NODATA (RFC 9462 6.4), `localhost` the loopback
     // addresses (RFC 6761 6.3), never asked of anyone.
-    static func local(_ query: DNSMessage, name: DomainName, policy: CompiledPolicy) -> Local? {
+    static func local(_ query: DNSMessage, name: DomainName) -> Local? {
         guard name.isLocallyServed else { return nil }
         let type = query.questions[0].type
         if name.isWithin(localhost) {

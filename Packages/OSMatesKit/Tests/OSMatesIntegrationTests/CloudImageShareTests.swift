@@ -38,7 +38,7 @@ extension IntegrationTests.CloudImages {
 
     // A repository of 20,000 files and 300 commits, made on the Mac without a network. Apple Git's detached automatic
     // maintenance raced the commits and dropped objects, so the repository runs none, for both sides.
-    func generatedRepository(at folder: URL, in environment: IntegrationEnvironment) throws {
+    func generatedRepository(at folder: URL) throws {
         let script = """
             set -e
             mkdir -p "$1" && cd "$1"
@@ -65,7 +65,7 @@ extension IntegrationTests.CloudImages {
         try installGit(in: name, environment)
         let folder = environment.workDirectory.appending(path: "\(name)-repo")
         defer { try? FileManager.default.removeItem(at: folder) }
-        try generatedRepository(at: folder, in: environment)
+        try generatedRepository(at: folder)
         try await share("repo", folder, with: name, in: environment)
         let fixture = try WorkspaceFixture(in: environment.workDirectory, small: true)
         defer { try? FileManager.default.removeItem(at: fixture.root) }

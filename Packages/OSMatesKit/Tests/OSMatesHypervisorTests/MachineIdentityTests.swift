@@ -2,8 +2,6 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-@testable import OSMatesHypervisor
-
 @Suite struct MachineIdentityTests {
     // A start makes the identity again from the machine's identifier, so a disk's subsystem NQN is the same at every
     // start and in every build, one per disk and per machine, apart from its namespace's UUID (ADR-0057).

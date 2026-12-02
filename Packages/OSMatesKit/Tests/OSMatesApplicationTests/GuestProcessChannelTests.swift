@@ -12,7 +12,7 @@ import Testing
 final class GatedChannel: GuestProcessChannel {
     let agent: FakeGuestAgent
     let process: String
-    private let state = Mutex<(silentSince: ContinuousClock.Instant?, sentWhileSilent: Int)>((nil, 0))
+    private let state = Mutex<ContinuousClock.Instant?>(nil)
 
     init(agent: FakeGuestAgent, process: String) {
         self.agent = agent
@@ -20,20 +20,15 @@ final class GatedChannel: GuestProcessChannel {
     }
 
     func silence() {
-        state.withLock { $0.silentSince = .now }
+        state.withLock { $0 = .now }
     }
 
     func answerAgain() {
-        state.withLock { $0.silentSince = nil }
-    }
-
-    // Requests that reached a silent agent: none should.
-    var sentWhileSilent: Int {
-        state.withLock { $0.sentWhileSilent }
+        state.withLock { $0 = nil }
     }
 
     private func gate<Value>(_ request: () async throws -> Value) async throws -> Value {
-        if let since = state.withLock({ $0.silentSince }) {
+        if let since = state.withLock({ $0 }) {
             try await Task.sleep(for: .milliseconds(10))
             let quiet = ContinuousClock.now - since
             throw ServiceError.guestAgentSilent(

@@ -144,7 +144,7 @@ final class FakeService: UpstreamConnecting, Sendable {
     }
 
     // What a test service read: one request head, its body by its framing.
-    static func readRequest(from channel: MemoryChannel, method: Bool = true) async throws
+    static func readRequest(from channel: MemoryChannel) async throws
         -> (head: ProxyRequestHead, body: [UInt8])?
     {
         let reader = ChannelReader(channel, wait: .seconds(5))

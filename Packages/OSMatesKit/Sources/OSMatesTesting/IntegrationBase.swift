@@ -293,7 +293,6 @@ public enum IntegrationBase {
 public protocol IntegrationBaseManifest: Sendable {
     static var kind: IntegrationBase.Kind { get }
     var name: String { get }
-    var files: [String: IntegrationBase.FileStamp] { get }
     // What a start writes: a base that keeps their stamps was never started.
     static func stamped(_ bundle: MachineBundle) -> [URL]
     static func decode(_ data: Data) throws -> Self

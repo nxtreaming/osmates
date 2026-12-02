@@ -4,8 +4,6 @@ import OSMatesDomain
 import Synchronization
 import Testing
 
-@testable import OSMatesGuestAgent
-
 // share/mount and share/replay, with the guest untrusted (ADR-0082).
 extension GuestAgentClientTests {
     @Test func mountsTheSharesAtTheMountPoint() async throws {

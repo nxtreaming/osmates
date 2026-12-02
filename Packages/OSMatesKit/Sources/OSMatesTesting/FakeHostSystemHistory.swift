@@ -21,8 +21,4 @@ public final class FakeHostSystemHistory: HostSystemHistory {
     public func recordNetworked(_ system: HostSystem) {
         state.withLock { $0.last = system }
     }
-
-    public func set(current: HostSystem) {
-        state.withLock { $0.current = current }
-    }
 }

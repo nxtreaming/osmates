@@ -4,8 +4,6 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-@testable import OSMatesGuestAgent
-
 // host/next, host/answer and host/notice: a call out of shape closes the connection, as any reply does (ADR-0131).
 extension GuestAgentClientTests {
     static var hostCall: [String: Any] {

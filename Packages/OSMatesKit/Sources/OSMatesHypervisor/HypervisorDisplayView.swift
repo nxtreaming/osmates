@@ -8,7 +8,6 @@ public protocol HypervisorDisplayView: NSView {
     var showsMacPointer: Bool { get set }
     // Capture Pointer: the Mac's pointer stays hidden at the display's centre, and its motion, buttons and wheel go to
     // the relative mouse (ADR-0113). A hold begins only while the view shows a display, which its result says.
-    var holdsPointer: Bool { get }
     func holdPointer(_ holds: Bool) -> Bool
     func recentrePointer()
     #if DEBUG

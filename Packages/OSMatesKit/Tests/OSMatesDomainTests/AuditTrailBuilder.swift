@@ -69,10 +69,6 @@ struct AuditTrailBuilder {
         files.remove(at: index)
     }
 
-    mutating func rename(_ index: Int, to name: String) {
-        files[index].name = name
-    }
-
     func record(at number: Int, of file: Int = 0) throws -> AuditParsedLine {
         try AuditLine.parse(line(number, of: file)).get()
     }

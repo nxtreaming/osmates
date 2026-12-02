@@ -127,7 +127,7 @@ public struct AgentQuestionView: View {
                 Section {
                     ForEach(grant.shares, id: \.name) { share in
                         Label {
-                            Text(verbatim: shareText(share, of: grant))
+                            Text(verbatim: shareText(share))
                         } icon: {
                             Image(systemName: "folder")
                         }
@@ -247,7 +247,7 @@ public struct AgentQuestionView: View {
         String(localized: "To “\(machine)”", bundle: .module)
     }
 
-    private func shareText(_ share: SharedFolder, of grant: GrantQuestion) -> String {
+    private func shareText(_ share: SharedFolder) -> String {
         let folder = AgentWords.macPath(share.folder.path(percentEncoded: false))
         return share.readOnly
             ? String(localized: "“\(share.name)”: \(folder), read only", bundle: .module)

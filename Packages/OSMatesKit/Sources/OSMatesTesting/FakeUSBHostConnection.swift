@@ -34,8 +34,6 @@ public final class FakeUSBHostConnection: USBHostConnection, @unchecked Sendable
         var configureFailure: USBHostFailure?
         var reads: [UInt8: [Result<Data, USBHostFailure>]] = [:]
         var heldReads: [(UInt8, Int, Completion)] = []
-        var holdsWrites = false
-        var heldWrites: [(UInt8, Completion)] = []
         var removed: (@Sendable () -> Void)?
         var frame: UInt64? = 1000
         var heldIsochronous: [(UInt8, USBIsochronousCompletion)] = []
@@ -88,10 +86,6 @@ public final class FakeUSBHostConnection: USBHostConnection, @unchecked Sendable
         lock.withLock { state.notReadyOpens = count }
     }
 
-    public func failOpens(with failure: USBHostFailure) {
-        lock.withLock { state.openFailure = failure }
-    }
-
     public func failConfigure(with failure: USBHostFailure?) {
         lock.withLock { state.configureFailure = failure }
     }
@@ -106,16 +100,6 @@ public final class FakeUSBHostConnection: USBHostConnection, @unchecked Sendable
             return state.heldReads.remove(at: index)
         }
         if let held { queue.async { held.2(result) } }
-    }
-
-    // Writes wait for `completeWrite`.
-    public func holdWrites() {
-        lock.withLock { state.holdsWrites = true }
-    }
-
-    public func completeWrite(with result: Result<Data, USBHostFailure>) {
-        let held = lock.withLock { state.heldWrites.isEmpty ? nil : state.heldWrites.removeFirst() }
-        if let held { queue.async { held.1(result) } }
     }
 
     // The Mac controller's frame that `currentFrame` answers.
@@ -247,15 +231,8 @@ public final class FakeUSBHostConnection: USBHostConnection, @unchecked Sendable
     }
 
     fileprivate func write(_ address: UInt8, _ data: Data, _ completion: @escaping Completion) {
-        let result = lock.withLock { () -> Result<Data, USBHostFailure>? in
-            state.calls.append(.write(address, data))
-            guard !state.holdsWrites else {
-                state.heldWrites.append((address, completion))
-                return nil
-            }
-            return .success(Data())
-        }
-        if let result { queue.async { completion(result) } }
+        lock.withLock { state.calls.append(.write(address, data)) }
+        queue.async { completion(.success(Data())) }
     }
 
     private final class Interface: USBHostInterface, @unchecked Sendable {

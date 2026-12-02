@@ -153,7 +153,7 @@ extension IntegrationTests {
                 macOS: (try? environment.run(URL(filePath: "/usr/bin/sw_vers"), "-buildVersion"))?
                     .trimmingCharacters(in: .whitespacesAndNewlines) ?? "unknown",
                 date: .now, runs: runs, endedEarly: endedEarly)
-            try write(results, in: environment)
+            try write(results)
             let counted = runs.filter { $0.outcome != .short && $0.outcome != .skipped }
             print(
                 "GUEST-MEMORY \(row.rawValue): \(counted.count) counted, \(counted.filter { $0.outcome != .clean }.count) faulted"
@@ -204,7 +204,7 @@ extension IntegrationTests {
             return run
         }
 
-        func write(_ results: Results, in environment: IntegrationEnvironment) throws {
+        func write(_ results: Results) throws {
             let folder = IntegrationEnvironment.repository.appending(
                 path: ".cache/integration-attachments/guest-memory", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

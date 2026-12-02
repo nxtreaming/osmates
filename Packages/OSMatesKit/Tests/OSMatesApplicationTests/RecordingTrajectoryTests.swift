@@ -273,11 +273,6 @@ import Testing
 
     // MARK: - The recording's span of the trail (ADR-0107 point 11)
 
-    var reader: AuditReader {
-        let trail = trail
-        return AuditReader(store: auditStore, heads: FakeAuditHeads(), snapshot: { await trail.snapshot() })
-    }
-
     func person(_ op: String, on machine: String) async throws {
         let ticket = try await trail.begin(
             AuditCall(op: op, machine: AuditMachine(name: machine)), by: AuditActor(kind: .cli, session: "600@1"),

@@ -102,7 +102,7 @@ public struct MachineImages: Sendable {
             elapsed: Milliseconds(clock.now - started))
     }
 
-    public func pull(_ request: ImagePullRequest, job: JobID, progress: @escaping FileTransfers.Progress)
+    public func pull(_ request: ImagePullRequest, progress: @escaping FileTransfers.Progress)
         async throws -> ImagePullResult
     {
         let clock = ContinuousClock()

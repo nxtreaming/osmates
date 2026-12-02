@@ -3,8 +3,6 @@ import OSMatesApplication
 import OSMatesDomain
 import Testing
 
-@testable import OSMatesGuestAgent
-
 // bitlocker/status, bitlocker/suspend and bitlocker/resume: codes and counts in Microsoft's ranges, or the connection
 // closes (ADR-0172).
 extension GuestAgentClientTests {

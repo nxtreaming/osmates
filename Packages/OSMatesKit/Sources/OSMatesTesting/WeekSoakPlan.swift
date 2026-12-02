@@ -44,14 +44,12 @@ public enum WeekSoakPlan {
         public static let pause: TimeInterval = 30
         public static let resume: TimeInterval = 60
         public static let resize: TimeInterval = 10
-        public static let clock = ReleaseSoakPlan.Bounds.clock
         public static let daemonRestart: TimeInterval = 60
         // Critical memory pressure this long stops the run as the host's.
         public static let pressure: TimeInterval = 600
     }
 
     public static let guestMemory = ReleaseSoakPlan.guestMemory
-    public static let diskSize = ReleaseSoakPlan.diskSize
     public static let minimumMemory = ReleaseSoakPlan.minimumMemory
     // The floor, the clone's growth over a week and the run's folder, on the library's volume.
     public static let minimumFreeBytes: Int64 = 30_000_000_000

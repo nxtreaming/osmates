@@ -44,7 +44,6 @@ final class CommandLineRecorder: Sendable {
         var writeHold: Hold?
     }
 
-    static let thisApp = "/Applications/OSMates.app"
     let state = Mutex(State())
 
     var writes: [String] { state.withLock { $0.writes } }

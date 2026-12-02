@@ -30,13 +30,13 @@ extension IntegrationTests {
             _ = try? environment.exec(machine, ["sh", "-c", script])
         }
 
-        func variant(in environment: IntegrationEnvironment) throws -> URL {
+        func variant() throws -> URL {
             try #require(IntegrationEnvironment.agentVariants).appending(path: "osmates-agent-linux-arm64")
         }
 
         @Test(.timeLimit(.minutes(10))) func updatesALinuxAgentOfAnotherProtocol() async throws {
             let environment = try #require(environment)
-            let variant = try variant(in: environment)
+            let variant = try variant()
             let name = try machine("it-update", in: environment)
             defer { environment.remove(name) }
             let (old, new) = (try environment.variant(variant, for: .linux), try environment.appAgent(for: .linux))
@@ -61,7 +61,7 @@ extension IntegrationTests {
         // the seed both replace it, with the same build.
         @Test(.timeLimit(.minutes(10))) func aRestartRacesTheSeedAndEndsWithTheAppsBuild() async throws {
             let environment = try #require(environment)
-            let variant = try variant(in: environment)
+            let variant = try variant()
             let name = try machine("it-seed", in: environment)
             defer { environment.remove(name) }
 
@@ -86,7 +86,7 @@ extension IntegrationTests {
         // An agent that cannot be replaced serves nothing, and the machine's next start tries again.
         @Test(.timeLimit(.minutes(10))) func reportsALinuxUpdateThatFails() async throws {
             let environment = try #require(environment)
-            let variant = try variant(in: environment)
+            let variant = try variant()
             let name = try machine("it-refused", in: environment)
             defer { environment.remove(name) }
 

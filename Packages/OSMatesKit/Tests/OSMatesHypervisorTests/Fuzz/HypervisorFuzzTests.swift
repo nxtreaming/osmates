@@ -2,8 +2,6 @@ import Foundation
 import OSMatesTesting
 import Testing
 
-@testable import OSMatesHypervisor
-
 // The engine's device models against what a guest writes (ADR-0103).
 enum HypervisorFuzzTargets {
     static let all: [FuzzTarget] = [

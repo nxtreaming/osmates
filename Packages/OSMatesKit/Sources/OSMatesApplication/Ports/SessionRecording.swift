@@ -15,7 +15,6 @@ public protocol SessionRecording: Sendable {
     func jobEnded(_ ticket: AuditTicket, _ status: JobStatus) async
     nonisolated func note(_ event: VirtualMachineEvent)
     func sessionEnded(_ session: AgentSessionID) async
-    func closeAll(_ reason: RecordingCloseReason) async
 }
 
 // An agent's request as the trail wrote its call.

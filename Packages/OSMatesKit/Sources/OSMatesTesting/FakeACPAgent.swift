@@ -169,10 +169,6 @@ public final class FakeACPProcess: LocalAgentProcess {
         pipe.deliver(data)
     }
 
-    func isCancelled(_ session: String) -> Bool {
-        state.withLock { $0.cancelled.contains(session) }
-    }
-
     func waitForCancel(_ session: String) async {
         await withCheckedContinuation { continuation in
             let now = state.withLock { state -> Bool in
@@ -317,8 +313,6 @@ public struct FakeACPTurn: Sendable {
     public func ask(toolCall: String, options: String) async -> String? {
         await process.ask(session, toolCall: toolCall, options: options)
     }
-
-    public var isCancelled: Bool { process.isCancelled(session) }
 
     public func waitForCancel() async {
         await process.waitForCancel(session)

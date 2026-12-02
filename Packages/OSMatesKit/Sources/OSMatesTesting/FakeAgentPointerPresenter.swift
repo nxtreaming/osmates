@@ -23,7 +23,6 @@ public final class EventOrder: Sendable {
 public final class FakeAgentPointerPresenter: AgentPointerPresenter {
     private struct State {
         var approached: [AgentPointerCue] = []
-        var performed: [AgentPointerCue] = []
         var holds = false
         var answers = true
         var delay: Duration = .zero
@@ -39,10 +38,6 @@ public final class FakeAgentPointerPresenter: AgentPointerPresenter {
 
     public var approached: [AgentPointerCue] {
         state.withLock { $0.approached }
-    }
-
-    public var performed: [AgentPointerCue] {
-        state.withLock { $0.performed }
     }
 
     // Each approach takes `delay`, as a glide does.
@@ -99,7 +94,5 @@ public final class FakeAgentPointerPresenter: AgentPointerPresenter {
         order?.append("arrived \(cue.point.x),\(cue.point.y)")
     }
 
-    public func performed(_ cue: AgentPointerCue) async {
-        state.withLock { $0.performed.append(cue) }
-    }
+    public func performed(_ cue: AgentPointerCue) async {}
 }

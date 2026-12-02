@@ -6,8 +6,7 @@ import Synchronization
 // Remote's settings and tokens in memory, with what was saved, as osmatesd's files would hold them (ADR-0150).
 public final class FakeRemoteStore: RemoteStore, Sendable {
     private let state = Mutex(
-        (settings: RemoteSettings?.none, book: RemoteTokenBook?.none, devices: RemoteDeviceBook?.none, saves: 0))
-    private let failing = Mutex(false)
+        (settings: RemoteSettings?.none, book: RemoteTokenBook?.none, devices: RemoteDeviceBook?.none))
     private let cloudBook = Mutex<CloudClientBook?>(nil)
 
     public init(
@@ -25,7 +24,6 @@ public final class FakeRemoteStore: RemoteStore, Sendable {
     public var settings: RemoteSettings? { state.withLock { $0.settings } }
     public var book: RemoteTokenBook? { state.withLock { $0.book } }
     public var devices: RemoteDeviceBook? { state.withLock { $0.devices } }
-    public var saves: Int { state.withLock { $0.saves } }
 
     // The bytes tokens.json would hold.
     public var storedTokens: String {
@@ -38,20 +36,12 @@ public final class FakeRemoteStore: RemoteStore, Sendable {
         state.withLock { $0.settings = settings }
     }
 
-    public func failSaves(_ fails: Bool = true) {
-        failing.withLock { $0 = fails }
-    }
-
     public func loadSettings() throws -> RemoteSettings {
         state.withLock { $0.settings } ?? RemoteSettings()
     }
 
     public func saveSettings(_ settings: RemoteSettings) throws {
-        if failing.withLock({ $0 }) { throw CocoaError(.fileWriteNoPermission) }
-        state.withLock {
-            $0.settings = settings
-            $0.saves += 1
-        }
+        state.withLock { $0.settings = settings }
     }
 
     public func loadTokens() throws -> RemoteTokenBook {
@@ -59,11 +49,7 @@ public final class FakeRemoteStore: RemoteStore, Sendable {
     }
 
     public func saveTokens(_ book: RemoteTokenBook) throws {
-        if failing.withLock({ $0 }) { throw CocoaError(.fileWriteNoPermission) }
-        state.withLock {
-            $0.book = book
-            $0.saves += 1
-        }
+        state.withLock { $0.book = book }
     }
 
     public func loadDevices() throws -> RemoteDeviceBook {
@@ -71,11 +57,7 @@ public final class FakeRemoteStore: RemoteStore, Sendable {
     }
 
     public func saveDevices(_ book: RemoteDeviceBook) throws {
-        if failing.withLock({ $0 }) { throw CocoaError(.fileWriteNoPermission) }
-        state.withLock {
-            $0.devices = book
-            $0.saves += 1
-        }
+        state.withLock { $0.devices = book }
     }
 
     public var cloud: CloudClientBook? { cloudBook.withLock { $0 } }
@@ -91,9 +73,7 @@ public final class FakeRemoteStore: RemoteStore, Sendable {
     }
 
     public func saveCloudClients(_ book: CloudClientBook) throws {
-        if failing.withLock({ $0 }) { throw CocoaError(.fileWriteNoPermission) }
         cloudBook.withLock { $0 = book }
-        state.withLock { $0.saves += 1 }
     }
 }
 
@@ -110,12 +90,11 @@ public final class FakeRemoteHelperLauncher: RemoteHelperLauncher, Sendable {
     }
 }
 
-// osmatesd as osmates-remoted's own session sees it, with the sessions it was handed and those it ended.
+// osmatesd as osmates-remoted's own session sees it, with the sessions it was handed.
 public final class FakeRemoteHelperService: RemoteHelperService, Sendable {
     private struct State {
         var state: RemoteHelperState
         var handed: [[RemoteDetachedSession]] = []
-        var ended: [RemoteSessionID] = []
         var failure: (any Error & Sendable)?
         var silent = false
         var holdingHandOffs = false
@@ -129,7 +108,6 @@ public final class FakeRemoteHelperService: RemoteHelperService, Sendable {
     }
 
     public var handed: [[RemoteDetachedSession]] { current.withLock { $0.handed } }
-    public var ended: [RemoteSessionID] { current.withLock { $0.ended } }
 
     // What the helper's next wait returns.
     public func change(_ body: (inout RemoteHelperState) -> Void) {
@@ -211,10 +189,7 @@ public final class FakeRemoteHelperService: RemoteHelperService, Sendable {
     }
 
     public func endRemoteSession(_ id: RemoteSessionID) async throws {
-        current.withLock {
-            $0.ended.append(id)
-            $0.state.open.remove(id)
-        }
+        _ = current.withLock { $0.state.open.remove(id) }
     }
 
     public func checkRemoteToken(_ token: RemoteTokenDigest) async throws {
@@ -369,7 +344,7 @@ public final class FakeRemoteSessionOpener: RemoteSessionOpener, Sendable {
     private let state = Mutex(
         (
             opened: [Opened](), ended: [RemoteSessionID](), closed: [RemoteSessionID](),
-            revoked: Set<RemoteTokenDigest>(), unpaired: Set<RemoteDeviceID>(), cloudChecks: 0
+            revoked: Set<RemoteTokenDigest>(), cloudChecks: 0
         ))
     private let gate = Mutex((holding: false, waiting: [CheckedContinuation<Void, Never>]()))
 
@@ -439,9 +414,6 @@ public final class FakeRemoteSessionOpener: RemoteSessionOpener, Sendable {
             credential = .token(tokens[try accepted(digest)])
             sessionProfile = profile
         case .device(let device, let client):
-            guard !state.withLock({ $0.unpaired.contains(device) }) else {
-                throw ServiceError.deviceNotAllowed("it isn't paired with this Mac")
-            }
             credential = .device(device, client: client.client.key)
             sessionProfile = client.profile
         case .cloud(let digest):
@@ -485,11 +457,6 @@ public final class FakeRemoteSessionOpener: RemoteSessionOpener, Sendable {
 
     private func owner(of session: RemoteSessionID) -> RemoteCredentialID? {
         state.withLock { $0.opened.first { $0.session.id == session }?.session.credential }
-    }
-
-    // osmatesd refuses the Mac from now on, as after the person unpaired it.
-    public func unpair(_ device: RemoteDeviceID) {
-        _ = state.withLock { $0.unpaired.insert(device) }
     }
 
     private func accepted(_ token: RemoteTokenDigest) throws -> Int {
@@ -549,7 +516,7 @@ public final class FakeRemoteListener: RemoteListener, Sendable {
 
 // An endpoint that answers every request it takes with 200 and its body, and hands over the sessions a test gives it.
 public final class FakeRemoteEndpoint: RemoteEndpoint, Sendable {
-    private let state = Mutex((sessions: [RemoteDetachedSession](), requests: 0, drains: 0))
+    private let state = Mutex((sessions: [RemoteDetachedSession](), requests: 0))
     private let refusing: Bool
 
     // `refusing` answers 401 before any body, as a request without a token gets.
@@ -559,7 +526,6 @@ public final class FakeRemoteEndpoint: RemoteEndpoint, Sendable {
     }
 
     public var requests: Int { state.withLock { $0.requests } }
-    public var drains: Int { state.withLock { $0.drains } }
 
     public func screen(_ head: HTTPHead) -> HTTPAnswer? {
         refusing ? HTTPAnswer(status: 401) : nil
@@ -576,10 +542,7 @@ public final class FakeRemoteEndpoint: RemoteEndpoint, Sendable {
 
     public func drain() async -> [RemoteDetachedSession] {
         state.withLock { state in
-            defer {
-                state.sessions = []
-                state.drains += 1
-            }
+            defer { state.sessions = [] }
             return state.sessions
         }
     }

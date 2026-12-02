@@ -65,7 +65,7 @@ public struct DeviceDialing: Sendable {
         do {
             connection = try await connect(dial)
         } catch {
-            await fail(dial, Self.refusal(of: error, pinned: dial.pin != nil, mac: dial.name ?? dial.address))
+            await fail(dial, Self.refusal(of: error, mac: dial.name ?? dial.address))
             return
         }
         guard !Task.isCancelled else { return await connection.channel.close(nil) }
@@ -141,7 +141,7 @@ public struct DeviceDialing: Sendable {
         return DeviceRefusal(code: refusal.code, message: update, version: refusal.version)
     }
 
-    static func refusal(of error: any Error, pinned: Bool, mac: String) -> DeviceRefusal {
+    static func refusal(of error: any Error, mac: String) -> DeviceRefusal {
         if let error = error as? DeviceDialFailure {
             switch error {
             case .keyChanged:

@@ -8,7 +8,6 @@ import Testing
 // The device over a renderer that records what it is asked, as the GPU's thread drives it.
 @Suite struct VirglDeviceTests {
     typealias R = GPURequests
-    typealias S = VirglStream
 
     let renderer = FakeGPURenderer()
     let ram = TestRAM()

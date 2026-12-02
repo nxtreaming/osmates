@@ -66,7 +66,7 @@ import Testing
     func pull(_ images: MachineImages, as name: String = "copy", reference: RegistryReference? = nil) async throws
         -> ImagePullResult
     {
-        try await images.pull(ImagePullRequest(reference: reference ?? self.reference(), name: name), job: JobID()) {
+        try await images.pull(ImagePullRequest(reference: reference ?? self.reference(), name: name)) {
             _ in
         }
     }

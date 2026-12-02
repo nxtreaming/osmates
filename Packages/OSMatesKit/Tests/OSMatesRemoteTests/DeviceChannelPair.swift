@@ -25,9 +25,6 @@ final class MemoryDeviceChannel: DeviceChannel, Sendable {
     // What this end closed with: nil while open, .some(nil) as done.
     var closedWith: DeviceRefusal?? { state.withLock { $0.closed } }
 
-    // This end went with 1001, not done.
-    var left: Bool { state.withLock { $0.left } }
-
     var endedNormally: Bool { state.withLock { $0.received == DeviceClose.normal } }
 
     func send(_ frame: Data) async {

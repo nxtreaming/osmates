@@ -7,7 +7,7 @@ import Synchronization
 public final class FakeDiskImageCopier: DiskImageCopier {
     public struct Refused: Error, Equatable {}
 
-    private let state = Mutex((clones: [URL](), separated: [URL](), shared: Set<URL>(), failing: Set<URL>()))
+    private let state = Mutex((separated: [URL](), shared: Set<URL>(), failing: Set<URL>()))
 
     public init(shared: Set<URL> = [], failing: Set<URL> = []) {
         state.withLock { state in
@@ -16,17 +16,12 @@ public final class FakeDiskImageCopier: DiskImageCopier {
         }
     }
 
-    public var clones: [URL] {
-        state.withLock { $0.clones }
-    }
-
     public var separated: [URL] {
         state.withLock { $0.separated }
     }
 
     public func clone(_ file: URL, to copy: URL) throws -> Duration {
         try FileManager.default.copyItem(at: file, to: copy)
-        state.withLock { $0.clones.append(file) }
         return .zero
     }
 

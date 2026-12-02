@@ -296,10 +296,10 @@ extension IntegrationTests {
             } else {
                 #expect(answered.contains("tcp 18004 to localhost:8000 in the guest: listening"), "\(answered)")
             }
-            try await removesThroughMCP(name, session, environment)
+            try await removesThroughMCP(name, session)
         }
 
-        func removesThroughMCP(_ name: String, _ session: MCPSession, _ environment: IntegrationEnvironment)
+        func removesThroughMCP(_ name: String, _ session: MCPSession)
             async throws
         {
             let text = MCPSession.text(of:)

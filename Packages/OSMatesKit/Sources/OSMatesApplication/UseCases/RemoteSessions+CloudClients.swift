@@ -4,8 +4,6 @@ import OSMatesDomain
 // A consent the Mac is asked for, and who waits for its answer.
 struct PendingConsent {
     let consent: CloudConsent
-    let request: CloudConsentRequest
-    let passkey: String
     var waiter: CheckedContinuation<Bool, Never>?
 }
 
@@ -147,8 +145,7 @@ extension RemoteSessions: CloudClientService, CloudClientHelperService {
         }
         defer { timeout.cancel() }
         let allowed = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-            consents[id] = PendingConsent(
-                consent: consent, request: request, passkey: passkey.name, waiter: continuation)
+            consents[id] = PendingConsent(consent: consent, waiter: continuation)
             consentSequence += 1
             Task { await presentConsent() }
         }

@@ -88,12 +88,6 @@ public final class FakeGuestTunnels: Sendable {
         set { state.withLock { $0.openAnswerDelay = newValue } }
     }
 
-    // The guest's own addresses, which a target other than its loopback must be.
-    public var addresses: [IPAddress] {
-        get { state.withLock { $0.addresses } }
-        set { state.withLock { $0.addresses = newValue } }
-    }
-
     // The agent's restart, or a restore of the guest's memory: it holds no tunnel.
     public func forgetAll() {
         state.withLock { $0.tunnels = [:] }

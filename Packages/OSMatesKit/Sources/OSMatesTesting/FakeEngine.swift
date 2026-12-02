@@ -331,9 +331,8 @@ public final class FakeMachine: RunningMachine {
         var stopsAsADiscGoesIn = false
         var preparationFailure: ServiceError?
         var preparedDiscs: [FakePreparedDisc] = []
-        // A view's input as it reached the machine through its gate, and what the gate refused (ADR-0174).
+        // A view's input as it reached the machine through its gate (ADR-0174).
         var viewInput: [InputAction] = []
-        var viewInputRefused: [InputAction] = []
         var viewFrames: [FrameID?] = []
     }
 
@@ -1184,10 +1183,7 @@ public final class FakeMachine: RunningMachine {
             case .keyUp, .buttonUp:
                 deliver()
             default:
-                guard try deadline.admit(deliver) == .delivered else {
-                    state.withLock { $0.viewInputRefused.append(action) }
-                    throw InputError.inputExpired
-                }
+                guard try deadline.admit(deliver) == .delivered else { throw InputError.inputExpired }
             }
             await Task.yield()
         }
@@ -1208,7 +1204,6 @@ public final class FakeMachine: RunningMachine {
     }
 
     public var viewInput: [InputAction] { state.withLock { $0.viewInput } }
-    public var viewInputRefused: [InputAction] { state.withLock { $0.viewInputRefused } }
     public var viewFrames: [FrameID?] { state.withLock { $0.viewFrames } }
 
     // As the engine: the relative mouse's motion leaves the tablet's point unknown.

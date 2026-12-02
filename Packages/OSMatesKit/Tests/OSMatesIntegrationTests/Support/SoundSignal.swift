@@ -85,22 +85,6 @@ enum SoundSignal {
         return Double(crossings.count - 1) * rate / (last - first)
     }
 
-    // The part of the energy at `frequency`, by Goertzel, from 0 to 1.
-    static func share(of frequency: Double, in samples: [Int16]) -> Double {
-        let coefficient = 2 * cos(2 * .pi * frequency / rate)
-        var (previous, beforePrevious) = (0.0, 0.0)
-        var total = 0.0
-        for sample in samples {
-            let value = Double(sample)
-            total += value * value
-            let current = value + coefficient * previous - beforePrevious
-            beforePrevious = previous
-            previous = current
-        }
-        let power = previous * previous + beforePrevious * beforePrevious - coefficient * previous * beforePrevious
-        return total == 0 ? 0 : 2 * power / (Double(samples.count) * total)
-    }
-
     static func peak(_ samples: [Int16]) -> Double {
         let loudest = samples.map { abs(Int($0)) }.max() ?? 0
         return loudest == 0 ? -.infinity : 20 * log10(Double(loudest) / 32768)

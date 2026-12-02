@@ -200,7 +200,7 @@ enum EgressDNSFuzz {
         if let name = parsed.questionName {
             _ = DNSForwarder.bound(
                 parsed, to: .name(name), policy: policy, hosts: CompiledHosts(HostAddresses(TestFrames.hostInterfaces)))
-            _ = DNSForwarder.local(parsed, name: name, policy: policy)
+            _ = DNSForwarder.local(parsed, name: name)
         }
     }
 

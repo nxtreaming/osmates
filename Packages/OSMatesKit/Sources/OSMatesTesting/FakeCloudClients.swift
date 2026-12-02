@@ -38,10 +38,6 @@ public final class FakeCloudClients: CloudClientHelperService, Sendable {
         state.withLock { $0.token = outcome }
     }
 
-    public func take(_ token: RemoteTokenSecret, for access: CloudAccess) {
-        state.withLock { $0.access[token.digest] = access }
-    }
-
     public func reportCloud(_ state: CloudState) async throws {
         self.state.withLock { $0.calls.reports.append(state) }
     }
@@ -130,11 +126,6 @@ public final class FakeFunnel: FunnelControl, Sendable {
         for add in waiting {
             add.resume()
         }
-    }
-
-    // The person's own change of the port.
-    public func set(_ port: FunnelPort?) {
-        state.withLock { $0.port = port }
     }
 
     public func fail(_ problem: CloudProblem?) {

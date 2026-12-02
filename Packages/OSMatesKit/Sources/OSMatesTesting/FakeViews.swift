@@ -83,10 +83,6 @@ public final class FakeViewChannel: ViewChannel, Sendable {
         continuation.yield(message.encoded)
     }
 
-    public func viewerSends(bytes: Data) {
-        continuation.yield(bytes)
-    }
-
     // The viewer closes its end.
     public func viewerCloses() {
         state.withLock { $0.peerGone = true }
@@ -207,10 +203,6 @@ public final class FakeRemoteViewHosting: RemoteViewHosting, Sendable {
 
     public func viewers(after sequence: UInt64?, waiting wait: Duration) async throws -> RemoteViewers {
         state.withLock { $0.viewers }
-    }
-
-    public func show(_ viewers: RemoteViewers) {
-        state.withLock { $0.viewers = viewers }
     }
 }
 
