@@ -703,6 +703,13 @@ public enum ReleaseSoakPlan {
             reason: "a restart or stop came while Windows Update still worked, as it does after a start of a base's "
                 + "clone some days old, and the service did not stop within its preshutdown time-out, after which "
                 + "Windows goes on with the shutdown (Microsoft's SERVICE_PRESHUTDOWN_INFO)"),
+        // Any service and any boot: every restart or stop is a shutdown, signed in or not.
+        KnownError(
+            provider: "DistributedCOM", id: 10005, subjects: [.named("1115")],
+            reason: "DCOM asked for a service's start to run a COM server while a restart or stop shut Windows down, "
+                + "and got 1115, which Microsoft's system error codes give as ERROR_SHUTDOWN_IN_PROGRESS, a system "
+                + "shutdown is in progress; the service control manager answers with it as the system shuts down "
+                + "(Microsoft's ControlService)"),
     ]
 
     // Packages of Microsoft's two publishers, Microsoft Windows and Microsoft Corporation, and any CLSID or AppID. The
