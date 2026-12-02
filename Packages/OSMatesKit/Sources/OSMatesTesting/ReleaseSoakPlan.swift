@@ -702,11 +702,21 @@ public enum ReleaseSoakPlan {
             reason: "a restart or stop cut an install of Windows Update, Defender's security intelligence on a base's "
                 + "clone some days old, with WU_E_SERVICE_STOP, which Microsoft's WUA codes give as the service or "
                 + "system being shut down"),
+        // 7043's first property is the service's display name, as Windows 11 gives it.
         KnownError(
-            provider: "Service Control Manager", id: 7043, subjects: [.named("Windows Update")],
-            reason: "a restart or stop came while Windows Update still worked, as it does after a start of a base's "
-                + "clone some days old, and the service did not stop within its preshutdown time-out, after which "
-                + "Windows goes on with the shutdown (Microsoft's SERVICE_PRESHUTDOWN_INFO)"),
+            provider: "Service Control Manager", id: 7043,
+            subjects: [
+                .named("Windows Update"), .named("Update Orchestrator Service"), .named("Delivery Optimization"),
+                .named("Background Intelligent Transfer Service"), .named("Windows Modules Installer"),
+            ],
+            reason: "a restart or stop came while Windows' update stack still worked, as it does after a start of a "
+                + "base's clone some days old, and the service did not stop within its preshutdown time-out, after "
+                + "which Windows goes on with the shutdown (Microsoft's SERVICE_PRESHUTDOWN_INFO); the service is "
+                + "Windows Update, the Update Orchestrator Service, which sequences Windows Update's downloads and "
+                + "installs (Microsoft's Windows Update log files), Delivery Optimization, which Windows Update "
+                + "downloads with (Microsoft's How Windows Update works), BITS, which Windows Update depends on to "
+                + "download, or the Windows Modules Installer, which installs Windows updates (both Microsoft's "
+                + "security guidelines for system services in Windows Server 2016)"),
         // Any service and any boot: every restart or stop is a shutdown, signed in or not.
         KnownError(
             provider: "DistributedCOM", id: 10005, subjects: [.named("1115")],

@@ -295,3 +295,12 @@ engine's guests.
   - An update's wait ends at once when the machine is off, stopped as when its worker was force-quit on the Mac, and
     not only failed; the run then ends as for a machine OSMates turned off. The third run's feature update waited
     its whole 180 minutes for a stopped machine's guest.
+
+- Point 7 is amended on 2026-12-02, a fourth time. The fourth run, on a fresh clone of a base of Windows build
+  26300.9457, failed restart 7 on one error of the System log.
+  - Service Control Manager 7043 for Delivery Optimization, which Windows Update downloads with. The entry for 7043
+    now names, by the display names Windows 11 gives them, the services Microsoft's pages tie to Windows Update's
+    downloads or installs: Windows Update, Update Orchestrator Service, Delivery Optimization, Background Intelligent
+    Transfer Service and Windows Modules Installer; its reason cites the pages. No Microsoft page documents the Windows
+    Update Medic Service, so it is left out; a 7043 for it, for OSMates' services or for any other service stays a
+    finding.
