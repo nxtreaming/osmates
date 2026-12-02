@@ -100,7 +100,7 @@ import Testing
     @Test func theGuideSaysWhatAgentsDoOfActivationDriversAndTheFallBack() {
         let guide = VirtualMachineToolbox.guide
         #expect(guide.contains("A clone of a Windows machine is another PC to Windows and needs its own license."))
-        #expect(guide.contains("may install the app's Windows drivers"))
+        #expect(guide.contains("with a new set of Windows drivers installs them"))
         #expect(guide.contains("fell back to the firmware framebuffer"))
     }
 

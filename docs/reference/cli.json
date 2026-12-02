@@ -4406,7 +4406,7 @@
               }
             ],
             "commandName": "type",
-            "discussion": "auto, the default, types what fits within 30 seconds and pastes what the guest's layout can't type. keys types on the guest's layout at about 40 characters a second. paste puts the text on the guest's clipboard and presses the paste shortcut, which works with any layout and character.\n\nkeys refuses text it can't type before that part goes in. Parts typed before it stay typed.\n\nKeyboard layouts in a machine: https://osmates.com/docs/window\n\nExamples:\n$ osmates vm type dev 'hello world'\n$ osmates vm type dev --method paste 'Grüße aus Köln\\n'",
+            "discussion": "auto, the default, types what fits within 30 seconds and pastes what the guest's layout can't type. keys types on the guest's layout at about 40 characters a second. paste puts the text on the guest's clipboard and presses the paste shortcut, which works with any layout and character.\n\nkeys refuses text it can't type before that part goes in. Parts typed before it stay typed.\n\nKeyboard layouts in a machine: https://osmates.com/docs/keyboard\n\nExamples:\n$ osmates vm type dev 'hello world'\n$ osmates vm type dev --method paste 'Grüße aus Köln\\n'",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -11967,7 +11967,7 @@
         "arguments": [],
         "commandName": "remote",
         "defaultSubcommand": "status",
-        "discussion": "With Local on, OSMates serves MCP over Streamable HTTP at http://127.0.0.1:7330/mcp, on this Mac's loopback only. Each request needs a token you made, as `Authorization: Bearer <token>`, and its session is held to the token's profile.\n\nWith This Network on, your other Macs pair with this one on port 7331 and see its machines. An agent there drives them with `osmates mcp --mac`.\n\nWith the tailnet browser on, a browser in your Tailscale tailnet opens this Mac on port 7332 and signs in with a passkey. With Cloud Clients on, a cloud MCP client reaches this Mac through your Tailscale Funnel on port 8443.\n\nAll four are off until you turn them on.\n\nTokens, pairing and the tailnet: https://osmates.com/docs/remote\n\nExamples:\n$ osmates remote set local on\n$ osmates remote token create my-script --profile operator",
+        "discussion": "With Local on, OSMates serves MCP over Streamable HTTP at http://127.0.0.1:7330/mcp, on this Mac's loopback only. Each request needs a token you made, as `Authorization: Bearer <token>`, and its session is held to the token's profile.\n\nWith This Network on, your other Macs pair with this one on port 7331 and see its machines. An agent there drives them with `osmates mcp --mac`.\n\nWith the tailnet browser on, a browser in your Tailscale tailnet opens this Mac on port 7332 and signs in with a passkey. With Cloud Clients on, a cloud MCP client reaches this Mac through your Tailscale Funnel on port 8443.\n\nAll four are off until you turn them on.\n\nMCP over HTTP and tokens: https://osmates.com/docs/mcp-http\n\nExamples:\n$ osmates remote set local on\n$ osmates remote token create my-script --profile operator",
         "shouldDisplay": true,
         "subcommands": [
           {
@@ -12070,7 +12070,7 @@
               }
             ],
             "commandName": "set",
-            "discussion": "`set local on` listens on 127.0.0.1:7330 alone, out of reach of machines and other computers. `set network on` listens on port 7331 of every interface for your paired Macs alone, and announces this Mac as _osmates._tcp. Machines are shut out before any TLS.\n\n`set tailnet on` serves HTTPS on port 7332 of this Mac's tailnet addresses, with a certificate Tailscale issues; the tailnet must issue HTTPS certificates. `set cloud-clients on` needs the tailnet browser and Funnel in the tailnet's policy. It adds a funnel from port 8443 to 127.0.0.1:7333, unless that port serves something else.\n\noff closes the part and ends its sessions. `set tailnet off` also signs every browser out and turns Cloud Clients off.\n\nTokens, pairing and the tailnet: https://osmates.com/docs/remote\n\nExamples:\n$ osmates remote set local on\n$ osmates remote set tailnet off",
+            "discussion": "`set local on` listens on 127.0.0.1:7330 alone, out of reach of machines and other computers. `set network on` listens on port 7331 of every interface for your paired Macs alone, and announces this Mac as _osmates._tcp. Machines are shut out before any TLS.\n\n`set tailnet on` serves HTTPS on port 7332 of this Mac's tailnet addresses, with a certificate Tailscale issues; the tailnet must issue HTTPS certificates. `set cloud-clients on` needs the tailnet browser and Funnel in the tailnet's policy. It adds a funnel from port 8443 to 127.0.0.1:7333, unless that port serves something else.\n\noff closes the part and ends its sessions. `set tailnet off` also signs every browser out and turns Cloud Clients off.\n\nRemote access: https://osmates.com/docs/remote\n\nExamples:\n$ osmates remote set local on\n$ osmates remote set tailnet off",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",

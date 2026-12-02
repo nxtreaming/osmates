@@ -27,7 +27,7 @@ struct RemoteCommand: AsyncParsableCommand {
 
             All four are off until you turn them on.
 
-            Tokens, pairing and the tailnet: https://osmates.com/docs/remote
+            MCP over HTTP and tokens: https://osmates.com/docs/mcp-http
 
             Examples:
             $ osmates remote set local on
@@ -86,7 +86,7 @@ struct RemoteCommand: AsyncParsableCommand {
                 off closes the part and ends its sessions. `set tailnet off` also signs every browser out and turns \
                 Cloud Clients off.
 
-                Tokens, pairing and the tailnet: https://osmates.com/docs/remote
+                Remote access: https://osmates.com/docs/remote
 
                 Examples:
                 $ osmates remote set local on

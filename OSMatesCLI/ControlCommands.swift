@@ -263,7 +263,7 @@ extension VirtualMachineCommand {
 
                 keys refuses text it can't type before that part goes in. Parts typed before it stay typed.
 
-                Keyboard layouts in a machine: https://osmates.com/docs/window
+                Keyboard layouts in a machine: https://osmates.com/docs/keyboard
 
                 Examples:
                 $ osmates vm type dev 'hello world'
