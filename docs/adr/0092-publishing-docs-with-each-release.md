@@ -236,3 +236,5 @@ API refuse `GITHUB_TOKEN` a move of a ref across a change to `.github/workflows`
   `docs/reference/requirements.json`, and `ReferenceTests` checks `docs/releases` alone.
 - Point 5 is amended by [ADR-0214](0214-user-guide-in-its-own-repository.md) on 2026-12-02: the notes take the known
   issues of osmates/docs at one commit, which the release records in `docs.json` and its tag's message.
+- Point 8 is amended by [ADR-0216](0216-one-public-appcast-for-both-channels.md) on 2026-12-03: every build's Help menu has Report a Problem… after Known Issues and
+  before Collect Diagnostics…, which opens `https://osmates.com/docs/report-a-problem`.

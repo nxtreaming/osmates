@@ -4,10 +4,12 @@ set -euo pipefail
 # Usage:
 #   cask.sh write <dmg> <folder>        writes <folder>/osmates.rb, the Homebrew cask of the disk image
 #   cask.sh check [--online] [<cask>]   brew style and brew audit --cask --strict in a throwaway tap, then livecheck
-# write fills scripts/release/homebrew/osmates.rb with the version, the disk image's SHA-256 and OSMATES_DOWNLOADS, release.sh's
-# DOWNLOADS. check without a cask takes the default render and runs livecheck against appcast-fixture.xml on 127.0.0.1,
-# which must answer its stable 0.3.0; with --online it audits the cask online and runs livecheck against its own URL,
-# which must answer its own version; a cask alone gets style and audit (ADR-0127 points 8, 9 and 11).
+# write fills scripts/release/homebrew/osmates.rb with the version, the disk image's SHA-256 and OSMATES_DOWNLOADS,
+# release.sh's DOWNLOADS. check without a cask takes the default render and runs livecheck against appcast-fixture.xml
+# on 127.0.0.1, which must answer its stable 0.3.0; with --online it audits the cask online and runs livecheck against
+# its own URL, which must answer its own version; a cask alone gets style and audit (ADR-0127 points 8, 9 and 11).
+# release.sh writes a cask for a release of the default channel only: a beta's would hand out the disk image past
+# osmates.com's gated beta page (ADR-0216).
 
 HOMEBREW="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/homebrew"
 TEMPLATE="$HOMEBREW/osmates.rb"

@@ -4,12 +4,11 @@ import OSMatesPresentation
 import Sparkle
 
 extension SoftwareUpdater {
-    // Only `make release` builds the app with the EdDSA key and a feed (ADR-0083).
+    // Every build has the feed, and only `make release` builds the app with the EdDSA key (ADR-0083, ADR-0216).
     static func sparkle(bundle: Bundle = .main) -> SoftwareUpdater {
         let key = bundle.object(forInfoDictionaryKey: "SUPublicEDKey") as? String ?? ""
-        let feed = bundle.object(forInfoDictionaryKey: "SUFeedURL") as? String ?? ""
         let channel = bundle.object(forInfoDictionaryKey: "OSMatesReleaseChannel") as? String
-        guard !key.isEmpty, !feed.isEmpty else {
+        guard !key.isEmpty else {
             return SoftwareUpdater(sparkle: nil, channel: channel)
         }
         let delegate = UpdaterDelegate(
@@ -32,11 +31,6 @@ private final class StandardSparkleUpdater: SparkleUpdater {
         updater = SPUUpdater(
             hostBundle: bundle, applicationBundle: bundle,
             userDriver: SPUStandardUserDriver(hostBundle: bundle, delegate: nil), delegate: delegate)
-    }
-
-    var httpHeaders: [String: String]? {
-        get { updater.httpHeaders }
-        set { updater.httpHeaders = newValue }
     }
 
     var canCheckForUpdates: Bool { updater.canCheckForUpdates }

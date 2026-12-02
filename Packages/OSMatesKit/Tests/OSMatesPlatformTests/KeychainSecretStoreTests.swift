@@ -13,14 +13,14 @@ import Testing
     @Test func deletesOnlyTheItemsOfItsServiceAndAccount() {
         let mine = NSObject()
         let items: [[CFString: Any]] = [
-            [kSecAttrService: "com.osmates.OSMates.beta", kSecAttrAccount: "token", kSecValueRef: mine],
-            [kSecAttrService: "com.osmates.OSMates.beta", kSecAttrAccount: "other", kSecValueRef: NSObject()],
-            [kSecAttrService: "com.example", kSecAttrAccount: "token", kSecValueRef: NSObject()],
+            [kSecAttrService: Self.service, kSecAttrAccount: "refresh-token", kSecValueRef: mine],
+            [kSecAttrService: Self.service, kSecAttrAccount: "other", kSecValueRef: NSObject()],
+            [kSecAttrService: "com.example", kSecAttrAccount: "refresh-token", kSecValueRef: NSObject()],
             [kSecAttrLabel: "Developer ID Application", kSecValueRef: NSObject()],
-            [kSecAttrService: "com.osmates.OSMates.beta", kSecAttrAccount: "token"],
+            [kSecAttrService: Self.service, kSecAttrAccount: "refresh-token"],
         ]
 
-        let owned = KeychainSecretStore.owned(items, service: "com.osmates.OSMates.beta", key: "token")
+        let owned = KeychainSecretStore.owned(items, service: Self.service, key: "refresh-token")
 
         #expect(owned.count == 1 && owned.first === mine)
     }

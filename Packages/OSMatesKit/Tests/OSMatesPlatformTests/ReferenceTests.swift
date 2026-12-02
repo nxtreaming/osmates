@@ -319,7 +319,7 @@ import Testing
     static func siteLinkProblem(_ link: String, cli: Command, tools: Set<String>) throws -> String? {
         let url = try #require(URL(string: link))
         let parts = url.path.split(separator: "/").map(String.init)
-        // `beta` is the private beta's page, which osmates.com serves to testers (ADR-0154).
+        // `beta` is the private beta's page, which osmates.com serves to testers (ADR-0216).
         // `pricing` is the plans page a refusal for the edition offers (ADR-0164).
         if parts.isEmpty
             || (parts.count == 1 && ["download", "privacy", "terms", "refund", "beta", "pricing"].contains(parts[0]))

@@ -369,3 +369,5 @@ Some facts shape the seam:
   supervisor's `takePlace(for:name:isMacOS:canWait:pastEdition:)` judges a new start against `machineLimit`, counting
   the machines that hold a place and the starts waiting ahead of it in `StartLine`, and the line hands a waiting start
   on by the same count, so a machine that runs keeps its place.
+- The amendment of 2026-11-11 is amended by [ADR-0216](0216-one-public-appcast-for-both-channels.md) on 2026-12-03: Sparkle's channels follow Include beta
+  versions, whose default follows `OSMatesReleaseChannel`.

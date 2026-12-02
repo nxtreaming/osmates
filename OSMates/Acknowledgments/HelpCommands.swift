@@ -22,6 +22,7 @@ struct HelpCommands: Commands {
             }
             Divider()
             Button("Known Issues") { openURL(Self.knownIssues) }
+            Button("Report a Problem…") { openURL(HelpLinks.reportProblem) }
             Button("Collect Diagnostics…") {
                 openWindow(id: OSMatesApp.libraryWindow)
                 requests.requestDiagnostics()

@@ -8,8 +8,9 @@ set -euo pipefail
 # release before on the channel (ADR-0094). A release on the default channel also gets its Homebrew cask, osmates.rb
 # (ADR-0127). OSMATES_DOCS is a checkout of osmates/docs to read them from instead of GitHub, and OSMATES_DOCS_COMMIT
 # the commit, by default its HEAD or GitHub's main.
-# OSMATES_FEED_URL is the app's SUFeedURL and OSMATES_DOWNLOADS the URL the appcast and the notes name the files under,
-# which `make release` sets; the R2_* values reach appcast.sh alone, which reads the published appcast (ADR-0154).
+# OSMATES_DOWNLOADS is the URL the appcast and the notes name the files under, which `make release` sets, and the app's
+# SUFeedURL is the appcast there, on either channel; the R2_* values reach appcast.sh alone, which reads the published
+# appcast (ADR-0216).
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # Beside this script, also when a test sources it with another ROOT.
@@ -34,11 +35,8 @@ DOMAINS_ENTITLEMENT=com.apple.developer.associated-domains
 APP_DOMAINS='["webcredentials:account.tablepro.app","applinks:account.tablepro.app"]'
 PROFILES="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 DOWNLOADS="${OSMATES_DOWNLOADS:-}"
-FEED_URL="${OSMATES_FEED_URL:-}"
 # The bucket's R2_* values, which main takes out of the environment for appcast.sh alone.
 R2_ENV=()
-# osmates.com's gated routes, which answer only the token of a beta's connected Mac (ADR-0154).
-GATED=https://osmates.com/beta/
 # Where the app sends the crash reports and usage statistics the person turns on; only a release's build has it
 # (ADR-0126).
 REPORTS_URL=https://osmates.com/api/reports/v1
@@ -191,21 +189,15 @@ notary_credentials() {
     fi
 }
 
-# The feed and the downloads are https. A build of the default channel has no Connect, so it never reads a gated feed,
-# and its Homebrew cask's livecheck reads the feed beside the disk images (ADR-0127).
+# The downloads are https and hold the appcast the app's literal SUFeedURL and the Homebrew cask's livecheck read
+# (ADR-0127, ADR-0216), checked before the build so another address never costs one.
 check_addresses() {
-    [[ "$FEED_URL" =~ ^https://[^/?#]+/[^?#]+$ ]] || die "set OSMATES_FEED_URL to the https URL of the appcast"
     [[ "$DOWNLOADS" =~ ^https://[^/?#]+/([^?#]*/)?$ ]] ||
         die "set OSMATES_DOWNLOADS to the https URL the appcast names its files under, ending in /"
-    if [[ -n "${CHANNEL:-}" ]]; then
-        return
-    fi
-    if [[ "$FEED_URL" == "$GATED"* || "$DOWNLOADS" == "$GATED"* ]]; then
-        die "osmates.com's gated feed and files take only a beta's connected Mac: release with CHANNEL=beta"
-    fi
-    [[ "$FEED_URL" == "${DOWNLOADS}appcast.xml" ]] ||
-        die "a release of the default channel reads its feed beside its files, as its Homebrew cask does:" \
-            "set OSMATES_FEED_URL to ${DOWNLOADS}appcast.xml"
+    local feed
+    feed="$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$ROOT/OSMates/Info.plist" 2>/dev/null)" || feed=""
+    [[ "$feed" == "${DOWNLOADS}appcast.xml" ]] ||
+        die "OSMates/Info.plist's SUFeedURL is '$feed', not the appcast at OSMATES_DOWNLOADS, ${DOWNLOADS}appcast.xml"
 }
 
 # Bash 3.2 takes an empty array for an unset one.
@@ -244,7 +236,7 @@ preflight() {
     fi
     local entry
     for entry in ${R2_ENV[@]+"${R2_ENV[@]}"}; do
-        [[ "${entry%%=*}" == R2_FOLDER || -n "${entry#*=}" ]] ||
+        [[ -n "${entry#*=}" ]] ||
             missing+=("${entry%%=*} of the R2 API token for the bucket, which holds the published appcast")
     done
     command -v aws >/dev/null || missing+=("the AWS CLI, which reads the bucket: brew install awscli")
@@ -382,7 +374,7 @@ archive() {
         CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$APPLICATION" DEVELOPMENT_TEAM="$TEAM" \
         OSMATES_INSTALLER_IDENTITY="$INSTALLER" SPARKLE_PUBLIC_ED_KEY="$SPARKLE_PUBLIC_ED_KEY" \
         OSMATES_RELEASE_CHANNEL="$CHANNEL" OSMATES_RELEASE_DATE="$RELEASE_DATE" OSMATES_REPORTS_URL="$REPORTS_URL" \
-        OSMATES_FEED_URL="$FEED_URL" OSMATES_WORKER_PROFILE="$WORKER_PROFILE" ${signing[@]+"${signing[@]}"} -quiet
+        OSMATES_WORKER_PROFILE="$WORKER_PROFILE" ${signing[@]+"${signing[@]}"} -quiet
     export_options "$OUT/ExportOptions.plist"
     xcodebuild -exportArchive -archivePath "$OUT/OSMates.xcarchive" \
         -exportOptionsPlist "$OUT/ExportOptions.plist" -exportPath "$OUT/export" -quiet
@@ -653,11 +645,12 @@ check_bootstrap() {
     done
 }
 
-# Sparkle's key and feed, which only a release's build carries, and its checks (ADR-0083, ADR-0154).
+# Sparkle's key, which only a release's build carries, its checks, and its feed, the appcast beside the files on either
+# channel (ADR-0083, ADR-0216).
 check_sparkle() {
     local info="$1/Contents/Info.plist"
     plist_is "$info" SUPublicEDKey "$SPARKLE_PUBLIC_ED_KEY"
-    plist_is "$info" SUFeedURL "$FEED_URL"
+    plist_is "$info" SUFeedURL "${DOWNLOADS}appcast.xml"
     plist_is "$info" SUVerifyUpdateBeforeExtraction true
     plist_is "$info" SURequireSignedFeed true
 }
@@ -797,7 +790,7 @@ main() {
     unset SPARKLE_PRIVATE_KEY
     R2_ENV=()
     local variable
-    for variable in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET R2_FOLDER; do
+    for variable in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET; do
         R2_ENV+=("$variable=${!variable:-}")
         unset "$variable"
     done

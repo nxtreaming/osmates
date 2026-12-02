@@ -5,6 +5,7 @@ set -euo pipefail
 # Skips without DISCORD_RELEASES_WEBHOOK, whose URL never reaches a command line or the log (ADR-0154).
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# The page of osmates.com's beta layer, where testers download; the link changes when that layer goes (ADR-0216).
 BETA_PAGE=https://osmates.com/beta
 # An embed's description holds 4,096 characters; a byte count is never smaller.
 LIMIT=4096

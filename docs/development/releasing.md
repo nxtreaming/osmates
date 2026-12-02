@@ -25,14 +25,23 @@ that `OSMATES_DOCS` names, at its `HEAD`. `OSMATES_DOCS_COMMIT` picks another co
 
 ## Build and publish
 
-After the merge, make the release on a Mac from the merge commit on `main`:
+After the merge, make the release on a Mac from the merge commit on `main`. A beta:
 
 ```sh
 make release VERSION=0.2.0 CHANNEL=beta      # .build/release/0.2.0: the notarized DMG, its checks, dSYMs, appcast
-make publish VERSION=0.2.0                  # uploads feed/ to the bucket behind OSMATES_DOWNLOADS
+make publish VERSION=0.2.0                  # uploads feed/ to the bucket's root, behind OSMATES_DOWNLOADS
 make announce VERSION=0.2.0                 # posts docs/releases/0.2.0.md to #osmates-releases, or skips without the webhook
-make sbom DMG=<image>                       # a disk image's SPDX document and WinFsp's source beside it, by hand
 ```
+
+A release of the default channel, from 1.0.0, is the same without `CHANNEL`, and also writes its Homebrew cask:
+
+```sh
+make release VERSION=1.0.0                  # the same, and .build/release/1.0.0/osmates.rb beside feed/
+make publish VERSION=1.0.0
+make announce VERSION=1.0.0
+```
+
+`make sbom DMG=<image>` writes a disk image's SPDX document and WinFsp's source beside it, by hand.
 
 Once it is published, tag the merge commit `<tag>`: `v<version>`, or `v<version>-beta.<n>` for Sparkle's beta channel.
 Push the tag and move the branch `site`, which osmates.com publishes the reference and release notes from, to it:
@@ -48,21 +57,32 @@ from `main`, so add `--force`.
 
 ## Channels and downloads
 
-While the beta is private, the Makefile sets `OSMATES_FEED_URL` to `https://osmates.com/beta/appcast.xml`, the app's
-`SUFeedURL`, and `OSMATES_DOWNLOADS` to `https://osmates.com/beta/files/`, the URL the appcast, the notes and the SBOM
-name the files under. osmates.com's Worker serves both from the folder `beta/` of the R2 bucket `osmates-downloads` to a tester's Mac or
-browser alone, so `make release` without `CHANNEL=beta` stops: a build of the default channel can't connect to them.
-A release of the default channel needs both set to public addresses, with the feed at `<downloads>appcast.xml`, where
-its Homebrew cask's livecheck reads it. No other build has a feed: `Configs/Shared.xcconfig` leaves
-`OSMATES_FEED_URL` empty, and the updater starts only with a feed and a key
-([ADR-0154](../adr/0154-beta-updates-and-release-announcements.md)).
+Every build's `SUFeedURL` is `https://downloads.osmates.com/appcast.xml`, a literal in `OSMates/Info.plist`. That one
+feed carries both channels: a beta's item has `<sparkle:channel>beta</sparkle:channel>`, and a release of the default
+channel's has none. Until 1.0.0 it holds betas only. Only a release's build has Sparkle's key, and the updater starts
+only with it, so no other build checks for updates
+([ADR-0216](../adr/0216-one-public-appcast-for-both-channels.md)).
 
-A release on the default channel also gets its Homebrew cask, `.build/release/<version>/osmates.rb`, beside `feed/` and
-not in it, so `make publish` never uploads it: `scripts/release/cask.sh write` fills `scripts/release/homebrew/osmates.rb` with the
-version, the disk image's SHA-256 and the downloads URL. A beta gets none. `make test` renders it with
-`scripts/test/test-cask.sh`, which needs no Homebrew, and `make cask-check`, which `.github/workflows/cask.yml` runs when the
-cask's files change, checks the template with `brew style`, `brew audit --cask --strict` and `brew livecheck` against
-`scripts/release/homebrew/appcast-fixture.xml` on 127.0.0.1, in a throwaway tap it removes
+The Makefile sets `OSMATES_DOWNLOADS` to `https://downloads.osmates.com/`, the URL the appcast, the notes and the SBOM
+name the files under. The R2 bucket `osmates-downloads` serves it at that address, with the feed and every file at its
+root: `appcast.xml`, cached for five minutes, and each `OSMates-<version>.dmg`, delta, SPDX document and source
+archive, cached for a year and never written again. On either channel, `make release` stops before building unless
+the address is https without a query and ends in `/`, and unless `OSMates/Info.plist`'s `SUFeedURL` is
+`<downloads>appcast.xml`, which it checks again in the built app.
+
+Settings > Updates has Include beta versions, on by default in a build released with `CHANNEL=beta` and off otherwise;
+while it is on, Sparkle takes the `beta` channel too. osmates.com's private beta page gates where testers find the disk
+image, not the files. OSMates 0.1.0's feed, `https://osmates.com/beta/appcast.xml`, and its files under
+`https://osmates.com/beta/files/` answer a permanent 301 to the same names on downloads.osmates.com.
+
+A release of the default channel also gets its Homebrew cask, `.build/release/<version>/osmates.rb`, beside `feed/` and
+not in it, so `make publish` never uploads it: `scripts/release/cask.sh write` fills
+`scripts/release/homebrew/osmates.rb` with the version, the disk image's SHA-256 and the downloads URL, and its
+livecheck reads the feed and skips beta items. A beta gets none: a cask would hand out the disk image past the gated
+beta page. If betas go public, Homebrew's convention for another channel is a second cask, `osmates@beta`, in the same
+tap. `make test` renders the cask with `scripts/test/test-cask.sh`, which needs no Homebrew, and `make cask-check`,
+which CI runs when the cask's files change, checks the template with `brew style`, `brew audit --cask --strict` and
+`brew livecheck` against `scripts/release/homebrew/appcast-fixture.xml` on 127.0.0.1, in a throwaway tap it removes
 ([ADR-0127](../adr/0127-command-line-installation-and-homebrew-cask.md)).
 
 A build before 1.0.0, or one released with `CHANNEL=beta`, is a beta: About says so beside its version, and Help > Known
@@ -177,23 +197,28 @@ On a Mac, configure:
 ## Upload credentials and announcements
 
 `make release` and `make publish` need the AWS CLI (`brew install awscli`), which speaks R2's S3 API, and
-`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET` (`osmates-downloads`; the Makefile's `R2_FOLDER` is `beta/` while the beta is private)
-in the environment, from an R2 API token with Object Read & Write on that bucket. The gated URLs answer 401 to anyone
-without a tester's token, so `scripts/release/appcast.sh` reads the published appcast with `get-object` and looks for a
-published disk image with `head-object`, through `scripts/release/r2.sh`, and `release.sh` hands the four values to it alone,
-never to the build. `make publish` uploads what the bucket does not have, and stops at a file the bucket
-has with other bytes, since the appcast describes the local one: once a disk image is up, its version is spent, and a
-release made again needs a new `MARKETING_VERSION`. `make announce` posts to `#osmates-releases` on Discord through
-`DISCORD_RELEASES_WEBHOOK` in the environment, the channel's webhook URL, as OSMates: a line naming the version, then one
-embed with `docs/releases/<version>.md`, cut before a heading to fit Discord's 4,096 characters, "Full notes in the
-update window." and a link to `https://osmates.com/beta`, with no mentions. Without the webhook it says it skips. The
-URL reaches `curl` only through a config on a pipe. A post Discord refuses fails `make announce` and leaves the release
-published; run `make announce` again. `scripts/test/test-announce.sh`
-checks the message and the post against `scripts/test/fakes/curl`, and `scripts/test/test-release.sh` and
-`scripts/test/test-appcast.sh` check the addresses and the bucket's reads against `scripts/test/fakes/aws`, all in `make test`.
+`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET` (`osmates-downloads`) in the environment,
+from an R2 API token with Object Read & Write on that bucket. `scripts/release/appcast.sh` reads the published appcast
+with `get-object` and looks for a published disk image with `head-object`, through `scripts/release/r2.sh`, in the
+bucket itself rather than at its public address. `release.sh` hands the four values to it alone, never to the build.
+`make publish` uploads what the bucket does not have, and stops at a file the bucket has with other bytes, since the
+appcast describes the local one: once a disk image is up, its version is spent, and a release made again needs a new
+`MARKETING_VERSION`.
 
-A release needs the network for timestamps and notarization. It downloads the appcast's disk images so Sparkle
-can build delta updates.
+`make announce` posts to `#osmates-releases` on Discord as OSMates, through `DISCORD_RELEASES_WEBHOOK` in the
+environment, the channel's webhook URL: a line naming the version, then one embed with `docs/releases/<version>.md`,
+cut before a heading to fit Discord's 4,096 characters, "Full notes in the update window." and a link to
+`https://osmates.com/beta`, the private beta's page, with no mentions. That link changes when osmates.com's beta layer
+goes. Without the webhook it says it skips. The URL reaches `curl` only through a config on a pipe. A post Discord
+refuses fails `make announce` and leaves the release published; run `make announce` again.
+
+`make test` runs these without the network: `scripts/test/test-announce.sh` checks the message and the post against
+`scripts/test/fakes/curl`; `scripts/test/test-release.sh` and `scripts/test/test-appcast.sh` check the addresses and the
+bucket's reads against `scripts/test/fakes/aws`; and `test-appcast.sh` adds a release of either channel to a feed of the
+other with `scripts/test/fakes/sparkle`.
+
+A release needs the network for timestamps and notarization. It downloads the appcast's disk images so Sparkle can
+build delta updates.
 
 ## Release soak and publication
 
@@ -220,8 +245,8 @@ git -C "$tap" commit -m "osmates <version>"
 git -C "$tap" push
 ```
 
-Create the public tap once with `gh repo create osmates/homebrew-tap --public --add-readme`. A beta gets no cask.
-Publish the Homebrew install instructions when the first cask is available.
+Create the public tap once with `gh repo create osmates/homebrew-tap --public --add-readme`. A beta gets no cask, so
+the first cask comes with 1.0.0. Publish the Homebrew install instructions when it is available.
 
 ## Test a release
 

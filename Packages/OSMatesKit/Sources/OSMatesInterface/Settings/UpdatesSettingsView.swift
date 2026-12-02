@@ -4,7 +4,6 @@ import SwiftUI
 
 public struct UpdatesSettingsView: View {
     @Environment(SoftwareUpdater.self) private var updater
-    @Environment(BetaModel.self) private var beta: BetaModel?
     @Environment(AccountModel.self) private var account: AccountModel?
     @State private var asksToInstall = false
 
@@ -30,33 +29,19 @@ public struct UpdatesSettingsView: View {
                 }
                 .disabled(!updater.allowsAutomaticUpdates)
                 .accessibilityIdentifier("settings.updates.automaticDownloads")
-                if beta == nil {
-                    Toggle(
-                        isOn: Binding(
-                            get: { updater.includesBetaVersions || updater.isBeta },
-                            set: { updater.setIncludesBetaVersions($0) })
-                    ) {
-                        Text("Include beta versions", bundle: .module)
-                        Text("Betas come before a release, to try what it changes.", bundle: .module)
-                            .foregroundStyle(.primary)
-                    }
-                    .disabled(updater.isBeta)
-                    .accessibilityIdentifier("settings.updates.betaVersions")
+                Toggle(
+                    isOn: Binding(
+                        get: { updater.includesBetaVersions }, set: { updater.setIncludesBetaVersions($0) })
+                ) {
+                    Text("Include beta versions", bundle: .module)
+                    Text("Betas come before a release, to try what it changes.", bundle: .module)
+                        .foregroundStyle(.primary)
                 }
+                .accessibilityIdentifier("settings.updates.betaVersions")
             }
             .disabled(!updater.isAvailable)
             if let uncovered = updater.uncovered, let lapse = updater.coverage.lapse(released: uncovered.released) {
                 newerRelease(uncovered, lapse: lapse)
-            }
-            if let beta {
-                Section {
-                    BetaConnectionView(model: beta, identifier: "settings.updates.beta")
-                } header: {
-                    Text("Beta Updates", bundle: .module)
-                } footer: {
-                    Text("This beta gets the betas that come after it.", bundle: .module)
-                        .foregroundStyle(.primary)
-                }
             }
             Section {
                 LabeledContent {
@@ -90,7 +75,6 @@ public struct UpdatesSettingsView: View {
         }
         .formStyle(.grouped)
         .onAppear { updater.refresh() }
-        .task { await beta?.refresh() }
         .task { await account?.refresh() }
     }
 

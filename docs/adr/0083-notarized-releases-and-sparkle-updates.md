@@ -238,3 +238,9 @@ builds and publishes, with repository secrets while the repository is private.
   disk image, a fixed window with a background that shows the drag from the app to the Applications link, and the
   app's icon for the volume's; a copy on a read-only volume or translocated asks at launch to be moved to Applications
   in Finder, and quits.
+- Points 3, 5, 6, 7 and 8 are amended by [ADR-0216](0216-one-public-appcast-for-both-channels.md) on 2026-12-03: `SUFeedURL` is the literal
+  `https://downloads.osmates.com/appcast.xml` in `OSMates/Info.plist`, which the release checks against
+  `<downloads>appcast.xml`, and the updater starts with `SUPublicEDKey` alone (3, 5); Sparkle's requests carry no
+  header, and Include beta versions is always shown, enabled while Sparkle runs, on by default in a beta build and off
+  in a release (5); the feed and every file sit at the root of `osmates-downloads`, served at
+  `https://downloads.osmates.com/`, with no `R2_FOLDER` (6, 7); both channels release to the same addresses (8).

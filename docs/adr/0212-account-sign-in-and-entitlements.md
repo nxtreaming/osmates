@@ -407,3 +407,6 @@ billing) and `api.osmates.com` (devices, the entitlement, prices). These decisio
     names `account.osmates.com` ships.
 - On 2026-12-01 no workflow makes releases, so no release job installs the official app's profile from
   `APP_PROVISIONING_PROFILE`: the Mac that releases has it installed.
+- Amended by [ADR-0216](0216-one-public-appcast-for-both-channels.md) on 2026-12-03: the beta link of [ADR-0154](0154-beta-updates-and-release-announcements.md) is
+  gone; `WebAuthentication`, `SystemWebAuthentication` and `BrowserCallback.customScheme` serve the account's sign-in
+  alone.

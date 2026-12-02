@@ -48,26 +48,9 @@ import Testing
         #expect(SettingsWords.report(.unreadable) == "Report")
     }
 
-    // A cancelled sign-in says nothing; the access a connection lacks says what to do.
-    @Test func theBetaConnectionSaysWhatToDo() {
-        #expect(SettingsWords.beta(.cancelled) == nil)
-        #expect(SettingsWords.beta(.accessDenied)?.hasPrefix("This Discord account isn’t a beta tester") == true)
-        #expect(SettingsWords.beta(.keychain("locked")) == "The keychain refused the connection: locked")
-        #expect(SettingsWords.access(.connected(BetaMembership(name: "alex", access: .active))) == nil)
-        #expect(
-            SettingsWords.access(.connected(BetaMembership(name: "alex", access: .rules)))
-                == "Accept the Discord server’s rules to get beta updates.")
-        #expect(SettingsWords.access(.ended) == "Your beta access ended.")
-        #expect(SettingsWords.access(.notConnected) == nil)
-    }
-
     @Test func noWordHasADashOrAMiddleDot() {
-        let failures: [BetaLinkFailure] = [
-            .accessDenied, .temporarilyUnavailable, .expired, .slowDown, .stateMismatch, .unexpectedAnswer, .refused,
-            .unreachable("offline"), .browser("closed"), .keychain("locked"),
-        ]
         let words =
-            SettingsPane.allCases.map(\.title) + failures.compactMap(SettingsWords.beta)
+            SettingsPane.allCases.map(\.title)
             + [LaunchAgentStatus.enabled, .requiresApproval, .notRegistered].map(SettingsWords.service)
             + QuitChoice.allCases.map(SettingsWords.quit)
             + ReportProcess.allCases.map { SettingsWords.report(.crash($0)) }

@@ -223,3 +223,5 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
   in a build that carries the license agreement, so a build from source lists only what it links.
 - Point 10 is amended on 2026-12-01: no workflow makes releases, so nothing attests the SBOM. A release keeps its SBOM
   and WinFsp's source beside the disk image; an attestation waits for a workflow that releases.
+- Amended by [ADR-0216](0216-one-public-appcast-for-both-channels.md) on 2026-12-03: the consequence's gated DMGs are public at `https://downloads.osmates.com/`,
+  with their SBOMs and source archives; osmates.com's beta page gates where testers find them, not the files.

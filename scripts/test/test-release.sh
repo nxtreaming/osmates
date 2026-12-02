@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Nothing is built, signed or uploaded (ADR-0154).
+# Nothing is built, signed or uploaded (ADR-0083, ADR-0216).
 
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPTS/../.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 export PATH="$SCRIPTS/fakes:$PATH"
-unset OSMATES_FEED_URL OSMATES_DOWNLOADS R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET OSMATES_DOCS \
-    OSMATES_DOCS_COMMIT
-GATED_FEED=https://osmates.com/beta/appcast.xml
-GATED_FILES=https://osmates.com/beta/files/
+unset OSMATES_DOWNLOADS R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET OSMATES_DOCS OSMATES_DOCS_COMMIT
+DOWNLOADS=https://downloads.osmates.com/
+# Another https place, which the app's literal feed rules out.
+ELSEWHERE=https://files.example.test/osmates/
 failures=0
 
 fail() {
@@ -19,12 +19,12 @@ fail() {
     failures=$((failures + 1))
 }
 
-# step <feed> <downloads> <channel> <step...>: one of release.sh's steps, sourced with those values.
+# step <downloads> <channel> <step...>: one of release.sh's steps, sourced with those values.
 step() {
-    local feed="$1" downloads="$2" channel="$3"
-    shift 3
+    local downloads="$1" channel="$2"
+    shift 2
     (
-        export OSMATES_FEED_URL="$feed" OSMATES_DOWNLOADS="$downloads"
+        export OSMATES_DOWNLOADS="$downloads"
         # shellcheck source=release.sh
         source "$SCRIPTS/../release/release.sh"
         CHANNEL="$channel"
@@ -33,7 +33,7 @@ step() {
     )
 }
 
-# takes|refuses <part of the error or nothing> <feed> <downloads> <channel> <step...>
+# takes|refuses <part of the error or nothing> <downloads> <channel> <step...>
 takes() {
     local output
     output="$(step "$@" 2>&1)" || fail "$* was refused: $output"
@@ -53,44 +53,39 @@ make_value() {
     sed -n "s/^$1 *?= *//p" "$ROOT/Makefile"
 }
 
-# make release's values: the gated feed and files, for a beta only.
-[[ "$(make_value OSMATES_FEED_URL)" == "$GATED_FEED" ]] || fail "make release sets $(make_value OSMATES_FEED_URL)"
-[[ "$(make_value OSMATES_DOWNLOADS)" == "$GATED_FILES" ]] || fail "make release sets $(make_value OSMATES_DOWNLOADS)"
-takes "$GATED_FEED" "$GATED_FILES" beta check_addresses
-refuses "release with CHANNEL=beta" "$GATED_FEED" "$GATED_FILES" "" check_addresses
-refuses "release with CHANNEL=beta" https://downloads.osmates.com/appcast.xml "$GATED_FILES" "" check_addresses
-takes https://downloads.osmates.com/appcast.xml https://downloads.osmates.com/ "" check_addresses
-takes https://downloads.osmates.com/appcast.xml https://downloads.osmates.com/ beta check_addresses
-refuses "set OSMATES_FEED_URL to https://downloads.osmates.com/appcast.xml" https://osmates.com/appcast.xml \
-    https://downloads.osmates.com/ "" check_addresses
-takes https://osmates.com/appcast.xml https://downloads.osmates.com/ beta check_addresses
-refuses "set OSMATES_FEED_URL" "" "$GATED_FILES" beta check_addresses
-refuses "set OSMATES_FEED_URL" http://osmates.com/beta/appcast.xml "$GATED_FILES" beta check_addresses
-refuses "set OSMATES_FEED_URL" "https://osmates.com/beta/appcast.xml?token=x" "$GATED_FILES" beta check_addresses
-refuses "set OSMATES_DOWNLOADS" "$GATED_FEED" "" beta check_addresses
-refuses "set OSMATES_DOWNLOADS" "$GATED_FEED" https://osmates.com/beta/files beta check_addresses
-refuses "set OSMATES_DOWNLOADS" "$GATED_FEED" file:///tmp/files/ beta check_addresses
-refuses "set OSMATES_DOWNLOADS" "$GATED_FEED" "https://osmates.com/beta/files/?x=/" beta check_addresses
+# make release's downloads are the bucket's root, and the app's literal SUFeedURL the appcast there (ADR-0216).
+[[ "$(make_value OSMATES_DOWNLOADS)" == "$DOWNLOADS" ]] || fail "make release sets $(make_value OSMATES_DOWNLOADS)"
+feed="$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$ROOT/OSMates/Info.plist")"
+[[ "$feed" == "$(make_value OSMATES_DOWNLOADS)appcast.xml" ]] ||
+    fail "Info.plist's SUFeedURL is $feed, not the appcast at make release's downloads"
 
-# The build's feed is the setting a release passes, empty otherwise, so no other build has a feed to read.
-[[ "$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$ROOT/OSMates/Info.plist")" == '$(OSMATES_FEED_URL)' ]] ||
-    fail "Info.plist's SUFeedURL is not \$(OSMATES_FEED_URL)"
-[[ "$(sed -n 's/^OSMATES_FEED_URL *= *//p' "$ROOT/Configs/Shared.xcconfig")" == "" ]] ||
-    fail "Shared.xcconfig gives OSMATES_FEED_URL a value"
-grep -q "OSMATES_FEED_URL=\"\$FEED_URL\"" "$SCRIPTS/../release/release.sh" || fail "release.sh does not build with its feed"
+# Both channels take the same https downloads, ending in /, where the app's SUFeedURL is, before anything is built.
+takes "$DOWNLOADS" "" check_addresses
+takes "$DOWNLOADS" beta check_addresses
+refuses "SUFeedURL is '${DOWNLOADS}appcast.xml', not the appcast at OSMATES_DOWNLOADS, ${ELSEWHERE}appcast.xml" \
+    "$ELSEWHERE" "" check_addresses
+refuses "SUFeedURL is '${DOWNLOADS}appcast.xml', not the appcast at OSMATES_DOWNLOADS" "$ELSEWHERE" beta check_addresses
+refuses "set OSMATES_DOWNLOADS" "" beta check_addresses
+refuses "set OSMATES_DOWNLOADS" https://downloads.osmates.com "" check_addresses
+refuses "set OSMATES_DOWNLOADS" http://downloads.osmates.com/ beta check_addresses
+refuses "set OSMATES_DOWNLOADS" file:///tmp/files/ "" check_addresses
+refuses "set OSMATES_DOWNLOADS" "https://downloads.osmates.com/?x=/" beta check_addresses
 
-# check_sparkle reads the app's SUFeedURL against OSMATES_FEED_URL.
+# check_sparkle reads the app's SUFeedURL against the appcast at OSMATES_DOWNLOADS, on either channel.
 app="$WORK/OSMates.app"
 mkdir -p "$app/Contents"
 key="$(sed -n 's/^SPARKLE_PUBLIC_ED_KEY=//p' "$SCRIPTS/../release/release.sh")"
-for setting in "SUPublicEDKey string $key" "SUFeedURL string $GATED_FEED" "SUVerifyUpdateBeforeExtraction bool true" \
-    "SURequireSignedFeed bool true"; do
+for setting in "SUPublicEDKey string $key" "SUFeedURL string ${DOWNLOADS}appcast.xml" \
+    "SUVerifyUpdateBeforeExtraction bool true" "SURequireSignedFeed bool true"; do
     read -r name type value <<<"$setting"
     /usr/libexec/PlistBuddy -c "Add :$name $type $value" "$app/Contents/Info.plist" >/dev/null
 done
-takes "$GATED_FEED" "$GATED_FILES" beta check_sparkle "$app"
-refuses "SUFeedURL is '$GATED_FEED', not 'https://downloads.osmates.com/appcast.xml'" \
-    https://downloads.osmates.com/appcast.xml https://downloads.osmates.com/ "" check_sparkle "$app"
+takes "$DOWNLOADS" "" check_sparkle "$app"
+takes "$DOWNLOADS" beta check_sparkle "$app"
+refuses "SUFeedURL is '${DOWNLOADS}appcast.xml', not '${ELSEWHERE}appcast.xml'" "$ELSEWHERE" "" check_sparkle "$app"
+/usr/libexec/PlistBuddy -c "Set :SUFeedURL https://osmates.com/beta/appcast.xml" "$app/Contents/Info.plist"
+refuses "SUFeedURL is 'https://osmates.com/beta/appcast.xml', not '${DOWNLOADS}appcast.xml'" "$DOWNLOADS" beta \
+    check_sparkle "$app"
 
 # check_app_intents reads the metadata Xcode writes into the app (ADR-0180).
 intents="$WORK/Intents.app/Contents/Resources/Metadata.appintents/extract.actionsdata"
@@ -101,15 +96,15 @@ cat > "$intents" << 'JSON'
  "autoShortcuts": [{"actionIdentifier": "StartMachineIntent"}, {"actionIdentifier": "ShutDownMachineIntent"},
  {"actionIdentifier": "SuspendMachineIntent"}, {"actionIdentifier": "TakeSnapshotIntent"}]}
 JSON
-takes "" "" "" check_app_intents "$WORK/Intents.app"
+takes "" "" check_app_intents "$WORK/Intents.app"
 jq '.autoShortcuts[2].actionIdentifier = "ShutDownMachineIntent"' "$intents" > "$WORK/repeated.json"
 cp "$intents" "$WORK/whole.json"
 mv "$WORK/repeated.json" "$intents"
-refuses "not four on four intent types" "" "" "" check_app_intents "$WORK/Intents.app"
+refuses "not four on four intent types" "" "" check_app_intents "$WORK/Intents.app"
 jq 'del(.actions.SuspendMachineIntent)' "$WORK/whole.json" > "$intents"
-refuses "lacks SuspendMachineIntent" "" "" "" check_app_intents "$WORK/Intents.app"
+refuses "lacks SuspendMachineIntent" "" "" check_app_intents "$WORK/Intents.app"
 rm "$intents"
-refuses "has no App Intents metadata" "" "" "" check_app_intents "$WORK/Intents.app"
+refuses "has no App Intents metadata" "" "" check_app_intents "$WORK/Intents.app"
 
 # Xcode signs each program with its target's entitlements file, which carries Enhanced Security's as the release checks
 # them (ADR-0181).
@@ -121,7 +116,7 @@ committed_of() {
 for file in OSMates/OSMates.entitlements OSMates/OSMatesOfficial.entitlements OSMatesDaemon/OSMatesDaemon.entitlements \
     OSMatesCLI/OSMatesCLI.entitlements OSMatesRemoteHelper/OSMatesRemoteHelper.entitlements \
     OSMatesWorker/OSMatesWorker.entitlements; do
-    takes "" "" "" committed_of "$file"
+    takes "" "" committed_of "$file"
 done
 # The app's file is a setting's, OSMates/OSMates.entitlements but in the official app's archive (ADR-0212).
 for file in '"$(OSMATES_APP_ENTITLEMENTS)"' OSMatesDaemon/OSMatesDaemon.entitlements \
@@ -155,7 +150,7 @@ security_of() {
 secured() {
     local extra="${2:-}"
     [[ -n "$extra" ]] || extra='{}'
-    jq --argjson want "$(step "" "" "" security_value)" '$want + .' <<<"$extra" >"$WORK/secure/$1.json"
+    jq --argjson want "$(step "" "" security_value)" '$want + .' <<<"$extra" >"$WORK/secure/$1.json"
 }
 mkdir -p "$WORK/secure"
 for role in app daemon cli remote worker; do
@@ -165,28 +160,28 @@ done
 secured worker '{"com.apple.security.hypervisor": true}'
 echo arm64 >"$WORK/secure/app.archs"
 echo arm64 >"$WORK/secure/worker.archs"
-takes "" "" "" security_of
+takes "" "" security_of
 echo arm64 >"$WORK/secure/cli.archs"
-refuses "osmates has no arm64e slice" "" "" "" security_of
+refuses "osmates has no arm64e slice" "" "" security_of
 echo "arm64 arm64e" >"$WORK/secure/cli.archs"
 secured daemon
 jq 'del(.["com.apple.security.hardened-process.checked-allocations.soft-mode"])' "$WORK/secure/daemon.json" \
     >"$WORK/secure/daemon.edited"
 mv "$WORK/secure/daemon.edited" "$WORK/secure/daemon.json"
 refuses "does not have Enhanced Security's com.apple.security.hardened-process.checked-allocations.soft-mode" \
-    "" "" "" security_of
+    "" "" security_of
 secured daemon
 secured worker '{"com.apple.security.hardened-process.no-guard-objects": true}'
-refuses "does not have Enhanced Security's com.apple.security.hardened-process.no-guard-objects" "" "" "" security_of
+refuses "does not have Enhanced Security's com.apple.security.hardened-process.no-guard-objects" "" "" security_of
 secured worker
 secured remote '{"com.apple.security.hardened-process.enhanced-security-version-string": 2}'
-refuses "enhanced-security-version-string" "" "" "" security_of
+refuses "enhanced-security-version-string" "" "" security_of
 secured remote
 rm "$WORK/secure/app.json"
-refuses "MacOS/OSMates's arm64 slice has no entitlements" "" "" "" security_of
+refuses "MacOS/OSMates's arm64 slice has no entitlements" "" "" security_of
 secured app
 rm "$WORK/secure/remote.archs"
-refuses "osmates-remoted is not a program lipo reads" "" "" "" security_of
+refuses "osmates-remoted is not a program lipo reads" "" "" security_of
 
 # Only the app's and the worker's configurations name a profile, by settings only a release's archive sets.
 worker_profile="$(sed -n 's/^WORKER_PROFILE="\(.*\)"$/\1/p' "$SCRIPTS/../release/release.sh")"
@@ -243,7 +238,7 @@ archived() {
 mapped() {
     plutil -extract provisioningProfiles json -o - "$WORK/archive/$1/ExportOptions.plist" | jq -cS .
 }
-takes "" "" "" archived
+takes "" "" archived
 for argument in "OSMATES_APP_PROFILE=$app_profile" "OSMATES_APP_ENTITLEMENTS=$official_entitlements" \
     "OSMATES_WORKER_PROFILE=$worker_profile" "$WORK/archive/official/ExportOptions.plist"; do
     grep -qxF "$argument" "$WORK/archive/official/xcodebuild" || fail "the official app's xcodebuild lacks $argument"
@@ -251,7 +246,7 @@ done
 [[ "$(mapped official)" == \
     "{\"com.osmates.OSMates\":\"$app_profile\",\"com.osmates.OSMates.Worker\":\"$worker_profile\"}" ]] ||
     fail "the official app's export maps $(mapped official)"
-takes "" "" beta archived
+takes "" beta archived
 if grep -q '^OSMATES_APP_' "$WORK/archive/beta/xcodebuild"; then
     fail "a beta from source archives with $(grep '^OSMATES_APP_' "$WORK/archive/beta/xcodebuild" | head -1)"
 fi
@@ -266,7 +261,7 @@ openssl x509 -in "$WORK/signer.pem" -outform DER -out "$WORK/signer.cer"
 SIGNER_SHA1="$(shasum -a 1 "$WORK/signer.cer" | cut -d ' ' -f 1 | tr '[:lower:]' '[:upper:]')"
 mkdir -p "$WORK/profiles"
 # Enhanced Security's entitlements as the developer portal writes them in a profile of an App ID with the capability.
-portal_secure="$(step "" "" "" security_value | jq -c 'map_values(if type == "string" then "*" else . end)')"
+portal_secure="$(step "" "" security_value | jq -c 'map_values(if type == "string" then "*" else . end)')"
 # profile <name> <uuid> [one plutil edit]
 profile() {
     local name="$1" uuid="$2" plist="$WORK/profile.plist"
@@ -326,24 +321,24 @@ profile_preflight() {
 WORKER_UUID=11111111-1111-4111-8111-111111111111
 WORKER_ID=com.osmates.OSMates.Worker
 # The worker's cases run as a beta from source, which needs no app profile.
-refuses "no profile in $WORK/profiles is named OSMates Worker Developer ID" "" "" beta profile_preflight
+refuses "no profile in $WORK/profiles is named OSMates Worker Developer ID" "" beta profile_preflight
 refuses "Profiles page, make a Developer ID profile named OSMates Worker Developer ID for the App ID $WORKER_ID" \
-    "" "" beta profile_preflight
+    "" beta profile_preflight
 profile "Mac Team Provisioning Profile: com.osmates.OSMates.Worker" 22222222-2222-4222-8222-222222222222 \
     -remove ProvisionsAllDevices
 echo "not a profile" >"$WORK/profiles/33333333-3333-4333-8333-333333333333.provisionprofile"
-refuses "no profile in $WORK/profiles is named" "" "" beta profile_preflight
+refuses "no profile in $WORK/profiles is named" "" beta profile_preflight
 profile "$worker_profile" "$WORKER_UUID"
-takes "" "" beta profile_preflight
+takes "" beta profile_preflight
 profile "$worker_profile" 44444444-4444-4444-8444-444444444444
-refuses "2 profiles in $WORK/profiles are named OSMates Worker Developer ID; keep only the current one" "" "" beta \
+refuses "2 profiles in $WORK/profiles are named OSMates Worker Developer ID; keep only the current one" "" beta \
     profile_preflight
 rm "$WORK/profiles/44444444-4444-4444-8444-444444444444.provisionprofile"
 expect_profile() {
     local reason="$1"
     shift
     profile "$worker_profile" "$WORKER_UUID" "$@"
-    refuses "$WORKER_UUID.provisionprofile $reason" "" "" beta profile_preflight
+    refuses "$WORKER_UUID.provisionprofile $reason" "" beta profile_preflight
 }
 expect_profile "is not a Developer ID profile" -remove ProvisionsAllDevices
 # entitlements <App ID> [the USB entitlement's value], with Enhanced Security's
@@ -373,7 +368,7 @@ expect_profile "lacks the certificate of Developer ID Application: OSMates Tests
     -replace DeveloperCertificates -xml "<array><data>$(printf 'another certificate' | base64)</data></array>"
 profile "$worker_profile" "$WORKER_UUID" -replace DeveloperCertificates -xml \
     "<array><data>$(printf 'another certificate' | base64)</data><data>$(base64 -i "$WORK/signer.cer")</data></array>"
-takes "" "" beta profile_preflight
+takes "" beta profile_preflight
 profile "$worker_profile" "$WORKER_UUID"
 
 # The official app needs its own profile too, for the App ID com.osmates.OSMates with its associated domains.
@@ -387,26 +382,26 @@ app_profile_for() {
         + if $domains == null then {} else {"com.apple.developer.associated-domains": $domains} end + $secure')"
 }
 refuses "the official app's provisioning profile (no profile in $WORK/profiles is named OSMates Developer ID)" \
-    "" "" "" profile_preflight
+    "" "" profile_preflight
 refuses "make a Developer ID profile named OSMates Developer ID for the App ID $APP_ID, with its Associated Domains" \
-    "" "" "" profile_preflight
+    "" "" profile_preflight
 app_profile_for "$APP_ID" '"*"'
-takes "" "" "" profile_preflight
+takes "" "" profile_preflight
 app_profile_for "$APP_ID" "$app_domains"
-takes "" "" "" profile_preflight
+takes "" "" profile_preflight
 app_profile_for "$APP_ID" '["applinks:account.tablepro.app"]'
-refuses "$APP_UUID.provisionprofile lacks com.apple.developer.associated-domains" "" "" "" profile_preflight
+refuses "$APP_UUID.provisionprofile lacks com.apple.developer.associated-domains" "" "" profile_preflight
 app_profile_for "$APP_ID"
-refuses "$APP_UUID.provisionprofile lacks com.apple.developer.associated-domains" "" "" "" profile_preflight
+refuses "$APP_UUID.provisionprofile lacks com.apple.developer.associated-domains" "" "" profile_preflight
 app_profile_for "$WORKER_ID" '"*"'
-refuses "$APP_UUID.provisionprofile is not for the App ID $APP_ID" "" "" "" profile_preflight
+refuses "$APP_UUID.provisionprofile is not for the App ID $APP_ID" "" "" profile_preflight
 # The App ID without Enhanced Security, which Xcode refuses for the app's entitlements.
 app_profile_for "$APP_ID" '"*"' '{}'
-refuses "$APP_UUID.provisionprofile lacks com.apple.security.hardened-process" "" "" "" profile_preflight
-refuses "for the App ID $APP_ID, with its Associated Domains and Enhanced Security capabilities" "" "" "" \
+refuses "$APP_UUID.provisionprofile lacks com.apple.security.hardened-process" "" "" profile_preflight
+refuses "for the App ID $APP_ID, with its Associated Domains and Enhanced Security capabilities" "" "" \
     profile_preflight
 app_profile_for "$APP_ID" '"*"'
-takes "" "" "" profile_preflight
+takes "" "" profile_preflight
 
 # check_profiles reads each slice's entitlements from $WORK/app.json and $WORK/worker.json.
 exported() {
@@ -426,50 +421,50 @@ signed_worker="$signed_app/Helpers/OSMatesWorker.app/Contents"
 mkdir -p "$signed_app/MacOS" "$signed_worker/MacOS"
 echo '{"com.apple.security.hardened-process": true}' >"$WORK/app.json"
 echo '{"com.apple.developer.accessory-access.usb": true, "com.apple.security.hypervisor": true}' >"$WORK/worker.json"
-refuses "the worker has no embedded.provisionprofile" "" "" beta exported
+refuses "the worker has no embedded.provisionprofile" "" beta exported
 cp "$WORK/profiles/$WORKER_UUID.provisionprofile" "$signed_worker/embedded.provisionprofile"
-takes "" "" beta exported
+takes "" beta exported
 echo '{"com.apple.security.hypervisor": true}' >"$WORK/worker.json"
-refuses "the worker's arm64 slice does not claim com.apple.developer.accessory-access.usb" "" "" beta exported
+refuses "the worker's arm64 slice does not claim com.apple.developer.accessory-access.usb" "" beta exported
 echo '{"com.apple.developer.accessory-access.usb": true}' >"$WORK/worker.json"
 cp "$WORK/profiles/22222222-2222-4222-8222-222222222222.provisionprofile" "$signed_worker/embedded.provisionprofile"
-refuses "the worker's embedded.provisionprofile is not the installed OSMates Worker Developer ID" "" "" beta exported
+refuses "the worker's embedded.provisionprofile is not the installed OSMates Worker Developer ID" "" beta exported
 cp "$WORK/profiles/$WORKER_UUID.provisionprofile" "$signed_worker/embedded.provisionprofile"
 mkdir -p "$signed_app/Helpers/Other.app/Contents"
 cp "$WORK/profiles/$WORKER_UUID.provisionprofile" "$signed_app/Helpers/Other.app/Contents/embedded.provisionprofile"
 refuses "Other.app/Contents/embedded.provisionprofile is a provisioning profile outside the worker's and the app's" \
-    "" "" beta exported
+    "" beta exported
 rm -r "$signed_app/Helpers/Other.app"
-takes "" "" beta exported
+takes "" beta exported
 
 # A beta from source carries neither the app's profile nor its associated domains; the official app carries both.
 cp "$WORK/profiles/$APP_UUID.provisionprofile" "$signed_app/embedded.provisionprofile"
-refuses "the app has an embedded.provisionprofile, which only the official app carries" "" "" beta exported
+refuses "the app has an embedded.provisionprofile, which only the official app carries" "" beta exported
 rm "$signed_app/embedded.provisionprofile"
 echo "{\"com.apple.developer.associated-domains\": $app_domains}" >"$WORK/app.json"
 refuses "the app's arm64 slice claims com.apple.developer.associated-domains, which only the official app does" \
-    "" "" beta exported
-refuses "the official app has no embedded.provisionprofile" "" "" "" exported
+    "" beta exported
+refuses "the official app has no embedded.provisionprofile" "" "" exported
 cp "$WORK/profiles/$APP_UUID.provisionprofile" "$signed_app/embedded.provisionprofile"
-takes "" "" "" exported
+takes "" "" exported
 cp "$WORK/profiles/$WORKER_UUID.provisionprofile" "$signed_app/embedded.provisionprofile"
-refuses "the official app's embedded.provisionprofile is not the installed OSMates Developer ID" "" "" "" exported
+refuses "the official app's embedded.provisionprofile is not the installed OSMates Developer ID" "" "" exported
 cp "$WORK/profiles/$APP_UUID.provisionprofile" "$signed_app/embedded.provisionprofile"
 jq -n --argjson domains "$app_domains" '{"com.apple.developer.associated-domains": ($domains | reverse)}' \
     >"$WORK/app.json"
-takes "" "" "" exported
+takes "" "" exported
 echo '{"com.apple.developer.associated-domains": ["webcredentials:account.tablepro.app"]}' >"$WORK/app.json"
-refuses "the official app's arm64 slice claims com.apple.developer.associated-domains [\"webcredentials:" "" "" "" \
+refuses "the official app's arm64 slice claims com.apple.developer.associated-domains [\"webcredentials:" "" "" \
     exported
 echo "{\"com.apple.developer.associated-domains\": $(jq -c '. + ["applinks:osmates.com"]' <<<"$app_domains")}" \
     >"$WORK/app.json"
-refuses "the official app's arm64 slice claims com.apple.developer.associated-domains" "" "" "" exported
+refuses "the official app's arm64 slice claims com.apple.developer.associated-domains" "" "" exported
 echo '{"com.apple.security.hardened-process": true}' >"$WORK/app.json"
-refuses "the official app's arm64 slice claims com.apple.developer.associated-domains null" "" "" "" exported
+refuses "the official app's arm64 slice claims com.apple.developer.associated-domains null" "" "" exported
 rm "$WORK/app.json"
-refuses "the official app's arm64 slice has no entitlements" "" "" "" exported
+refuses "the official app's arm64 slice has no entitlements" "" "" exported
 echo "{\"com.apple.developer.associated-domains\": $app_domains}" >"$WORK/app.json"
-takes "" "" "" exported
+takes "" "" exported
 
 # The release's date is the release commit's in UTC, which the build carries; no other build has one (ADR-0164).
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :OSMatesReleaseDate' "$ROOT/OSMates/Info.plist")" == '$(OSMATES_RELEASE_DATE)' ]] ||
@@ -493,7 +488,7 @@ dated() {
     ROOT="$EDITION"
     [[ "$(release_date)" == 2026-11-10T01:30:00Z ]] || die "release_date says $(release_date)"
 }
-takes "" "" "" dated
+takes "" "" dated
 
 # check_edition <version> in a checkout at $EDITION: the official app, every release but a beta before 1.0.0 without the
 # private package, needs the private package at the commit HEAD records.
@@ -503,31 +498,31 @@ edition_in() {
     PRIVATE_EDITION="$EDITION/Packages/OSMatesEdition/Pro"
     check_edition
 }
-takes "$GATED_FEED" "$GATED_FILES" beta edition_in 0.4.0
-refuses "needs the private package in Packages/OSMatesEdition/Pro" "" "" "" edition_in 1.0.0
-refuses "needs the private package in Packages/OSMatesEdition/Pro" "" "" "" edition_in 0.4.0
-refuses "OSMates 1.2.0 beta is the official app, which needs the private package" "$GATED_FEED" "$GATED_FILES" beta \
+takes "$DOWNLOADS" beta edition_in 0.4.0
+refuses "needs the private package in Packages/OSMatesEdition/Pro" "" "" edition_in 1.0.0
+refuses "needs the private package in Packages/OSMatesEdition/Pro" "" "" edition_in 0.4.0
+refuses "OSMates 1.2.0 beta is the official app, which needs the private package" "$DOWNLOADS" beta \
     edition_in 1.2.0
 echo '// swift-tools-version: 6.2' >"$PRIVATE/Package.swift"
 repo "$PRIVATE" add Package.swift
 repo "$PRIVATE" commit -q -m private
 recorded="$(repo "$PRIVATE" rev-parse HEAD)"
 git clone -q "$PRIVATE" "$EDITION/Packages/OSMatesEdition/Pro"
-refuses "is not a submodule HEAD records" "" "" "" edition_in 1.0.0
-refuses "is not a submodule HEAD records" "$GATED_FEED" "$GATED_FILES" beta edition_in 1.2.0
-refuses "is not a submodule HEAD records" "$GATED_FEED" "$GATED_FILES" beta edition_in 0.4.0
+refuses "is not a submodule HEAD records" "" "" edition_in 1.0.0
+refuses "is not a submodule HEAD records" "$DOWNLOADS" beta edition_in 1.2.0
+refuses "is not a submodule HEAD records" "$DOWNLOADS" beta edition_in 0.4.0
 repo "$EDITION" update-index --add --cacheinfo "160000,$recorded,Packages/OSMatesEdition/Pro"
 repo "$EDITION" commit -q -m "record the private package"
-takes "" "" "" edition_in 1.0.0
-takes "$GATED_FEED" "$GATED_FILES" beta edition_in 1.2.0
-takes "$GATED_FEED" "$GATED_FILES" beta edition_in 0.4.0
+takes "" "" edition_in 1.0.0
+takes "$DOWNLOADS" beta edition_in 1.2.0
+takes "$DOWNLOADS" beta edition_in 0.4.0
 echo "// changed" >>"$EDITION/Packages/OSMatesEdition/Pro/Package.swift"
-refuses "Packages/OSMatesEdition/Pro has changes" "" "" "" edition_in 1.0.0
-refuses "Packages/OSMatesEdition/Pro has changes" "$GATED_FEED" "$GATED_FILES" beta edition_in 1.2.0
-refuses "Packages/OSMatesEdition/Pro has changes" "$GATED_FEED" "$GATED_FILES" beta edition_in 0.4.0
+refuses "Packages/OSMatesEdition/Pro has changes" "" "" edition_in 1.0.0
+refuses "Packages/OSMatesEdition/Pro has changes" "$DOWNLOADS" beta edition_in 1.2.0
+refuses "Packages/OSMatesEdition/Pro has changes" "$DOWNLOADS" beta edition_in 0.4.0
 repo "$EDITION/Packages/OSMatesEdition/Pro" commit -q -am other
-refuses "which HEAD records" "" "" "" edition_in 1.0.0
-refuses "which HEAD records" "$GATED_FEED" "$GATED_FILES" beta edition_in 0.4.0
+refuses "which HEAD records" "" "" edition_in 1.0.0
+refuses "which HEAD records" "$DOWNLOADS" beta edition_in 0.4.0
 
 # check_aggregate_sources <version> <private package>: the official app, and a beta before 1.0.0 with the private
 # package, hand on viofs' source with WinFsp under GPLv3; a beta before 1.0.0 from source needs none.
@@ -541,16 +536,16 @@ official="$EDITION/Packages/OSMatesEdition/Pro"
 from_source="$WORK/no-private-package"
 mkdir -p "$EDITION/ThirdParty/virtio-win"
 echo '{"name": "virtio-win"}' >"$EDITION/ThirdParty/virtio-win/component.json"
-refuses "names no sourceArchive for viofs" "" "" "" sources_in 1.0.0 "$official"
-refuses "names no sourceArchive for viofs" "" "" "" sources_in 1.0.0 "$from_source"
-refuses "names no sourceArchive for viofs" "$GATED_FEED" "$GATED_FILES" beta sources_in 1.2.0 "$from_source"
-refuses "names no sourceArchive for viofs" "$GATED_FEED" "$GATED_FILES" beta sources_in 0.4.0 "$official"
-takes "$GATED_FEED" "$GATED_FILES" beta sources_in 0.4.0 "$from_source"
+refuses "names no sourceArchive for viofs" "" "" sources_in 1.0.0 "$official"
+refuses "names no sourceArchive for viofs" "" "" sources_in 1.0.0 "$from_source"
+refuses "names no sourceArchive for viofs" "$DOWNLOADS" beta sources_in 1.2.0 "$from_source"
+refuses "names no sourceArchive for viofs" "$DOWNLOADS" beta sources_in 0.4.0 "$official"
+takes "$DOWNLOADS" beta sources_in 0.4.0 "$from_source"
 echo '{"sourceArchive": {"commit": "0123456789abcdef0123456789abcdef01234567"}}' \
     >"$EDITION/ThirdParty/virtio-win/component.json"
-takes "" "" "" sources_in 1.0.0 "$official"
-takes "$GATED_FEED" "$GATED_FILES" beta sources_in 1.2.0 "$official"
-takes "$GATED_FEED" "$GATED_FILES" beta sources_in 0.4.0 "$official"
+takes "" "" sources_in 1.0.0 "$official"
+takes "$DOWNLOADS" beta sources_in 1.2.0 "$official"
+takes "$DOWNLOADS" beta sources_in 0.4.0 "$official"
 
 # check_edition_reach <version> <private package>: only osmatesd carries the private module; Release never reads TestEdition or TestAccount.
 reach_of() {
@@ -566,36 +561,36 @@ for file in MacOS/OSMates Helpers/osmates Helpers/osmates-remoted Helpers/OSMate
 done
 echo osmatesd >"$reach/Contents/Helpers/osmatesd"
 echo '{"licenseDeclared": "MIT"}' >"$spdx"
-refuses "osmatesd does not carry OSMatesPro" "" "" "" reach_of 1.0.0 "$from_source"
-refuses "osmatesd does not carry OSMatesPro" "$GATED_FEED" "$GATED_FILES" beta reach_of 1.2.0 "$from_source"
-refuses "osmatesd does not carry OSMatesPro" "$GATED_FEED" "$GATED_FILES" beta reach_of 0.4.0 "$official"
-takes "$GATED_FEED" "$GATED_FILES" beta reach_of 0.4.0 "$from_source"
+refuses "osmatesd does not carry OSMatesPro" "" "" reach_of 1.0.0 "$from_source"
+refuses "osmatesd does not carry OSMatesPro" "$DOWNLOADS" beta reach_of 1.2.0 "$from_source"
+refuses "osmatesd does not carry OSMatesPro" "$DOWNLOADS" beta reach_of 0.4.0 "$official"
+takes "$DOWNLOADS" beta reach_of 0.4.0 "$from_source"
 echo '{"licenseDeclared": "MIT AND LicenseRef-OSMates-License-Agreement"}' >"$spdx"
-refuses "declares the license agreement, but osmatesd does not carry" "$GATED_FEED" "$GATED_FILES" beta \
+refuses "declares the license agreement, but osmatesd does not carry" "$DOWNLOADS" beta \
     reach_of 0.4.0 "$from_source"
 echo '$s10OSMatesPro0B7EditionV' >"$reach/Contents/Helpers/osmatesd"
-takes "" "" "" reach_of 1.0.0 "$official"
-takes "$GATED_FEED" "$GATED_FILES" beta reach_of 1.2.0 "$official"
-takes "$GATED_FEED" "$GATED_FILES" beta reach_of 0.4.0 "$official"
+takes "" "" reach_of 1.0.0 "$official"
+takes "$DOWNLOADS" beta reach_of 1.2.0 "$official"
+takes "$DOWNLOADS" beta reach_of 0.4.0 "$official"
 echo '{"licenseDeclared": "MIT"}' >"$spdx"
-refuses "does not declare the license agreement" "" "" "" reach_of 1.0.0 "$official"
-refuses "does not declare the license agreement" "$GATED_FEED" "$GATED_FILES" beta reach_of 0.4.0 "$official"
+refuses "does not declare the license agreement" "" "" reach_of 1.0.0 "$official"
+refuses "does not declare the license agreement" "$DOWNLOADS" beta reach_of 0.4.0 "$official"
 echo '{"licenseDeclared": "MIT AND LicenseRef-OSMates-License-Agreement"}' >"$spdx"
 echo '$s10OSMatesPro0B7EditionV' >"$reach/Contents/Helpers/osmates"
-refuses "osmates carries OSMatesPro" "" "" "" reach_of 1.0.0 "$official"
+refuses "osmates carries OSMatesPro" "" "" reach_of 1.0.0 "$official"
 echo program >"$reach/Contents/Helpers/osmates"
 echo TestEdition >>"$reach/Contents/Helpers/osmatesd"
-refuses "reads the TestEdition default" "" "" "" reach_of 1.0.0 "$official"
+refuses "reads the TestEdition default" "" "" reach_of 1.0.0 "$official"
 echo '$s10OSMatesPro0B7EditionV' >"$reach/Contents/Helpers/osmatesd"
 echo '$s13OSMatesDaemon11TestAccountV' >>"$reach/Contents/Helpers/osmatesd"
-refuses "reads the TestAccount default" "" "" "" reach_of 1.0.0 "$official"
-refuses "reads the TestAccount default" "$GATED_FEED" "$GATED_FILES" beta reach_of 1.2.0 "$official"
+refuses "reads the TestAccount default" "" "" reach_of 1.0.0 "$official"
+refuses "reads the TestAccount default" "$DOWNLOADS" beta reach_of 1.2.0 "$official"
 echo osmatesd >"$reach/Contents/Helpers/osmatesd"
 echo TestAccount >>"$reach/Contents/Helpers/osmatesd"
 echo '{"licenseDeclared": "MIT"}' >"$spdx"
-refuses "reads the TestAccount default" "$GATED_FEED" "$GATED_FILES" beta reach_of 0.4.0 "$from_source"
+refuses "reads the TestAccount default" "$DOWNLOADS" beta reach_of 0.4.0 "$from_source"
 echo osmatesd >"$reach/Contents/Helpers/osmatesd"
-takes "$GATED_FEED" "$GATED_FILES" beta reach_of 0.4.0 "$from_source"
+takes "$DOWNLOADS" beta reach_of 0.4.0 "$from_source"
 
 # The notes link the SBOM, the source archive and the release before under OSMATES_DOWNLOADS.
 notes_in() {
@@ -616,13 +611,13 @@ cat >"$WORK/out/feed/appcast.xml" <<'EOF'
     </channel>
 </rss>
 EOF
-takes "$GATED_FEED" "$GATED_FILES" beta notes_in
-for link in "(${GATED_FILES}OSMates-0.3.0.spdx.json)" "(${GATED_FILES}winfsp-2.1-source.tar.gz)" \
-    "(${GATED_FILES}OSMates-0.2.0.dmg)"; do
+takes "$ELSEWHERE" beta notes_in
+for link in "(${ELSEWHERE}OSMates-0.3.0.spdx.json)" "(${ELSEWHERE}winfsp-2.1-source.tar.gz)" \
+    "(${ELSEWHERE}OSMates-0.2.0.dmg)"; do
     grep -qF "$link" "$WORK/out/feed/OSMates-0.3.0.md" || fail "the notes do not link $link"
 done
 if grep -q downloads.osmates.com "$WORK/out/feed/OSMates-0.3.0.md"; then
-    fail "the notes still link downloads.osmates.com"
+    fail "the notes link downloads.osmates.com, not OSMATES_DOWNLOADS"
 fi
 grep -qF '### Windows' "$WORK/out/feed/OSMates-0.3.0.md" || fail "the notes leave out the known issue"
 
@@ -636,7 +631,7 @@ docs_in() {
 
 # reads <commit> <text>: the step takes the known issues at that commit, which docs.json names.
 reads() {
-    takes "" "" "" docs_in
+    takes "" "" docs_in
     [[ "$(jq -r .commit "$WORK/docs-out/docs.json" 2>/dev/null)" == "$1" ]] ||
         fail "docs.json names $(cat "$WORK/docs-out/docs.json" 2>/dev/null), not $1"
     [[ "$(cat "$WORK/docs-out/known-issues.md" 2>/dev/null)" == "$2" ]] ||
@@ -673,14 +668,14 @@ reads "$second" '# Known issues, again'
 export OSMATES_DOCS_COMMIT="$first"
 reads "$first" '# Known issues'
 OSMATES_DOCS_COMMIT="$bare"
-refuses "osmates/docs has no guide/known-issues.md at $bare" "" "" "" docs_in
+refuses "osmates/docs has no guide/known-issues.md at $bare" "" "" docs_in
 OSMATES_DOCS_COMMIT="$draft"
-refuses "$draft isn't on the main branch of osmates/docs" "" "" "" docs_in
+refuses "$draft isn't on the main branch of osmates/docs" "" "" docs_in
 OSMATES_DOCS_COMMIT=nope
-refuses "OSMATES_DOCS has no commit nope of osmates/docs" "" "" "" docs_in
+refuses "OSMATES_DOCS has no commit nope of osmates/docs" "" "" docs_in
 unset OSMATES_DOCS_COMMIT
 OSMATES_DOCS="$WORK/nowhere"
-refuses "OSMATES_DOCS has no commit HEAD of osmates/docs" "" "" "" docs_in
+refuses "OSMATES_DOCS has no commit HEAD of osmates/docs" "" "" docs_in
 unset OSMATES_DOCS
 
 export FAKE_GH_DOCS="$WORK/gh-docs" FAKE_GH_COMMIT=0123456789abcdef0123456789abcdef01234567
@@ -688,18 +683,18 @@ mkdir -p "$FAKE_GH_DOCS/guide"
 echo '# Known issues on GitHub' >"$FAKE_GH_DOCS/guide/known-issues.md"
 reads "$FAKE_GH_COMMIT" '# Known issues on GitHub'
 echo 'Known issues without a title' >"$FAKE_GH_DOCS/guide/known-issues.md"
-refuses "guide/known-issues.md at $FAKE_GH_COMMIT doesn't start with its title" "" "" "" docs_in
+refuses "guide/known-issues.md at $FAKE_GH_COMMIT doesn't start with its title" "" "" docs_in
 rm "$FAKE_GH_DOCS/guide/known-issues.md"
-refuses "osmates/docs has no guide/known-issues.md at $FAKE_GH_COMMIT" "" "" "" docs_in
+refuses "osmates/docs has no guide/known-issues.md at $FAKE_GH_COMMIT" "" "" docs_in
 
 # publish.sh <folder> against the fake bucket.
 BUCKET="$WORK/bucket"
 FEED="$WORK/feed"
 mkdir -p "$BUCKET" "$FEED"
-export FAKE_R2_FOLDER="$BUCKET"
+export FAKE_R2_BUCKET="$BUCKET"
 publish() {
-    env R2_ACCOUNT_ID=account R2_ACCESS_KEY_ID=key R2_SECRET_ACCESS_KEY=secret R2_BUCKET=osmates-downloads R2_FOLDER=beta/ \
-        OSMATES_DOWNLOADS="$GATED_FILES" "$@" "$SCRIPTS/../release/publish.sh" "$FEED" 2>&1
+    env R2_ACCOUNT_ID=account R2_ACCESS_KEY_ID=key R2_SECRET_ACCESS_KEY=secret R2_BUCKET=osmates-downloads \
+        OSMATES_DOWNLOADS="$DOWNLOADS" "$@" "$SCRIPTS/../release/publish.sh" "$FEED" 2>&1
 }
 
 publishes() {
@@ -733,26 +728,25 @@ EOF
 
 echo dmg >"$FEED/OSMates-0.3.0.dmg"
 echo spdx >"$FEED/OSMates-0.3.0.spdx.json"
-feed_naming https://downloads.osmates.com/OSMates-0.3.0.dmg
-stops "names files outside $GATED_FILES" OSMATES_DOWNLOADS="$GATED_FILES"
+feed_naming "${ELSEWHERE}OSMates-0.3.0.dmg"
+stops "names files outside $DOWNLOADS"
 stops "set OSMATES_DOWNLOADS" OSMATES_DOWNLOADS=
-feed_naming "${GATED_FILES}OSMates-0.3.0.dmg"
+feed_naming "${DOWNLOADS}OSMates-0.3.0.dmg"
 stops "set R2_SECRET_ACCESS_KEY" R2_SECRET_ACCESS_KEY=
 [[ ! -f "$BUCKET/.calls" ]] || fail "a refused publish called the bucket"
 publishes
 for name in OSMates-0.3.0.dmg OSMates-0.3.0.spdx.json appcast.xml; do
-    cmp -s "$FEED/$name" "$BUCKET/beta/$name" || fail "the bucket does not have beta/$name"
+    cmp -s "$FEED/$name" "$BUCKET/$name" || fail "the bucket's root does not have $name"
 done
-[[ ! -e "$BUCKET/OSMates-0.3.0.dmg" ]] || fail "the release went to the bucket's root"
-[[ "$(grep put-object "$BUCKET/.calls" | tail -1)" == "put-object osmates-downloads beta/appcast.xml" ]] ||
+[[ -z "$(find "$BUCKET" -mindepth 1 -type d)" ]] || fail "the release went into a folder of the bucket"
+[[ "$(grep put-object "$BUCKET/.calls" | tail -1)" == "put-object osmates-downloads appcast.xml" ]] ||
     fail "the appcast was not uploaded last: $(cat "$BUCKET/.calls")"
 : >"$BUCKET/.calls"
 publishes
 [[ "$(grep -c put-object "$BUCKET/.calls")" == 1 ]] || fail "a second publish uploaded more than the appcast"
-echo other >"$BUCKET/beta/OSMates-0.3.0.dmg"
-echo 0000 >"$BUCKET/beta/OSMates-0.3.0.dmg.sha256"
+echo other >"$BUCKET/OSMates-0.3.0.dmg"
+echo 0000 >"$BUCKET/OSMates-0.3.0.dmg.sha256"
 stops "osmates-downloads has another OSMates-0.3.0.dmg"
-stops "R2_FOLDER is beta: a folder name ending in /" R2_FOLDER=beta
 
 # dmgbuild joins the disk image's background renders with tiffutil -cathidpicheck, which only warns when the second is
 # not the first at twice its size (ADR-0213).

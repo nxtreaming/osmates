@@ -256,7 +256,7 @@ struct LibraryView: View {
         return LibraryUnavailable(explanation: explanation, waitingFile: requests.creationFile?.name)
     }
 
-    // Each osmates:// link or dropped file opens its window or sheet; anything else is dropped (ADR-0154, ADR-0164).
+    // Each osmates:// link or dropped file opens its window or sheet; anything else is dropped (ADR-0164).
     private func open(_ url: URL) {
         if url.isFileURL, url.pathExtension == MachineBundle.pathExtension {
             openBundle(url)
@@ -264,9 +264,6 @@ struct LibraryView: View {
         }
         if url.isFileURL {
             requests.requestCreation(ChosenFiles.opened(url))
-            return
-        }
-        if BetaCallback.isCallback(url) {
             return
         }
         if ApprovalID(url: url) != nil || RemoteApprovalLink(url: url) != nil {

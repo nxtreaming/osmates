@@ -716,9 +716,6 @@
         }
       }
     },
-    "Accept the Discord server’s rules to get beta updates." : {
-
-    },
     "Access Limit" : {
 
     },
@@ -1264,13 +1261,7 @@
     "Before the Value" : {
 
     },
-    "Beta Updates" : {
-
-    },
     "Beta testers: please turn on Send crash reports, so every crash you hit reaches us." : {
-
-    },
-    "Beta updates come to a Mac connected with your Discord account." : {
 
     },
     "Betas come before a release, to try what it changes." : {
@@ -1370,13 +1361,7 @@
     "Can’t be trusted: %@" : {
       "comment" : "The guest's own reason follows"
     },
-    "Can’t check your beta access right now." : {
-
-    },
     "Can’t listen: %@" : {
-
-    },
-    "Can’t reach osmates.com. Check your internet connection, then try again." : {
 
     },
     "Capture Keyboard" : {
@@ -1512,9 +1497,6 @@
     "Check who is signed in" : {
 
     },
-    "Checking beta access…" : {
-
-    },
     "Checking every record of the trail…" : {
 
     },
@@ -1522,9 +1504,6 @@
 
     },
     "Checking the Code" : {
-
-    },
-    "Checking the Connection" : {
 
     },
     "Checking the file…" : {
@@ -1760,9 +1739,6 @@
     "Connect “%@”…" : {
 
     },
-    "Connected" : {
-
-    },
     "Connected %@. %@" : {
       "localizations" : {
         "en" : {
@@ -1772,9 +1748,6 @@
           }
         }
       }
-    },
-    "Connected as %@" : {
-
     },
     "Connected in Some of Its Settings" : {
 
@@ -2120,9 +2093,6 @@
 
     },
     "Disconnect %@ from OSMates" : {
-
-    },
-    "Disconnect beta updates?" : {
 
     },
     "Disconnected %@. %@" : {
@@ -6113,9 +6083,6 @@
     "The authority was not removed from “%@”" : {
 
     },
-    "The browser couldn’t sign in: %@" : {
-
-    },
     "The camera light comes on while the machine uses the camera. While an agent drives the machine, the machine sees black. Clones start with the camera off." : {
 
     },
@@ -6233,9 +6200,6 @@
 
     },
     "The installation stopped, as when the Mac restarts. Resume starts it over." : {
-
-    },
-    "The keychain refused the connection: %@" : {
 
     },
     "The keychain was told not to give this Mac’s key to OSMates. Choose Allow… to be asked again, or make a new key, which every paired Mac pairs with again." : {
@@ -6438,9 +6402,6 @@
     "The sign-in didn’t finish." : {
 
     },
-    "The sign-in took too long. Try again." : {
-
-    },
     "The snapshot did not change" : {
 
     },
@@ -6516,9 +6477,6 @@
     "This Copy Only" : {
 
     },
-    "This Discord account isn’t a beta tester, or hasn’t accepted the server’s rules yet." : {
-
-    },
     "This ISO holds %@." : {
 
     },
@@ -6538,9 +6496,6 @@
 
     },
     "This Mac doesn’t support Rosetta for Linux." : {
-
-    },
-    "This Mac gets no beta update until you connect it again." : {
 
     },
     "This Mac gives a machine at most %@ of memory." : {
@@ -6668,9 +6623,6 @@
 
     },
     "This Network couldn’t change." : {
-
-    },
-    "This beta gets the betas that come after it." : {
 
     },
     "This build doesn’t send reports." : {
@@ -6834,9 +6786,6 @@
 
     },
     "Tokens" : {
-
-    },
-    "Too many tries. Wait a minute, then try again." : {
 
     },
     "Took the machine" : {
@@ -7600,9 +7549,6 @@
     "Your account, Mac names, folders and public addresses are replaced; secrets always are. Machine names couldn’t be read, so they may stay in the archive." : {
 
     },
-    "Your beta access ended." : {
-
-    },
     "Your first request names “%@” to the agent." : {
 
     },
@@ -7779,12 +7725,6 @@
 
     },
     "osmates-remoted isn’t running yet." : {
-
-    },
-    "osmates.com can’t reach Discord right now. Try again later." : {
-
-    },
-    "osmates.com’s answer doesn’t match this sign-in. Try again." : {
 
     },
     "read and write files" : {

@@ -77,13 +77,11 @@ SOAK_RUN_APP  := $(if $(SOAK_APP),$(SOAK_APP),$(SOAK_RELEASE))
 # How long `make soak-week` runs, in hours: 168 by default, 336 at most (ADR-0211).
 SOAK_HOURS    ?= 168
 
-# What `make release` makes and `make publish` uploads: VERSION is MARKETING_VERSION, CHANNEL=beta for a beta.
+# What `make release` makes and `make publish` uploads: VERSION is MARKETING_VERSION, CHANNEL=beta for a beta. Both
+# channels name their files at the downloads bucket's root, where the app's SUFeedURL is (ADR-0216).
 VERSION       ?=
 CHANNEL       ?=
-OSMATES_FEED_URL  ?= https://osmates.com/beta/appcast.xml
-OSMATES_DOWNLOADS ?= https://osmates.com/beta/files/
-# The beta's folder in the downloads bucket, which osmates.com's gated routes read (ADR-0154).
-R2_FOLDER         ?= beta/
+OSMATES_DOWNLOADS ?= https://downloads.osmates.com/
 
 # What `make fuzz` runs: seconds a target, a comma list of targets (every one when empty), and children at once
 # (ADR-0103).
@@ -459,8 +457,7 @@ mcp-conformance-locked: build
 ## A notarized DMG and its appcast in .build/release/$(VERSION) (ADR-0083).
 release: $(LIBTPMS) $(VIRGL) ## Create a signed, notarized release and appcast.
 	@test -n "$(VERSION)" || { echo "Set VERSION to MARKETING_VERSION, such as make release VERSION=0.2.0." >&2; exit 64; }
-	OSMATES_FEED_URL="$(OSMATES_FEED_URL)" OSMATES_DOWNLOADS="$(OSMATES_DOWNLOADS)" R2_FOLDER="$(R2_FOLDER)" \
-		scripts/release/release.sh $(VERSION) $(CHANNEL)
+	OSMATES_DOWNLOADS="$(OSMATES_DOWNLOADS)" scripts/release/release.sh $(VERSION) $(CHANNEL)
 
 ## APP in the release's disk image at OUT, laid out as `make release` lays it out, neither signed nor notarized: the
 ## window, its background and the volume's icon can be checked without a release (ADR-0213).
@@ -476,12 +473,13 @@ sbom: $(LIBTPMS) $(VIRGL) ## Write a disk image’s SPDX document and sources.
 cask-check: ## Check the Homebrew cask.
 	scripts/release/cask.sh check
 
-## Uploads a release to the bucket behind OSMATES_DOWNLOADS with the R2_* credentials in the environment (ADR-0154).
+## Uploads a release to the bucket behind OSMATES_DOWNLOADS with the R2_* credentials in the environment (ADR-0216).
 publish: ## Upload a prepared release.
 	@test -n "$(VERSION)" || { echo "Set VERSION to the release's, such as make publish VERSION=0.2.0." >&2; exit 64; }
-	OSMATES_DOWNLOADS="$(OSMATES_DOWNLOADS)" R2_FOLDER="$(R2_FOLDER)" scripts/release/publish.sh .build/release/$(VERSION)/feed
+	OSMATES_DOWNLOADS="$(OSMATES_DOWNLOADS)" scripts/release/publish.sh .build/release/$(VERSION)/feed
 
-## Posts a published release's notes to the OSMates Discord's #releases through DISCORD_RELEASES_WEBHOOK (ADR-0154).
+## Posts a published release's notes to the OSMates Discord's #osmates-releases through DISCORD_RELEASES_WEBHOOK
+## (ADR-0154 point 13, ADR-0216).
 announce: ## Post release notes to Discord.
 	@test -n "$(VERSION)" || { echo "Set VERSION to the release's, such as make announce VERSION=0.2.0." >&2; exit 64; }
 	scripts/release/announce.sh $(VERSION)

@@ -76,7 +76,7 @@ import Testing
         let items: [[CFString: Any]] = [
             [kSecAttrService: Self.service, kSecAttrAccount: account, kSecValueRef: mine],
             [kSecAttrService: Self.service, kSecAttrAccount: CredentialID().description, kSecValueRef: NSObject()],
-            [kSecAttrService: "com.osmates.OSMates.beta", kSecAttrAccount: account, kSecValueRef: NSObject()],
+            [kSecAttrService: "com.osmates.OSMates.account", kSecAttrAccount: account, kSecValueRef: NSObject()],
             [kSecAttrLabel: "Developer ID Application", kSecValueRef: NSObject()],
         ]
         let owned = KeychainCredentialAttributes.owned(items, service: Self.service, account: account)

@@ -88,7 +88,7 @@ import Testing
         let sparkle = FakeSparkleUpdater()
         let updater = SoftwareUpdater(
             sparkle: sparkle, channel: nil, suite: "com.osmates.tests.account.\(UUID().uuidString)")
-        updater.start(betaToken: nil)
+        updater.start()
         source.fail(with: ServiceError.launchFailed("osmatesd"))
         let model = AccountModel(source: source, updater: updater)
         await model.refresh()

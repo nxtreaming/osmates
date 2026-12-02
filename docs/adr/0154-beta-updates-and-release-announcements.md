@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-0216
 date: 2026-11-05
 ---
 
@@ -208,3 +208,7 @@ without a bot: `content` up to 2,000 characters, an embed's description up to 4,
   `make release`, `make publish` and `make announce` take the R2 values and `DISCORD_RELEASES_WEBHOOK` from the
   environment of the Mac that releases.
   A post Discord refuses fails `make announce` and leaves the release published; `make announce` posts it again.
+- Superseded by [ADR-0216](0216-one-public-appcast-for-both-channels.md) on 2026-12-03: one public appcast at
+  `https://downloads.osmates.com/appcast.xml` carries both channels, with the files at the bucket's root; the app has no
+  beta link, token or header, and Include beta versions is always shown, on by default in a beta build; osmates.com
+  gates the beta page alone, and its old feed and file addresses answer 301 there. Point 13 carries over.

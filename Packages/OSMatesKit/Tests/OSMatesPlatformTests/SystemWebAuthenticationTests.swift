@@ -24,7 +24,7 @@ import Testing
     @Test func aSchemeCallbackTakesItsScheme() throws {
         let callback = SystemWebAuthentication.sessionCallback(.customScheme("com.osmates"))
         #expect(callback.matchesURL(try #require(URL(string: "com.osmates:/oauth/callback?code=c"))))
-        #expect(!callback.matchesURL(try #require(URL(string: "osmates://beta/linked?code=c"))))
+        #expect(!callback.matchesURL(try #require(URL(string: "osmates://account/sign-in?code=c"))))
         let claimed = try #require(URL(string: "https://account.tablepro.app/oauth/callback/osmates-macos"))
         #expect(!callback.matchesURL(claimed))
     }

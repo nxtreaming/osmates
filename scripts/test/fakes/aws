@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# s3api on the folder FAKE_R2_FOLDER, each call a line in its .calls; it reaches no network.
+# s3api on the folder FAKE_R2_BUCKET, the bucket with its keys as paths, each call a line in its .calls; it reaches no
+# network.
 
-folder="${FAKE_R2_FOLDER:?set FAKE_R2_FOLDER to the fake bucket}"
+folder="${FAKE_R2_BUCKET:?set FAKE_R2_BUCKET to the fake bucket}"
 [[ "${1:-}" == s3api ]] || {
     echo "fake aws: only s3api" >&2
     exit 2
