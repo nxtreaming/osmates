@@ -146,9 +146,7 @@ final class MenuBarUITests: UITestCase {
         let statusItem = UITestSupport.statusItem(of: app)
         XCTAssertFalse(statusItem.waitForExistence(timeout: 3), "off until the person turns it on")
 
-        app.typeKey(",", modifierFlags: .command)
-        XCTAssertTrue(app.toolbars.buttons["General"].waitForExistence(timeout: 10))
-        app.toolbars.buttons["General"].click()
+        SettingsUITestSupport.open("General", in: app)
         let toggle = app.descendants(matching: .any)["settings.menuBarExtra"].firstMatch
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         let settings = app.windows.containing(.any, identifier: "settings.menuBarExtra").firstMatch

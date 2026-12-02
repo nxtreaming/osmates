@@ -105,10 +105,7 @@ final class OnboardingUITests: UITestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.element("welcome.machineName").exists })
         XCTAssertNotNil(recordedBuild())
 
-        app.typeKey(",", modifierFlags: .command)
-        let general = app.toolbars.buttons["General"]
-        XCTAssertTrue(general.waitForExistence(timeout: 10))
-        general.click()
+        SettingsUITestSupport.open("General", in: app)
         XCTAssertTrue(app.staticTexts["Running"].waitForExistence(timeout: 10))
         app.typeKey("w", modifierFlags: .command)
 

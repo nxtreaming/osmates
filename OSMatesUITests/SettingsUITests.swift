@@ -1,7 +1,7 @@
 import XCTest
 
-// The Settings window's panes in order, the tab it kept, General's background service and the Agents tab with the apps
-// agents connect through (ADR-0141, ADR-0155).
+// The Settings window's sidebar in order, the pane it kept, its search, General's background service and the Agents
+// pane with the apps agents connect through (ADR-0141, ADR-0155, ADR-0217).
 final class SettingsUITests: UITestCase {
     private var app: XCUIApplication!
     private var home: URL?
@@ -20,7 +20,7 @@ final class SettingsUITests: UITestCase {
 
     // Through the argument domain, which writes nothing to the person's defaults.
     @MainActor
-    func testAKeptTabThatIsGoneOpensGeneral() throws {
+    func testAKeptPaneThatIsGoneOpensGeneral() throws {
         app = UITestSupport.application()
         app.launchArguments += ["-SettingsPane", "license"]
         app.launch()
@@ -28,8 +28,8 @@ final class SettingsUITests: UITestCase {
 
         app.typeKey(",", modifierFlags: .command)
 
-        XCTAssertTrue(app.toolbars.buttons["Privacy"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.toolbars.buttons["License"].exists)
+        XCTAssertTrue(SettingsUITestSupport.row("Privacy", in: app).waitForExistence(timeout: 10))
+        XCTAssertFalse(SettingsUITestSupport.row("License", in: app).exists)
         XCTAssertTrue(element("settings.menuBarExtra").waitForExistence(timeout: 5))
     }
 
@@ -37,13 +37,74 @@ final class SettingsUITests: UITestCase {
     func testThePanesAreInOrder() throws {
         app = UITestSupport.launch()
         app.typeKey(",", modifierFlags: .command)
-        let buttons = SettingsUITestSupport.panes.map { app.toolbars.buttons[$0] }
-        XCTAssertTrue(buttons[0].waitForExistence(timeout: 10))
-        for (pane, button) in zip(SettingsUITestSupport.panes, buttons) {
-            XCTAssertTrue(button.exists, pane)
+        let rows = SettingsUITestSupport.panes.map { SettingsUITestSupport.row($0, in: app) }
+        XCTAssertTrue(rows[0].waitForExistence(timeout: 10))
+        for (pane, row) in zip(SettingsUITestSupport.panes, rows) {
+            XCTAssertTrue(row.exists, pane)
         }
-        let lefts = buttons.map(\.frame.minX)
-        XCTAssertEqual(lefts, lefts.sorted(), "\(SettingsUITestSupport.panes)")
+        let tops = rows.map(\.frame.minY)
+        XCTAssertEqual(tops, tops.sorted(), "\(SettingsUITestSupport.panes)")
+    }
+
+    // Typing lists what matches under its pane; choosing a result opens its pane at it, and Escape brings the panes
+    // back with that pane selected.
+    @MainActor
+    func testSearchFindsASettingAndOpensItsPane() throws {
+        app = UITestSupport.launch()
+        let window = SettingsUITestSupport.open("General", in: app)
+        let field = window.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.click()
+        field.typeText("time machine")
+        let result = element("settings.result.backUpMachines")
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        XCTAssertFalse(SettingsUITestSupport.row("Remote", in: app).exists, "results replace the panes")
+
+        result.click()
+        XCTAssertTrue(element("settings.backUpMachines").waitForExistence(timeout: 5))
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { window.title == "Storage" }, window.title)
+
+        field.click()
+        field.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(SettingsUITestSupport.row("Remote", in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(element("settings.backUpMachines").exists, "Storage stays")
+    }
+
+    @MainActor
+    func testReturnInTheFieldOpensTheFirstResult() throws {
+        app = UITestSupport.launch()
+        let window = SettingsUITestSupport.open("General", in: app)
+        let field = window.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.click()
+        field.typeText("token\r")
+        XCTAssertTrue(element("settings.remote.newToken").waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testNoResultsSaysSo() throws {
+        app = UITestSupport.launch()
+        let window = SettingsUITestSupport.open("General", in: app)
+        let field = window.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.click()
+        field.typeText("zzz")
+        XCTAssertTrue(element("settings.noResults").waitForExistence(timeout: 5))
+    }
+
+    // ⌘F shows a hidden sidebar and puts the focus in its field.
+    @MainActor
+    func testFindFocusesTheSearchField() throws {
+        app = UITestSupport.launch()
+        let window = SettingsUITestSupport.open("General", in: app)
+        app.typeKey("s", modifierFlags: [.command, .control])
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 5) { !SettingsUITestSupport.row("Privacy", in: self.app).isHittable })
+
+        app.typeKey("f", modifierFlags: .command)
+        app.typeText("ssh")
+        XCTAssertTrue(element("settings.result.sshByName").waitForExistence(timeout: 5))
+        XCTAssertEqual(window.searchFields.firstMatch.value as? String, "ssh")
     }
 
     // Status, version and the Details osmatesd gave; Unregister… asks, and Cancel leaves it running.

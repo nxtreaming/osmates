@@ -448,10 +448,7 @@ final class QuitSettingsUITests: UITestCase {
 
     @MainActor
     private func openGeneral() -> XCUIElement {
-        app.typeKey(",", modifierFlags: .command)
-        let general = app.toolbars.buttons["General"]
-        XCTAssertTrue(general.waitForExistence(timeout: 10))
-        general.click()
+        SettingsUITestSupport.open("General", in: app)
         let picker = app.descendants(matching: .any)["settings.quitChoice"].firstMatch
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         UITestSupport.reveal(picker, in: app.windows.containing(.any, identifier: "settings.quitChoice").firstMatch)

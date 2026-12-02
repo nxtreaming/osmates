@@ -1,24 +1,34 @@
 import XCTest
 
 enum SettingsUITestSupport {
-    static let panes = ["General", "Account", "Agents", "Command Line", "Remote", "Updates", "Privacy"]
+    static let panes = ["General", "Account", "Agents", "Command Line", "Remote", "Storage", "Updates", "Privacy"]
 
-    // ⌘, then the pane's toolbar button; the window is the one that holds the toolbar.
+    // ⌘, then the pane's row in the sidebar.
     @MainActor
     @discardableResult
     static func open(_ pane: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line)
         -> XCUIElement
     {
         app.typeKey(",", modifierFlags: .command)
-        let button = app.toolbars.buttons[pane]
-        XCTAssertTrue(button.waitForExistence(timeout: 10), "Settings shows \(pane)", file: file, line: line)
-        button.click()
+        let row = self.row(pane, in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "Settings shows \(pane)", file: file, line: line)
+        row.click()
         return window(of: app)
     }
 
     @MainActor
+    static func sidebar(of app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["settings.sidebar"].firstMatch
+    }
+
+    @MainActor
+    static func row(_ pane: String, in app: XCUIApplication) -> XCUIElement {
+        sidebar(of: app).staticTexts[pane].firstMatch
+    }
+
+    @MainActor
     static func window(of app: XCUIApplication) -> XCUIElement {
-        app.windows.containing(.button, identifier: "General").firstMatch
+        app.windows.containing(.any, identifier: "settings.sidebar").firstMatch
     }
 
     @MainActor
