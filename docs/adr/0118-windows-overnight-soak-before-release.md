@@ -277,12 +277,15 @@ engine's guests.
   - `KnownError.Subject.package` becomes `publisher`, beside `guid`; `KnownError.atASessionsEnd` and
     `Expectation.endedASession` carry the condition.
 
-- Point 7 is amended a third time on 2026-12-02. The third run, on a clone of a base of Windows build 26300.9457,
-  passed 58 of its first 60 cycles; the two it failed were the first two restarts after the clone's first start, each
-  on one error of the System log.
+- Points 7, 9 and 10 are amended on 2026-12-02, a third time for point 7. The third run, on a clone of a base of
+  Windows build 26300.9457, passed 58 of its first 60 cycles; the two it failed were the first two restarts after the
+  clone's first start, each on one error of the System log.
   - DistributedCOM 10005 at the first restart, "DCOM got error 1115 attempting to start the service wuauserv": DCOM
     asked for Windows Update's service to run its COM server while the restart shut Windows down. Microsoft's system
     error codes give 1115 as `ERROR_SHUTDOWN_IN_PROGRESS`, "A system shutdown is in progress", and the service control
     manager answers with it as the system shuts down (`ControlService`). The code says the cause whatever the service,
     and every restart or stop is a shutdown, signed in or not, so the entry names the code alone, at any boot. A
     10005 with another code, such as a disabled service's 1058, stays a finding.
+  - An update's wait ends at once when the machine is off, stopped as when its worker was force-quit on the Mac, and
+    not only failed; the run then ends as for a machine OSMates turned off. The third run's feature update waited
+    its whole 180 minutes for a stopped machine's guest.

@@ -1099,7 +1099,7 @@ final class ReleaseSoakRun {
         var read = ""
         var markers: Plan.UpgradeMarkers? = Plan.UpgradeMarkers("")
         let done = try await environment.eventually(timeout: Plan.Bounds.featureUpdate, every: .seconds(30)) {
-            if (try? environment.status(of: spec))?.state == .failed {
+            if (try? environment.status(of: spec))?.state.isFinal == true {
                 markers = nil
                 return true
             }
@@ -1314,14 +1314,28 @@ final class ReleaseSoakRun {
             _ = try? environment.exec(name, ["shutdown.exe", "/r", "/t", "0"])
         }
         var result = checkpoint.report.cumulativeUpdate ?? Plan.UpdateResult(outcome: .failed)
+        let spec = try windows.spec
+        var off = false
         let answered = try await environment.eventually(timeout: Plan.Bounds.cumulativeUpdate, every: .seconds(10)) {
-            (try? environment.guestOutput(name, "cmd.exe", "/c", "ver"))?.contains("Microsoft Windows") == true
+            if (try? environment.status(of: spec))?.state.isFinal == true {
+                off = true
+                return true
+            }
+            return (try? environment.guestOutput(name, "cmd.exe", "/c", "ver"))?.contains("Microsoft Windows") == true
                 && (try? WindowsServicing.rebootPending(name, in: environment)) == false
         }
         let events = (try? environment.events(of: name, after: checkpoint.mark ?? 0)) ?? []
         result.restarts = events.count { $0.contains("the guest restarted") }
         checkpoint.restartsCounted += result.restarts ?? 0
         result.minutes = Date.now.timeIntervalSince(checkpoint.updateStarted ?? .now) / 60
+        if off {
+            result.outcome = .failed
+            checkpoint.report.cumulativeUpdate = result
+            fail(
+                .update,
+                "the update ended failed after \(Int(result.minutes ?? 0)) minutes: OSMates turned the machine off")
+            throw Ended(check: .update, description: "OSMates turned \(name) off during the update")
+        }
         guard answered else {
             result.outcome = .timedOut
             checkpoint.report.cumulativeUpdate = result
