@@ -419,7 +419,8 @@ extension IntegrationTests {
                 "the copy in Downloads registered osmatesd")
             #expect(try guest.recordedBuild() == nil, "the copy in Downloads recorded a registration")
 
-            // Recorded only: reports differ on whether later launches are translocated too.
+            // Recorded only: reports differ on whether later launches are translocated too. A translocated one asks
+            // to be moved and opens no window (ADR-0213).
             try guest.forgetsTheApp()
             try guest.asUser("open \(Self.downloaded)")
             var asked = false
@@ -428,10 +429,13 @@ extension IntegrationTests {
                     asked = lines.contains { $0.text.contains("downloaded from the Internet") }
                     return asked || lines.contains { $0.text.contains("OSMates Is Not Running") }
                         || lines.contains { $0.text.contains(Self.welcome) }
+                        || lines.contains { $0.text.contains(Self.moveMessage) }
                 }, "the second launch from Downloads: \(guest.screen.textOrError())")
             if asked {
                 try await guest.answersGatekeepersQuestion()
-                #expect(try await guest.showsTheLibrary(), "the second launch: \(guest.screen.textOrError())")
+                #expect(
+                    try await guest.showsTheLibrary(orTheMoveMessage: true),
+                    "the second launch: \(guest.screen.textOrError())")
             }
             let again = try guest.isTranslocated() ? "translocated" : "in place"
             var offer = "shows neither the move message nor Register"
@@ -753,10 +757,12 @@ extension IntegrationTests {
 
             // The welcome of a first launch, or the library of a release before it, which asks to register its
             // background service (ADR-0106).
-            func showsTheLibrary() async throws -> Bool {
+            // Or, with `orTheMoveMessage`, the alert of a copy that has to move first (ADR-0213).
+            func showsTheLibrary(orTheMoveMessage: Bool = false) async throws -> Bool {
                 try await screen.shows(timeout: .seconds(90)) { lines in
                     lines.contains { $0.text.contains(ReleaseInstall.welcome) }
                         || lines.contains { $0.text.contains("OSMates Is Not Running") }
+                        || (orTheMoveMessage && lines.contains { $0.text.contains(ReleaseInstall.moveMessage) })
                 }
             }
 

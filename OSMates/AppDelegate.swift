@@ -1,5 +1,6 @@
 import AppKit
 import OSMatesApplication
+import OSMatesInterface
 import OSMatesPlatform
 import OSMatesPresentation
 import os
@@ -40,8 +41,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 for (_, agent) in followers { try? await agent.unregister() }
                 exit(reporting: failure)
             }
+        } else if OSMatesApp.mustMove {
+            askToMove()
         }
     }
+
+    // Before AppKit restores any window. The alert's modal loop would deliver the launch's open-application event, or a
+    // reopen, on which the library window opens, so this launch takes both itself (ADR-0213).
+    private func askToMove() -> Never {
+        for event in [kAEOpenApplication, kAEReopenApplication] {
+            NSAppleEventManager.shared().setEventHandler(
+                self, andSelector: #selector(ignoreLaunchEvent(_:withReply:)),
+                forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(event))
+        }
+        NSApp.activate()
+        if MoveToApplicationsAlert.ask() == .showInFinder {
+            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+        }
+        Darwin.exit(EXIT_SUCCESS)
+    }
+
+    @objc private func ignoreLaunchEvent(_ event: NSAppleEventDescriptor, withReply reply: NSAppleEventDescriptor) {}
 
     // Its failure is said and fails nothing. Already registered while launchd has no job is launchd still removing the
     // one an unregister ended, so it is tried again, before any window opens (ADR-0093 point 9).
@@ -75,7 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Logger(subsystem: "com.osmates.OSMates", category: "launch").debug(
             "launch: default \(String(describing: isDefault), privacy: .public) active \(NSApp.isActive, privacy: .public)"
         )
-        if !OSMatesApp.runsCommand {
+        if !OSMatesApp.endsBeforeWindows {
             OSMatesApp.updater.start(betaToken: OSMatesApp.beta?.token)
             AppLifetime.current?.start()
         }
@@ -83,7 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // While the menu bar extra shows, closing the library keeps OSMates open with its Dock icon (ADR-0111).
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        !(MenuBarPreference().isShown && !OSMatesApp.runsCommand)
+        !(MenuBarPreference().isShown && !OSMatesApp.endsBeforeWindows)
     }
 
     private func finish(_ operation: () throws -> Void) {

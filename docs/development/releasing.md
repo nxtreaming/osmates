@@ -124,6 +124,24 @@ git push origin v0.1.0-beta.1
 git push origin v0.1.0-beta.1^{commit}:refs/heads/site
 ```
 
+## Disk image
+
+`make release` lays out the DMG with dmgbuild 2.0.0: OSMates.app and a link to Applications at fixed places on
+`scripts/release/dmg/background.png`, a fixed window without toolbar or sidebar, and the app's icon for the volume's
+([ADR-0213](../adr/0213-drag-to-install-disk-image.md)). It installs dmgbuild, ds_store and mac_alias into
+`.build/dmgbuild` as wheels, each pinned by SHA-256 in `scripts/release/dmg/requirements.txt`, which needs CPython 3.11
+or later on the `PATH`. To check the layout without a release, lay out a built app and open the image:
+
+```sh
+make dmg                                    # the tree's build into .build/dmg/OSMates.dmg
+make dmg APP=<app> OUT=<image>              # another OSMates.app
+diskutil image attach --readOnly .build/dmg/OSMates.dmg && open /Volumes/OSMates
+```
+
+`make dmg` neither signs nor notarizes. To change the background, edit `scripts/release/dmg/background.svg`, run
+`swift scripts/release/dmg/render-background.swift` and commit the two PNGs it writes; `make test` checks they are the
+SVG's size. Finder draws the labels black over the background in both appearances, so the ground stays light.
+
 ## Signing credentials
 
 On a Mac, configure:

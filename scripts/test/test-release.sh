@@ -687,8 +687,18 @@ echo 0000 >"$BUCKET/beta/OSMates-0.3.0.dmg.sha256"
 stops "osmates-downloads has another OSMates-0.3.0.dmg"
 stops "R2_FOLDER is beta: a folder name ending in /" R2_FOLDER=beta
 
+# dmgbuild joins the disk image's background renders with tiffutil -cathidpicheck, which only warns when the second is
+# not the first at twice its size (ADR-0213).
+layout="$SCRIPTS/../release/dmg"
+pairing="$(tiffutil -cathidpicheck "$layout/background.png" "$layout/background@2x.png" -out "$WORK/background.tiff" 2>&1)"
+[[ "$pairing" != *Warning* ]] || fail "background@2x.png is not background.png at twice its size: $pairing"
+drawn="$(sed -n 's/^<svg .* width="\([0-9]*\)" height="\([0-9]*\)".*/\1 \2/p' "$layout/background.svg")"
+rendered="$(sips -g pixelWidth -g pixelHeight "$layout/background.png" | awk '/pixel/ { printf "%s%s", sep, $2; sep = " " }')"
+[[ -n "$drawn" && "$drawn" == "$rendered" ]] ||
+    fail "background.png is $rendered points, background.svg $drawn: run render-background.swift again"
+
 if [[ $failures -gt 0 ]]; then
     exit 1
 fi
 echo "release.sh's feed and downloads, its edition and date, the worker's and the official app's profiles, the notes'" \
-    "links and publish.sh: all cases passed."
+    "links, publish.sh and the disk image's background: all cases passed."

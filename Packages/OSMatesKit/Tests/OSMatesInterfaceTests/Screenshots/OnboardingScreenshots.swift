@@ -102,6 +102,28 @@ struct OnboardingScreenshots {
         try await shootDiagnostics(failing.view(refused), "failed")
     }
 
+    // MARK: - Move to Applications
+
+    // The alert's content as NSAlert lays it out, with the app's icon, which NSAlert takes from the app (ADR-0213). The
+    // compiled icon reads at once, where Icon Services draws a placeholder first.
+    @Test func moveToApplications() async throws {
+        let compiled = ProcessInfo.processInfo.environment["OSMATES_SCREENSHOT_APP"].flatMap {
+            NSImage(contentsOf: URL(filePath: $0).appending(path: "Contents/Resources/OSMates.icns"))
+        }
+        var size = CGSize.zero
+        let view: @MainActor () -> NSView = {
+            let alert = MoveToApplicationsAlert.make()
+            alert.icon = compiled ?? screenshots.appIcon
+            alert.layout()
+            let content = alert.window.contentView ?? NSView()
+            size = content.frame.size
+            content.removeFromSuperview()
+            return content
+        }
+        _ = view()
+        try expectDrawn(await screenshots.shoot(view, surface: "move-to-applications", state: "launch", size: size))
+    }
+
     // MARK: - Shooting
 
     private func shoot(

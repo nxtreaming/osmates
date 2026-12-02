@@ -13,6 +13,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # Beside this script, also when a test sources it with another ROOT.
 APPCAST="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/appcast.sh"
 CASK="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/cask.sh"
+DISK_IMAGE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/dmg.sh"
 TEAM=D7HJ5TFYCU
 NOTARY_PROFILE=osmates-notary
 SPARKLE_ACCOUNT=osmates
@@ -257,7 +258,8 @@ preflight() {
         exit 1
     fi
     appcast fetch "$OUT/feed" "$VERSION"
-    # The SBOM's tool, the source archives and the validator, before anything is notarized.
+    # dmgbuild, the SBOM's tool, the source archives and the validator, before the archive.
+    "$DISK_IMAGE" prepare
     "$ROOT/scripts/build/sbom.sh" prepare
 }
 
@@ -675,13 +677,7 @@ verify_app() {
 }
 
 make_dmg() {
-    local staging="$OUT/dmg"
-    rm -rf "$staging" "$DMG"
-    mkdir -p "$staging"
-    ditto "$OUT/export/OSMates.app" "$staging/OSMates.app"
-    ln -s /Applications "$staging/Applications"
-    diskutil image create from --format ULFO --volumeName OSMates "$staging" "$DMG"
-    rm -rf "$staging"
+    "$DISK_IMAGE" make "$OUT/export/OSMates.app" "$DMG"
     codesign --sign "$APPLICATION" --timestamp "$DMG"
     hdiutil verify "$DMG"
 }

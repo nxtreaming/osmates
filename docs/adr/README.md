@@ -222,3 +222,4 @@ and 0137 to 0140 were never used.
 | 0210 | [A Linux guest decodes video in software until a kernel it runs has virtio-media's driver; then the device is a VideoToolbox decoder on both engines](0210-video-decode-in-linux-guests.md) | proposed |
 | 0211 | [A week's soak runs one Windows clone on the engine for 7 days and judges its worker's memory by its budget and its growth](0211-week-long-soak-of-one-machine.md) | accepted |
 | 0212 | [The official app signs in to its account in osmatesd and trusts only the entitlement keys it carries](0212-account-sign-in-and-entitlements.md) | accepted |
+| 0213 | [The disk image shows the drag to Applications, and a copy opened elsewhere asks to be moved there first](0213-drag-to-install-disk-image.md) | accepted |
