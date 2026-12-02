@@ -43,7 +43,7 @@ import Testing
         #expect(throws: SoundError.notOnThisMachine) { try MachineSettingChange.microphone(true).validate(for: spec) }
         #expect(
             SoundError.notOnThisMachine.description
-                == "This Linux machine has no sound device: only machines on OSMates' own engine, and Debian 13 "
+                == "This Linux machine has no sound device: only machines on the OSMates engine, and Debian 13 "
                 + "Desktop and Omarchy machines and their clones, have one.")
     }
 

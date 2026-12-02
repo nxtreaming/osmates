@@ -63,7 +63,7 @@ extension ProcessorModelError: CustomStringConvertible {
         case .invalidMIDR(let midr):
             "0x\(String(format: "%08X", midr)) is not an Armv8 MIDR_EL1: its bits 19 to 16 are 0xF."
         case .notOnThisEngine:
-            "Virtualization.framework sets its guests' processor; only machines on OSMates' engine have a processor "
+            "Apple Virtualization sets its guests' processor; only machines on the OSMates engine have a processor "
                 + "to name."
         }
     }

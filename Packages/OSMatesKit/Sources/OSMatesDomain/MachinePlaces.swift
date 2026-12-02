@@ -53,7 +53,7 @@ public struct StartWait: Codable, Hashable, Sendable, CustomStringConvertible, H
 
     private var reason: String {
         switch limit {
-        case .macOS: "Virtualization.framework runs at most two macOS machines at once"
+        case .macOS: "Apple Virtualization runs at most two macOS machines at once"
         case .edition: "OSMates Free runs \(Self.count(Entitlement.freeMachineLimit)) at once"
         }
     }

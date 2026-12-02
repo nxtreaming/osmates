@@ -646,7 +646,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
                 let shares = servedShares?.directories.keys.sorted() ?? []
                 guard shares.isEmpty else {
                     throw VirtualizationError.suspendFailed(
-                        "Virtualization.framework did not save it while it serves its shares "
+                        "Apple Virtualization did not save it while it serves its shares "
                             + "\(shares.joined(separator: ", ")): \(error.localizedDescription)")
                 }
                 throw error
@@ -965,7 +965,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     }
 
     func perform(_ pointer: WindowPointer) async throws {
-        throw VirtualizationError.inputFailed("the window's mouse and pinch go to engine machines only")
+        throw VirtualizationError.inputFailed("the window's mouse and pinch go to machines on the OSMates engine only")
     }
 
     func releaseHeldInput() async {
@@ -1055,7 +1055,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
                 ? .whileGuestDrivesUSB : .supported
         } catch {
             return .unsupported(
-                "Virtualization.framework cannot save this machine's configuration: \(error.localizedDescription)")
+                "Apple Virtualization cannot save this machine's configuration: \(error.localizedDescription)")
         }
     }
 
@@ -1205,7 +1205,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     // guest's own eject, so the disc stays until the person ejects it.
     func insertDisc(_ disc: any PreparedDisc, into index: Int, within limit: Duration) async throws -> DiscStatus {
         guard let disc = disc as? FrameworkDisc else {
-            throw ServiceError.controlFailed("\(disc.opened.name) was not prepared for Virtualization.framework.")
+            throw ServiceError.controlFailed("\(disc.opened.name) was not prepared for Apple Virtualization.")
         }
         let controller = try discController(index)
         let uuid = drives.uuid(of: index)

@@ -408,9 +408,9 @@ extension DisplayError: CustomStringConvertible {
             "\(count) displays are not supported; use \(DisplaySpec.counts.lowerBound) to "
                 + "\(DisplaySpec.counts.upperBound)."
         case .countUnavailable:
-            "Only a machine on OSMates' engine with a display, Windows or Linux, has more than one display."
+            "Only a machine on the OSMates engine with a display, Windows or Linux, has more than one display."
         case .highDynamicRangeUnavailable:
-            "Only a machine on OSMates' engine with a display, or a Linux machine with 3D acceleration, has HDR."
+            "Only a machine on the OSMates engine with a display, or a Linux machine with 3D acceleration, has HDR."
         case .noSuchDisplay(let index, let count):
             count == 1
                 ? "The machine has one display, display 0; there is no display \(index)."

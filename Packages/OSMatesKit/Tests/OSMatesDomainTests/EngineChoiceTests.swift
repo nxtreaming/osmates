@@ -60,7 +60,7 @@ import Testing
         #expect(engine.lacks == [.rosetta, .secureBoot])
         #expect(
             engine.summary
-                == "It runs on OSMates' own engine, with the Mac's battery, back and forward mouse buttons, sound, "
+                == "It runs on the OSMates engine, with the Mac's battery, back and forward mouse buttons, sound, "
                 + "snapshots with memory and suspend, 3D acceleration, a camera, a security key and nested "
                 + "virtualization; without Rosetta and Secure Boot.")
         let offered = EngineFacts(engine: .virtualization, system: .linux)
@@ -78,7 +78,7 @@ import Testing
         #expect(linux(engine: .hypervisor).engineFacts.lacks == [.rosetta, .secureBoot])
         #expect(
             EngineFacts(engine: .virtualization, system: .macOS).summary
-                == "It runs on Virtualization.framework, with sound and snapshots with memory and suspend.")
+                == "It runs on Apple Virtualization, with sound and snapshots with memory and suspend.")
     }
 
     // 3D acceleration rules out memory snapshots and suspend, which its own line says.

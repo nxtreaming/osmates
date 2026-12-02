@@ -35,7 +35,7 @@ import Testing
         #expect(failure.code == "suspensionNotRestored")
         let problem = failure.problem.description
         #expect(problem.contains("27.0 (26A428)") && problem.contains("27.0.1 (26A434)"))
-        #expect(problem.contains("Virtualization.framework") == (machine.engine == .virtualization))
+        #expect(problem.contains("Apple Virtualization") == (machine.engine == .virtualization))
         #expect(failure.actions == [.startFromDisk(machine: "dev")])
         #expect(job.state == .failed && job.failure?.explanation == failure)
         #expect(status.detail?.contains("osmates") == false)
@@ -51,9 +51,9 @@ import Testing
         }
         #expect(
             problem(.virtualization).hasSuffix(
-                "Virtualization.framework does not load memory saved before some updates."))
+                "Apple Virtualization does not load memory saved before some updates."))
         #expect(problem(.hypervisor).hasSuffix("memory saved before some macOS updates may not load."))
-        #expect(!problem(.hypervisor).contains("Virtualization.framework"))
+        #expect(!problem(.hypervisor).contains("Apple Virtualization"))
     }
 
     @Test func memorySavedOnThisBuildOffersAStartAgainFirst() async throws {

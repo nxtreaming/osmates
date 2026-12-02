@@ -57,7 +57,7 @@ extension VirtualizationError: CustomStringConvertible {
         case .diskUnavailable(let path, let reason):
             "Cannot attach the disk image \(path): \(reason)"
         case .configurationRejected(let reason):
-            "The Virtualization framework rejected the configuration: \(reason)"
+            "Apple Virtualization rejected the configuration: \(reason)"
         case .startFailed(let reason):
             "The virtual machine could not start: \(reason)"
         case .startTimedOut(let limit):
@@ -92,7 +92,7 @@ extension VirtualizationError: CustomStringConvertible {
             "The machine's configuration has no share device tagged \(SharedFolder.tag), which the builder gives "
                 + "every machine."
         case .realTimeClockUnavailable:
-            "Virtualization.framework keeps the machine's real-time clock, which OSMates does not set."
+            "Apple Virtualization keeps the machine's real-time clock, which OSMates does not set."
         case .rosettaUnavailable(let reason):
             "Rosetta for Linux is not available: \(reason)"
         case .nestedVirtualizationUnsupported:

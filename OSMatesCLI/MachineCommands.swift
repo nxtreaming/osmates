@@ -41,7 +41,7 @@ extension VirtualMachineCommand {
                 2011 UEFI CA, as Debian's and Ubuntu's are; --no-secure-boot leaves it off. Fedora 44's is signed \
                 under the 2023 CA alone and starts without it. --secure-boot turns it on for any signed loader and is \
                 refused for an image whose loader is not signed. A Linux machine from a cloud image runs on \
-                Virtualization.framework unless --engine hypervisor puts it on OSMates' own engine, which gives it the \
+                Apple Virtualization unless --engine hypervisor puts it on the OSMates engine, which gives it the \
                 Mac's battery, back and forward mouse buttons and sound, and has no Rosetta or Secure Boot; `vm info` \
                 says which it has. \
                 ubuntu-26.04-server-iso and fedora-44-server-iso are Ubuntu Server \
@@ -51,7 +51,7 @@ extension VirtualMachineCommand {
                 itself; Fedora Workstation and CentOS Stream take their packages from the mirrors. linux-iso puts the \
                 arm64 ISO that --iso names in the machine's DVD drive, without copying it, for you to install in its \
                 window; the machine then shows how to install the guest agent. freebsd-15.1 is FreeBSD's cloud \
-                image on OSMates' own engine, set up at its first start with your SSH keys and no guest agent: reach \
+                image on the OSMates engine, set up at its first start with your SSH keys and no guest agent: reach \
                 it with ssh and its window. A Linux machine \
                 also comes from an arm64 disk image, qcow2, RAW, \
                 RAW in xz or ASIF, that --image names by its path, or by its https URL with --checksum; one that boots \
@@ -110,8 +110,9 @@ extension VirtualMachineCommand {
 
         @Option(
             help: ArgumentHelp(
-                "A Linux cloud image's engine: virtualization, the default, or hypervisor, OSMates' own, with the Mac's "
-                    + "battery, back and forward buttons and sound, without Rosetta or Secure Boot.",
+                "A Linux cloud image's engine: virtualization for Apple Virtualization, the default, or hypervisor "
+                    + "for the OSMates engine, with the Mac's battery, back and forward buttons and sound, without "
+                    + "Rosetta or Secure Boot.",
                 valueName: "engine"))
         var engine: EngineArgument?
 

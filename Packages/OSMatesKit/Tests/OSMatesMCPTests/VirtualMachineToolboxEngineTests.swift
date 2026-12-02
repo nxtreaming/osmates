@@ -28,7 +28,7 @@ import Testing
         let info = try await harness.callTool("vm_info", ["vm": "dev"])
         #expect(
             text(info).contains(
-                "It runs on OSMates' own engine, with the Mac's battery, back and forward mouse buttons, sound and "
+                "It runs on the OSMates engine, with the Mac's battery, back and forward mouse buttons, sound and "
                     + "snapshots with memory and suspend; without Rosetta and Secure Boot."),
             "\(text(info))")
         #expect(info["structuredContent"]?["configuration"]?["engine"] == "hypervisor")

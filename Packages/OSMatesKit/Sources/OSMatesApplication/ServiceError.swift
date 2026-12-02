@@ -1055,7 +1055,7 @@ extension ServiceError: CustomStringConvertible {
             Self.said("The Keychain refused the credential: \(reason)")
         case .credentialNeedsAllowlist(let machine):
             Explanation(
-                problem: "\(machine) has Open network access on Virtualization.framework, where its connections don't "
+                problem: "\(machine) has Open network access on Apple Virtualization, where its connections don't "
                     + "pass through OSMates, so no credential works there.",
                 suggestion:
                     "Set its network access to Allowed Destinations Only, allowing the credential's hosts, then "
@@ -1195,7 +1195,7 @@ extension ServiceError: CustomStringConvertible {
                     "\(name) stays suspended: its saved memory did not load (\(Self.ending(reason))). It was saved "
                     + "on macOS \(savedOn), and this Mac now runs \(runningOn); "
                     + (engine == .virtualization
-                        ? "Virtualization.framework does not load memory saved before some updates."
+                        ? "Apple Virtualization does not load memory saved before some updates."
                         : "memory saved before some macOS updates may not load."),
                 suggestion: "Start it from its disk, which discards the saved memory.",
                 actions: [.startFromDisk(machine: name)])
@@ -1439,7 +1439,7 @@ extension ServiceError: CustomStringConvertible {
     private static func macOSLimit(_ machine: String, running: [String], othersHoldSlots: Bool, canWait: Bool)
         -> Explanation
     {
-        let limit = "Virtualization.framework runs at most two macOS machines at once"
+        let limit = "Apple Virtualization runs at most two macOS machines at once"
         guard othersHoldSlots else {
             let during = running.isEmpty ? "" : " while \(names(running)) run"
             return Explanation(

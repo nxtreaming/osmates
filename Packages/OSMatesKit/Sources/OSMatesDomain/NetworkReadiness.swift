@@ -121,7 +121,7 @@ public struct HostNetworkProblem: Codable, Hashable, Sendable, CustomStringConve
         switch cause {
         case .noAnswer(let limit) where step == .startMachine:
             "The network could not start: the machine did not finish starting within \(Self.seconds(limit)), and "
-                + "Virtualization.framework starts its network through macOS's network sharing service then."
+                + "Apple Virtualization starts its network through macOS's network sharing service then."
         case .noAnswer(let limit):
             "The network could not start: macOS's network sharing service did not answer within "
                 + "\(Self.seconds(limit)) while \(stepText)."
@@ -131,7 +131,7 @@ public struct HostNetworkProblem: Codable, Hashable, Sendable, CustomStringConve
         case .refused(let status, let meaning):
             "The network could not start: vmnet refused \(stepText): \(meaning) (\(status))."
         case .disconnected(let reason):
-            "The network could not start: Virtualization.framework disconnected the machine's network as it started: "
+            "The network could not start: Apple Virtualization disconnected the machine's network as it started: "
                 + "\(reason.hasSuffix(".") ? String(reason.dropLast()) : reason)."
         case .socket(let code, let meaning) where step == .readHostAddresses:
             "The network could not start: OSMates could not read this Mac's addresses, which its filter keeps the "

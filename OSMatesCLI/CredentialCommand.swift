@@ -156,7 +156,7 @@ struct CredentialCommand: AsyncParsableCommand {
             abstract: "Grant a credential to a machine, whose programs see only its placeholder.",
             discussion: """
                 The machine's network access must allow each of the credential's hosts, and a machine on \
-                Virtualization.framework needs Allowed Destinations Only. A grant lasts 24 hours unless --for, \
+                Apple Virtualization needs Allowed Destinations Only. A grant lasts 24 hours unless --for, \
                 --until-stop or --always says otherwise; granting again renews it with the same placeholder. Programs \
                 OSMates starts in the machine find the placeholder in the credential's variable, and Node the \
                 authority's file in NODE_EXTRA_CA_CERTS.

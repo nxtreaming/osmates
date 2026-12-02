@@ -289,7 +289,7 @@ private struct MemoryRows: View {
                 .help(
                     String(
                         localized:
-                            "Virtualization.framework holds the machine’s memory in a process of its own, which Activity Monitor lists by the machine’s name.",
+                            "Apple Virtualization holds the machine’s memory in a process of its own, which Activity Monitor lists by the machine’s name.",
                         bundle: .module))
         }
         if memory.isOverBudget {

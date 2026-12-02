@@ -17,7 +17,7 @@ extension StartFailure: Error, CustomStringConvertible {
         switch self {
         case .network(let problem): problem.description
         case .machineLimit:
-            "Virtualization.framework runs at most two macOS machines at once, and refused this one."
+            "Apple Virtualization runs at most two macOS machines at once, and refused this one."
         case .noRoom(let volume, _): "\(volume) ran out of space."
         case .restoreImage(let problem): problem.description
         case .hardwareModelUnsupported: "This Mac doesn't run the machine's Mac hardware model."

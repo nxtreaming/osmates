@@ -172,18 +172,18 @@ extension VirtualMachineCommand {
                 preset turns it on. Agents can't change it or read recordings through OSMates.
 
                 --mute and --no-mute say whether the Mac plays the machine's sound; muted, the guest still plays. \
-                Machines on OSMates' own engine, Windows and Linux, and macOS machines have sound; on \
-                Virtualization.framework a Linux machine has it only as debian-13-desktop or omarchy, or a clone of \
+                Machines on the OSMates engine, Windows and Linux, and macOS machines have sound; on \
+                Apple Virtualization a Linux machine has it only as debian-13-desktop or omarchy, or a clone of \
                 one. --microphone and --no-microphone say whether the guest hears the Mac's microphone. It's off on \
-                every new machine and clone. On OSMates' own engine both apply at once: turned on while the machine \
+                every new machine and clone. On the OSMates engine both apply at once: turned on while the machine \
                 runs, macOS asks once whether OSMates may use the microphone, and the guest hears it only while it \
-                records and no agent drives the machine, and silence otherwise. On Virtualization.framework both \
+                records and no agent drives the machine, and silence otherwise. On Apple Virtualization both \
                 apply from the next start, on the Mac's default output and input, and macOS asks once when a run \
                 hears the microphone; no agent drives the machine while its run hears it, and a run started while an \
                 agent's session holds the machine records silence. Machines that agents make or clone, and throwaway \
                 runs, start muted.
 
-                --camera gives a Windows or Linux machine on OSMates' own engine a USB camera that shows the Mac's \
+                --camera gives a Windows or Linux machine on the OSMates engine a USB camera that shows the Mac's \
                 camera, at once; --no-camera, the default, takes it out. macOS asks once whether OSMates may use the \
                 camera, and the Mac's camera light is on while the guest streams. While an agent drives the machine, \
                 the guest sees black. --camera-device picks the Mac's camera by its name, such as "FaceTime HD \
@@ -224,26 +224,26 @@ extension VirtualMachineCommand {
                 when its image's loader is signed under Microsoft's 2011 UEFI CA, as Debian's and Ubuntu's are; \
                 Fedora 44's starts without it. Clones keep it.
 
-                --security-key gives a Windows or Linux machine on OSMates' engine a FIDO2 security key from its next \
-                start, for passkeys and security keys in the guest. Each time a site uses it, the machine's window \
-                asks you, and Touch ID or your Mac's password confirms it; agents can't. Its passkeys stay in this \
-                machine on this Mac. --no-security-key takes it away and erases them. Clones start without one.
+                --security-key gives a Windows or Linux machine on the OSMates engine a FIDO2 security key from its \
+                next start, for passkeys and security keys in the guest. Each time a site uses it, the machine's \
+                window asks you, and Touch ID or your Mac's password confirms it; agents can't. Its passkeys stay in \
+                this machine on this Mac. --no-security-key takes it away and erases them. Clones start without one.
 
                 --nested-virtualization lets a Windows or Linux machine run its own hypervisor from its next start, \
                 such as WSL2 and Hyper-V in Windows or KVM in Linux, on a Mac with an M3 chip or later. It's off on \
                 new machines; --no-nested-virtualization turns it off. A snapshot with memory keeps it, and a revert \
                 to one puts it back.
 
-                --displays gives a machine on OSMates' engine 1 to 4 displays from its next start. Linux draws each \
+                --displays gives a machine on the OSMates engine 1 to 4 displays from its next start. Linux draws each \
                 in a window of its own. Windows' display driver draws only the first, and with more than one, that \
                 display loses its EDID modes, 120 Hz among them.
 
-                --hdr makes a machine's display HDR from its next start, on OSMates' engine or for a Linux machine \
+                --hdr makes a machine's display HDR from its next start, on the OSMates engine or for a Linux machine \
                 with --3d: its EDID says HDR10, and a 3D scanout of 16-bit floating point shows in EDR, tone mapped \
                 to the Mac's screen. No display driver Windows or Linux has draws HDR yet, so the guest stays SDR. \
                 --no-hdr, the default, turns it off.
 
-                --processor-name renames the processor a machine on OSMates' engine shows its guest, which Windows \
+                --processor-name renames the processor a machine on the OSMates engine shows its guest, which Windows \
                 reads as the processor's name, from its next start. Its maker, speed and ID stay as they were when \
                 the machine was made.
 
@@ -254,7 +254,7 @@ extension VirtualMachineCommand {
                 revert to it or a clone of it gives back. The other options apply once the disk has grown.
 
                 A machine from a spec file changes while it runs only, and only its clipboard, shortcuts, shares, \
-                forwards, --keep-awake and, on OSMates' engine, mute, microphone and camera.
+                forwards, --keep-awake and, on the OSMates engine, mute, microphone and camera.
 
                 A clone made with --preset agent-sandbox takes no clipboard and no share.
                 """)
@@ -371,8 +371,8 @@ extension VirtualMachineCommand {
 
         @Option(
             help: ArgumentHelp(
-                "The displays of a machine on OSMates' engine, 1 to 4, from its next start; Windows draws only the "
-                    + "first.",
+                "The displays of a machine on the OSMates engine, 1 to 4, from its next start; Windows draws only "
+                    + "the first.",
                 valueName: "count"))
         var displays: Int?
 
@@ -383,7 +383,8 @@ extension VirtualMachineCommand {
 
         @Flag(
             name: .customLong("hdr"), inversion: .prefixedNo,
-            help: "An HDR display from the machine's next start, on OSMates' engine or for a Linux machine with --3d.")
+            help:
+                "An HDR display from the machine's next start, on the OSMates engine or for a Linux machine with --3d.")
         var hdr: Bool?
 
         @OptionGroup var output: OutputOptions<MachineInfo>

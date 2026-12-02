@@ -87,7 +87,7 @@ struct AgentHolding: ParsableArguments {
 
 // Displays count from 0 (ADR-0188).
 struct AgentDisplay: ParsableArguments {
-    @Option(help: "The display, from 0 by default: a Windows machine on OSMates' engine can have up to 4.")
+    @Option(help: "The display, from 0 by default: a Windows machine on the OSMates engine can have up to 4.")
     var display: Int?
 }
 

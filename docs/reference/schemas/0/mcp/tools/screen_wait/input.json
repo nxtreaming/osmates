@@ -4,7 +4,7 @@
   "additionalProperties": false,
   "properties": {
     "display": {
-      "description": "Which display, from 0 (default). A machine on OSMates' engine can have up to 4; input goes to display 0.",
+      "description": "Which display, from 0 (default). A machine on the OSMates engine can have up to 4; input goes to display 0.",
       "maximum": 3,
       "minimum": 0,
       "type": "integer"

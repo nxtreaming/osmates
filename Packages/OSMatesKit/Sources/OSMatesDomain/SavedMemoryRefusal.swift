@@ -41,7 +41,7 @@ public enum SavedMemoryRefusal: Codable, Hashable, Sendable, CustomStringConvert
     }
 
     private static let framework =
-        "Virtualization.framework does not load the saved memory of a Linux guest whose USB controller has no driver"
+        "Apple Virtualization does not load the saved memory of a Linux guest whose USB controller has no driver"
 
     public var description: String {
         switch self {

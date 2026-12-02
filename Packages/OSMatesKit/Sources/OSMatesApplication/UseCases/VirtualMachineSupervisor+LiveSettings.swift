@@ -319,7 +319,7 @@ extension VirtualMachineSupervisor {
             guard let configuration else {
                 throw ServiceError.invalidSpecification(
                     "A machine from a spec file changes only its clipboard, shares, shortcuts, forwards, its network "
-                        + "access, an engine machine's mute, microphone and camera, and whether it keeps the Mac "
+                        + "access, its mute, microphone and camera on the OSMates engine, and whether it keeps the Mac "
                         + "awake.")
             }
             // A network change writes the network's record, then the configuration, in one turn, which other network

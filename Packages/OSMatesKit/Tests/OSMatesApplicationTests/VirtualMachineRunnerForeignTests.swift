@@ -123,7 +123,7 @@ import Testing
     }
 
     @Test func aRefusedSuspendAnswersRefusedAndRunsOn() async throws {
-        engine.memorySaving = .unsupported("Virtualization.framework cannot save this machine's configuration")
+        engine.memorySaving = .unsupported("Apple Virtualization cannot save this machine's configuration")
         let (runner, machine, run, coordinator) = try await running()
         // The runner learns what the machine saves after it reports running.
         try await eventually { await runner.suspendRefusal()?.description.contains("cannot save") == true }

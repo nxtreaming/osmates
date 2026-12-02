@@ -95,7 +95,7 @@ extension IntegrationTests {
             let info = try call("vm_info", ["vm": name])
             #expect(
                 info.contains(
-                    "It runs on OSMates' own engine, with the Mac's battery, back and forward mouse buttons, sound and "
+                    "It runs on the OSMates engine, with the Mac's battery, back and forward mouse buttons, sound and "
                         + "snapshots with memory and suspend; without Rosetta and Secure Boot."),
                 "\(info)")
             try checkTheEnginesSound(of: name, image: image, environment)

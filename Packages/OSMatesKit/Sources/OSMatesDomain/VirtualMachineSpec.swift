@@ -747,16 +747,16 @@ extension VirtualMachineSpecError: CustomStringConvertible {
         case .noSuspensionPlace:
             "A machine resumes from a suspension only with a place for it."
         case .noProcessor:
-            "A machine on OSMates' engine names its processor, with its maker, name, speed and MIDR_EL1, in its "
+            "A machine on the OSMates engine names its processor, with its maker, name, speed and MIDR_EL1, in its "
                 + "configuration or in its spec file's firmware boot (ADR-0096)."
         case .invalidProcessor(let error):
             error.description
         case .basicDisplayNotHere:
-            "Only a Windows machine on OSMates' engine starts on its basic display, without its virtio GPU."
+            "Only a Windows machine on the OSMates engine starts on its basic display, without its virtio GPU."
         case .basicDisplayWithoutDisplay:
             "A machine without a display has no basic display to start on."
         case .driversNotHere:
-            "Only a Windows machine on OSMates' engine installs the app's Windows drivers."
+            "Only a Windows machine on the OSMates engine installs the app's Windows drivers."
         case .driversOnBasicDisplay:
             "A start on the basic display installs no drivers."
         case .invalidRosetta(let error):
@@ -768,9 +768,9 @@ extension VirtualMachineSpecError: CustomStringConvertible {
         case .invalidNestedVirtualization(let error):
             error.description
         case .guestToolsDiscNotHere:
-            "Only a machine on OSMates' engine, or Linux on Virtualization.framework, carries the guest tools' disc."
+            "Only a machine on the OSMates engine, or Linux on Apple Virtualization, carries the guest tools' disc."
         case .nvmeNotHere:
-            "Virtualization.framework's NVMe controller is for Linux machines only."
+            "Apple Virtualization's NVMe controller is for Linux machines only."
         }
     }
 }

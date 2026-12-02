@@ -75,7 +75,7 @@ final class AgentRecordingsUITests: UITestCase {
         }
         let header = app.descendants(matching: .any)["agents.recording.header"]
         XCTAssertTrue(header.exists)
-        for words in [name, "Linux", "Virtualization.framework"] {
+        for words in [name, "Linux", "Apple Virtualization"] {
             XCTAssertTrue(
                 header.descendants(matching: .any).matching(UITestSupport.texts("==", words)).firstMatch.exists, words)
         }

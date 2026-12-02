@@ -79,7 +79,7 @@
       "type": "object"
     },
     "engine": {
-      "description": "A Linux cloud image: hypervisor for OSMates' own engine, with battery and sound, without Rosetta; default virtualization.",
+      "description": "A Linux cloud image: virtualization for Apple Virtualization, the default, or hypervisor for the OSMates engine, with battery and sound, without Rosetta.",
       "enum": [
         "virtualization",
         "hypervisor"

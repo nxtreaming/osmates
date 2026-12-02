@@ -438,7 +438,7 @@ public enum TrajectoryBuilder {
         var sentences: [String] = []
         switch egress.logging {
         case .unseen?:
-            sentences.append("OSMates saw none of \(machine)'s network: Virtualization.framework carried it.")
+            sentences.append("OSMates saw none of \(machine)'s network: Apple Virtualization carried it.")
         case .partial?:
             sentences.append(
                 "\(machine)'s network was open, so its egress log keeps only refusals to the Mac's loopback and the "

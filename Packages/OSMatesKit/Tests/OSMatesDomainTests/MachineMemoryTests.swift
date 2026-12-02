@@ -82,7 +82,7 @@ import Testing
         #expect(
             worker.text
                 == "Memory: OSMates' process for it takes \(Self.shown(84 << 20)), within its \(Self.shown(512 << 20)) "
-                + "budget; Virtualization.framework holds the guest's \(Self.shown(4 << 30)) in a process of its own, "
+                + "budget; Apple Virtualization holds the guest's \(Self.shown(4 << 30)) in a process of its own, "
                 + "which Activity Monitor lists by the machine's name.")
         let leaking = MachineMemory(
             footprint: 600 << 20, peak: 600 << 20, budget: Self.virtualization, isOverBudget: true)

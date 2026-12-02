@@ -31,7 +31,7 @@ extension HypervisorError: CustomStringConvertible {
             "The guest raised an exception OSMates does not handle (syndrome \(String(syndrome, radix: 16)), "
                 + "address \(String(address, radix: 16)))."
         case .unsupported(let what):
-            "The Hypervisor engine does not support \(what) yet."
+            "The OSMates engine does not support \(what) yet."
         case .guestAgentUnreachable(let reason):
             "The guest agent cannot be reached: \(reason)."
         case .snapshotFailed(let reason):

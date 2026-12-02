@@ -10,7 +10,7 @@ import Testing
     static let tpm = PauseReason.tpmStateUnsaved(path: "/m/tpm", reason: "the disk is read-only")
     static let low = PauseReason.volumeLow(path: "/Volumes/Low/disk.img", resumesAt: 6 << 30)
     static let refusals: [SuspendRefusal] = [
-        .noPlace, .unsupported("Virtualization.framework cannot save this machine's configuration"), .starting,
+        .noPlace, .unsupported("Apple Virtualization cannot save this machine's configuration"), .starting,
         .notRunning, .held(low), .shuttingDown, .memoryRefused(.notToldByAgent),
         .memoryRefused(.controllersWithoutDriver(["0000:00:0b.0"])),
     ]

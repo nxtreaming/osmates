@@ -616,7 +616,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
                 localized: """
                     macOS lists this under Device Control and Data Access. OSMates then turns off the Mac’s \
                     shortcuts, such as ⌘Space and Mission Control, while a machine’s window holds the keyboard. Any \
-                    app allowed here can press buttons and type in other apps. Machines on OSMates’ own engine run \
+                    app allowed here can press buttons and type in other apps. Machines on the OSMates engine run \
                     their devices inside OSMates, so a guest that broke out of them would get the same control.
                     """)
             alert.addButton(withTitle: String(localized: "Continue"))

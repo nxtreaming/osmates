@@ -350,7 +350,7 @@ extension VirtualMachineSupervisor {
                 switch (options.basicDisplay, machine.engine) {
                 case (true, .virtualization): "\(runs), which has no basic display to start on."
                 case (true, .hypervisor): "\(runs); only a Windows machine there has a basic display to start on."
-                case (false, _): "\(runs); only a Windows machine on OSMates' engine gets the app's Windows drivers."
+                case (false, _): "\(runs); only a Windows machine on the OSMates engine gets the app's Windows drivers."
                 }
             throw ServiceError.invalidInput(refusal)
         }

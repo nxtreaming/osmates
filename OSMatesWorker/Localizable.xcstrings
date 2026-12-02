@@ -389,7 +389,7 @@
     "its spec file names no place for its memory" : {
 
     },
-    "macOS lists this under Device Control and Data Access. OSMates then turns off the Mac’s shortcuts, such as ⌘Space and Mission Control, while a machine’s window holds the keyboard. Any app allowed here can press buttons and type in other apps. Machines on OSMates’ own engine run their devices inside OSMates, so a guest that broke out of them would get the same control." : {
+    "macOS lists this under Device Control and Data Access. OSMates then turns off the Mac’s shortcuts, such as ⌘Space and Mission Control, while a machine’s window holds the keyboard. Any app allowed here can press buttons and type in other apps. Machines on the OSMates engine run their devices inside OSMates, so a guest that broke out of them would get the same control." : {
 
     },
     "the agent" : {

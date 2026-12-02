@@ -363,7 +363,7 @@ import Testing
         #expect(nat.extra?.osmates.egress == TrajectoryEgress(logging: .unseen, file: nil, lines: 0))
         #expect(
             nat.steps.first?.message.hasSuffix(
-                "output. OSMates saw none of dev's network: Virtualization.framework carried it.") == true,
+                "output. OSMates saw none of dev's network: Apple Virtualization carried it.") == true,
             "\(nat.steps.first?.message ?? "")")
         machine.engine = .hypervisor
         let engine = opening(machine)

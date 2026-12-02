@@ -238,7 +238,7 @@ public enum SoundError: Error, Equatable, Sendable, CustomStringConvertible {
     public var description: String {
         switch self {
         case .notOnThisMachine:
-            "This Linux machine has no sound device: only machines on OSMates' own engine, and Debian 13 Desktop and "
+            "This Linux machine has no sound device: only machines on the OSMates engine, and Debian 13 Desktop and "
                 + "Omarchy machines and their clones, have one."
         case .takenFromSpecFile:
             "A machine from a spec file takes its mute and microphone from the spec file when it starts."

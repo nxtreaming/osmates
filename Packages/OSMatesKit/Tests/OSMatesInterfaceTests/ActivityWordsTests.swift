@@ -77,8 +77,8 @@ import Testing
     // A recording's header names the recorded machine's system and engine in the library's words, not raw values.
     @Test func aRecordingNamesItsMachinesSystemAndEngine() {
         #expect(LibraryWords.system(.windows) == "Windows")
-        #expect(LibraryWords.engine(.virtualization) == "Virtualization.framework")
-        #expect(LibraryWords.engine(.hypervisor) == "OSMates’ own engine")
+        #expect(LibraryWords.engine(.virtualization) == "Apple Virtualization")
+        #expect(LibraryWords.engine(.hypervisor) == "OSMates")
         for engine in VirtualMachineEngineKind.allCases {
             #expect(LibraryWords.engine(engine) != engine.rawValue)
         }

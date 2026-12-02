@@ -81,7 +81,7 @@ import Testing
         let first = StartWait(running: ["mac1", "mac2"], place: 1)
         #expect(
             first.description
-                == "Waiting for mac1 or mac2 to stop: Virtualization.framework runs at most two macOS machines at once")
+                == "Waiting for mac1 or mac2 to stop: Apple Virtualization runs at most two macOS machines at once")
         #expect(first.summary == "waiting for mac1 or mac2 to stop")
         let second = StartWait(running: ["mac1"], place: 2)
         #expect(second.description.hasPrefix("Waiting for mac1 to stop:"))

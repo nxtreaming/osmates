@@ -87,7 +87,7 @@ struct FrameOption: ParsableArguments {
 
 // Displays count from 0; a Windows machine on OSMates' engine may have up to 4 (ADR-0188).
 struct DisplayOption: ParsableArguments {
-    @Option(help: "The display, from 0: a Windows machine on OSMates' engine can have up to 4.")
+    @Option(help: "The display, from 0: a Windows machine on the OSMates engine can have up to 4.")
     var display = 0
 }
 
@@ -124,8 +124,8 @@ extension VirtualMachineCommand {
 
         @Argument(
             help: """
-                The size in pixels, such as 1920x1200; a width of a multiple of 8 for Linux and on the engine, and \
-                an even height for Linux at scale 2.
+                The size in pixels, such as 1920x1200; a width of a multiple of 8 for Linux and on the OSMates \
+                engine, and an even height for Linux at scale 2.
                 """)
         var size: DisplaySize
 
@@ -319,7 +319,7 @@ extension VirtualMachineCommand {
                 Keys go as named, whatever keyboard shortcuts the machine's window uses for a person. Keys a US \
                 keyboard lacks take their W3C names: intl-backslash (next to left Shift on ISO keyboards), intl-ro, \
                 intl-yen, keypad-comma, lang1 (かな, IME on), lang2 (英数, IME off), kana-mode, convert and \
-                non-convert. Machines on Virtualization.framework have only the keys of Apple's keyboards.
+                non-convert. Machines on Apple Virtualization have only the keys of Apple's keyboards.
                 """)
 
         @OptionGroup var target: MachineArgument

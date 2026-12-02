@@ -1107,6 +1107,12 @@
     "Apple Intelligence stopped before the draft was done. Choose a system below, or try again later." : {
 
     },
+    "Apple Virtualization" : {
+
+    },
+    "Apple Virtualization holds the machine’s memory in a process of its own, which Activity Monitor lists by the machine’s name." : {
+
+    },
     "Apple did not answer" : {
 
     },
@@ -4249,12 +4255,6 @@
     "OSMates’ logs" : {
 
     },
-    "OSMates’ own engine" : {
-
-    },
-    "OSMates’ own engine lacks this for Linux." : {
-
-    },
     "Off" : {
 
     },
@@ -5362,7 +5362,7 @@
     "Secure Boot" : {
 
     },
-    "Secure Boot is set for Linux machines made from a disk image on Virtualization.framework." : {
+    "Secure Boot is set for Linux machines made from a disk image on Apple Virtualization." : {
 
     },
     "Security Key" : {
@@ -6003,6 +6003,9 @@
 
     },
     "The OSMATES disc holds OSMates' agent and the preparation." : {
+
+    },
+    "The OSMates engine lacks this for Linux." : {
 
     },
     "The Recording Can’t Be Read" : {
@@ -6685,7 +6688,10 @@
     "This frees about %@. You can’t undo this action." : {
 
     },
-    "This image doesn’t run on %@, so it keeps its own engine." : {
+    "This image doesn’t run on Apple Virtualization, so it stays on the OSMates engine." : {
+
+    },
+    "This image doesn’t run on the OSMates engine, so it stays on Apple Virtualization." : {
 
     },
     "This image has %@ locales only." : {
@@ -6694,7 +6700,7 @@
     "This image is in the library already, so the machine is made at once." : {
 
     },
-    "This image runs on Virtualization.framework only." : {
+    "This image runs on Apple Virtualization only." : {
 
     },
     "This image’s boot loader is signed only with Microsoft’s 2023 key, which no image has started with on this firmware yet, so Automatic leaves Secure Boot off. Choose On to try it." : {
@@ -7230,12 +7236,6 @@
 
     },
     "Viewed from %@" : {
-
-    },
-    "Virtualization.framework" : {
-
-    },
-    "Virtualization.framework holds the machine’s memory in a process of its own, which Activity Monitor lists by the machine’s name." : {
 
     },
     "Volume" : {

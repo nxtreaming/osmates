@@ -42,8 +42,8 @@ import Testing
         #expect(!headless.takesHighDynamicRange)
         #expect(
             DisplayError.highDynamicRangeUnavailable.description
-                == "Only a machine on OSMates' engine with a display, or a Linux machine with 3D acceleration, has HDR."
-        )
+                == "Only a machine on the OSMates engine with a display, or a Linux machine with 3D acceleration, "
+                + "has HDR.")
     }
 
     @Test func aSpecRefusesHDRWhereNoEDIDSaysIt() throws {

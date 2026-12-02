@@ -177,7 +177,7 @@ public struct UpdatePlan: Codable, Hashable, Sendable {
             return "It cannot be suspended: \(refusal)."
         }
         if item.engine, item.engineRevision != engineRevision {
-            return "This update changes OSMates' engine, which does not resume memory an earlier engine saved."
+            return "This update changes the OSMates engine, which does not resume memory an earlier engine saved."
         }
         if needed > room {
             return "The library's volume has no room for its memory."

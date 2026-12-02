@@ -60,7 +60,7 @@ public enum RosettaError: Error, Equatable, Sendable, CustomStringConvertible {
     public var description: String {
         switch self {
         case .notOnThisMachine:
-            "Rosetta runs x86_64 Linux programs, so only a Linux machine on Virtualization.framework has it."
+            "Rosetta runs x86_64 Linux programs, so only a Linux machine on Apple Virtualization has it."
         }
     }
 }

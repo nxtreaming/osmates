@@ -722,7 +722,7 @@ public struct DiagnosticsCollector: Sendable {
         }
         let streams: [(SystemLogEntry.Stream, String, Int)] = [
             (.osmates, "OSMates' processes", Cap.osmatesLog),
-            (.virtualization, "Virtualization.framework's errors and faults", Cap.virtualizationLog),
+            (.virtualization, "Apple Virtualization's errors and faults", Cap.virtualizationLog),
             (.kernel, "the kernel's lines that name OSMates", Cap.smallLog),
             (.sparkle, "the updater, Sparkle", Cap.smallLog),
         ]

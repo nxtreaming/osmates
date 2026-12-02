@@ -70,7 +70,7 @@ struct VirtualMachineConfigurationBuilder {
             configuration.platform = try makeMacPlatform(boot, for: spec)
             configuration.bootLoader = VZMacOSBootLoader()
         case .firmware:
-            throw VirtualizationError.configurationRejected("firmware machines run on the Hypervisor engine")
+            throw VirtualizationError.configurationRejected("firmware machines run on the OSMates engine")
         }
         configuration.storageDevices = try spec.disks.enumerated().map { index, disk in
             try makeDisk(disk, caching: diskCaching ?? .cached, image: index == 0 ? rootDiskImage : nil)

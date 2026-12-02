@@ -567,7 +567,7 @@ extension MachineWindowModelTests {
     // ADR-0091: a Quit's question reads whether the runner can suspend the machine now. A guest whose memory needs its
     // USB driver cannot until its agent tells (ADR-0079 point 13).
     @Test func quitPlanReadsTheRunner() async throws {
-        let unsupported = "Virtualization.framework cannot save this machine's configuration"
+        let unsupported = "Apple Virtualization cannot save this machine's configuration"
         let cases: [(MemorySaving, QuitPlan)] = [
             (.unsupported(unsupported), .ask(.shutDown(.unsupported(unsupported), cutsPower: false))),
             (.whileGuestDrivesUSB, .ask(.shutDown(.memoryRefused(.notToldByAgent), cutsPower: false))),

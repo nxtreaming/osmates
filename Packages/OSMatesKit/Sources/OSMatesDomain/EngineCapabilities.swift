@@ -135,8 +135,8 @@ extension MachineCapability {
 extension VirtualMachineEngineKind {
     public var spoken: String {
         switch self {
-        case .virtualization: "Virtualization.framework"
-        case .hypervisor: "OSMates' own engine"
+        case .virtualization: "Apple Virtualization"
+        case .hypervisor: "the OSMates engine"
         }
     }
 }

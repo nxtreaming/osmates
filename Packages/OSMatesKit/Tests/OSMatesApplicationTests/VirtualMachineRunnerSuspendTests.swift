@@ -168,7 +168,7 @@ import Testing
         await run.value
     }
 
-    static let unsupported = "Virtualization.framework cannot save this machine's configuration"
+    static let unsupported = "Apple Virtualization cannot save this machine's configuration"
 
     @Test func refusesToSuspendWhenSavingIsUnsupported() async throws {
         engine.memorySaving = .unsupported(Self.unsupported)

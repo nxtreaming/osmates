@@ -41,7 +41,7 @@ import Testing
         #expect(decoded.rosetta == true)
         #expect(
             VirtualMachineSpecError.invalidRosetta(.notOnThisMachine).description
-                == "Rosetta runs x86_64 Linux programs, so only a Linux machine on Virtualization.framework has it.")
+                == "Rosetta runs x86_64 Linux programs, so only a Linux machine on Apple Virtualization has it.")
     }
 
     @Test func aSpecFileWithoutClipboardIsOff() throws {
@@ -255,8 +255,8 @@ import Testing
         #expect(throws: VirtualMachineSpecError.noProcessor) { try machine.validate() }
         #expect(
             VirtualMachineSpecError.noProcessor.description
-                == "A machine on OSMates' engine names its processor, with its maker, name, speed and MIDR_EL1, in "
-                + "its configuration or in its spec file's firmware boot (ADR-0096).")
+                == "A machine on the OSMates engine names its processor, with its maker, name, speed and MIDR_EL1, "
+                + "in its configuration or in its spec file's firmware boot (ADR-0096).")
     }
 
     @Test func refusesAnInvalidProcessor() {

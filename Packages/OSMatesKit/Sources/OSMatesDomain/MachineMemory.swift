@@ -81,7 +81,7 @@ public struct MachineMemory: Codable, Hashable, Sendable {
         case .virtualization:
             let used = "OSMates' process for it takes \(Self.spoken(footprint)), \(limit)"
             guard isOverBudget else {
-                return "\(used); Virtualization.framework holds the guest's \(Self.spoken(budget.guestMemory)) in a "
+                return "\(used); Apple Virtualization holds the guest's \(Self.spoken(budget.guestMemory)) in a "
                     + "process of its own, which Activity Monitor lists by the machine's name."
             }
             return "\(used). \(Self.giveItBack)"

@@ -194,12 +194,12 @@ final class CreatorUITests: UITestCase {
             let engine = sheet.popUpButtons["creator.engine"]
             XCTAssertTrue(engine.waitForExistence(timeout: 5), image)
             UITestSupport.reveal(engine, in: sheet)
-            XCTAssertEqual(engine.value as? String, "Virtualization.framework", image)
+            XCTAssertEqual(engine.value as? String, "Apple Virtualization", image)
             XCTAssertTrue(sheet.popUpButtons["creator.secureBoot"].exists, image)
 
             engine.click()
-            engine.menuItems["OSMates’ own engine"].click()
-            XCTAssertEqual(engine.value as? String, "OSMates’ own engine", image)
+            engine.menuItems["OSMates"].click()
+            XCTAssertEqual(engine.value as? String, "OSMates", image)
             let note = CreatorUITestSupport.element("creator.engineNote", in: app)
             XCTAssertTrue(note.waitForExistence(timeout: 5), image)
             XCTAssertTrue(

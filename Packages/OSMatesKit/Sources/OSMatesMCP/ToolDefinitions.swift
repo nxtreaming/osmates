@@ -62,7 +62,7 @@ extension VirtualMachineToolbox {
             + "screenshot_width wide. normalized_1000: 0 to 999 across each side.", CoordinateSpace.Kind.names)
     private static let screenshotWidth = integer("The width of the screenshot the coordinates are in.", 1...8192)
     private static let display = integer(
-        "Which display, from 0 (default). A machine on OSMates' engine can have up to 4; input goes to display 0.",
+        "Which display, from 0 (default). A machine on the OSMates engine can have up to 4; input goes to display 0.",
         0...(DisplaySpec.counts.upperBound - 1))
     private static let maxLongEdge = integer("Longest side of the image in pixels; default 1280.", 256...2576)
     private static let format = string("Default jpeg.", ["jpeg", "png"])
@@ -220,8 +220,9 @@ extension VirtualMachineToolbox {
                         "An IANA time zone, such as Europe/Berlin, or for windows a Windows one; default the Mac's."),
                     "resume": boolean("Run the interrupted creation of this name again; default false."),
                     "engine": string(
-                        "A Linux cloud image: hypervisor for OSMates' own engine, with battery and sound, without "
-                            + "Rosetta; default virtualization.", VirtualMachineEngineKind.allCases.map(\.rawValue)),
+                        "A Linux cloud image: virtualization for Apple Virtualization, the default, or hypervisor "
+                            + "for the OSMates engine, with battery and sound, without Rosetta.",
+                        VirtualMachineEngineKind.allCases.map(\.rawValue)),
                     "remote_login": boolean("macos: turn on Remote Login (SSH)."),
                     "cpus": integer("The image's default: 4.", 1...32),
                     "memory_gib": integer("The image's default: 4, or 8 for macos and windows.", 1...256),
@@ -445,14 +446,14 @@ extension VirtualMachineToolbox {
                     "vm": vm,
                     "width": integer(
                         """
-                        Pixels, a multiple of 8 for Linux and on the engine, at most 4088 there; for Windows 8184, \
-                        and 16777216 pixels in all; on the Hypervisor.framework engine at least 640, and for Windows \
+                        Pixels, a multiple of 8 for Linux and on the OSMates engine, at most 4088 there; for Windows \
+                        8184, and 16777216 pixels in all; on the OSMates engine at least 640, and for Windows \
                         at least 1024 times the scale.
                         """, 320...8192),
                     "height": integer(
                         """
-                        Pixels; for Linux and on the engine at most 4095, even for Linux at scale 2; for Windows \
-                        8184; on the engine at least 480, and for Windows at least 720 times the scale.
+                        Pixels; for Linux and on the OSMates engine at most 4095, even for Linux at scale 2; for \
+                        Windows 8184; on the OSMates engine at least 480, and for Windows at least 720 times the scale.
                         """, 320...8192),
                     "scale": integer("Windows and Linux: 1 for 100%, 2 for 200%; default the machine's.", 1...2),
                 ], required: ["vm", "width", "height"]),

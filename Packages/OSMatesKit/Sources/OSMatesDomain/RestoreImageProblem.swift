@@ -31,7 +31,7 @@ public enum RestoreImageProblem: Codable, Hashable, Sendable {
                 )
             case .unreadable(let code):
                 (
-                    "Virtualization.framework could not read \(file) as a restore image (\(code)).",
+                    "Apple Virtualization could not read \(file) as a restore image (\(code)).",
                     "Download the IPSW again, or use another one."
                 )
             case .needsHostUpdate:

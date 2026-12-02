@@ -240,8 +240,8 @@ extension IntegrationTests {
 
         // SuspendRefusal's `unsupported` and `memoryRefused`, as the worker words them.
         static let refusals = [
-            "Virtualization.framework cannot save this machine's configuration",
-            "Virtualization.framework does not load the saved memory",
+            "Apple Virtualization cannot save this machine's configuration",
+            "Apple Virtualization does not load the saved memory",
         ]
 
         // Linux's and macOS's boot ID, Windows' uptime in milliseconds.

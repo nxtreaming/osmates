@@ -257,12 +257,12 @@ public enum CreatorWords {
             String(localized: "These settings are for Windows machines.", bundle: .module)
         case .secureBootNotForSystem:
             String(
-                localized: "Secure Boot is set for Linux machines made from a disk image on Virtualization.framework.",
+                localized: "Secure Boot is set for Linux machines made from a disk image on Apple Virtualization.",
                 bundle: .module)
         case .engineNotForTemplate:
-            String(localized: "This image runs on Virtualization.framework only.", bundle: .module)
+            String(localized: "This image runs on Apple Virtualization only.", bundle: .module)
         case .engineLacks:
-            String(localized: "OSMates’ own engine lacks this for Linux.", bundle: .module)
+            String(localized: "The OSMates engine lacks this for Linux.", bundle: .module)
         case .shareRefused(let reason):
             reason
         case .shareNeedsFolder(let name):

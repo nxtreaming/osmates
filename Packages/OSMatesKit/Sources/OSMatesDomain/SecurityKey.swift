@@ -70,7 +70,7 @@ public enum SecurityKeyError: Error, Equatable, Sendable, CustomStringConvertibl
     public var description: String {
         switch self {
         case .notOnThisMachine:
-            "Only a machine on OSMates' engine, Windows or Linux, has a security key."
+            "Only a machine on the OSMates engine, Windows or Linux, has a security key."
         case .notOpened(let machine, let reason):
             "The security key of \(machine) didn't start: \(reason) Turning the key off, which erases its passkeys, "
                 + "lets the machine start."

@@ -198,7 +198,7 @@ private struct Unexpected: Error {}
         let text = try #require(result.content.first.flatMap { if case .text(let text) = $0 { text } else { nil } })
         #expect(
             text.contains(
-                "Waiting for mac1 or mac2 to stop: Virtualization.framework runs at most two macOS machines at once, "
+                "Waiting for mac1 or mac2 to stop: Apple Virtualization runs at most two macOS machines at once, "
                     + "second in line."))
         #expect(result.structuredContent?["failure"] == nil)
     }

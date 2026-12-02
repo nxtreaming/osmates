@@ -21,7 +21,7 @@ import Testing
     // Each reads after "cannot be saved:" and "cannot be suspended, because".
     @Test func namesTheControllerAndTheFrameworksRule() {
         let rule =
-            "Virtualization.framework does not load the saved memory of a Linux guest whose USB controller has no driver"
+            "Apple Virtualization does not load the saved memory of a Linux guest whose USB controller has no driver"
         #expect(
             "\(SavedMemoryRefusal.controllersWithoutDriver(["0000:00:0b.0"]))"
                 == "its guest has no driver for the USB controller its keyboard and pointer use (0000:00:0b.0), and "

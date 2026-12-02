@@ -221,17 +221,17 @@ import Testing
                 == "suspended is suspended; its drivers install when it boots, after its saved memory is discarded.")
         #expect(
             await refusal("linux", StartOptions(basicDisplay: true))
-                == "linux runs on Virtualization.framework, which has no basic display to start on.")
+                == "linux runs on Apple Virtualization, which has no basic display to start on.")
         #expect(
             await refusal("linux", StartOptions(installsDrivers: true))?.hasPrefix(
-                "linux runs on Virtualization.framework") == true)
+                "linux runs on Apple Virtualization") == true)
         #expect(
             await refusal("server", StartOptions(basicDisplay: true))
-                == "server runs on OSMates' own engine; only a Windows machine there has a basic display to start on.")
+                == "server runs on the OSMates engine; only a Windows machine there has a basic display to start on.")
         #expect(
             await refusal("server", StartOptions(installsDrivers: true))
-                == "server runs on OSMates' own engine; only a Windows machine on OSMates' engine gets the app's "
-                + "Windows drivers.")
+                == "server runs on the OSMates engine; only a Windows machine on the OSMates engine gets the "
+                + "app's Windows drivers.")
         #expect(
             await refusal("temporary", StartOptions(installsDrivers: true))?.contains("installs no drivers") == true)
         #expect(

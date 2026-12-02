@@ -453,7 +453,7 @@ extension VirtualMachineRunnerNetworkTests {
         }
         try await eventually { lost() != nil }
         let reason = try #require(lost())
-        #expect(reason.contains("Virtualization.framework disconnected the machine's network as it started"))
+        #expect(reason.contains("Apple Virtualization disconnected the machine's network as it started"))
         #expect(reason.contains("The Mac's firewall"))
         machine.finish(with: .stopped)
         await run.value

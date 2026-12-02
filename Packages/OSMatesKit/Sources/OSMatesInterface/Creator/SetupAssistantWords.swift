@@ -37,9 +37,13 @@ enum SetupAssistantWords {
 
     static func adjustment(_ adjustment: MachineDraft.Adjustment) -> String {
         switch adjustment {
-        case .engine(let engine):
+        case .engine(.virtualization):
             String(
-                localized: "This image doesn’t run on \(LibraryWords.engine(engine)), so it keeps its own engine.",
+                localized: "This image doesn’t run on Apple Virtualization, so it stays on the OSMates engine.",
+                bundle: .module)
+        case .engine(.hypervisor):
+            String(
+                localized: "This image doesn’t run on the OSMates engine, so it stays on Apple Virtualization.",
                 bundle: .module)
         case .cpuCount(let asked, let given):
             String(localized: "CPUs changed from \(asked) to \(given) to fit this Mac and the system.", bundle: .module)

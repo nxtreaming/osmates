@@ -264,13 +264,13 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case .windowsChoicesNotForSystem:
             "Edition and product key are for Windows machines."
         case .secureBootNotForSystem:
-            "Secure Boot is set at creation on Linux machines made from a disk image on Virtualization.framework. A "
+            "Secure Boot is set at creation on Linux machines made from a disk image on Apple Virtualization. A "
                 + "Windows machine always has it on, a Mac checks its own startup, an installer's or another app's "
-                + "machine starts with the firmware's own store, and OSMates' own engine has none for Linux."
+                + "machine starts with the firmware's own store, and the OSMates engine has none for Linux."
         case .engineNotForTemplate(let engine):
             "This image does not run on \(engine.spoken). A Linux server from a cloud image runs on either engine."
         case .engineLacks(let capability):
-            "OSMates' own engine has no \(capability.spoken) for Linux; leave it out or use Virtualization.framework."
+            "The OSMates engine has no \(capability.spoken) for Linux; leave it out or use Apple Virtualization."
         case .shareRefused(let reason):
             reason
         case .shareNeedsFolder(let name):

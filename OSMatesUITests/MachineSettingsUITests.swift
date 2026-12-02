@@ -204,7 +204,7 @@ final class MachineSettingsUITests: UITestCase {
 
         let engine = element("settings.engine", in: window)
         XCTAssertTrue(engine.waitForExistence(timeout: 5))
-        XCTAssertEqual(UITestSupport.text(of: engine), "OSMates’ own engine")
+        XCTAssertEqual(UITestSupport.text(of: engine), "OSMates")
         let note = element("settings.engineNote", in: window)
         UITestSupport.reveal(note, in: window)
         XCTAssertTrue(UITestSupport.text(of: note).hasPrefix("With the Mac’s battery"), UITestSupport.text(of: note))

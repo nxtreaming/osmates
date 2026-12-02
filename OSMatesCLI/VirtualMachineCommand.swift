@@ -217,7 +217,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             abstract:
                 "Describe a machine: its state, system, guest agent, addresses, whether macOS lets the agent use "
                 + "accessibility features, screen, snapshots, the space its disk, its bundle and each snapshot take, "
-                + "how busy an engine machine is and how much memory OSMates takes for it.")
+                + "how busy a machine on the OSMates engine is and how much memory OSMates takes for it.")
 
         @Argument(help: "The machine's name or identifier.")
         var machine: String

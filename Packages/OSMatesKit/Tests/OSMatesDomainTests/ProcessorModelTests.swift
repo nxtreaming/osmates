@@ -77,7 +77,7 @@ import Testing
     @Test func describesEachRefusal() {
         #expect(
             ProcessorModelError.notOnThisEngine.description
-                == "Virtualization.framework sets its guests' processor; only machines on OSMates' engine have a "
+                == "Apple Virtualization sets its guests' processor; only machines on the OSMates engine have a "
                 + "processor to name.")
         #expect(
             ProcessorModelError.invalidName("").description

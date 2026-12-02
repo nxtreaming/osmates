@@ -52,8 +52,8 @@ public enum LibraryWords {
 
     public static func engine(_ engine: VirtualMachineEngineKind) -> String {
         switch engine {
-        case .virtualization: String(localized: "Virtualization.framework", bundle: .module)
-        case .hypervisor: String(localized: "OSMates’ own engine", bundle: .module)
+        case .virtualization: String(localized: "Apple Virtualization", bundle: .module)
+        case .hypervisor: String(localized: "OSMates", bundle: .module)
         }
     }
 

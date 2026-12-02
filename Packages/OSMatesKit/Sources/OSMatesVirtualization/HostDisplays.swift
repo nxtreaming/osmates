@@ -43,7 +43,7 @@ enum HostDisplays {
                 + load
         }
         return "macOS drew no frame of \(machine)'s window for \(duration.spoken): \(cause). "
-            + "Virtualization.framework shows a machine's display only in its window, so OSMates cannot read it until "
+            + "Apple Virtualization shows a machine's display only in its window, so OSMates cannot read it until "
             + "macOS draws again; the guest, its agent and exec keep working."
     }
 }

@@ -416,8 +416,8 @@ public enum USBWarning: String, Codable, Hashable, Sendable, CaseIterable {
     public var sentence: String {
         switch self {
         case .isochronous:
-            "It has isochronous endpoints, as cameras and sound devices do: a machine that doesn't run on OSMates' own "
-                + "engine may refuse it, and on the engine its video or sound can skip while the Mac is busy."
+            "It has isochronous endpoints, as cameras and sound devices do: a machine on Apple Virtualization may "
+                + "refuse it, and on the OSMates engine its video or sound can skip while the Mac is busy."
         }
     }
 
