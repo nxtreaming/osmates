@@ -502,6 +502,27 @@ struct ReleaseSoakPlanTests {
         }
     }
 
+    // Service Control Manager 7023 gives the error as `%%` and its code, which the message spells out.
+    @Test func knowsSysMainsEndWithAnInvalidHandle() {
+        func ended(_ service: String, _ error: String) -> Probe.EventGroup {
+            Self.group(
+                "Service Control Manager", 7023, level: 2,
+                message: "The \(service) service terminated with the following error: \nThe handle is invalid.",
+                properties: [service, error])
+        }
+        for kind in [Plan.Kind.restarts, .coldBoots] {
+            let judged = Plan.judgeEvents([ended("SysMain", "%%6")], during: kind)
+            #expect(judged.findings.isEmpty && judged.known.count == 1, "\(judged)")
+        }
+        // SysMain's end with another error, another service's end with this one, and an end that names no error.
+        for other in [
+            ended("SysMain", "%%1067"), ended("Windows Search", "%%6"),
+            Self.group("Service Control Manager", 7023, level: 2, properties: ["SysMain"]),
+        ] {
+            #expect(Plan.judgeEvents([other], during: .restarts).findings.map(\.check) == [.events], "\(other)")
+        }
+    }
+
     @Test func readsAPackagedServersFamily() {
         #expect(
             Plan.packageFamily(ofServer: "Microsoft.LockApp_10.0.26100.9278_neutral__cw5n1h2txyewy!WindowsDefault.m")

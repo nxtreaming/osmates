@@ -286,6 +286,12 @@ engine's guests.
     manager answers with it as the system shuts down (`ControlService`). The code says the cause whatever the service,
     and every restart or stop is a shutdown, signed in or not, so the entry names the code alone, at any boot. A
     10005 with another code, such as a disabled service's 1058, stays a finding.
+  - Service Control Manager 7023, `EVENT_SERVICE_EXIT_FAILED`, at the second restart, which ended no signed-in
+    session: SysMain ended with `ERROR_INVALID_HANDLE`, which the event's second property gives as `%%6`. No
+    Microsoft page says why SysMain ends with that code, the base's clone has not logged it with the engine idle, and
+    the runs of earlier clones, about 200 restarts and cold boots, never logged it. The entry rests on that evidence
+    alone and names SysMain and that code only; `KnownError.second` carries the code, and another service's 7023 or
+    SysMain's with another code stays a finding.
   - An update's wait ends at once when the machine is off, stopped as when its worker was force-quit on the Mac, and
     not only failed; the run then ends as for a machine OSMates turned off. The third run's feature update waited
     its whole 180 minutes for a stopped machine's guest.
