@@ -628,8 +628,9 @@ public enum ReleaseSoakPlan {
         }
     }
 
-    // An Error or Critical event of the System log that is Windows' own, with the reason: a Microsoft page, or the
-    // base's clone logging it with the engine idle. Each entry is reviewed as any change.
+    // An Error or Critical event of the System log that is Windows' own, with the reason: a Microsoft page, the base's
+    // clone logging it with the engine idle, or, where neither is had, what the runs saw of it. Each entry is reviewed
+    // as any change.
     public struct KnownError: Codable, Hashable, Sendable {
         // What the event's first property may be.
         public enum Subject: Codable, Hashable, Sendable {
@@ -658,18 +659,21 @@ public enum ReleaseSoakPlan {
         public var id: Int
         // nil: any first property.
         public var subjects: [Subject]?
+        // The whole second property, nil for any: Service Control Manager's error, `%%` and the Win32 code.
+        public var second: String?
         public var witness: Witness?
         // Only after a restart or stop that ended a signed-in session (Expectation.endedASession).
         public var atASessionsEnd: Bool
         public var reason: String
 
         public init(
-            provider: String, id: Int, subjects: [Subject]? = nil, witness: Witness? = nil,
+            provider: String, id: Int, subjects: [Subject]? = nil, second: String? = nil, witness: Witness? = nil,
             atASessionsEnd: Bool = false, reason: String
         ) {
             self.provider = provider
             self.id = id
             self.subjects = subjects
+            self.second = second
             self.witness = witness
             self.atASessionsEnd = atASessionsEnd
             self.reason = reason
@@ -703,6 +707,18 @@ public enum ReleaseSoakPlan {
             reason: "a restart or stop came while Windows Update still worked, as it does after a start of a base's "
                 + "clone some days old, and the service did not stop within its preshutdown time-out, after which "
                 + "Windows goes on with the shutdown (Microsoft's SERVICE_PRESHUTDOWN_INFO)"),
+        // Any service and any boot: every restart or stop is a shutdown, signed in or not.
+        KnownError(
+            provider: "DistributedCOM", id: 10005, subjects: [.named("1115")],
+            reason: "DCOM asked for a service's start to run a COM server while a restart or stop shut Windows down, "
+                + "and got 1115, which Microsoft's system error codes give as ERROR_SHUTDOWN_IN_PROGRESS, a system "
+                + "shutdown is in progress; the service control manager answers with it as the system shuts down "
+                + "(Microsoft's ControlService)"),
+        KnownError(
+            provider: "Service Control Manager", id: 7023, subjects: [.named("SysMain")], second: "%%6",
+            reason: "SysMain ended with ERROR_INVALID_HANDLE, which no Microsoft page explains for it, once: at the "
+                + "second restart of a fresh clone, which ended no signed-in session; earlier clones' runs, about 200 "
+                + "restarts and cold boots, never logged it, nor has the base's clone with the engine idle"),
     ]
 
     // Packages of Microsoft's two publishers, Microsoft Windows and Microsoft Corporation, and any CLSID or AppID. The
@@ -817,6 +833,9 @@ public enum ReleaseSoakPlan {
         else { return false }
         let first = group.properties.first ?? ""
         if let subjects = known.subjects, !subjects.contains(where: { matches($0, first) }) {
+            return false
+        }
+        if let second = known.second, group.properties.dropFirst().first != second {
             return false
         }
         guard let witness = known.witness else { return true }

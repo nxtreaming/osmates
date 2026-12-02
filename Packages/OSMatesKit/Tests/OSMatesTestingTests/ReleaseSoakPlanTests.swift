@@ -479,6 +479,50 @@ struct ReleaseSoakPlanTests {
         }
     }
 
+    @Test func knowsAServiceStartAShutdownRefused() {
+        func start(_ code: String, _ service: String) -> Probe.EventGroup {
+            let server = "{E60687F7-01A1-40AA-86AC-DB1CBF673334}"
+            return Self.group(
+                "Microsoft-Windows-DistributedCOM", 10005, level: 2,
+                message: "DCOM got error \"\(code)\" attempting to start the service \(service) with arguments "
+                    + "\"Unavailable\" in order to run the server:\n\(server)",
+                properties: [code, service, "Unavailable", server])
+        }
+        for kind in [Plan.Kind.restarts, .coldBoots] {
+            for ended in [true, false] {
+                let judged = Plan.judgeEvents(
+                    [start("1115", "wuauserv"), start("1115", "UsoSvc")], during: kind, endedASession: ended)
+                #expect(judged.findings.isEmpty && judged.known.count == 2, "\(judged)")
+            }
+        }
+        // A start that failed for another reason: the service disabled, or not one of Safe Mode's.
+        for code in ["1058", "1084"] {
+            let judged = Plan.judgeEvents([start(code, "wuauserv")], during: .restarts, endedASession: true)
+            #expect(judged.findings.map(\.check) == [.events], "\(code)")
+        }
+    }
+
+    // Service Control Manager 7023 gives the error as `%%` and its code, which the message spells out.
+    @Test func knowsSysMainsEndWithAnInvalidHandle() {
+        func ended(_ service: String, _ error: String) -> Probe.EventGroup {
+            Self.group(
+                "Service Control Manager", 7023, level: 2,
+                message: "The \(service) service terminated with the following error: \nThe handle is invalid.",
+                properties: [service, error])
+        }
+        for kind in [Plan.Kind.restarts, .coldBoots] {
+            let judged = Plan.judgeEvents([ended("SysMain", "%%6")], during: kind)
+            #expect(judged.findings.isEmpty && judged.known.count == 1, "\(judged)")
+        }
+        // SysMain's end with another error, another service's end with this one, and an end that names no error.
+        for other in [
+            ended("SysMain", "%%1067"), ended("Windows Search", "%%6"),
+            Self.group("Service Control Manager", 7023, level: 2, properties: ["SysMain"]),
+        ] {
+            #expect(Plan.judgeEvents([other], during: .restarts).findings.map(\.check) == [.events], "\(other)")
+        }
+    }
+
     @Test func readsAPackagedServersFamily() {
         #expect(
             Plan.packageFamily(ofServer: "Microsoft.LockApp_10.0.26100.9278_neutral__cw5n1h2txyewy!WindowsDefault.m")
