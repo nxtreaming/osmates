@@ -1,7 +1,7 @@
 {
   "name": "osmates",
   "owner": {
-    "name": "Ngo Quoc Dat"
+    "name": "TablePro"
   },
   "metadata": {
     "description": "OSMates' plugin for Claude Code: a skill that drives virtual machines with the osmates agent commands."

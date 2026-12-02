@@ -27,7 +27,7 @@ OSMATES_WORKER_PROFILE =
 OSMATES_APP_PROFILE =
 OSMATES_APP_ENTITLEMENTS = OSMates/OSMates.entitlements
 // The app's and the worker's About panels show it.
-OSMATES_COPYRIGHT = Copyright © 2026 Ngo Quoc Dat. Released under the MIT License.
+OSMATES_COPYRIGHT = Copyright © 2026 TablePro. Released under the MIT License.
 
 SWIFT_VERSION = 6.0
 SWIFT_APPROACHABLE_CONCURRENCY = YES

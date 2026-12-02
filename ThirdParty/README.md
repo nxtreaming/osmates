@@ -74,7 +74,7 @@ Unicode CLDR's `windowsZones` maps your Mac's time zone to Windows' under Unicod
 | Field | What it holds |
 | --- | --- |
 | `name` | the name the window shows |
-| `supplier` | SPDX's `Organization: <name>` or `Person: <name>`; for a fork, OSMates', `Person: Ngo Quoc Dat` |
+| `supplier` | SPDX's `Organization: <name>` or `Person: <name>`; for a fork, OSMates', `Organization: TablePro` |
 | `version` | a version or a commit, `{"packageResolved": "<identity>"}` for a Swift package, or `{"toolchain": "rust"}`, `"rust-llvm"` or `"llvm-mingw-llvm"` for what the build reads from the pinned toolchains; absent when nobody pins one |
 | `homepage` | the project's page |
 | `source` | `url` and, for a file OSMates downloads or carries, its `sha256` |

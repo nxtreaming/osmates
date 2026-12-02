@@ -74,7 +74,7 @@ struct BundleCommand: ParsableCommand {
         else { throw ValidationError("LICENSE is not the MIT License with a copyright line.") }
         return SBOMBuilder.App(
             version: version, commit: commit, license: "MIT",
-            copyright: String(copyright).replacing("(c)", with: "©"), supplier: "Person: Ngo Quoc Dat",
+            copyright: String(copyright).replacing("(c)", with: "©"), supplier: "Organization: TablePro",
             agreement: agreement.map { URL(filePath: $0) })
     }
 }

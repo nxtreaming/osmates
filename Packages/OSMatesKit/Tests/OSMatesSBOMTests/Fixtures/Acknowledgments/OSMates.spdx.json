@@ -96,7 +96,7 @@
   "packages" : [
     {
       "SPDXID" : "SPDXRef-OSMates",
-      "copyrightText" : "Copyright © 2026 Ngo Quoc Dat",
+      "copyrightText" : "Copyright © 2026 TablePro",
       "downloadLocation" : "NOASSERTION",
       "filesAnalyzed" : false,
       "licenseConcluded" : "NOASSERTION",

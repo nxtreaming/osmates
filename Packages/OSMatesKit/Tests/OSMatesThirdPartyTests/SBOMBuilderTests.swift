@@ -27,8 +27,8 @@ import Testing
         let memchr = try crate("memchr", "2.8.3", "Unlicense/MIT")
         return SBOMBuilder.Inputs(
             app: .init(
-                version: "0.1.0", commit: "fafaafd", license: "MIT", copyright: "Copyright © 2026 Ngo Quoc Dat",
-                supplier: "Person: Ngo Quoc Dat"),
+                version: "0.1.0", commit: "fafaafd", license: "MIT", copyright: "Copyright © 2026 TablePro",
+                supplier: "Organization: TablePro"),
             manifests: try ComponentManifest.load(from: repository.appending(path: "ThirdParty")),
             thirdParty: repository.appending(path: "ThirdParty"),
             packageResolved: try PackageResolved.decoded(
@@ -176,7 +176,7 @@ import Testing
         let upstream = try #require(document.package("SPDXRef-Upstream-\(id)"))
 
         #expect(package.versionInfo == commit && package.purl == "pkg:github/osmates/\(id)@\(commit)")
-        #expect(package.supplier == "Person: Ngo Quoc Dat" && package.originator == "Organization: freedesktop.org")
+        #expect(package.supplier == "Organization: TablePro" && package.originator == "Organization: freedesktop.org")
         #expect(package.downloadLocation == "https://github.com/osmates/\(id)/archive/\(commit).tar.gz")
         #expect(package.checksum("SHA256") == manifest.source?.sha256)
         #expect(package.comment?.contains(fork.upstream.commit) == true)
@@ -241,7 +241,7 @@ import Testing
         let document = try Self.bundle().document
 
         #expect(document.package(OSMatesElement.app)?.licenseDeclared == "MIT")
-        #expect(document.package(OSMatesElement.app)?.copyrightText == "Copyright © 2026 Ngo Quoc Dat")
+        #expect(document.package(OSMatesElement.app)?.copyrightText == "Copyright © 2026 TablePro")
     }
 
     // The official app carries the private package, which its license agreement covers with the app as a whole; the

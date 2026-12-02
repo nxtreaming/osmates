@@ -6,7 +6,7 @@ Gem::Specification.new do |spec|
   spec.summary = "A Vagrant provider for OSMates machines on Apple silicon Macs."
   spec.description = "Makes Vagrant machines as OSMates clones of a template or of a box's disk, and drives them " \
                      "with the osmates command line."
-  spec.authors = ["Ngo Quoc Dat"]
+  spec.authors = ["TablePro"]
   spec.license = "MIT"
   spec.homepage = "https://osmates.com"
   spec.metadata = {

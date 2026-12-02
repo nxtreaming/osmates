@@ -1713,7 +1713,7 @@ extension IntegrationTests {
                 }
             }
             #expect(
-                fields["version"] == ["OSMates", release, agent.version, "osmates-agent.exe", "Ngo Quoc Dat"],
+                fields["version"] == ["OSMates", release, agent.version, "osmates-agent.exe", "TablePro"],
                 "\(output)")
             #expect(fields["sha256"] == [agent.sha256], "\(output)")
             if let publisher = IntegrationEnvironment.windowsAgentPublisher {

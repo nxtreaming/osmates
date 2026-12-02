@@ -146,7 +146,7 @@ final class AcknowledgmentsUITests: UITestCase {
         menu.click()
         menu.menuItems["About OSMates"].click()
 
-        let copyright = app.staticTexts["Copyright © 2026 Ngo Quoc Dat. Released under the MIT License."]
+        let copyright = app.staticTexts["Copyright © 2026 TablePro. Released under the MIT License."]
         XCTAssertTrue(copyright.waitForExistence(timeout: 5))
         let credits = app.textViews.matching(NSPredicate(format: "value CONTAINS 'Help > Acknowledgments'")).firstMatch
         XCTAssertTrue(credits.exists)

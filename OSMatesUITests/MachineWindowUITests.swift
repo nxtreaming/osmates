@@ -576,7 +576,7 @@ final class EngineWindowUITests: EngineWindowUITestCase {
         XCTAssertTrue(worker.staticTexts["OSMates"].exists)
         XCTAssertFalse(worker.staticTexts["OSMatesWorker"].exists)
         XCTAssertFalse(worker.staticTexts.matching(UITestSupport.texts("CONTAINS", "(\(version))")).firstMatch.exists)
-        XCTAssertTrue(worker.staticTexts["Copyright © 2026 Ngo Quoc Dat. Released under the MIT License."].exists)
+        XCTAssertTrue(worker.staticTexts["Copyright © 2026 TablePro. Released under the MIT License."].exists)
         worker.typeKey("w", modifierFlags: .command)
     }
 
