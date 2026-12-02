@@ -15,8 +15,6 @@ public struct WindowsImportFirmware: Sendable {
 }
 
 public protocol MachineStore: Sendable {
-    // The library on the startup volume, in Application Support.
-    var library: URL { get }
     // Every library machine whose volume is attached. A bundle counts only under its identifier's name, in the one
     // library that holds that identifier: a copy Finder made, there or on another volume, stays out (ADR-0159).
     func machines() async throws -> [MachineConfiguration]

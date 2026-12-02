@@ -34,7 +34,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     // a network of its worker's own, which follows the Mac's uplink (ADR-0078); a filtered run's attachment is a file
     // handle through the worker's filter (ADR-0086). A network that does not start throws NetworkSetupError.
     public typealias NetworkBinder =
-        @MainActor (NetworkAttachment, NetworkLease?, GuestOperatingSystem?, EgressPath) async throws -> NetworkBinding
+        @MainActor (NetworkAttachment, NetworkLease?, EgressPath) async throws -> NetworkBinding
 
     // Supplied by the composition root, because windows belong to the app; with the person's way to the guest.
     public typealias DisplayPresenter = @MainActor (NSView, VirtualMachineSpec, VirtualizationDisplayInput) -> Void
@@ -194,10 +194,10 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         }
         var networkBinding: (binding: NetworkBinding, rebind: VirtualizationMachine.Rebind)?
         if let network = spec.network {
-            let (bindNetwork, system) = (bindNetwork, spec.system)
+            let bindNetwork = bindNetwork
             networkBinding = (
-                try await bindNetwork(network, sharedNetwork, system, networkPath),
-                rebind: { lease in try await bindNetwork(network, lease, system, networkPath) }
+                try await bindNetwork(network, sharedNetwork, networkPath),
+                rebind: { lease in try await bindNetwork(network, lease, networkPath) }
             )
         }
         // An installer's console input types into a pipe of its own (ADR-0156).

@@ -9,14 +9,12 @@ import Testing
 // A handler that echoes a CBOR request at once, or waits for the person until the test answers or the platform
 // cancels.
 final class FakeCommandHandler: CTAPCommandHandler, Sendable {
-    private let state = Mutex<(waits: Bool, waiting: CheckedContinuation<Data, Never>?, requests: [Data])>(
-        (false, nil, []))
+    private let state = Mutex<(waits: Bool, waiting: CheckedContinuation<Data, Never>?)>((false, nil))
 
     init(waits: Bool = false) {
         state.withLock { $0.waits = waits }
     }
 
-    var requests: [Data] { state.withLock { $0.requests } }
     var isWaiting: Bool { state.withLock { $0.waiting != nil } }
 
     func answer(_ response: Data) {
@@ -27,10 +25,7 @@ final class FakeCommandHandler: CTAPCommandHandler, Sendable {
     }
 
     func handle(_ request: Data, waiting: @escaping @Sendable (Bool) -> Void) async -> Data {
-        let waits = state.withLock { state in
-            state.requests.append(request)
-            return state.waits
-        }
+        let waits = state.withLock { $0.waits }
         guard waits else { return Data([0]) + request }
         waiting(true)
         defer { waiting(false) }

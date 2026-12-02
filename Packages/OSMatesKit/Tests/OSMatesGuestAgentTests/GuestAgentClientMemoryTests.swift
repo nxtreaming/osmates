@@ -3,8 +3,6 @@ import OSMatesApplication
 import OSMatesDomain
 import Testing
 
-@testable import OSMatesGuestAgent
-
 // session/state's usableMemory, a macOS guest's hw.memsize_usable (ADR-0177): bytes when it says them, nothing when it
 // does not, and an agent that says it can use none breaks the protocol.
 @Suite(.timeLimit(.minutes(1))) struct GuestAgentClientMemoryTests {

@@ -10,7 +10,6 @@
     }
 
     public struct ShownFrame: Sendable {
-        public var frame: FrameID
         // The display's whole image, before any cut or key.
         public var image: CGImage
         // When it reaches the screen: the time the layer took it and the display link's target after it.

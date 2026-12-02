@@ -566,12 +566,6 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         set { state.withLock { $0.desktopRefusals = newValue } }
     }
 
-    // The scale the user's session draws at, which it took when the user signed in.
-    public var sessionScale: Int {
-        get { state.withLock { $0.sessionScale } }
-        set { state.withLock { $0.sessionScale = newValue } }
-    }
-
     // A user takes the scale display/set last set when they sign in.
     public func signIn(_ user: String) {
         state.withLock { state in
@@ -1054,12 +1048,6 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         set { state.withLock { $0.probeOutcome = newValue } }
     }
 
-    // What the guest's own name servers answer.
-    public var lookups: [NameLookup] {
-        get { state.withLock { $0.lookups } }
-        set { state.withLock { $0.lookups = newValue } }
-    }
-
     // The targets of each check, once asked.
     public var networkChecks: [[String]] {
         state.withLock { $0.networkChecks }
@@ -1171,12 +1159,6 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
 
     public var replays: [[ShareReplay]] {
         state.withLock { $0.replays }
-    }
-
-    // False answers as a guest whose client still reads an older time than the Mac's.
-    public var replaysFresh: Bool {
-        get { state.withLock { $0.replaysFresh } }
-        set { state.withLock { $0.replaysFresh = newValue } }
     }
 
     public func mountShares(generation: String, names: [String], force: Bool) async throws -> ShareMount {

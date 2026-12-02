@@ -210,7 +210,7 @@ public enum ImportFixtures {
     }
 
     // A descriptor file and its flat extent, as monolithicFlat writes them.
-    public static func flatVMDK(_ disk: Data, name: String, flatName: String) -> (descriptor: Data, flat: Data) {
+    public static func flatVMDK(_ disk: Data, flatName: String) -> (descriptor: Data, flat: Data) {
         (
             descriptorText(capacity: disk.count / sector, type: "FLAT", file: flatName, createType: "monolithicFlat"),
             disk

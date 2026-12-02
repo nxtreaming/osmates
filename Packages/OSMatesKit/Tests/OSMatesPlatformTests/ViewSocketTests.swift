@@ -1,6 +1,5 @@
 import Darwin
 import Foundation
-import OSMatesApplication
 import OSMatesDomain
 import Testing
 

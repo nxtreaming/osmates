@@ -28,7 +28,7 @@ extension VirtualMachineRunner {
         guard origin == .agent else {
             try await withInputTurnWhileRunning {
                 let actions = try mapped(actions, on: layout, by: caller)
-                try await perform(inTurn: actions, by: caller, origin: origin, frame: frame, layout: layout)
+                try await perform(inTurn: actions, by: caller, frame: frame, layout: layout)
             }
             return
         }
@@ -121,8 +121,7 @@ extension VirtualMachineRunner {
     }
 
     private func perform(
-        inTurn actions: [InputAction], by caller: InputCaller, origin: InputOrigin, frame: FrameID?,
-        layout: GuestTyping?
+        inTurn actions: [InputAction], by caller: InputCaller, frame: FrameID?, layout: GuestTyping?
     ) async throws {
         _ = try await checkPoints(of: actions, frame: frame)
         // Before they go: of a list that fails part way, any may have.

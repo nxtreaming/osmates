@@ -1,6 +1,5 @@
 import ApplicationServices
 import OSMatesDomain
-import OSMatesPresentation
 import XCTest
 
 // The library window against the build's daemon: its sidebar, toolbar and menus (ADR-0047, ADR-0155). A machine's

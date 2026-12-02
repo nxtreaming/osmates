@@ -219,8 +219,7 @@ import Testing
 
     @Test func aMissingExtentIsAMissingFile() throws {
         let folder = try ImportTestFolder()
-        let (descriptor, _) = ImportFixtures.flatVMDK(
-            ImportFixtures.patterned(), name: "disk.vmdk", flatName: "disk-flat.vmdk")
+        let (descriptor, _) = ImportFixtures.flatVMDK(ImportFixtures.patterned(), flatName: "disk-flat.vmdk")
         try folder.write("disk.vmdk", descriptor)
         #expect(throws: ImportProblem.missingFile("disk-flat.vmdk")) {
             try VMDKDisk(top: "disk.vmdk", files: folder.named())

@@ -3,8 +3,6 @@ import OSMatesApplication
 import OSMatesDomain
 import Testing
 
-@testable import OSMatesGuestAgent
-
 // keyboard/layout, which the worker types on; the guest is untrusted, so only what a layout's keys can be is kept
 // (ADR-0115).
 extension GuestAgentClientTests {

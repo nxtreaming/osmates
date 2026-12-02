@@ -49,7 +49,7 @@ struct NetworkBinder {
     // that network (ADR-0148). The framework's NAT takes no external interface, so it can follow no VPN.
     @MainActor
     func bind(
-        _ attachment: NetworkAttachment, lease: NetworkLease?, system: GuestOperatingSystem?, path: EgressPath
+        _ attachment: NetworkAttachment, lease: NetworkLease?, path: EgressPath
     ) async throws -> VirtualizationEngine.NetworkBinding {
         let uplink = hostNetwork.uplink()
         if path == .filtered {

@@ -190,9 +190,6 @@
     }
 
     @Suite struct FrameDifferenceTests {
-        let white: (red: UInt8, green: UInt8, blue: UInt8) = (255, 255, 255)
-        let black: (red: UInt8, green: UInt8, blue: UInt8) = (0, 0, 0)
-
         func frame(width: Int = 40, height: Int = 20, black area: DisplayRect? = nil) -> CGImage? {
             var bytes: [UInt8] = []
             for y in 0..<height {

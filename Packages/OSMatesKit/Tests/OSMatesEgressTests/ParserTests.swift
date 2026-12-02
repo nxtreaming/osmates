@@ -390,7 +390,7 @@ struct SeededGenerator: RandomNumberGenerator {
         let destination = ipv6 ? EgressFilterTests.remote6 : EgressFilterTests.remote4
         let syn = EgressFilterTests.tcpFrame(to: destination, port: 443)
         let parsed = try #require(TestFrames.parsed(syn))
-        let reset = try #require(syn.withUnsafeBytes { ReplyFrames.reset(answering: $0, parsed) })
+        let reset = try #require(ReplyFrames.reset(answering: parsed))
         let resetParsed = try #require(TestFrames.parsed(reset))
         #expect(reset.withUnsafeBytes { Checksum.isValid($0, resetParsed.ip!) })
         let udp = TestFrames.udp(
@@ -407,7 +407,7 @@ struct SeededGenerator: RandomNumberGenerator {
     @Test func resetToASynFollowsRFC9293() throws {
         let syn = EgressFilterTests.tcpFrame(to: EgressFilterTests.remote4, port: 443, sequence: 41)
         let parsed = try #require(TestFrames.parsed(syn))
-        let reset = try #require(TestFrames.parsed(syn.withUnsafeBytes { ReplyFrames.reset(answering: $0, parsed) }!))
+        let reset = try #require(TestFrames.parsed(ReplyFrames.reset(answering: parsed)!))
         #expect(reset.tcp?.sequence == 0)
         #expect(reset.tcp?.acknowledgment == 42)
         #expect(reset.tcp?.flags == [.rst, .ack])

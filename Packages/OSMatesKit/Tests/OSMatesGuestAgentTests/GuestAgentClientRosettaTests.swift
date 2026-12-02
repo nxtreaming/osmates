@@ -3,8 +3,6 @@ import OSMatesApplication
 import OSMatesDomain
 import Testing
 
-@testable import OSMatesGuestAgent
-
 // rosetta/register, `again` only after a restore; the guest's refusal is its words, cut as every message is (ADR-0134).
 extension GuestAgentClientTests {
     @Test func registersRosetta() async throws {

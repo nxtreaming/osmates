@@ -392,23 +392,23 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         let restricted = state.policy.mode != .open
         // In place: a copy would make the guard's learned sets copy themselves on every frame.
         if case .drop(let reason)? = state.guardian?.checkOrigin(frame, parsed) {
-            refuse(&state, reason: reason, parsed: parsed, now: now)
+            refuse(&state, reason: reason, parsed: parsed)
             return .drop
         }
         guard let guardian = state.guardian else { return .drop }
         if let ip = parsed.ip, let stop = boundary(frame, ip, guardian, state.hosts) {
-            if case .refused(let reason) = stop { refuse(&state, reason: reason, parsed: parsed, now: now) }
+            if case .refused(let reason) = stop { refuse(&state, reason: reason, parsed: parsed) }
             return .drop
         }
         if restricted, case .drop(let reason) = guardian.checkDestination(frame, parsed) {
-            refuse(&state, reason: reason, parsed: parsed, now: now)
+            refuse(&state, reason: reason, parsed: parsed)
             return .drop
         }
         guard let ip = parsed.ip else { return .pass }
         // MLD carries a hop-by-hop Router Alert (RFC 3810 5), the one option the link's own messages need.
         if ip.hasOnlyRouterAlert, guardian.isListenerMessage(ip) { return .pass }
         if restricted, ip.hasOptions || ip.isFragment {
-            refuse(&state, reason: .notInspectable, parsed: parsed, now: now)
+            refuse(&state, reason: .notInspectable, parsed: parsed)
             return .drop
         }
         if guardian.staysOnLink(frame, parsed, ip, fromGuest: true) {
@@ -417,7 +417,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         }
         if parsed.destination.isGroup || guardian.isGroupAddress(ip.destination) {
             guard restricted else { return .pass }
-            refuse(&state, reason: .link, parsed: parsed, now: now)
+            refuse(&state, reason: .link, parsed: parsed)
             return .drop
         }
         let gateway = gatewayAddress(state, ipv6: ip.source.isIPv6)
@@ -436,7 +436,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             return divert(
                 frame, parsed, ip, tcp, kind: .revocation, rule: nil, name: nil, &state, now: now, injected: &injected)
         default:
-            let outcome = flowFromGuest(frame, parsed, ip, gateway: gateway, &state, now: now, injected: &injected)
+            let outcome = flowFromGuest(frame, parsed, ip, &state, now: now, injected: &injected)
             return clamped(outcome, frame, parsed, ip, &state, now: now)
         }
     }
@@ -463,8 +463,8 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
     }
 
     private func flowFromGuest(
-        _ frame: UnsafeRawBufferPointer, _ parsed: ParsedFrame, _ ip: IPHeader, gateway: HostAddress?,
-        _ state: inout State, now: UInt64, injected: inout [[UInt8]]
+        _ frame: UnsafeRawBufferPointer, _ parsed: ParsedFrame, _ ip: IPHeader, _ state: inout State,
+        now: UInt64, injected: inout [[UInt8]]
     ) -> Outcome {
         guard let key = Self.key(ip, fromGuest: true, linkPeer: parsed.destination, macMAC: state.guardian?.macMAC)
         else {
@@ -542,7 +542,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             return .drop
         }
         state.allowed += 1
-        state.pending.append(connectionRecord(key, flow, decision: .allowed, reason: verdict.reason, now: now))
+        state.pending.append(connectionRecord(key, flow, decision: .allowed, reason: verdict.reason))
         if !(state.guardian?.isOnLink(ip.destination) ?? true), state.unansweredSince == nil {
             state.unansweredSince = now
         }
@@ -615,7 +615,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
                 flow.nameSource = .serverName
                 flow.rule = rule
                 if state.names.holds(name, at: key.remote, now: now) {
-                    return releaseHeld(key, &flow, &state, now: now)
+                    return releaseHeld(key, &flow, &state)
                 }
                 // Resolved off the pump; the flow stays held meanwhile, and its retransmissions wait.
                 resolveHeld(key, name: name, reachesBeyond: state.network?.mode != .hostOnly)
@@ -624,12 +624,12 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         }
     }
 
-    private func releaseHeld(_ key: FlowKey, _ flow: inout Flow, _ state: inout State, now: UInt64) -> Outcome {
+    private func releaseHeld(_ key: FlowKey, _ flow: inout Flow, _ state: inout State) -> Outcome {
         flow.decision = .allowed
         // Until now the server had nothing past the SYN, where a RST to it belongs (RFC 5961 3.2).
         if let hold = flow.hold { flow.guestNext = hold.end }
         state.allowed += 1
-        state.pending.append(connectionRecord(key, flow, decision: .allowed, reason: .rule, now: now))
+        state.pending.append(connectionRecord(key, flow, decision: .allowed, reason: .rule))
         return .release(flow.hold?.frames ?? [])
     }
 
@@ -639,7 +639,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
     ) -> Outcome {
         flow.decision = .refused(reason)
         state.refused += 1
-        state.pending.append(connectionRecord(key, flow, decision: .refused, reason: reason, now: now))
+        state.pending.append(connectionRecord(key, flow, decision: .refused, reason: reason))
         if let resets = resets(of: key, flow, guardian: state.guardian, macs: (parsed.source, parsed.destination)) {
             if allowReply(&state, now: now) { injected.append(resets.toGuest) }
             return .replace(resets.toRemote)
@@ -676,13 +676,13 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
                 flow.decision = .allowed
                 if let hold = flow.hold { flow.guestNext = hold.end }
                 state.allowed += 1
-                state.pending.append(connectionRecord(key, flow, decision: .allowed, reason: .rule, now: now))
+                state.pending.append(connectionRecord(key, flow, decision: .allowed, reason: .rule))
                 toRemote = flow.hold?.frames ?? []
             } else {
                 flow.decision = .refused(.addressMismatch)
                 state.refused += 1
                 state.pending.append(
-                    connectionRecord(key, flow, decision: .refused, reason: .addressMismatch, now: now))
+                    connectionRecord(key, flow, decision: .refused, reason: .addressMismatch))
                 if let resets = resets(of: key, flow, guardian: state.guardian) {
                     toRemote = [resets.toRemote]
                     if allowReply(&state, now: now) { injected.append(resets.toGuest) }
@@ -709,7 +709,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             machine: machine, resolves: state.network?.mode != .hostOnly, routed: state.credentials?.hosts ?? [])
         switch action {
         case .pass:
-            return flowFromGuest(frame, parsed, ip, gateway: gateway, &state, now: now, injected: &injected)
+            return flowFromGuest(frame, parsed, ip, &state, now: now, injected: &injected)
         case .forward(let server, let changed):
             if server == ip.destination, changed == nil { return .pass }
             return .replace(
@@ -818,7 +818,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             guard query.opcode == 0, let asked = DNSForwarder.asked(in: query) else {
                 return (nil, DNSMessage.answer(to: query, code: query.opcode == 0 ? 1 : 4).encoded(limit: limit))
             }
-            if case .name(let name) = asked, let local = DNSForwarder.local(query, name: name, policy: state.policy) {
+            if case .name(let name) = asked, let local = DNSForwarder.local(query, name: name) {
                 return (nil, local.answer.encoded(limit: limit))
             }
             switch asked.answer(under: state.policy) {
@@ -1111,7 +1111,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         guardian.learn(bytes, parsed, allowsPeer: policy.allowsPeer)
         state.guardian = guardian
         if case .drop(let reason) = guardian.fromNetwork(parsed) {
-            refuse(&state, reason: reason, parsed: parsed, now: now)
+            refuse(&state, reason: reason, parsed: parsed)
             return nil
         }
         guard let ip = parsed.ip else { return frame.count }
@@ -1200,7 +1200,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             fromMac || state.policy.mode == .open
             || (guardian.isOnLink(ip.source) && state.policy.allowsPeer(ip.source))
         guard allowed else {
-            refuse(&state, reason: .noRule, parsed: parsed, now: now)
+            refuse(&state, reason: .noRule, parsed: parsed)
             return nil
         }
         var flow = Flow(decision: .allowed, fromGuest: false, rule: fromMac ? "host" : nil, created: now, lastSeen: now)
@@ -1355,9 +1355,9 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
     // MARK: - Refusals and records
 
     // A drop without an answer: link-layer checks, and what comes from the network.
-    private func refuse(_ state: inout State, reason: EgressReason, parsed: ParsedFrame, now: UInt64) {
+    private func refuse(_ state: inout State, reason: EgressReason, parsed: ParsedFrame) {
         state.refused += 1
-        noteRefusal(&state, reason: reason, parsed: parsed, now: now)
+        noteRefusal(&state, reason: reason, parsed: parsed)
     }
 
     // A refused flow answered fast: a RST to TCP, administratively prohibited to the rest, at most 100 a second.
@@ -1366,17 +1366,17 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         injected: inout [[UInt8]], record: Bool = true
     ) {
         if record {
-            refuse(&state, reason: reason, parsed: parsed, now: now)
+            refuse(&state, reason: reason, parsed: parsed)
         }
         guard allowReply(&state, now: now) else { return }
         let reply =
             parsed.tcp != nil
-            ? ReplyFrames.reset(answering: frame, parsed) : ReplyFrames.prohibited(answering: frame, parsed)
+            ? ReplyFrames.reset(answering: parsed) : ReplyFrames.prohibited(answering: frame, parsed)
         if let reply { injected.append(reply) }
     }
 
     // One record a destination and reason each second, with the count of its repeats.
-    private func noteRefusal(_ state: inout State, reason: EgressReason, parsed: ParsedFrame, now: UInt64) {
+    private func noteRefusal(_ state: inout State, reason: EgressReason, parsed: ParsedFrame) {
         let ip = parsed.ip
         var port: UInt16?
         var transport = "ethernet"
@@ -1402,10 +1402,10 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
     }
 
     private func connectionRecord(
-        _ key: FlowKey, _ flow: Flow, decision: EgressRecord.Decision, reason: EgressReason, now: UInt64
+        _ key: FlowKey, _ flow: Flow, decision: EgressRecord.Decision, reason: EgressReason
     ) -> EgressRecord {
         .connection(
-            transport: Self.transportName(key.protocolNumber, ipv6: key.remote.isIPv6), source: key.guest.description,
+            transport: Self.transportName(key.protocolNumber), source: key.guest.description,
             address: key.remote.description,
             port: key.protocolNumber == IPProtocol.tcp || key.protocolNumber == IPProtocol.udp ? key.remotePort : nil,
             name: flow.name?.text, nameSource: flow.nameSource, decision: decision, reason: reason, rule: flow.rule,
@@ -1415,7 +1415,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
     private func recordEnds(_ ended: [(FlowKey, Flow)], _ state: inout State, now: UInt64) {
         for (key, flow) in ended where flow.decision == .allowed || flow.decision == .held {
             var record = EgressRecord(time: .now, machine: machine, type: .end)
-            record.transport = Self.transportName(key.protocolNumber, ipv6: key.remote.isIPv6)
+            record.transport = Self.transportName(key.protocolNumber)
             record.address = key.remote.description
             record.port = key.remotePort
             record.bytesOut = flow.bytesOut
@@ -1471,7 +1471,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             ended.decision = .refused(reason)
             state.flows[key] = ended
             state.refused += 1
-            state.pending.append(connectionRecord(key, ended, decision: .refused, reason: reason, now: now))
+            state.pending.append(connectionRecord(key, ended, decision: .refused, reason: reason))
             if key.protocolNumber == IPProtocol.tcp, let resets = resets(of: key, flow, guardian: state.guardian) {
                 toRemote.append(resets.toRemote)
                 if allowReply(&state, now: now) { injected.append(resets.toGuest) }
@@ -1512,7 +1512,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             var injected: [[UInt8]] = []
             for (key, flow) in ended where flow.decision == .held {
                 state.refused += 1
-                state.pending.append(connectionRecord(key, flow, decision: .refused, reason: .noServerName, now: now))
+                state.pending.append(connectionRecord(key, flow, decision: .refused, reason: .noServerName))
                 if let resets = resets(of: key, flow, guardian: state.guardian) {
                     toRemote.append(resets.toRemote)
                     if allowReply(&state, now: now) { injected.append(resets.toGuest) }
@@ -1656,7 +1656,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         }
     }
 
-    static func transportName(_ number: UInt8, ipv6: Bool) -> String {
+    static func transportName(_ number: UInt8) -> String {
         switch number {
         case IPProtocol.tcp: "tcp"
         case IPProtocol.udp: "udp"

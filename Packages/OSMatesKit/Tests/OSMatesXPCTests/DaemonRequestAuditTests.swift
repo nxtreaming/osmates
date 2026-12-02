@@ -5,8 +5,6 @@ import OSMatesContracts
 import OSMatesDomain
 import Testing
 
-@testable import OSMatesXPC
-
 // Which requests the trail records, for whom, and what of their outcome (ADR-0098 points 2 and 3).
 @Suite struct DaemonRequestAuditTests {
     enum Expected: Equatable {

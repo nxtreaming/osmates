@@ -278,7 +278,7 @@ public struct KeyRouter<Token> {
             return Outcome([.pass(token)])
         case .pointer(let button):
             chord.interrupt()
-            let steps = sendWaitingControl() + decide(byKey: nil, characters: nil, token: nil).steps
+            let steps = sendWaitingControl() + decide(byKey: nil, characters: nil).steps
             if let button {
                 buttons.insert(button)
             }
@@ -321,7 +321,7 @@ public struct KeyRouter<Token> {
         // A ⌘V or a chord's key whose release never came: this press and its release are the guest's.
         dropsRelease.remove(key)
         let control = sendWaitingControl()
-        let decision = decide(byKey: key, characters: characters, token: token)
+        let decision = decide(byKey: key, characters: characters)
         guard !decision.tookTheKey else { return control + decision.steps }
         guestKeys.insert(key)
         if isAnyDownInGuest(.command) || !commands.isEmpty {
@@ -366,7 +366,7 @@ public struct KeyRouter<Token> {
         var steps: [Step] = []
         // A lone tap, as Windows opens Start and GNOME the overview on. Mac Style sends nothing for it.
         if !isDecided, commandStyle == .pc, !commandWentToMenus {
-            steps += decide(byKey: nil, characters: nil, token: nil).steps
+            steps += decide(byKey: nil, characters: nil).steps
         }
         commands.remove(at: index)
         if commands.isEmpty {
@@ -404,7 +404,7 @@ public struct KeyRouter<Token> {
     // What an undecided Command becomes, from the key that follows it or a click or scroll (nil); Mac Style sends
     // Space and Q whole, and they take Command back to undecided.
     // A Control that waits beside Command goes first.
-    private mutating func decide(byKey key: Key?, characters: String?, token: Token?) -> (
+    private mutating func decide(byKey key: Key?, characters: String?) -> (
         steps: [Step], tookTheKey: Bool
     ) {
         guard !commands.isEmpty, !isDecided else { return ([], false) }

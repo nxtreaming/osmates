@@ -545,7 +545,7 @@ import Testing
         #expect(
             survey.disk.sparseOnly && survey.disk.estimate > 0 && survey.disk.estimate < survey.disk.virtualSize ?? 0)
         let flat = try ImportTestFolder()
-        let (descriptor, data) = ImportFixtures.flatVMDK(Self.windows, name: "disk.vmdk", flatName: "disk-flat.vmdk")
+        let (descriptor, data) = ImportFixtures.flatVMDK(Self.windows, flatName: "disk-flat.vmdk")
         try flat.write("disk.vmdk", descriptor)
         try flat.write("disk-flat.vmdk", data)
         #expect(try !flat.survey(chosen: "disk.vmdk").survey.disk.sparseOnly)

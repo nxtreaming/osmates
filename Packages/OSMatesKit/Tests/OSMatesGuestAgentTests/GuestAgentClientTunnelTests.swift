@@ -3,8 +3,6 @@ import OSMatesApplication
 import OSMatesDomain
 import Testing
 
-@testable import OSMatesGuestAgent
-
 // tunnel/*, checked as any reply of an untrusted guest is (ADR-0084).
 @Suite(.timeLimit(.minutes(1))) struct GuestAgentClientTunnelTests {
     static let id = "0123456789abcdef"

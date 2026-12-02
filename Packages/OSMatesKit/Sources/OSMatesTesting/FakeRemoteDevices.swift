@@ -70,7 +70,6 @@ public final class FakeRemoteDeviceHelper: RemoteDeviceHelperService, RemoteDevi
         var cursors: [UInt64?] = []
         var paired: [PairedMac] = []
         var machines: [RemoteMachine] = []
-        var pairingAnswer: PairingAnswer = .refused(.closed)
         var answering: CheckedContinuation<PairingAnswer, Never>?
         var keysDone: [(DeviceKeyRequest, DeviceKeyOutcome)] = []
         var signIns: [(String, Bool, RemoteDeviceID)] = []
@@ -116,7 +115,6 @@ public final class FakeRemoteDeviceHelper: RemoteDeviceHelperService, RemoteDevi
     public func answerPairing(_ answer: PairingAnswer) {
         let waiting = state.withLock { state in
             defer { state.answering = nil }
-            state.pairingAnswer = answer
             return state.answering
         }
         waiting?.resume(returning: answer)

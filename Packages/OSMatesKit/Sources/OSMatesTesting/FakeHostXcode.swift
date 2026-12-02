@@ -13,21 +13,9 @@ public final class FakeHostXcode: HostXcode {
         state = Mutex((Dictionary(uniqueKeysWithValues: apps.map { ($0.path, $0) }), [:], 0))
     }
 
-    public func install(_ app: XcodeApp) {
-        state.withLock { $0.apps[app.path] = app }
-    }
-
-    public func remove(_ path: String) {
-        state.withLock { $0.apps[path] = nil }
-    }
-
     // As an app at the path that is not Xcode as Apple signed it.
     public func refuse(_ path: String, with reason: MachineRequestProblem.Reason) {
         state.withLock { $0.refusals[path] = reason }
-    }
-
-    public var asked: Int {
-        state.withLock { $0.asked }
     }
 
     public func xcode(at path: String) async throws -> XcodeApp {

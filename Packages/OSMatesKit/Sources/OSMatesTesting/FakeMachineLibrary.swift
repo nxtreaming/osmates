@@ -462,11 +462,6 @@ public actor FakeMachineStore: MachineStore {
         volumeIsUnreadable = unreadable
     }
 
-    // Copies wait halfway until `releaseCopies()` or their cancellation.
-    public func holdCopies() {
-        holdsCopies = true
-    }
-
     public func releaseCopies() {
         holdsCopies = false
         for copy in heldCopies { copy.resume() }
@@ -1501,10 +1496,6 @@ public actor FakeImageProvider: ImageProvider {
 
     public func cache(_ digest: FileDigest) {
         cachedDigests.insert(digest)
-    }
-
-    public func setDownloadedPart(_ bytes: UInt64, of digest: FileDigest) {
-        digestParts[digest] = bytes
     }
 
     // A handed file's digest is the SHA-256 the fake gives every file.

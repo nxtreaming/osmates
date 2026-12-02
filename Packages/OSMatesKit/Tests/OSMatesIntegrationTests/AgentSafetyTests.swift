@@ -7,7 +7,6 @@ import Testing
 extension IntegrationTests {
     @Suite(.serialized) struct AgentSafety {
         let environment = IntegrationEnvironment.current
-        static let app = "com.osmates.OSMates"
         static let worker = "com.osmates.OSMates.Worker"
 
         // A library machine with a screen, which has snapshots, running with its agent.

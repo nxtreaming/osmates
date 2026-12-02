@@ -1,7 +1,6 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
-import OSMatesTesting
 import Testing
 
 @testable import OSMatesHypervisor

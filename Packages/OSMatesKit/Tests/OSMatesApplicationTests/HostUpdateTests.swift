@@ -604,7 +604,6 @@ import Testing
 // osmatesd's end of a worker of another build, as a test records it.
 final class FakeForeignControl: ForeignControl {
     private let ends = Mutex<[QuitWay]>([])
-    private let refusal = Mutex<ServiceError?>(nil)
     private let onEnd: (@Sendable (QuitWay) -> Void)?
 
     init(onEnd: (@Sendable (QuitWay) -> Void)? = nil) {
@@ -613,12 +612,7 @@ final class FakeForeignControl: ForeignControl {
 
     var received: [QuitWay] { ends.withLock { $0 } }
 
-    func refuse(with error: ServiceError) {
-        refusal.withLock { $0 = error }
-    }
-
     func end(_ way: QuitWay) async throws {
-        if let error = refusal.withLock({ $0 }) { throw error }
         ends.withLock { $0.append(way) }
         onEnd?(way)
     }

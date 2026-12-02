@@ -9,7 +9,6 @@ public final class FakeAuditExportFiles: AuditExportFiles, Sendable {
         var folders: [String: [String: Data]] = [:]
         var writing: [String: Data] = [:]
         var unwritable: Set<String> = []
-        var removals: [String] = []
     }
 
     private let state = Mutex(State())
@@ -31,10 +30,6 @@ public final class FakeAuditExportFiles: AuditExportFiles, Sendable {
 
     public func files(in folder: String) -> [String: Data] {
         state.withLock { $0.folders[folder] ?? [:] }
-    }
-
-    public var removals: [String] {
-        state.withLock { $0.removals }
     }
 
     // What the writers still hold, by path.
@@ -68,10 +63,7 @@ public final class FakeAuditExportFiles: AuditExportFiles, Sendable {
     }
 
     public func remove(_ name: String, in folder: String) throws {
-        state.withLock { state in
-            state.folders[folder]?[name] = nil
-            state.removals.append(name)
-        }
+        state.withLock { $0.folders[folder]?[name] = nil }
     }
 
     fileprivate func append(_ data: Data, to path: String) throws {

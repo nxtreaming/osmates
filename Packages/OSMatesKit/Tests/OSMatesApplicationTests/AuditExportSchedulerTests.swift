@@ -20,7 +20,6 @@ import Testing
     let recorder = FakeAuditRecorder()
 
     static let folder = "/Users/me/Audit"
-    static let day = Duration.seconds(24 * 60 * 60)
 
     init() {
         let clock = clock

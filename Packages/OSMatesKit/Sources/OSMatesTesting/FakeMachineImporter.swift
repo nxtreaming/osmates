@@ -22,7 +22,6 @@ public final class FakeMachineImporter: MachineImporter, Sendable {
         var convertedFile: String?
         // A convert that reads another machine, as a resume handed other files.
         var convertedSurvey: ImportSurvey?
-        var surveys: [[String]] = []
         var conversions: [Conversion] = []
         // A convert that stops halfway until released, as the child while it writes; a cancel ends it there.
         var holdsConversion = false
@@ -63,15 +62,11 @@ public final class FakeMachineImporter: MachineImporter, Sendable {
         state.withLock { $0.holdsConversion = holds }
     }
 
-    public var surveys: [[String]] { state.withLock(\.surveys) }
     public var conversions: [Conversion] { state.withLock(\.conversions) }
     public var cancelledConversions: Int { state.withLock(\.cancelledConversions) }
 
     public func survey(_ source: HandedSource) async throws -> ImportSurvey {
-        let (survey, refusal) = state.withLock { state in
-            state.surveys.append(source.files.map(\.name))
-            return (state.survey, state.refusal)
-        }
+        let (survey, refusal) = state.withLock { ($0.survey, $0.refusal) }
         if let refusal { throw refusal }
         return survey
     }

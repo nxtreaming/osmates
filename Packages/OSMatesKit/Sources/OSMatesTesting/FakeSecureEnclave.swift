@@ -12,12 +12,11 @@ public final class FakeSecureEnclave: SecureEnclaveKeys, Sendable {
     }
 
     private let device = SymmetricKey(size: .bits256)
-    private let state = Mutex((made: 0, signatures: 0, unavailable: false))
+    private let state = Mutex((made: 0, unavailable: false))
 
     public init() {}
 
     public var made: Int { state.withLock { $0.made } }
-    public var signatures: Int { state.withLock { $0.signatures } }
 
     // A Mac without its Secure Enclave, from now on.
     public func makeUnavailable() {
@@ -34,7 +33,6 @@ public final class FakeSecureEnclave: SecureEnclaveKeys, Sendable {
     public func signature(for message: Data, with key: Data) throws -> Data {
         try available()
         let privateKey = try P256.Signing.PrivateKey(rawRepresentation: try unwrap(key, .signing))
-        state.withLock { $0.signatures += 1 }
         return try privateKey.signature(for: message).derRepresentation
     }
 

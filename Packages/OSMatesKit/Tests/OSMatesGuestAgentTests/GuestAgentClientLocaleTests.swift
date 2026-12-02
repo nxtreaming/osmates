@@ -5,8 +5,6 @@ import OSMatesTesting
 import Synchronization
 import Testing
 
-@testable import OSMatesGuestAgent
-
 // locale/get and locale/set of a macOS guest: only wrong types, more than 16 languages and strings past their bounds
 // close the connection; other strings stay the guest's, which surfaces mark (ADR-0102, ADR-0125).
 extension GuestAgentClientTests {

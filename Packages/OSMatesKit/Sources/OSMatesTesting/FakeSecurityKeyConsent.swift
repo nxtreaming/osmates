@@ -23,10 +23,6 @@ public final class FakeSecurityKeyConsent: SecurityKeyConsent, Sendable {
 
     public var isAsking: Bool { state.withLock { $0.waiting != nil } }
 
-    public func then(_ answers: SecurityKeyAnswer...) {
-        state.withLock { $0.answers += answers }
-    }
-
     // Answers the question that waits.
     public func answer(_ answer: SecurityKeyAnswer) {
         state.withLock { state in

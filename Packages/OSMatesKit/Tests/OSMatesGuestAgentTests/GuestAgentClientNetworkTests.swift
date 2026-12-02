@@ -3,8 +3,6 @@ import OSMatesApplication
 import OSMatesDomain
 import Testing
 
-@testable import OSMatesGuestAgent
-
 // network/check and the guest's time in guest/info, both checked as any reply of an untrusted guest is (ADR-0078).
 @Suite(.timeLimit(.minutes(1))) struct GuestAgentClientNetworkTests {
     static let targets = ["8.8.8.8:53", "192.168.1.1:53"]

@@ -19,10 +19,6 @@ final class HandoffToolbox: MCPToolbox {
         state.withLock { $0.handsOver = handsOver }
     }
 
-    func handOver(_ value: Bool) {
-        state.withLock { $0.handsOver = value }
-    }
-
     func releaseSlow() {
         state.withLock { $0.slowHeld = false }
     }

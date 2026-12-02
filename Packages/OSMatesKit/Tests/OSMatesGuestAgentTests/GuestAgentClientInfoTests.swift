@@ -3,8 +3,6 @@ import OSMatesApplication
 import OSMatesDomain
 import Testing
 
-@testable import OSMatesGuestAgent
-
 // The host keeps what it shows of the agent's names and errors short: cut, not refused (ADR-0102).
 extension GuestAgentClientTests {
     @Test func cutsWhatGuestInfoNames() async throws {

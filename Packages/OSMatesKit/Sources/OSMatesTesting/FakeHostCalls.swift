@@ -37,16 +37,6 @@ public final class FakeHostCalls: Sendable {
         state.withLock { $0.order }
     }
 
-    public var delivers: Bool {
-        get { state.withLock { $0.delivers } }
-        set { state.withLock { $0.delivers = newValue } }
-    }
-
-    // The next host/next fails so, as a connection that closed.
-    public func failNext(with error: ServiceError) {
-        wakeAll { $0.nextFailure = error }
-    }
-
     func next(waiting wait: Duration) async throws -> GuestHostCall? {
         let deadline = ContinuousClock.now + min(wait, .seconds(10))
         state.withLock { $0.order.append("next") }

@@ -27,11 +27,6 @@ public final class FakeDiscImages: DiscImages {
 
     public init() {}
 
-    // A disc of `sectors` 2048-byte sectors at `path`; any other path opens as one sector.
-    public func add(_ path: URL, sectors: UInt64 = 1) {
-        state.withLock { $0.sizes[path] = sectors * 2048 }
-    }
-
     public func refuse(_ path: URL, _ refusal: DiscRefusal) {
         state.withLock { $0.refusals[path] = refusal }
     }

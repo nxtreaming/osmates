@@ -154,8 +154,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // while its machine runs, and which either engine attaches (ADR-0191, ADR-0192).
         let usbDevices = AccessoryAccessDevices()
         let virtualization = VirtualizationEngine(
-            bindNetwork: { attachment, lease, system, path in
-                try await networks.bind(attachment, lease: lease, system: system, path: path)
+            bindNetwork: { attachment, lease, path in
+                try await networks.bind(attachment, lease: lease, path: path)
             },
             presentDisplay: { [weak self] view, _, input in
                 switch input {

@@ -56,7 +56,7 @@ import Testing
     }
 
     func pull(_ reference: RegistryReference, as name: String = "copy") async throws -> ImagePullResult {
-        try await images().pull(ImagePullRequest(reference: reference, name: name), job: JobID()) { _ in }
+        try await images().pull(ImagePullRequest(reference: reference, name: name)) { _ in }
     }
 
     func requireSignatures() throws {

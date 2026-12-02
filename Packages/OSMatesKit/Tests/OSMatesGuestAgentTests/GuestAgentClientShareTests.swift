@@ -3,8 +3,6 @@ import OSMatesApplication
 import OSMatesDomain
 import Testing
 
-@testable import OSMatesGuestAgent
-
 // Where Windows mounted the shares, and files dropped on its window and dragged off it (ADR-0043).
 extension GuestAgentClientTests {
     static var info: [String: Any] {

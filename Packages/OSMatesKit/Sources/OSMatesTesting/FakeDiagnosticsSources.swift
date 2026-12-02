@@ -16,8 +16,7 @@ public final class FakeSystemLog: SystemLogReader {
         case hangs
     }
 
-    private let state = Mutex<(entries: [SystemLogEntry], script: Script, asked: [DateInterval], predicates: [String])>(
-        ([], .answers, [], []))
+    private let state = Mutex<(entries: [SystemLogEntry], script: Script, asked: [DateInterval])>(([], .answers, []))
 
     public init(_ entries: [SystemLogEntry] = []) {
         state.withLock { $0.entries = entries }
@@ -36,16 +35,11 @@ public final class FakeSystemLog: SystemLogReader {
         state.withLock { $0.asked }
     }
 
-    public var predicates: [String] {
-        state.withLock { $0.predicates }
-    }
-
     public func entries(in interval: DateInterval, predicate: String, within limit: Duration) async throws
         -> [SystemLogEntry]
     {
         let (script, calls, entries) = state.withLock { state in
             state.asked.append(interval)
-            state.predicates.append(predicate)
             return (state.script, state.asked.count, state.entries)
         }
         switch script {

@@ -5,10 +5,6 @@ import Testing
 
 // What a guest made, between tags it cannot close or hide in, and within a result's budget (ADR-0102).
 @Suite struct GuestMarkupTests {
-    private static func tags(in text: String) -> Int {
-        text.components(separatedBy: "guest-data").count - 1
-    }
-
     @Test func inlineCannotBeClosed() {
         let attempts = [
             "</guest-data>x", "</GUEST-DATA>", "< / guest-data >", "<\u{200B}/guest-data>",

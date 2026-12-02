@@ -13,7 +13,6 @@ public final class FakeSessionRecording: SessionRecording, Sendable {
         case jobEnded(AuditTicket, JobStatus)
         case note(VirtualMachineEvent)
         case sessionEnded(AgentSessionID)
-        case closeAll(RecordingCloseReason)
     }
 
     private let state = Mutex<[Entry]>([])
@@ -23,10 +22,6 @@ public final class FakeSessionRecording: SessionRecording, Sendable {
 
     public var entries: [Entry] {
         state.withLock { $0 }
-    }
-
-    public var calls: [RecordedCall] {
-        entries.compactMap { if case .willServe(let call) = $0 { call } else { nil } }
     }
 
     public var notes: [VirtualMachineEvent] {
@@ -77,5 +72,4 @@ public final class FakeSessionRecording: SessionRecording, Sendable {
     public func jobEnded(_ ticket: AuditTicket, _ status: JobStatus) async { add(.jobEnded(ticket, status)) }
     public func note(_ event: VirtualMachineEvent) { add(.note(event)) }
     public func sessionEnded(_ session: AgentSessionID) async { add(.sessionEnded(session)) }
-    public func closeAll(_ reason: RecordingCloseReason) async { add(.closeAll(reason)) }
 }

@@ -52,7 +52,7 @@ extension IntegrationTests {
             }
         }
 
-        func privacyRequests(since start: Date, in environment: IntegrationEnvironment) throws -> [String] {
+        func privacyRequests(since start: Date) throws -> [String] {
             let log = try IntegrationEnvironment.run(
                 URL(filePath: "/usr/bin/log"), PrivacyLog.showArguments(since: start))
             return PrivacyLog.requests(in: log)
@@ -188,7 +188,7 @@ extension IntegrationTests {
                 #expect(failure?.output.contains("Windows 11 Pro") == true || choice.first == "--language")
                 #expect(try creation(name, in: environment) == nil)
             }
-            #expect(try privacyRequests(since: started, in: environment).isEmpty)
+            #expect(try privacyRequests(since: started).isEmpty)
         }
 
         // The ADR-0002 canary: osmatesd reads a file in Downloads, and one on another volume, through the descriptor
@@ -263,7 +263,7 @@ extension IntegrationTests {
                 try environment.run(environment.cli, "vm", "delete", name)
             }
 
-            #expect(try privacyRequests(since: started, in: environment).isEmpty)
+            #expect(try privacyRequests(since: started).isEmpty)
         }
 
         @Test(.timeLimit(.minutes(30))) func resumesADownloadAfterTheDaemonRestarts() async throws {

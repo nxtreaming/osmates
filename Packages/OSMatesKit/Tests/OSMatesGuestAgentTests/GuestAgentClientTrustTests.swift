@@ -3,8 +3,6 @@ import OSMatesApplication
 import OSMatesDomain
 import Testing
 
-@testable import OSMatesGuestAgent
-
 // trust/set: the authority's DER as the request's bytes, `approve` only when asked, and no bytes to remove it (ADR-0160).
 extension GuestAgentClientTests {
     static let authority = Data([0x30, 0x03, 0x02, 0x01, 0x01])

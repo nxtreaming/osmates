@@ -4,10 +4,6 @@
 
     // Clears the guest desktop's magenta from the display's image, for the app window spike (ADR-0202 point 6).
     final class KeyColour {
-        static let red: UInt8 = 255
-        static let green: UInt8 = 0
-        static let blue: UInt8 = 255
-
         private var buffer = vImage_Buffer()
 
         deinit {

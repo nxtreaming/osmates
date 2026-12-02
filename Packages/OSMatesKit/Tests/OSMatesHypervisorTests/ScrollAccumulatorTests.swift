@@ -1,4 +1,3 @@
-import OSMatesDomain
 import Testing
 
 @testable import OSMatesHypervisor

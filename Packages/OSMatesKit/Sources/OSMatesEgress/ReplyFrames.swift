@@ -125,7 +125,7 @@ extension UnsafeMutableRawBufferPointer {
 enum ReplyFrames {
     // From the remote side of a refused TCP segment. To a SYN, <SEQ=0><ACK=SEG.SEQ+SEG.LEN><CTL=RST,ACK> (RFC 9293
     // 3.10.7.1); later, at the sequence number the receiver expects (RFC 5961 3).
-    static func reset(answering frame: UnsafeRawBufferPointer, _ parsed: ParsedFrame, sequence: UInt32? = nil)
+    static func reset(answering parsed: ParsedFrame, sequence: UInt32? = nil)
         -> [UInt8]?
     {
         guard let ip = parsed.ip, let tcp = parsed.tcp, !tcp.flags.contains(.rst) else { return nil }

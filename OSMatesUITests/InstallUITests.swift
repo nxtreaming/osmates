@@ -56,14 +56,14 @@ final class InstallUITests: UITestCase {
         XCTAssertTrue(UITestSupport.text(of: info).contains("copied first"), UITestSupport.text(of: info))
         CreatorUITestSupport.password(password, in: app)
         CreatorUITestSupport.create(machine, in: app, timeout: 60)
-        expectTheCreation(machine)
+        expectTheCreation()
         return machine
     }
 
     // The library selects the creation: its step and how far it is, what it was asked for, and Stop Creating…
     // (ADR-0155 point 9).
     @MainActor
-    private func expectTheCreation(_ machine: String) {
+    private func expectTheCreation() {
         let progress = app.descendants(matching: .any)["creation.progress"].firstMatch
         XCTAssertTrue(progress.waitForExistence(timeout: 30), "the creation's detail")
         XCTAssertTrue(app.buttons["creation.stop"].exists)
@@ -138,7 +138,7 @@ final class InstallUITests: UITestCase {
             .click()
         CreatorUITestSupport.password("Osmates-UI-1", in: app)
         CreatorUITestSupport.create(machine, in: app, timeout: 60)
-        expectTheCreation(machine)
+        expectTheCreation()
         XCTAssertEqual(try UITestSupport.privacyRequests(since: started), [])
     }
 }

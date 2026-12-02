@@ -66,13 +66,11 @@ public final class GuestScreenCapture: Sendable {
     public let events: AsyncThrowingStream<CaptureEvent, any Error>
     private let continuation: AsyncThrowingStream<CaptureEvent, any Error>.Continuation
     private let connection: FileHandle
-    private let settings: Settings
     private let state: Mutex<State>
     private let writes = DispatchQueue(label: "com.osmates.OSMates.guest-capture.writes")
 
     private init(connection: FileHandle, settings: Settings) {
         self.connection = connection
-        self.settings = settings
         state = Mutex(State(stream: CaptureStream(formats: settings.formats, maximumPixels: settings.maximumPixels)))
         (events, continuation) = AsyncThrowingStream.makeStream(bufferingPolicy: .unbounded)
     }

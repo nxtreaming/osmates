@@ -13,7 +13,6 @@ extension IntegrationTests {
         let environment = IntegrationEnvironment.current
         static let defaults = URL(filePath: "/usr/bin/defaults")
         static let feigned = (domain: "com.osmates.OSMates.Worker", key: "TestHostSleep")
-        static let asleep = "the Mac is asleep"
 
         // Started, with its agent answering; the caller removes it.
         func machine(_ prefix: String, in environment: IntegrationEnvironment) throws -> (String, VirtualMachineID) {

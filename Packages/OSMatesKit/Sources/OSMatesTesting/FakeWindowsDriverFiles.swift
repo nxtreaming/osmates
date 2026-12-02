@@ -36,15 +36,6 @@ public final class FakeWindowsDriverFiles: WindowsDriverFiles {
             }, installer: installer, service: current.service)
     }()
 
-    // "<folder>/<name>"
-    public func change(_ file: String) {
-        state.withLock { _ = $0.changed.insert(file) }
-    }
-
-    public func remove(_ file: String) {
-        state.withLock { _ = $0.missing.insert(file) }
-    }
-
     public var reads: [String] {
         state.withLock { $0.reads }
     }

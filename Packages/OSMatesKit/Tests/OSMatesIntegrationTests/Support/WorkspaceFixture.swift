@@ -107,8 +107,6 @@ struct WorkspaceFixture {
         return copy
     }
 
-    static let leftOut = ["./.git", "./vendor/lib/.git", "./node_modules", "./build"]
-
     // The same listing a guest's shell gives with `guestListing`.
     static func items(of folder: URL) throws -> [String: Item] {
         let script = "cd \"$1\" && " + guestListing

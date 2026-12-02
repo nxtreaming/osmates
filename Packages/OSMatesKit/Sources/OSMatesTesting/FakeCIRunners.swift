@@ -126,10 +126,6 @@ public final class FakeCIRunnerMachines: CIRunnerMachines, Sendable {
         state.withLock { $0.sources = sources }
     }
 
-    public func add(_ name: String, _ source: CIRunnerSource) {
-        state.withLock { $0.sources[name] = source }
-    }
-
     public var runs: [Run] {
         state.withLock { $0.runs }
     }
