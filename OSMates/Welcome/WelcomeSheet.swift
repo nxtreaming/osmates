@@ -6,6 +6,7 @@ import SwiftUI
 // Connect an Agent… opens. `.form` is a fixed 470 x 400 sheet, so the welcome takes its own size (ADR-0106).
 struct WelcomeSheet: View {
     @Environment(\.openSettings) private var openSettings
+    @Environment(SettingsNavigation.self) private var settings
     let chooseAnotherSystem: () -> Void
 
     var body: some View {
@@ -13,10 +14,7 @@ struct WelcomeSheet: View {
             icon: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath),
             links: WelcomeLinks(privacyPolicy: HelpCommands.privacyPolicy, termsOfService: HelpCommands.termsOfService),
             chooseAnotherSystem: chooseAnotherSystem,
-            connectAgent: {
-                UserDefaults.standard.set(SettingsPane.agents.rawValue, forKey: SettingsPane.storageKey)
-                openSettings()
-            }
+            connectAgent: { settings.show(.agentApps, with: openSettings) }
         ) {
             ServiceRegistrationButtons()
         }

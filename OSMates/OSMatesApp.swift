@@ -41,6 +41,7 @@ struct OSMatesApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @State private var library: LibraryModel
     @State private var navigation: LibraryNavigation
+    @State private var settings = SettingsNavigation()
     @State private var approvals: ApprovalModel
     @State private var questions: AgentQuestions
     @State private var agentApps: AgentAppsModel
@@ -404,6 +405,7 @@ struct OSMatesApp: App {
                 LibraryView()
                     .environment(library)
                     .environment(navigation)
+                    .environment(settings)
                     .environment(registration)
                     .environment(welcome)
                     .environment(requests)
@@ -485,6 +487,7 @@ struct OSMatesApp: App {
             if let machine {
                 MachineSettingsWindow(machine: machine)
                     .environment(navigation)
+                    .environment(settings)
                     .environment(requests)
                     .environment(registration)
                     .environment(account)
@@ -546,6 +549,7 @@ struct OSMatesApp: App {
             SettingsView()
                 .environment(library)
                 .environment(navigation)
+                .environment(settings)
                 .environment(registration)
                 .environment(Self.updater)
                 .environment(commandLine)
@@ -557,5 +561,6 @@ struct OSMatesApp: App {
                 .environment(account)
                 .environment(managedPolicy)
         }
+        .defaultSize(SettingsWindowSize.ideal)
     }
 }

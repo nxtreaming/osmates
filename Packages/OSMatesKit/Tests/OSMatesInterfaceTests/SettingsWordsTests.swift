@@ -12,9 +12,12 @@ import Testing
     @Test func thePanesAreInTheirOrderAndAGoneOneOpensGeneral() {
         #expect(
             SettingsPane.allCases.map(\.title) == [
-                "General", "Account", "Agents", "Command Line", "Remote", "Updates", "Privacy",
+                "General", "Account", "Agents", "Command Line", "Remote", "Storage", "Updates", "Privacy",
             ])
         #expect(SettingsPane(rawValue: "license") == nil)
+        #expect(SettingsPane(stored: "license") == .general)
+        #expect(SettingsPane(stored: nil) == .general)
+        #expect(SettingsPane(stored: "storage") == .storage)
         #expect(SettingsPane(rawValue: "commandLine") == .commandLine)
         #expect(Set(SettingsPane.allCases.map(\.symbolName)).count == SettingsPane.allCases.count)
     }
@@ -51,6 +54,7 @@ import Testing
     @Test func noWordHasADashOrAMiddleDot() {
         let words =
             SettingsPane.allCases.map(\.title)
+            + SettingsItem.allCases.flatMap { [$0.title] + $0.keywords }.map { String(localized: $0) }
             + [LaunchAgentStatus.enabled, .requiresApproval, .notRegistered].map(SettingsWords.service)
             + QuitChoice.allCases.map(SettingsWords.quit)
             + ReportProcess.allCases.map { SettingsWords.report(.crash($0)) }

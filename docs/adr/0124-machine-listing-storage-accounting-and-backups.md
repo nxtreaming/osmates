@@ -210,3 +210,5 @@ at its next start ([ADR-0033](0033-clones-and-runs.md) point 5), but:
     `VZDiskImageStorageDeviceAttachment(diskImage:)`; Release builds have none. The suites write the RAW's data
     ranges into a blank ASIF attached without mounting: on 2026-11-10 `diskutil image create from --format ASIF`
     turned a sparse 1 GiB RAW holding 4 MiB into an ASIF that took 1 GiB.
+- Point 7 is amended by [ADR-0217](0217-settings-sidebar-and-search.md) on 2026-12-03: the switch is in Settings >
+  Storage > Backups.

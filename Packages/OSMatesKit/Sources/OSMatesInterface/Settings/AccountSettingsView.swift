@@ -68,7 +68,7 @@ public struct AccountSettingsView: View {
                     Text(verbatim: EditionWords.edition(entitlement.edition))
                         .accessibilityIdentifier("settings.account.edition")
                 } label: {
-                    Text("Edition", bundle: .module)
+                    Text(SettingsItem.edition.title)
                     Text(verbatim: EditionWords.standing(entitlement, signedIn: account.isSignedIn))
                         .foregroundStyle(.primary)
                         .accessibilityIdentifier("settings.account.standing")
@@ -80,6 +80,7 @@ public struct AccountSettingsView: View {
                     Text("Machines at once", bundle: .module)
                 }
             }
+            .settingsItem(.edition)
             if let status = account.status {
                 accountSection(status, entitlement)
             }
@@ -96,7 +97,7 @@ public struct AccountSettingsView: View {
                     .accessibilityIdentifier("settings.account.feature.\(row.feature.rawValue)")
                 }
             } header: {
-                Text("What Pro and Team Add", bundle: .module)
+                Text(SettingsItem.editionFeatures.title)
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(
@@ -120,6 +121,7 @@ public struct AccountSettingsView: View {
                     }
                 }
             }
+            .settingsItem(.editionFeatures)
         }
         .formStyle(.grouped)
     }
@@ -142,7 +144,7 @@ public struct AccountSettingsView: View {
                 signedIn(status)
             }
         } header: {
-            Text("Account", bundle: .module)
+            Text(SettingsItem.signIn.title)
         } footer: {
             if let problem = status.problem(besides: entitlement) {
                 Warning(
@@ -154,6 +156,7 @@ public struct AccountSettingsView: View {
                 .accessibilityIdentifier("settings.account.problem")
             }
         }
+        .settingsItem(.signIn)
     }
 
     @ViewBuilder private func signedOut(_ status: AccountStatus) -> some View {
@@ -323,8 +326,9 @@ public struct AccountSettingsView: View {
                 }
             }
         } header: {
-            Text("Coverage", bundle: .module)
+            Text(SettingsItem.coverage.title)
         }
+        .settingsItem(.coverage)
     }
 
     private func included(_ isIncluded: Bool) -> some View {

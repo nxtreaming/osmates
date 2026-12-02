@@ -34,18 +34,19 @@ public struct PrivacySettingsView: View {
                         get: { reports.sendsCrashReports },
                         set: { on in Task { await reports.setCrashReports(on) } })
                 ) {
-                    Text("Send crash reports", bundle: .module)
+                    Text(SettingsItem.crashReports.title)
                     Text("When an OSMates program crashes or the app stops responding.", bundle: .module)
                         .foregroundStyle(.primary)
                 }
                 .disabled(!reports.canChange)
                 .accessibilityIdentifier("settings.reports.crash")
+                .settingsItem(.crashReports)
                 Toggle(
                     isOn: Binding(
                         get: { reports.sendsUsageStatistics },
                         set: { on in Task { await reports.setUsageStatistics(on) } })
                 ) {
-                    Text("Send usage statistics", bundle: .module)
+                    Text(SettingsItem.usageStatistics.title)
                     Text(
                         "Once a day: versions, the Mac’s model and memory, and counts of machines, starts and crashes.",
                         bundle: .module
@@ -54,6 +55,7 @@ public struct PrivacySettingsView: View {
                 }
                 .disabled(!reports.canChange)
                 .accessibilityIdentifier("settings.reports.usage")
+                .settingsItem(.usageStatistics)
             } footer: {
                 Text(
                     "Reports never name your machines, files or accounts, hold nothing from inside your machines, and carry no identifier. Turning a switch off deletes what wasn’t sent.",
@@ -90,6 +92,7 @@ public struct PrivacySettingsView: View {
                 }
                 .accessibilityIdentifier("settings.reports.privacy")
             }
+            .settingsItem(.sentReports)
         }
         .formStyle(.grouped)
         .sheet(isPresented: $showsReports) {

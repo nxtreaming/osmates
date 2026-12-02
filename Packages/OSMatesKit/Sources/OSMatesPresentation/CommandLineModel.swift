@@ -3,7 +3,7 @@ import OSMatesApplication
 import OSMatesDomain
 import Observation
 
-// Settings > General > Command Line: two independent switches, as SSH's, for the link and the PATH (ADR-0127 point 4).
+// Settings > Command Line: two independent switches, as SSH's, for the link and the PATH (ADR-0127 point 4).
 @MainActor
 @Observable
 public final class CommandLineModel {

@@ -6,7 +6,7 @@ import OSMatesPresentation
 import OSMatesTesting
 import Testing
 
-// Settings > General > Backups goes through osmatesd, and the detail counts the space outside its poll (ADR-0124).
+// Settings > Storage > Backups goes through osmatesd, and the detail counts the space outside its poll (ADR-0124).
 extension LibraryModelTests {
     @Test func turnsBackupsOnThroughOsmatesd() async throws {
         let model = makeModel()

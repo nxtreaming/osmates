@@ -9,6 +9,7 @@ struct CredentialsSection: View {
     @Environment(AccountModel.self) private var account: AccountModel?
     @Environment(\.openURL) private var openURL
     @Environment(\.openSettings) private var openSettings
+    @Environment(SettingsNavigation.self) private var settings: SettingsNavigation?
     let model: MachineSettingsModel
     let credentials: CredentialsModel
     let host: MachineSettingsHost
@@ -168,7 +169,7 @@ struct CredentialsSection: View {
     private func perform(_ action: RecoveryAction) {
         switch action {
         case .openPage(let link): openURL(link.url)
-        case .accountSettings: SettingsPane.show(.account, with: openSettings)
+        case .accountSettings: SettingsNavigation.show(.account, in: settings, with: openSettings)
         default: break
         }
     }

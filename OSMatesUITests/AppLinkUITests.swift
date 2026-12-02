@@ -74,8 +74,8 @@ final class AppLinkUITests: UITestCase {
             NSRunningApplication.runningApplications(withBundleIdentifier: "com.osmates.OSMates").first?
                 .processIdentifier)
         app.typeKey(",", modifierFlags: .command)
-        XCTAssertTrue(app.toolbars.buttons["General"].waitForExistence(timeout: 10))
-        let settings = app.windows.containing(.button, identifier: "General").firstMatch
+        XCTAssertTrue(SettingsUITestSupport.sidebar(of: app).waitForExistence(timeout: 10))
+        let settings = SettingsUITestSupport.window(of: app)
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 5) { self.isInFront(settings.frame, of: process) }, "Settings is in front")
 
@@ -100,7 +100,7 @@ final class AppLinkUITests: UITestCase {
             NSRunningApplication.runningApplications(withBundleIdentifier: "com.osmates.OSMates").first?
                 .processIdentifier)
         app.typeKey(",", modifierFlags: .command)
-        XCTAssertTrue(app.toolbars.buttons["General"].waitForExistence(timeout: 10))
+        XCTAssertTrue(SettingsUITestSupport.sidebar(of: app).waitForExistence(timeout: 10))
         let network = window.radioButtons["Shared with the Mac"]
         XCTAssertFalse(network.exists, "the Hardware pane shows")
 

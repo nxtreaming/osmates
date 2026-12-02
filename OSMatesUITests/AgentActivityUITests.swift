@@ -50,7 +50,7 @@ final class AgentActivityUITests: UITestCase {
 
         // Settings, narrower than the Agents window, takes the key window and leaves the table showing.
         app.typeKey(",", modifierFlags: .command)
-        XCTAssertTrue(app.toolbars.buttons["General"].waitForExistence(timeout: 10))
+        XCTAssertTrue(SettingsUITestSupport.sidebar(of: app).waitForExistence(timeout: 10))
         try session.call("input_actions", ["vm": name, "actions": [["action": "mouse_move", "x": 20, "y": 20]]])
         let calls = table.cells.containing(UITestSupport.texts("==", Self.input))
         XCTAssertTrue(

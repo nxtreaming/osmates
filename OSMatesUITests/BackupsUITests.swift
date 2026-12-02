@@ -1,6 +1,6 @@
 import XCTest
 
-// Settings > General > Backups: machine bundles stay out of Time Machine until the person turns backups on, which
+// Settings > Storage > Backups: machine bundles stay out of Time Machine until the person turns backups on, which
 // includes every bundle (ADR-0124). It runs only while backups are off, since switching them would clear an exclusion
 // the person set on one bundle, and turns them off again.
 final class BackupsUITests: UITestCase {
@@ -51,7 +51,7 @@ final class BackupsUITests: UITestCase {
 
         let app = UITestSupport.launch()
         self.app = app
-        SettingsUITestSupport.open("General", in: app)
+        SettingsUITestSupport.open("Storage", in: app)
         let toggle = SettingsUITestSupport.element("settings.backUpMachines", in: app)
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { toggle.isEnabled }, "enabled once osmatesd answers")

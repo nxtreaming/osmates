@@ -30,6 +30,8 @@ Use these rules to place code, keep the interface consistent and change the API 
 | A view of the app or the worker, SwiftUI or AppKit, and its words | `OSMatesInterface`, with its text in `Resources/Localizable.xcstrings` and a screenshot suite in `Packages/OSMatesKit/Tests/OSMatesInterfaceTests/Screenshots` ([ADR-0047](../adr/0047-library-window-and-machine-creator.md) point 2) |
 | The App, its scenes, the delegates, window controllers and menus that compose views | the `OSMates` and `OSMatesWorker` targets, their text in `OSMates/Localizable.xcstrings` and `OSMatesWorker/Localizable.xcstrings` |
 | Sending the library to a machine, one of its views or an Agents destination from any window | `LibraryNavigation` from the environment, then the library window; the destination takes what was asked once it shows ([Library navigation](#library-navigation), [ADR-0155](../adr/0155-library-window-and-shared-engine.md)) |
+| Opening Settings at a pane or a setting from any window | `SettingsNavigation` from the environment and its `show(_:with:)`, which opens Settings ([Settings navigation](#settings-navigation), [ADR-0217](../adr/0217-settings-sidebar-and-search.md)) |
+| A setting in Settings | its row or section marked with `.settingsItem(_:)` and an entry in `SettingsItem` with its title and keywords; `SettingsIndexTests` fails until both are there ([Settings navigation](#settings-navigation)) |
 | A word or symbol both the app and the worker show: a machine's status, an action's title, a confirmation, a failure's button | `OSMatesInterface`, read from the engine's types (`MachineStatus`, `MachineAction`), never a copy per surface |
 | An AppKit control that imports no model, such as `ListingTable` | `OSMatesInterface`, in `Tables/`, where package tests run it; the views hand it their rows and text ([ADR-0047](../adr/0047-library-window-and-machine-creator.md) point 2) |
 | Crash reports and usage statistics | the summaries and `ReportEnvelope` in `OSMatesDomain`, whose checks match the site's, with `Fixtures/Reports` as the contract both repositories test against; the `Reporter` use case; `OSMatesReports` (outbox, transport, MetricKit, switches), which only the app links; and `ReportsModel` in `OSMatesPresentation` ([ADR-0126](../adr/0126-optional-crash-reports-and-usage-statistics.md)) |
@@ -250,6 +252,27 @@ never over the model. `LibraryModel.overviewFacts(of:)` gives a `MachineOverview
 refresh failure status, screen, SSH connection, disc block and engine actions.
 Machine actions use `LibraryHandlers`. App-only actions, including failure buttons, panels, Settings and the drop log,
 use `OverviewHandlers`. This lets `make screenshots` draw the views over fixtures.
+
+## Settings navigation
+
+Settings is a `NavigationSplitView` of eight panes in a sidebar, with a search field atop it that finds panes and
+single settings ([ADR-0217](../adr/0217-settings-sidebar-and-search.md)). `SettingsWindowView` in `OSMatesInterface`
+draws it; the app's `SettingsView` hands it the service's buttons, the terms and privacy links and the notification
+state.
+
+- `SettingsPane` lists the panes in sidebar order. The pane shown is kept in the `SettingsPane` default, so the last
+  one comes back and `-SettingsPane <raw value>` picks one; one that is gone opens General.
+- `SettingsItem` is the search's index: a row or a section of a pane, with its title and keywords in
+  `OSMatesInterface`'s String Catalog. A row whose label shows the entry's title takes it from `title`.
+- A view marks the setting with `.settingsItem(_:)` on the row, or on the section when the section is the setting,
+  and a further section of the same entry with `.settingsItem(member:)`. A section of separate settings marks each
+  row. `SettingsIndexTests` draws each pane in its fixtures' states and fails an entry no pane reports, a toggle,
+  picker or labeled row outside an entry, and an entry over two toggles.
+- A view opens Settings with `SettingsNavigation` from the environment: `show(.account, with: openSettings)` for a
+  pane, `show(.sshByName, with: openSettings)` for a setting, which the pane brings into view once it is laid out.
+  The library, Machine Settings and Settings carry it in their environment.
+- The search matches each word of the query against the beginnings of the words of an entry's title, its keywords and
+  its pane's title. `SettingsSearchTests` holds what the words find.
 
 ## Project files
 

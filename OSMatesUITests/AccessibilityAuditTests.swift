@@ -292,11 +292,11 @@ final class AccessibilityAuditTests: UITestCase {
         try UITestSupport.audit(app, window: window, surface: "Machine Settings > Sound")
     }
 
-    // Each tab of the app's Settings, and the sheets that open without another Mac or a change: Show Reports, New
+    // Each pane of the app's Settings, and the sheets that open without another Mac or a change: Show Reports, New
     // Token, Connect to a Mac and an agent app's Connect, over a home of the test's own that `-TestClientHome` gives
     // a Debug app, with Cursor's folder in it.
     @MainActor
-    func testSettingsInEachTab() throws {
+    func testSettingsInEachPane() throws {
         let home = FileManager.default.temporaryDirectory.appending(
             path: "osmates-audit-home-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: home.appending(path: ".cursor"), withIntermediateDirectories: true)
