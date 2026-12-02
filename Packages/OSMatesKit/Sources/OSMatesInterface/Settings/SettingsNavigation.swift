@@ -90,4 +90,10 @@ public final class SettingsNavigation {
         selectAccount(signingIn: signingIn)
         openSettings()
     }
+
+    // A shared view drawn outside the app's windows has no navigation and opens Settings at the last pane.
+    static func show(_ pane: SettingsPane, in navigation: SettingsNavigation?, with openSettings: OpenSettingsAction) {
+        guard let navigation else { return openSettings() }
+        navigation.show(pane, with: openSettings)
+    }
 }

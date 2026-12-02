@@ -169,17 +169,8 @@ struct CredentialsSection: View {
     private func perform(_ action: RecoveryAction) {
         switch action {
         case .openPage(let link): openURL(link.url)
-        case .accountSettings: showAccount()
+        case .accountSettings: SettingsNavigation.show(.account, in: settings, with: openSettings)
         default: break
-        }
-    }
-
-    // Every window that shows this has the app's navigation; a view drawn alone opens Settings where it was.
-    private func showAccount() {
-        if let settings {
-            settings.show(.account, with: openSettings)
-        } else {
-            openSettings()
         }
     }
 }
