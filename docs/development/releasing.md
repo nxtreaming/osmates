@@ -66,8 +66,9 @@ only with it, so no other build checks for updates
 The Makefile sets `OSMATES_DOWNLOADS` to `https://downloads.osmates.com/`, the URL the appcast, the notes and the SBOM
 name the files under. The R2 bucket `osmates-downloads` serves it at that address, with the feed and every file at its
 root: `appcast.xml`, cached for five minutes, and each `OSMates-<version>.dmg`, delta, SPDX document and source
-archive, cached for a year and never written again. `make release` stops unless the address is https without a query
-and ends in `/`, and unless the built app's `SUFeedURL` is `<downloads>appcast.xml`, on either channel.
+archive, cached for a year and never written again. On either channel, `make release` stops before building unless
+the address is https without a query and ends in `/`, and unless `OSMates/Info.plist`'s `SUFeedURL` is
+`<downloads>appcast.xml`, which it checks again in the built app.
 
 Settings > Updates has Include beta versions, on by default in a build released with `CHANNEL=beta` and off otherwise;
 while it is on, Sparkle takes the `beta` channel too. osmates.com's private beta page gates where testers find the disk

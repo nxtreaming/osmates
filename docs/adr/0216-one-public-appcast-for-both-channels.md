@@ -72,10 +72,10 @@ date: 2026-12-03
 
    `R2_FOLDER` is gone. The Makefile sets `OSMATES_DOWNLOADS ?= https://downloads.osmates.com/` once, and
    `OSMATES_FEED_URL` is gone. `release.sh` checks that `OSMATES_DOWNLOADS` is https, has no query and ends in `/`,
-   and that the built app's `SUFeedURL` is `${OSMATES_DOWNLOADS}appcast.xml` on either channel, so the literal and the
-   Makefile can't drift. A published file is never written again; only `appcast.xml` is
-   ([ADR-0094](0094-snapshots-before-machine-version-changes.md)). The bucket's r2.dev access is off, Always Use
-   HTTPS stays on, and the feed has no cache rule: R2 answers every check.
+   and that `SUFeedURL` is `${OSMATES_DOWNLOADS}appcast.xml` on either channel, in `OSMates/Info.plist` before the
+   build and in the built app after it, so the literal and the Makefile can't drift. A published file is never
+   written again; only `appcast.xml` is ([ADR-0094](0094-snapshots-before-machine-version-changes.md)). The bucket's
+   r2.dev access is off, Always Use HTTPS stays on, and the feed has no cache rule: R2 answers every check.
 3. **Channels.** A beta's item carries `<sparkle:channel>beta</sparkle:channel>` (`make release CHANNEL=beta`); a
    release of the default channel carries none, and there is none until 1.0.
    - `SoftwareUpdater.includesBetaVersions` is the app's default `includesBetaVersions`, and without one `isBeta`, the

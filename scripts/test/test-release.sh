@@ -10,7 +10,7 @@ trap 'rm -rf "$WORK"' EXIT
 export PATH="$SCRIPTS/fakes:$PATH"
 unset OSMATES_DOWNLOADS R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET OSMATES_DOCS OSMATES_DOCS_COMMIT
 DOWNLOADS=https://downloads.osmates.com/
-# Another place a trial release could name its files under.
+# Another https place, which the app's literal feed rules out.
 ELSEWHERE=https://files.example.test/osmates/
 failures=0
 
@@ -59,10 +59,12 @@ feed="$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$ROOT/OSMates/Info.plist"
 [[ "$feed" == "$(make_value OSMATES_DOWNLOADS)appcast.xml" ]] ||
     fail "Info.plist's SUFeedURL is $feed, not the appcast at make release's downloads"
 
-# Both channels take the same https downloads, ending in /.
+# Both channels take the same https downloads, ending in /, where the app's SUFeedURL is, before anything is built.
 takes "$DOWNLOADS" "" check_addresses
 takes "$DOWNLOADS" beta check_addresses
-takes "$ELSEWHERE" "" check_addresses
+refuses "SUFeedURL is '${DOWNLOADS}appcast.xml', not the appcast at OSMATES_DOWNLOADS, ${ELSEWHERE}appcast.xml" \
+    "$ELSEWHERE" "" check_addresses
+refuses "SUFeedURL is '${DOWNLOADS}appcast.xml', not the appcast at OSMATES_DOWNLOADS" "$ELSEWHERE" beta check_addresses
 refuses "set OSMATES_DOWNLOADS" "" beta check_addresses
 refuses "set OSMATES_DOWNLOADS" https://downloads.osmates.com "" check_addresses
 refuses "set OSMATES_DOWNLOADS" http://downloads.osmates.com/ beta check_addresses

@@ -189,11 +189,15 @@ notary_credentials() {
     fi
 }
 
-# The downloads are https, and the feed beside them, where the app and the Homebrew cask's livecheck read it
-# (ADR-0127, ADR-0216).
+# The downloads are https and hold the appcast the app's literal SUFeedURL and the Homebrew cask's livecheck read
+# (ADR-0127, ADR-0216), checked before the build so another address never costs one.
 check_addresses() {
     [[ "$DOWNLOADS" =~ ^https://[^/?#]+/([^?#]*/)?$ ]] ||
         die "set OSMATES_DOWNLOADS to the https URL the appcast names its files under, ending in /"
+    local feed
+    feed="$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$ROOT/OSMates/Info.plist" 2>/dev/null)" || feed=""
+    [[ "$feed" == "${DOWNLOADS}appcast.xml" ]] ||
+        die "OSMates/Info.plist's SUFeedURL is '$feed', not the appcast at OSMATES_DOWNLOADS, ${DOWNLOADS}appcast.xml"
 }
 
 # Bash 3.2 takes an empty array for an unset one.
