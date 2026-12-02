@@ -1106,20 +1106,23 @@ final class ReleaseSoakRun {
         let started = checkpoint.updateStarted ?? .now
         var read = ""
         var markers: Plan.UpgradeMarkers? = Plan.UpgradeMarkers("")
+        var look = Plan.UpdateLook.going
         let done = try await environment.eventually(timeout: Plan.Bounds.featureUpdate, every: .seconds(30)) {
-            if (try? environment.status(of: spec))?.state.isFinal == true {
-                markers = nil
-                return true
+            look = Plan.looksAtTheUpdate((try? environment.status(of: spec))?.state) {
+                guard
+                    let text = try? environment.guestOutput(
+                        name, "powershell.exe", "-NoProfile", "-Command",
+                        "$u=Test-Path \(Self.work)\\upgraded.txt; $b=Test-Path \(Self.work)\\rolledback.txt; "
+                            + "$c=Get-Content \(Self.work)\\upgrade.txt -ErrorAction SilentlyContinue; \"$u $b $c\"")
+                else { return false }
+                read = text
+                markers = Plan.UpgradeMarkers(text)
+                return markers?.ended == true
             }
-            guard
-                let text = try? environment.guestOutput(
-                    name, "powershell.exe", "-NoProfile", "-Command",
-                    "$u=Test-Path \(Self.work)\\upgraded.txt; $b=Test-Path \(Self.work)\\rolledback.txt; "
-                        + "$c=Get-Content \(Self.work)\\upgrade.txt -ErrorAction SilentlyContinue; \"$u $b $c\"")
-            else { return false }
-            read = text
-            markers = Plan.UpgradeMarkers(text)
-            return markers?.ended == true
+            return look.endsTheWait
+        }
+        if look == .off {
+            markers = nil
         }
         let mark = checkpoint.mark ?? 0
         let events = (try? environment.events(of: name, after: mark)) ?? []
@@ -1323,20 +1326,19 @@ final class ReleaseSoakRun {
         }
         var result = checkpoint.report.cumulativeUpdate ?? Plan.UpdateResult(outcome: .failed)
         let spec = try windows.spec
-        var off = false
+        var look = Plan.UpdateLook.going
         let answered = try await environment.eventually(timeout: Plan.Bounds.cumulativeUpdate, every: .seconds(10)) {
-            if (try? environment.status(of: spec))?.state.isFinal == true {
-                off = true
-                return true
+            look = Plan.looksAtTheUpdate((try? environment.status(of: spec))?.state) {
+                (try? environment.guestOutput(name, "cmd.exe", "/c", "ver"))?.contains("Microsoft Windows") == true
+                    && (try? WindowsServicing.rebootPending(name, in: environment)) == false
             }
-            return (try? environment.guestOutput(name, "cmd.exe", "/c", "ver"))?.contains("Microsoft Windows") == true
-                && (try? WindowsServicing.rebootPending(name, in: environment)) == false
+            return look.endsTheWait
         }
         let events = (try? environment.events(of: name, after: checkpoint.mark ?? 0)) ?? []
         result.restarts = events.count { $0.contains("the guest restarted") }
         checkpoint.restartsCounted += result.restarts ?? 0
         result.minutes = Date.now.timeIntervalSince(checkpoint.updateStarted ?? .now) / 60
-        if off {
+        if look == .off {
             result.outcome = .failed
             checkpoint.report.cumulativeUpdate = result
             fail(
