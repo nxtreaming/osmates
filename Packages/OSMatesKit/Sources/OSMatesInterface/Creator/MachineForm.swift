@@ -305,7 +305,7 @@ private struct InstallationFileSection: View {
                 fileRows
             }
             ProblemLabels(creator.problems(for: .installationFile) + creator.problems(for: .image))
-            if kind == .iso {
+            if creator.offersWindowsDownload {
                 Link(destination: OSMatesLink.windowsArm64Download.url) {
                     Text("Download from Microsoft", bundle: .module)
                 }
@@ -313,6 +313,15 @@ private struct InstallationFileSection: View {
             }
         } header: {
             kind == .diskImage ? Text("Disk Image", bundle: .module) : Text("Installation File", bundle: .module)
+        } footer: {
+            // Nothing answers its installer, whose own questions make the account (ADR-0204).
+            if creator.template?.needsDisc == true {
+                Text(
+                    "Install the system in the machine’s window. Its installer makes the account and its password.",
+                    bundle: .module
+                )
+                .foregroundStyle(.primary)
+            }
         }
     }
 
@@ -367,6 +376,7 @@ private struct InstallationFileSection: View {
         guard let info = creator.fileInfo else { return nil }
         if let media = info.windows?.media { return CreatorWords.windowsMedia(media, size: info.size) }
         if info.windows != nil { return nil }
+        if creator.template?.needsDisc == true { return CreatorWords.readInPlace(info.size) }
         return CreatorWords.copiedFirst(info.size, restoreImage: kind == .ipsw)
     }
 }

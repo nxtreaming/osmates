@@ -448,13 +448,22 @@ extension VirtualMachineSupervisor {
 
     // A boot from the disk is a new run: a Linux machine's seed gets the current agent, and a macOS machine the tools
     // share only after a run whose agent never answered (ADR-0093 point 13). A Windows machine may run on its basic
-    // display, and its worker installs the driver set a start's snapshot came before (ADR-0114).
+    // display, and its worker installs the driver set a start's snapshot came before (ADR-0114). A machine whose disk
+    // was never written has only its disc to boot: without it the firmware finds nothing and the guest stops
+    // (ADR-0204).
     func coldStart(
         _ machine: MachineConfiguration, options: StartOptions, startNote: String? = nil, marked: AfterUpdate? = nil,
         savedFirst: String? = nil, drivers: WindowsDriverPass? = nil, firmwareUpdate: JobID? = nil
     ) async throws -> VirtualMachineStatus {
         try await refreshSeed(of: machine)
         var spec = try await library.startSpec(for: machine)
+        let startsFromDisc = await library.startsFromDisc(machine)
+        if startsFromDisc {
+            guard let disc = spec.discDrives?.first(where: { !$0.required })?.disc else {
+                throw ServiceError.nothingToStartFrom(machine: machine.name)
+            }
+            try await library.checkDiscVolume(disc, for: machine)
+        }
         if options.withoutNetwork {
             spec.network = nil
         }
@@ -465,7 +474,8 @@ extension VirtualMachineSupervisor {
         await resetAnswerInRun(of: machine)
         return try await launch(
             spec, installation: nil, lock: library.machineLock(of: machine.id), opensWindow: options.opensWindow,
-            startNote: startNote, afterUpdate: marked, savedFirst: savedFirst, firmwareUpdate: firmwareUpdate)
+            startNote: startNote, afterUpdate: marked, savedFirst: savedFirst, firmwareUpdate: firmwareUpdate,
+            startsFromDisc: startsFromDisc)
     }
 
     // An imported machine's account, and a clone's made before its first sign-in, is the first user its agent reports

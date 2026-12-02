@@ -220,3 +220,11 @@ date: 2026-11-13
   `agama-autoinstall.service` to end. When its journal says it skipped the automatic installation, the unit prints
   `OSMATES-DESKTOP failed Agama did not take the profile: ...` with Agama's error from `agama-web-server`'s journal,
   and the creation fails at once with it, instead of at the 20 minutes. A profile Agama takes brings no line.
+- Point 7, 2026-12-02: an ISO on another volume than the machine's was taken, and each start then left the drive
+  empty, as Virtualization.framework's clone of it cannot be made there (ADR-0152 point 3), so the firmware found
+  nothing to boot and the machine stopped within a second, with no reason shown. The creation now refuses such an ISO
+  with that reason, and so does a disc recorded for a shut-down Virtualization.framework machine. A machine whose
+  root disk has no allocated block, so was never written, starts only from its disc: without one osmatesd refuses
+  the start (`nothingToStartFrom`), and the worker fails the start, keeping the record, when the disc does not open
+  or cannot be cloned, as for a required disc. The form says the ISO is read where it is, shows no public keys, which
+  no seed installs, and says the installer makes the account; Microsoft's download link is the Windows form's alone.

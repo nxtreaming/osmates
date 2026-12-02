@@ -49,6 +49,47 @@ extension VirtualMachineSupervisorTests {
         #expect(try await library.machine(named: machine.name).disc == nil)
     }
 
+    // Virtualization.framework reads a clone in the bundle, which another volume cannot hold.
+    @Test func refusesRecordingADiscOnAnotherVolume() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        await store.placeOnAnotherVolume(URL(filePath: "/Volumes/T7"))
+
+        await #expect(throws: ServiceError.discUnavailable(disc: "ubuntu.iso", reason: .otherVolume)) {
+            _ = try await supervisor.change(
+                .disc(.insert(URL(filePath: "/Volumes/T7/ubuntu.iso"), drive: 1, force: false)), of: machine.name)
+        }
+        #expect(try await library.machine(named: machine.name).disc == nil)
+    }
+
+    // A machine whose disk was never written boots only from its disc, so a start without one is refused, and the
+    // worker hears that a disc that does not go in fails the start (ADR-0204).
+    @Test func aMachineWithAnEmptyDiskStartsOnlyFromItsDisc() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        await store.setDiskUsage(DiskUsage(size: 8 << 30, allocated: 0), of: machine.id)
+
+        await #expect(throws: ServiceError.nothingToStartFrom(machine: "dev")) {
+            _ = try await supervisor.startMachine(named: "dev")
+        }
+        #expect(launcher.launched.isEmpty)
+
+        _ = try await supervisor.change(.disc(.insert(Self.disc, drive: 1, force: false)), of: "dev")
+        _ = try await supervisor.startMachine(named: "dev")
+        let assignment = try await supervisor.checkIn(machine.id, worker: 7, control: control)
+        #expect(assignment.startsFromDisc && assignment.spec.discDrives == [DiscDrive(disc: Self.disc)])
+    }
+
+    @Test func aMachineWithAWrittenDiskStartsWithoutItsDisc() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        await store.setDiskUsage(DiskUsage(size: 8 << 30, allocated: 1 << 20), of: machine.id)
+
+        _ = try await supervisor.startMachine(named: "dev")
+        let assignment = try await supervisor.checkIn(machine.id, worker: 7, control: control)
+        #expect(!assignment.startsFromDisc)
+    }
+
     @Test func refusesADiscChangeWhileSuspended() async throws {
         let supervisor = makeSupervisor()
         let machine = try await suspended(supervisor)

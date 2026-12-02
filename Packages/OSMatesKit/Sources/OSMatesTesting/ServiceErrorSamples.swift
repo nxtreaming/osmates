@@ -249,6 +249,7 @@ public enum ServiceErrorSamples {
                 .discUnavailable(disc: "osmdisc1.iso", reason: .askingPermission(folder: "Downloads")),
             ]
         case .discNotNow: DiscNotNow.allCases.map { .discNotNow(machine: machine, $0) }
+        case .nothingToStartFrom: [.nothingToStartFrom(machine: machine)]
         case .agentSandbox: SandboxRefusal.allCases.map { .agentSandbox(machine: machine, refused: $0) }
         case .managedByOrganization:
             ManagedKey.allCases.map { .managedByOrganization(ManagedRefusal($0, requiredEgress: .allowlist)) }

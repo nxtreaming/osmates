@@ -33,7 +33,7 @@ extension ServiceError: EncodedCases {
         case secureBootNeedsSignedLoader
         case exportRefused, controlRefusedForMicrophone, invalidEgressRule, noEgressLog, egressAllowlistNeedsSpec
         case networkNameTaken, fixedAddressRefused
-        case discHeldByGuest, discUnavailable, discNotNow, noDiscDrive
+        case discHeldByGuest, discUnavailable, discNotNow, noDiscDrive, nothingToStartFrom
         case usbDeviceRefused, usbDeviceNotAttached, noSuchUSBDevice, usbDeviceNotRemembered, ambiguousUSBDevice
         case usbNotNow
         case sessionSnapshotChanged
@@ -189,6 +189,7 @@ extension ServiceError: EncodedCases {
         case .discUnavailable: .discUnavailable
         case .discNotNow: .discNotNow
         case .noDiscDrive: .noDiscDrive
+        case .nothingToStartFrom: .nothingToStartFrom
         case .usbDeviceRefused: .usbDeviceRefused
         case .usbDeviceNotAttached: .usbDeviceNotAttached
         case .noSuchUSBDevice: .noSuchUSBDevice

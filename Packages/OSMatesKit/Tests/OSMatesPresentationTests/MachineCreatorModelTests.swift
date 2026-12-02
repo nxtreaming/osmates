@@ -153,6 +153,21 @@ import Testing
         #expect(model.problems(for: .cpuCount) == [MachineRequestProblem(.cpuCount, .tooManyCPUs(maximum: 10))])
     }
 
+    @Test func onlyTheWindowsISOOffersMicrosoftsDownload() async throws {
+        let model = try await makeModel()
+        await model.load()
+        try choose("windows", in: model)
+        #expect(model.formFileKind == .iso && model.offersWindowsDownload)
+
+        try choose(MachineTemplate.linuxISOID, in: model)
+        #expect(model.formFileKind == .iso && !model.offersWindowsDownload)
+
+        for id in ["linux", "macos-file", "debian-13"] {
+            try choose(id, in: model)
+            #expect(!model.offersWindowsDownload)
+        }
+    }
+
     // macOS from Apple makes the account in its set-up boot; an IPSW's version is known once copied (ADR-0080).
     @Test func macOSAsksForAPasswordUnlessAnIPSWIsChosen() async throws {
         let model = try await makeModel()

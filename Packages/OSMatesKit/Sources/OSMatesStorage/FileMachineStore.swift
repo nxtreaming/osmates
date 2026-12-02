@@ -868,8 +868,9 @@ public struct FileMachineStore: MachineStore {
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
     }
 
-    public func isOnLibraryVolume(_ url: URL) async -> Bool {
-        guard let library = Self.volumeIdentifier(holding: library), let other = Self.volumeIdentifier(holding: url)
+    public func isOnLibraryVolume(_ url: URL, on volume: String?) async -> Bool {
+        guard let folder = try? folders.library(on: volume, making: false),
+            let library = Self.volumeIdentifier(holding: folder), let other = Self.volumeIdentifier(holding: url)
         else { return false }
         return library.isEqual(other)
     }

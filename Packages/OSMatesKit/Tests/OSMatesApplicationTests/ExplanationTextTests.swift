@@ -75,7 +75,7 @@ import Testing
             "sessionSnapshotChanged", "agentSandbox", "noSuchCredential", "credentialExists", "invalidCredential",
             "credentialNotGranted", "credentialNeedsAllowlist", "credentialHostNotAllowed", "credentialsStillGranted",
             "machineIsTemplate", "notATemplate", "noAgentTemplate", "secureBootNeedsSignedLoader", "identifierNotKept",
-            "accountFileRefused",
+            "accountFileRefused", "nothingToStartFrom",
         ]
         for error in ServiceErrorSamples.all {
             let expected: ProblemKind =

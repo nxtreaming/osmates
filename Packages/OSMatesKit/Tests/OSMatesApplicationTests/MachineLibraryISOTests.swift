@@ -121,6 +121,22 @@ extension MachineLibraryTests {
         await #expect(throws: ServiceError.self) { try await library.beginCreation(none, file: nil) }
     }
 
+    // Virtualization.framework reads a clone of the ISO in the bundle, which another volume cannot hold: the machine
+    // would start with an empty drive and stop at once (ADR-0152).
+    @Test func linuxFromAnISORefusesAnISOOnAnotherVolume() async throws {
+        await store.placeOnAnotherVolume(URL(filePath: "/Volumes/T7"))
+        var elsewhere = anyISORequest()
+        elsewhere.disc = URL(filePath: "/Volumes/T7/ubuntu-26.04.1-desktop-arm64.iso")
+
+        await #expect(
+            throws: ServiceError.discUnavailable(disc: "ubuntu-26.04.1-desktop-arm64.iso", reason: .otherVolume)
+        ) {
+            try await library.beginCreation(elsewhere, file: nil)
+        }
+        #expect(await store.records.isEmpty)
+        #expect(await store.configurations.isEmpty)
+    }
+
     // The firmware's arm64 loader on the ISO, read through its descriptor; an x86_64 ISO is refused with the reason.
     @Test func anISOsReadingNamesItsArm64Loader() async throws {
         let file = try FakeHandedFiles.make(Data("ISO".utf8), named: "fedora-kde-aarch64.iso")

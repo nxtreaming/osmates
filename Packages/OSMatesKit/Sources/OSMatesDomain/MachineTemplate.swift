@@ -106,9 +106,10 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         system == .windows || system == .macOS
     }
 
-    // The person's SSH keys go to the account its seed makes (ADR-0090, ADR-0207).
+    // The person's SSH keys go to the account its seed makes (ADR-0090, ADR-0207); a system installed by hand has no
+    // seed, and its installer makes the account (ADR-0204).
     public var takesAuthorizedKeys: Bool {
-        system == .linux || system == .freeBSD
+        (system == .linux || system == .freeBSD) && source != .installerDisc
     }
 
     // An imported machine keeps its account, whose password OSMates may know for signing in.

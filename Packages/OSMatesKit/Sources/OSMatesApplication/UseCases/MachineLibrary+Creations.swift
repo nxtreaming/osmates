@@ -43,6 +43,9 @@ extension MachineLibrary {
         if file != nil, template.source == .cloudImage {
             throw ServiceError.invalidSpecification("\(template.title) is made from its image, not from a file.")
         }
+        if template.needsDisc, let disc = request.disc {
+            try await checkDiscVolume(disc, engine: template.engine, machineOn: request.volume)
+        }
         var windowsSetup: WindowsSetup?
         if template.system == .windows, let file {
             windowsSetup = try await resolveWindows(request, media: try await windowsMedia(of: file, name: file.name))
@@ -923,7 +926,7 @@ extension MachineLibrary {
             // takes the download, which stops with that volume's name when it fills (ADR-0156).
             guard let image = catalog.first(where: { $0.id == template.image }) else { break }
             let cached = await images.isCached(image)
-            let cacheIsHere = target == nil ? await store.isOnLibraryVolume(images.directory) : false
+            let cacheIsHere = target == nil ? await store.isOnLibraryVolume(images.directory, on: nil) : false
             if !cached, cacheIsHere || target != nil {
                 let size = await downloadSize(of: image.url) ?? template.downloadSize
                 download = size - min(size, await images.downloadedPart(of: image))
@@ -967,7 +970,7 @@ extension MachineLibrary {
         let machine = StorageEstimate(
             volumeName: volume.name, available: volume.available, download: 0, mediaCopy: mediaCopy,
             system: system + unpacked + copy, diskSize: diskSize)
-        guard download + unpacked > 0, await store.isOnLibraryVolume(images.directory) else {
+        guard download + unpacked > 0, await store.isOnLibraryVolume(images.directory, on: nil) else {
             return CreationRoom(machine: machine)
         }
         let cache = try await libraryVolume(on: nil)

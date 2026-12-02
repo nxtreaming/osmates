@@ -251,6 +251,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case discUnavailable(disc: String, reason: DiscRefusal)
     case discNotNow(machine: String, DiscNotNow)
     case noDiscDrive(machine: String, drive: Int, required: Bool)
+    // Its disk was never written and its drive holds no disc, so the firmware would find nothing to boot (ADR-0204).
+    case nothingToStartFrom(machine: String)
     // A USB device the machine does not take, and why; one the engine refused as it went in; one that is not given to
     // OSMates, with those that are; one whose ID several given devices share; a machine that takes none now
     // (ADR-0191).
@@ -953,6 +955,10 @@ extension ServiceError: CustomStringConvertible {
                     ? "Drive \(drive) of \(machine) holds OSMates' own disc, which stays in."
                     : "\(machine) has no disc drive \(drive).",
                 kind: .wrongInput)
+        case .nothingToStartFrom(let machine):
+            Explanation(
+                problem: "\(machine) has nothing to start from: its disk is empty and its disc drive holds no disc.",
+                suggestion: "Insert the ISO to install from, then start it.", kind: .wrongInput)
         case .usbDeviceRefused(let machine, let device, let reason, let remembered):
             Explanation(
                 problem: "\(machine) does not take \(device): \(reason.reason).",

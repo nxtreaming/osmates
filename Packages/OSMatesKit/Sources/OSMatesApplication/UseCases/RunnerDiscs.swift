@@ -30,11 +30,13 @@ extension VirtualMachineRunner {
         let opened = try await startDiscs(of: &assignment.spec, assignment: assignment)
         return try await engine.makeMachine(
             for: assignment.spec, sharedNetwork: assignment.sharedNetwork, networkPath: networkPath,
-            discs: MachineDiscs(discs: opened, clones: assignment.discClones))
+            discs: MachineDiscs(
+                discs: opened, clones: assignment.discClones, startsFromThem: assignment.startsFromDisc))
     }
 
     // A disc that does not open leaves its drive empty and its record goes, as a share that does not open is left out;
-    // a required one fails the start. Only a required drive's own disc may be inside the library.
+    // a required one, or any of a machine that starts from its discs, fails the start. Only a required drive's own disc
+    // may be inside the library.
     private func startDiscs(of spec: inout VirtualMachineSpec, assignment: MachineAssignment) async throws
         -> [OpenedDisc?]
     {
@@ -51,7 +53,7 @@ extension VirtualMachineRunner {
                 discs.loaded[index] = image
             } catch {
                 let name = DiscFile.name(of: disc)
-                if drive.required {
+                if drive.required || assignment.startsFromDisc {
                     throw ServiceError.discUnavailable(disc: name, reason: error)
                 }
                 log("Disc drive \(index + 1) is empty: \(error.sentence(name: name))")

@@ -106,6 +106,9 @@ public struct MachineAssignment: Codable, Hashable, Sendable {
     // Where Virtualization.framework's clones of the run's discs go, inside OSMates' own folders, which no share
     // reaches: the bundle's `discs`, or a spec file's machine's folder in OSMates' caches. Nil clones none (ADR-0152).
     public var discClones: URL?
+    // The machine's disk was never written, so it boots only from its disc: one that does not go in fails the start
+    // as a required one does, and its record stays (ADR-0204).
+    public var startsFromDisc: Bool
     public var installation: Installation?
     // False: the worker builds the machine's window without showing it (ADR-0071).
     public var opensWindow: Bool
@@ -124,7 +127,7 @@ public struct MachineAssignment: Codable, Hashable, Sendable {
         spec: VirtualMachineSpec, lock: URL? = nil, sharedNetwork: NetworkLease? = nil, protectedFolders: [URL] = [],
         installation: Installation? = nil, opensWindow: Bool = true, control: MachineLease? = nil,
         canUndo: Bool = false, keptForThePerson: Bool = false, networkProblem: HostNetworkProblem? = nil,
-        guestNotice: GuestNotice? = nil, ownDiscs: [URL] = [], discClones: URL? = nil
+        guestNotice: GuestNotice? = nil, ownDiscs: [URL] = [], discClones: URL? = nil, startsFromDisc: Bool = false
     ) {
         self.spec = spec
         self.lock = lock
@@ -132,6 +135,7 @@ public struct MachineAssignment: Codable, Hashable, Sendable {
         self.protectedFolders = protectedFolders
         self.ownDiscs = ownDiscs
         self.discClones = discClones
+        self.startsFromDisc = startsFromDisc
         self.installation = installation
         self.opensWindow = opensWindow
         self.control = control
