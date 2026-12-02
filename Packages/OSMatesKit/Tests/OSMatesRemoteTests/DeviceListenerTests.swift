@@ -6,6 +6,7 @@ import NIOWebSocket
 import Network
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesMCP
 import OSMatesTesting
 import Synchronization

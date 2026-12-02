@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 import OSMatesDomain
+import OSMatesExpectations
 import OSMatesGPU
 import OSMatesScanout
 import OSMatesTesting

@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Metal
+import OSMatesExpectations
 import OSMatesGPU
 import OSMatesTesting
 import QuartzCore

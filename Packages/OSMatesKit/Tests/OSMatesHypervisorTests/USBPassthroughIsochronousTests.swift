@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesApplication
+import OSMatesExpectations
 import OSMatesTesting
 import Testing
 
