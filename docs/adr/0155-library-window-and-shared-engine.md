@@ -475,3 +475,6 @@ Note of 2026-11-08 (accessibility and keyboard):
   Machine… reads the trail's others only once asked.
 - Amended by [ADR-0216](0216-one-public-appcast-for-both-channels.md) on 2026-12-03: Settings > Updates has no Beta Updates section and always shows Include beta
   versions, on by default in a beta build; the welcome's Updates has no Beta Updates.
+- Amended by [ADR-0217](0217-settings-sidebar-and-search.md) on 2026-12-03: point 17's Settings is a sidebar of eight
+  panes with a search atop it, 780 points wide; Storage takes Backups and Downloaded Images from General, and
+  `SettingsNavigation` opens a pane or a setting from any window.

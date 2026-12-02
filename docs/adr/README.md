@@ -226,3 +226,4 @@ and 0137 to 0140 were never used.
 | 0214 | [The user guide lives in osmates/docs, which checks it against the reference this repository generates](0214-user-guide-in-its-own-repository.md) | accepted |
 | 0215 | [A Linux account takes a password at its creation, which a desktop needs, and the guest gets only its SHA-512-crypt hash](0215-linux-account-passwords.md) | accepted |
 | 0216 | [Releases of both channels come from one public appcast at downloads.osmates.com, and the private beta is gated on the website alone](0216-one-public-appcast-for-both-channels.md) | accepted |
+| 0217 | [Settings is a sidebar of eight panes with a search that finds single settings, and a test keeps its index in step with the panes](0217-settings-sidebar-and-search.md) | accepted |

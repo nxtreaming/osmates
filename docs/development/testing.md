@@ -148,8 +148,9 @@ A test that changes a default other tests or you read, such as `QuitChoice`, `We
 old value back, or deletes the key, after a failure too; never a `defer`, which a failure that stops the test passes
 over. Teardown blocks run last in, first out, before `tearDown`, so a clean-up that writes such a default, as
 registering `osmatesd` writes `RegisteredDaemonBuild`, is a block registered after the restore. Every test restores
-`SettingsPane`, which a click on a Settings pane saves. A Debug override an earlier test left (`TestRoomToRun`, the
-worker's `TestVolumeReserve` and `TestHostSleep`) is removed before the next test starts, which records whose it was. A
+`SettingsPane`, which choosing a pane in the Settings sidebar saves. A Debug override an earlier test left
+(`TestRoomToRun`, the worker's `TestVolumeReserve` and `TestHostSleep`) is removed before the next test starts, which
+records whose it was. A
 native Open or Save panel goes through `UITestSupport.choose(_:in:)` or `save(as:in:)`: Go to Folder takes the path
 pasted, since an input method such as Telex turns a typed `/Us` into `/Ú`, and each step waits for the panel before the
 next. A menu item is found under the menu the test opened, never across the app, where the Machine menu, the status
@@ -329,6 +330,13 @@ A `List` fills its rows on later main-queue turns that the harness cannot reach 
 `LibraryShots` in `LibraryScreenshots.swift` lets the view settle in its own window first. Vibrant sidebar text needs
 Core Animation filters and looks nearly black in a dark bitmap. `LibraryShots` gives the harness the settled layers
 rendered with `CARenderer`.
+
+Settings draws twice. `AppSettingsScreenshots` and `AgentsRemoteScreenshots` draw each pane's states and sheets alone,
+the pane at its 560 points in the window and as tall as its form. `SettingsWindowScreenshots` draws the whole window
+through `LibraryShots` at 780 by 600 and at its shortest, 440: each pane, the search's results, no results, a chosen
+result brought into view and the large sidebar size. `SettingsIndexTests` draws every pane in the same fixtures'
+states to check the search's index against what the panes show
+([ADR-0217](../adr/0217-settings-sidebar-and-search.md)).
 
 Use `OSMATES_PSEUDOLANGUAGE=double` to draw every string at twice its length. Use `accented` for an accented copy of
 the interface catalog made by `scripts/test/accented-strings.py`. Foundation's accented mode changes the letters in
