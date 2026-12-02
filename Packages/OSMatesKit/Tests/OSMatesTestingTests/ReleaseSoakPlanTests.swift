@@ -909,6 +909,28 @@ struct ReleaseSoakPlanTests {
         #expect(Plan.upgradeOutcome(upgraded, done: false) == .timedOut)
     }
 
+    @Test func endsAnUpdatesWaitAtOnceForAMachineThatIsOff() {
+        let off: Set<VirtualMachineState> = [.stopped, .failed, .suspended, .offline]
+        for state in VirtualMachineState.allCases {
+            var reads = 0
+            let look = Plan.looksAtTheUpdate(state) {
+                reads += 1
+                return false
+            }
+            if off.contains(state) {
+                #expect(look == .off && look.endsTheWait && reads == 0, "\(state)")
+            } else {
+                #expect(look == .going && !look.endsTheWait && reads == 1, "\(state)")
+            }
+        }
+        #expect(Plan.looksAtTheUpdate(.stopped) { true } == .off)
+
+        let ended = Plan.looksAtTheUpdate(.running) { true }
+        #expect(ended == .ended && ended.endsTheWait)
+        #expect(Plan.looksAtTheUpdate(nil) { false } == .going)
+        #expect(Plan.looksAtTheUpdate(nil) { true } == .ended)
+    }
+
     @Test func judgesTheAudit() {
         let start = [AuditProblem(file: "audit-1.jsonl", line: 4, kind: .changed, detail: "changed")]
         let new = AuditProblem(file: "audit-7.jsonl", line: 12, kind: .missing, detail: "a record is missing")

@@ -1023,6 +1023,19 @@ public enum ReleaseSoakPlan {
         return markers.upgraded ? .upgraded : .failed
     }
 
+    // One look of an update's wait. A machine in a final state, stopped as when its worker was force-quit as much as
+    // failed, ends the wait without a read of its guest; a machine the daemon did not list is still read.
+    public enum UpdateLook: Hashable, Sendable {
+        case off, ended, going
+
+        public var endsTheWait: Bool { self != .going }
+    }
+
+    public static func looksAtTheUpdate(_ state: VirtualMachineState?, guestEnded: () -> Bool) -> UpdateLook {
+        if state?.isFinal == true { return .off }
+        return guestEnded() ? .ended : .going
+    }
+
     // How far an update came: the ISO in the guest, Setup's scan passed, the upgrade or the staged update under way.
     public enum UpdateStep: String, Codable, Hashable, Sendable {
         case copied, scanned, started
