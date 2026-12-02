@@ -1,26 +1,58 @@
 [
   {
     "title": "Get started",
-    "pages": ["index", "requirements", "install", "editions", "account", "create-machine", "import-machine", "app"]
+    "pages": ["index", "requirements", "install", "create-machine", "import-machine", "app", "update", "beta"]
   },
   {
     "title": "Use machines",
-    "pages": ["window", "power", "settings", "storage", "volumes", "usb", "security-key", "camera"]
+    "pages": ["window", "keyboard", "power", "settings", "shortcuts", "nested-virtualization"]
   },
   {
-    "title": "Snapshots, files and network",
-    "pages": ["snapshots", "clone", "templates", "registries", "files", "network", "ssh", "egress", "credentials"]
+    "title": "Disks and devices",
+    "pages": ["storage", "volumes", "usb", "camera", "security-key"]
   },
   {
-    "title": "Windows, Linux and macOS",
-    "pages": ["windows", "windows-use", "windows-guest-agent", "linux", "linux-use", "macos", "freebsd", "nested-virtualization"]
+    "title": "Windows",
+    "pages": ["windows", "windows-use", "windows-guest-agent"]
+  },
+  {
+    "title": "Linux and FreeBSD",
+    "pages": ["linux", "linux-desktop", "linux-iso", "linux-use", "linux-graphics", "freebsd"]
+  },
+  {
+    "title": "macOS",
+    "pages": ["macos", "macos-xcode"]
+  },
+  {
+    "title": "Files and network",
+    "pages": ["files", "network", "ssh", "egress", "credentials"]
+  },
+  {
+    "title": "Snapshots and templates",
+    "pages": ["snapshots", "clone", "templates", "registries"]
   },
   {
     "title": "Agents",
-    "pages": ["agents", "agent-window", "agent-access", "agent-control", "agent-history", "agent-sandbox", "agent-tools", "trajectories", "code"]
+    "pages": ["agents", "agent-access", "agent-control", "agent-history", "agent-window", "code", "agent-sandbox", "mcp-sandbox", "agent-cli", "hermes"]
   },
   {
-    "title": "Automation and help",
-    "pages": ["cli", "api", "matrix", "sdk", "vagrant", "ci-runners", "shortcuts", "remote", "cloud-clients", "organization-policy", "audit-export", "known-issues", "diagnostics", "not-yet", "faq"]
+    "title": "Remote access",
+    "pages": ["remote", "tailnet", "mcp-http", "cloud-clients"]
+  },
+  {
+    "title": "Automation",
+    "pages": ["cli", "sdk", "matrix", "ci-runners", "vagrant", "trajectories"]
+  },
+  {
+    "title": "Plans and admin",
+    "pages": ["editions", "account", "organization-policy", "audit-export"]
+  },
+  {
+    "title": "Troubleshooting",
+    "pages": ["known-issues", "diagnostics", "not-yet", "faq"]
+  },
+  {
+    "title": "Reference",
+    "pages": ["engines", "api", "agent-tools"]
   }
 ]

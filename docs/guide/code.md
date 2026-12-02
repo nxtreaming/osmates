@@ -1,6 +1,6 @@
 # Code with an agent in its own machine
 
-Run Claude Code or Codex CLI in a Linux machine that sees only a copy of your project. You take its work back as a patch and can undo a whole session.
+Open your project in Claude Code or Codex CLI inside a Linux machine that sees only a copy of it.
 
 ## Open a project
 
@@ -9,23 +9,13 @@ cd ~/Projects/shop
 osmates code .
 ```
 
-The first time, this creates a machine named after the folder, such as `shop-code`. It copies your folder in, grants it your API key's [credential](#keep-your-api-key-on-your-mac) if you have one, installs Claude Code, takes a snapshot and opens Claude Code in the copy. That takes a few minutes. Later opens take seconds.
+The first time, `osmates code` makes `shop-code` from the [template for agents](templates.md#the-template-for-agents), with 4 CPUs, 4 GiB of memory, and a 32 GiB disk. It copies your folder in, installs Claude Code, takes a snapshot, and opens Claude Code in the copy. That takes a few minutes, and later opens take seconds.
 
-When you quit Claude Code, you're back on your Mac. The machine keeps running. Stop it with `osmates vm stop shop-code`.
+The machine keeps running after you quit Claude Code. Stop it with `osmates vm stop shop-code`, or open a shell with `osmates ssh shop-code`.
 
-The machine is a clone of the [template for agents](templates.md#the-template-for-agents). It shows in the library, and `osmates ssh shop-code` opens a shell in it.
+Your folder goes in as a [workspace](files.md#work-on-a-copy-of-a-repository), a copy in the account's home. The machine can't reach the rest of your Mac, and the clipboard isn't shared. Later edits on your Mac don't reach the copy.
 
-## What the machine sees and reaches
-
-Your folder goes in as a [workspace](files.md#work-on-a-copy-of-a-repository), a copy in the account's home. It's not a shared folder, so nothing in the machine can read or change the rest of your Mac. Clipboard sharing is off.
-
-Edits you make on the Mac after the first open don't reach the machine.
-
-The network allowlist is the [agent sandbox's](agent-sandbox.md#network-access): package registries such as npm and PyPI, the Debian archive, GitHub, and the Anthropic, OpenAI and Gemini APIs. The machine can't reach your Mac or local network.
-
-Claude Code also needs `platform.claude.com` when it first starts, even with an API key. `osmates code` allows it.
-
-To allow another host:
+The machine reaches the same hosts as an [agent sandbox](agent-sandbox.md#network-access), plus `platform.claude.com` for Claude Code. To allow another host:
 
 ```sh
 osmates vm egress shop-code --allow registry.example.com
@@ -33,7 +23,9 @@ osmates vm egress shop-code --allow registry.example.com
 
 ## Keep your API key on your Mac
 
-Add your API key once as a [credential](credentials.md). OSMates asks for it and keeps it in your Keychain. This needs [OSMates Pro](editions.md#what-pro-adds).
+Requires [OSMates Pro](editions.md#what-pro-adds).
+
+Add your API key once as a [credential](credentials.md), which OSMates keeps in your Keychain. For Claude Code:
 
 ```sh
 osmates credential add anthropic --host api.anthropic.com --header x-api-key --variable ANTHROPIC_API_KEY
@@ -45,42 +37,24 @@ For Codex CLI:
 osmates credential add openai --host api.openai.com --header Authorization --prefix "Bearer " --variable OPENAI_API_KEY
 ```
 
-Each `osmates code` then grants it to the machine for 24 hours. The agent gets a placeholder in `ANTHROPIC_API_KEY`. The first time, Claude Code asks whether to use the key it found. Say yes: it's the placeholder.
+Each `osmates code` then grants the key for 24 hours and allows the API's host. The agent gets a placeholder, never the key. When Claude Code asks to use the key it found, say yes.
 
-The key never enters the machine. While the grant lasts, anything there can use it, but only with Anthropic's API.
+While the grant lasts, anything in the machine can use the key, but only with that API. A grant you made for another time, such as `--until-stop`, stays. Remove any key you put in `~/.profile`.
 
-- If the machine's network access doesn't allow the API's host, `osmates code` allows it.
-- A grant you made for another time, such as `--until-stop`, stays as it is.
-- Delete any key you put in the machine's `~/.profile` before.
-
-To end the grant early:
-
-```sh
-osmates credential revoke anthropic shop-code
-```
-
-The next `osmates code` grants it again, unless you run `osmates credential remove anthropic`.
+To end the grant early, run `osmates credential revoke anthropic shop-code`. The next open grants it again, unless you run `osmates credential remove anthropic`.
 
 ## Sign in without a credential
 
-Without a credential, the agent signs in inside the machine, and anything running there can read the key or sign-in.
-
-With an API key, add it to the machine's `~/.profile`:
+Without a credential, the agent keeps its key or sign-in inside the machine, where anything running can read it. To add an API key there:
 
 ```sh
 osmates ssh shop-code
 echo 'export ANTHROPIC_API_KEY=<key>' >> ~/.profile
 ```
 
-Use `OPENAI_API_KEY` for Codex CLI.
+Codex CLI reads `OPENAI_API_KEY` instead.
 
-To sign in with a Claude or ChatGPT subscription, allow its sign-in hosts first. `osmates code` prints the command:
-
-```sh
-osmates vm egress shop-code --allow claude.ai
-```
-
-Codex CLI needs `auth.openai.com` and `chatgpt.com`. Then run `codex login --device-auth` in the machine and enter the code in your Mac's browser. Turn on device code sign-in in ChatGPT's security settings first.
+For a Claude or ChatGPT subscription, first run the `osmates vm egress` command that `osmates code` prints. For Codex CLI, turn on device code sign-in in ChatGPT's security settings. Then run `codex login --device-auth` in the machine.
 
 ## Take the changes back
 
@@ -89,9 +63,7 @@ osmates workspace diff shop-code
 git apply shop-code-*.patch
 ```
 
-The first command writes a patch and a report. Read the report before you apply the patch. It lists changes that could run code on your Mac, such as Git hooks, `CLAUDE.md`, CI files and build scripts.
-
-Each patch holds every change since the first open.
+`workspace diff` writes a patch of every change since the first open, and a report. Read the report before you apply the patch. It lists changes that could run code on your Mac, such as Git hooks, `CLAUDE.md`, CI files, and build scripts.
 
 ## Undo a session
 
@@ -101,37 +73,19 @@ Each open takes a snapshot named for the agent, such as "Before Claude Code, 202
 osmates code --undo .
 ```
 
-This removes everything the session changed in the machine: your project copy, files it made elsewhere and packages it installed. A running machine restarts from the snapshot. If you signed in during that session, you're signed out. A granted credential stays granted. Files on your Mac are untouched.
+This removes everything the session changed in the machine, packages and a sign-in included. Files on your Mac and granted credentials stay. A running machine restarts from the snapshot, and the state before the undo is saved as a snapshot too.
 
-The state before the undo is saved as another snapshot. Go back to it with `osmates snapshot revert`. The newest 5 session snapshots are kept.
+A machine keeps 5 session snapshots by default, or what its [Keep setting](snapshots.md#schedule-automatic-snapshots) says.
 
-## Pick the agent or the machine
+## Choose the agent or the machine
 
 ```sh
 osmates code . --agent codex
 osmates code . --vm agents
 ```
 
-`--agent` takes `claude` or `codex`. Without it, `osmates code` opens the agent from the last session. The first time you pick one, it's installed from its npm package.
+`--agent` takes `claude` or `codex`, and installs a new choice from its npm package. Without it, `osmates code` opens the last session's agent.
 
-`--vm` uses another Linux machine from your library, or creates one with that name. A machine that holds another folder's workspace, a template or a temporary machine is refused. A machine you name keeps its own network access and shared folders.
+`--vm` uses another Linux machine from your library, or makes one with that name. A machine that holds another folder's workspace, a template, or a temporary machine is refused. A machine you name keeps its own network access and shared folders.
 
-Pass options to the agent after `--`:
-
-```sh
-osmates code . -- --resume
-```
-
-## Script it
-
-```sh
-osmates code . --json
-```
-
-This prepares the machine and takes the snapshot, then prints the session as JSON instead of opening the agent. Open it with the `terminal` arguments from the JSON:
-
-```sh
-osmates ssh shop-code -- <terminal arguments>
-```
-
-`osmates code --undo . --json` prints the revert.
+Options after `--` go to the agent, such as `osmates code . -- --resume`.

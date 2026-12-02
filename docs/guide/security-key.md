@@ -1,59 +1,52 @@
-# Use a security key in a machine
+# Use a security key
 
-Give a Windows or Linux machine on OSMates' own engine a security key for passkeys and two-step sign-ins.
+Passkeys inside a machine live on a security key OSMates gives it, and each use needs Touch ID or your Mac's password.
+
+Requires a Windows machine, or a Linux machine on the OSMates engine.
 
 ## Turn the key on
 
 1. Shut the machine down.
-2. Open **Machine Settings… > Devices**.
-3. Turn on **Security Key**.
-
-The key is in the machine from its next start.
-
-In Terminal:
+2. Select it, choose **Machine > Machine Settings**, then click **Devices**.
+3. Turn on **Security Key**. The machine has the key from its next start.
 
 ```sh
-osmates vm set <machine> --security-key
+osmates vm set dev --security-key
 ```
+
+A clone starts without the key. Turn it on for the clone to give it a new one.
 
 ## Confirm a sign-in
 
-A site in the machine asks for the key, and the machine window shows a sheet with the site's name.
+When a site in the machine asks for the key, the machine's window shows the site's name.
 
-1. Check the site and the account.
-2. Click **Create Passkey** or **Sign In**. With several accounts, choose one first.
+![A sheet in the machine's window asking to sign in to webauthn.io as alice, with Cancel and Sign In buttons](../images/security-key-sign-in.png)
+
+1. Check the site and the account. With several accounts, choose one.
+2. Click **Create Passkey** or **Sign In**.
 3. Confirm with Touch ID or your Mac's password.
 
-Click **Cancel** to refuse. The sheet closes by itself after 30 seconds.
+To refuse, click **Cancel**. The sheet closes by itself after 30 seconds.
 
-Each sign-in asks you. Agents can't confirm it, and neither can the guest.
-
-An SSH key made with `no-touch-required` signs without asking you. So does a login set up with pam_u2f's `userpresence=0`.
-
-## Erase the key from the guest
-
-A security key reset in Windows or Linux erases the key's passkeys. The sheet asks you first.
+You confirm each sign-in yourself, and agents and the guest can't. An SSH key made with `no-touch-required` and a login set up with pam_u2f's `userpresence=0` sign without asking.
 
 ## Turn the key off
 
-Turning the key off erases its passkeys. Sites can't sign in with them anymore.
+Turning the key off erases its passkeys, which you can't undo. Sites can't sign in with them anymore.
 
 1. Shut the machine down.
-2. Open **Machine Settings… > Devices**.
-3. Turn off **Security Key** and click **Turn Off and Erase**.
-
-In Terminal:
+2. Select the machine, choose **Machine > Machine Settings**, then click **Devices**.
+3. Turn off **Security Key**, then click **Turn Off and Erase**.
 
 ```sh
-osmates vm set <machine> --no-security-key
+osmates vm set dev --no-security-key
 ```
+
+A security key reset in Windows or Linux also erases the passkeys, after you confirm on your Mac.
 
 ## Limits
 
-- Only Windows machines and Linux machines on OSMates' own engine have the key.
-- The key's passkeys stay with the machine on this Mac. A copy of the machine on another Mac can't use them.
-- A clone starts without the key. Turn it on for the clone to give it a new one.
+- The key holds up to 500 passkeys. It has no PIN, because Touch ID or your Mac's password protects it.
+- The passkeys stay with the machine on this Mac. A copy of the machine on another Mac can't use them.
+- Snapshots don't hold the key, so reverting keeps the passkeys as they are.
 - Deleting the machine erases its passkeys.
-- Snapshots don't hold the key. Reverting a snapshot keeps the passkeys as they are.
-- The key holds up to 500 passkeys.
-- The key has no PIN. Touch ID or your Mac's password protects it.

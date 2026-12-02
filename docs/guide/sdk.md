@@ -1,18 +1,14 @@
 # Drive machines from Python or TypeScript
 
-Create, run and drive machines from your own program, or give a model a machine's desktop through Anthropic's or OpenAI's computer-use tool.
+Call OSMates from Python or TypeScript, or give an AI model a machine's desktop through a computer-use tool.
 
-## Before you start
-
-- [Add the command line](install.md#add-the-command-line). The SDKs run `osmates` for each call.
-- Install Python 3.9 or later, or Node 22.18 or later.
-- Get a copy of the OSMates repository. The SDKs are in its `sdk/python` and `sdk/typescript` folders.
+The SDKs run the [command line](install.md#add-the-command-line) for each call, and drive the machines of the Mac they run on.
 
 ## Install an SDK
 
-### Python
+Get a copy of the OSMates repository, then open its folder in Terminal.
 
-From the repository's folder:
+For Python 3.9 or later, install the core, and the extra for each vendor's driver you use:
 
 ```sh
 pip install ./sdk/python
@@ -20,11 +16,7 @@ pip install './sdk/python[anthropic]'
 pip install './sdk/python[openai]'
 ```
 
-The core needs only Python's standard library. Each extra adds the vendor SDK its driver was built for.
-
-### TypeScript
-
-Pack the SDK from the repository's folder:
+For Node 22.18 or later, pack the SDK:
 
 ```sh
 cd sdk/typescript
@@ -32,13 +24,11 @@ npm ci
 npm pack
 ```
 
-Then install the package in your project:
+Then install the package in your project, with the repository's path for `<repository>`. For a driver, also install `@anthropic-ai/sdk@1.8.0` or `openai@7.55.0`.
 
 ```sh
 npm install <repository>/sdk/typescript/osmates-sdk-0.1.0.tgz
 ```
-
-For a driver, also install `@anthropic-ai/sdk@1.8.0` or `openai@7.55.0`.
 
 ## Run a command in a clone
 
@@ -62,24 +52,18 @@ const result = await client.run(['uname', '-a'], { source: 'dev' });
 console.log(result.exitCode, result.stdoutText);
 ```
 
-This clones `dev`, runs the command and deletes the clone, as [`osmates run`](clone.md#run-one-command-in-a-temporary-clone) does.
-
-The SDKs also create, start, stop, snapshot and delete machines, take screenshots and send input. Each README lists the methods: [Python](../../sdk/python/README.md) and [TypeScript](../../sdk/typescript/README.md).
+This clones `dev`, runs the command, and deletes the clone, as [`osmates run`](clone.md#run-one-command-in-a-temporary-clone) does. The [Python](../../sdk/python/README.md) and [TypeScript](../../sdk/typescript/README.md) READMEs list every method.
 
 ## Allow your program
 
-Your program is an agent to OSMates. It goes through [`osmates agent`](agents.md#let-an-agent-use-the-command-line), with the same profiles and permissions as MCP.
+Your program is an AI agent to OSMates. It goes through [`osmates agent`](agent-cli.md), so permissions and access limits apply as for any agent.
 
 1. Run your program.
 2. When the question window opens on your Mac, click **Allow**.
 
-While the question waits, the SDK repeats the call for up to 10 minutes. Nothing in the SDK answers for you.
+While the question waits, the SDK repeats the call for up to 10 minutes. The question names the Python or Node that runs the SDK. Use one you installed, such as Homebrew's: a program OSMates can't identify gets access for its current session only.
 
-The question names the Python or Node program that runs the SDK. Use a Python you installed, such as Homebrew's or one from python.org. A program OSMates can't identify gets access for its current session only.
-
-The first change takes a snapshot, and **Take Control** pauses your program, as for any [agent](agent-control.md#take-control).
-
-For a job that runs while you're away, [give access before the agent asks](agent-access.md#give-access-before-the-agent-asks).
+The first change takes a snapshot, and [Take Control](agent-control.md#take-control) pauses your program. For a job that runs while you're away, [give access before the agent asks](agent-access.md#give-access-before-the-agent-asks).
 
 ## Give a model a machine's desktop
 
@@ -107,17 +91,10 @@ with OSMatesComputer("win") as desktop:
         print(message.content)
 ```
 
-The model sees screenshots 1280 pixels on the long edge. Its clicks land on that screenshot's pixels.
+The model sees screenshots 1280 pixels on the long edge, and its clicks land on that screenshot's pixels. An action that changes the machine waits for your permission, and doesn't run if you refuse.
 
-Before an action that changes the machine, the driver asks OSMates. If you haven't allowed the program yet, the question window opens and the action waits. If you refuse, the action doesn't run.
-
-Close the driver when the task ends, or end your program. Until then, other agents can't drive the machine.
+Close the driver when the task ends. Until then, other agents can't drive the machine.
 
 ## Run benchmarks
 
-The Python SDK has a provider for OSWorld and an environment for Harbor. By default, each task runs in a clone that's deleted afterwards. The [Python SDK's README](../../sdk/python/README.md) has the setup.
-
-## Limits
-
-- The SDKs drive the machines of the Mac they run on.
-- Harbor's Compose tasks aren't supported.
+The Python SDK has a provider for OSWorld and an environment for Harbor. By default, each task runs in a clone that's deleted afterwards. The [Python SDK's README](../../sdk/python/README.md) has the setup. Harbor's Compose tasks aren't supported.

@@ -1,20 +1,17 @@
 # Run a hypervisor inside a machine
 
-Run WSL2 in Windows, or KVM and the containers that use it in Linux. You need a Mac with an M3 chip or later.
+WSL2 runs in a Windows machine, and KVM with the containers that use it runs in a Linux machine.
 
-## Before you start
-
-- The machine runs Windows or Linux. Apple offers no nested virtualization for macOS machines.
-- A nested guest's CPUs and memory come out of the machine's. Give the machine enough memory for both.
+Requires a Mac with an M3 chip or later. Apple offers no nested virtualization for macOS machines.
 
 ## Turn on nested virtualization
 
+A nested guest's CPUs and memory come out of the machine's, so give the machine enough memory for both.
+
 1. Shut the machine down.
-2. Open **Machine Settings… > Hardware**.
+2. Select it, choose **Machine > Machine Settings**, then click **Hardware**.
 3. Turn on **Nested Virtualization**.
 4. Start the machine.
-
-In Terminal:
 
 ```sh
 osmates vm stop dev
@@ -22,25 +19,23 @@ osmates vm set dev --nested-virtualization
 osmates vm start dev
 ```
 
-It's off on new machines. To turn it off, shut the machine down and run `osmates vm set dev --no-nested-virtualization`.
-
-A snapshot with memory keeps the setting it was taken with. Reverting to it puts that setting back.
+New machines have the setting off. To turn it off again, shut the machine down and run `osmates vm set dev --no-nested-virtualization`. A snapshot with memory keeps the setting it was taken with, and reverting to it puts that setting back.
 
 ## Run KVM in Linux
 
-With the setting on, Linux has `/dev/kvm`. Check it:
+With the setting on, Linux has `/dev/kvm`. To check:
 
 ```sh
 osmates vm exec dev -- ls -l /dev/kvm
 ```
 
-Programs that use KVM now run in the machine. QEMU starts Arm64 guests with `-accel kvm`. A container gets the device with `docker run --device /dev/kvm`.
+QEMU then starts Arm64 guests with `-accel kvm`. A container gets the device with `docker run --device /dev/kvm`.
 
 ## Install WSL2 in Windows
 
 1. In the machine, open PowerShell as an administrator.
 2. Run `wsl --install`.
-3. Restart Windows when it asks.
+3. Restart Windows to finish the install.
 
 ## Limits
 

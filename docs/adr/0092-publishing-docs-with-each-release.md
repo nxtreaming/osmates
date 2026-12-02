@@ -225,3 +225,8 @@ API refuse `GITHUB_TOKEN` a move of a ref across a change to `.github/workflows`
   is pushed and `site` moved to it by hand with `git push origin v<version>^{commit}:refs/heads/site`, with `--force`
   when `site` has a docs fix cherry-picked since the last release. Nothing checks the tag's commit or skips a
   published version, and `appcast.sh` has no `published`.
+- Point 1 is amended on 2026-12-02, when the guide's long pages are split into pages of one task each:
+  `docs/guide/navigation.json` orders the pages in 14 groups, "Get started", "Use machines", "Disks and devices",
+  "Windows", "Linux and FreeBSD", "macOS", "Files and network", "Snapshots and templates", "Agents", "Remote access",
+  "Automation", "Plans and admin", "Troubleshooting", and "Reference". The paragraph after a page's title is one
+  sentence, and no page's file name changes.

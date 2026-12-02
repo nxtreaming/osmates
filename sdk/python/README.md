@@ -6,7 +6,7 @@ The core uses only the standard library and runs on Python 3.9 or later. The ven
 
 ## How it reaches OSMates
 
-Each call runs `osmates agent call <tool> - --json`, the command line that [Connect an agent](../../docs/guide/agents.md#let-an-agent-use-the-command-line) gives programs that drive machines as an agent. The arguments go in on standard input as one JSON object. The result is the tool's structured content, the shapes [Write scripts](../../docs/guide/api.md) and the schemas in [docs/reference](../../docs/reference/api.json) describe.
+Each call runs `osmates agent call <tool> - --json`, the command line that [Let an agent use the command line](../../docs/guide/agent-cli.md) gives programs that drive machines as an agent. The arguments go in on standard input as one JSON object. The result is the tool's structured content, the shapes [Write scripts](../../docs/guide/api.md) and the schemas in [docs/reference](../../docs/reference/api.json) describe.
 
 That makes your program an agent in OSMates:
 

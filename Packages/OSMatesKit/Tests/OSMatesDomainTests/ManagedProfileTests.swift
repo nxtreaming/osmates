@@ -78,7 +78,9 @@ import Testing
         let schema = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         let properties = try #require(schema["properties"] as? [String: [String: Any]])
 
-        #expect(Set(properties.keys) == Set(ManagedKey.allCases.map(\.rawValue)))
+        // AllowsReports is no ManagedKey: OSMatesReports reads it (ADR-0126 point 1).
+        #expect(Set(properties.keys) == Set(ManagedKey.allCases.map(\.rawValue) + ["AllowsReports"]))
+        #expect(properties["AllowsReports"]?["type"] as? String == "boolean")
         #expect(schema["additionalProperties"] as? Bool == false)
         for key in ManagedKey.allCases {
             let property = try #require(properties[key.rawValue])

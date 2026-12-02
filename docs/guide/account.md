@@ -1,45 +1,37 @@
 # Sign in to your account
 
-Sign in to use your Pro or Team plan on this Mac. Free needs no account, and a Mac that isn't signed in sends nothing to one.
+Sign in to use your Pro or Team plan on this Mac.
 
-## Before you start
+Your plan is on your TablePro Account, at account.tablepro.app, the account TablePro uses too. A build from source can't sign in.
 
-- You need the app from osmates.com with account sign-in. A build from source has none. See [Account sign-in](editions.md#account-sign-in).
-- Your plan is on your TablePro Account at account.tablepro.app. The same account signs in to TablePro.
+![The Account pane of a Pro Mac, with the signed-in address, this Mac as 2 of 3, and Pro's updates through November 2027](../images/account-settings.png)
 
 ## Sign in
 
-1. Choose **OSMates > Settings…** and click **Account**.
-2. Click **Sign In…**.
-3. Sign in on the page that opens, with your email, a passkey, GitHub, Google or Apple.
+1. Choose **OSMates > Settings**, then click **Account**.
+2. Click **Sign In**.
+3. Sign in on the page that opens.
 
-The pane shows your address, your plan and this Mac.
-
-## Sign in from Terminal
-
-In Terminal:
+To sign in from Terminal:
 
 ```sh
 osmates account sign-in
 ```
 
-At the Mac's screen, this opens the same page in OSMates. Over SSH, it prints a page and a code. Open the page on any device and enter the code within 10 minutes. Add `--device` to get a code at the Mac's screen too.
+Over SSH, or with `--device`, it prints a page and a code to enter on any device within 10 minutes.
 
-Signing in over SSH needs an unlocked login keychain. If nobody is logged in at the Mac, log in there once, or [activate it without internet](#activate-a-mac-without-internet).
+Over SSH, the login keychain must be unlocked. If nobody is logged in at the Mac, log in there once, or [activate it without internet](#activate-a-mac-without-internet).
 
 ## Free a place for another Mac
 
-Pro runs on up to 3 Macs for each person. Team runs on up to 3 Macs for each seat. Two users of one Mac signed in to the same account share one place.
+Pro runs on 3 Macs for each person, and Team on 3 Macs for each seat. Two users of one Mac on the same account share a place. When all 3 are taken, another Mac runs Free.
 
-1. In **Settings > Account**, click **Macs…**.
-2. Click **Remove…** next to the Mac you no longer use.
-3. Click **Remove**.
+1. Choose **OSMates > Settings**, click **Account**, then click **Macs**.
+2. Click **Remove** next to the Mac you no longer use, then click **Remove** again.
 
-The removed Mac signs out the next time it checks your account. It then runs Free, and machines that run keep running.
+The removed Mac runs Free after its next check of your account.
 
-When all 3 places are taken, another Mac runs Free. **Settings > Account** names the Macs that hold the places.
-
-In Terminal:
+In Terminal, replace `<mac>` with a name from the list:
 
 ```sh
 osmates account macs
@@ -48,37 +40,23 @@ osmates account remove-mac <mac>
 
 ## Activate a Mac without internet
 
-A Mac that can't reach the internet uses an activation file made for it.
-
-1. In **Settings > Account**, click **Activate Without Internet…**.
+1. Choose **OSMates > Settings**, click **Account**, then click **Activate Without Internet**.
 2. Click **Copy** next to the machine ID.
 3. On a device with internet, sign in at account.tablepro.app.
-4. Choose **Devices > Create offline file…** and paste the ID.
-5. Bring the file to the Mac.
-6. Click **Import Activation File…** and choose the file.
+4. Choose **Devices > Create offline file**, paste the ID, and download the file.
+5. Bring the file to the Mac, click **Import Activation File**, and choose it.
 
-In Terminal:
+A Pro file lasts up to a year, and a Team file up to 30 days. Until it ends, the Mac holds one of your 3 places. The machine ID comes from the Mac's hardware UUID, which never leaves the Mac.
 
-```sh
-osmates account machine-id
-osmates account import <file>
-```
-
-A Pro file lasts up to a year. A Team file lasts up to 30 days. While you keep your seat, make a new one before it ends and import it.
-
-The Mac holds one of your 3 places. You can't remove it before the file ends. After that, the Mac keeps its place until you remove it.
-
-The machine ID is derived from your Mac's hardware UUID. The UUID never leaves the Mac.
+In Terminal, `osmates account machine-id` prints the ID and `osmates account import <file>` imports the file.
 
 ## Sign out
 
-1. In **Settings > Account**, click **Sign Out…**.
-2. To free this Mac's place, turn on **Also remove this Mac from the account**.
+1. Choose **OSMates > Settings**, click **Account**, then click **Sign Out**.
+2. To free this Mac's place too, turn on **Also remove this Mac from the account**.
 3. Click **Sign Out**.
 
-This Mac runs Free until you sign in again, unless an activation file holds its plan. Machines that run keep running. Without the option, the Mac keeps its place on the account.
-
-You can't turn the option on while an activation file holds this Mac.
+This Mac runs Free until you sign in again, unless an activation file holds its plan. While a file holds it, the switch in step 2 is dimmed.
 
 In Terminal:
 
@@ -86,28 +64,20 @@ In Terminal:
 osmates account sign-out --remove-this-mac
 ```
 
-## When the Mac is offline
+## If the Mac is offline
 
-A signed-in Mac checks your account once a day. If it can't, it keeps its plan until the day **Confirmed through** shows. That's at most 14 days after the last check.
+A signed-in Mac checks your account once a day. Offline, it keeps its plan until the date next to Confirmed through, at most 14 days after the last check.
 
-To check now, click **Check Now** in **Settings > Account**.
-
-In Terminal:
-
-```sh
-osmates account refresh
-```
+To check now, choose **OSMates > Settings**, click **Account**, then click **Check Now**. In Terminal, run `osmates account refresh`.
 
 ## What a signed-in Mac sends
 
 | When | What it sends |
 |---|---|
 | When you sign in | What you type on the page, this Mac's name, and the app and macOS versions |
-| After you sign in, and when one of them changes | The machine ID, this Mac's name, and the app and macOS versions |
+| After sign-in, and when one of them changes | The machine ID, this Mac's name, and the app and macOS versions |
 | Once a day | Its sign-in tokens with a signed proof, the ID your account gave this Mac, and the app and macOS versions |
 
-This Mac signs the proof with a key it made when you signed in. The proof carries the key's public half. The private half never leaves the Mac.
+The proof is signed with a key this Mac made at sign-in, whose private half never leaves the Mac.
 
-Each request carries your IP address, as any connection does. Nothing about your machines, what runs in them or how you use OSMates goes to your account.
-
-A Mac that isn't signed in sends nothing to an account. An activation file needs no network.
+Each request carries your IP address, as any connection does. Nothing about your machines or how you use OSMates goes to your account. An activation file needs no network.

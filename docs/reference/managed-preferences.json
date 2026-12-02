@@ -86,6 +86,11 @@
       "items": {
         "type": "string"
       }
+    },
+    "AllowsReports": {
+      "title": "Allow crash reports and usage statistics",
+      "description": "False: both switches in Settings > Privacy are off and can't be turned on. Once the profile goes, they stay off until the person turns one on. True turns nothing on.",
+      "type": "boolean"
     }
   }
 }

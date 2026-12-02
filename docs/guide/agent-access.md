@@ -1,102 +1,80 @@
 # Control what an agent can do
 
-Answer an agent's questions, give it access in advance, and change or revoke what it has. Access is per program and per machine.
+Answer an AI agent's questions, give it access ahead of time, and change or revoke that access.
 
 ## Allow an agent
 
 When an agent first asks to use a machine, a question window opens.
 
-1. Read the program name and what it wants to do.
+1. Read the program's name and what it wants to do.
 2. Click **Allow** or **Don't Allow**.
 
-Escape also refuses. Return does neither.
+![The question window for Codex, which asks to use the windows-11 machine and lists what it may do](../images/agent-access-question.png)
 
-If you close the window, answer later: select **Permissions** in the library, select the question under **Waiting for You** and click **Answer…**.
+Escape refuses, and Return does neither. From another app, click the notification that appears. To answer later, select **Permissions** in the library, select the question under **Waiting for You**, then click **Answer**.
 
-When you're in another app, the Dock icon bounces once and a notification appears. Click it to open the question.
+These actions need your answer every time:
 
-Some actions ask every time:
+- A copy between your Mac and a machine, unless you allowed that folder
+- An installation file or disk image from an agent
+- A machine folder or disk that `vm_import` reads
+- A new forwarded port on your Mac
+- Deleting a machine the agent didn't create
 
-- Copies between your Mac and a machine, unless you allowed that folder.
-- An installation file or disk image from an agent.
-- A machine folder or disk read by `vm_import`.
-- A new forwarded port on your Mac.
-- Deleting a machine the agent didn't create.
-
-### Unattended agents
-
-An agent run with `claude -p` or `codex exec` can't show the question, so the call fails. When a saved permission would fix it, the error includes an `osmates agents allow` command. Run it yourself, or answer in the app while the agent is still running.
+An agent run with `claude -p` or `codex exec` can't show the question, so the call fails. When a saved permission would fix it, the error gives the `osmates agents allow` command.
 
 ## Give access before the agent asks
 
-1. Select **Permissions** in the library.
-2. Click **Allow an Agent…**.
-3. Choose a program under **Agent**.
-4. Choose a machine, what the agent may do and for how long.
-5. Click **Allow**.
+1. Select **Permissions** in the library, then click **Allow an Agent**.
+2. Choose a program next to **Agent**. For one that hasn't asked before, choose **Choose Program** and select it.
+3. Choose a machine, what the agent may do, and for how long.
+4. Click **Allow**.
 
-**Agent** lists programs that have asked before. For another program, choose **Choose Program…** and select the program or its app.
-
-In Terminal:
+To do the same in Terminal, with the program's executable path:
 
 ```sh
 osmates agents list
 osmates agents allow ~/.local/bin/claude --vm dev --scope observe,input --for 24h
 ```
 
-In Terminal, use the program's executable path for one that hasn't asked yet.
-
-How long access lasts depends on the program:
-
-- A program signed by Apple or a developer team can have permanent access.
-- Any other program gets at most 24 hours.
-- A program OSMates can't identify gets access for its current session only.
+A program signed by Apple or a developer team can have permanent access. Any other program gets at most 24 hours. A program OSMates can't identify gets access for its current session only.
 
 ## Change or revoke access
 
-**Permissions** has one row per program and machine. It shows what the program may do and when access ends.
+1. Select **Permissions** in the library, then find the program's row for the machine.
+2. Click **Edit** to change access, or **Revoke** to remove it.
 
-1. Find the row. Search matches agent, developer and machine names.
-2. Click **Edit…** to change access, or **Revoke** to remove it.
+To revoke everything a program has, Control-click its row and choose **Revoke Everything for** the program. **Allow on Another Machine** in the same menu copies access to a second machine.
 
-To remove everything, Control-click a row and choose **Revoke Everything for** the agent. In the same menu, **Allow on Another Machine…** copies access to a second machine.
-
-In **Edit…**, clearing every checkbox revokes the permissions. The duration you choose applies to the permissions you select now.
-
-In Terminal:
+To replace a program's access to a machine, or revoke it, in Terminal:
 
 ```sh
 osmates agents allow ~/.local/bin/claude --vm dev --scope observe --for always --replace
 osmates agents revoke claude-code --vm dev
 ```
 
-`--replace` swaps all access on that machine for what you give. Revoking `host_transfer`, the permission to copy between your Mac and a machine, also removes its folder exceptions.
+Revoking `host_transfer`, copying between your Mac and a machine, also removes its folder exceptions.
 
 ## Access to machines an agent made
 
-An agent can use a machine it created without asking again. Copies with your Mac, forwarded ports and USB devices still ask.
+An agent uses a machine it created without asking again, and a clone gets the same access as its original. Copies with your Mac, forwarded ports, and USB devices still need your answer.
 
-A clone gets the same access as the original.
+To end this access, revoke the right to create machines, or access to the original machine.
 
-You can't edit this access directly. To end it, revoke the right to create machines, or revoke access to the original. In **Permissions**, choose **Show Permissions** of the original machine to find the source.
-
-For a program inside a machine, see [Let programs in a machine save and restore it](snapshots.md#let-programs-in-a-machine-save-and-restore-it).
+For programs inside a machine, see [Let programs in a machine save and restore it](snapshots.md#let-programs-in-a-machine-save-and-restore-it).
 
 ## Limit every session of an agent
 
-An access limit caps one agent program on every machine and in every session.
+An access limit caps one program in every session, on every machine. Until you set one, it's Full.
 
 1. Select **Permissions** in the library.
-2. Select one of the program's rows.
-3. Click **Inspector** (⌃⌘I) in the toolbar.
-4. Choose a profile under **Access Limit**.
+2. Select one of the program's rows, then click **Inspector** in the toolbar.
+3. Choose a profile under **Access Limit**.
 
-In Terminal:
+To set it in Terminal:
 
 ```sh
 osmates agents profile ~/.local/bin/claude operator
 ```
 
-The limit applies from the next call. A program has no limit, which means Full, until you set one. `osmates agent` uses this limit. An MCP session uses the narrower of this limit and its [connection profile](agents.md#pick-a-profile).
-
-`osmates agents list` shows the limit too. In **Permissions**, a limited program says **Limited by** and the profile name. Programs in a machine and programs OSMates can't identify have no limit to set.
+The limit applies from the program's next call, and `osmates agents list` shows it. An MCP session uses the narrower of this limit and its [connection profile](agents.md#pick-a-profile). Programs in a machine, and programs OSMates can't identify, have no limit.

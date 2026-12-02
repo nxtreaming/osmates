@@ -1,41 +1,31 @@
 # Use the command line
 
-Run `osmates` in Terminal to create machines, run programs and drive the screen from a script. Every command and option is in the [Commands reference](https://osmates.com/docs/cli).
+Create, run, and drive machines with `osmates` in Terminal or a script.
+
+Every command and option is in the [Commands reference](https://osmates.com/docs/cli).
 
 ## Set up Terminal
 
 1. [Add the command line](install.md#add-the-command-line).
-2. Open a new Terminal window.
-3. Run the commands below.
+2. Open a new Terminal window, then run `osmates --version`.
 
-```sh
-osmates --version
-osmates --help
-```
+Add `--help` to any command for its options. For an AI agent's shell, use [`osmates agent`](agent-cli.md) instead.
 
-Add `--help` to any command to see its options. For an AI agent's shell, use [`osmates agent`](agents.md#let-an-agent-use-the-command-line).
+## Create and start a machine
 
-## Create a machine
+To list the images, create `dev` from the default one, and start it:
 
 ```sh
 osmates vm images
 osmates vm create dev
-osmates vm list
-```
-
-`vm create` with no options makes a Linux machine from the default image. Commands take a machine's name or its identifier.
-
-If a creation fails or your Mac restarts, it stays in `vm list`. Continue it with `osmates vm create dev --resume`. Delete it with `osmates vm delete dev`.
-
-See [Create a machine](create-machine.md) for Windows and macOS files and options.
-
-## Start a machine
-
-```sh
 osmates vm start dev
 ```
 
-Add `--no-window` to start without a window. Screenshots and input still work. OSMates Free refuses a third running machine. Add `--queue` and the start waits for one to stop.
+[Start a machine](power.md#start-a-machine) covers `--no-window` and `--queue`.
+
+Commands take a machine's name or its identifier. `osmates vm list` lists your machines, and `osmates vm info dev` shows one. With `--json`, both give sizes in bytes.
+
+To continue a creation that stopped, see [If creating a machine stops](create-machine.md#if-creating-a-machine-stops). To delete a machine with its disk and snapshots, which you can't undo, run `osmates vm delete dev`.
 
 ## Run a program
 
@@ -45,42 +35,34 @@ Put the program after `--`:
 osmates vm exec dev -- uname -a
 ```
 
-Control-C stops the program. The command exits with the program's status. See [Write scripts](api.md#read-the-exit-status).
+Add `--desktop` to run it as the user signed in at the screen. Control-C stops the program. The command exits with the program's status, as [Read the exit status](api.md#read-the-exit-status) explains.
 
-## Run long work as a job
-
-1. Start the program with `--detach`. It prints a job identifier.
+For long work, start a job with `--detach`, which prints a job identifier. Replace `<job>` with it to follow the job:
 
 ```sh
 osmates vm exec --detach dev -- make -C /srv
-```
-
-2. Follow the job. Replace `<job>` with the identifier.
-
-```sh
 osmates job status <job> --wait
 osmates job output <job> --follow
 ```
 
-To stop it, run `osmates job cancel <job>`. `osmates job list` shows all jobs. Finished jobs stay for an hour.
+`osmates job cancel <job>` stops a job, and `osmates job list` shows them all. Finished jobs stay for an hour.
 
 ## Watch a machine
 
 ```sh
 osmates vm events dev --follow
 osmates vm logs dev --source console
-osmates vm screenshot dev --output screen.png
 osmates vm text dev
 osmates vm wait dev --until stable
 ```
 
-`vm text` reads the text on screen and returns a bounding box for each piece.
+`vm text` reads the text on screen, with a bounding box for each piece.
 
-## Drive a machine
+## Click and type in a machine
 
-1. Take a screenshot with `osmates vm screenshot dev --output screen.png`. It prints a frame identifier.
-2. Read the coordinates from the image. They count pixels from the top-left corner.
-3. Click or type.
+1. Run `osmates vm screenshot dev --output screen.png`. It prints a frame identifier.
+2. Read the coordinates from the image, in pixels from the top-left corner.
+3. Click or type, with the frame identifier for `<frame>`:
 
 ```sh
 osmates vm click dev 250 150 --frame <frame>
@@ -90,39 +72,17 @@ osmates vm key dev ctrl+c
 
 The frame stops a click from landing after the display changed or the machine restarted. If the click is refused, take a new screenshot.
 
-### Use controls by their references
-
-Read a machine's controls, then act on one by its reference:
+To act on a control by its reference instead, read the controls first. Wayland desktops return controls without positions.
 
 ```sh
-osmates vm elements win --mode interactive
-osmates vm act win <reference> set-value "hello"
+osmates vm elements dev --mode interactive
+osmates vm act dev <reference> set-value "hello"
 ```
 
-Wayland desktops return controls without positions.
+## If a command fails
 
-## Recover from a failed command
+An error lists commands that may fix it. For a failed machine, `osmates vm info dev` lists recovery steps.
 
-An error lists commands that may fix it. For a failed machine, `osmates vm info <machine>` lists recovery steps.
+If the error names another copy of the app, run the command it gives. Running the same command again fails.
 
-To check an unfinished update, run `osmates status`. Then follow [Finish an update with machines running](install.md#finish-an-update-with-machines-running).
-
-If the error names another app copy, run the command it gives. Retrying the same command fails.
-
-## Find a task
-
-| Task | Page |
-|---|---|
-| Change CPUs, memory or disk size (`vm set`, `vm resize`) | [Change settings](settings.md) |
-| Insert or eject a disc | [Use a machine's window](window.md#insert-a-disc) |
-| Import a machine | [Move a machine from another app](import-machine.md) |
-| Export a disk, move a machine, change backups | [Manage disk space](storage.md) |
-| Add or grant a token | [Keep tokens out of your machines](credentials.md) |
-| Push or pull a template (`template push`, `template pull`) | [Share templates through a registry](registries.md) |
-| Read the audit trail and recordings | [Review what an agent did](agent-history.md) |
-| Serve MCP over HTTP, pair Macs | [Connect clients and other Macs](remote.md) |
-| Read JSON and exit statuses | [Write scripts](api.md) |
-| Run one script on several systems (`osmates matrix`) | [Run tests on several systems](matrix.md) |
-| Run GitHub Actions or GitLab CI jobs (`osmates runner`) | [Run CI jobs in throwaway clones](ci-runners.md) |
-| Collect diagnostics | [Report a problem](diagnostics.md) |
-| See this Mac's edition (`osmates account`) | [Choose an edition](editions.md#see-your-edition) |
+To check an unfinished update, run `osmates status`, then see [Update OSMates](update.md).

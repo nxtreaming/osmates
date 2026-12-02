@@ -1,37 +1,38 @@
 # What isn't supported yet
 
-These limits can affect a plan. For problems in features that exist, see [Fix a known problem](known-issues.md).
+Some things don't work in OSMates yet, and they can change what you plan to run.
 
-## Devices, sound and graphics
+A problem with a workaround is in [Fix a known problem](known-issues.md). What depends on the engine, such as sound, cameras, and the battery, is in [What each system supports](engines.md).
 
-- A USB camera, microphone or Bluetooth adapter can fail to attach. See [A camera or microphone doesn't attach](known-issues.md#a-camera-or-microphone-doesnt-attach).
-- Linux machines other than [Debian 13 Desktop and Omarchy](settings.md#hear-and-record-sound) have no sound, unless they [run on OSMates' own engine](linux.md#run-a-server-on-osmates-own-engine).
-- Linux 3D needs [3D acceleration](linux-use.md#use-3d-acceleration). It gives OpenGL ES 3.0, OpenGL 2.1 and, on Linux 7.2 or later, Vulkan 1.4.
-- A Linux machine with 3D acceleration on can't be suspended or keep memory in a snapshot.
-- Windows draws 3D in software. See [Use 3D graphics](windows-use.md#use-3d-graphics).
-- Windows draws only its first display. Its display driver from virtio-win drives one.
+## Graphics and displays
+
+- Windows draws 3D in software, without your Mac's GPU. See [Use 3D graphics](windows-use.md#use-3d-graphics).
+- Windows draws only its first display, the one its virtio-win display driver drives.
 - Windows and Linux show no HDR. Their display drivers draw 8-bit color only.
+- Linux with [3D acceleration](linux-graphics.md#limits) on can't suspend or keep memory in a snapshot.
+- Xfce, and GNOME without 3D acceleration, don't follow [Retina](linux-graphics.md#draw-sharp-on-a-retina-screen).
+
+## Windows
+
+- Windows logs TPM-WMI events 1040 and 1041 at every start. Its virtual TPM has no endorsement key certificate Microsoft trusts, so features that need TPM attestation don't work.
+- Games with kernel anti-cheat that refuses to run in a machine don't run.
+
+## Linux
+
 - Linux shares only plain text with your Mac's clipboard. See [Share the clipboard](files.md#share-the-clipboard).
-- You can't drag files onto or out of a Linux machine's window. Use a [shared folder](files.md#share-a-folder-of-your-mac).
-- Xfce keeps its own scale. With [Retina](linux-use.md#draw-sharp-on-a-retina-screen) off it looks twice as large and soft in a Retina window. With Retina on it looks small.
-- Without 3D acceleration, GNOME doesn't pick a Retina scale by itself.
-
-## Linux desktops
-
-- The library offers Debian 13 with Xfce and Omarchy with Hyprland.
-- Another desktop on Debian, Ubuntu or Fedora needs [your own user-data](linux.md#add-your-own-user-data).
+- You can't drag files onto or out of a Linux machine's window. Use a [shared folder](files.md#share-a-folder-of-your-mac) instead.
+- The ready-made desktops are Debian 13 with Xfce, Omarchy with Hyprland, and Fedora Workstation with GNOME from its ISO. Another desktop needs [your own user-data](linux.md#add-your-own-user-data).
 - Omarchy, and Ubuntu Server and Fedora Server from their ISOs, take no user-data.
 
-## Network and editions
+## Network
 
-- Bridged networks aren't available.
-- Pro and Team aren't on sale yet. See [Choose an edition](editions.md).
+- Bridged networks aren't available. Machines use NAT or a shared network.
 
 ## Apple's limits
 
-- iCloud depends on the original macOS installation and the Mac running it. See [Use iCloud](macos.md#use-icloud).
+- iCloud depends on the original macOS installation and the Mac it runs on. See [Use iCloud](macos.md#use-icloud).
 - You can't choose a macOS machine's serial number.
-- macOS 26 and 27 machines are reported to get no push notifications (APNs). An MDM profile installs, but nothing else arrives. iMessage and Platform SSO don't work.
-- Two macOS machines can run at once. A third [waits for one to stop](macos.md#run-two-macos-machines-at-once).
-- A Linux disk image must boot from `\EFI\BOOT\BOOTAA64.EFI`. OSMates refuses images without it.
+- macOS 26 and 27 machines are reported to get no push notifications (APNs). An MDM profile installs, but nothing else arrives, and iMessage and Platform SSO don't work.
+- Only two macOS machines run at once. A third [waits for one to stop](macos.md#run-two-macos-machines-at-once).
+- A Linux disk image must start from `\EFI\BOOT\BOOTAA64.EFI`. OSMates refuses an image without it.
 - Linux kernels built for 64 KiB pages don't run on Apple silicon.

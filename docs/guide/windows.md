@@ -1,88 +1,88 @@
 # Install Windows
 
-Install Windows 11 for Arm from Microsoft's ISO. You need your own Windows license.
+Windows 11 for Arm installs from Microsoft's ISO, and each machine needs a Windows license of its own.
 
-## Install Windows
+## Create a Windows machine
 
-1. Choose **File > New Machine…**, select **Windows 11 for Arm from an ISO File…** and click **Continue**.
-2. Click **Download from Microsoft** and get the multi-edition ISO for Arm64.
-3. Drop the ISO on **Installation File**, or choose it there.
-4. Enter a name, then a **Password** and **Verify** for the Windows account.
-5. Click **Create**, then start the machine.
+1. Choose **File > New Machine**.
+2. Select **Windows 11 for Arm from an ISO File**, then click **Continue**.
+3. Click **Download from Microsoft**, and download the multi-edition ISO for Arm64.
+4. Drag the ISO to **Installation File**, or click **Choose**.
+5. Enter a name, then a **Password** and **Verify** for the Windows account.
+6. Click **Create**. Windows Setup runs for about 20 minutes, with no key presses.
 
-Setup runs without any key presses. It installs the [Windows guest agent](windows-guest-agent.md), creates a local account and signs in to it.
+Setup installs the [guest agent](windows-guest-agent.md) and a local account with your Mac's user name. The first start signs in to it.
 
-In Terminal:
+To create the same machine in Terminal, with the password in `$PASSWORD`:
 
 ```sh
 printf '%s\n' "$PASSWORD" | osmates vm create win --image windows --iso Win11_Arm64.iso --password-stdin
 osmates vm start win
 ```
 
-The account uses your Mac's user name. Add `--user` to pick another. To move an existing Windows machine instead, see [Move a machine from another app](import-machine.md#move-windows-from-another-app).
+Add `--user` for another account name. To bring a Windows machine over from another app, see [Move a machine from another app](import-machine.md#move-windows-from-another-app).
 
-## Replace an ISO that won't install
+## Choose the edition and language
 
-The app checks the ISO before it copies it. A rejected file creates no machine. The reason appears under **Installation File**, and `vm create` exits with code 65.
-
-A usable ISO meets all of these:
-
-- It is for Arm64 and Windows 11 build 26100 or later.
-- It has one `install.wim` or `install.esd`, not a split image.
-- It isn't an x64 image, including Microsoft's x64 Enterprise evaluation.
-- It isn't Windows Server. Microsoft publishes Windows Server for x64 only.
-
-Sometimes an ISO passes the check but Setup can't start. Creation then waits for another file:
-
-1. Choose **Choose the File and Resume…**.
-2. Select an ISO with the same edition and language.
-
-In Terminal:
-
-```sh
-osmates vm create win --resume --iso Win11_Arm64.iso
-```
-
-## Choose edition, language and region
-
-Set these under **Windows** in the creation form. The defaults come from your Mac.
+The ISO decides the editions and the display language. Change the choices under **Windows** in the form.
 
 | Setting | Default |
 |---|---|
-| Edition | Pro. Home and Home Single Language are also in Microsoft's ISO. |
-| Language | A display language the ISO includes. |
-| Region | Your Mac's region. If Windows doesn't support it, the form names the substitute. |
-| Keyboards | Up to eight of your Mac's layouts. The last one you used for Latin letters comes first. |
-| Time zone | Your Mac's zone, or UTC if Windows has no match. |
+| Edition | Windows 11 Pro |
+| Language | The ISO's display language |
+| Region | Your Mac's region, or the closest one Windows has |
+| Keyboard | Up to 8 of your Mac's layouts |
+| Time Zone | Your Mac's, or UTC when Windows has no match |
 
-Home needs a product key at creation. In Terminal, add `--product-key-stdin` and put the key on the line after the password. The key is kept only until creation finishes.
+Home and Home Single Language need your product key in **Product Key**. OSMates keeps the key only until creation ends.
 
-Pro for Workstations, Pro Education, Education and Enterprise install as Pro. At first sign-in, Windows switches the edition with a published setup key. That key doesn't activate Windows.
+Pro for Workstations, Pro Education, Education, and Enterprise install as Pro. At the first sign-in, Microsoft's setup key switches the edition. That key doesn't activate Windows.
 
-Example with the other choices:
+To create an Education machine with German formats, a French keyboard, and Berlin time:
 
 ```sh
 printf '%s\n' "$PASSWORD" | osmates vm create win --image windows --iso Win11_Arm64.iso --password-stdin \
     --edition education --region en-DE --keyboard 0000040C --time-zone Europe/Berlin
 ```
 
-Run `osmates vm info win` to see what you chose and the edition Windows reports. Options are in the [`vm create` reference](https://osmates.com/docs/cli/vm/create).
+For Home, add `--product-key-stdin` and put the key on the line after the password. `osmates vm info win` shows what Windows installed.
 
 ## Activate Windows
 
-Each Windows machine, including every clone, needs its own license. Windows 11 Pro keys work on Arm and x64. Microsoft explains your options in its [guidance for Macs](https://support.microsoft.com/en-us/windows/options-for-using-windows-11-with-mac-computers-with-apple-m1-m2-and-m3-chips-cd15fd62-9b34-4b78-b0bc-121baa3c568c).
+Each machine needs its own license, and so does every clone. OSMates never activates Windows. In Windows, choose **Settings > System > Activation** and enter your key.
 
-Enter your key in **Settings > System > Activation**. Home machines can take it at creation. OSMates never activates Windows for you.
+Windows 11 Pro keys work on Arm and x64. Microsoft lists your options in its [guidance for Macs](https://support.microsoft.com/en-us/windows/options-for-using-windows-11-with-mac-computers-with-apple-m1-m2-and-m3-chips-cd15fd62-9b34-4b78-b0bc-121baa3c568c).
 
-A digital license is tied to the hardware Windows sees. Microsoft doesn't say which changes count. If Windows deactivates, run the activation troubleshooter and choose **I changed hardware on this device recently**. See [Reactivate Windows after a hardware change](https://support.microsoft.com/en-us/windows/reactivating-windows-after-a-hardware-change-2c0e962a-f04c-145b-6ead-fb3fc72b6665).
+A digital license follows the hardware Windows sees. Microsoft doesn't say which changes count.
 
 | What you do | What Windows sees |
 |---|---|
-| Restart, stop, start, move on the same volume | The same hardware |
+| Restart, or move within the same volume | The same hardware |
 | Revert a snapshot | The same hardware, with a new VM Generation ID |
 | Move to another volume | A new VM Generation ID |
-| Change CPUs or memory | A new processor and memory configuration |
-| Clone | A new PC. It needs its own license |
-| Import from another app | The same system UUID, with new serial numbers, TPM, MAC address and firmware |
+| Change CPUs or memory | A new processor and memory |
+| Clone | A new PC |
+| Import from another app | The same system UUID, with new serial numbers, TPM, MAC address, and firmware |
 
-Activation after a revert or move, on another Mac, with volume keys or at KMS renewal hasn't been tested.
+If Windows deactivates, run the activation troubleshooter and choose **I changed hardware on this device recently**. Microsoft explains it in [Reactivate Windows after a hardware change](https://support.microsoft.com/en-us/windows/reactivating-windows-after-a-hardware-change-2c0e962a-f04c-145b-6ead-fb3fc72b6665).
+
+## If the ISO won't install
+
+OSMates checks the ISO before it copies anything. A refused ISO creates no machine. The reason appears under **Installation File**, and `vm create` exits with status 65.
+
+The ISO has to be:
+
+- Windows 11 for Arm64, build 26100 (24H2) or later. Microsoft's Enterprise evaluation is x64 only.
+- One `install.wim` or `install.esd`, not a split `install.swm`.
+- Windows 11, not Windows Server, which Microsoft publishes for x64 only.
+
+If Setup doesn't start from an ISO that passed, creation waits for another file:
+
+1. In the library, select the machine, then click **Choose the File and Resume**.
+2. Select an ISO with the same edition and language.
+
+To resume in Terminal instead:
+
+```sh
+osmates vm create win --resume --iso Win11_Arm64.iso
+```

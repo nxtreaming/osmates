@@ -1,56 +1,50 @@
-# Use your Mac's camera in a machine
+# Use your Mac's camera
 
-Give a Windows or Linux machine on OSMates' own engine a camera that shows what your Mac's camera sees.
+Your Mac's camera, or an iPhone's Continuity Camera, can appear in a machine as a USB camera.
+
+Requires a Windows machine, or a Linux machine on the OSMates engine. For a USB webcam instead, see [Use USB devices](usb.md#use-a-webcam-microphone-or-bluetooth-adapter).
 
 ## Turn the camera on
 
-1. Open **Machine Settings… > Devices**.
-2. Turn on **Camera**.
-
-The machine gets a USB camera at once, also while it runs. The first time a machine uses it, macOS asks whether OSMates may use the camera. Click **Allow**.
-
-In Terminal:
+1. Select the machine, choose **Machine > Machine Settings**, then click **Devices**.
+2. Turn on **Camera**. The machine gets it at once, also while it runs.
+3. The first time an app in the machine uses it, click **Allow** to let OSMates use the camera.
 
 ```sh
-osmates vm set <machine> --camera
+osmates vm set dev --camera
 ```
+
+New machines and clones start with the camera off.
 
 ## Choose the Mac's camera
 
-1. Open **Machine Settings… > Devices**.
-2. Choose a camera from **Mac Camera**.
-
-**Preferred by macOS** follows the camera macOS picks, an iPhone's Continuity Camera among them.
-
-In Terminal:
+1. Select the machine, choose **Machine > Machine Settings**, then click **Devices**.
+2. Choose a camera under **Mac Camera**. **Preferred by macOS** follows the camera macOS picks.
 
 ```sh
-osmates vm set <machine> --camera-device "FaceTime HD Camera"
+osmates vm set dev --camera-device "FaceTime HD Camera"
 ```
 
 ## See when the camera is in use
 
-Your Mac's camera light is on while an app in the machine uses the camera. It goes off 2 seconds after the app stops.
+Your Mac's camera light is on while an app in the machine uses the camera, and for 2 seconds after.
 
-In the machine window, the **Camera** item in the toolbar turns green while the machine sees your camera. Its menu says what the camera does now.
+In the machine's window, Camera in the toolbar turns green while the machine sees your camera. To turn the camera on or off there, choose **I/O > Camera**.
 
 ## Turn the camera off
 
-1. Open **Machine Settings… > Devices**.
-2. Turn off **Camera**.
-
-The camera leaves the machine at once. In a machine window, choose **I/O > Camera** to turn it on or off.
-
-In Terminal:
+1. Select the machine, choose **Machine > Machine Settings**, then click **Devices**.
+2. Turn off **Camera**. The camera leaves the machine at once.
 
 ```sh
-osmates vm set <machine> --no-camera
+osmates vm set dev --no-camera
 ```
+
+## If the machine sees black
+
+- The request for camera access is open, or you clicked **Don't Allow**. To change that, choose **Apple menu > System Settings**, click **Privacy & Security**, click **Camera**, then turn on **OSMates**.
+- An agent drives the machine. Agents also can't turn the camera on.
 
 ## Limits
 
-- Only Windows machines and Linux machines on OSMates' own engine have the camera.
-- A new machine and every clone start with the camera off.
-- Agents can't turn the camera on. While an agent drives the machine, the machine sees black.
-- Apps in the machine get up to 1920 x 1080 at 30 frames a second.
-- The machine sees black while macOS asks you, and after you click **Don't Allow**. Allow OSMates in **System Settings > Privacy & Security > Camera** to change it.
+Apps in the machine get up to 1920 x 1080 at 30 frames a second.
