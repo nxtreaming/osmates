@@ -90,3 +90,8 @@ date: 2026-11-13
 - **A dynamic schema with the catalog's ids as choices.** Constrains the image, but the catalog is checked after
   anyway and `@Generable` keeps the type checked by the compiler.
 - **Creating the machine from the draft.** Faster, but a model would decide what is created on the person's Mac.
+
+## Amendments
+
+- Point 6 is amended by [ADR-0215](0215-linux-account-passwords.md) on 2026-12-02: a Windows draft asks for
+  Microsoft's ISO and a password, and a Linux desktop's draft for a password.

@@ -178,3 +178,7 @@ read-only USB mass storage and a 64 GiB virtio disk:
 - Point 7 is amended by [ADR-0136](0136-debian-desktop-creation-with-xfce.md) on 2026-11-28: a guest still running
   2 minutes after `installed`, counted as the limit is, is turned off by its worker, and the creation ends as
   installed. The 20 minutes no longer count once `installed` is read.
+- Points 3 and 6 are amended by [ADR-0215](0215-linux-account-passwords.md) on 2026-12-02: `user_credentials.json` has
+  the hash of the password the creation needs, and the set-up keeps it. Omarchy's lock plugin, Super+Ctrl+L and the
+  Lock row are as shipped; stay-awake, an `idle.lock` of 0 and the sleep switch keep the screen from locking or
+  sleeping by itself. The set-up writes `/etc/ssh/sshd_config.d/10-osmates.conf`, so SSH takes the password.

@@ -99,6 +99,7 @@ import Testing
         await images.setCatalogLoaderSigners(Self.microsoft)
         var request = MachineRequest(template: MachineTemplate.named("debian-13-desktop")!, name: "desk")
         request.display = DisplaySpec(width: 1280, height: 800)
+        request.password = "desk-secret"
         let creation = try await library.beginCreation(request, file: nil)
         let (_, machine, install) = try await library.stageLinuxSetUp(creation) { _ in }
         #expect(machine.secureBoot == true)

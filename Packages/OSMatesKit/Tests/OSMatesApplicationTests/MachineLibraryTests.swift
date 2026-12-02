@@ -20,11 +20,16 @@ import Testing
             defaultUser: "me", settings: settings, hostLocale: hostLocale)
     }
 
+    // A Linux desktop's has the password it needs (ADR-0215).
     func request(_ name: String = "dev", image: String = "debian-13", user: String? = nil) -> MachineRequest {
-        MachineRequest(
+        let template = MachineTemplate.named(image)
+        return MachineRequest(
             name: name, image: image, cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30,
-            display: DisplaySpec(width: 1600, height: 900), user: user, authorizedKeys: ["ssh-ed25519 AAAA me@mac"])
+            display: DisplaySpec(width: 1600, height: 900), user: user, authorizedKeys: ["ssh-ed25519 AAAA me@mac"],
+            password: template?.system == .linux && template?.needsPassword == true ? Self.desktopPassword : nil)
     }
+
+    static let desktopPassword = "desk-secret"
 
     // A Linux machine, as its creation's job makes it.
     func create(_ request: MachineRequest) async throws -> MachineConfiguration {

@@ -53,6 +53,9 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
     public var partitionGrowth: PartitionGrowth?
     // When its guest agent first answered; a Linux machine without it is told how to install the agent (ADR-0090).
     public var firstAgentAnswer: Date?
+    // A Linux server made with a password: its first seed carries the hash for the guest's first boot, and no start
+    // writes it again until the guest agent's first answer; absent then, and on every other machine (ADR-0215).
+    public var seedHoldsPassword: Bool?
     // Its guest agent answered in its last run; a macOS machine gets the tools share only at a cold boot after a run
     // without it, a nil one too (ADR-0093).
     public var agentAnsweredInLastRun: Bool?
@@ -471,11 +474,17 @@ public struct GuestAccount: Codable, Hashable, Sendable {
     public var authorizedKeys: [String]
     // macOS: provisioning turns Remote Login on in the creation's set-up boot (ADR-0080). Linux guests always run SSH.
     public var enablesRemoteLogin: Bool
+    // A Linux account given a password at its creation, which its later seeds leave unlocked; absent is none. A macOS or
+    // Windows password is the Keychain's (ADR-0215).
+    public var hasPassword: Bool?
 
-    public init(user: String, authorizedKeys: [String] = [], enablesRemoteLogin: Bool = false) {
+    public init(
+        user: String, authorizedKeys: [String] = [], enablesRemoteLogin: Bool = false, hasPassword: Bool? = nil
+    ) {
         self.user = user
         self.authorizedKeys = authorizedKeys
         self.enablesRemoteLogin = enablesRemoteLogin
+        self.hasPassword = hasPassword
     }
 
     // cloud-init gives it passwordless sudo, the answer file puts it in Administrators, and macOS makes its first
@@ -649,6 +658,8 @@ public struct MachineBundle: Hashable, Sendable {
     public var creationRecord: URL { url.appending(path: "creation.json") }
     // The person's cloud-init user-data, which a clone does not take (ADR-0090).
     public var userData: URL { url.appending(path: "user-data") }
+    // A new Linux account's password hash, in a staging bundle only, for a resumed creation (ADR-0215).
+    public var passwordHash: URL { url.appending(path: "password-hash") }
     // Held by the worker that runs the machine, or installs into a staging bundle (ADR-0063, ADR-0093).
     public var workerLock: URL { url.appending(path: "worker.lock") }
     // What the next osmatesd does with the machine after an update (ADR-0093).

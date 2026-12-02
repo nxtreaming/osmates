@@ -91,6 +91,14 @@ public enum InstallerAnswers: Hashable, Sendable {
             + "&& sh /run/osmates/\(setUpScriptName)"
     }
 
+    // An account with a password signs in over SSH with it too, in a script that has `target` and `fail` (ADR-0215).
+    static let sshdSetUp = #"""
+        sshd_settings=\#(LinuxPassword.sshdSettingsPath)
+        { mkdir -p "$target${sshd_settings%/*}" \
+            && printf '%s' '\#(LinuxPassword.sshdSettings)' > "$target$sshd_settings"; } || fail ssh $?
+
+        """#
+
     // The set-up's failure line names its step; any other failure of the installer gets the error command's.
     static let failureMark = "/run/osmates-setup-failed"
 

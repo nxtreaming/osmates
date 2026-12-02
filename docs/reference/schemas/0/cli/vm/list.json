@@ -736,6 +736,9 @@
         "enablesRemoteLogin": {
           "type": "boolean"
         },
+        "hasPassword": {
+          "type": "boolean"
+        },
         "user": {
           "type": "string"
         }

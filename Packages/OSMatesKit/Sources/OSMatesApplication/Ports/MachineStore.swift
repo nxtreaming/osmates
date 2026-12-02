@@ -87,6 +87,10 @@ public protocol MachineStore: Sendable {
     // nil when it has none. A clone takes none (ADR-0090).
     func writeUserData(_ userData: GuestUserData, for id: VirtualMachineID) async throws
     func userData(of id: VirtualMachineID) async throws -> GuestUserData?
+    // The hash of a new Linux account's password, in the staging bundle from the creation's start, for a resume; the
+    // commit leaves it out of the library, and nil is none (ADR-0215).
+    func writePasswordHash(_ hash: String, for id: VirtualMachineID) async throws
+    func passwordHash(of id: VirtualMachineID) async throws -> String?
     // Removes what an installation wrote, so that it starts over from the staged files.
     func restageInstall(_ id: VirtualMachineID) async throws
     // Removes that and the handed file it staged, which cannot install its system; the record stays (ADR-0104).

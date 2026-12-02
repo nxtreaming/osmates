@@ -8,7 +8,8 @@ public struct OmarchyAnswers: Hashable, Sendable {
     public var uid: UInt32?
     public var authorizedKeys: [String]
     public var diskSize: UInt64
-    // SHA-512-crypt; root's is the console sign-in's, which the set-up locks.
+    // SHA-512-crypt: root's is the console sign-in's, which the set-up locks; the account's is the person's
+    // (ADR-0215).
     public var rootPasswordHash: String
     public var userPasswordHash: String
 
@@ -202,20 +203,9 @@ public struct OmarchyAnswers: Hashable, Sendable {
     public static let sudoersPath = "/etc/sudoers.d/90-osmates"
     // Omarchy's switch for its idle lock and screensaver, which `omarchy-toggle-idle` writes.
     public static let stayAwakePath = ".local/state/omarchy/indicators/stay-awake"
-    // `omarchy.lock` in `disabledPlugins` turns the shell's lock screen off, so that no command locks, and an
-    // `idle.lock` of 0 keeps the idle lock off once stay-awake is toggled off. The file's other settings stay.
+    // An `idle.lock` of 0 keeps the idle lock off once stay-awake is toggled off. The file's other settings stay.
     public static let shellSettingsPath = ".config/omarchy/shell.json"
-    static let lockPlugin = "omarchy.lock"
-    static let shellSettingsProgram =
-        #".idle.lock = 0 | .disabledPlugins = ((.disabledPlugins // []) - ["\#(lockPlugin)"]) + ["\#(lockPlugin)"]"#
-    // The account's bindings load after Omarchy's, and `hl.unbind` drops one of them.
-    public static let bindingsPath = ".config/hypr/bindings.lua"
-    public static let lockKeyOff = #"hl.unbind("SUPER + CTRL + L")"#
-    // The account's entries replace Omarchy's of the same id; a `when` that fails hides the row.
-    public static let menuExtensionPath = ".config/omarchy/extensions/omarchy-menu.jsonc"
-    public static let lockRowOff = #"  "system.lock": {"when": "false"},"#
-    // The entry goes after the opening brace; the menu's parser drops a comma before a closing one.
-    static let menuEntryProgram = "!done && /^[[:space:]]*[{]/ { print; print entry; done = 1; next } { print }"
+    static let shellSettingsProgram = ".idle.lock = 0"
     // Omarchy's own switch for sleep, which also takes Suspend and Hibernate out of its menu.
     public static let sleepOffPath = "/etc/systemd/sleep.conf.d/omarchy-sleep-disabled.conf"
     static let sleepOff = """
@@ -276,7 +266,7 @@ public struct OmarchyAnswers: Hashable, Sendable {
         cat > "$session_command" << 'EOF' || fail session $?
         \#(Self.sessionCommand())EOF
         chmod 0755 "$session_command" || fail session $?
-        # Relogin, or a sign-out would leave the account, which has no password, at a login screen it cannot pass.
+        # Relogin, so that a sign-out comes back to the desktop agents use, as a start does.
         { mkdir -p "${autologin%/*}" \
             && printf '[Autologin]\nUser=%s\nSession=%s\nRelogin=true\n\n[Wayland]\nSessionCommand=%s\n' \
                 "$user" "$session" "$session_command" > "$autologin"; } \
@@ -286,26 +276,19 @@ public struct OmarchyAnswers: Hashable, Sendable {
             && printf '%s' '\#(Self.sddmHangUp)' > "$hang_up"; } || fail hangup 1
         say "progress 80"
         home=$(getent passwd "$user" | cut -d: -f6)
-        # The account has no password to unlock with: no lock screen, idle lock, lock key or menu row, and no sleep.
+        # The screen locks when the person locks it, and never when idle or asleep, as agents use the desktop.
         stay="$home/\#(Self.stayAwakePath)"
         { as_user mkdir -p "${stay%/*}" && as_user touch "$stay"; } || fail idle $?
         as_user sh -c 'jq "$2" "$1" > "$1.new" && mv "$1.new" "$1"' sh "$home/\#(Self.shellSettingsPath)" \
-            '\#(Self.shellSettingsProgram)' > "$console" 2>&1 || fail lock $?
-        bindings="$home/\#(Self.bindingsPath)"
-        as_user sh -c 'printf "\n%s\n" "$2" >> "$1"' sh "$bindings" '\#(Self.lockKeyOff)' || fail key $?
-        menu="$home/\#(Self.menuExtensionPath)"
-        as_user sh -c '[ -f "$1" ] || { mkdir -p "${1%/*}" && printf "{\n}\n" > "$1"; }' sh "$menu" || fail menu $?
-        as_user sh -c 'awk -v entry="$2" "$3" "$1" > "$1.new" && mv "$1.new" "$1"' sh "$menu" '\#(Self.lockRowOff)' \
-            '\#(Self.menuEntryProgram)' > "$console" 2>&1 || fail menu $?
-        grep -q '"system.lock"' "$menu" || fail menu 1
+            '\#(Self.shellSettingsProgram)' > "$console" 2>&1 || fail idle $?
         sleep_off=\#(Self.sleepOffPath)
         { mkdir -p "${sleep_off%/*}" && printf '%s' '\#(Self.sleepOff)' > "$sleep_off"; } || fail sleep $?
         systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target \
             > "$console" 2>&1 || fail sleep $?
-        systemctl enable sshd.service > "$console" 2>&1 || fail sshd $?
+        target=
+        \#(InstallerAnswers.sshdSetUp)systemctl enable sshd.service > "$console" 2>&1 || fail sshd $?
         { printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$user" > "$sudoers" && chmod 0440 "$sudoers"; } || fail sudo $?
         say "progress 90"
-        usermod -p '*' "$user" > "$console" 2>&1 || fail password $?
         passwd -l root > "$console" 2>&1 || fail root $?
         { mkdir -p "${marker%/*}" && touch "$marker"; } || fail marker $?
         sync

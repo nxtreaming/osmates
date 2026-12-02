@@ -152,7 +152,11 @@ import Testing
             linux.source?.linuxLocale
                 == LinuxLocale(locale: "de_DE.UTF-8", timeZone: "Europe/Berlin", keyboards: ["de", "us(dvorak)"]))
         let omarchy = try await harness.callTool(
-            "vm_create", ["name": "arch", "image": "omarchy", "time_zone": "Europe/Berlin", "wait_seconds": 10])
+            "vm_create",
+            [
+                "name": "arch", "image": "omarchy", "password": "arch-secret", "time_zone": "Europe/Berlin",
+                "wait_seconds": 10,
+            ])
         #expect(omarchy["isError"] == true)
         #expect(text(omarchy).contains("that OSMates sets up from an image"), "\(text(omarchy))")
         expectRefused(omarchy)
@@ -167,6 +171,21 @@ import Testing
     }
 
     // A key for an edition reached by an upgrade goes in Settings once Windows runs; nothing is recorded.
+    // A Linux desktop needs a password, which goes to the guest as a hash and to the Keychain never (ADR-0215).
+    @Test func vmCreateTakesALinuxPassword() async throws {
+        let refused = try await harness.callTool(
+            "vm_create", ["name": "desk", "image": "debian-13-desktop", "wait_seconds": 10])
+        #expect(refused["isError"] == true)
+        #expect(text(refused) == MachineRequestProblem(.password, .passwordRequired).description, "\(text(refused))")
+        expectRefused(refused)
+
+        _ = try await harness.callTool("vm_create", ["name": "srv", "password": "s3cret", "wait_seconds": 10])
+        let machine = try #require(await store.configurations.values.first { $0.name == "srv" })
+        #expect(machine.account.hasPassword == true && machine.seedHoldsPassword == true)
+        #expect(await store.seeds[machine.id]?.password?.cryptHash?.hasPrefix("$6$rounds=500000$") == true)
+        #expect(await store.passwordHashes[machine.id] == nil)
+    }
+
     @Test func vmCreateRefusesAProductKeyForAnUpgrade() async throws {
         let media = FileManager.default.temporaryDirectory.appending(path: "osmates-\(UUID().uuidString).iso")
         try Data("ISO".utf8).write(to: media)

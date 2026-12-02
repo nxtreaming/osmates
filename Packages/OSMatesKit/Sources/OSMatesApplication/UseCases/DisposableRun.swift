@@ -282,8 +282,8 @@ public struct DisposableRun: Sendable {
             guard counted < startTimeout, now - started < Self.longestSettle else {
                 if waitsForAutologin, previous?.showsLoginScreen == true {
                     throw ServiceError.controlFailed(
-                        "\(source) shows its login screen and its account has no password; a Linux desktop signs in by "
-                            + "itself only when it starts.")
+                        "\(source) shows its login screen, which OSMates keeps no password for; a Linux desktop signs "
+                            + "in by itself only when it starts.")
                 }
                 if waitsForDesktop, previous?.isGraphical == false {
                     throw ServiceError.controlFailed(

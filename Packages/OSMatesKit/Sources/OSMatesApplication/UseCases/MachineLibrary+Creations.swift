@@ -13,10 +13,11 @@ extension MachineLibrary {
         }
     }
 
-    // Checks the request, its name and the space it needs, then records the creation, with its password in the
-    // Keychain and its user-data in the staging bundle, before anything is downloaded or copied. A disk image by URL
-    // without a checksum is refused with the checksum file found beside it (ADR-0090). A Windows ISO is read first, and
-    // what Windows installs resolved from it and the Mac, with the product key in the Keychain (ADR-0115).
+    // Checks the request, its name and the space it needs, then records the creation, with a macOS or Windows password
+    // in the Keychain, and a Linux password's hash and the user-data in the staging bundle, before anything is
+    // downloaded or copied; a Linux password itself is never kept (ADR-0215). A disk image by URL without a checksum is
+    // refused with the checksum file found beside it (ADR-0090). A Windows ISO is read first, and what Windows installs
+    // resolved from it and the Mac, with the product key in the Keychain (ADR-0115).
     public func beginCreation(_ request: MachineRequest, source: HandedSource?) async throws -> MachineCreation {
         // The system an import's survey finds names its template (ADR-0147 point 1).
         if MachineTemplate.isImport(request.image) {
@@ -81,7 +82,13 @@ extension MachineLibrary {
                 try await store.writeUserData(userData, for: creation.id)
             }
             if let password = request.password, !password.isEmpty {
-                try secrets.store(password, for: creation.id.description)
+                if template.system == .linux {
+                    if template.takesPassword {
+                        try await store.writePasswordHash(LinuxPassword.crypt(password), for: creation.id)
+                    }
+                } else {
+                    try secrets.store(password, for: creation.id.description)
+                }
             }
             if windowsSetup?.usesProductKey == true, let key = request.productKey.flatMap(WindowsProductKey.normalized)
             {
@@ -216,7 +223,11 @@ extension MachineLibrary {
             (base, source) = try await cloudImage(of: creation, template: template, progress: progress)
         }
         progress(.finishing)
-        let (machine, seed) = try await linuxMachine(for: creation, template: template, base: base, source: source)
+        let made = try await linuxMachine(for: creation, template: template, base: base, source: source)
+        let seed = made.seed
+        var machine = made.machine
+        // The guest's first boot takes the password from this seed, which no start writes again until then (ADR-0215).
+        machine.seedHoldsPassword = seed.password?.cryptHash == nil ? nil : true
         let plan = LinuxCreationPlan(engine: machine.engine)
         var firmware: UEFIFirmware?
         if let package = plan.firmware {
@@ -325,35 +336,43 @@ extension MachineLibrary {
             volume: creation.request.volume)
         machine.source = source
         machine.source?.linuxLocale = creation.linuxLocale
+        let passwordHash = try await creationPasswordHash(of: creation, template: template)
+        machine.account.hasPassword = passwordHash.map { _ in true }
+        // The answer disc carries the hash, and leaves the bundle with the creation; the machine's seed never does
+        // (ADR-0215).
         guard let seed = seed(for: machine, userData: nil) else {
             throw ServiceError.invalidSpecification("A machine from an image needs a network.")
         }
+        var answering = seed
+        answering.password = passwordHash.map(LinuxPassword.hash) ?? seed.password
         let answers: InstallerAnswers
         let input: ConsoleInput?
         switch installer {
         case .omarchy:
+            guard let passwordHash else {
+                throw ServiceError.machineRequestRefused(MachineRequestProblem(.password, .passwordRequired))
+            }
             let rootPassword = OmarchyAnswers.newPassword()
             answers = .omarchy(
                 OmarchyAnswers(
                     hostname: machine.name, user: machine.account.user, uid: hostUserID,
                     authorizedKeys: machine.account.authorizedKeys, diskSize: machine.diskSize,
-                    rootPasswordHash: SHA512Crypt.hash(rootPassword),
-                    userPasswordHash: SHA512Crypt.hash(OmarchyAnswers.newPassword())))
+                    rootPasswordHash: SHA512Crypt.hash(rootPassword), userPasswordHash: passwordHash))
             input = .signIn(OmarchyAnswers.signIn(hostname: machine.name, rootPassword: rootPassword))
         case .ubuntuServer:
-            answers = .subiquity(AutoinstallAnswers(seed: seed))
+            answers = .subiquity(AutoinstallAnswers(seed: answering))
             input = .answer(AutoinstallAnswers.confirmation)
         case .fedoraServer:
-            answers = .anaconda(KickstartAnswers(seed: seed, product: .fedoraServer))
+            answers = .anaconda(KickstartAnswers(seed: answering, product: .fedoraServer))
             input = nil
         case .fedoraWorkstation:
-            answers = .anaconda(KickstartAnswers(seed: seed, product: .fedoraWorkstation))
+            answers = .anaconda(KickstartAnswers(seed: answering, product: .fedoraWorkstation))
             input = nil
         case .centOSStream:
-            answers = .anaconda(KickstartAnswers(seed: seed, product: .centOSStream))
+            answers = .anaconda(KickstartAnswers(seed: answering, product: .centOSStream))
             input = nil
         case .openSUSELeap:
-            answers = .agama(AgamaAnswers(seed: seed))
+            answers = .agama(AgamaAnswers(seed: answering))
             input = nil
         }
         var creation = creation
@@ -398,7 +417,7 @@ extension MachineLibrary {
 
     private func linuxMachine(
         for creation: MachineCreation, template: MachineTemplate, base: BaseImage, source: ImageSource
-    ) async throws -> (MachineConfiguration, CloudInitSeed) {
+    ) async throws -> (machine: MachineConfiguration, seed: CloudInitSeed) {
         var machine = try newMachine(for: creation, template: template)
         if let size = base.info.virtualSize {
             machine.diskSize = max(machine.diskSize, MachineRequest.diskSize(forImage: size))
@@ -419,10 +438,24 @@ extension MachineLibrary {
             }
         }
         let userData = try await storing { try await store.userData(of: creation.id) }
-        guard let seed = seed(for: machine, userData: userData, sealing: template.becomesTemplate) else {
+        let passwordHash = try await creationPasswordHash(of: creation, template: template)
+        machine.account.hasPassword = passwordHash.map { _ in true }
+        guard
+            let seed = seed(
+                for: machine, userData: userData, passwordHash: passwordHash, sealing: template.becomesTemplate)
+        else {
             throw ServiceError.invalidSpecification("A machine from an image needs a network.")
         }
         return (machine, seed)
+    }
+
+    // A desktop's creation that lacks one, as one begun before desktops took a password, stops here (ADR-0215).
+    private func creationPasswordHash(of creation: MachineCreation, template: MachineTemplate) async throws -> String? {
+        let hash = try await storing { try await store.passwordHash(of: creation.id) }
+        if hash == nil, template.needsPassword {
+            throw ServiceError.machineRequestRefused(MachineRequestProblem(.password, .passwordRequired))
+        }
+        return hash
     }
 
     // A download resolves its digest once and records it, so that a resume fetches no checksum file again; a handed
@@ -745,6 +778,7 @@ extension MachineLibrary {
     public func commitStaged(_ machine: MachineConfiguration) async throws {
         try await storing { try await store.commitStaged(machine.id) }
         try? secrets.removeSecret(for: Self.productKeyItem(of: machine.id))
+        await dropPasswordHash(of: machine)
         await joinedLibrary(machine)
     }
 
@@ -767,6 +801,7 @@ extension MachineLibrary {
         guard let machine = try await machines().first(where: { $0.id == id }) else {
             throw ServiceError.unknownMachine(id)
         }
+        await dropPasswordHash(of: machine)
         await joinedLibrary(machine)
         return machine
     }

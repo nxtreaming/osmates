@@ -27,7 +27,8 @@ extension IntegrationTests {
                 [
                     "--image", MachineTemplate.ubuntuServerISOID, "--user", Self.account, "--memory", "2G", "--disk",
                     "8G", "--language", "de", "--region", "DE", "--time-zone", "Europe/Berlin", "--keyboard", "de",
-                ], name: name, timeout: .seconds(3600), in: environment)
+                ], name: name, password: IntegrationTests.LinuxDesktop.password, timeout: .seconds(3600),
+                in: environment)
             print(
                 "Linux installer Ubuntu Server creation: \(created.seconds) s, "
                     + "steps \(created.steps.map(\.description))")
@@ -73,7 +74,7 @@ extension IntegrationTests {
 
         // The account, the locale, the zone and the keyboard of the creation; OpenSSH on, no swap, cloud-init off.
         func checkTheInstalledSystem(_ name: String, in environment: IntegrationEnvironment) throws {
-            #expect(try guest(name, "passwd -S \(Self.account) | cut -d' ' -f2", in: environment) == "L")
+            try checkThePassword(name, group: "sudo", in: environment)
             // Ubuntu starts ssh.service from ssh.socket at the first connection.
             let listening = "systemctl is-active --quiet ssh.socket || systemctl is-active --quiet ssh && echo on"
             #expect(try guest(name, listening, in: environment) == "on")
@@ -133,11 +134,18 @@ extension IntegrationTests {
             #expect(try guest(name, "getenforce", in: environment) == "Enforcing")
         }
 
-        // Anaconda's system: no password for root or the account, OpenSSH on, no swap on the disk (Fedora's zram
-        // stays), SELinux's labels on what the %post wrote, and no cloud-init.
-        func checkTheInstalledFedora(_ name: String, in environment: IntegrationEnvironment) throws {
+        // Anaconda's system: no password for root, and for the account only one the creation gave, OpenSSH on, no
+        // swap on the disk (Fedora's zram stays), SELinux's labels on what the %post wrote, and no cloud-init.
+        func checkTheInstalledFedora(_ name: String, password: Bool = false, in environment: IntegrationEnvironment)
+            throws
+        {
             let locked = "case $(getent shadow \"$0\" | cut -d: -f2) in '!'* | '*'*) echo locked ;; esac"
-            #expect(try environment.guestOutput(name, "sh", "-c", locked, Self.account) == "locked")
+            if password {
+                try checkThePassword(name, group: "wheel", in: environment)
+                #expect(try guest(name, "ls -Z \(LinuxPassword.sshdSettingsPath)", in: environment).contains(":etc_t:"))
+            } else {
+                #expect(try environment.guestOutput(name, "sh", "-c", locked, Self.account) == "locked")
+            }
             #expect(try environment.guestOutput(name, "sh", "-c", locked, "root") == "locked")
             #expect(try guest(name, "systemctl is-active sshd", in: environment) == "active")
             #expect(try guest(name, "rpm -q cloud-init > /dev/null || echo none", in: environment) == "none")
@@ -147,6 +155,19 @@ extension IntegrationTests {
             #expect(try guest(name, "stat -c %a /etc/sudoers.d/90-osmates", in: environment) == "440")
             #expect(try guest(name, "systemctl is-enabled osmates-agent", in: environment) == "enabled")
             try checkTheAccountAndLocale(name, in: environment)
+        }
+
+        // The creation's password, as its SHA-512-crypt hash, makes the account an administrator, and SSH takes it
+        // (ADR-0215).
+        func checkThePassword(_ name: String, group: String, in environment: IntegrationEnvironment) throws {
+            let hash = "getent shadow \(Self.account) | cut -d: -f2 | cut -d'$' -f1-3"
+            #expect(try guest(name, hash, in: environment) == "$6$rounds=\(LinuxPassword.rounds)")
+            #expect(try guest(name, "passwd -S \(Self.account) | cut -d' ' -f2", in: environment) == "P")
+            #expect(
+                try guest(name, "id -nG \(Self.account)", in: environment).split(separator: " ").contains("\(group)"))
+            let ssh = "sshd -T 2> /dev/null | grep '^passwordauthentication '"
+            #expect(
+                try guest(name, ssh, in: environment) == "passwordauthentication yes")
         }
 
         // What both installers take from the creation: the host name, the Mac's ID and sudo, an ext4 root, the

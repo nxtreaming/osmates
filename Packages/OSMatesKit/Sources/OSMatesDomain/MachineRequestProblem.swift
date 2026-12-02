@@ -48,6 +48,10 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case passwordHasLineBreak
         // The creator's check of the password typed twice.
         case passwordsDiffer
+        // A Linux password, which nobody types at a login prompt with a control character in it, and whose hash
+        // covers at most this many bytes of UTF-8 (ADR-0215).
+        case passwordHasControlCharacter
+        case passwordTooLong(maximum: Int)
         case tooFewCPUs(minimum: Int)
         case tooManyCPUs(maximum: Int)
         case tooLittleMemory(minimum: UInt64)
@@ -174,7 +178,8 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case .rootUser:
             "The account cannot be root."
         case .passwordRequired:
-            "A Windows machine, or a macOS machine of macOS 27 or later, needs a password for its account."
+            "A Windows machine, a Linux desktop, or a macOS machine of macOS 27 or later needs a password for its "
+                + "account."
         case .passwordTooShort(let minimum):
             "The password needs at least \(minimum) characters."
         case .passwordNotTypeable:
@@ -184,6 +189,10 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
             "The password cannot have a line break."
         case .passwordsDiffer:
             "The passwords differ."
+        case .passwordHasControlCharacter:
+            "The password cannot have a control character, such as a tab or a line break."
+        case .passwordTooLong(let maximum):
+            "The password has at most \(maximum) bytes in UTF-8."
         case .tooFewCPUs(let minimum):
             "The machine needs at least \(minimum) CPUs."
         case .tooManyCPUs(let maximum):
@@ -634,6 +643,18 @@ extension MachineRequest {
         guard let password, !password.isEmpty else {
             return needsPassword(template: template, restoreImage: restoreImage)
                 ? [MachineRequestProblem(.password, .passwordRequired)] : []
+        }
+        // OSMates never types a Linux password: the guest takes its hash (ADR-0215).
+        if template.system == .linux {
+            if password.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) {
+                return [MachineRequestProblem(.password, .passwordHasControlCharacter)]
+            }
+            if password.utf8.count > SHA512Crypt.maximumPasswordBytes {
+                return [
+                    MachineRequestProblem(.password, .passwordTooLong(maximum: SHA512Crypt.maximumPasswordBytes))
+                ]
+            }
+            return []
         }
         if password.unicodeScalars.contains(where: { $0 == "\r" || $0 == "\n" }) {
             return [MachineRequestProblem(.password, .passwordHasLineBreak)]

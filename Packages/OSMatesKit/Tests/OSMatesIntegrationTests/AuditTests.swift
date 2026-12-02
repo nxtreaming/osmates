@@ -103,7 +103,7 @@ extension IntegrationTests {
             ids.append(("vm_stop", session.lastID))
             session.close()
             try await environment.stopsAndWaits(name)
-            // Linux machines sign in with SSH keys: osmatesd refuses the password after the router recorded the call.
+            // OSMates keeps no Linux password: osmatesd refuses it after the router recorded the call.
             let password = try IntegrationEnvironment.finished(
                 environment.cli, ["vm", "password", name], input: "pw-\(marker)\n")
             #expect(password.status != 0, "\(password.output)")

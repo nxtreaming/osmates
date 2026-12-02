@@ -224,3 +224,4 @@ and 0137 to 0140 were never used.
 | 0212 | [The official app signs in to its account in osmatesd and trusts only the entitlement keys it carries](0212-account-sign-in-and-entitlements.md) | accepted |
 | 0213 | [The disk image shows the drag to Applications, and a copy opened elsewhere asks to be moved there first](0213-drag-to-install-disk-image.md) | accepted |
 | 0214 | [The user guide lives in osmates/docs, which checks it against the reference this repository generates](0214-user-guide-in-its-own-repository.md) | accepted |
+| 0215 | [A Linux account takes a password at its creation, which a desktop needs, and the guest gets only its SHA-512-crypt hash](0215-linux-account-passwords.md) | accepted |

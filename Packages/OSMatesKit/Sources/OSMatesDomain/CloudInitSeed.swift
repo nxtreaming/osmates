@@ -23,6 +23,10 @@ public struct CloudInitSeed: Hashable, Sendable {
     public var generatesLocale: Bool
     // The serial console of the machine's engine, where the kernel writes from the second boot (ADR-0187).
     public var console: LinuxConsole
+    // The account's password, with which it joins `adminGroup` and SSH takes it beside the keys (ADR-0215).
+    public var password: LinuxPassword?
+    // The group polkit and sudo take an administrator from, where the image's system is known.
+    public var adminGroup: String?
 
     public init(
         instanceID: String,
@@ -37,8 +41,12 @@ public struct CloudInitSeed: Hashable, Sendable {
         sealsTemplate: Bool = false,
         locale: LinuxLocale? = nil,
         generatesLocale: Bool = true,
-        console: LinuxConsole = .virtio
+        console: LinuxConsole = .virtio,
+        password: LinuxPassword? = nil,
+        adminGroup: String? = nil
     ) {
+        self.password = password
+        self.adminGroup = adminGroup
         self.locale = locale
         self.generatesLocale = generatesLocale
         self.console = console
@@ -111,14 +119,22 @@ public struct CloudInitSeed: Hashable, Sendable {
         ]
     }
 
-    // OSMates' account on every Linux machine of a seed, an installer's included (ADR-0173).
+    // OSMates' account on every Linux machine of a seed, an installer's included (ADR-0173). cloud-init sets
+    // `hashed_passwd` on an account that exists too, and with `lock_passwd` false leaves the password a clone's disk
+    // holds as it is (ADR-0215).
     var account: [(String, YAML)] {
         var account: [(String, YAML)] = [
             ("name", .string(user)),
             ("shell", .string("/bin/bash")),
             ("sudo", .string("ALL=(ALL) NOPASSWD:ALL")),
-            ("lock_passwd", .bool(true)),
+            ("lock_passwd", .bool(password == nil)),
         ]
+        if let hash = password?.cryptHash {
+            account.append(("hashed_passwd", .string(hash)))
+        }
+        if password != nil, let adminGroup {
+            account.append(("groups", .list([.string(adminGroup)])))
+        }
         // cloud-init's schema takes the ID as an integer; a string is deprecated.
         if let uid {
             account.append(("uid", .integer(Int(uid))))
@@ -154,8 +170,8 @@ public struct CloudInitSeed: Hashable, Sendable {
                     ])
                 )
             ] : []
-        return merge + [
-            ("users", .list([.map(account)])),
+        let ssh: [(String, YAML)] = password == nil ? [] : [("ssh_pwauth", .bool(true))]
+        return merge + [("users", .list([.map(account)]))] + ssh + [
             (
                 "write_files",
                 .list(
@@ -166,7 +182,7 @@ public struct CloudInitSeed: Hashable, Sendable {
                             ("content", .string(file.content)),
                         ])
                     } + localeToGenerate)
-            ),
+            )
         ] + (sealsTemplate ? Self.sealing : [])
     }
 

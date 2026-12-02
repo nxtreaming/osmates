@@ -112,7 +112,7 @@ struct MachineTemplateTests {
         #expect(omarchy.title == "Omarchy" && omarchy.image == "omarchy" && omarchy.installer == .omarchy)
         #expect(omarchy.isDesktop && omarchy.desktop == nil && omarchy.desktopTitle == "Hyprland")
         #expect(omarchy.system == .linux && omarchy.engine == .virtualization && omarchy.source == .cloudImage)
-        #expect(!omarchy.takesUserData && !omarchy.takesPassword && !omarchy.needsInstallationFile)
+        #expect(!omarchy.takesUserData && omarchy.needsPassword && !omarchy.needsInstallationFile)
         #expect(omarchy.defaults == MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30))
         #expect(omarchy.minimums == MachineResources(cpuCount: 1, memorySize: 4 << 30, diskSize: 32 << 30))
         #expect(omarchy.display == DisplaySpec(width: 2880, height: 1800, scale: 2), "Retina (ADR-0157)")
@@ -138,7 +138,7 @@ struct MachineTemplateTests {
         #expect(ubuntu.title == "Ubuntu Server 26.04 LTS (ISO)" && ubuntu.installer == .ubuntuServer)
         #expect(!ubuntu.isDesktop && ubuntu.desktopTitle == nil && ubuntu.display == nil, "headless as its cloud image")
         #expect(ubuntu.system == .linux && ubuntu.engine == .virtualization && ubuntu.source == .cloudImage)
-        #expect(ubuntu.takesLocale && !ubuntu.takesUserData && !ubuntu.takesPassword && !ubuntu.takesSecureBoot)
+        #expect(ubuntu.takesLocale && !ubuntu.takesUserData && ubuntu.takesPassword && !ubuntu.takesSecureBoot)
         #expect(!ubuntu.acceleratedGraphics && !ubuntu.sound && ubuntu.localeLanguages == nil)
         #expect(ubuntu.defaults == MachineResources(cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30))
         #expect(ubuntu.minimums == MachineResources(cpuCount: 1, memorySize: 2 << 30, diskSize: 8 << 30))
@@ -165,7 +165,7 @@ struct MachineTemplateTests {
         #expect(fedora.title == "Fedora Server 44 (ISO)" && fedora.installer == .fedoraServer)
         #expect(!fedora.isDesktop && fedora.desktopTitle == nil && fedora.display == nil, "headless as its cloud image")
         #expect(fedora.system == .linux && fedora.engine == .virtualization && fedora.source == .cloudImage)
-        #expect(fedora.takesLocale && !fedora.takesUserData && !fedora.takesPassword && !fedora.takesSecureBoot)
+        #expect(fedora.takesLocale && !fedora.takesUserData && fedora.takesPassword && !fedora.takesSecureBoot)
         #expect(!fedora.acceleratedGraphics && !fedora.sound)
         #expect(fedora.localeLanguages == nil, "the DVD holds every language's packs, unlike Fedora Cloud")
         #expect(fedora.defaults == MachineResources(cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30))
@@ -323,6 +323,33 @@ struct MachineTemplateTests {
         #expect(linux.downloadSize == 0 && linux.unpackedSize == 0)
         #expect(catalog.filter(\.needsDisc).map(\.id) == ["linux-iso"])
         #expect(!GuestImage.catalog.contains { $0.id == linux.id })
+    }
+
+    // Every Linux account OSMates sets up takes a password, which a desktop needs; a template for agents, an ISO
+    // installed by hand, an import and FreeBSD take none. The admin group is polkit's in the image's system
+    // (ADR-0215).
+    @Test func linuxPasswordsAreForTheAccountsOSMatesSetsUp() throws {
+        let taking = catalog.filter(\.takesPassword).map(\.id)
+        #expect(
+            taking == [
+                "debian-13", "ubuntu-26.04", "fedora-44", "debian-13-desktop", "omarchy", "ubuntu-26.04-server-iso",
+                "fedora-44-server-iso", "fedora-44-workstation-iso", "centos-stream-10-iso", "opensuse-leap-16.0-iso",
+                "linux", "macos", "macos-xcode", "windows", "windows-import", "macos-import",
+            ])
+        #expect(
+            catalog.filter(\.needsPassword).map(\.id) == [
+                "debian-13-desktop", "omarchy", "fedora-44-workstation-iso", "windows",
+            ])
+        #expect(catalog.filter { $0.system == .linux && $0.needsPassword }.allSatisfy { $0.isDesktop })
+        #expect(catalog.filter { $0.system == .linux && $0.isDesktop }.allSatisfy { $0.needsPassword })
+        let groups = Dictionary(uniqueKeysWithValues: catalog.map { ($0.id, $0.adminGroup) })
+        #expect(groups["debian-13"] == "sudo" && groups["debian-13-desktop"] == "sudo")
+        #expect(groups["ubuntu-26.04"] == "sudo" && groups["ubuntu-26.04-server-iso"] == "sudo")
+        #expect(groups["fedora-44"] == "wheel" && groups["omarchy"] == "wheel")
+        #expect(groups["fedora-44-workstation-iso"] == "wheel" && groups["centos-stream-10-iso"] == "wheel")
+        #expect(groups["opensuse-leap-16.0-iso"] == .some(nil) && groups["linux"] == .some(nil))
+        let agents = try #require(MachineTemplate.named(MachineTemplate.agentLinuxID))
+        #expect(!agents.takesPassword && !agents.needsPassword)
     }
 
     @Test func windowsMinimumsAreWindows11s() {

@@ -260,3 +260,8 @@ date: 2026-11-10
   and its title; `KickstartAnswers` takes a product, and Fedora Workstation and CentOS Stream install from their
   network install ISOs with a 60-minute limit; openSUSE Leap installs through Agama. Point 2: Kali, Ubuntu Desktop,
   Pop!_OS and Arch Linux are not in the catalog either, and every one of them installs by hand.
+- Points 3 to 5 are amended by [ADR-0215](0215-linux-account-passwords.md) on 2026-12-02: both templates take an
+  optional password, which SSH takes. Ubuntu's `user-data` gives the account its hash, `lock_passwd: false` and
+  `sudo`, without `identity`, and `allow-pw` is true with a password. The kickstart's `user` takes `--groups=wheel
+  --iscrypted --password=<hash>` in place of `--lock`, and Fedora's set-up writes
+  `/etc/ssh/sshd_config.d/10-osmates.conf`.

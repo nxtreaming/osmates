@@ -31,7 +31,11 @@ extension MachineLibraryTests {
             return
         }
         #expect(answers.product == product && disc.volumeName == "OEMDRV")
-        let seed = try #require(await store.seeds[machine.id])
+        // The answers carry the password's hash, and the machine's seed only that the account has one (ADR-0215).
+        var seed = try #require(await store.seeds[machine.id])
+        #expect(seed.password == (product == .fedoraWorkstation ? .kept : nil))
+        #expect(answers.seed.password?.cryptHash != nil || product != .fedoraWorkstation)
+        seed.password = answers.seed.password
         #expect(answers.seed == seed)
         #expect(install.consoleInput == nil, "Anaconda asks nothing on the console")
         #expect(

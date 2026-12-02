@@ -2380,8 +2380,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let machine = try await library.machine(named: name)
         guard machine.operatingSystem != .linux else {
             throw ServiceError.invalidInput(
-                "Linux machines from the library have no password to sign in with. A desktop machine signs in by "
-                    + "itself when it starts.")
+                "OSMates keeps no password for a Linux machine, so it cannot sign in to one. A desktop machine signs "
+                    + "in by itself when it starts; its lock screen takes the password you gave it.")
         }
         guard machine.operatingSystem != .freeBSD else {
             throw ServiceError.invalidInput("FreeBSD machines from the library have no password to sign in with.")

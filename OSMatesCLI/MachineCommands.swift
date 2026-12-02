@@ -18,7 +18,7 @@ extension VirtualMachineCommand {
 
                 Windows needs Microsoft's Windows 11 ISO for Arm in --iso, and a password from --password-stdin. \
                 macOS downloads Apple's newest restore image, tens of gigabytes, unless --ipsw names one. From macOS \
-                27 on, it needs --password-stdin too.
+                27 on, it needs --password-stdin too, as a Linux desktop does. A Linux server takes one if you give it.
 
                 Control-C deletes the unfinished machine and keeps the download. A creation that failed or stopped \
                 with osmatesd goes on with --resume, or goes with `osmates vm delete`.
@@ -29,6 +29,7 @@ extension VirtualMachineCommand {
                 $ osmates vm create dev
                 $ osmates vm create web --image ubuntu-26.04 --memory 8G
                 $ printf '%s\\n' "$PASSWORD" | osmates vm create win --image windows --iso Win11_Arm64.iso --password-stdin
+                $ printf '%s\\n' "$PASSWORD" | osmates vm create desk --image debian-13-desktop --password-stdin
                 """
         )
 
@@ -125,7 +126,14 @@ extension VirtualMachineCommand {
                     """))
         var iso: String?
 
-        @Flag(help: "macOS and Windows: read the account's password from standard input.")
+        @Flag(
+            help: ArgumentHelp(
+                "Read the account's password from standard input: Windows, macOS 27 and Linux desktops need one.",
+                discussion: """
+                    OSMates keeps a macOS or Windows password in your Keychain, to sign in. A Linux password is \
+                    hashed on this Mac for the guest and never kept; without one, a Linux server's account signs in \
+                    with SSH keys only.
+                    """))
         var passwordStdin = false
 
         @Option(

@@ -21,7 +21,8 @@ public struct AgamaAnswers: Hashable, Sendable {
     static let product = "openSUSE_Leap"
     static let watchName = "osmates-profile-watch"
     static let sudoersPath = "/etc/sudoers.d/90-osmates"
-    // Agama writes the account's password as given: `!` is shadow's locked one, as Agama gives root without a password.
+    // Agama writes the account's password as given: the person's hash, or `!`, shadow's locked one, as Agama gives root
+    // without a password (ADR-0215).
     static let lockedPassword = "!"
     // The kernel's messages reach serial.log from the first boot, and tty0 stays /dev/console (ADR-0073).
     static let kernelConsoles = LinuxConsole.virtio.kernelArguments
@@ -50,7 +51,7 @@ public struct AgamaAnswers: Hashable, Sendable {
             "hostname": .object(["static": .string(seed.hostname)]),
             "user": .object([
                 "fullName": .string(seed.user), "userName": .string(seed.user),
-                "password": .string(Self.lockedPassword), "hashedPassword": .bool(true),
+                "password": .string(seed.password?.cryptHash ?? Self.lockedPassword), "hashedPassword": .bool(true),
             ]),
             "network": .object(["connections": .list([connection])]),
             "storage": storage,
@@ -157,7 +158,7 @@ public struct AgamaAnswers: Hashable, Sendable {
 
     // Agama runs it in the live system with the installed one at /mnt, and goes on whatever it exits with, so a
     // failure line is the only report. Agama's account gets the Mac user's ID, the keys, sudo without a password and
-    // SSH; the installed system enforces SELinux.
+    // SSH, which takes a password the account has beside the keys; the installed system enforces SELinux.
     var setUpScript: String {
         let uid = seed.uid.map(String.init) ?? ""
         let keys = seed.authorizedKeys.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -205,9 +206,12 @@ public struct AgamaAnswers: Hashable, Sendable {
             { printf '%s ALL=(ALL) NOPASSWD:ALL\n' "$user" > "$target$sudoers" && chmod 0440 "$target$sudoers"; } \
                 || fail sudo $?
             chroot "$target" systemctl enable sshd.service > "$console" 2>&1 || fail ssh $?
-            if [ -e "$target/etc/selinux/config" ]; then
+            \#(seed.password == nil ? "" : InstallerAnswers.sshdSetUp)if [ -e "$target/etc/selinux/config" ]; then
                 chroot "$target" restorecon -F \#(CloudInitSeed.agentPath) \#(CloudInitSeed.agentUnitPath) \
                     \#(CloudInitSeed.rosettaUnitPath) "$sudoers" > "$console" 2>&1 || fail selinux $?
+                if [ -n "${sshd_settings:-}" ]; then
+                    chroot "$target" restorecon -F "$sshd_settings" > "$console" 2>&1 || fail selinux $?
+                fi
                 if [ -n "$keys" ]; then
                     chroot "$target" restorecon -RF "$home/.ssh" > "$console" 2>&1 || fail selinux $?
                 fi

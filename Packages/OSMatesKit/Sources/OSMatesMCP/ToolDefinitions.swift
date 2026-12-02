@@ -170,8 +170,8 @@ extension VirtualMachineToolbox {
                 Linux disk image by https URL with checksum or by path, macos for the newest macOS this Mac runs or one \
                 from an IPSW file, or windows for Windows 11 from an ISO image. debian-13-desktop (Debian with Xfce), \
                 omarchy (Arch Linux with Hyprland) and fedora-44-workstation-iso (GNOME) are desktops that sign in by \
-                themselves. Other images ending in -iso install from the distribution's official ISO; linux-iso is \
-                the person's to install by hand. Resources \
+                themselves and need a password. Other images ending in -iso install from the distribution's official \
+                ISO; linux-iso is the person's to install by hand. Resources \
                 left out take the image's defaults. The first machine from an image downloads it; macos downloads \
                 tens of GB, installs for several minutes and boots once to set up its account, agent, locale and U.S. \
                 keyboard; windows installs for about 20 minutes. An interrupted creation, which vm_list shows, goes \
@@ -194,9 +194,9 @@ extension VirtualMachineToolbox {
                                 + "document, applied at the first boot with the account and agent OSMates sets up."),
                     ],
                     "password": string(
-                        "macos and windows: the account's password, kept in the Keychain for vm_sign_in. Required for "
-                            + "windows, and for macos unless an IPSW older than macOS 27 is handed, which runs Setup "
-                            + "Assistant on the screen without it."),
+                        "The account's password. macos and windows: kept in the Keychain for vm_sign_in; required for "
+                            + "windows, and for macos unless an IPSW older than macOS 27 is handed. linux: hashed, never "
+                            + "kept; required for a desktop, optional for a server, which then takes SSH keys only."),
                     "installation_media": string(
                         "windows: the path of Microsoft's Windows 11 multi-edition ISO for Arm64, read before its "
                             + "copy. macos: an IPSW file instead of the newest macOS. With resume: the file again."),

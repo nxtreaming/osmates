@@ -80,8 +80,8 @@ extension JobQueueTests {
         let failure = String(describing: status.failure)
         #expect(
             failure.contains(
-                "base shows its login screen and its account has no password; a Linux desktop signs in by itself "
-                    + "only when it starts."), "\(failure)")
+                "base shows its login screen, which OSMates keeps no password for; a Linux desktop signs in by "
+                    + "itself only when it starts."), "\(failure)")
         #expect(control.performed.isEmpty)
         #expect(control.guest.commands.isEmpty)
     }

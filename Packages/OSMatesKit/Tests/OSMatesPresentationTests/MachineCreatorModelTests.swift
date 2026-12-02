@@ -72,7 +72,7 @@ import Testing
         #expect(model.presets.first == DisplayPreset(DisplaySpec(width: 1280, height: 800)))
         #expect(model.request?.display == DisplaySpec(width: 1280, height: 800))
         #expect(model.request?.image == "debian-13-desktop")
-        #expect(model.template?.takesPassword == false && model.template?.takesUserData == true)
+        #expect(model.template?.needsPassword == true && model.template?.takesUserData == true)
     }
 
     // The detail names Debian's image download, the same as debian-13's, and the packages that follow it.
@@ -98,7 +98,7 @@ import Testing
         #expect(!model.presets.contains(DisplayPreset(nil)))
         #expect(model.request?.image == "omarchy" && model.request?.memorySize == 8 << 30)
         #expect(model.request?.diskSize == 64 << 30)
-        #expect(model.template?.takesPassword == false && model.template?.takesUserData == false)
+        #expect(model.template?.needsPassword == true && model.template?.takesUserData == false)
         #expect(model.template?.desktopTitle == "Hyprland")
     }
 
@@ -185,6 +185,34 @@ import Testing
         #expect(model.problems(for: .password).isEmpty)
         await model.chooseFile(try FakeHandedFiles.make(Data("IPSW".utf8), named: "Restore.ipsw"))
         #expect(model.problems(for: .password).isEmpty)
+    }
+
+    // A Linux desktop needs a password typed twice, a server takes one or none, and either goes in the request
+    // (ADR-0215).
+    @Test func linuxAsksForAPasswordOnlyForADesktop() async throws {
+        let model = try await makeModel()
+        await model.load()
+        try choose("debian-13-desktop", in: model)
+        #expect(model.problems(for: .password) == [MachineRequestProblem(.password, .passwordRequired)])
+        model.password = "tab\there"
+        model.passwordConfirmation = "tab\there"
+        #expect(model.problems(for: .password) == [MachineRequestProblem(.password, .passwordHasControlCharacter)])
+        model.password = "größer café"
+        model.passwordConfirmation = "größer"
+        #expect(model.problems(for: .password).isEmpty, "OSMates types no Linux password, so any letter goes")
+        #expect(
+            model.problems(for: .passwordConfirmation)
+                == [MachineRequestProblem(.passwordConfirmation, .passwordsDiffer)])
+        model.passwordConfirmation = "größer café"
+        #expect(model.problems(for: .passwordConfirmation).isEmpty)
+        #expect(model.request?.password == "größer café")
+
+        try choose("debian-13", in: model)
+        #expect(model.password.isEmpty, "a password typed for another machine is not this one's")
+        #expect(model.problems(for: .password).isEmpty && model.request?.password == nil)
+        model.password = "secret"
+        model.passwordConfirmation = "secret"
+        #expect(model.request?.password == "secret")
     }
 
     // osmatesd loads an IPSW only from its copy, which the creation makes.

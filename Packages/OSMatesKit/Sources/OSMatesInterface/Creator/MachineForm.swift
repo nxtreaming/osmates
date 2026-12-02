@@ -666,8 +666,8 @@ private struct AccountSection: View {
             }
             .accessibilityIdentifier("creator.user")
             ProblemLabels(creator.problems(for: .user))
-            if creator.template?.takesPassword == true {
-                PasswordFields(creator: creator)
+            if let template = creator.template, template.takesPassword {
+                PasswordFields(creator: creator, prompt: passwordPrompt(template))
                 Text(passwordNote)
             }
             if creator.template?.system == .macOS {
@@ -714,34 +714,48 @@ private struct AccountSection: View {
         }
     }
 
-    // A desktop signs in by itself at its screen; SSH stays as on every library Linux machine (ADR-0136).
+    // SSH takes the keys on every library Linux machine, and a password the account has (ADR-0056, ADR-0215).
     private var linuxAccountNote: Text {
-        creator.template?.isDesktop == true
-            ? Text(
-                "Signs in by itself at the screen; the account has no password. OSMates also gives the machine a key of its own, for Open in Terminal and the command line.",
-                bundle: .module)
-            : Text(
-                "The account signs in with these SSH keys; it has no password. OSMates also gives the machine a key of its own, for Open in Terminal and the command line.",
-                bundle: .module)
+        Text(
+            "SSH takes these keys, and the password when the account has one. OSMates gives the machine a key of its own too, for Open in Terminal and the command line.",
+            bundle: .module)
     }
 
+    // A Linux server's password is optional, as a product key is.
+    private func passwordPrompt(_ template: MachineTemplate) -> Text? {
+        guard template.system == .linux else { return nil }
+        return template.needsPassword ? Text("Required", bundle: .module) : Text("Optional", bundle: .module)
+    }
+
+    // A Linux desktop still signs in by itself, and OSMates keeps no Linux password (ADR-0215).
     private var passwordNote: String {
-        creator.template?.system == .windows
-            ? String(
-                localized: "OSMates keeps the password in your Keychain, and types it to sign in.", bundle: .module)
-            : String(
+        switch creator.template {
+        case let template? where template.system == .windows:
+            String(localized: "OSMates keeps the password in your Keychain, and types it to sign in.", bundle: .module)
+        case let template? where template.system == .linux && template.needsPassword:
+            String(
+                localized:
+                    "The desktop signs in by itself at each start. The password unlocks its screen and answers admin prompts, and OSMates doesn’t keep it.",
+                bundle: .module)
+        case let template? where template.system == .linux:
+            String(
+                localized: "Leave it empty to sign in with SSH keys only. OSMates doesn’t keep it.", bundle: .module)
+        default:
+            String(
                 localized:
                     "OSMates keeps it in your Keychain, creates your account with it and uses it once to install its guest agent. An IPSW older than macOS 27 runs Setup Assistant instead.",
                 bundle: .module)
+        }
     }
 }
 
 struct PasswordFields: View {
     @Bindable var creator: MachineCreatorModel
     var contentType: NSTextContentType = .newPassword
+    var prompt: Text?
 
     var body: some View {
-        SecureField(text: $creator.password) {
+        SecureField(text: $creator.password, prompt: prompt) {
             Text("Password", bundle: .module)
         }
         .textContentType(contentType)
